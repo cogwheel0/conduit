@@ -823,7 +823,10 @@ impl ChatSettingsSheet {
             .child(
                 Button::new("chat-settings-save", l10n.save())
                     .primary()
-                    .shortcut("⌘↩")
+                    // Return with ⌘ (Ctrl off the Mac) saves.
+                    .shortcut(crate::keymap::shown(
+                        &crate::keymap::KeyStroke::new("enter").primary(),
+                    ))
                     .disabled(!self.can_save())
                     .on_click(Rc::new(move |_, window, cx| {
                         let _ = save_view.update(cx, |v, cx| v.save(window, cx));

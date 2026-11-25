@@ -221,7 +221,9 @@ impl MainWindow {
         let focus = cx.focus_handle();
         let main_menu = ChromeStyle::native().map(|style| {
             let items: conduit_components::chrome::MenuItems =
-                std::rc::Rc::new(move |_, cx| crate::menus::chrome_menu_items(style, cx));
+                std::rc::Rc::new(move |window, cx| {
+                    crate::menus::chrome_menu_items(style, window, cx)
+                });
             let name = cx.l10n().desktop_main_menu();
             let home = focus.clone();
             cx.new(|cx| MainMenu::new(style, name, items, window, cx).home(home))
