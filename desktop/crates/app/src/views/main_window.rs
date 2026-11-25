@@ -315,6 +315,13 @@ impl MainWindow {
         }
     }
 
+    /// The window has just taken over from the setup window (Try the Demo,
+    /// a sign-in): the composer has the keyboard, so typing goes into it.
+    pub fn take_over(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.chat_pane
+            .update(cx, |p, cx| p.focus_composer(window, cx));
+    }
+
     pub fn new_chat(&mut self, temporary: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !self.shows_main(cx) {
             return;
@@ -1549,6 +1556,22 @@ mod chat_menu_tests {
             .update(|cx| crate::desktop::handle_urls(vec![link], cx));
         vcx.run_until_parked();
         assert!(has_files(vcx), "left alone, they land");
+    }
+
+    /// After Try the Demo or a sign-in, the main window takes over from
+    /// the setup window with the composer focused, so typing goes into the
+    /// chat (A1b: focus stayed on the window, and keys went nowhere).
+    #[gpui_kit::test]
+    fn taking_over_from_the_setup_window_focuses_the_composer(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (_, main, vcx) = bench(&daemon, cx);
+        main.update_in(vcx, |m, window, cx| m.take_over(window, cx));
+        vcx.run_until_parked();
+        let focused = main.update_in(vcx, |m, window, cx| {
+            let input = m.chat_pane.read(cx).composer.read(cx).input.clone();
+            gpui_kit::Focusable::focus_handle(input.read(cx), cx).is_focused(window)
+        });
+        assert!(focused, "focus stayed on the window, not in the composer");
     }
 
     fn bench<'a>(
