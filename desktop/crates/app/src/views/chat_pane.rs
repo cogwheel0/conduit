@@ -3303,20 +3303,30 @@ impl Render for ChatPane {
         if live_shown {
             let pane = cx.entity().downgrade();
             toolbar = toolbar.trailing(
-                IconButton::new(
-                    "live-connection",
-                    IconName::CloudOff,
-                    l10n.live_connection_details(),
-                )
-                .size(30., 16.)
-                .round()
-                .color(r.danger)
-                .tooltip(l10n.live_connection_details_title())
-                .active(self.live_anchor.is_some())
-                .on_click(Rc::new(move |e, _, cx| {
-                    let at = e.position();
-                    let _ = pane.update(cx, |p, cx| p.toggle_live(at, cx));
-                })),
+                div()
+                    .flex()
+                    .child(
+                        IconButton::new(
+                            "live-connection",
+                            IconName::CloudOff,
+                            l10n.live_connection_details(),
+                        )
+                        .size(30., 16.)
+                        .round()
+                        .color(r.danger)
+                        .tooltip(l10n.live_connection_details_title())
+                        .active(self.live_anchor.is_some())
+                        .on_click(Rc::new(move |e, _, cx| {
+                            let at = e.position();
+                            let _ = pane.update(cx, |p, cx| p.toggle_live(at, cx));
+                        })),
+                    )
+                    // Heard as it appears: the connection went down.
+                    .child(conduit_components::announce::live_text(
+                        "live-connection-down",
+                        Some(l10n.live_connection_details_message().into()),
+                        conduit_components::announce::Priority::Medium,
+                    )),
             );
         }
         let live_popover = self.live_popover(live_shown, health.as_ref(), cx);
@@ -6130,6 +6140,40 @@ mod tests {
             vcx.run_until_parked();
             assert!(attachment_names(&pane, vcx).is_empty());
             assert_eq!(composer_text(&pane, vcx), "");
+        }
+
+        /// A send that waits for the network says so to a screen reader as
+        /// its answer's banner shows (A-B3: NVDA and Orca said nothing).
+        #[gpui_kit::test]
+        fn an_answer_queued_offline_is_announced(cx: &mut TestAppContext) {
+            use conduit_components::announce::AnnouncementLog;
+            let (daemon, stores, _pane, vcx) = bench(cx);
+            vcx.update(|_, cx| AnnouncementLog::install(cx));
+            daemon.returns::<methods::ChatsGet>(
+                serde_json::from_value(serde_json::json!({"chat": {
+                    "summary": {"id": "chat-a", "title": "Seed order", "updatedAtMs": 1,
+                        "pinned": false, "archived": false, "tags": [], "shared": false,
+                        "readOnly": false},
+                    "messages": [
+                        {"id": "u1", "role": "user", "content": "Which beans first?",
+                            "timestampMs": 1},
+                        {"id": "a1", "role": "assistant", "content": "", "timestampMs": 2,
+                            "model": "k", "streaming": true, "queued": {"offline": true}}
+                    ],
+                    "readOnly": false
+                }}))
+                .unwrap(),
+            );
+            stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+            vcx.run_until_parked();
+            let l10n = crate::l10n::L10n::new("en");
+            let heard = vcx.update(|_, cx| AnnouncementLog::texts(cx));
+            assert!(
+                heard
+                    .iter()
+                    .any(|t| t.contains(&l10n.chat_queued_offline_title())),
+                "not announced: {heard:?}"
+            );
         }
 
         #[gpui_kit::test]

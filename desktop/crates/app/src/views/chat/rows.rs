@@ -1712,10 +1712,18 @@ impl AssistantRow {
             Some(IconName::X),
             QueuedAction::Remove,
         ));
+        let said = SharedString::from(format!("{title}. {message}"));
         div()
             .id(ElementId::Name(format!("queued-{key}").into()))
             .role(Role::Status)
-            .aria_label(SharedString::from(format!("{title}. {message}")))
+            .aria_label(said.clone())
+            // A send waiting (offline, or for its turn) is heard as its
+            // banner shows; a failed one is said as a failure elsewhere.
+            .child(conduit_components::announce::live_text(
+                "live",
+                (!queued.failed).then_some(said),
+                conduit_components::announce::Priority::Medium,
+            ))
             .max_w(px(560.))
             .p(px(12.))
             .flex()
