@@ -14,6 +14,7 @@
 //! invisible to VoiceOver). Changes the user isn't looking at
 //! are spoken through [`announce`].
 
+pub mod a11y;
 pub mod announce;
 pub mod assets;
 #[cfg(target_os = "macos")]

@@ -1058,7 +1058,7 @@ impl SettingsView {
                     .when(on, |d| d.keyboard_control(Ring::Inset(0.), window, cx))
                     .role(gpui_kit::Role::RadioButton)
                     .aria_label(SharedString::from(label.clone()))
-                    .aria_selected(on)
+                    .aria_toggled(gpui_kit::Toggled::from(on))
                     .aria_position_in_set(i + 1)
                     .aria_size_of_set(count)
                     // The form spec's row (as every Settings row): 44 pt
