@@ -2954,6 +2954,7 @@ mod embed_tests {
                     "arguments": "{\"harbour\": \"Port Wren\"}",
                     "done": true,
                     "status": status,
+                    "isError": status == Some("failed"),
                 }]}),
             )
         };
@@ -2969,13 +2970,24 @@ mod embed_tests {
             MessageBlockKind::Error,
             serde_json::json!({"error": "The model is resting."}),
         );
-        let used = l10n.desktop_tool_used(&tool_display_name("lookup_tide"));
+        let tide = tool_display_name("lookup_tide");
+        let used = l10n.desktop_tool_used(&tide);
         let cases: Vec<(&str, Vec<MessageBlockDto>, String)> = vec![
             ("a tool call", vec![call(None)], used.clone()),
             (
                 "a stopped tool call",
                 vec![call(Some("incomplete"))],
-                used.clone(),
+                l10n.desktop_tool_incomplete(&tide),
+            ),
+            (
+                "a denied tool call",
+                vec![call(Some("rejected"))],
+                l10n.desktop_tool_denied(&tide),
+            ),
+            (
+                "a failed tool call",
+                vec![call(Some("failed"))],
+                l10n.desktop_tool_failed(&tide),
             ),
             (
                 "reasoning, then a tool call",

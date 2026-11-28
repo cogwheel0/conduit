@@ -515,6 +515,33 @@
       }
     }
   },
+  "desktopToolDenied": "Zamítnuto {name}",
+  "@desktopToolDenied": {
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "web_search"
+      }
+    }
+  },
+  "desktopToolFailed": "Selhalo {name}",
+  "@desktopToolFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "web_search"
+      }
+    }
+  },
+  "desktopToolIncomplete": "Nedokončeno {name}",
+  "@desktopToolIncomplete": {
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "web_search"
+      }
+    }
+  },
   "desktopUnnamedTool": "Nástroj",
   "desktopToolInput": "Vstup",
   "desktopDetails": "Podrobnosti",
