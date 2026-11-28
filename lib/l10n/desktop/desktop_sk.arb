@@ -506,7 +506,7 @@
       }
     }
   },
-  "desktopToolUsed": "Použité {name}",
+  "desktopToolUsed": "Použité: {name}",
   "@desktopToolUsed": {
     "placeholders": {
       "name": {
@@ -515,7 +515,7 @@
       }
     }
   },
-  "desktopToolDenied": "Zamietnuté {name}",
+  "desktopToolDenied": "Zamietnuté: {name}",
   "@desktopToolDenied": {
     "placeholders": {
       "name": {
@@ -524,7 +524,7 @@
       }
     }
   },
-  "desktopToolFailed": "Zlyhalo {name}",
+  "desktopToolFailed": "Zlyhalo: {name}",
   "@desktopToolFailed": {
     "placeholders": {
       "name": {
@@ -533,7 +533,7 @@
       }
     }
   },
-  "desktopToolIncomplete": "Nedokončené {name}",
+  "desktopToolIncomplete": "Nedokončené: {name}",
   "@desktopToolIncomplete": {
     "placeholders": {
       "name": {

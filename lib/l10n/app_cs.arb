@@ -7371,7 +7371,7 @@
       }
     }
   },
-  "toolCallDenied": "Zamítnuto {name}",
+  "toolCallDenied": "Zamítnuto: {name}",
   "@toolCallDenied": {
     "description": "Title of a tool call the user refused to allow; {name} is the tool's name.",
     "placeholders": {
@@ -7407,7 +7407,7 @@
       }
     }
   },
-  "toolCallIncomplete": "Nedokončeno {name}",
+  "toolCallIncomplete": "Nedokončeno: {name}",
   "@toolCallIncomplete": {
     "description": "Title of the sheet for a tool call that was cut off before it finished; {name} is the tool's name.",
     "placeholders": {
@@ -7416,7 +7416,7 @@
       }
     }
   },
-  "toolCallFailed": "Selhalo {name}",
+  "toolCallFailed": "Selhalo: {name}",
   "@toolCallFailed": {
     "description": "Title of the sheet for a tool call that failed; {name} is the tool's name.",
     "placeholders": {
@@ -7434,7 +7434,7 @@
       }
     }
   },
-  "toolCallUsed": "Použito {name}",
+  "toolCallUsed": "Použito: {name}",
   "@toolCallUsed": {
     "description": "Title of the sheet for a tool call that finished; {name} is the tool's name.",
     "placeholders": {
