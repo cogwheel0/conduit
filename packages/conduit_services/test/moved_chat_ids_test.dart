@@ -606,22 +606,32 @@ void main() {
 
     step('a rename whose account changed while it re-read the chat tells '
         'the account in charge nothing of it', () async {
+      // The sync cycle a sign-in asks for, on a timer of the wall clock,
+      // waits at the chat list: it neither reads the chat while the
+      // rename's read is held, nor drains the outbox ahead of the turn.
+      final lists = owui.chats.holdChatLists = Completer<void>();
+      addTearDown(() {
+        if (!lists.isCompleted) lists.complete();
+      });
       await signIn('ada@example.com', 'pw-ada');
       final told = <Object?>[];
       final untap = events.tap((event, _, payload) {
         if (event == ConduitEvents.chatsChanged) told.add(payload);
       });
       addTearDown(untap);
-      final (_, now) = await movedChat();
+      final (old, now) = await movedChat();
       bool toldOf(Object? payload) =>
           payload is Map && payload['chatId'] == now;
-      // The turn that made the chat tells of it once it is stored there:
-      // before the rename, whose own word is the one looked for.
-      if (!told.any(toldOf)) {
+      // The turn that made the chat tells of it before the rename, whose own
+      // word is the one looked for: under its old id when a drain already
+      // running stores it, since the turn's own drain then returns at once.
+      bool turnTold(Object? payload) =>
+          toldOf(payload) || (payload is Map && payload['chatId'] == old);
+      if (!told.any(turnTold)) {
         final settled = Completer<void>();
         final untapSettled = events.tap((event, _, payload) {
           if (event == ConduitEvents.chatsChanged &&
-              toldOf(payload) &&
+              turnTold(payload) &&
               !settled.isCompleted) {
             settled.complete();
           }
