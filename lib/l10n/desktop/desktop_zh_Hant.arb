@@ -515,6 +515,33 @@
       }
     }
   },
+  "desktopToolDenied": "已拒絕 {name}",
+  "@desktopToolDenied": {
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "web_search"
+      }
+    }
+  },
+  "desktopToolFailed": "{name} 執行失敗",
+  "@desktopToolFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "web_search"
+      }
+    }
+  },
+  "desktopToolIncomplete": "{name} 未完成",
+  "@desktopToolIncomplete": {
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "web_search"
+      }
+    }
+  },
   "desktopUnnamedTool": "工具",
   "desktopToolInput": "輸入",
   "desktopDetails": "詳細資料",

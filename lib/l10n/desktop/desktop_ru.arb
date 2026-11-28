@@ -515,6 +515,33 @@
       }
     }
   },
+  "desktopToolDenied": "Отклонено: {name}",
+  "@desktopToolDenied": {
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "web_search"
+      }
+    }
+  },
+  "desktopToolFailed": "Ошибка: {name}",
+  "@desktopToolFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "web_search"
+      }
+    }
+  },
+  "desktopToolIncomplete": "Не завершено: {name}",
+  "@desktopToolIncomplete": {
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "web_search"
+      }
+    }
+  },
   "desktopUnnamedTool": "Инструмент",
   "desktopToolInput": "Входные данные",
   "desktopDetails": "Подробности",

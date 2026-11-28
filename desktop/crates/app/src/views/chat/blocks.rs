@@ -172,9 +172,11 @@ pub fn reasoning_title(block: &MessageBlockDto, l10n: &L10n) -> String {
     }
 }
 
-/// A tool call's row title: "Running …" while it runs, else "Used …", the
-/// tool by its name in words ("Tide Table"); its id stays in the opened
-/// body.
+/// A tool call's row title: "Running …" while it runs; once it ended,
+/// "Denied …" for one the user refused, "Incomplete …" for one cut off,
+/// "Failed …" for one that failed, else "Used …". The tool by its name in
+/// words ("Tide Table"); its id stays in the opened body. The phone's
+/// tool sheet words the same states the same way.
 pub fn tool_title(call: &ToolCallDto, l10n: &L10n) -> String {
     let raw = call.name.trim();
     let name = if raw.is_empty() {
@@ -183,9 +185,13 @@ pub fn tool_title(call: &ToolCallDto, l10n: &L10n) -> String {
         tool_display_name(raw)
     };
     if call.pending || (!call.done && call.result.is_empty()) {
-        l10n.desktop_tool_running(&name)
-    } else {
-        l10n.desktop_tool_used(&name)
+        return l10n.desktop_tool_running(&name);
+    }
+    match call.status.as_deref() {
+        Some("rejected") => l10n.desktop_tool_denied(&name),
+        Some("incomplete") => l10n.desktop_tool_incomplete(&name),
+        _ if call.is_error => l10n.desktop_tool_failed(&name),
+        _ => l10n.desktop_tool_used(&name),
     }
 }
 
