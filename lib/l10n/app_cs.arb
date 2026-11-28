@@ -7361,5 +7361,115 @@
   "chatBackendHermesTurnedOff": "Hermes Agent je vypnutý. Zapněte ho v části Nastavení → Hermes Agent a zkuste to znovu.",
   "@chatBackendHermesTurnedOff": {
     "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
+  },
+  "toolCallApprovalNeeded": "Nástroj vyžaduje schválení: {name}",
+  "@toolCallApprovalNeeded": {
+    "description": "Title of a tool call that waits for the user to allow it; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallDenied": "Zamítnuto {name}",
+  "@toolCallDenied": {
+    "description": "Title of a tool call the user refused to allow; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallViewResult": "Zobrazit výsledek: {name}",
+  "@toolCallViewResult": {
+    "description": "Title of a finished tool call's row in an answer, which opens its result; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallPreparing": "Připravuje se {name}…",
+  "@toolCallPreparing": {
+    "description": "Title of a tool call's row while the call is being prepared; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallExecuting": "Provádí se {name}…",
+  "@toolCallExecuting": {
+    "description": "Title of a tool call's row while the tool runs; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallIncomplete": "Nedokončeno {name}",
+  "@toolCallIncomplete": {
+    "description": "Title of the sheet for a tool call that was cut off before it finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallFailed": "Selhalo {name}",
+  "@toolCallFailed": {
+    "description": "Title of the sheet for a tool call that failed; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallRunning": "Spouští se {name}…",
+  "@toolCallRunning": {
+    "description": "Title of the sheet for a tool call that is still running; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallUsed": "Použito {name}",
+  "@toolCallUsed": {
+    "description": "Title of the sheet for a tool call that finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "markdownDetailsUntitled": "Podrobnosti",
+  "@markdownDetailsUntitled": {
+    "description": "Title of a collapsible details block in an answer that has no summary of its own."
+  },
+  "toolCallInput": "Vstup",
+  "@toolCallInput": {
+    "description": "Heading over the arguments a tool was called with, in the tool call's sheet."
+  },
+  "toolCallShowAllResult": "Zobrazit vše ({count, plural, one{{count} znak} few{{count} znaky} many{{count} znaku} other{{count} znaků}})",
+  "@toolCallShowAllResult": {
+    "description": "Button under a long tool result that was cut short, showing the rest; {count} is the result's length in characters.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "toolCallPreviewAfterStreaming": "Náhled bude k dispozici, až se odpověď dokončí.",
+  "@toolCallPreviewAfterStreaming": {
+    "description": "Shown in a tool call's sheet in place of its images while the answer is still arriving."
+  },
+  "toolCallEmbeddedOutput": "Vložený výstup",
+  "@toolCallEmbeddedOutput": {
+    "description": "Title of the card for a tool's embedded web output before it is loaded."
+  },
+  "toolCallEmbeddedOutputDescription": "Náhled vloženého výstupu se načte na vyžádání.",
+  "@toolCallEmbeddedOutputDescription": {
+    "description": "Text on the card for a tool's embedded web output, saying it loads when the user asks."
   }
 }
