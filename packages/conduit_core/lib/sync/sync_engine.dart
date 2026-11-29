@@ -6,6 +6,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_dao.dart' show OutboxStatus;
 
 import 'package:conduit_core/database/database_provider.dart';
 
@@ -563,6 +564,53 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           _clearStaleDrainerIfIdle(drainer);
         }
       });
+
+  /// Waits until chat [chatId], made here and not yet stored by the server,
+  /// has had its creation tried by the drain running now: its create op
+  /// done, failed or tried once more, or that drain over, whichever comes
+  /// first. Returns at once when no drain runs or the chat has no create
+  /// op left: nothing is storing it now, and it keeps the id it has.
+  ///
+  /// A create put off (offline, a backoff) is still waited for: the running
+  /// drain takes it if it comes due before that drain ends. So the wait can
+  /// last as long as the drain does, and a caller with something to answer
+  /// caps it.
+  ///
+  /// For a caller that needs the chat's stored id after another drain took
+  /// the one it asked for (which returns at once while a drain runs).
+  Future<void> untilCreateTried(String chatId) async {
+    if (_closed || !isTemporaryChat(chatId)) return;
+    final drained = _drainer?.whenDrained;
+    final db = _boundDb;
+    if (drained == null || db == null) return;
+    final create = await db.outboxDao.liveCreateForChat(chatId);
+    if (create == null) return;
+    final tried = Completer<void>();
+    void end([Object? _]) {
+      if (!tried.isCompleted) tried.complete();
+    }
+
+    final watch = db.outboxDao
+        .watchOpBySeq(create.seq)
+        .listen(
+          (op) {
+            // Not its next-attempt time: a re-arm (the connection back, a
+            // manual retry) moves that without trying anything.
+            if (op == null ||
+                op.status == OutboxStatus.failed ||
+                op.attempts != create.attempts) {
+              end();
+            }
+          },
+          onError: end,
+          onDone: end,
+        );
+    try {
+      await Future.any<void>([drained, tried.future]);
+    } finally {
+      unawaited(watch.cancel().catchError((Object _) {}));
+    }
+  }
 
   /// Plain outbox drain (no backoff reset). Used by the active-conversation
   /// trigger so a completion deferred because a DIFFERENT chat was foregrounded

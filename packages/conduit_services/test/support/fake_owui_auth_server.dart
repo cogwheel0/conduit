@@ -435,6 +435,11 @@ final class FakeOwuiChats {
 
   Map<String, dynamic>? refusal;
 
+  /// While set, a new chat (`POST /api/v1/chats/new`) waits for it before it
+  /// is made; [newChatAsked] completes as one reaches it.
+  Completer<void>? holdNewChats;
+  Completer<void> newChatAsked = Completer<void>();
+
   /// While set, reads of a chat it keeps (`GET /api/v1/chats/{id}`) wait for
   /// it, once [chatReadsToPass] more reads have gone through; [chatReadAsked]
   /// completes as one reaches it.
@@ -626,6 +631,7 @@ final class FakeOwuiChats {
       holdFirstWord,
       holdChatReads,
       holdChatSaves,
+      holdNewChats,
       holdMessageDeletes,
       ..._holds.values,
       ..._streamHolds,
@@ -983,6 +989,10 @@ final class FakeOwuiChats {
 
     final post = request.method == 'POST';
     if (post && path == '/api/v1/chats/new') {
+      if (holdNewChats case final held?) {
+        if (!newChatAsked.isCompleted) newChatAsked.complete();
+        await held.future;
+      }
       final chat = Map<String, dynamic>.of(
         (await body())['chat'] as Map<String, dynamic>? ?? const {},
       );

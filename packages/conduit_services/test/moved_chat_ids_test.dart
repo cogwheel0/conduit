@@ -45,11 +45,14 @@ void main() {
   late List<EventEnvelope> heard;
   late _MoveLookups moves;
   late _DrainGate outbox;
+  late ScriptedOpenAi provider;
   late StepClock clock;
   Future<void> Function()? beforeBranchCheck;
+  Completer<void>? capAsked;
 
   setUp(() async {
     beforeBranchCheck = null;
+    capAsked = null;
     heard = <EventEnvelope>[];
     temporary = Directory.systemTemp.createTempSync('moved-chat-ids');
     addTearDown(() => temporary.deleteSync(recursive: true));
@@ -75,7 +78,7 @@ void main() {
     // Serves chats, so a chat made here reaches the server and moves to its
     // id.
     owui.models = const <String>['harbor-model'];
-    final provider = await ScriptedOpenAi.start();
+    provider = await ScriptedOpenAi.start();
     addTearDown(provider.close);
     events = EventBus();
     events.attach('window', heard.add);
@@ -93,11 +96,19 @@ void main() {
     addTearDown(accounts.dispose);
     auth = AuthService(runtime.container);
     addTearDown(auth.dispose);
-    // The branch check's waits pass at once: no test waits on real time.
+    // The branch check's waits pass at once, and a cap on another wait ends
+    // only when a test moves the turns' clock: no test waits on real time.
     chats = ChatsService(
       runtime.container,
       events: events,
-      pause: (_) async => await beforeBranchCheck?.call(),
+      pause: (duration) async {
+        if (duration >= const Duration(seconds: 1)) {
+          capAsked?.complete();
+          capAsked = null;
+          return clock.pause(duration);
+        }
+        await beforeBranchCheck?.call();
+      },
     )..turns = turns;
     addTearDown(chats.dispose);
     final saved = await DirectService(runtime.container).save(
@@ -115,16 +126,20 @@ void main() {
   });
 
   /// The sync cycles a sign-in or a turn asks for, on a timer of the wall
-  /// clock, wait at the chat list from now on: none drains the outbox or
-  /// reads a chat while the test orders those itself. What this leaves
-  /// untested: a drain asked for while another runs returns at once, before
-  /// what it was asked for is sent.
+  /// clock, wait at the chat list from now on: none reads or looks up a chat,
+  /// or moves one, while the test holds or follows those itself.
   void holdSyncCycles() {
     final lists = owui.chats.holdChatLists = Completer<void>();
     addTearDown(() {
       if (!lists.isCompleted) lists.complete();
     });
   }
+
+  /// A drain asked for now, which waits at the outbox gate ahead of any the
+  /// test makes next: the one that stores a chat made here once the gate
+  /// opens, while one asked for meanwhile, the turn's own, returns at once.
+  Future<void> drainAlreadyWaiting() =>
+      runtime.container.read(syncEngineProvider.notifier).drainNow();
 
   /// A test whose waits on the turns' clock pass as it runs.
   void step(String name, Future<void> Function() body) =>
@@ -500,13 +515,13 @@ void main() {
 
   step('a branch chosen in a chat made here, whose drain moves it, is told '
       'under its current id, and made again there', () async {
-    holdSyncCycles();
     await signIn('ada@example.com', 'pw-ada');
+    final storing = drainAlreadyWaiting();
     final old = await localChat();
     final transcript = (await chats.get(old))!.messages;
     final answer = transcript.last;
     final moved = remapOf(old);
-    // Its own drain stores the chat, which moves it.
+    // A drain that was waiting already stores the chat, which moves it.
     reachServer();
     final told = toldChanged();
     // The server shows another message as the chat's current one at the
@@ -540,6 +555,208 @@ void main() {
     expect(told.last, now);
     expect(checks, greaterThan(1));
     expect(history()['currentId'], answer.id);
+    await storing;
+  });
+
+  /// A chat made here whose create, by a drain that was already waiting,
+  /// is held at the server: the turn's notice waits for it. With the chat,
+  /// that drain's end, whatever it ends in.
+  Future<(String, Future<void>)> creationHeld() async {
+    final storing = drainAlreadyWaiting();
+    owui.chats.holdNewChats = Completer<void>();
+    final old = await localChat();
+    reachServer();
+    await owui.chats.newChatAsked.future;
+    return (old, storing.catchError((Object _) {}));
+  }
+
+  step('a chat made here that another drain is storing as the account '
+      'changes tells the account now in charge nothing of it', () async {
+    await signIn('ada@example.com', 'pw-ada');
+    final (old, storing) = await creationHeld();
+    final told = toldChanged();
+
+    final bob = await signIn('bob@example.com', 'pw-bob');
+    owui.chats.holdNewChats!.complete();
+    // The drain that held the create is over, and with it the notice's
+    // wait: what it would tell has been told by the next turn of the loop.
+    await storing;
+    await pumpEventQueue();
+
+    expect(bob, isNotEmpty);
+    expect(told, isNot(contains(old)));
+    expect(told.where((id) => id.startsWith('chat-')), isEmpty);
+  });
+
+  step('a chat made here that another drain is storing as the daemon stops '
+      'is told under the id it has', () async {
+    await signIn('ada@example.com', 'pw-ada');
+    final (old, _) = await creationHeld();
+    final told = Completer<void>();
+    final untap = events.tap((event, _, payload) {
+      if (event == ConduitEvents.chatsChanged &&
+          payload['chatId'] == old &&
+          !told.isCompleted) {
+        told.complete();
+      }
+    });
+    addTearDown(untap);
+
+    runtime.beginShutdown();
+    await told.future;
+  });
+
+  step('a chat made here whose scope is let go while its create is held is '
+      'still told under the id it is stored by', () async {
+    await signIn('ada@example.com', 'pw-ada');
+    final (old, storing) = await creationHeld();
+    final moved = remapOf(old);
+    final told = Completer<String>();
+    final untap = events.tap((event, _, payload) {
+      if (event != ConduitEvents.chatsChanged || told.isCompleted) return;
+      if (payload['chatId'] case final String chatId) told.complete(chatId);
+    });
+    addTearDown(untap);
+    // As a version choice does, or the scope's own linger: nothing is left
+    // here that follows the chat to its new id.
+    turns.forgetIdle(old);
+    expect(turns.hasScope(old), isFalse);
+
+    owui.chats.holdNewChats!.complete();
+    final now = await moved;
+    await storing;
+    expect(await told.future, now);
+  });
+
+  /// A chat made here whose create waits behind another chat's save, which
+  /// the running drain is held on: the chat, and what lets that save go.
+  Future<(String, Completer<void>)> createBehindHeldSave() async {
+    final (_, other) = await movedChat();
+    final held = owui.chats.holdChatSaves = Completer<void>();
+    addTearDown(() {
+      if (!held.isCompleted) held.complete();
+    });
+    owui.chats
+      ..holdChatSavesOf = other
+      ..chatSaveAsked = Completer<void>();
+    final next = await turns.send(
+      SendTurn(model: model, text: 'And the drawer?', chatId: other),
+    );
+    await finished(other, messageId: next.assistantMessageId);
+    await owui.chats.chatSaveAsked.future;
+    final made = owui.chats.stored.length;
+    final old = await localChat();
+    expect(owui.chats.stored, hasLength(made));
+    return (old, held);
+  }
+
+  step('a second message in a chat made here, whose create waits behind '
+      "another chat's held save, starts at once", () async {
+    await signIn('ada@example.com', 'pw-ada');
+    final (old, held) = await createBehindHeldSave();
+    final made = owui.chats.stored.length;
+
+    final next = await turns.send(
+      SendTurn(model: model, text: 'And the lid?', chatId: old),
+    );
+    await finished(next.chatId, messageId: next.assistantMessageId);
+
+    expect(held.isCompleted, isFalse);
+    expect(owui.chats.stored, hasLength(made));
+    held.complete();
+  });
+
+  step("a version choice in a chat made here, behind another chat's held "
+      'save, is answered once its wait is capped', () async {
+    await signIn('ada@example.com', 'pw-ada');
+    final (old, held) = await createBehindHeldSave();
+    final answer = (await chats.get(old))!.messages.last;
+    final capped = capAsked = Completer<void>();
+
+    final choosing = chats.setCurrent(
+      ChatCurrent(chatId: old, messageId: answer.id),
+    );
+    await capped.future;
+    clock.advance(const Duration(minutes: 1));
+
+    await expectLater(
+      choosing,
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.args['reason'],
+          'reason',
+          'unavailable',
+        ),
+      ),
+    );
+    expect(held.isCompleted, isFalse);
+    held.complete();
+  });
+
+  step('a version choice whose chat was stored while it waited is refused '
+      'when an answer started there meanwhile', () async {
+    await signIn('ada@example.com', 'pw-ada');
+    final (old, held) = await createBehindHeldSave();
+    final answer = (await chats.get(old))!.messages.last;
+    final moved = remapOf(old);
+    final capped = capAsked = Completer<void>();
+
+    final choosing = chats.setCurrent(
+      ChatCurrent(chatId: old, messageId: answer.id),
+    );
+    // Reported here, not as an unhandled error, if it ends before it is
+    // looked at.
+    unawaited(choosing.then<void>((_) {}, onError: (Object _) {}));
+    await capped.future;
+    final next = await turns.send(
+      SendTurn(model: model, text: 'hold:lid And the lid?', chatId: old),
+    );
+    expect(turns.isRunning(next.chatId), isTrue);
+    // The other chat's save goes, and the drain stores this chat.
+    held.complete();
+    await moved;
+
+    await expectLater(
+      choosing,
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.args['reason'],
+          'reason',
+          'responseRunning',
+        ),
+      ),
+    );
+    provider.release('lid');
+    await finished(await moved, messageId: next.assistantMessageId);
+  });
+
+  step('a version choice waiting for its chat as the account changes is '
+      'refused, and tells the account now in charge nothing', () async {
+    await signIn('ada@example.com', 'pw-ada');
+    final (old, held) = await createBehindHeldSave();
+    final answer = (await chats.get(old))!.messages.last;
+    final told = toldChanged();
+    final capped = capAsked = Completer<void>();
+
+    final choosing = chats.setCurrent(
+      ChatCurrent(chatId: old, messageId: answer.id),
+    );
+    await capped.future;
+    await signIn('bob@example.com', 'pw-bob');
+    clock.advance(const Duration(minutes: 1));
+
+    await expectLater(
+      choosing,
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.args['reason'],
+          'reason',
+          'unavailable',
+        ),
+      ),
+    );
+    expect(told, isNot(contains(old)));
+    held.complete();
   });
 
   step('an archive and a rename by a scoped old id reach the server under '
@@ -622,6 +839,7 @@ void main() {
         'the account in charge nothing of it', () async {
       holdSyncCycles();
       await signIn('ada@example.com', 'pw-ada');
+      final storing = drainAlreadyWaiting();
       final told = <Object?>[];
       final untap = events.tap((event, _, payload) {
         if (event == ConduitEvents.chatsChanged) told.add(payload);
@@ -630,11 +848,12 @@ void main() {
       final (old, now) = await movedChat();
       bool toldOf(Object? payload) =>
           payload is Map && payload['chatId'] == now;
+      bool toldOfOld(Object? payload) =>
+          payload is Map && payload['chatId'] == old;
       // The turn that made the chat tells of it before the rename, whose own
-      // word is the one looked for: under its old id when a drain already
-      // running stores it, since the turn's own drain then returns at once.
-      bool turnTold(Object? payload) =>
-          toldOf(payload) || (payload is Map && payload['chatId'] == old);
+      // word is the one looked for: under the id it is stored under, though
+      // another drain stored it.
+      bool turnTold(Object? payload) => toldOf(payload) || toldOfOld(payload);
       if (!told.any(turnTold)) {
         final settled = Completer<void>();
         final untapSettled = events.tap((event, _, payload) {
@@ -647,6 +866,8 @@ void main() {
         await settled.future;
         untapSettled();
       }
+      expect(told.where(toldOfOld), isEmpty);
+      await storing;
       told.clear();
       final reread = owui.chats.holdChatReads = Completer<void>();
       owui.chats.chatReadAsked = Completer<void>();

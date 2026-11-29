@@ -4694,9 +4694,54 @@ final class TurnsService implements ChatTurns, AddressReplies {
     String Function() chatId, {
     String? answerId,
   }) async {
-    // Nothing to pull for a chat the server never stored.
+    // A drain that another caller started may be storing it: told under
+    // the id that gives it, once that drain has tried. The settle does not
+    // wait for it, so the chat's next turn starts at once, as it did; an
+    // account in charge since is told nothing.
     if (TemporaryChats.isTemporary(chatId())) {
-      _announce(chatId());
+      final switches = _container.read(accountSwitchCountProvider);
+      final made = chatId();
+      unawaited(() async {
+        try {
+          await _synced(
+            () => _container
+                .read(syncEngineProvider.notifier)
+                .untilCreateTried(made),
+          );
+        } on Object catch (error) {
+          DebugLogger.error(
+            'create-wait-failed',
+            scope: 'daemon/turns',
+            error: error,
+          );
+        }
+        if (_disposed ||
+            _container.read(accountSwitchCountProvider) != switches) {
+          return;
+        }
+        // Where it went is read from the account's record of the move:
+        // its scope, which would say, may be gone by now (a version choice
+        // lets it go, as its own linger does).
+        var stored = made;
+        try {
+          if (_moved(made) case final moved?) stored = await moved;
+        } on Object {
+          // Another account's by now.
+          return;
+        }
+        if (_disposed) return;
+        String current() {
+          final live = chatId();
+          return TemporaryChats.isTemporary(live) ? stored : live;
+        }
+
+        // Nothing to pull for a chat the server never stored.
+        if (TemporaryChats.isTemporary(current())) {
+          _announce(current());
+          return;
+        }
+        await _announceWhenSynced(current, answerId: answerId);
+      }());
       return;
     }
     for (final delay in <Duration>[Duration.zero, ...syncRetryDelays]) {

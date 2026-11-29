@@ -116,6 +116,9 @@ class OutboxDrainer {
   bool _draining = false;
   bool _rerun = false;
 
+  /// Completes as the running drain ends.
+  Completer<void>? _drained;
+
   /// Completed by a drain asked for while one waits on a re-arm.
   Completer<void>? _rerunAsked;
 
@@ -124,6 +127,9 @@ class OutboxDrainer {
   bool _drainAsked = false;
 
   bool get isDraining => _draining;
+
+  /// Completes as the running drain ends; null while none runs.
+  Future<void>? get whenDrained => _drained?.future;
 
   /// Stranded-`inFlight` recovery runs exactly once per process, before the
   /// first claim of the first drain (§7.2/§11 crash recovery). Guarded so a
@@ -163,6 +169,7 @@ class OutboxDrainer {
       return;
     }
     _draining = true;
+    final drained = _drained = Completer<void>();
     try {
       await _recoverStrandedOnce();
       while (true) {
@@ -191,6 +198,8 @@ class OutboxDrainer {
       rethrow;
     } finally {
       _draining = false;
+      _drained = null;
+      drained.complete();
     }
   }
 
