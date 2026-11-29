@@ -114,6 +114,18 @@ void main() {
     );
   });
 
+  /// The sync cycles a sign-in or a turn asks for, on a timer of the wall
+  /// clock, wait at the chat list from now on: none drains the outbox or
+  /// reads a chat while the test orders those itself. What this leaves
+  /// untested: a drain asked for while another runs returns at once, before
+  /// what it was asked for is sent.
+  void holdSyncCycles() {
+    final lists = owui.chats.holdChatLists = Completer<void>();
+    addTearDown(() {
+      if (!lists.isCompleted) lists.complete();
+    });
+  }
+
   /// A test whose waits on the turns' clock pass as it runs.
   void step(String name, Future<void> Function() body) =>
       test(name, () => clock.during(body()));
@@ -323,6 +335,7 @@ void main() {
 
   step('a batch naming an old id is refused, and changes nothing, once '
       'another account takes charge while the id is looked up', () async {
+    holdSyncCycles();
     final ada = await signIn('ada@example.com', 'pw-ada');
     final (old, now) = await movedChat();
 
@@ -487,6 +500,7 @@ void main() {
 
   step('a branch chosen in a chat made here, whose drain moves it, is told '
       'under its current id, and made again there', () async {
+    holdSyncCycles();
     await signIn('ada@example.com', 'pw-ada');
     final old = await localChat();
     final transcript = (await chats.get(old))!.messages;
@@ -606,13 +620,7 @@ void main() {
 
     step('a rename whose account changed while it re-read the chat tells '
         'the account in charge nothing of it', () async {
-      // The sync cycle a sign-in asks for, on a timer of the wall clock,
-      // waits at the chat list: it neither reads the chat while the
-      // rename's read is held, nor drains the outbox ahead of the turn.
-      final lists = owui.chats.holdChatLists = Completer<void>();
-      addTearDown(() {
-        if (!lists.isCompleted) lists.complete();
-      });
+      holdSyncCycles();
       await signIn('ada@example.com', 'pw-ada');
       final told = <Object?>[];
       final untap = events.tap((event, _, payload) {
