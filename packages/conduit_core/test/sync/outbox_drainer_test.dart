@@ -68,12 +68,21 @@ class RecordingSyncApiClient implements SyncApiClient {
     return list.removeAt(0);
   }
 
+  /// chatIds whose writes wait, once started, for the completer.
+  final Map<String, Completer<void>> holds = <String, Completer<void>>{};
+
+  /// Completed, and cleared, as the next write starts.
+  Completer<void>? writeStarted;
+
   Future<T> _track<T>(String chatId, Future<T> Function() body) async {
     writeStarts.add(chatId);
+    writeStarted?.complete();
+    writeStarted = null;
     _active++;
     maxConcurrent = _active > maxConcurrent ? _active : maxConcurrent;
     try {
       await Future<void>.delayed(Duration.zero);
+      await holds[chatId]?.future;
       final failure = _nextFailure(chatId);
       if (failure != null) throw failure;
       return await body();
@@ -1160,6 +1169,74 @@ void main() {
     });
   });
 
+  // The connection coming back resets the backoff of every op waiting to go.
+  // One whose attempt is under way then is not waiting: if that attempt
+  // fails, it goes once more at once, as the others do, and nobody waits
+  // for the running drain to see to it.
+  group('an attempt under way as the connection comes back', () {
+    /// Holds c1's update at the server, fails it with [errors] in turn, and
+    /// reports the connection back while it is held.
+    Future<void> regainedWhileHeld(
+      OutboxDrainer drainer,
+      List<Object> errors,
+    ) async {
+      await seedServerChat('c1');
+      await enqueue(kind: OutboxKind.updateChat, chatId: 'c1');
+      client.failuresByChat['c1'] = errors;
+      final held = client.holds['c1'] = Completer<void>();
+      final started = client.writeStarted = Completer<void>();
+      final draining = drainer.drain();
+      await started.future;
+      check(client.writeStarts).deepEquals(['c1']);
+
+      final regained = drainer.onConnectivityRegained();
+      check(drainer.isDraining).isTrue();
+      held.complete();
+      client.holds.remove('c1');
+      await Future.wait([draining, regained]);
+    }
+
+    for (final (outcome, error) in <(String, Object)>[
+      ('fails', StateError('not yet')),
+      ('is put off', _PutOff()),
+    ]) {
+      test('goes again in that drain when it $outcome', () async {
+        final drainer = buildDrainer();
+        await regainedWhileHeld(drainer, [error]);
+
+        check(client.writeStarts).deepEquals(['c1', 'c1']);
+        check(await dao.pendingForChat('c1')).isEmpty();
+      });
+    }
+
+    test('goes again once only, then waits out its backoff', () async {
+      final drainer = buildDrainer();
+      await regainedWhileHeld(drainer, [
+        StateError('not yet'),
+        StateError('still not'),
+      ]);
+
+      check(client.writeStarts).deepEquals(['c1', 'c1']);
+      final op = (await dao.pendingForChat('c1')).single;
+      check(op.attempts).equals(2);
+      check(op.nextAttemptAt).isNotNull().isGreaterThan(clock.now);
+    });
+
+    test('is parked, not tried again, when refused for good', () async {
+      final drainer = buildDrainer();
+      await regainedWhileHeld(drainer, [
+        const SyncTerminalException(statusCode: 403, message: 'forbidden'),
+      ]);
+
+      check(client.writeStarts).deepEquals(['c1']);
+      check(await dao.pendingForChat('c1')).isEmpty();
+      final parked = await (db.select(
+        db.outboxOps,
+      )..where((t) => t.chatId.equals('c1'))).get();
+      check(parked.single.status).equals(OutboxStatus.failed);
+    });
+  });
+
   group('an account-wide delete', () {
     ChatDataControlsService deleteAllService(_DeleteAllApi api) =>
         ChatDataControlsService(
@@ -1393,3 +1470,7 @@ ChatRows _serverChatRows(String id) {
     },
   );
 }
+
+/// A push the server cannot take yet, which waits without spending an
+/// attempt ([OutboxDeferralException]).
+final class _PutOff implements OutboxDeferralException {}

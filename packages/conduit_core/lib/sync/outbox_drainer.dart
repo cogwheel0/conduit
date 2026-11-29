@@ -119,6 +119,12 @@ class OutboxDrainer {
   /// Completes as the running drain ends.
   Completer<void>? _drained;
 
+  /// The ops whose attempt is under way, and those of them that were as the
+  /// connection came back ([onConnectivityRegained]): the backoff reset
+  /// passed them by, so one whose attempt fails goes again at once.
+  final Set<int> _underWay = <int>{};
+  final Set<int> _dueOnFailure = <int>{};
+
   /// Completed by a drain asked for while one waits on a re-arm.
   Completer<void>? _rerunAsked;
 
@@ -203,6 +209,12 @@ class OutboxDrainer {
     }
   }
 
+  /// When an attempt of [op] that did not go through is next due: [later],
+  /// or now, once, if the connection came back while it was under way, as
+  /// the reset made every op that was waiting.
+  int _retryAt(OutboxOp op, int later) =>
+      _dueOnFailure.remove(op.seq) ? _clock.nowEpochSeconds() : later;
+
   void _askRerun() {
     _rerun = true;
     _rerunAsked?.complete();
@@ -232,6 +244,7 @@ class OutboxDrainer {
   /// now) so they re-run immediately, re-arm the parked ops that can go
   /// again, then drain (A6/A7).
   Future<void> onConnectivityRegained() async {
+    _dueOnFailure.addAll(_underWay);
     final now = _clock.nowEpochSeconds();
     await _db.outboxDao.resetBackoffForPending(nowEpochSeconds: now);
     _parkedRechecks = 0;
@@ -338,9 +351,12 @@ class OutboxDrainer {
       if (op == null) return;
 
       final busyKey = OutboxDao.busyKeyFor(op);
+      _underWay.add(op.seq);
       try {
         await _process(op);
       } finally {
+        _underWay.remove(op.seq);
+        _dueOnFailure.remove(op.seq);
         _busy.remove(busyKey);
       }
     }
@@ -440,7 +456,7 @@ class OutboxDrainer {
       await _db.outboxDao.markDeferred(
         op.seq,
         error: error.toString(),
-        nextAttemptAt: _clock.nowEpochSeconds() + 1,
+        nextAttemptAt: _retryAt(op, _clock.nowEpochSeconds() + 1),
       );
       return true;
     }
@@ -509,7 +525,7 @@ class OutboxDrainer {
       await _db.outboxDao.markDeferred(
         op.seq,
         error: message,
-        nextAttemptAt: _clock.nowEpochSeconds() + 1,
+        nextAttemptAt: _retryAt(op, _clock.nowEpochSeconds() + 1),
       );
       return;
     }
@@ -547,8 +563,10 @@ class OutboxDrainer {
     // whole second forward guarantees forward progress out of this pass while
     // still honoring the schedule (the op waits until the clock advances).
     final delaySeconds = (delayMs / 1000).ceil();
-    final nextAttemptAt =
-        _clock.nowEpochSeconds() + (delaySeconds < 1 ? 1 : delaySeconds);
+    final nextAttemptAt = _retryAt(
+      op,
+      _clock.nowEpochSeconds() + (delaySeconds < 1 ? 1 : delaySeconds),
+    );
     await _db.outboxDao.markFailedRetryable(
       op.seq,
       error: message,
