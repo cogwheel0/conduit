@@ -45,6 +45,7 @@ void main() {
   late List<EventEnvelope> heard;
   late _MoveLookups moves;
   late _DrainGate outbox;
+  late ScriptedOpenAi provider;
   late StepClock clock;
   Future<void> Function()? beforeBranchCheck;
   Completer<void>? capAsked;
@@ -77,7 +78,7 @@ void main() {
     // Serves chats, so a chat made here reaches the server and moves to its
     // id.
     owui.models = const <String>['harbor-model'];
-    final provider = await ScriptedOpenAi.start();
+    provider = await ScriptedOpenAi.start();
     addTearDown(provider.close);
     events = EventBus();
     events.attach('window', heard.add);
@@ -558,26 +559,28 @@ void main() {
   });
 
   /// A chat made here whose create, by a drain that was already waiting,
-  /// is held at the server: the turn's notice waits for it.
-  Future<String> creationHeld() async {
+  /// is held at the server: the turn's notice waits for it. With the chat,
+  /// that drain's end, whatever it ends in.
+  Future<(String, Future<void>)> creationHeld() async {
     final storing = drainAlreadyWaiting();
     owui.chats.holdNewChats = Completer<void>();
     final old = await localChat();
     reachServer();
     await owui.chats.newChatAsked.future;
-    unawaited(storing.catchError((Object _) {}));
-    return old;
+    return (old, storing.catchError((Object _) {}));
   }
 
   step('a chat made here that another drain is storing as the account '
       'changes tells the account now in charge nothing of it', () async {
     await signIn('ada@example.com', 'pw-ada');
-    final old = await creationHeld();
+    final (old, storing) = await creationHeld();
     final told = toldChanged();
 
     final bob = await signIn('bob@example.com', 'pw-bob');
     owui.chats.holdNewChats!.complete();
-    await runtime.container.read(syncEngineProvider.notifier).drainNow();
+    // The drain that held the create is over, and with it the notice's
+    // wait: what it would tell has been told by the next turn of the loop.
+    await storing;
     await pumpEventQueue();
 
     expect(bob, isNotEmpty);
@@ -588,7 +591,7 @@ void main() {
   step('a chat made here that another drain is storing as the daemon stops '
       'is told under the id it has', () async {
     await signIn('ada@example.com', 'pw-ada');
-    final old = await creationHeld();
+    final (old, _) = await creationHeld();
     final told = Completer<void>();
     final untap = events.tap((event, _, payload) {
       if (event == ConduitEvents.chatsChanged &&
@@ -601,6 +604,28 @@ void main() {
 
     runtime.beginShutdown();
     await told.future;
+  });
+
+  step('a chat made here whose scope is let go while its create is held is '
+      'still told under the id it is stored by', () async {
+    await signIn('ada@example.com', 'pw-ada');
+    final (old, storing) = await creationHeld();
+    final moved = remapOf(old);
+    final told = Completer<String>();
+    final untap = events.tap((event, _, payload) {
+      if (event != ConduitEvents.chatsChanged || told.isCompleted) return;
+      if (payload['chatId'] case final String chatId) told.complete(chatId);
+    });
+    addTearDown(untap);
+    // As a version choice does, or the scope's own linger: nothing is left
+    // here that follows the chat to its new id.
+    turns.forgetIdle(old);
+    expect(turns.hasScope(old), isFalse);
+
+    owui.chats.holdNewChats!.complete();
+    final now = await moved;
+    await storing;
+    expect(await told.future, now);
   });
 
   /// A chat made here whose create waits behind another chat's save, which
@@ -666,6 +691,43 @@ void main() {
     );
     expect(held.isCompleted, isFalse);
     held.complete();
+  });
+
+  step('a version choice whose chat was stored while it waited is refused '
+      'when an answer started there meanwhile', () async {
+    await signIn('ada@example.com', 'pw-ada');
+    final (old, held) = await createBehindHeldSave();
+    final answer = (await chats.get(old))!.messages.last;
+    final moved = remapOf(old);
+    final capped = capAsked = Completer<void>();
+
+    final choosing = chats.setCurrent(
+      ChatCurrent(chatId: old, messageId: answer.id),
+    );
+    // Reported here, not as an unhandled error, if it ends before it is
+    // looked at.
+    unawaited(choosing.then<void>((_) {}, onError: (Object _) {}));
+    await capped.future;
+    final next = await turns.send(
+      SendTurn(model: model, text: 'hold:lid And the lid?', chatId: old),
+    );
+    expect(turns.isRunning(next.chatId), isTrue);
+    // The other chat's save goes, and the drain stores this chat.
+    held.complete();
+    await moved;
+
+    await expectLater(
+      choosing,
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.args['reason'],
+          'reason',
+          'responseRunning',
+        ),
+      ),
+    );
+    provider.release('lid');
+    await finished(await moved, messageId: next.assistantMessageId);
   });
 
   step('a version choice waiting for its chat as the account changes is '

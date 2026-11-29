@@ -4719,12 +4719,28 @@ final class TurnsService implements ChatTurns, AddressReplies {
             _container.read(accountSwitchCountProvider) != switches) {
           return;
         }
-        // Nothing to pull for a chat the server never stored.
-        if (TemporaryChats.isTemporary(chatId())) {
-          _announce(chatId());
+        // Where it went is read from the account's record of the move:
+        // its scope, which would say, may be gone by now (a version choice
+        // lets it go, as its own linger does).
+        var stored = made;
+        try {
+          if (_moved(made) case final moved?) stored = await moved;
+        } on Object {
+          // Another account's by now.
           return;
         }
-        await _announceWhenSynced(chatId, answerId: answerId);
+        if (_disposed) return;
+        String current() {
+          final live = chatId();
+          return TemporaryChats.isTemporary(live) ? stored : live;
+        }
+
+        // Nothing to pull for a chat the server never stored.
+        if (TemporaryChats.isTemporary(current())) {
+          _announce(current());
+          return;
+        }
+        await _announceWhenSynced(current, answerId: answerId);
       }());
       return;
     }

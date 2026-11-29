@@ -1152,6 +1152,10 @@ final class ChatsService {
       ]);
     }
     var loadedAs = await _current(request.chatId);
+    // An answer that started while this waited is one running, as at the
+    // start: under the id asked for, or the one the chat has since.
+    _refuseWhileAnswering(request.chatId);
+    _refuseWhileAnswering(loadedAs);
     var conversation = await _load(loadedAs);
     Future<String> select() async {
       // Made again after a drain, which moves a chat made here to its
