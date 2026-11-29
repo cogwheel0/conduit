@@ -526,6 +526,10 @@ final class ChatsService {
     return list();
   }
 
+  /// The account in charge now, for a request that checks it again after
+  /// its wait.
+  AccountScope captureAccount() => AccountScope.capture(_container);
+
   /// One conversation with its transcript.
   ///
   /// Returns null rather than throwing for an unknown id: a window restored

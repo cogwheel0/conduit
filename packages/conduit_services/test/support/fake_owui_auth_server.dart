@@ -1137,6 +1137,15 @@ final class FakeOwuiChats {
         'detail': "We could not find what you're looking for :/",
       }, 401);
     }
+    // Another user's chat is not found, as Open WebUI answers a user it does
+    // not share with (`get_accessible_chat_by_id`).
+    final owner = chatId == null ? null : stored[chatId]?['user_id'];
+    if (!post && owner is String && owner != userId) {
+      await request.drain<void>();
+      return json(<String, dynamic>{
+        'detail': "We could not find what you're looking for :/",
+      }, 401);
+    }
     if (chatId != null && stored.containsKey(chatId)) {
       final row = stored[chatId]!;
       var held = !post

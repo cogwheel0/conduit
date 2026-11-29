@@ -1250,7 +1250,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
         );
       }
       if (request.dryRun) return count;
-      final outcome = await deleteChatMessageGroup(scope, request.messageIds);
+      final outcome = await deleteChatMessageGroup(
+        scope,
+        request.messageIds,
+        isStillCurrent: () => !session.scope.isDisposed,
+      );
       switch (outcome) {
         case ChatMessageDeleteOutcome.nothingToDelete:
           throw const RpcError(
@@ -1265,6 +1269,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
         case ChatMessageDeleteOutcome.deleted:
           break;
       }
+      // Deleted on the server; the chat was closed meanwhile (an account
+      // change closes it), so nothing of it is left to update.
+      if (session.scope.isDisposed) return count;
       // The turn that ended here last is replayed to a window that opens
       // the chat now ([catchUp]); an answer that is gone must not come back.
       // A held turn's answers are gone already, and it is replayed as held.

@@ -60,8 +60,9 @@ enum ChatMessageDeleteOutcome {
 /// the state captured before the delete, minus the ids the server confirmed,
 /// so the transcript never shows a message the server no longer has.
 ///
-/// [isStillCurrent] is checked after the server round trip, before a failure
-/// is rolled back (the Flutter page passes its `mounted`).
+/// [isStillCurrent] is checked after the server round trip: a view no longer
+/// current is neither rolled back nor touched (the Flutter page passes its
+/// `mounted`, the desktop's chat scope whether it is still open).
 ///
 /// The chat is held meanwhile ([chatTurnHoldsProvider]): a queued batch sent
 /// before the server answers would be lost from the transcript put back.
@@ -143,10 +144,6 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
       await api.deleteConversationMessage(updatedConversation.id, id);
       deletedOnServer.add(id);
     }
-    ref
-        .read(conversationsProvider.notifier)
-        .trustConversation(updatedConversation.id);
-    return ChatMessageDeleteOutcome.deleted;
   } catch (error, stackTrace) {
     DebugLogger.error(
       'delete-message-persist-failed',
@@ -192,6 +189,14 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
         );
     return ChatMessageDeleteOutcome.persistFailed;
   }
+  // Deleted on the server. A view closed meanwhile (an account change closes
+  // its chat's) is not touched: its providers are gone.
+  if (isStillCurrent == null || isStillCurrent()) {
+    ref
+        .read(conversationsProvider.notifier)
+        .trustConversation(updatedConversation.id);
+  }
+  return ChatMessageDeleteOutcome.deleted;
 }
 
 final RegExp _fileIdPattern = RegExp(r'/api/v1/files/([^/]+)(?:/content)?$');
