@@ -114,6 +114,10 @@ final class LibreChatSyncEngine {
   bool _pullAgain = false;
   Future<void>? _drain;
   bool _drainAgain = false;
+
+  /// Another engine's drain on [db] that this engine's drain still waits
+  /// for ([_drainsByDatabase]); null once it has ended.
+  Future<void>? _drainBefore;
   bool _closed = false;
 
   /// The pulls, drains and single-chat fetches running now; [close] waits
@@ -394,9 +398,14 @@ final class LibreChatSyncEngine {
   Future<void> drainNow() async {
     if (_closed) return;
     await _holdingDatabase(() async {
-      await db.outboxDao.resetBackoffForPending(
-        nowEpochSeconds: _clock.nowEpochSeconds(),
-      );
+      // Another engine's drain on this database (a handoff) first: an op it
+      // has in flight is not this drainer's to mark, and once that drain has
+      // ended the reset re-arms it with the rest. This engine's own drain
+      // gets the reset at once.
+      final earlier = _drain == null ? _drainsByDatabase[db] : _drainBefore;
+      if (earlier != null) await earlier;
+      if (_closed) return;
+      await _drainer.resetBackoff();
       await drain();
     });
   }
@@ -428,7 +437,12 @@ final class LibreChatSyncEngine {
       // Inside the try, as a pull's: a hold that fails still clears the
       // drain.
       release = _holdDatabase?.call();
-      await before;
+      _drainBefore = before;
+      try {
+        await before;
+      } finally {
+        _drainBefore = null;
+      }
       do {
         _drainAgain = false;
         await _drainer.drain();
