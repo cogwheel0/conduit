@@ -1379,6 +1379,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
       final scope = session.scope.container;
       final model = target.model ?? displayed.model ?? '';
       account.require('the merge started');
+      // The account it runs under: its notice, when it ends, is that
+      // account's only.
+      final switches = _container.read(accountSwitchCountProvider);
       // The hold [_sessionFor] took is the merge's now; [_endMerge] lets it
       // go.
       final admitted = run;
@@ -1400,10 +1403,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
           );
       unawaited(
         merging.then<void>(
-          (_) => _endMerge(session, admitted),
+          (_) => _endMerge(session, admitted, switches: switches),
           onError: (Object error) => _endMerge(
             session,
             admitted,
+            switches: switches,
             error: error is ComparisonMergeException
                 ? error.reason.name
                 : ComparisonMergeFailure.failed.name,
@@ -1455,7 +1459,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
     );
   }
 
-  void _endMerge(_ChatSession session, _Merge run, {String? error}) {
+  void _endMerge(
+    _ChatSession session,
+    _Merge run, {
+    String? error,
+    int? switches,
+  }) {
     run.ticker?.cancel();
     run.text = _mergeText(session, run);
     if (identical(session.merge, run)) session.merge = null;
@@ -1474,7 +1483,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _release(session);
     // The merge's stored copy, as a turn's: a turn started before its pull
     // lands would have the transcript it reads replaced.
-    final synced = _announceWhenSynced(() => session.chatId ?? run.chatId);
+    final synced = _announceWhenSynced(
+      () => session.chatId ?? run.chatId,
+      switches: switches,
+    );
     session.settling = synced;
     unawaited(
       synced.whenComplete(() {

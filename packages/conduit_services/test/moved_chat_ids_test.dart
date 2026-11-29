@@ -770,6 +770,9 @@ void main() {
     final (_, now) = await movedChat();
     await turns.settled(now);
     final reads = owui.chats.holdChatReads = Completer<void>();
+    addTearDown(() {
+      if (!reads.isCompleted) reads.complete();
+    });
     owui.chats.chatReadAsked = Completer<void>();
     // A turn that fails has no answer to look for: its notice reads the
     // chat once, then tells.
@@ -803,6 +806,9 @@ void main() {
     // The read before the delete goes; the one after it, which the windows
     // are told of once it lands, waits.
     final reads = owui.chats.holdChatReads = Completer<void>();
+    addTearDown(() {
+      if (!reads.isCompleted) reads.complete();
+    });
     owui.chats
       ..chatReadsToPass = 1
       ..chatReadAsked = Completer<void>();
@@ -818,6 +824,83 @@ void main() {
     await deleting;
 
     expect(told, isNot(contains(now)));
+  });
+
+  step("a merge's notice tells the account now in charge nothing when the "
+      'account changes while it merges', () async {
+    holdSyncCycles();
+    await signIn('ada@example.com', 'pw-ada');
+    const chatId = 'chat-drawer';
+    final served = owui.chats..seed(chatId, userId: 'user-ada');
+    // A comparison already answered, as Open WebUI keeps one: two answers
+    // to one question, one per model slot.
+    final stamp = DateTime.utc(2026, 11, 20, 9).millisecondsSinceEpoch ~/ 1000;
+    Map<String, dynamic> answer(String id, int slot, String text) =>
+        <String, dynamic>{
+          'id': id,
+          'parentId': 'drawer-q',
+          'childrenIds': <String>[],
+          'role': 'assistant',
+          'content': text,
+          'model': 'kettle-model',
+          'modelIdx': slot,
+          'done': true,
+          'timestamp': stamp,
+        };
+    (served.stored[chatId]!['chat'] as Map<String, dynamic>)
+      ..['models'] = <String>['kettle-model', 'kettle-model']
+      ..['history'] = <String, dynamic>{
+        'currentId': 'drawer-a',
+        'messages': <String, dynamic>{
+          'drawer-q': <String, dynamic>{
+            'id': 'drawer-q',
+            'parentId': null,
+            'childrenIds': <String>['drawer-a', 'drawer-b'],
+            'role': 'user',
+            'content': 'Which drawer?',
+            'models': <String>['kettle-model', 'kettle-model'],
+            'timestamp': stamp,
+          },
+          'drawer-a': answer('drawer-a', 0, 'The top one.'),
+          'drawer-b': answer('drawer-b', 1, 'The bottom one.'),
+        },
+      };
+    await runtime.container
+        .read(syncEngineProvider.notifier)
+        .pullChatNow(chatId);
+    final ended = Completer<void>();
+    final untap = events.tap((event, _, payload) {
+      if (event == ConduitEvents.messagesMerge &&
+          payload['running'] == false &&
+          !ended.isCompleted) {
+        ended.complete();
+      }
+    });
+    addTearDown(untap);
+    final words = served.holdStream = Completer<void>();
+    addTearDown(() {
+      if (!words.isCompleted) words.complete();
+    });
+    await turns.merge(
+      const MergeTurn(
+        chatId: chatId,
+        messageId: 'drawer-a',
+        targetId: 'drawer-a',
+      ),
+    );
+    expect(turns.mergeRunning(chatId), isTrue);
+    final told = toldChanged();
+
+    await signIn('bob@example.com', 'pw-bob');
+    words.complete();
+    await ended.future;
+    // The engine's close waits for the notice's read, and for the sync
+    // cycle the sign-in asked for, let go now.
+    served.holdChatLists?.complete();
+    await runtime.container.read(syncEngineProvider.notifier).close();
+    await pumpEventQueue();
+
+    expect(told, isNot(contains(chatId)));
   });
 
   step('an archive and a rename by a scoped old id reach the server under '
