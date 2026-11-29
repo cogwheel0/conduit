@@ -821,8 +821,12 @@ class RpcSession {
     );
     // The count from the chat's scope, then the chat as it is afterwards.
     _on(ConduitMethodSpecs.messagesDelete, (r) async {
+      final account = _requireChats().captureAccount();
       final count = await _requireTurns().deleteMessages(r);
       if (r.dryRun) return MessagesDeleted(count: count);
+      // Deleted for the account that asked; the chat is not read under one
+      // in charge since, from its server or its database.
+      if (!account.isCurrent) return MessagesDeleted(count: count);
       return MessagesDeleted(
         count: count,
         chat: await _requireChats().get(r.chatId),

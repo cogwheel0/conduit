@@ -19,6 +19,8 @@ import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/account_scope.dart'
     show accountSwitchCountProvider;
 import 'package:drift/drift.dart' show QueryExecutor, QueryInterceptor;
+import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
+import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
@@ -140,6 +142,42 @@ void main() {
   /// opens, while one asked for meanwhile, the turn's own, returns at once.
   Future<void> drainAlreadyWaiting() =>
       runtime.container.read(syncEngineProvider.notifier).drainNow();
+
+  /// A window's connection to this daemon's chats and turns, as the Mac's
+  /// is: requests go through the protocol's handlers.
+  Future<json_rpc.Peer> rpcWindow() async {
+    final pipe = StreamChannelController<String>(sync: true);
+    final session = RpcSession(
+      sessionId: 'window',
+      channel: pipe.local,
+      system: SystemService(
+        paths: testDaemonPaths,
+        platform: 'macos',
+        daemonVersion: '0.0.0-test',
+        requestStop: (_) => fail('nothing here should stop the daemon'),
+      ),
+      events: events,
+      services: () => CoreServices(chats: chats, turns: turns),
+    );
+    unawaited(session.listen());
+    final peer = json_rpc.Peer(pipe.foreign);
+    unawaited(peer.listen());
+    addTearDown(() async {
+      await peer.close();
+      await session.close();
+    });
+    await peer.sendRequest(
+      ConduitMethods.systemHandshake,
+      const HandshakeRequest(
+        protocolVersion: kConduitProtocolVersion,
+        clientName: 'test',
+        clientVersion: '0.0.0',
+        windowKind: WindowKind.headless,
+        locale: 'en',
+      ).toJson(),
+    );
+    return peer;
+  }
 
   /// A test whose waits on the turns' clock pass as it runs.
   void step(String name, Future<void> Function() body) =>
@@ -901,6 +939,42 @@ void main() {
     await pumpEventQueue();
 
     expect(told, isNot(contains(chatId)));
+  });
+
+  step('a message delete the server makes as the account changes is answered '
+      'as done, and reads nothing under the account now in charge', () async {
+    holdSyncCycles();
+    await signIn('ada@example.com', 'pw-ada');
+    final (_, now) = await movedChat();
+    await turns.settled(now);
+    final answer = (await chats.get(now))!.messages.last;
+    final window = await rpcWindow();
+    final deletes = owui.chats.holdMessageDeletes = Completer<void>();
+    addTearDown(() {
+      if (!deletes.isCompleted) deletes.complete();
+    });
+    owui.chats.messageDeleteAsked = Completer<void>();
+
+    final deleting = window.sendRequest(
+      ConduitMethods.messagesDelete,
+      DeleteMessages(chatId: now, messageIds: <String>[answer.id]).toJson(),
+    );
+    await owui.chats.messageDeleteAsked.future;
+    await signIn('bob@example.com', 'pw-bob');
+    final reads = owui.requests.length;
+    owui.chats.holdMessageDeletes = null;
+    deletes.complete();
+
+    final done = MessagesDeleted.fromJson(
+      (await deleting as Map).cast<String, dynamic>(),
+    );
+    expect(done.count, 1);
+    expect(done.chat, isNull);
+    expect(owui.chats.deletedMessages, contains('$now/${answer.id}'));
+    expect(
+      owui.requests.skip(reads),
+      isNot(contains('GET /api/v1/chats/$now')),
+    );
   });
 
   step('an archive and a rename by a scoped old id reach the server under '
