@@ -401,113 +401,87 @@ void main() {
     check((await db.chatsDao.getChat('c1'))!.dirty).isTrue();
   });
 
-  test('an edit whose push was under way as the connection came back, and '
-      'failed, goes again in that drain, not after its backoff', () async {
-    // A clock that does not move: the push's backoff never runs out here.
-    final stopped = LibreChatSyncEngine(
-      db: db,
-      api: engine.api,
-      backoff: Backoff(jitter: () => 0),
-      clock: _StoppedClock(seconds(now)),
-    );
-    addTearDown(stopped.close);
-    fake.addConversation('c1', title: 'Old', updatedAt: now);
-    await stopped.pull();
-    await db.chatsDao.updateEnvelopeWithOutbox(
-      'c1',
-      title: const Value('New'),
-      enqueue: true,
-    );
-    final reached = Completer<void>();
-    final release = Completer<void>();
-    var renames = 0;
-    fake.on('POST', '/api/convos/update', (request, _) async {
-      if (renames++ == 0) {
-        reached.complete();
-        await release.future;
-        return FakeLibreChatResponse.json({'message': 'Down'}, statusCode: 503);
-      }
-      final arg = (request.data as Map)['arg'] as Map;
-      fake.conversations['c1']!['title'] = arg['title'];
-      return FakeLibreChatResponse.json(fake.conversations['c1']!);
-    });
-
-    final draining = stopped.drain();
-    await reached.future;
-    final regained = stopped.drainNow();
-    release.complete();
-    await Future.wait([draining, regained]);
-
-    check(renames).equals(2);
-    check(fake.conversations['c1']!['title']).equals('New');
-  });
-
-  for (final closedMeanwhile in [false, true]) {
-    test(
-      closedMeanwhile
-          ? 'an engine closed while its reconnect waits for another engine\'s '
-                'drain ends once that drain does, and drains nothing'
-          : 'an edit another engine on the database was pushing as the '
-                'connection came back, and failed, goes again in the new engine\'s '
-                'drain',
-      () async {
-        // Clocks that do not move: the push's backoff never runs out here.
-        final clock = _StoppedClock(seconds(now));
-        final leaving = LibreChatSyncEngine(
-          db: db,
-          api: engine.api,
-          backoff: Backoff(jitter: () => 0),
-          clock: clock,
-        );
-        fake.addConversation('c1', title: 'Old', updatedAt: now);
-        await leaving.pull();
-        await db.chatsDao.updateEnvelopeWithOutbox(
-          'c1',
-          title: const Value('New'),
-          enqueue: true,
-        );
-        final reached = Completer<void>();
-        final release = Completer<void>();
-        var renames = 0;
-        fake.on('POST', '/api/convos/update', (request, _) async {
-          if (renames++ == 0) {
-            reached.complete();
-            await release.future;
-            return FakeLibreChatResponse.json({
-              'message': 'Down',
-            }, statusCode: 503);
-          }
-          final arg = (request.data as Map)['arg'] as Map;
-          fake.conversations['c1']!['title'] = arg['title'];
-          return FakeLibreChatResponse.json(fake.conversations['c1']!);
-        });
-        final draining = leaving.drain();
-        await reached.future;
-
-        // The account is left and returned to while the rename is out, and the
-        // connection comes back for the engine that now has the database.
-        leaving.close();
-        final back = LibreChatSyncEngine(
-          db: db,
-          api: engine.api,
-          backoff: Backoff(jitter: () => 0),
-          clock: clock,
-        );
-        addTearDown(back.close);
-        final regained = back.drainNow();
-        await pumpEventQueue();
-        final closing = closedMeanwhile ? back.close() : Future<void>.value();
-        release.complete();
-        await Future.wait([draining, regained, closing]);
-
-        if (closedMeanwhile) {
-          check(renames).equals(1);
-          return;
+  // The connection comes back while a rename's push is out, and that push
+  // then fails: for the engine that sent it, for one handed the database
+  // meanwhile, and for one closed as it waits for the first.
+  for (final (name, handedOver, closedMeanwhile) in [
+    (
+      'an edit whose push was under way as the connection came back, and '
+          'failed, goes again in that drain, not after its backoff',
+      false,
+      false,
+    ),
+    (
+      'an edit another engine on the database was pushing as the connection '
+          'came back, and failed, goes again in the new engine\'s drain',
+      true,
+      false,
+    ),
+    (
+      'an engine closed while its reconnect waits for another engine\'s '
+          'drain ends once that drain does, and drains nothing',
+      true,
+      true,
+    ),
+  ]) {
+    test(name, () async {
+      // A clock that does not move: the push's backoff never runs out here.
+      final clock = _StoppedClock(seconds(now));
+      LibreChatSyncEngine stoppedEngine() => LibreChatSyncEngine(
+        db: db,
+        api: engine.api,
+        backoff: Backoff(jitter: () => 0),
+        clock: clock,
+      );
+      final first = stoppedEngine();
+      addTearDown(first.close);
+      fake.addConversation('c1', title: 'Old', updatedAt: now);
+      await first.pull();
+      await db.chatsDao.updateEnvelopeWithOutbox(
+        'c1',
+        title: const Value('New'),
+        enqueue: true,
+      );
+      final reached = Completer<void>();
+      final release = Completer<void>();
+      var renames = 0;
+      fake.on('POST', '/api/convos/update', (request, _) async {
+        if (renames++ == 0) {
+          reached.complete();
+          await release.future;
+          return FakeLibreChatResponse.json({
+            'message': 'Down',
+          }, statusCode: 503);
         }
-        check(renames).equals(2);
-        check(fake.conversations['c1']!['title']).equals('New');
-      },
-    );
+        final arg = (request.data as Map)['arg'] as Map;
+        fake.conversations['c1']!['title'] = arg['title'];
+        return FakeLibreChatResponse.json(fake.conversations['c1']!);
+      });
+      final draining = first.drain();
+      await reached.future;
+
+      // Handed over: the account is left and returned to while the rename is
+      // out, and the connection comes back for the engine that now has the
+      // database.
+      var reconnecting = first;
+      final ending = <Future<void>>[draining];
+      if (handedOver) {
+        ending.add(first.close());
+        reconnecting = stoppedEngine();
+        addTearDown(reconnecting.close);
+      }
+      ending.add(reconnecting.drainNow());
+      if (closedMeanwhile) ending.add(reconnecting.close());
+      release.complete();
+      await Future.wait(ending);
+
+      if (closedMeanwhile) {
+        check(renames).equals(1);
+        return;
+      }
+      check(renames).equals(2);
+      check(fake.conversations['c1']!['title']).equals('New');
+    });
   }
 
   test('a pull while a push is out keeps what the push recorded', () async {
