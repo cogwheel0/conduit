@@ -763,6 +763,63 @@ void main() {
     held.complete();
   });
 
+  step("a turn's notice in a stored chat tells the account now in charge "
+      'nothing once the account changes while it reads the chat', () async {
+    holdSyncCycles();
+    await signIn('ada@example.com', 'pw-ada');
+    final (_, now) = await movedChat();
+    await turns.settled(now);
+    final reads = owui.chats.holdChatReads = Completer<void>();
+    owui.chats.chatReadAsked = Completer<void>();
+    // A turn that fails has no answer to look for: its notice reads the
+    // chat once, then tells.
+    final next = await turns.send(
+      SendTurn(model: model, text: 'fail', chatId: now),
+    );
+    await finished(now, messageId: next.assistantMessageId);
+    await owui.chats.chatReadAsked.future;
+    final told = toldChanged();
+
+    await signIn('bob@example.com', 'pw-bob');
+    owui.chats.holdChatReads = null;
+    reads.complete();
+    // The engine's close waits for the read, and for the sync cycle the
+    // sign-in asked for, let go now; what the notice does after the read
+    // follows it at once.
+    owui.chats.holdChatLists?.complete();
+    await runtime.container.read(syncEngineProvider.notifier).close();
+    await pumpEventQueue();
+
+    expect(told, isNot(contains(now)));
+  });
+
+  step('a message delete in a stored chat tells the account now in charge '
+      'nothing once the account changes while it reads the chat', () async {
+    holdSyncCycles();
+    await signIn('ada@example.com', 'pw-ada');
+    final (_, now) = await movedChat();
+    await turns.settled(now);
+    final answer = (await chats.get(now))!.messages.last;
+    // The read before the delete goes; the one after it, which the windows
+    // are told of once it lands, waits.
+    final reads = owui.chats.holdChatReads = Completer<void>();
+    owui.chats
+      ..chatReadsToPass = 1
+      ..chatReadAsked = Completer<void>();
+
+    final deleting = turns.deleteMessages(
+      DeleteMessages(chatId: now, messageIds: <String>[answer.id]),
+    );
+    await owui.chats.chatReadAsked.future;
+    final told = toldChanged();
+    await signIn('bob@example.com', 'pw-bob');
+    owui.chats.holdChatReads = null;
+    reads.complete();
+    await deleting;
+
+    expect(told, isNot(contains(now)));
+  });
+
   step('an archive and a rename by a scoped old id reach the server under '
       'the raw current id', () async {
     await signIn('ada@example.com', 'pw-ada');

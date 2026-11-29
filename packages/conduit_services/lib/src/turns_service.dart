@@ -1276,9 +1276,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
       if (temporary.contains(chatId())) {
         temporary.replace(chatId(), session.scope.messages);
         _announce(chatId());
-      } else {
+      } else if (account.isCurrent) {
+        // Deleted; another account in charge since is told nothing of it.
         await _pull(chatId());
-        _announce(chatId());
+        if (account.isCurrent) _announce(chatId());
       }
       return count;
     } finally {
@@ -1564,6 +1565,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// only refuses what cannot be rated and tells the windows afterwards, so
   /// the thumb comes back from the stored copy like everything else does.
   Future<void> rate(RateTurn request) async {
+    final switches = _container.read(accountSwitchCountProvider);
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
     }
@@ -1592,7 +1594,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       );
     } finally {
       // Rated only on the server's copy, so by its id, which never moves.
-      unawaited(_announceWhenSynced(() => request.chatId));
+      unawaited(_announceWhenSynced(() => request.chatId, switches: switches));
     }
   }
 
@@ -3288,6 +3290,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _Turn turn, {
     required bool failed,
   }) async {
+    // The account the turn ran under, before the wait for its send.
+    final switches = _container.read(accountSwitchCountProvider);
     // A direct or Hermes send settles once its answer is stored. This
     // turn's own send: a queued message may already have put its own in
     // [session.pending], and it waits for this settle to start.
@@ -3324,6 +3328,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             ? turn.chatId
             : (session.scope.conversation?.id ?? turn.chatId),
         answerId: failed ? null : turn.messageId,
+        switches: switches,
       );
     }
     // Only this turn's: a queued send installed meanwhile keeps its own,
@@ -4690,16 +4695,23 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   /// [chatId] is read at each use: a chat made here may move to its server
   /// id while the pulls wait.
+  ///
+  /// [switches] is the count of account changes as the notice began, when
+  /// that was before the caller's own wait; otherwise read now. Once another
+  /// account is in charge, nothing more is pulled or told.
   Future<void> _announceWhenSynced(
     String Function() chatId, {
     String? answerId,
+    int? switches,
   }) async {
+    final asOf = switches ?? _container.read(accountSwitchCountProvider);
+    bool over() =>
+        _disposed || _container.read(accountSwitchCountProvider) != asOf;
     // A drain that another caller started may be storing it: told under
     // the id that gives it, once that drain has tried. The settle does not
     // wait for it, so the chat's next turn starts at once, as it did; an
     // account in charge since is told nothing.
     if (TemporaryChats.isTemporary(chatId())) {
-      final switches = _container.read(accountSwitchCountProvider);
       final made = chatId();
       unawaited(() async {
         try {
@@ -4715,10 +4727,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             error: error,
           );
         }
-        if (_disposed ||
-            _container.read(accountSwitchCountProvider) != switches) {
-          return;
-        }
+        if (over()) return;
         // Where it went is read from the account's record of the move:
         // its scope, which would say, may be gone by now (a version choice
         // lets it go, as its own linger does).
@@ -4729,7 +4738,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           // Another account's by now.
           return;
         }
-        if (_disposed) return;
+        if (over()) return;
         String current() {
           final live = chatId();
           return TemporaryChats.isTemporary(live) ? stored : live;
@@ -4740,20 +4749,20 @@ final class TurnsService implements ChatTurns, AddressReplies {
           _announce(current());
           return;
         }
-        await _announceWhenSynced(current, answerId: answerId);
+        await _announceWhenSynced(current, answerId: answerId, switches: asOf);
       }());
       return;
     }
     for (final delay in <Duration>[Duration.zero, ...syncRetryDelays]) {
       if (delay > Duration.zero) await Future<void>.delayed(delay);
-      if (_disposed) return;
+      if (over()) return;
       await _pull(chatId());
       // A disposal under way waits only for what was out as it began.
-      if (_disposed) return;
+      if (over()) return;
       // A failed turn has no answer to wait for; one pull is all it gets.
       if (answerId == null || await _hasAnswer(chatId(), answerId)) break;
     }
-    if (!_disposed) _announce(chatId());
+    if (!over()) _announce(chatId());
   }
 
   Future<void> _pull(String chatId) => _synced(() async {
