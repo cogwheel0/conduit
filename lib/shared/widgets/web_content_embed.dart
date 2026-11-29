@@ -347,7 +347,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
   bool _isLoading = true;
   bool _loadScheduled = false;
   bool _retryLoadScheduled = false;
-  String? _loadError;
+  _EmbedLoadFailure? _loadError;
   int _loadRequestId = 0;
   late bool _isExpanded;
   bool _debugHasSeededController = false;
@@ -521,7 +521,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
       }
       setState(() {
         _isLoading = false;
-        _loadError = 'Unable to load embedded content.';
+        _loadError = const _EmbedLoadFailure();
       });
       return;
     }
@@ -588,7 +588,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
         _controller = null;
         _shouldRenderWebView = false;
         _isLoading = false;
-        _loadError = 'Unable to load embedded content.';
+        _loadError = const _EmbedLoadFailure();
       });
     }
   }
@@ -738,7 +738,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
     return true;
   }
 
-  void _surfaceLoadError(int requestId, String description) {
+  void _surfaceLoadError(int requestId, _EmbedLoadFailure failure) {
     if (!mounted || requestId != _loadRequestId) {
       return;
     }
@@ -746,7 +746,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
       _controller = null;
       _shouldRenderWebView = false;
       _isLoading = false;
-      _loadError = description;
+      _loadError = failure;
     });
   }
 
@@ -803,20 +803,28 @@ class _WebContentFrameState extends State<WebContentFrame> {
       );
     }
 
-    if (_loadError != null) {
-      return _EmbedFallbackCard(source: widget.source, message: _loadError!);
+    final l10n = AppLocalizations.of(context);
+    if (_loadError case final failure?) {
+      return _EmbedFallbackCard(
+        source: widget.source,
+        message: failure.message(l10n),
+      );
     }
 
     if (!_isExpanded) {
       return _EmbedDeferredCard(
-        title: widget.previewTitle ?? 'Embedded Preview',
+        title:
+            widget.previewTitle ??
+            l10n?.embedPreviewTitle ??
+            'Embedded Preview',
         description:
             widget.previewDescription ??
             (_isRemoteUrl
                 ? (widget.source.startsWith('//')
                       ? 'https:${widget.source}'
                       : widget.source)
-                : 'Load the embedded preview when you need it.'),
+                : l10n?.embedPreviewDescription ??
+                      'Load the embedded preview when you need it.'),
         onOpen: () {
           if (!mounted) {
             return;
@@ -881,7 +889,10 @@ class _WebContentFrameState extends State<WebContentFrame> {
               )) {
                 return;
               }
-              _surfaceLoadError(requestId, error.description);
+              _surfaceLoadError(
+                requestId,
+                _EmbedLoadFailure(description: error.description),
+              );
             },
             onReceivedHttpError: (controller, request, errorResponse) {
               if (!_shouldSurfaceLoadFailure(
@@ -891,12 +902,9 @@ class _WebContentFrameState extends State<WebContentFrame> {
               )) {
                 return;
               }
-              final statusCode = errorResponse.statusCode;
               _surfaceLoadError(
                 requestId,
-                statusCode == null
-                    ? 'Unable to load embedded content.'
-                    : 'Unable to load embedded content (HTTP $statusCode).',
+                _EmbedLoadFailure(statusCode: errorResponse.statusCode),
               );
             },
             shouldOverrideUrlLoading: (controller, navigationAction) =>
@@ -1067,6 +1075,25 @@ class _EmbedLoadingCard extends StatelessWidget {
         child: Center(child: AdaptiveProgressIndicator()),
       ),
     );
+  }
+}
+
+/// Why embedded content did not load: what the web view said, the status
+/// the server answered with, or neither.
+class _EmbedLoadFailure {
+  const _EmbedLoadFailure({this.description, this.statusCode});
+
+  /// The web view's own words for a failed load, in the system's language.
+  final String? description;
+  final int? statusCode;
+
+  String message(AppLocalizations? l10n) {
+    if (description case final said? when said.isNotEmpty) return said;
+    if (statusCode case final status?) {
+      return l10n?.embedLoadFailedWithStatus(status) ??
+          'Unable to load embedded content (HTTP $status).';
+    }
+    return l10n?.embedLoadFailed ?? 'Unable to load embedded content.';
   }
 }
 
