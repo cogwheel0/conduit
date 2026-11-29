@@ -71,8 +71,13 @@ class RecordingSyncApiClient implements SyncApiClient {
   /// chatIds whose writes wait, once started, for the completer.
   final Map<String, Completer<void>> holds = <String, Completer<void>>{};
 
+  /// Completed, and cleared, as the next write starts.
+  Completer<void>? writeStarted;
+
   Future<T> _track<T>(String chatId, Future<T> Function() body) async {
     writeStarts.add(chatId);
+    writeStarted?.complete();
+    writeStarted = null;
     _active++;
     maxConcurrent = _active > maxConcurrent ? _active : maxConcurrent;
     try {
@@ -1179,8 +1184,9 @@ void main() {
       await enqueue(kind: OutboxKind.updateChat, chatId: 'c1');
       client.failuresByChat['c1'] = errors;
       final held = client.holds['c1'] = Completer<void>();
+      final started = client.writeStarted = Completer<void>();
       final draining = drainer.drain();
-      await pumpEventQueue();
+      await started.future;
       check(client.writeStarts).deepEquals(['c1']);
 
       final regained = drainer.onConnectivityRegained();
