@@ -479,17 +479,23 @@ class ConduitMarkdown {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _DeferredEmbeddedPreview(
-            placeholderHeight: _mermaidPreviewMinHeight,
-            loadActionLabel: 'Load SVG preview',
-            icon: Icons.image_outlined,
-            requiresExplicitActivation: true,
-            activationIdentity: code,
-            builder: (_) => WebContentEmbed(
-              source: code,
-              deferUntilExpanded: false,
-              initiallyExpanded: true,
-              previewTitle: _previewTitleForLanguage(language),
+          // Its words are read where it builds: the tree this sits in is
+          // kept across a change of language.
+          Builder(
+            builder: (context) => _DeferredEmbeddedPreview(
+              placeholderHeight: _mermaidPreviewMinHeight,
+              loadActionLabel:
+                  AppLocalizations.of(context)?.loadSvgPreview ??
+                  'Load SVG preview',
+              icon: Icons.image_outlined,
+              requiresExplicitActivation: true,
+              activationIdentity: code,
+              builder: (context) => WebContentEmbed(
+                source: code,
+                deferUntilExpanded: false,
+                initiallyExpanded: true,
+                previewTitle: _previewTitleForLanguage(context, language),
+              ),
             ),
           ),
         ],
@@ -503,7 +509,7 @@ class ConduitMarkdown {
     required String language,
   }) async {
     final theme = context.conduitTheme;
-    final title = _previewTitleForLanguage(language);
+    final title = _previewTitleForLanguage(context, language);
 
     if (!context.mounted) {
       return;
@@ -553,12 +559,16 @@ class ConduitMarkdown {
     );
   }
 
-  static String _previewTitleForLanguage(String language) {
+  static String _previewTitleForLanguage(
+    BuildContext context,
+    String language,
+  ) {
+    final l10n = AppLocalizations.of(context);
     final normalized = language.trim().toLowerCase();
     if (normalized == 'svg' || normalized == 'xml') {
-      return 'SVG Preview';
+      return l10n?.svgPreviewTitle ?? 'SVG Preview';
     }
-    return 'HTML Preview';
+    return l10n?.htmlPreviewTitle ?? 'HTML Preview';
   }
 
   /// Maps common language names/aliases to

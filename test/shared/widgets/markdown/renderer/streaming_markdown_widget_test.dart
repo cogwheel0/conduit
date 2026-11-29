@@ -4253,6 +4253,33 @@ $circles
     },
   );
 
+  testWidgets("an svg preview's load button follows a change of language", (
+    tester,
+  ) async {
+    final circles = List<String>.generate(
+      1800,
+      (index) => '<circle cx="${index % 100}" cy="${index % 100}" r="2" />',
+    ).join('\n');
+    final content =
+        '''
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+$circles
+</svg>
+```
+''';
+
+    await tester.pumpWidget(buildHarness(content));
+    expect(find.text('Load SVG preview'), findsOneWidget);
+
+    // The same answer, already rendered, as the app's language changes.
+    await tester.pumpWidget(buildHarness(content, locale: const Locale('de')));
+    await tester.pump();
+
+    expect(find.text('SVG-Vorschau laden'), findsOneWidget);
+    expect(find.text('Load SVG preview'), findsNothing);
+  });
+
   testWidgets('renders reasoning details inline with localized summary text', (
     tester,
   ) async {
