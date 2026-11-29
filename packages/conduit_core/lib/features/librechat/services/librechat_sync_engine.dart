@@ -394,9 +394,7 @@ final class LibreChatSyncEngine {
   Future<void> drainNow() async {
     if (_closed) return;
     await _holdingDatabase(() async {
-      await db.outboxDao.resetBackoffForPending(
-        nowEpochSeconds: _clock.nowEpochSeconds(),
-      );
+      await _drainer.resetBackoff();
       await drain();
     });
   }

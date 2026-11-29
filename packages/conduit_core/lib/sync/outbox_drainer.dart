@@ -244,14 +244,23 @@ class OutboxDrainer {
   /// now) so they re-run immediately, re-arm the parked ops that can go
   /// again, then drain (A6/A7).
   Future<void> onConnectivityRegained() async {
-    _dueOnFailure.addAll(_underWay);
-    final now = _clock.nowEpochSeconds();
-    await _db.outboxDao.resetBackoffForPending(nowEpochSeconds: now);
+    await resetBackoff();
     _parkedRechecks = 0;
     // A first drain re-arms them itself. A re-arm running now may have asked
     // before the connection returned, so another follows it.
     if (_recovered) _requestRearm(again: true);
     await drain();
+  }
+
+  /// The connection is back: every op waiting out a retry delay is due now,
+  /// and one whose attempt is under way goes again at once if that attempt
+  /// does not go through. For a host that drains this outbox its own way
+  /// once the reset is done.
+  Future<void> resetBackoff() async {
+    _dueOnFailure.addAll(_underWay);
+    await _db.outboxDao.resetBackoffForPending(
+      nowEpochSeconds: _clock.nowEpochSeconds(),
+    );
   }
 
   void _recheckParkedIfDue() {

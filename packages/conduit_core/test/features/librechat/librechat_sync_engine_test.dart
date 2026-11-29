@@ -12,6 +12,7 @@ import 'package:conduit_core/features/librechat/services/librechat_session_handl
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/features/librechat/services/librechat_sync_engine.dart';
 import 'package:conduit_core/sync/backoff.dart';
+import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
@@ -398,6 +399,47 @@ void main() {
     await engine.drain();
     check(fake.conversations['c1']!['title']).equals('A');
     check((await db.chatsDao.getChat('c1'))!.dirty).isTrue();
+  });
+
+  test('an edit whose push was under way as the connection came back, and '
+      'failed, goes again in that drain, not after its backoff', () async {
+    // A clock that does not move: the push's backoff never runs out here.
+    final stopped = LibreChatSyncEngine(
+      db: db,
+      api: engine.api,
+      backoff: Backoff(jitter: () => 0),
+      clock: _StoppedClock(seconds(now)),
+    );
+    addTearDown(stopped.close);
+    fake.addConversation('c1', title: 'Old', updatedAt: now);
+    await stopped.pull();
+    await db.chatsDao.updateEnvelopeWithOutbox(
+      'c1',
+      title: const Value('New'),
+      enqueue: true,
+    );
+    final reached = Completer<void>();
+    final release = Completer<void>();
+    var renames = 0;
+    fake.on('POST', '/api/convos/update', (request, _) async {
+      if (renames++ == 0) {
+        reached.complete();
+        await release.future;
+        return FakeLibreChatResponse.json({'message': 'Down'}, statusCode: 503);
+      }
+      final arg = (request.data as Map)['arg'] as Map;
+      fake.conversations['c1']!['title'] = arg['title'];
+      return FakeLibreChatResponse.json(fake.conversations['c1']!);
+    });
+
+    final draining = stopped.drain();
+    await reached.future;
+    final regained = stopped.drainNow();
+    release.complete();
+    await Future.wait([draining, regained]);
+
+    check(renames).equals(2);
+    check(fake.conversations['c1']!['title']).equals('New');
   });
 
   test('a pull while a push is out keeps what the push recorded', () async {
@@ -1387,4 +1429,14 @@ void main() {
     check(ops).length.equals(1);
     check(ops.single.attempts).equals(1);
   });
+}
+
+/// A sync clock held at [now] seconds.
+final class _StoppedClock implements SyncClock {
+  const _StoppedClock(this.now);
+
+  final int now;
+
+  @override
+  int nowEpochSeconds() => now;
 }
