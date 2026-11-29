@@ -1867,6 +1867,63 @@ void main() {
       await draining;
     });
 
+    // The create waits behind another chat's save the drain is held on: what
+    // lets that save go, once the drain has it.
+    Future<(SyncEngine, Future<void>, Completer<void>)> drainHeldOnOtherChat()
+    async {
+      await seedOtherChatSave();
+      final engine = makeContainer(
+        clockBuilder: (_) => const _FixedClock(1000),
+      ).read(syncEngineProvider.notifier);
+      final otherSave = Completer<void>();
+      final saving = Completer<void>();
+      client
+        ..updateChatGate = otherSave.future
+        ..onUpdateChat = (_, _) {
+          if (!saving.isCompleted) saving.complete();
+        };
+      final draining = engine.drainOutbox();
+      await saving.future;
+      return (engine, draining, otherSave);
+    }
+
+    test('returns at once for a create already put off: the running drain '
+        'passes it over', () async {
+      final (engine, draining, otherSave) = await drainHeldOnOtherChat();
+      await seedLocalCreate('local:c1', contentHash: 'h1');
+      final op = (await db.outboxDao.pendingForChat('local:c1')).single;
+      await db.outboxDao.markOfflineDeferred(op.seq, nextAttemptAt: 1060);
+
+      var tried = false;
+      final waiting = engine
+          .untilCreateTried('local:c1')
+          .whenComplete(() => tried = true);
+      await pumpEventQueue();
+      check(tried).isTrue();
+
+      otherSave.complete();
+      await Future.wait([waiting, draining]);
+    });
+
+    test('goes on waiting when the connection coming back re-arms the '
+        'create: it has not been tried', () async {
+      final (engine, draining, otherSave) = await drainHeldOnOtherChat();
+      await seedLocalCreate('local:c1', contentHash: 'h1');
+
+      var tried = false;
+      final waiting = engine
+          .untilCreateTried('local:c1')
+          .whenComplete(() => tried = true);
+      await pumpEventQueue();
+      check(tried).isFalse();
+      await db.outboxDao.resetBackoffForPending(nowEpochSeconds: 1000);
+      await pumpEventQueue();
+      check(tried).isFalse();
+
+      otherSave.complete();
+      await Future.wait([waiting, draining]);
+    });
+
     test('ends when the create fails, leaving the op for later', () async {
       await seedLocalCreate('local:c1', contentHash: 'h1');
       final engine = makeContainer().read(syncEngineProvider.notifier);

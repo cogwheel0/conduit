@@ -568,8 +568,9 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   /// Waits until chat [chatId], made here and not yet stored by the server,
   /// has had its creation tried by the drain running now: its create op
   /// done, failed or put off, or that drain over, whichever comes first.
-  /// Returns at once when no drain runs or the chat has no create op left:
-  /// nothing is storing it now, and it keeps the id it has.
+  /// Returns at once when no drain runs, the chat has no create op left, or
+  /// its create is put off already (the drain passes it over): nothing is
+  /// storing it now, and it keeps the id it has.
   ///
   /// For a caller that needs the chat's stored id after another drain took
   /// the one it asked for (which returns at once while a drain runs).
@@ -577,9 +578,17 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     if (_closed || !isTemporaryChat(chatId)) return;
     final drained = _drainer?.whenDrained;
     final db = _boundDb;
-    if (drained == null || db == null) return;
+    final clock = _boundClock;
+    if (drained == null || db == null || clock == null) return;
+    // Put off: not to be tried before a later time. A re-arm (the
+    // connection back, a manual retry) sets the time to now, which is not.
+    bool putOff(OutboxOp op) {
+      final next = op.nextAttemptAt;
+      return next != null && next > clock.nowEpochSeconds();
+    }
+
     final create = await db.outboxDao.liveCreateForChat(chatId);
-    if (create == null) return;
+    if (create == null || putOff(create)) return;
     final tried = Completer<void>();
     void end([Object? _]) {
       if (!tried.isCompleted) tried.complete();
@@ -592,7 +601,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
             if (op == null ||
                 op.status == OutboxStatus.failed ||
                 op.attempts != create.attempts ||
-                op.nextAttemptAt != create.nextAttemptAt) {
+                putOff(op)) {
               end();
             }
           },
