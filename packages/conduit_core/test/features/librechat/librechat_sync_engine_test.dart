@@ -12,6 +12,7 @@ import 'package:conduit_core/features/librechat/services/librechat_session_handl
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/features/librechat/services/librechat_sync_engine.dart';
 import 'package:conduit_core/sync/backoff.dart';
+import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
@@ -399,6 +400,89 @@ void main() {
     check(fake.conversations['c1']!['title']).equals('A');
     check((await db.chatsDao.getChat('c1'))!.dirty).isTrue();
   });
+
+  // The connection comes back while a rename's push is out, and that push
+  // then fails: for the engine that sent it, for one handed the database
+  // meanwhile, and for one closed as it waits for the first.
+  for (final (name, handedOver, closedMeanwhile) in [
+    (
+      'an edit whose push was under way as the connection came back, and '
+          'failed, goes again in that drain, not after its backoff',
+      false,
+      false,
+    ),
+    (
+      'an edit another engine on the database was pushing as the connection '
+          'came back, and failed, goes again in the new engine\'s drain',
+      true,
+      false,
+    ),
+    (
+      'an engine closed while its reconnect waits for another engine\'s '
+          'drain ends once that drain does, and drains nothing',
+      true,
+      true,
+    ),
+  ]) {
+    test(name, () async {
+      // A clock that does not move: the push's backoff never runs out here.
+      final clock = _StoppedClock(seconds(now));
+      LibreChatSyncEngine stoppedEngine() => LibreChatSyncEngine(
+        db: db,
+        api: engine.api,
+        backoff: Backoff(jitter: () => 0),
+        clock: clock,
+      );
+      final first = stoppedEngine();
+      addTearDown(first.close);
+      fake.addConversation('c1', title: 'Old', updatedAt: now);
+      await first.pull();
+      await db.chatsDao.updateEnvelopeWithOutbox(
+        'c1',
+        title: const Value('New'),
+        enqueue: true,
+      );
+      final reached = Completer<void>();
+      final release = Completer<void>();
+      var renames = 0;
+      fake.on('POST', '/api/convos/update', (request, _) async {
+        if (renames++ == 0) {
+          reached.complete();
+          await release.future;
+          return FakeLibreChatResponse.json({
+            'message': 'Down',
+          }, statusCode: 503);
+        }
+        final arg = (request.data as Map)['arg'] as Map;
+        fake.conversations['c1']!['title'] = arg['title'];
+        return FakeLibreChatResponse.json(fake.conversations['c1']!);
+      });
+      final draining = first.drain();
+      await reached.future;
+
+      // Handed over: the account is left and returned to while the rename is
+      // out, and the connection comes back for the engine that now has the
+      // database.
+      var reconnecting = first;
+      final ending = <Future<void>>[draining];
+      if (handedOver) {
+        ending.add(first.close());
+        reconnecting = stoppedEngine();
+        addTearDown(reconnecting.close);
+      }
+      ending.add(reconnecting.drainNow());
+      if (closedMeanwhile) ending.add(reconnecting.close());
+      release.complete();
+      await Future.wait(ending);
+
+      if (closedMeanwhile) {
+        check(renames).equals(1);
+        return;
+      }
+      check(renames).equals(2);
+      check(fake.conversations['c1']!['title']).equals('New');
+    });
+  }
 
   test('a pull while a push is out keeps what the push recorded', () async {
     fake.addConversation('c1', title: 'A', updatedAt: now);
@@ -1387,4 +1471,14 @@ void main() {
     check(ops).length.equals(1);
     check(ops.single.attempts).equals(1);
   });
+}
+
+/// A sync clock held at [now] seconds.
+final class _StoppedClock implements SyncClock {
+  const _StoppedClock(this.now);
+
+  final int now;
+
+  @override
+  int nowEpochSeconds() => now;
 }
