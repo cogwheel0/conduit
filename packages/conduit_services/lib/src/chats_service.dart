@@ -1134,6 +1134,10 @@ final class ChatsService {
     // scope left from that answer holds the branch it showed.
     await turns?.settled(request.chatId);
     turns?.forgetIdle(request.chatId);
+    // A chat made here that a drain is storing goes as the chat it becomes.
+    await _container
+        .read(syncEngineProvider.notifier)
+        .untilCreateTried(await _current(request.chatId));
     var loadedAs = await _current(request.chatId);
     var conversation = await _load(loadedAs);
     Future<String> select() async {

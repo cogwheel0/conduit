@@ -229,6 +229,13 @@ class FakeSyncApiClient implements SyncApiClient {
     }
   }
 
+  /// Called as each [createChat] starts.
+  void Function()? onCreateChat;
+
+  /// How many of the next [createChat] calls throw a retryable transport
+  /// error.
+  int failCreateChats = 0;
+
   @override
   Future<Map<String, dynamic>> createChat(
     Map<String, dynamic> chatBlob, {
@@ -236,10 +243,15 @@ class FakeSyncApiClient implements SyncApiClient {
   }) async {
     createChatCalls++;
     createChatStarts.add(chatBlob['__localId'] as String? ?? 'create');
+    onCreateChat?.call();
     await Future<void>.delayed(Duration.zero);
     final gate = createChatGate;
     if (gate != null) {
       await gate;
+    }
+    if (failCreateChats > 0) {
+      failCreateChats--;
+      throw StateError('injected create failure');
     }
     return server.createChat(chatBlob, folderId: folderId);
   }

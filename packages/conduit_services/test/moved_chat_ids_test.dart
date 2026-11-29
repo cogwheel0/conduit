@@ -115,16 +115,20 @@ void main() {
   });
 
   /// The sync cycles a sign-in or a turn asks for, on a timer of the wall
-  /// clock, wait at the chat list from now on: none drains the outbox or
-  /// reads a chat while the test orders those itself. What this leaves
-  /// untested: a drain asked for while another runs returns at once, before
-  /// what it was asked for is sent.
+  /// clock, wait at the chat list from now on: none reads or looks up a chat,
+  /// or moves one, while the test holds or follows those itself.
   void holdSyncCycles() {
     final lists = owui.chats.holdChatLists = Completer<void>();
     addTearDown(() {
       if (!lists.isCompleted) lists.complete();
     });
   }
+
+  /// A drain asked for now, which waits at the outbox gate ahead of any the
+  /// test makes next: the one that stores a chat made here once the gate
+  /// opens, while one asked for meanwhile, the turn's own, returns at once.
+  Future<void> drainAlreadyWaiting() =>
+      runtime.container.read(syncEngineProvider.notifier).drainNow();
 
   /// A test whose waits on the turns' clock pass as it runs.
   void step(String name, Future<void> Function() body) =>
@@ -500,13 +504,13 @@ void main() {
 
   step('a branch chosen in a chat made here, whose drain moves it, is told '
       'under its current id, and made again there', () async {
-    holdSyncCycles();
     await signIn('ada@example.com', 'pw-ada');
+    final storing = drainAlreadyWaiting();
     final old = await localChat();
     final transcript = (await chats.get(old))!.messages;
     final answer = transcript.last;
     final moved = remapOf(old);
-    // Its own drain stores the chat, which moves it.
+    // A drain that was waiting already stores the chat, which moves it.
     reachServer();
     final told = toldChanged();
     // The server shows another message as the chat's current one at the
@@ -540,6 +544,53 @@ void main() {
     expect(told.last, now);
     expect(checks, greaterThan(1));
     expect(history()['currentId'], answer.id);
+    await storing;
+  });
+
+  /// A chat made here whose create, by a drain that was already waiting,
+  /// is held at the server: the turn's notice waits for it.
+  Future<String> creationHeld() async {
+    final storing = drainAlreadyWaiting();
+    owui.chats.holdNewChats = Completer<void>();
+    final old = await localChat();
+    reachServer();
+    await owui.chats.newChatAsked.future;
+    unawaited(storing.catchError((Object _) {}));
+    return old;
+  }
+
+  step('a chat made here that another drain is storing as the account '
+      'changes tells the account now in charge nothing of it', () async {
+    await signIn('ada@example.com', 'pw-ada');
+    final old = await creationHeld();
+    final told = toldChanged();
+
+    final bob = await signIn('bob@example.com', 'pw-bob');
+    owui.chats.holdNewChats!.complete();
+    await runtime.container.read(syncEngineProvider.notifier).drainNow();
+    await pumpEventQueue();
+
+    expect(bob, isNotEmpty);
+    expect(told, isNot(contains(old)));
+    expect(told.where((id) => id.startsWith('chat-')), isEmpty);
+  });
+
+  step('a chat made here that another drain is storing as the daemon stops '
+      'is told under the id it has', () async {
+    await signIn('ada@example.com', 'pw-ada');
+    final old = await creationHeld();
+    final told = Completer<void>();
+    final untap = events.tap((event, _, payload) {
+      if (event == ConduitEvents.chatsChanged &&
+          payload['chatId'] == old &&
+          !told.isCompleted) {
+        told.complete();
+      }
+    });
+    addTearDown(untap);
+
+    runtime.beginShutdown();
+    await told.future;
   });
 
   step('an archive and a rename by a scoped old id reach the server under '
@@ -622,6 +673,7 @@ void main() {
         'the account in charge nothing of it', () async {
       holdSyncCycles();
       await signIn('ada@example.com', 'pw-ada');
+      final storing = drainAlreadyWaiting();
       final told = <Object?>[];
       final untap = events.tap((event, _, payload) {
         if (event == ConduitEvents.chatsChanged) told.add(payload);
@@ -630,11 +682,12 @@ void main() {
       final (old, now) = await movedChat();
       bool toldOf(Object? payload) =>
           payload is Map && payload['chatId'] == now;
+      bool toldOfOld(Object? payload) =>
+          payload is Map && payload['chatId'] == old;
       // The turn that made the chat tells of it before the rename, whose own
-      // word is the one looked for: under its old id when a drain already
-      // running stores it, since the turn's own drain then returns at once.
-      bool turnTold(Object? payload) =>
-          toldOf(payload) || (payload is Map && payload['chatId'] == old);
+      // word is the one looked for: under the id it is stored under, though
+      // another drain stored it.
+      bool turnTold(Object? payload) => toldOf(payload) || toldOfOld(payload);
       if (!told.any(turnTold)) {
         final settled = Completer<void>();
         final untapSettled = events.tap((event, _, payload) {
@@ -647,6 +700,8 @@ void main() {
         await settled.future;
         untapSettled();
       }
+      expect(told.where(toldOfOld), isEmpty);
+      await storing;
       told.clear();
       final reread = owui.chats.holdChatReads = Completer<void>();
       owui.chats.chatReadAsked = Completer<void>();

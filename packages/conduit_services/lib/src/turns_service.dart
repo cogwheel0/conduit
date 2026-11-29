@@ -4694,6 +4694,18 @@ final class TurnsService implements ChatTurns, AddressReplies {
     String Function() chatId, {
     String? answerId,
   }) async {
+    // A drain that another caller started may be storing it: told under
+    // the id that gives it. Another account in charge since is told nothing.
+    if (TemporaryChats.isTemporary(chatId())) {
+      final switches = _container.read(accountSwitchCountProvider);
+      await _container
+          .read(syncEngineProvider.notifier)
+          .untilCreateTried(chatId());
+      if (_disposed ||
+          _container.read(accountSwitchCountProvider) != switches) {
+        return;
+      }
+    }
     // Nothing to pull for a chat the server never stored.
     if (TemporaryChats.isTemporary(chatId())) {
       _announce(chatId());
