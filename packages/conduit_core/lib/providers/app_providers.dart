@@ -110,6 +110,8 @@ import 'package:drift/drift.dart' show Value;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/chats_dao.dart' show ChatListEntry;
 
+import 'package:conduit_core/database/database_manager.dart'
+    show DatabaseLifetimeLease, DatabaseManager;
 import 'package:conduit_core/database/database_provider.dart';
 
 import 'package:conduit_core/providers/host_ports.dart';

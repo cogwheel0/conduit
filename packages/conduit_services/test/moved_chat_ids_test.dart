@@ -353,6 +353,10 @@ void main() {
     holdSyncCycles();
     final ada = await signIn('ada@example.com', 'pw-ada');
     final (old, now) = await movedChat();
+    // Nothing else holds the account's database open as the account
+    // changes: the turn that made the chat, and the drain it waited for,
+    // are over.
+    await turns.settled(now);
 
     final lookup = moves.held = Completer<void>();
     // Whatever the batch leaves unhandled lands here, not in the test.

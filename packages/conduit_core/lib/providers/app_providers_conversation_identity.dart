@@ -191,9 +191,24 @@ FutureOr<String> currentChatId(dynamic ref, String chatId) {
     return raw;
   }
   if (location == null) return raw;
+  // Read under a lease, as the account's other reads are: an account change
+  // closes the database only once the read is over. One already closing is
+  // another account's turn, and nothing of it is read.
+  DatabaseLifetimeLease? lease;
+  try {
+    final DatabaseManager databases = ref.read(databaseManagerProvider);
+    lease = databases.tryAcquireLease(location.database);
+    if (lease == null &&
+        databases.serverIdForDatabase(location.database) != null) {
+      return Future<String>.value(raw);
+    }
+  } on Object {
+    // An unmanaged database (a test's) has no lifetime to hold.
+  }
   return repository
       .resolveCommittedChatRemapTarget(location, recordedChatId: raw)
-      .then((moved) => moved ?? raw);
+      .then((moved) => moved ?? raw)
+      .whenComplete(() => lease?.release());
 }
 
 ChatStorageKind? chatStorageKindOf(Conversation? conversation) {
