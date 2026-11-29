@@ -400,7 +400,8 @@ final class ChatsService {
   final EventBus? _events;
   final DateTime Function() _now;
 
-  /// How the branch check waits ([_confirmBranch]).
+  /// How the branch check waits ([_confirmBranch]), and how a version
+  /// choice's wait for a chat being stored is capped ([_createWait]).
   final Future<void> Function(Duration) _pause;
 
   /// How long a version choice waits for a chat made here that another
@@ -1140,13 +1141,16 @@ final class ChatsService {
     turns?.forgetIdle(request.chatId);
     // A chat made here that a drain is storing goes as the chat it becomes,
     // for as long as a create takes; past that, as it is.
-    await Future.any<void>([
-      _container
-          .read(syncEngineProvider.notifier)
-          .untilCreateTried(await _current(request.chatId))
-          .catchError((Object _) {}),
-      _pause(_createWait),
-    ]);
+    final made = await _current(request.chatId);
+    if (TemporaryChats.isTemporary(made)) {
+      await Future.any<void>([
+        _container
+            .read(syncEngineProvider.notifier)
+            .untilCreateTried(made)
+            .catchError((Object _) {}),
+        _pause(_createWait),
+      ]);
+    }
     var loadedAs = await _current(request.chatId);
     var conversation = await _load(loadedAs);
     Future<String> select() async {
