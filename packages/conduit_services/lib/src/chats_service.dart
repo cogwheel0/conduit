@@ -403,6 +403,10 @@ final class ChatsService {
   /// How the branch check waits ([_confirmBranch]).
   final Future<void> Function(Duration) _pause;
 
+  /// How long a version choice waits for a chat made here that another
+  /// drain is storing: one request's worth, not that drain's other work.
+  static const Duration _createWait = Duration(seconds: 5);
+
   /// The same memory `TurnsService` writes temporary conversations to.
   final TemporaryChats _temporary;
 
@@ -1134,10 +1138,15 @@ final class ChatsService {
     // scope left from that answer holds the branch it showed.
     await turns?.settled(request.chatId);
     turns?.forgetIdle(request.chatId);
-    // A chat made here that a drain is storing goes as the chat it becomes.
-    await _container
-        .read(syncEngineProvider.notifier)
-        .untilCreateTried(await _current(request.chatId));
+    // A chat made here that a drain is storing goes as the chat it becomes,
+    // for as long as a create takes; past that, as it is.
+    await Future.any<void>([
+      _container
+          .read(syncEngineProvider.notifier)
+          .untilCreateTried(await _current(request.chatId))
+          .catchError((Object _) {}),
+      _pause(_createWait),
+    ]);
     var loadedAs = await _current(request.chatId);
     var conversation = await _load(loadedAs);
     Future<String> select() async {

@@ -47,9 +47,11 @@ void main() {
   late _DrainGate outbox;
   late StepClock clock;
   Future<void> Function()? beforeBranchCheck;
+  Completer<void>? capAsked;
 
   setUp(() async {
     beforeBranchCheck = null;
+    capAsked = null;
     heard = <EventEnvelope>[];
     temporary = Directory.systemTemp.createTempSync('moved-chat-ids');
     addTearDown(() => temporary.deleteSync(recursive: true));
@@ -93,11 +95,19 @@ void main() {
     addTearDown(accounts.dispose);
     auth = AuthService(runtime.container);
     addTearDown(auth.dispose);
-    // The branch check's waits pass at once: no test waits on real time.
+    // The branch check's waits pass at once, and a cap on another wait ends
+    // only when a test moves the turns' clock: no test waits on real time.
     chats = ChatsService(
       runtime.container,
       events: events,
-      pause: (_) async => await beforeBranchCheck?.call(),
+      pause: (duration) async {
+        if (duration >= const Duration(seconds: 1)) {
+          capAsked?.complete();
+          capAsked = null;
+          return clock.pause(duration);
+        }
+        await beforeBranchCheck?.call();
+      },
     )..turns = turns;
     addTearDown(chats.dispose);
     final saved = await DirectService(runtime.container).save(
@@ -591,6 +601,100 @@ void main() {
 
     runtime.beginShutdown();
     await told.future;
+  });
+
+  /// A chat made here whose create waits behind another chat's save, which
+  /// the running drain is held on: the chat, and what lets that save go.
+  Future<(String, Completer<void>)> createBehindHeldSave() async {
+    final (_, other) = await movedChat();
+    final held = owui.chats.holdChatSaves = Completer<void>();
+    addTearDown(() {
+      if (!held.isCompleted) held.complete();
+    });
+    owui.chats
+      ..holdChatSavesOf = other
+      ..chatSaveAsked = Completer<void>();
+    final next = await turns.send(
+      SendTurn(model: model, text: 'And the drawer?', chatId: other),
+    );
+    await finished(other, messageId: next.assistantMessageId);
+    await owui.chats.chatSaveAsked.future;
+    final made = owui.chats.stored.length;
+    final old = await localChat();
+    expect(owui.chats.stored, hasLength(made));
+    return (old, held);
+  }
+
+  step('a second message in a chat made here, whose create waits behind '
+      "another chat's held save, starts at once", () async {
+    await signIn('ada@example.com', 'pw-ada');
+    final (old, held) = await createBehindHeldSave();
+    final made = owui.chats.stored.length;
+
+    final next = await turns.send(
+      SendTurn(model: model, text: 'And the lid?', chatId: old),
+    );
+    await finished(next.chatId, messageId: next.assistantMessageId);
+
+    expect(held.isCompleted, isFalse);
+    expect(owui.chats.stored, hasLength(made));
+    held.complete();
+  });
+
+  step("a version choice in a chat made here, behind another chat's held "
+      'save, is answered once its wait is capped', () async {
+    await signIn('ada@example.com', 'pw-ada');
+    final (old, held) = await createBehindHeldSave();
+    final answer = (await chats.get(old))!.messages.last;
+    final capped = capAsked = Completer<void>();
+
+    final choosing = chats.setCurrent(
+      ChatCurrent(chatId: old, messageId: answer.id),
+    );
+    await capped.future;
+    clock.advance(const Duration(minutes: 1));
+
+    await expectLater(
+      choosing,
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.args['reason'],
+          'reason',
+          'unavailable',
+        ),
+      ),
+    );
+    expect(held.isCompleted, isFalse);
+    held.complete();
+  });
+
+  step('a version choice waiting for its chat as the account changes is '
+      'refused, and tells the account now in charge nothing', () async {
+    await signIn('ada@example.com', 'pw-ada');
+    final (old, held) = await createBehindHeldSave();
+    final answer = (await chats.get(old))!.messages.last;
+    final told = toldChanged();
+    final capped = capAsked = Completer<void>();
+
+    final choosing = chats.setCurrent(
+      ChatCurrent(chatId: old, messageId: answer.id),
+    );
+    await capped.future;
+    await signIn('bob@example.com', 'pw-bob');
+    clock.advance(const Duration(minutes: 1));
+
+    await expectLater(
+      choosing,
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.args['reason'],
+          'reason',
+          'unavailable',
+        ),
+      ),
+    );
+    expect(told, isNot(contains(old)));
+    held.complete();
   });
 
   step('an archive and a rename by a scoped old id reach the server under '
