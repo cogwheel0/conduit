@@ -497,7 +497,7 @@
   "desktopServerAsks": "Prośba serwera",
   "desktopShortcutAllowRequest": "Zezwól na żądanie",
   "desktopShortcutDenyRequest": "Odrzuć żądanie",
-  "desktopToolRunning": "Uruchamianie {name}…",
+  "desktopToolRunning": "Uruchamianie: {name}…",
   "@desktopToolRunning": {
     "placeholders": {
       "name": {
@@ -506,7 +506,7 @@
       }
     }
   },
-  "desktopToolUsed": "Użyto {name}",
+  "desktopToolUsed": "Użyto: {name}",
   "@desktopToolUsed": {
     "placeholders": {
       "name": {
@@ -515,7 +515,7 @@
       }
     }
   },
-  "desktopToolDenied": "Odrzucono {name}",
+  "desktopToolDenied": "Odrzucono: {name}",
   "@desktopToolDenied": {
     "placeholders": {
       "name": {
@@ -524,7 +524,7 @@
       }
     }
   },
-  "desktopToolFailed": "Niepowodzenie {name}",
+  "desktopToolFailed": "Niepowodzenie: {name}",
   "@desktopToolFailed": {
     "placeholders": {
       "name": {
@@ -533,7 +533,7 @@
       }
     }
   },
-  "desktopToolIncomplete": "Nie ukończono {name}",
+  "desktopToolIncomplete": "Nie ukończono: {name}",
   "@desktopToolIncomplete": {
     "placeholders": {
       "name": {
