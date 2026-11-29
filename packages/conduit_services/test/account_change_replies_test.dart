@@ -306,6 +306,13 @@ void main() {
     // scope keeps its transcript, the stopped answer in it, as the change
     // comes.
     owui.models = const <String>['harbor-model'];
+    // The sync cycles a sign-in asks for, on a timer of the wall clock, wait
+    // at the chat list: none moves the chat while its words are awaited under
+    // the id the window follows. The move comes from the drain below.
+    final lists = owui.chats.holdChatLists = Completer<void>();
+    addTearDown(() {
+      if (!lists.isCompleted) lists.complete();
+    });
     await signIn('ada@example.com', 'pw-ada');
     final chatId = await sendUntil(
       SendTurn(model: directModel, text: 'hold:fourth Still going'),

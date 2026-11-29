@@ -114,6 +114,18 @@ void main() {
     );
   });
 
+  /// The sync cycles a sign-in or a turn asks for, on a timer of the wall
+  /// clock, wait at the chat list from now on: none drains the outbox or
+  /// reads a chat while the test orders those itself. What this leaves
+  /// untested: a drain asked for while another runs returns at once, before
+  /// what it was asked for is sent.
+  void holdSyncCycles() {
+    final lists = owui.chats.holdChatLists = Completer<void>();
+    addTearDown(() {
+      if (!lists.isCompleted) lists.complete();
+    });
+  }
+
   /// A test whose waits on the turns' clock pass as it runs.
   void step(String name, Future<void> Function() body) =>
       test(name, () => clock.during(body()));
@@ -323,6 +335,7 @@ void main() {
 
   step('a batch naming an old id is refused, and changes nothing, once '
       'another account takes charge while the id is looked up', () async {
+    holdSyncCycles();
     final ada = await signIn('ada@example.com', 'pw-ada');
     final (old, now) = await movedChat();
 
@@ -487,6 +500,7 @@ void main() {
 
   step('a branch chosen in a chat made here, whose drain moves it, is told '
       'under its current id, and made again there', () async {
+    holdSyncCycles();
     await signIn('ada@example.com', 'pw-ada');
     final old = await localChat();
     final transcript = (await chats.get(old))!.messages;
@@ -606,22 +620,26 @@ void main() {
 
     step('a rename whose account changed while it re-read the chat tells '
         'the account in charge nothing of it', () async {
+      holdSyncCycles();
       await signIn('ada@example.com', 'pw-ada');
       final told = <Object?>[];
       final untap = events.tap((event, _, payload) {
         if (event == ConduitEvents.chatsChanged) told.add(payload);
       });
       addTearDown(untap);
-      final (_, now) = await movedChat();
+      final (old, now) = await movedChat();
       bool toldOf(Object? payload) =>
           payload is Map && payload['chatId'] == now;
-      // The turn that made the chat tells of it once it is stored there:
-      // before the rename, whose own word is the one looked for.
-      if (!told.any(toldOf)) {
+      // The turn that made the chat tells of it before the rename, whose own
+      // word is the one looked for: under its old id when a drain already
+      // running stores it, since the turn's own drain then returns at once.
+      bool turnTold(Object? payload) =>
+          toldOf(payload) || (payload is Map && payload['chatId'] == old);
+      if (!told.any(turnTold)) {
         final settled = Completer<void>();
         final untapSettled = events.tap((event, _, payload) {
           if (event == ConduitEvents.chatsChanged &&
-              toldOf(payload) &&
+              turnTold(payload) &&
               !settled.isCompleted) {
             settled.complete();
           }
