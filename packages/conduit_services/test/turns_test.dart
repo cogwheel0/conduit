@@ -348,13 +348,30 @@ void main() {
       ),
     );
     // Only files (a long paste attached as one, a picture): taken, as
-    // Open WebUI's own composer sends it.
+    // Open WebUI's own composer sends it, and the file reaches the model.
+    const picture =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAA'
+        'C0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+    final asked = provider.asked('');
     final accepted = await turns.send(
-      SendTurn(model: model, text: '', fileIds: const <String>['file-1']),
+      SendTurn(model: model, text: '', fileIds: const <String>[picture]),
     );
     open('files-only');
     subscribeWindow(events, turns, 'files-only', <String>[accepted.chatId]);
-    await until(() => ended('files-only', accepted.assistantMessageId));
+    final end = await heard(
+      'files-only',
+      (e) =>
+          (e.event == ConduitEvents.turnCompleted ||
+              e.event == ConduitEvents.turnFailed) &&
+          e.payload['messageId'] == accepted.assistantMessageId,
+    );
+    expect(end.event, ConduitEvents.turnCompleted, reason: '${end.payload}');
+    final question = ((await asked)['messages'] as List).last as Map;
+    expect(question['role'], 'user');
+    expect(
+      question['content'],
+      contains(containsPair('image_url', containsPair('url', picture))),
+    );
   });
 
   test('a second turn in a busy chat is refused', () async {

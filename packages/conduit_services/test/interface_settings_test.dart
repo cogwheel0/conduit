@@ -11,6 +11,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -127,39 +128,46 @@ void main() {
     },
   );
 
-  test('two quick changes are saved in the order they were made', () async {
-    final server = FakeUserSettingsServer(<String, dynamic>{
-      'ui': <String, dynamic>{'chatBubble': true},
-    })..gateFirstGet();
-    final api = ApiService(
-      serverConfig: const ServerConfig(
-        id: 'interface',
-        name: 'Interface',
-        url: 'https://example.test',
-      ),
-      workerManager: WorkerManager(),
-      authToken: 'account-a',
-    );
-    api.dio.httpClientAdapter = server;
-    final container = ProviderContainer(
-      overrides: [apiServiceProvider.overrideWith((ref) => api)],
-    );
-    addTearDown(container.dispose);
-    final settings = CoreSettingsService(container);
+  test('two quick changes are saved in the order they were made', () {
+    fakeAsync((async) {
+      final server = FakeUserSettingsServer(<String, dynamic>{
+        'ui': <String, dynamic>{'chatBubble': true},
+      })..gateFirstGet();
+      final api = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'interface',
+          name: 'Interface',
+          url: 'https://example.test',
+        ),
+        workerManager: WorkerManager(),
+        authToken: 'account-a',
+      );
+      api.dio.httpClientAdapter = server;
+      final container = ProviderContainer(
+        overrides: [apiServiceProvider.overrideWith((ref) => api)],
+      );
+      addTearDown(container.dispose);
+      final settings = CoreSettingsService(container);
+      final saved = <bool>[];
 
-    final off = settings.setInterface(
-      const InterfaceSettingsPatch(chatBubble: false),
-    );
-    await server.firstGetEntered.future;
-    final on = settings.setInterface(
-      const InterfaceSettingsPatch(chatBubble: true),
-    );
-    // The second change goes as far as it can while the first waits.
-    await pumpEventQueue();
-    server.releaseFirstGet.complete();
-    await Future.wait<Object?>(<Future<Object?>>[off, on]);
+      settings
+          .setInterface(const InterfaceSettingsPatch(chatBubble: false))
+          .then((s) => saved.add(s.chatBubble));
+      async.elapse(Duration.zero);
+      check(server.firstGetEntered.isCompleted).isTrue();
+      settings
+          .setInterface(const InterfaceSettingsPatch(chatBubble: true))
+          .then((s) => saved.add(s.chatBubble));
+      async.elapse(Duration.zero);
+      // The second change asks nothing while the first is still reading.
+      check(server.log).length.equals(1);
 
-    check((server.settings['ui'] as Map)['chatBubble']).equals(true);
+      server.releaseFirstGet.complete();
+      async.elapse(Duration.zero);
+
+      check(saved).deepEquals(<bool>[false, true]);
+      check((server.settings['ui'] as Map)['chatBubble']).equals(true);
+    });
   });
 
   test('without an Open WebUI account they do not apply, and a change is '
