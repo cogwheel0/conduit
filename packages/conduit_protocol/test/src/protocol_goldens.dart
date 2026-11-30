@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.82.0",
+  "protocolVersion": "1.83.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -16,7 +16,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.82.0",
+  "protocolVersion": "1.83.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -5695,7 +5695,8 @@ const Map<String, String> protocolGoldens = <String, String>{
         "move": false,
         "markUnread": false,
         "generateTitle": false,
-        "export": false
+        "export": false,
+        "tags": false
       }
     }
   ]
@@ -5834,7 +5835,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "move": false,
     "markUnread": false,
     "generateTitle": false,
-    "export": false
+    "export": false,
+    "tags": false
   }
 }''',
 
@@ -5855,7 +5857,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "move": true,
     "markUnread": true,
     "generateTitle": true,
-    "export": true
+    "export": true,
+    "tags": false
   }
 }''',
 
@@ -5866,7 +5869,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "move": true,
   "markUnread": true,
   "generateTitle": true,
-  "export": true
+  "export": true,
+  "tags": true
 }''',
 
   'chatList': r'''
@@ -5888,7 +5892,8 @@ const Map<String, String> protocolGoldens = <String, String>{
         "move": false,
         "markUnread": false,
         "generateTitle": false,
-        "export": false
+        "export": false,
+        "tags": false
       }
     }
   ],
@@ -5967,7 +5972,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "move": false,
       "markUnread": false,
       "generateTitle": false,
-      "export": false
+      "export": false,
+      "tags": false
     }
   },
   "messages": [
@@ -6046,6 +6052,31 @@ const Map<String, String> protocolGoldens = <String, String>{
   'chatShareRemoved': r'''
 {
   "chatId": "chat-7c1f0b2a"
+}''',
+
+  'sharedChatDto': r'''
+{
+  "chatId": "chat-2b9e4d10",
+  "title": "Seed catalogue",
+  "url": "https://chat.example.com/s/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+  "updatedAtMs": 1758412800000
+}''',
+
+  'sharedChatList': r'''
+{
+  "chats": [
+    {
+      "chatId": "chat-7c1f0b2a",
+      "title": "Rewriting the sync engine",
+      "url": "https://chat.example.com/s/3f0b2a7c-1d4e-4a9c-8b7e-2d3f4a5b6c7d",
+      "updatedAtMs": 1758412800000
+    },
+    {
+      "chatId": "chat-2b9e4d10",
+      "title": "Seed catalogue",
+      "updatedAtMs": 0
+    }
+  ]
 }''',
 
   'chatSearchQuery': r'''
@@ -6320,7 +6351,8 @@ const Map<String, String> protocolGoldens = <String, String>{
         "move": false,
         "markUnread": false,
         "generateTitle": false,
-        "export": false
+        "export": false,
+        "tags": false
       }
     },
     "messages": [],
@@ -6572,6 +6604,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "dateOfBirth": "1990-04-12",
   "statusEmoji": "🌱",
   "statusMessage": "Planting",
+  "statusEditable": true,
   "isActive": true,
   "passwordChangeAllowed": false
 }''',
@@ -6589,6 +6622,12 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "path": "/tmp/portrait.png",
   "initials": false
+}''',
+
+  'profileStatusEdit': r'''
+{
+  "emoji": "🌱",
+  "message": "Planting"
 }''',
 
   'passwordChange': r'''
@@ -7811,7 +7850,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "move": false,
     "markUnread": false,
     "generateTitle": false,
-    "export": false
+    "export": false,
+    "tags": false
   }
 }''',
 
@@ -7933,7 +7973,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "move": false,
       "markUnread": false,
       "generateTitle": false,
-      "export": false
+      "export": false,
+      "tags": false
     }
   },
   "messages": [],
@@ -7981,7 +8022,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "move": false,
       "markUnread": false,
       "generateTitle": false,
-      "export": false
+      "export": false,
+      "tags": false
     }
   },
   "messages": [],
@@ -8125,7 +8167,8 @@ const Map<String, String> protocolGoldens = <String, String>{
         "move": false,
         "markUnread": false,
         "generateTitle": false,
-        "export": false
+        "export": false,
+        "tags": false
       }
     },
     "messages": [],

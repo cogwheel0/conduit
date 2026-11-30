@@ -2030,5 +2030,17 @@
   "desktopHermesSideQuestion": "Попутный вопрос",
   "desktopHermesBackgroundTask": "Фоновая задача",
   "desktopHermesSideAnswering": "Отвечает…",
-  "desktopNoCommandsMatch": "Нет подходящих команд."
+  "desktopNoCommandsMatch": "Нет подходящих команд.",
+  "desktopTagsNone": "Нет тегов",
+  "desktopTagsOther": "Другие теги",
+  "desktopSharedChatsSection": "Общие чаты",
+  "desktopSharedChatsNone": "У вас нет общих чатов.",
+  "desktopStatusEmoji": "Эмодзи",
+  "desktopStatusMessage": "Сообщение",
+  "desktopStatusPlaceholder": "О чём думаете?",
+  "desktopSetStatus": "Установить статус",
+  "desktopClearStatus": "Очистить статус",
+  "desktopStatusUpdated": "Статус обновлён.",
+  "desktopPinnedModels": "Закреплённые модели",
+  "desktopNewChatWithModel": "Новый чат с {model}"
 }

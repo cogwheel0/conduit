@@ -342,6 +342,31 @@ impl MainWindow {
             .update(cx, |p, cx| p.focus_composer(window, cx));
     }
 
+    /// A pinned model in the sidebar: a new chat, with that model picked
+    /// once the composer shows the new chat.
+    pub fn new_chat_with_model(
+        &mut self,
+        model_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.shows_main(cx) {
+            return;
+        }
+        self.new_chat(false, window, cx);
+        let store = self.chat_pane.read(cx).composer.read(cx).composer.clone();
+        let id = model_id.to_string();
+        // The pin is the model the message goes to: a one-message `@` model
+        // and a comparison chosen before go.
+        cx.defer(move |cx| {
+            store.update(cx, |c, cx| {
+                c.set_mention(None, cx);
+                c.set_compare_with(None, cx);
+                c.select_model(&id, cx)
+            })
+        });
+    }
+
     /// The open chat's id, when the Chat menu can act on it (not another
     /// user's).
     fn menu_chat(&self, cx: &App) -> Option<String> {
@@ -475,6 +500,19 @@ impl MainWindow {
             self.layout.update(cx, |l, cx| l.toggle_sidebar(cx));
         }
         self.sidebar.update(cx, |s, cx| s.focus_search(window, cx));
+    }
+
+    /// The sidebar's search for `query` (Tags…'s Show conversations
+    /// tagged), the sidebar shown first.
+    pub fn search_chats(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.shows_main(cx) {
+            return;
+        }
+        if !self.layout.read(cx).state.sidebar_visible {
+            self.layout.update(cx, |l, cx| l.toggle_sidebar(cx));
+        }
+        self.sidebar
+            .update(cx, |s, cx| s.search_for(query, window, cx));
     }
 
     /// File › New Folder: the sidebar shown first, then a new folder named
@@ -777,6 +815,11 @@ impl Render for MainWindow {
             }))
             .on_action(
                 cx.listener(|this, _: &NewChat, window, cx| this.new_chat(false, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, a: &crate::actions::NewChatWithModel, window, cx| {
+                    this.new_chat_with_model(&a.model_id, window, cx)
+                }),
             )
             .on_action(
                 cx.listener(|this, _: &NewTemporaryChat, window, cx| {
@@ -1623,6 +1666,55 @@ mod chat_menu_tests {
             main.update_in(vcx, |m, window, _| m.focus.is_focused(window)),
             "the window lost its own focus"
         );
+    }
+
+    /// A pinned model in the sidebar starts a new chat, and picks the model
+    /// for that new chat (never for the chat that was open).
+    #[gpui_kit::test]
+    fn a_pinned_model_starts_a_new_chat_with_it(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = chats();
+        let (stores, main, vcx) = bench(&daemon, cx);
+        stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+        vcx.run_until_parked();
+        let composer = main.read_with(vcx, |m, cx| {
+            m.chat_pane.read(cx).composer.read(cx).composer.clone()
+        });
+        // A one-message model and a comparison, chosen before.
+        let other: conduit_protocol::ModelSummary =
+            serde_json::from_value(serde_json::json!({"id": "wren", "name": "Wren"})).unwrap();
+        composer.update(vcx, |c, cx| {
+            c.set_mention(Some(other.clone()), cx);
+            c.set_compare_with(Some(other), cx);
+        });
+        main.update_in(vcx, |m, window, cx| {
+            window.dispatch_action(
+                Box::new(crate::actions::NewChatWithModel {
+                    model_id: "kestrel".into(),
+                }),
+                cx,
+            );
+            let _ = m;
+        });
+        vcx.run_until_parked();
+        stores.navigation.read_with(vcx, |n, _| {
+            assert!(
+                matches!(
+                    n.selection(),
+                    crate::stores::navigation::Selection::New { temporary: false }
+                ),
+                "{:?}",
+                n.selection()
+            )
+        });
+        let picks = daemon.calls::<methods::ModelsSelect>();
+        let pick = picks.last().expect("the model was picked");
+        assert_eq!(pick["id"], "kestrel");
+        assert!(pick.get("chatId").is_none_or(|c| c.is_null()), "{pick}");
+        composer.read_with(vcx, |c, _| {
+            assert!(c.mention.is_none(), "the @ model would answer instead");
+            assert!(c.compare_with.is_none(), "a comparison would answer too");
+        });
     }
 
     fn composer_focused(main: &Entity<MainWindow>, vcx: &mut VisualTestContext) -> bool {

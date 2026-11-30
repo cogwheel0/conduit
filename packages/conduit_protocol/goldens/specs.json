@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.82.0",
+  "protocolVersion": "1.83.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -277,6 +277,11 @@
       "result": "ProfileDto"
     },
     {
+      "name": "profile.setStatus",
+      "params": "ProfileStatusEdit",
+      "result": "ProfileDto"
+    },
+    {
       "name": "profile.changePassword",
       "params": "PasswordChange",
       "result": "PasswordChangeResult"
@@ -507,6 +512,11 @@
       "result": "TagList"
     },
     {
+      "name": "chats.tags.get",
+      "params": "ChatRef",
+      "result": "TagList"
+    },
+    {
       "name": "chats.tags.add",
       "params": "ChatTagEdit",
       "result": "TagList"
@@ -585,6 +595,11 @@
       "name": "chats.unshare",
       "params": "ChatRef",
       "result": "ChatShare"
+    },
+    {
+      "name": "chats.shared",
+      "params": null,
+      "result": "SharedChatList"
     },
     {
       "name": "chats.fork",

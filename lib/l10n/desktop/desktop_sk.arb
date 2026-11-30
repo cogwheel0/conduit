@@ -2030,5 +2030,17 @@
   "desktopHermesSideQuestion": "Vedľajšia otázka",
   "desktopHermesBackgroundTask": "Úloha na pozadí",
   "desktopHermesSideAnswering": "Odpovedá…",
-  "desktopNoCommandsMatch": "Žiadne príkazy sa nezhodujú."
+  "desktopNoCommandsMatch": "Žiadne príkazy sa nezhodujú.",
+  "desktopTagsNone": "Žiadne štítky",
+  "desktopTagsOther": "Ďalšie štítky",
+  "desktopSharedChatsSection": "Zdieľané chaty",
+  "desktopSharedChatsNone": "Nemáte žiadne zdieľané chaty.",
+  "desktopStatusEmoji": "Emoji",
+  "desktopStatusMessage": "Správa",
+  "desktopStatusPlaceholder": "Na čo myslíte?",
+  "desktopSetStatus": "Nastaviť stav",
+  "desktopClearStatus": "Vymazať stav",
+  "desktopStatusUpdated": "Stav bol aktualizovaný.",
+  "desktopPinnedModels": "Pripnuté modely",
+  "desktopNewChatWithModel": "Nový chat s {model}"
 }

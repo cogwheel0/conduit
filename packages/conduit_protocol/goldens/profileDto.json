@@ -10,6 +10,7 @@
   "dateOfBirth": "1990-04-12",
   "statusEmoji": "🌱",
   "statusMessage": "Planting",
+  "statusEditable": true,
   "isActive": true,
   "passwordChangeAllowed": false
 }

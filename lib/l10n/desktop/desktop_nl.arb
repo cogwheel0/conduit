@@ -2030,5 +2030,17 @@
   "desktopHermesSideQuestion": "Zijvraag",
   "desktopHermesBackgroundTask": "Achtergrondtaak",
   "desktopHermesSideAnswering": "Bezig met antwoorden…",
-  "desktopNoCommandsMatch": "Geen opdrachten gevonden."
+  "desktopNoCommandsMatch": "Geen opdrachten gevonden.",
+  "desktopTagsNone": "Geen tags",
+  "desktopTagsOther": "Andere tags",
+  "desktopSharedChatsSection": "Gedeelde chats",
+  "desktopSharedChatsNone": "Je hebt geen gedeelde chats.",
+  "desktopStatusEmoji": "Emoji",
+  "desktopStatusMessage": "Bericht",
+  "desktopStatusPlaceholder": "Waar denk je aan?",
+  "desktopSetStatus": "Status instellen",
+  "desktopClearStatus": "Status wissen",
+  "desktopStatusUpdated": "Status bijgewerkt.",
+  "desktopPinnedModels": "Vastgezette modellen",
+  "desktopNewChatWithModel": "Nieuwe chat met {model}"
 }

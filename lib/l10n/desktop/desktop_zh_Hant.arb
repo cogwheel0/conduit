@@ -2030,5 +2030,17 @@
   "desktopHermesSideQuestion": "附帶提問",
   "desktopHermesBackgroundTask": "背景工作",
   "desktopHermesSideAnswering": "正在回答…",
-  "desktopNoCommandsMatch": "沒有相符的指令。"
+  "desktopNoCommandsMatch": "沒有相符的指令。",
+  "desktopTagsNone": "無標籤",
+  "desktopTagsOther": "其他標籤",
+  "desktopSharedChatsSection": "已分享的聊天",
+  "desktopSharedChatsNone": "你沒有已分享的聊天。",
+  "desktopStatusEmoji": "表情符號",
+  "desktopStatusMessage": "訊息",
+  "desktopStatusPlaceholder": "在想什麼？",
+  "desktopSetStatus": "設定狀態",
+  "desktopClearStatus": "清除狀態",
+  "desktopStatusUpdated": "狀態已更新。",
+  "desktopPinnedModels": "已釘選的模型",
+  "desktopNewChatWithModel": "使用 {model} 新增聊天"
 }

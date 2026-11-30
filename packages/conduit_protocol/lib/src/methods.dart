@@ -215,6 +215,9 @@ abstract final class ConduitMethods {
   /// Every tag the account has, with its display name.
   static const String chatsTagsAll = 'chats.tags.all';
 
+  /// A chat's tags, by name, as its server keeps them.
+  static const String chatsTagsGet = 'chats.tags.get';
+
   /// Tags a chat; answers with the chat's tags afterwards.
   static const String chatsTagsAdd = 'chats.tags.add';
 
@@ -270,6 +273,10 @@ abstract final class ConduitMethods {
   /// may open it); `chats.unshare` deletes it.
   static const String chatsShare = 'chats.share';
   static const String chatsUnshare = 'chats.unshare';
+
+  /// The chats the account has made a link for, newest first, each with
+  /// its link (`chats.unshare` deletes one).
+  static const String chatsShared = 'chats.shared';
 
   /// A new chat from the start of one to a message in it (Open WebUI's
   /// fork); answers with the new chat's id.
@@ -729,6 +736,10 @@ abstract final class ConduitMethods {
   /// Removes the photo (the initials show).
   static const String profileRemoveImage = 'profile.removeImage';
   static const String profileChangePassword = 'profile.changePassword';
+
+  /// Sets or clears the account's status (an emoji and a message), where
+  /// the server lets accounts set one ([ProfileDto.statusEditable]).
+  static const String profileSetStatus = 'profile.setStatus';
 
   /// Signs out of every account (Settings' "Sign Out of All Accounts").
   static const String profileSignOutAll = 'profile.signOutAll';

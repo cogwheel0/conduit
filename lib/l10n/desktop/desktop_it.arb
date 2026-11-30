@@ -2030,5 +2030,17 @@
   "desktopHermesSideQuestion": "Domanda a parte",
   "desktopHermesBackgroundTask": "Attività in background",
   "desktopHermesSideAnswering": "Risposta in corso…",
-  "desktopNoCommandsMatch": "Nessun comando corrisponde."
+  "desktopNoCommandsMatch": "Nessun comando corrisponde.",
+  "desktopTagsNone": "Nessun tag",
+  "desktopTagsOther": "Altri tag",
+  "desktopSharedChatsSection": "Chat condivise",
+  "desktopSharedChatsNone": "Non hai chat condivise.",
+  "desktopStatusEmoji": "Emoji",
+  "desktopStatusMessage": "Messaggio",
+  "desktopStatusPlaceholder": "A cosa stai pensando?",
+  "desktopSetStatus": "Imposta stato",
+  "desktopClearStatus": "Cancella stato",
+  "desktopStatusUpdated": "Stato aggiornato.",
+  "desktopPinnedModels": "Modelli fissati",
+  "desktopNewChatWithModel": "Nuova chat con {model}"
 }

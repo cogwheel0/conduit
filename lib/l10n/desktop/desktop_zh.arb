@@ -2030,5 +2030,17 @@
   "desktopHermesSideQuestion": "附带提问",
   "desktopHermesBackgroundTask": "后台任务",
   "desktopHermesSideAnswering": "正在回答…",
-  "desktopNoCommandsMatch": "没有匹配的命令。"
+  "desktopNoCommandsMatch": "没有匹配的命令。",
+  "desktopTagsNone": "无标签",
+  "desktopTagsOther": "其他标签",
+  "desktopSharedChatsSection": "已共享的聊天",
+  "desktopSharedChatsNone": "你没有已共享的聊天。",
+  "desktopStatusEmoji": "表情",
+  "desktopStatusMessage": "消息",
+  "desktopStatusPlaceholder": "在想什么？",
+  "desktopSetStatus": "设置状态",
+  "desktopClearStatus": "清除状态",
+  "desktopStatusUpdated": "状态已更新。",
+  "desktopPinnedModels": "已固定的模型",
+  "desktopNewChatWithModel": "使用 {model} 新建聊天"
 }

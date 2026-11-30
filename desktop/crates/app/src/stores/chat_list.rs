@@ -16,6 +16,10 @@
 //!   when the list or the sync moves, because the index fills during the
 //!   first sync. The previous answer stays up while the next one runs.
 //!
+//! * **Pinned models.** `models.list` for a new chat, refetched on
+//!   `models.changed`: the models pinned in the picker, which the sidebar
+//!   lists above the chats (Open WebUI's pinned models).
+//!
 //! `chats.tree` is here too ([`ChatListStore::tree`]): the chat view's
 //! branch overview asks for it.
 
@@ -26,8 +30,8 @@ use conduit_daemon::{RpcError, RpcMethod};
 use conduit_protocol::{
     ArchivedVisibility, BulkChatAction, BulkChats, ChatList, ChatRef, ChatSearchQuery,
     ChatSearchResults, ChatShare, ChatSummary, ChatTree, ChatView, CreateFolder, Event, FolderRef,
-    FolderSummary, MoveChat, NoParams, RenameChat, RenameFolder, SetChatFlag, ShownChat, SyncState,
-    events, methods,
+    FolderSummary, ModelListQuery, ModelSummary, MoveChat, NoParams, RenameChat, RenameFolder,
+    SetChatFlag, SharedChatList, ShownChat, SyncState, TagList, events, methods,
 };
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
@@ -69,6 +73,8 @@ pub enum ChatAction {
     MarkUnread(bool),
     GenerateTitle,
     Export,
+    /// Tagging a chat, or taking a tag off.
+    Tag,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -131,6 +137,9 @@ pub struct ChatListStore {
     _search: Option<Task<()>>,
     _more: Option<Task<()>>,
     folder_fetches: HashMap<String, Task<()>>,
+    /// The models pinned in the picker, in its order.
+    pub pinned_models: Vec<ModelSummary>,
+    _pinned_models: Option<Task<()>>,
 }
 
 impl EventEmitter<ChatListEvent> for ChatListStore {}
@@ -164,7 +173,40 @@ impl ChatListStore {
             _search: None,
             _more: None,
             folder_fetches: HashMap::new(),
+            pinned_models: vec![],
+            _pinned_models: None,
         }
+    }
+
+    /// `models.list` for a new chat: the pinned ones. An answer from before
+    /// another account came in is dropped; a failure keeps what shows.
+    pub fn refresh_pinned_models(&mut self, cx: &mut Context<Self>) {
+        let call = self.rpc.call::<methods::ModelsList>(&ModelListQuery {
+            chat_id: None,
+            temporary: false,
+        });
+        let account = self.account;
+        self._pinned_models = Some(cx.spawn(
+            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let result = call.await;
+                this.update(cx, |s, cx| {
+                    if s.account != account {
+                        return;
+                    }
+                    match result {
+                        Ok(list) => {
+                            let pinned = pinned_in_picker_order(list);
+                            if pinned != s.pinned_models {
+                                s.pinned_models = pinned;
+                                s.changed(cx);
+                            }
+                        }
+                        Err(e) => log::warn!("models.list (pinned): {e}"),
+                    }
+                })
+                .ok();
+            },
+        ));
     }
 
     /// Changes whenever anything the sidebar draws from changes.
@@ -202,6 +244,8 @@ impl ChatListStore {
         self._fetch = None;
         self._search = None;
         self._more = None;
+        self.pinned_models.clear();
+        self._pinned_models = None;
         self.changed(cx);
     }
 
@@ -1084,6 +1128,62 @@ impl ChatListStore {
         cx.background_spawn(call)
     }
 
+    /// `chats.tags.all`: every tag the account has, by name.
+    pub fn all_tags(&self, cx: &App) -> Task<Result<TagList, RpcError>> {
+        let call = self.rpc.call::<methods::ChatsTagsAll>(&NoParams);
+        cx.background_spawn(call)
+    }
+
+    /// `chats.tags.get`: the chat's tags as its server keeps them.
+    pub fn chat_tags(&self, id: &str, cx: &App) -> Task<Result<TagList, RpcError>> {
+        let call = self
+            .rpc
+            .call::<methods::ChatsTagsGet>(&ChatRef { id: id.into() });
+        cx.background_spawn(call)
+    }
+
+    /// Tags `id` with `name` (`add`), or takes that tag off. The answer is
+    /// the chat's tags; the daemon says `chats.changed`, so the list
+    /// follows. A failure is reported ([`ChatAction::Tag`]).
+    pub fn tag(
+        &mut self,
+        id: &str,
+        name: &str,
+        add: bool,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<TagList, RpcError>> {
+        let edit = conduit_protocol::ChatTagEdit {
+            chat_id: id.into(),
+            name: name.into(),
+        };
+        let call: futures::future::BoxFuture<'static, Result<TagList, RpcError>> = if add {
+            Box::pin(self.rpc.call::<methods::ChatsTagsAdd>(&edit))
+        } else {
+            Box::pin(self.rpc.call::<methods::ChatsTagsRemove>(&edit))
+        };
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            if let Err(error) = &result {
+                log::warn!("chats.tags: {error}");
+                this.update(cx, |_, cx| {
+                    cx.emit(ChatListEvent::Failed {
+                        action: ChatAction::Tag,
+                        error: error.clone(),
+                        retry: None,
+                    })
+                })
+                .ok();
+            }
+            result
+        })
+    }
+
+    /// `chats.shared`: the chats the account has made a link for.
+    pub fn shared(&self, cx: &App) -> Task<Result<SharedChatList, RpcError>> {
+        let call = self.rpc.call::<methods::ChatsShared>(&NoParams);
+        cx.background_spawn(call)
+    }
+
     /// `chats.tree`: every branch of a chat (the chat view's overview).
     pub fn tree(&self, chat_id: &str, cx: &App) -> Task<Result<ChatTree, RpcError>> {
         let call = self
@@ -1091,6 +1191,26 @@ impl ChatListStore {
             .call::<methods::ChatsTree>(&ChatRef { id: chat_id.into() });
         cx.background_executor().spawn(call)
     }
+}
+
+/// The pinned models and coding agents of `list`, in the picker's order
+/// (its first list), then any it leaves out, in the list's.
+fn pinned_in_picker_order(list: conduit_protocol::ModelList) -> Vec<ModelSummary> {
+    let mut pinned: Vec<ModelSummary> = list
+        .models
+        .into_iter()
+        .chain(list.agents)
+        .filter(|m| m.pinned)
+        .collect();
+    let place = |m: &ModelSummary| {
+        list.featured_ids
+            .iter()
+            .position(|id| *id == m.id)
+            .unwrap_or(usize::MAX)
+    };
+    pinned.sort_by_key(place);
+    pinned.dedup_by(|a, b| a.id == b.id);
+    pinned
 }
 
 /// What the list is scoped to: the account in use, and whether the window
@@ -1192,7 +1312,11 @@ pub fn wire(stores: &Stores, cx: &mut App) {
     stores.connection.update(cx, |c, _| {
         c.subscribe(
             "chat-list",
-            &[events::CHATS_CHANGED, events::SYNC_STATUS],
+            &[
+                events::CHATS_CHANGED,
+                events::SYNC_STATUS,
+                events::MODELS_CHANGED,
+            ],
             vec![],
         )
     });
@@ -1204,9 +1328,13 @@ pub fn wire(stores: &Stores, cx: &mut App) {
                 s.chat_list.update(cx, |c, cx| {
                     c.refresh(cx);
                     c.refresh_sync(cx);
+                    c.refresh_pinned_models(cx);
                 });
             }
             ConnectionEvent::Daemon(event) => match event.as_ref() {
+                Event::ModelsChanged if main(&s, cx) => {
+                    s.chat_list.update(cx, |c, cx| c.refresh_pinned_models(cx))
+                }
                 Event::ChatsChanged(_) if main(&s, cx) => {
                     s.chat_list.update(cx, |c, cx| c.on_chats_changed(cx))
                 }
@@ -1238,6 +1366,7 @@ pub fn wire(stores: &Stores, cx: &mut App) {
                 s.chat_list.update(cx, |c, cx| {
                     c.refresh(cx);
                     c.refresh_sync(cx);
+                    c.refresh_pinned_models(cx);
                 });
             }
         }
@@ -1374,6 +1503,35 @@ mod tests {
             assert!(s.list.is_none());
             assert!(!s.is_expanded("home"));
         });
+    }
+
+    /// The sidebar's pinned models are the picker's pinned ones, in its
+    /// order; a list asked for before another account came in is dropped.
+    #[gpui_kit::test]
+    fn pinned_models_are_the_pickers_pins_for_this_account(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        let model =
+            |id: &str, pinned: bool| serde_json::json!({"id": id, "name": id, "pinned": pinned});
+        // The picker lists heron's pin first; an agent is pinned too.
+        let list = serde_json::json!({"models": [
+            model("kestrel", true), model("wren", false), model("heron", true),
+        ], "agents": [model("agent:scout", true)],
+           "featuredIds": ["heron", "agent:scout", "kestrel"]});
+        daemon.on::<methods::ModelsList>(move |_| Ok(list.clone()));
+        store.update(cx, |s, cx| s.refresh_pinned_models(cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            let ids: Vec<&str> = s.pinned_models.iter().map(|m| m.id.as_str()).collect();
+            assert_eq!(ids, ["heron", "agent:scout", "kestrel"]);
+        });
+        let held = daemon.hold::<methods::ModelsList>();
+        store.update(cx, |s, cx| s.refresh_pinned_models(cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.reset(cx));
+        held.release();
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert!(s.pinned_models.is_empty()));
     }
 
     #[gpui_kit::test]

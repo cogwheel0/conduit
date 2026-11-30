@@ -2030,5 +2030,17 @@
   "desktopHermesSideQuestion": "サイドの質問",
   "desktopHermesBackgroundTask": "バックグラウンドタスク",
   "desktopHermesSideAnswering": "回答中…",
-  "desktopNoCommandsMatch": "一致するコマンドはありません。"
+  "desktopNoCommandsMatch": "一致するコマンドはありません。",
+  "desktopTagsNone": "タグなし",
+  "desktopTagsOther": "その他のタグ",
+  "desktopSharedChatsSection": "共有したチャット",
+  "desktopSharedChatsNone": "共有したチャットはありません。",
+  "desktopStatusEmoji": "絵文字",
+  "desktopStatusMessage": "メッセージ",
+  "desktopStatusPlaceholder": "いまどうしてる？",
+  "desktopSetStatus": "ステータスを設定",
+  "desktopClearStatus": "ステータスを消去",
+  "desktopStatusUpdated": "ステータスを更新しました。",
+  "desktopPinnedModels": "固定したモデル",
+  "desktopNewChatWithModel": "{model} で新しいチャット"
 }

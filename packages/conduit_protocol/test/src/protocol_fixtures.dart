@@ -2988,6 +2988,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     markUnread: true,
     generateTitle: true,
     export: true,
+    tags: true,
   ),
   'chatList': const ChatList(
     chats: <ChatSummary>[
@@ -3065,6 +3066,23 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     shareId: '3f0b2a7c-1d4e-4a9c-8b7e-2d3f4a5b6c7d',
   ),
   'chatShareRemoved': const ChatShare(chatId: 'chat-7c1f0b2a'),
+  'sharedChatDto': const SharedChatDto(
+    chatId: 'chat-2b9e4d10',
+    title: 'Seed catalogue',
+    url: 'https://chat.example.com/s/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
+    updatedAtMs: 1758412800000,
+  ),
+  'sharedChatList': const SharedChatList(
+    chats: <SharedChatDto>[
+      SharedChatDto(
+        chatId: 'chat-7c1f0b2a',
+        title: 'Rewriting the sync engine',
+        url: 'https://chat.example.com/s/3f0b2a7c-1d4e-4a9c-8b7e-2d3f4a5b6c7d',
+        updatedAtMs: 1758412800000,
+      ),
+      SharedChatDto(chatId: 'chat-2b9e4d10', title: 'Seed catalogue'),
+    ],
+  ),
   'chatSearchQuery': const ChatSearchQuery(query: 'outbox', limit: 20),
   'chatSearchHit': const ChatSearchHit(
     chatId: 'chat-7c1f0b2a',
@@ -3271,6 +3289,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     dateOfBirth: '1990-04-12',
     statusEmoji: '🌱',
     statusMessage: 'Planting',
+    statusEditable: true,
     passwordChangeAllowed: false,
   ),
   'profileEdit': const ProfileEdit(
@@ -3279,6 +3298,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     clear: <String>['bio'],
   ),
   'profileImageEdit': const ProfileImageEdit(path: '/tmp/portrait.png'),
+  'profileStatusEdit': const ProfileStatusEdit(
+    emoji: '🌱',
+    message: 'Planting',
+  ),
   'passwordChange': const PasswordChange(
     currentPassword: 'old-secret-1',
     newPassword: 'new-secret-2',
@@ -5582,6 +5605,8 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'setChatFlag': SetChatFlag.fromJson,
       'chatShare': ChatShare.fromJson,
       'chatShareRemoved': ChatShare.fromJson,
+      'sharedChatDto': SharedChatDto.fromJson,
+      'sharedChatList': SharedChatList.fromJson,
       'chatSearchQuery': ChatSearchQuery.fromJson,
       'chatSearchHit': ChatSearchHit.fromJson,
       'chatSearchResults': ChatSearchResults.fromJson,
@@ -5622,6 +5647,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'profileDto': ProfileDto.fromJson,
       'profileEdit': ProfileEdit.fromJson,
       'profileImageEdit': ProfileImageEdit.fromJson,
+      'profileStatusEdit': ProfileStatusEdit.fromJson,
       'passwordChange': PasswordChange.fromJson,
       'passwordChangeResult': PasswordChangeResult.fromJson,
       'signOutAll': SignOutAll.fromJson,
