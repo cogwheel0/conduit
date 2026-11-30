@@ -1675,6 +1675,30 @@ Future<void> _deleteLateHermesSessionWithinDeadline(
       );
 }
 
+/// What a finished turn's notification calls the chat of [sessionId]: a Bot
+/// Chat its bot, as its header does; otherwise the title Hermes has given the
+/// session by now, as the open chat or the session list [listed] has it, else
+/// the title the chat had as the turn began ([began]). A title Hermes gives a
+/// moment later does not reach this notification.
+String? _hermesChatTitleAtFinish(
+  dynamic ref,
+  Conversation? began,
+  String sessionId,
+  List<HermesSessionSummary>? listed,
+) {
+  final bot = chatHermesBotPresentation(began);
+  if (bot != null) return bot.title;
+  final active = ref.read(activeConversationProvider) as Conversation?;
+  if (isNativeHermesConversation(active) &&
+      active!.metadata['hermesSessionId'] == sessionId) {
+    return active.title;
+  }
+  final title = listed?.where((s) => s.id == sessionId).firstOrNull?.title;
+  return title == null || title == kHermesUntitledSessionTitle
+      ? began?.title
+      : title;
+}
+
 /// Tells the Hermes push plugin that Conduit started a reply in [sessionId],
 /// so it pushes when the reply finishes. Only an API server connection needs
 /// this: the plugin pushes Hermes dashboard (`mobile`) sessions on its own.
@@ -1898,6 +1922,11 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   void announceFinished() {
     if (announcedFinish || owner.usesOpenWebUiBackend) return;
     announcedFinish = true;
+    final listed = ref.exists(hermesSessionsProvider)
+        ? (ref.read(hermesSessionsProvider)
+                  as AsyncValue<List<HermesSessionSummary>>)
+              .value
+        : null;
     // Hermes titles a chat during its turn; a gateway that announces no
     // title lists it by now.
     ref.invalidate(hermesSessionsProvider);
@@ -1916,7 +1945,12 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           sessionId: sessionId,
           message: message,
           runId: turnRunId,
-          title: owner._conversationSnapshot?.title,
+          title: _hermesChatTitleAtFinish(
+            ref,
+            owner._conversationSnapshot,
+            sessionId,
+            listed,
+          ),
         ),
       );
     } catch (_) {

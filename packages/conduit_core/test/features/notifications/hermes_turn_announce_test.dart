@@ -7,6 +7,8 @@ import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/hermes/models/hermes_bot.dart'
+    show kHermesBotTitleMetadataKey;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -55,6 +57,9 @@ final class _ScriptedHermesApi extends HermesApiService {
 
   final List<HermesRunEvent>? events;
   final Completer<void> started = Completer<void>();
+
+  /// The open run's events, once it streams, when [events] is null.
+  final Completer<StreamController<HermesRunEvent>> streaming = Completer();
 
   /// The title Hermes lists for each session once its run streams, as it
   /// titles a chat at the start of a turn.
@@ -109,6 +114,7 @@ final class _ScriptedHermesApi extends HermesApiService {
     if (scripted != null) return Stream<HermesRunEvent>.fromIterable(scripted);
     final open = StreamController<HermesRunEvent>();
     addTearDown(open.close);
+    if (!streaming.isCompleted) streaming.complete(open);
     return open.stream;
   }
 }
@@ -141,6 +147,7 @@ Future<List<HermesTurnCompletion>> _runTurn(
   ProviderContainer container, {
   Future<void> Function(HermesRunRegistry registry)? whileRunning,
   bool inOpenWebUiChat = false,
+  Map<String, Object> metadata = const <String, Object>{},
 }) async {
   final registry = container.read(hermesRunRegistryProvider);
   final announced = <HermesTurnCompletion>[];
@@ -172,9 +179,10 @@ Future<List<HermesTurnCompletion>> _runTurn(
             createdAt: DateTime.utc(2026, 10, 10),
             updatedAt: DateTime.utc(2026, 10, 10),
             messages: <ChatMessage>[placeholder],
-            metadata: const <String, dynamic>{
+            metadata: <String, dynamic>{
               'backend': 'hermes',
               'hermesSessionId': 's-1',
+              ...metadata,
             },
           ),
         );
@@ -255,6 +263,81 @@ void main() {
     check(
       container.read(activeConversationProvider)?.title,
     ).equals('Tide pool survey');
+  });
+
+  group('a finished turn names the chat as it is called by then', () {
+    /// Runs a turn in `s-1` that Hermes titles [title] while it streams,
+    /// [during] it before the session list is read again.
+    Future<HermesTurnCompletion> titledTurn(
+      ProviderContainer container,
+      _ScriptedHermesApi service, {
+      Map<String, Object> metadata = const <String, Object>{},
+      void Function()? during,
+    }) async {
+      container.listen(hermesSessionsProvider, (_, _) {});
+      await container.read(hermesSessionsProvider.future);
+      final announced = await _runTurn(
+        container,
+        metadata: metadata,
+        whileRunning: (_) async {
+          final live = await service.streaming.future;
+          during?.call();
+          container.invalidate(hermesSessionsProvider);
+          await container.read(hermesSessionsProvider.future);
+          live
+            ..add(const HermesTokenDelta('Low tide is at noon.'))
+            ..add(const HermesRunDone());
+          unawaited(live.close());
+        },
+      );
+      return announced.single;
+    }
+
+    test('the open chat, by the title Hermes gave it', () async {
+      final service = _ScriptedHermesApi(null)
+        ..titleOnceRun = 'Tide pool survey';
+      final container = _container(service);
+      addTearDown(container.dispose);
+
+      final turn = await titledTurn(container, service);
+
+      check(
+        appNotificationForHermesTurn(turn)!.title,
+      ).equals('Tide pool survey');
+    });
+
+    test('a chat no longer open, by its title in the session list', () async {
+      final service = _ScriptedHermesApi(null)
+        ..titleOnceRun = 'Tide pool survey';
+      final container = _container(service);
+      addTearDown(container.dispose);
+
+      final turn = await titledTurn(
+        container,
+        service,
+        during: () =>
+            container.read(activeConversationProvider.notifier).set(null),
+      );
+
+      check(
+        appNotificationForHermesTurn(turn)!.title,
+      ).equals('Tide pool survey');
+    });
+
+    test('a Bot Chat, by its bot', () async {
+      final service = _ScriptedHermesApi(null)
+        ..titleOnceRun = 'Tide pool survey';
+      final container = _container(service);
+      addTearDown(container.dispose);
+
+      final turn = await titledTurn(
+        container,
+        service,
+        metadata: const <String, Object>{kHermesBotTitleMetadataKey: 'Skipper'},
+      );
+
+      check(appNotificationForHermesTurn(turn)!.title).equals('Skipper');
+    });
   });
 
   test('a regenerated reply notifies as a new one', () async {
