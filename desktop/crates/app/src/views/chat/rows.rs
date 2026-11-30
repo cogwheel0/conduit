@@ -710,13 +710,9 @@ impl AssistantRow {
         };
         let text = editor.read(cx).value().to_string();
         let target = shown_answer_id(&self.item);
-        let unchanged = text.trim() == answer_markdown(&self.item).trim();
+        let shown = answer_markdown(&self.item);
         let _ = self.host.store.update(cx, |s, cx| {
-            if text.trim().is_empty() || (unchanged && !as_copy) {
-                s.end_answer_edit(cx);
-            } else {
-                s.edit_answer(&target, text.trim().to_string(), as_copy, cx);
-            }
+            s.save_answer_field(&target, &text, &shown, as_copy, cx)
         });
     }
 

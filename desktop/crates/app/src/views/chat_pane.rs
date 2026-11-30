@@ -1767,7 +1767,9 @@ impl ChatPane {
         };
         let task = store.update(cx, |s, cx| s.add_message_pair(text.clone(), model, cx));
         let used = self.composer_store.read(cx).text_only();
-        let (_, mentions) = self.composer.update(cx, |c, cx| c.take_text(window, cx));
+        // Given back as taken: the mentions' places are in that text.
+        let (taken, mentions) = self.composer.update(cx, |c, cx| c.take_text(window, cx));
+        let text = if taken.is_empty() { text } else { taken };
         let used = used.with_mentions(mentions);
         // Dictated words' recordings go with them, as a send's do.
         let held = self.composer.update(cx, |c, _| c.take_sent_recordings());

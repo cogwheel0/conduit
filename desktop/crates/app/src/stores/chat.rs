@@ -2556,6 +2556,30 @@ impl ChatStore {
     /// Save, or (`as_copy`) Save as Copy, on answer `answer_id` edited to
     /// `text` (`messages.editAnswer`): the chat the daemon answers with
     /// shows, with the copy as the version shown.
+    /// Save (or, `as_copy`, Save as Copy) pressed on answer `answer_id`'s
+    /// field holding `text`, where the answer shows `shown`: a text left as
+    /// shown just closes the field. Not while a save is still out: the text
+    /// shown is then of before that save, so the field and its words stay
+    /// until it lands and Save can tell what changed.
+    pub fn save_answer_field(
+        &mut self,
+        answer_id: &str,
+        text: &str,
+        shown: &str,
+        as_copy: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.saving_answer {
+            return;
+        }
+        let text = text.trim();
+        if text.is_empty() || (text == shown.trim() && !as_copy) {
+            self.end_answer_edit(cx);
+        } else {
+            self.edit_answer(answer_id, text.to_string(), as_copy, cx);
+        }
+    }
+
     pub fn edit_answer(
         &mut self,
         answer_id: &str,
@@ -2625,22 +2649,21 @@ impl ChatStore {
             model,
         });
         self.adding_pair = true;
-        // The new answer opens for editing only if no other edit was opened
-        // or typed in meanwhile.
-        let before = (self.editing_answer.clone(), self.answer_draft.clone());
         let asked = self.chat_id.clone();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             this.update(cx, |s, cx| {
                 s.adding_pair = false;
-                let untouched = (s.editing_answer.clone(), s.answer_draft.clone()) == before;
                 let chat = result
                     .as_ref()
                     .map(|r| r.chat.clone())
                     .map_err(Clone::clone);
                 let ok = s.adopt_result(&asked, chat, cx);
+                // The new answer opens for editing only while no answer is
+                // being edited: one open before, or opened meanwhile, keeps
+                // its field and its words.
                 if ok
-                    && untouched
+                    && s.editing_answer.is_none()
                     && let Ok(added) = &result
                 {
                     s.begin_answer_edit(&added.answer_id, cx);
@@ -3572,6 +3595,68 @@ mod tests {
             assert_eq!(s.editing_answer(), Some("a1"));
             assert_eq!(s.answer_draft(), Some("hello there"));
         });
+
+        // Nor one open before the pair was asked for, its words untouched.
+        store
+            .update(cx, |s, cx| {
+                s.add_message_pair("And then?".into(), "m".into(), cx)
+            })
+            .detach();
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.editing_answer(), Some("a1"));
+            assert_eq!(s.answer_draft(), Some("hello there"));
+        });
+    }
+
+    /// Save pressed again with the text put back as shown, while the first
+    /// save is still out: the field and its words stay (the answer shown is
+    /// of before that save), so the correction can be saved once it lands.
+    #[gpui_kit::test]
+    fn save_with_the_text_put_back_waits_for_the_save_still_out(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello"),
+            ],
+        ));
+        daemon.returns::<methods::MessagesEditAnswer>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello there"),
+            ],
+        ));
+        let held = daemon.hold::<methods::MessagesEditAnswer>();
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| {
+            s.begin_answer_edit("a1", cx);
+            s.set_answer_draft("hello there".into(), cx);
+            s.save_answer_field("a1", "hello there", "hello", false, cx);
+        });
+        cx.run_until_parked();
+        // Put back as shown, and Save again before the first lands.
+        store.update(cx, |s, cx| {
+            s.set_answer_draft("hello".into(), cx);
+            s.save_answer_field("a1", "hello", "hello", false, cx);
+        });
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.editing_answer(), Some("a1"));
+            assert_eq!(s.answer_draft(), Some("hello"));
+        });
+        held.release();
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(
+                s.editing_answer(),
+                Some("a1"),
+                "the correction is still to save"
+            );
+            assert_eq!(s.answer_draft(), Some("hello"));
+        });
+        assert_eq!(daemon.calls::<methods::MessagesEditAnswer>().len(), 1);
     }
 
     #[gpui_kit::test]

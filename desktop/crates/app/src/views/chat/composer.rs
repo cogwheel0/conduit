@@ -478,7 +478,10 @@ impl ChatComposer {
                         let composing = focused
                             && c.input
                                 .update(cx, |s, cx| s.marked_text_range(window, cx).is_some());
-                        let offered = c.message_pair && !c.streaming && !c.temporary;
+                        // Not while dictating, as Send: the words still
+                        // coming would be put back over the cleared field.
+                        let offered =
+                            c.message_pair && !c.streaming && !c.temporary && !c.dictating(cx);
                         if focused && !composing && offered {
                             c.message_pair(cx);
                         }
