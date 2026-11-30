@@ -122,6 +122,13 @@ final class _Gateway {
   /// The open socket goes down.
   Future<void> drop() => current.incoming.close();
 
+  /// The gateway's process restarted as [newEpoch]: its numbers start
+  /// again.
+  void restart(String newEpoch) {
+    epoch = newEpoch;
+    _seq = 0;
+  }
+
   List<Map<String, dynamic>> calls(String method) => [
     for (final (name, params) in sent)
       if (name == method) params,
@@ -508,6 +515,79 @@ void main() {
 
       check(gateway.calls('session.events.since')).isEmpty();
       check(dropped.transcriptChanges).deepEquals(['stored-1']);
+    });
+
+    test('a turn the held events end after a failed replay has its '
+        'history read again', () async {
+      final gateway = _Gateway(epoch: 'ep-1')..running = true;
+      final dropped = await dropMidTurn(gateway);
+      final since = missed(gateway);
+      gateway.handler = (method, params) {
+        if (method != 'session.events.since') return null;
+        // The idle that ends the turn comes live, while the replay is out.
+        gateway.send(since.last);
+        return {
+          'events': <Object?>[],
+          'latest_seq': 6,
+          'truncated': true,
+          'count': 0,
+          'epoch': 'ep-1',
+          'open_requests': <Object?>[],
+        };
+      };
+
+      final events = await dropped.events;
+
+      check(events.last).isA<HermesRunDone>();
+      check(dropped.transcriptChanges).deepEquals(['stored-1']);
+    });
+
+    test('a restarted gateway numbers its events afresh, and they are '
+        'shown', () async {
+      final gateway = _Gateway(epoch: 'ep-1')..running = true;
+      final dropped = await dropMidTurn(gateway);
+      gateway.restart('ep-2');
+      gateway.handler = (method, params) {
+        // The new process goes on with the turn, numbered from 1 again, as
+        // the turn's first words were.
+        if (method == 'session.resume') missed(gateway).forEach(gateway.send);
+        return null;
+      };
+
+      final events = await dropped.events;
+
+      check(gateway.calls('session.events.since')).isEmpty();
+      check(_text(events)).equals('Tide tables are posted.');
+    });
+  });
+
+  group('events before the prompt is acknowledged', () {
+    test('a numbered reply that comes first is shown once it is', () async {
+      final gateway = _Gateway(epoch: 'ep-1');
+      gateway.handler = (method, params) {
+        if (method != 'prompt.submit') return null;
+        // A fast turn, all of it before the submit's answer.
+        for (final (type, payload) in <(String, Map<String, Object?>)>[
+          ('message.start', {}),
+          ('message.delta', {'text': 'Tide tables.'}),
+          ('message.complete', {'text': 'Tide tables.'}),
+          ('session.info', {'running': false}),
+        ]) {
+          gateway.send(gateway.numbered(type, payload));
+        }
+        return null;
+      };
+      final service = _service(gateway);
+      final response = await service.streamDesktopResponse(
+        HermesChatInput.text('Tide tables for Saturday?'),
+        sessionId: 'stored-1',
+        options: const HermesDesktopSessionOptions(),
+      );
+
+      final events = await response.events.toList();
+
+      check(_text(events)).equals('Tide tables.');
+      check(events.whereType<HermesRunError>()).isEmpty();
     });
   });
 

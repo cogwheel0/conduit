@@ -115,14 +115,39 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     var forwarded = false;
     final segments = HermesDeltaSegments();
     var disconnectReconciliationRunning = false;
-    // Gap replay: the gateway numbers each session's events (`seq`) within
-    // a process (`replay_epoch`, from `gateway.ready`). A socket that drops
+    // Gap replay. The gateway numbers each session's events (`seq`): on the
+    // legacy wire within its process (`gateway.ready`'s `replay_epoch`), on
+    // a session authority's within the event's own `replay_epoch`. A number
+    // counts once the event is shown, not when it waits for the prompt's
+    // acknowledgement, and only within its domain (the runtime session and
+    // that epoch): a new domain starts afresh. A legacy socket that drops
     // mid-turn asks the new one for what came after [lastSeq] instead of
-    // reading the whole history again, when the gateway is the same process.
+    // reading the whole history again, when the gateway is the same
+    // process; a session authority reconciles through its admission.
     var replayEpoch = _replayEpochOf(_rpc.readyPayload);
+    (String, String?)? seqDomain;
     int? lastSeq;
     final seenSeqs = <int>{};
     final seenSeqOrder = Queue<int>();
+    // Whether [event] is shown for the first time in its domain; notes it.
+    bool firstSeen(HermesDesktopEvent event) {
+      final seq = event.seq;
+      if (seq == null || event.sessionId != activeRuntimeId) return true;
+      final domain = (activeRuntimeId, event.replayEpoch ?? replayEpoch);
+      if (domain != seqDomain) {
+        seqDomain = domain;
+        seenSeqs.clear();
+        seenSeqOrder.clear();
+        lastSeq = null;
+      }
+      if (!seenSeqs.add(seq)) return false;
+      seenSeqOrder.addLast(seq);
+      if (seenSeqOrder.length > 4096) {
+        seenSeqs.remove(seenSeqOrder.removeFirst());
+      }
+      if (lastSeq == null || seq > lastSeq!) lastSeq = seq;
+      return true;
+    }
     // Live events that come while the missed ones are being asked for: they
     // follow the replayed ones, never come before them.
     Queue<HermesDesktopEvent>? heldForReplay;
@@ -172,16 +197,6 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
         if (held.length > 4096) held.removeFirst();
         return;
       }
-      if (event.seq case final seq?
-          when event.sessionId == activeRuntimeId &&
-              event.replayEpoch == null) {
-        if (!seenSeqs.add(seq)) return;
-        seenSeqOrder.addLast(seq);
-        if (seenSeqOrder.length > 4096) {
-          seenSeqs.remove(seenSeqOrder.removeFirst());
-        }
-        if (lastSeq == null || seq > lastSeq!) lastSeq = seq;
-      }
       if (!promptAcknowledged) {
         eventsBeforePromptAcknowledgement.addLast(event);
         if (eventsBeforePromptAcknowledgement.length > 4096) {
@@ -189,6 +204,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
         }
         return;
       }
+      if (!firstSeen(event)) return;
       // Another prompt's turn on this session (one queued ahead, another
       // device's): its reply is not this one, and it neither starts nor
       // ends this turn. Its approvals and questions still need an answer.
@@ -449,7 +465,14 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       disconnectReconciliationRunning = true;
       final replayFrom = lastSeq;
       final epochBefore = replayEpoch;
-      final replayable = replayFrom != null && epochBefore != null;
+      final replayable =
+          !canonical &&
+          replayFrom != null &&
+          epochBefore != null &&
+          seqDomain == (activeRuntimeId, epochBefore);
+      // Whether what the socket missed came back; until it has, a turn
+      // that ends has its transcript read again.
+      var recovered = false;
       if (replayable) heldForReplay = Queue<HermesDesktopEvent>();
       void releaseHeld() {
         final held = heldForReplay;
@@ -477,6 +500,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
               epoch: epochBefore,
             );
             if (missed != null) {
+              recovered = true;
               for (final event in missed) {
                 if (terminal) break;
                 handleEvent(event, replayed: true);
@@ -485,7 +509,10 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           }
           replayEpoch = epochNow;
           releaseHeld();
-          if (terminal) return;
+          if (terminal) {
+            if (!recovered) _emitTranscriptChange(storedId);
+            return;
+          }
           binding = reconciled.binding;
           if (reconciled.binding.runtimeId != activeRuntimeId) {
             _eventBuffer.deactivate(activeRuntimeId);
