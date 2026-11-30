@@ -164,11 +164,16 @@ mixin _UserSettingsApi on _ApiServiceBase {
   /// Writes [change] into the account's Interface settings, under `ui` where
   /// the web client keeps them, and returns them as the server then has
   /// them, with [serverDefaults] filling what the account has not set.
+  ///
+  /// [authSnapshot] is the account the change was asked under, captured
+  /// before any wait; a write for an account no longer signed in is
+  /// refused.
   Future<InterfaceSettings> updateUserInterfaceSettings(
     InterfaceSettingsChange change, {
     Map<String, dynamic>? serverDefaults,
+    ApiAuthSnapshot? authSnapshot,
   }) {
-    final authSnapshot = captureAuthSnapshot();
+    authSnapshot ??= captureAuthSnapshot();
     return serializeUserSettingsMutation(() async {
       final settings = _deepCloneJsonMap(
         await getUserSettings(authSnapshot: authSnapshot),

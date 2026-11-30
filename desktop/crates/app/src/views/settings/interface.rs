@@ -43,18 +43,41 @@ fn switch(
     setting_row(title, Some(subtitle.into()), control, cx).into_any_element()
 }
 
+/// "That setting couldn't be saved." while the last change was refused.
+fn save_error(store: &Entity<InterfaceStore>, l10n: &L10n, cx: &App) -> Option<AnyElement> {
+    store.read(cx).error.as_ref().map(|_| {
+        crate::views::forms::form_error(
+            "interface-save-error",
+            l10n.desktop_model_control_not_saved(),
+            cx,
+        )
+        .into_any_element()
+    })
+}
+
 /// The settings when an Open WebUI account's apply, else none.
 fn available(store: &Entity<InterfaceStore>, cx: &App) -> Option<InterfaceSettingsDto> {
     Some(store.read(cx).settings().clone()).filter(|s| s.available)
 }
 
 /// The Image Compression size fields: what they hold is saved on Return
-/// and when focus leaves them, an empty side being no limit.
+/// and when focus leaves them, an empty side being no limit. A side typed
+/// in and not saved yet keeps its text when the settings are read again;
+/// one that is not a size says so and saves nothing.
 pub struct SizeFields {
     pub width: Entity<InputState>,
     pub height: Entity<InputState>,
-    /// The size the fields were last filled from.
-    shown: Option<(Option<i64>, Option<i64>)>,
+    state: Rc<std::cell::RefCell<SizeState>>,
+}
+
+#[derive(Default)]
+struct SizeState {
+    /// Each side as last filled in from the settings.
+    shown: [Option<Option<i64>>; 2],
+    /// Each side typed in since, not saved yet.
+    edited: [bool; 2],
+    /// Each side holds what is not a size.
+    invalid: [bool; 2],
 }
 
 impl SizeFields {
@@ -67,54 +90,88 @@ impl SizeFields {
         let any = l10n.desktop_image_size_any();
         let width = crate::views::forms::input(any.clone(), false, window, cx);
         let height = crate::views::forms::input(any, false, window, cx);
-        for input in [&width, &height] {
-            let (store, w, h) = (store.clone(), width.clone(), height.clone());
-            cx.subscribe_in(input, window, move |_, _, e: &InputEvent, _, cx| {
-                if matches!(e, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                    save_size(&store, &w, &h, cx);
+        let state: Rc<std::cell::RefCell<SizeState>> = Rc::default();
+        for (side, input) in [&width, &height].into_iter().enumerate() {
+            let (store, w, h, state) =
+                (store.clone(), width.clone(), height.clone(), state.clone());
+            cx.subscribe_in(input, window, move |_, _, e: &InputEvent, _, cx| match e {
+                InputEvent::Change => {
+                    let mut st = state.borrow_mut();
+                    st.edited[side] = true;
+                    st.invalid[side] = false;
+                    cx.notify();
                 }
+                InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                    save_size(&store, &w, &h, &state, cx);
+                    cx.notify();
+                }
+                _ => {}
             })
             .detach();
         }
         Self {
             width,
             height,
-            shown: None,
+            state,
         }
     }
 
-    /// Fills the fields from `s` when it changed since they were filled
-    /// (not while they are being typed in).
+    /// Fills each side from `s` when its saved value changed, unless it was
+    /// typed in and not saved yet.
     pub fn sync(&mut self, s: &InterfaceSettingsDto, window: &mut Window, cx: &mut App) {
-        let size = (s.image_compression_width, s.image_compression_height);
-        if self.shown == Some(size) {
-            return;
+        let sides = [s.image_compression_width, s.image_compression_height];
+        for (i, input) in [&self.width, &self.height].into_iter().enumerate() {
+            let mut st = self.state.borrow_mut();
+            if st.shown[i] == Some(sides[i]) {
+                continue;
+            }
+            st.shown[i] = Some(sides[i]);
+            if st.edited[i] {
+                continue;
+            }
+            drop(st);
+            let text = sides[i].map(|v| v.to_string()).unwrap_or_default();
+            input.update(cx, |f, cx| f.set_value(text, window, cx));
         }
-        self.shown = Some(size);
-        for (input, side) in [(&self.width, size.0), (&self.height, size.1)] {
-            let text = side.map(|v| v.to_string()).unwrap_or_default();
-            input.update(cx, |i, cx| i.set_value(text, window, cx));
-        }
+    }
+
+    /// Whether `side` (0 width, 1 height) holds what is not a size.
+    pub fn invalid(&self, side: usize) -> bool {
+        self.state.borrow().invalid[side]
     }
 }
 
-/// A side as typed: a whole number of pixels, or none (empty, or not a
-/// size).
-pub fn parse_side(text: &str) -> Option<i64> {
-    text.trim()
-        .parse::<i64>()
+/// A side as typed: `Ok(None)` when empty (no limit), `Ok(Some(px))` for a
+/// whole number of pixels from 1 to 16384, `Err` for anything else.
+pub fn parse_side(text: &str) -> Result<Option<i64>, ()> {
+    let t = text.trim();
+    if t.is_empty() {
+        return Ok(None);
+    }
+    t.parse::<i64>()
         .ok()
         .filter(|v| (1..=16384).contains(v))
+        .map(Some)
+        .ok_or(())
 }
 
 fn save_size(
     store: &Entity<InterfaceStore>,
     width: &Entity<InputState>,
     height: &Entity<InputState>,
+    state: &Rc<std::cell::RefCell<SizeState>>,
     cx: &mut App,
 ) {
     let w = parse_side(&width.read(cx).value());
     let h = parse_side(&height.read(cx).value());
+    {
+        let mut st = state.borrow_mut();
+        st.invalid = [w.is_err(), h.is_err()];
+    }
+    let (Ok(w), Ok(h)) = (w, h) else {
+        return;
+    };
+    state.borrow_mut().edited = [false, false];
     let now = store.read(cx).settings();
     if (now.image_compression_width, now.image_compression_height) == (w, h) {
         return;
@@ -137,6 +194,7 @@ fn size_row(
     id: &'static str,
     label: String,
     state: &Entity<InputState>,
+    invalid: bool,
     l10n: &L10n,
     window: &Window,
     cx: &App,
@@ -162,7 +220,9 @@ fn size_row(
                 .text_color(t.roles.text_subtle)
                 .child(SharedString::from(l10n.desktop_image_size_pixels())),
         );
-    setting_row(label, None, field, cx).into_any_element()
+    // What is typed is not saved until it is a size.
+    let error = invalid.then(|| SharedString::from(l10n.chat_setting_error_range("1", "16384")));
+    setting_row(label, error, field, cx).into_any_element()
 }
 
 /// Settings › Chat: Auto-Generation, Scrolling, Messages, Attachments and
@@ -339,6 +399,7 @@ pub fn chat_sections(
                 "image-max-width",
                 l10n.desktop_image_max_width(),
                 &sizes.width,
+                sizes.invalid(0),
                 l10n,
                 window,
                 cx,
@@ -347,6 +408,7 @@ pub fn chat_sections(
                 "image-max-height",
                 l10n.desktop_image_max_height(),
                 &sizes.height,
+                sizes.invalid(1),
                 l10n,
                 window,
                 cx,
@@ -388,18 +450,30 @@ pub fn chat_sections(
         ],
         cx,
     );
-    vec![
-        generation.into_any_element(),
-        scrolling.into_any_element(),
-        messages.into_any_element(),
-        attachments.into_any_element(),
-        defaults.into_any_element(),
-    ]
+    save_error(store, l10n, cx)
+        .into_iter()
+        .chain([
+            generation.into_any_element(),
+            scrolling.into_any_element(),
+            messages.into_any_element(),
+            attachments.into_any_element(),
+            defaults.into_any_element(),
+        ])
+        .collect()
 }
 
 /// Settings › Appearance › Chat: bubbles, widescreen, your name and text
 /// direction.
 pub fn appearance_section(
+    store: &Entity<InterfaceStore>,
+    l10n: &L10n,
+    cx: &App,
+) -> Option<AnyElement> {
+    let section = appearance_switches(store, l10n, cx)?;
+    Some(with_save_error(store, section, l10n, cx))
+}
+
+fn appearance_switches(
     store: &Entity<InterfaceStore>,
     l10n: &L10n,
     cx: &App,
@@ -488,6 +562,30 @@ pub fn appearance_section(
 
 /// Settings › Audio: Auto-Playback Response and Auto-Send.
 pub fn voice_section(store: &Entity<InterfaceStore>, l10n: &L10n, cx: &App) -> Option<AnyElement> {
+    let section = voice_switches(store, l10n, cx)?;
+    Some(with_save_error(store, section, l10n, cx))
+}
+
+/// `section`, with the refused-change alert over it.
+fn with_save_error(
+    store: &Entity<InterfaceStore>,
+    section: AnyElement,
+    l10n: &L10n,
+    cx: &App,
+) -> AnyElement {
+    match save_error(store, l10n, cx) {
+        Some(error) => div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(error)
+            .child(section)
+            .into_any_element(),
+        None => section,
+    }
+}
+
+fn voice_switches(store: &Entity<InterfaceStore>, l10n: &L10n, cx: &App) -> Option<AnyElement> {
     let s = available(store, cx)?;
     Some(
         settings_section(
@@ -527,14 +625,107 @@ pub fn voice_section(store: &Entity<InterfaceStore>, l10n: &L10n, cx: &App) -> O
 
 #[cfg(test)]
 mod tests {
-    use super::parse_side;
+    use super::*;
+    use crate::stores::rpc::fake::FakeDaemon;
+    use conduit_protocol::methods;
+    use gpui_kit::{AppContext as _, Render, TestAppContext, VisualTestContext};
 
     #[test]
-    fn a_side_is_a_whole_number_of_pixels_or_no_limit() {
-        assert_eq!(parse_side(" 1280 "), Some(1280));
-        assert_eq!(parse_side(""), None);
-        assert_eq!(parse_side("wide"), None);
-        assert_eq!(parse_side("0"), None);
-        assert_eq!(parse_side("99999"), None);
+    fn a_side_is_a_size_no_limit_or_refused() {
+        assert_eq!(parse_side(" 1280 "), Ok(Some(1280)));
+        assert_eq!(parse_side(""), Ok(None));
+        assert_eq!(parse_side("wide"), Err(()));
+        assert_eq!(parse_side("0"), Err(()));
+        assert_eq!(parse_side("99999"), Err(()));
+    }
+
+    struct Host {
+        sizes: SizeFields,
+    }
+
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    fn typed(input: &Entity<InputState>, text: &str, end: InputEvent, cx: &mut VisualTestContext) {
+        cx.update(|window, cx| {
+            input.update(cx, |i, cx| {
+                i.set_value(text.to_string(), window, cx);
+                cx.emit(InputEvent::Change);
+                cx.emit(end);
+            })
+        });
+        cx.run_until_parked();
+    }
+
+    /// A side typed in keeps its text when the settings are read again,
+    /// and what is not a size is said so and never clears a saved limit.
+    #[gpui_kit::test]
+    fn the_size_fields_keep_what_is_typed_and_refuse_what_is_not_a_size(cx: &mut TestAppContext) {
+        cx.update(|cx| crate::views::test_globals(cx));
+        let daemon = FakeDaemon::new();
+        let saved = |w: Option<i64>, h: Option<i64>| InterfaceSettingsDto {
+            available: true,
+            image_compression: true,
+            image_compression_width: w,
+            image_compression_height: h,
+            ..Default::default()
+        };
+        daemon.returns::<methods::SettingsInterface>(saved(Some(1024), Some(768)));
+        let store = cx.new(|_| InterfaceStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        let l10n = crate::l10n::L10n::new("en");
+        let (host, vcx) = cx.add_window_view(|window, cx| Host {
+            sizes: SizeFields::new(store.clone(), &l10n, window, cx),
+        });
+        let sync = |s: InterfaceSettingsDto, vcx: &mut VisualTestContext| {
+            vcx.update(|window, cx| host.update(cx, |h, cx| h.sizes.sync(&s, window, cx)));
+        };
+        let text = |side: usize, vcx: &mut VisualTestContext| {
+            host.read_with(vcx, |h, cx| {
+                let f = if side == 0 {
+                    &h.sizes.width
+                } else {
+                    &h.sizes.height
+                };
+                f.read(cx).value().to_string()
+            })
+        };
+        sync(saved(Some(1024), Some(768)), vcx);
+        assert_eq!((text(0, vcx), text(1, vcx)), ("1024".into(), "768".into()));
+        // Width typed in; the height changes elsewhere meanwhile.
+        let width = host.read_with(vcx, |h, _| h.sizes.width.clone());
+        vcx.update(|window, cx| {
+            width.update(cx, |i, cx| {
+                i.set_value("1200".to_string(), window, cx);
+                cx.emit(InputEvent::Change);
+            })
+        });
+        sync(saved(Some(1024), Some(600)), vcx);
+        assert_eq!((text(0, vcx), text(1, vcx)), ("1200".into(), "600".into()));
+        // Not a size: said so, nothing saved.
+        typed(&width, "wide", InputEvent::Blur, vcx);
+        assert!(host.read_with(vcx, |h, _| h.sizes.invalid(0)));
+        assert!(daemon.calls::<methods::SettingsSetInterface>().is_empty());
+        // A size: saved with the height as it now is.
+        daemon.returns::<methods::SettingsSetInterface>(saved(Some(1300), Some(600)));
+        store.update(vcx, |s, cx| s.refresh(cx));
+        vcx.run_until_parked();
+        typed(
+            &width,
+            "1300",
+            InputEvent::PressEnter {
+                secondary: false,
+                shift: false,
+            },
+            vcx,
+        );
+        assert!(!host.read_with(vcx, |h, _| h.sizes.invalid(0)));
+        let sent = daemon.calls::<methods::SettingsSetInterface>();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["imageCompressionWidth"], 1300);
     }
 }

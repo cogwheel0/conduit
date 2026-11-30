@@ -21,12 +21,24 @@ pub const EVENTS: &[&str] = &[conduit_protocol::events::SETTINGS_INTERFACE_CHANG
 
 pub struct InterfaceStore {
     rpc: Rpc,
-    /// What the daemon last said; Open WebUI's defaults (and not available)
-    /// until it has.
+    /// What the daemon last said the account's settings are; Open WebUI's
+    /// defaults (and not available) until it has, and again from the
+    /// moment another account takes charge.
+    confirmed: InterfaceSettingsDto,
+    /// Changes sent and not answered yet, in order: shown over
+    /// [`Self::confirmed`] until each is answered, whatever a read that
+    /// started before it says meanwhile.
+    pending: Vec<(u64, InterfaceSettingsPatch)>,
+    /// `confirmed` with `pending` applied: what is shown and acted on.
     settings: InterfaceSettingsDto,
     /// Why the last change was refused, until the next one.
     pub error: Option<RpcError>,
-    generation: u64,
+    /// The newest read: an older one's answer is dropped.
+    fetch_round: u64,
+    /// Bumped as another account takes charge: an answer for the one
+    /// before is dropped.
+    account_round: u64,
+    next_save: u64,
     _fetch: Option<Task<()>>,
 }
 
@@ -34,14 +46,18 @@ impl InterfaceStore {
     pub fn new(rpc: Rpc) -> Self {
         Self {
             rpc,
+            confirmed: InterfaceSettingsDto::default(),
+            pending: vec![],
             settings: InterfaceSettingsDto::default(),
             error: None,
-            generation: 0,
+            fetch_round: 0,
+            account_round: 0,
+            next_save: 0,
             _fetch: None,
         }
     }
 
-    /// The settings as the daemon has them.
+    /// The settings as shown: the daemon's, with changes on their way.
     pub fn settings(&self) -> &InterfaceSettingsDto {
         &self.settings
     }
@@ -55,19 +71,34 @@ impl InterfaceStore {
             .unwrap_or_else(without_account)
     }
 
+    /// Another account is in charge (or the one in charge signed in
+    /// again): nothing of the last account's settings applies, even if
+    /// this account's own read then fails. Read anew.
+    pub fn account_changed(&mut self, cx: &mut Context<Self>) {
+        self.account_round += 1;
+        self.confirmed = InterfaceSettingsDto::default();
+        self.pending.clear();
+        self.error = None;
+        self.show(cx);
+        self.refresh(cx);
+    }
+
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
-        self.generation += 1;
-        let generation = self.generation;
+        self.fetch_round += 1;
+        let (round, account) = (self.fetch_round, self.account_round);
         let call = self.rpc.call::<methods::SettingsInterface>(&NoParams);
         self._fetch = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
-                    if s.generation != generation {
+                    if s.fetch_round != round || s.account_round != account {
                         return;
                     }
                     match result {
-                        Ok(settings) => s.adopt(settings, cx),
+                        Ok(settings) => {
+                            s.confirmed = settings;
+                            s.show(cx);
+                        }
                         Err(e) => log::warn!("settings.interface: {e}"),
                     }
                 });
@@ -75,39 +106,48 @@ impl InterfaceStore {
         );
     }
 
-    fn adopt(&mut self, settings: InterfaceSettingsDto, cx: &mut Context<Self>) {
-        if self.settings != settings {
-            self.settings = settings;
-            cx.notify();
+    /// Recomputes what is shown from the daemon's copy and the changes on
+    /// their way.
+    fn show(&mut self, cx: &mut Context<Self>) {
+        let shown = self
+            .pending
+            .iter()
+            .fold(self.confirmed.clone(), |s, (_, p)| patched(&s, p));
+        if self.settings != shown {
+            self.settings = shown;
         }
+        cx.notify();
     }
 
-    /// Sends `patch`; the store shows the daemon's answer. Until it comes,
-    /// a switch shows as asked, so it does not flick back while the server
-    /// saves.
+    /// Sends `patch`. Until the daemon answers, the switch shows as asked,
+    /// so it does not flick back while the server saves; a refusal puts it
+    /// back as the server keeps it and says so ([`Self::error`]).
     pub fn set(&mut self, patch: InterfaceSettingsPatch, cx: &mut Context<Self>) {
-        self.settings = patched(&self.settings, &patch);
-        cx.notify();
-        // A later reply wins over an earlier fetch.
-        self.generation += 1;
-        let generation = self.generation;
+        self.next_save += 1;
+        let (id, account) = (self.next_save, self.account_round);
+        self.pending.push((id, patch.clone()));
+        self.show(cx);
         let call = self.rpc.call::<methods::SettingsSetInterface>(&patch);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
-            let _ = this.update(cx, |s, cx| match result {
-                Ok(settings) => {
-                    s.error = None;
-                    if s.generation == generation {
-                        s.adopt(settings, cx);
+            let _ = this.update(cx, |s, cx| {
+                if s.account_round != account {
+                    return;
+                }
+                s.pending.retain(|(p, _)| *p != id);
+                match result {
+                    Ok(settings) => {
+                        s.error = None;
+                        s.confirmed = settings;
+                    }
+                    Err(e) => {
+                        log::warn!("settings.setInterface: {e}");
+                        s.error = Some(e);
+                        // What the server keeps, should it have changed.
+                        s.refresh(cx);
                     }
                 }
-                Err(e) => {
-                    log::warn!("settings.setInterface: {e}");
-                    s.error = Some(e);
-                    // What the server keeps, again.
-                    s.refresh(cx);
-                    cx.notify();
-                }
+                s.show(cx);
             });
         })
         .detach();
@@ -173,10 +213,12 @@ pub fn wire(stores: &Stores, cx: &mut App) {
                 s.update(cx, |s, cx| s.refresh(cx));
             }
             ConnectionEvent::Daemon(event) => match event.as_ref() {
-                conduit_protocol::Event::SettingsInterfaceChanged
-                | conduit_protocol::Event::AccountsChanged(_)
-                | conduit_protocol::Event::AuthChanged => {
+                conduit_protocol::Event::SettingsInterfaceChanged => {
                     s.update(cx, |s, cx| s.refresh(cx));
+                }
+                conduit_protocol::Event::AccountsChanged(_)
+                | conduit_protocol::Event::AuthChanged => {
+                    s.update(cx, |s, cx| s.account_changed(cx));
                 }
                 _ => {}
             },
@@ -241,5 +283,106 @@ mod tests {
         let sent = daemon.calls::<methods::SettingsSetInterface>();
         assert_eq!(sent[0]["chatDirection"], "rightToLeft");
         assert!(sent[0].get("chatBubble").is_none());
+    }
+
+    fn refused() -> conduit_daemon::RpcError {
+        conduit_daemon::protocol::error(conduit_daemon::protocol::codes::INVALID_PARAMS, "no")
+    }
+
+    /// Another account in charge never runs on the last one's settings,
+    /// even when its own read fails.
+    #[gpui_kit::test]
+    fn another_account_never_keeps_the_last_ones_settings(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::SettingsInterface>(InterfaceSettingsDto {
+            available: true,
+            speech_auto_send: true,
+            ..Default::default()
+        });
+        let store = cx.new(|_| InterfaceStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        assert!(store.read_with(cx, |s, _| s.settings().speech_auto_send));
+        daemon.on::<methods::SettingsInterface>(|_| Err(refused()));
+        store.update(cx, |s, cx| s.account_changed(cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(!s.settings().available);
+            assert!(!s.settings().speech_auto_send);
+        });
+    }
+
+    /// A refused change goes back to what the server keeps, and says so,
+    /// even when the read after it fails too.
+    #[gpui_kit::test]
+    fn a_refused_change_goes_back_even_when_the_read_after_fails(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::SettingsInterface>(InterfaceSettingsDto {
+            available: true,
+            ..Default::default()
+        });
+        let store = cx.new(|_| InterfaceStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        daemon.on::<methods::SettingsSetInterface>(|_| Err(refused()));
+        daemon.on::<methods::SettingsInterface>(|_| Err(refused()));
+        store.update(cx, |s, cx| {
+            s.set(
+                InterfaceSettingsPatch {
+                    speech_auto_send: Some(true),
+                    ..Default::default()
+                },
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(
+                !s.settings().speech_auto_send,
+                "the refused switch stayed on"
+            );
+            assert!(s.error.is_some());
+        });
+    }
+
+    /// A read answering with the server's copy from before a change on its
+    /// way leaves the change shown, and the change's own answer is kept.
+    #[gpui_kit::test]
+    fn a_change_on_its_way_survives_an_earlier_read(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::SettingsInterface>(InterfaceSettingsDto {
+            available: true,
+            ..Default::default()
+        });
+        daemon.returns::<methods::SettingsSetInterface>(InterfaceSettingsDto {
+            available: true,
+            widescreen_mode: true,
+            ..Default::default()
+        });
+        let store = cx.new(|_| InterfaceStore::new(daemon.rpc()));
+        let save = daemon.hold::<methods::SettingsSetInterface>();
+        store.update(cx, |s, cx| {
+            s.set(
+                InterfaceSettingsPatch {
+                    widescreen_mode: Some(true),
+                    ..Default::default()
+                },
+                cx,
+            )
+        });
+        // Another window's earlier change starts a read while this one is
+        // on its way; the server answers it with its copy from before.
+        let read = daemon.hold::<methods::SettingsInterface>();
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        read.release();
+        cx.run_until_parked();
+        assert!(
+            store.read_with(cx, |s, _| s.settings().widescreen_mode),
+            "the read from before the change put it back"
+        );
+        save.release();
+        cx.run_until_parked();
+        assert!(store.read_with(cx, |s, _| s.settings().widescreen_mode));
     }
 }

@@ -1301,65 +1301,74 @@ impl ChatPane {
                 }
                 cx.notify();
             }),
-            cx.subscribe(&store, |this, store_for_finish, event: &ChatStoreEvent, cx| {
-                let l10n = cx.l10n().clone();
-                match event {
-                    // The prompt card says so itself.
-                    ChatStoreEvent::Failed {
-                        action: ChatAction::Prompt,
-                        ..
-                    } => {}
-                    ChatStoreEvent::Failed { action, reason, .. } => {
-                        let text = failure_text(*action, reason.as_deref(), &l10n);
-                        this.toast(NoticeLevel::Warning, text, cx);
-                    }
-                    ChatStoreEvent::Missing => cx.notify(),
-                    // For the app's view in the transcript; the transcript
-                    // scrolls for a version shown itself.
-                    ChatStoreEvent::McpApp(_) | ChatStoreEvent::VersionShown => {}
-                    ChatStoreEvent::AnswerFinished {
-                        message_id,
-                        text,
-                        attempt,
-                    } => {
-                        let chat_id = store_for_finish.read(cx).chat_id().to_string();
-                        this.answer_finished(chat_id, message_id.clone(), text.clone(), *attempt, cx);
-                    }
-                    // Heard as well as drawn: the row's error block is an
-                    // alert, which screen readers don't speak by itself.
-                    ChatStoreEvent::AnswerFailed { error } => {
-                        conduit_components::announce::announce(
-                            crate::views::chat::blocks::error_text(error, &l10n),
-                            conduit_components::announce::Priority::High,
-                            cx,
-                        );
-                    }
-                    ChatStoreEvent::Queued { state } => {
-                        let (text, priority) =
-                            crate::views::chat::rows::queued_announcement(*state, &l10n);
-                        conduit_components::announce::announce(text, priority, cx);
-                    }
-                    ChatStoreEvent::InsertText { text } => {
-                        // The composition the words were given to: written
-                        // into it only while it is still the one shown.
-                        let ticket = this.composer_store.read(cx).ticket();
-                        let (pane, text) = (cx.entity().downgrade(), text.clone());
-                        let Some(handle) = cx
-                            .try_global::<crate::AppState>()
-                            .and_then(|s| s.main_window)
-                        else {
-                            return;
-                        };
-                        cx.defer(move |cx| {
-                            let _ = handle.update(cx, |_, window, cx| {
-                                pane.update(cx, |p, cx| {
-                                    p.take_given_text(ticket, &text, window, cx)
-                                })
+            cx.subscribe(
+                &store,
+                |this, store_for_finish, event: &ChatStoreEvent, cx| {
+                    let l10n = cx.l10n().clone();
+                    match event {
+                        // The prompt card says so itself.
+                        ChatStoreEvent::Failed {
+                            action: ChatAction::Prompt,
+                            ..
+                        } => {}
+                        ChatStoreEvent::Failed { action, reason, .. } => {
+                            let text = failure_text(*action, reason.as_deref(), &l10n);
+                            this.toast(NoticeLevel::Warning, text, cx);
+                        }
+                        ChatStoreEvent::Missing => cx.notify(),
+                        // For the app's view in the transcript; the transcript
+                        // scrolls for a version shown itself.
+                        ChatStoreEvent::McpApp(_) | ChatStoreEvent::VersionShown => {}
+                        ChatStoreEvent::AnswerFinished {
+                            message_id,
+                            text,
+                            attempt,
+                        } => {
+                            let chat_id = store_for_finish.read(cx).chat_id().to_string();
+                            this.answer_finished(
+                                chat_id,
+                                message_id.clone(),
+                                text.clone(),
+                                *attempt,
+                                cx,
+                            );
+                        }
+                        // Heard as well as drawn: the row's error block is an
+                        // alert, which screen readers don't speak by itself.
+                        ChatStoreEvent::AnswerFailed { error } => {
+                            conduit_components::announce::announce(
+                                crate::views::chat::blocks::error_text(error, &l10n),
+                                conduit_components::announce::Priority::High,
+                                cx,
+                            );
+                        }
+                        ChatStoreEvent::Queued { state } => {
+                            let (text, priority) =
+                                crate::views::chat::rows::queued_announcement(*state, &l10n);
+                            conduit_components::announce::announce(text, priority, cx);
+                        }
+                        ChatStoreEvent::InsertText { text } => {
+                            // The composition the words were given to: written
+                            // into it only while it is still the one shown.
+                            let ticket = this.composer_store.read(cx).ticket();
+                            let (pane, text) = (cx.entity().downgrade(), text.clone());
+                            let Some(handle) = cx
+                                .try_global::<crate::AppState>()
+                                .and_then(|s| s.main_window)
+                            else {
+                                return;
+                            };
+                            cx.defer(move |cx| {
+                                let _ = handle.update(cx, |_, window, cx| {
+                                    pane.update(cx, |p, cx| {
+                                        p.take_given_text(ticket, &text, window, cx)
+                                    })
+                                });
                             });
-                        });
+                        }
                     }
-                }
-            }),
+                },
+            ),
         ];
         self.composer.update(cx, |c, cx| {
             c.new_chat = false;
@@ -2941,11 +2950,11 @@ impl ChatPane {
         if !interface.response_auto_copy && !interface.response_auto_playback {
             return;
         }
-        if !cx
-            .default_global::<ActedAnswers>()
-            .0
-            .insert((chat_id.clone(), message_id.clone(), attempt))
-        {
+        if !cx.default_global::<ActedAnswers>().0.insert((
+            chat_id.clone(),
+            message_id.clone(),
+            attempt,
+        )) {
             return;
         }
         if interface.response_auto_copy {

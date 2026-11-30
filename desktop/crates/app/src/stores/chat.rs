@@ -3545,9 +3545,7 @@ mod tests {
     /// Never a turn that ended elsewhere and is replayed as the chat opens,
     /// a failure, or a second telling of the same answer.
     #[gpui_kit::test]
-    fn an_answer_waited_for_is_told_finished_once_with_its_final_text(
-        cx: &mut TestAppContext,
-    ) {
+    fn an_answer_waited_for_is_told_finished_once_with_its_final_text(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::ChatsGet>(chat(
             "c1",

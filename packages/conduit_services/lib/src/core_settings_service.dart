@@ -415,16 +415,19 @@ final class CoreSettingsService {
     InterfaceSettingsPatch patch,
   ) async {
     final api = _requireApi();
+    // The account the change is for, before anything is awaited.
+    final snapshot = api.captureAuthSnapshot();
     final change = interfaceChange(patch);
     final server = await api.getServerInterfaceDefaults();
     final saved = change.isEmpty
         ? InterfaceSettings.fromUserSettings(
-            await api.getUserSettings(),
+            await api.getUserSettings(authSnapshot: snapshot),
             serverDefaults: server.ui,
           )
         : await api.updateUserInterfaceSettings(
             change,
             serverDefaults: server.ui,
+            authSnapshot: snapshot,
           );
     if (!change.isEmpty && !_disposed) {
       _events?.emit(ConduitEventSpecs.settingsInterfaceChanged, null);

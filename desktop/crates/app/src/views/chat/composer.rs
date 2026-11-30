@@ -750,8 +750,7 @@ impl ChatComposer {
                 // just said goes out as the dictation ends.
                 let auto_send =
                     crate::stores::interface::InterfaceStore::applied(cx).speech_auto_send;
-                if finished
-                    && sends_dictation(base.as_deref(), &self.text(cx), *restore, auto_send)
+                if finished && sends_dictation(base.as_deref(), &self.text(cx), *restore, auto_send)
                 {
                     self.submit(window, cx);
                 }

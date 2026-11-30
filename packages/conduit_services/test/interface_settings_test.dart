@@ -87,6 +87,40 @@ void main() {
     expect(await settings.interface(), saved);
   });
 
+  test('a change asked under one account is never written under the next '
+      'one, even when it signs in while the server defaults are read',
+      () async {
+    final server = FakeUserSettingsServer(<String, dynamic>{
+      'ui': <String, dynamic>{'chatBubble': true},
+    })..gateFirstGet();
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'interface',
+        name: 'Interface',
+        url: 'https://example.test',
+      ),
+      workerManager: WorkerManager(),
+      authToken: 'account-a',
+    );
+    api.dio.httpClientAdapter = server;
+    final container = ProviderContainer(
+      overrides: [apiServiceProvider.overrideWith((ref) => api)],
+    );
+    addTearDown(container.dispose);
+    final settings = CoreSettingsService(container);
+
+    final change = settings.setInterface(
+      const InterfaceSettingsPatch(chatBubble: false),
+    );
+    await server.firstGetEntered.future;
+    api.updateAuthToken('account-b');
+    server.releaseFirstGet.complete();
+
+    await expectLater(change, throwsA(anything));
+    expect(server.log.where((r) => r.method == 'POST'), isEmpty);
+    expect(server.settings['ui'], <String, dynamic>{'chatBubble': true});
+  });
+
   test('without an Open WebUI account they do not apply, and a change is '
       'refused', () async {
     final container = ProviderContainer(
