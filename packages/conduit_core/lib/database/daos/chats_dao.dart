@@ -1807,9 +1807,11 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
           dirty: const Value(true),
         ),
       );
-      await keepReadThroughOwnPush(chatId, updatedAt);
+      // Never dated back by a clock behind the chat's date.
+      final dated = math.max(found.chat.updatedAt, updatedAt);
+      await keepReadThroughOwnPush(chatId, dated);
       await (update(chats)..where((t) => t.id.equals(chatId))).write(
-        ChatsCompanion(updatedAt: Value(updatedAt), dirty: const Value(true)),
+        ChatsCompanion(updatedAt: Value(dated), dirty: const Value(true)),
       );
       await _outboxDao.enqueue(kind: OutboxKind.updateChat, chatId: chatId);
       return AnswerTextSave.saved;
@@ -2045,12 +2047,14 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         blobMeta['historyHadMessages'] == true;
     blobMeta['historyHadCurrentId'] = true;
     blobMeta['historyHadMessages'] = true;
-    await keepReadThroughOwnPush(chatId, updatedAt);
+    // Never dated back by a clock behind the chat's date.
+    final dated = math.max(chat.updatedAt, updatedAt);
+    await keepReadThroughOwnPush(chatId, dated);
     await (update(chats)..where((t) => t.id.equals(chatId))).write(
       ChatsCompanion(
         currentMessageId: Value(messageId),
         blobMeta: complete ? const Value.absent() : Value(jsonEncode(blobMeta)),
-        updatedAt: Value(updatedAt),
+        updatedAt: Value(dated),
         dirty: const Value(true),
       ),
     );

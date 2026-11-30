@@ -397,6 +397,47 @@ void main() {
       check(h['currentId']).equals('a2');
     });
 
+    test("an edit dated before the chat by this device's clock keeps the "
+        "chat's date, and an unread chat unread", () async {
+      await db.chatsDao.upsertServerChat(
+        rows: ChatBlobMapper.blobToRows(
+          chatId: 'c1',
+          title: 'Pottery plans',
+          createdAt: 1,
+          updatedAt: 100,
+          blob: <String, dynamic>{
+            'title': 'Pottery plans',
+            'history': <String, dynamic>{
+              'currentId': 'a1',
+              'messages': <String, dynamic>{'u1': question(), 'a1': answer({})},
+            },
+          },
+        ),
+      );
+      await db.chatsDao.setLastReadAt('c1', 90);
+      Future<(int, bool)> state() async {
+        final chat = (await db.chatsDao.getChat('c1'))!;
+        return (chat.updatedAt, (chat.lastReadAt ?? 0) >= chat.updatedAt);
+      }
+
+      await db.chatsDao.saveAnswerTextWithOutbox(
+        'c1',
+        'a1',
+        text: 'Thursday.',
+        updatedAt: 80,
+      );
+      check(await state()).equals((100, false));
+      await db.chatsDao.insertMessagePairWithOutbox(
+        'c1',
+        questionId: 'u2',
+        answerId: 'a3',
+        text: 'And Saturday?',
+        model: 'm',
+        updatedAt: 81,
+      );
+      check(await state()).equals((100, false));
+    });
+
     test('an edit here keeps a chat that was read, read', () async {
       await seed();
       await db.chatsDao.setLastReadAt('c1', 1);

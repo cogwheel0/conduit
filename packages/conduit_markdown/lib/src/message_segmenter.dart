@@ -169,6 +169,30 @@ List<MessageBlock> segmentAssistantMessage(
   return builder.build();
 }
 
+/// The top-level `<details>` sections of [content], each as written, found
+/// as [segmentAssistantMessage] finds them: by the block parser, so a tag in
+/// any code (fenced with backticks or tildes, indented, a code span) or in
+/// running text is not one. For an edit that keeps an answer's sections and
+/// replaces its words.
+List<String> assistantDetailsSections(String content) {
+  if (!_detailsTagHint.hasMatch(content)) return const <String>[];
+  final lines = LineSplitter.split(content)
+      .map(md.Line.new)
+      .toList(growable: false);
+  final recorder = _RecordingDetailsSyntax(lines);
+  final document = md.Document(
+    extensionSet: conduitGitHubWebExtensionSet,
+    blockSyntaxes: <md.BlockSyntax>[recorder],
+    encodeHtml: false,
+  );
+  md.BlockParser(lines, document).parseLines();
+  return <String>[
+    for (final record in recorder.records)
+      if (record.node is md.Element)
+        _joinLines(lines, record.start, record.end),
+  ];
+}
+
 String _joinLines(List<md.Line> lines, int start, int end) =>
     [for (var index = start; index < end; index++) lines[index].content]
         .join('\n');

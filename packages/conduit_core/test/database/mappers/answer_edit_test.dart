@@ -115,7 +115,9 @@ void main() {
         'section kept', () {
       const example =
           'Use this:\n```html\n<details><summary>More</summary>Body</details>\n'
-          '```\nand `<details></details>` inline.';
+          '```\nor this:\n~~~\n<details><summary>A</summary>B</details>\n~~~\n'
+          'or indented:\n\n    <details><summary>C</summary>D</details>\n\n'
+          'and `<details></details>` inline.';
       final edited = withEditedAnswerText(<String, dynamic>{
         'role': 'assistant',
         'content':

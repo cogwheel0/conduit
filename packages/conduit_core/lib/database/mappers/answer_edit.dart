@@ -2,14 +2,8 @@
 /// app's response editor saves it.
 library;
 
-final RegExp _details = RegExp(
-  r'<details[\s\S]*?</details>',
-  caseSensitive: false,
-);
-
-/// Fenced code blocks (to their close, or the end) and inline code spans:
-/// a `<details>` written in them is an example, part of the text.
-final RegExp _code = RegExp(r'```[\s\S]*?(?:```|$)|`[^`\n]*`');
+import 'package:conduit_markdown/conduit_markdown.dart'
+    show assistantDetailsSections;
 
 /// [message] with its text replaced by [text], or null when its text cannot
 /// be edited as one text: an `output` with more than one message item (text
@@ -17,8 +11,9 @@ final RegExp _code = RegExp(r'```[\s\S]*?(?:```|$)|`[^`\n]*`');
 ///
 /// An answer with an `output` has its one message item rewritten (other
 /// items, such as reasoning, kept) and `content` set to the text, as the web
-/// app derives it. An answer without one keeps the `<details>` blocks of its
-/// `content` (reasoning, tool calls) before the new text.
+/// app derives it. An answer without one keeps the `<details>` sections of
+/// its `content` (reasoning, tool calls), as the renderer finds them, before
+/// the new text.
 Map<String, dynamic>? withEditedAnswerText(
   Map<String, dynamic> message,
   String text,
@@ -52,17 +47,7 @@ Map<String, dynamic>? withEditedAnswerText(
     return next;
   }
   final old = message['content'];
-  final kept = old is String ? _sections(old) : const <String>[];
+  final kept = old is String ? assistantDetailsSections(old) : const <String>[];
   next['content'] = [...kept, text].join('\n');
   return next;
-}
-
-/// The `<details>` sections of [content] outside code.
-List<String> _sections(String content) {
-  final code = [for (final m in _code.allMatches(content)) (m.start, m.end)];
-  bool inCode(int at) => code.any((r) => at >= r.$1 && at < r.$2);
-  return [
-    for (final m in _details.allMatches(content))
-      if (!inCode(m.start)) m[0]!,
-  ];
 }

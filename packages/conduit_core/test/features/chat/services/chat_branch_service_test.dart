@@ -928,6 +928,28 @@ void main() {
     check(calls).equals(0);
   });
 
+  test('an edit made while the clone is asked for waits for it', () async {
+    await seed(_branchedBlob());
+    final answer = Completer<Map<String, dynamic>>();
+    final cloning = service().cloneWhole(
+      chatId: 'c1',
+      request: (_) => answer.future,
+    );
+    var edited = false;
+    final editing = service()
+        .editAnswer(chatId: 'c1', messageId: 'a3', text: 'Later.')
+        .then((_) => edited = true);
+
+    await pumpEventQueue();
+    check(edited).isFalse();
+    check(await db.outboxDao.pendingForChat('c1')).isEmpty();
+
+    answer.complete(_envelope(_branchedBlob(), id: 'clone-1'));
+    await cloning;
+    await editing;
+    check(edited).isTrue();
+  });
+
   group('editAnswer', () {
     test(
       'answers with the answer shown afterwards, and whether it changed',

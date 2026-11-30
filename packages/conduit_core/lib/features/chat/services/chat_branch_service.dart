@@ -433,26 +433,46 @@ final class ChatBranchService {
   /// stores the copy, as [forkAt] stores a fork: sent once, the server's
   /// answer stored as given, its failures classified as a fork's.
   ///
-  /// A change of the chat still on its way to the server ([OutboxDao]
-  /// `updateChat`) refuses it as [ChatBranchFailure.offline]: the server's
+  /// A change of the chat still on its way to the server (an `updateChat`
+  /// op) refuses it as [ChatBranchFailure.offline]: the server's
   /// copy, which it clones, lacks that change.
   Future<ChatForkOutcome> cloneWhole({
     required String chatId,
     required ChatCloneRequest request,
   }) async {
     _requireOwner();
-    if (await database.outboxDao.hasUnconfirmedUpdate(chatId)) {
-      throw const ChatBranchException(ChatBranchFailure.offline);
-    }
-    _requireOwner();
-    return _storeCopyOf(chatId, () => request(chatId));
+    final readGeneration = locks.generation;
+    // Under the chat's lock from the check through the server's answer, so
+    // no edit here lands between them; the copy is stored under its own.
+    final envelope = await locks.runExclusive(chatId, () async {
+      _requireOwner();
+      if (await database.outboxDao.hasUnconfirmedUpdate(chatId)) {
+        throw const ChatBranchException(ChatBranchFailure.offline);
+      }
+      _requireOwner();
+      try {
+        return await request(chatId);
+      } on ChatBranchException {
+        rethrow;
+      } catch (error) {
+        throw ChatBranchException(chatBranchFailureForForkError(error));
+      }
+    });
+    return _storeCopyOf(
+      chatId,
+      () async => envelope,
+      readGeneration: readGeneration,
+    );
   }
 
+  /// [readGeneration] is the lock generation from before the request was
+  /// sent, when the caller sent it; else it is taken now.
   Future<ChatForkOutcome> _storeCopyOf(
     String chatId,
-    Future<Map<String, dynamic>> Function() request,
-  ) async {
-    final readGeneration = locks.generation;
+    Future<Map<String, dynamic>> Function() request, {
+    int? readGeneration,
+  }) async {
+    readGeneration ??= locks.generation;
     final Map<String, dynamic> envelope;
     try {
       envelope = await request();
