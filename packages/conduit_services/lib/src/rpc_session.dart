@@ -805,6 +805,7 @@ class RpcSession {
     );
     _on(ConduitMethodSpecs.chatsShare, (r) => _requireChats().share(r));
     _on(ConduitMethodSpecs.chatsFork, (r) => _requireChats().fork(r));
+    _on(ConduitMethodSpecs.chatsClone, (r) => _requireChats().clone(r.id));
     _on(ConduitMethodSpecs.chatsExport, (r) => _requireChats().export(r));
     _on(
       ConduitMethodSpecs.chatsGenerateTitle,
@@ -847,6 +848,18 @@ class RpcSession {
       (r) async => ChatResult(chat: await _requireChats().setSystemPrompt(r)),
     );
     _on(ConduitMethodSpecs.chatsTree, (r) => _requireChats().tree(r.id));
+    _on(
+      ConduitMethodSpecs.messagesAnswerText,
+      (r) => _requireChats().answerText(r),
+    );
+    _on(
+      ConduitMethodSpecs.messagesEditAnswer,
+      (r) async => ChatResult(chat: await _requireChats().editAnswer(r)),
+    );
+    _on(
+      ConduitMethodSpecs.messagesAddPair,
+      (r) => _requireChats().addPair(r),
+    );
     _on(
       ConduitMethodSpecs.chatsSetCurrent,
       (r) async => ChatResult(chat: await _requireChats().setCurrent(r)),

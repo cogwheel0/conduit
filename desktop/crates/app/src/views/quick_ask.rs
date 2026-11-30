@@ -140,6 +140,7 @@ impl QuickAskView {
             c.new_chat = false;
             // Two answers side by side need the main window's room.
             c.compare_ui = false;
+            c.edit_last = false;
             // A call: its strip lives in the main window.
             c.call_offer = true;
             c
@@ -207,6 +208,8 @@ impl QuickAskView {
                     | ChatComposerEvent::Queue { .. }
                     | ChatComposerEvent::Steer { .. }
                     | ChatComposerEvent::SaveAsNote(_)
+                    | ChatComposerEvent::MessagePair(_)
+                    | ChatComposerEvent::EditLastMessage
                     | ChatComposerEvent::CompareModels => {}
                     // A call goes on in the main window, in a new chat.
                     ChatComposerEvent::StartCall => {

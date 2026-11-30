@@ -371,6 +371,7 @@ impl ChatPane {
                     // The chat shown is the last account's: it is not read,
                     // since the daemon now answers for the new one.
                     this.chat_on_screen = false;
+                    crate::stores::chat::forget_held_edits(cx);
                     this.account = active;
                     // A first send of the last account's no longer holds
                     // this one's composer back.
@@ -501,6 +502,15 @@ impl ChatPane {
                     ChatComposerEvent::PickerChanged => cx.notify(),
                     ChatComposerEvent::SaveAsNote(text) => {
                         this.save_as_note(text.clone(), window, cx)
+                    }
+                    ChatComposerEvent::MessagePair(text) => {
+                        this.add_message_pair(text.clone(), window, cx)
+                    }
+                    ChatComposerEvent::EditLastMessage => {
+                        if let Some(chat) = &this.chat {
+                            chat.transcript
+                                .update(cx, |t, cx| t.edit_last_message(window, cx));
+                        }
                     }
                     // The composer runs Compare Models itself, from its +
                     // menu (`choose_compare_model`).
@@ -942,6 +952,7 @@ impl ChatPane {
                     c.temporary = temporary;
                     c.streaming = false;
                     c.queue_offer = false;
+                    c.message_pair = false;
                     cx.notify();
                 });
             }
@@ -1274,11 +1285,14 @@ impl ChatPane {
                         .update(cx, |c, _| c.note_answered(&id));
                 }
                 let offer = store.read(cx).queue_offered();
+                let pair = store.read(cx).can_branch() && store.read(cx).abilities().branch;
                 let started = this.composer.update(cx, |c, cx| {
                     let started = streaming && !c.streaming;
-                    if c.streaming != streaming || c.queue_offer != offer {
+                    if c.streaming != streaming || c.queue_offer != offer || c.message_pair != pair
+                    {
                         c.streaming = streaming;
                         c.queue_offer = offer;
+                        c.message_pair = pair;
                         cx.notify();
                     }
                     started
@@ -1348,6 +1362,7 @@ impl ChatPane {
             c.new_chat = false;
             c.temporary = false;
             c.streaming = false;
+            c.message_pair = false;
             cx.notify();
         });
         // The model label follows what the daemon has selected now (a first
@@ -1960,11 +1975,12 @@ impl ChatPane {
 
     /// Save as Note (from the + menu): the text becomes a new note named for
     /// today, as on the phone, and leaves the composer.
-    fn save_as_note(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        let title = today_title();
-        let note = NoteSave {
+    /// A new note of `text`, titled with today's date, under the account in
+    /// charge now.
+    fn note_of(&self, text: &str, cx: &App) -> NoteSave {
+        NoteSave {
             id: None,
-            title,
+            title: today_title(),
             // The text as one plain run: the note keeps its markdown as
             // typed, as mobile's does.
             ops: Some(vec![
@@ -1975,7 +1991,109 @@ impl ChatPane {
             // Made under the account the words were written under, or
             // refused (a switch conduitd heard of first).
             account_id: self.stores.accounts.read(cx).active().map(|a| a.id.clone()),
+        }
+    }
+
+    /// Generate Message Pair: the text as a message with an empty answer
+    /// from the composer's model, in the open chat. The field gives the text
+    /// up at once, as a send does (so it is neither sent twice nor kept as a
+    /// draft), and gets it back if the daemon refuses, in the same draft
+    /// only. The new answer comes into view, open for editing.
+    fn add_message_pair(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(chat) = self.chat.as_ref() else {
+            return;
         };
+        // As Send: not before the open chat's own model list has answered,
+        // which would name another chat's model.
+        if !self.composer_store.read(cx).can_name_model() {
+            return;
+        }
+        let (store, transcript) = (chat.store.clone(), chat.transcript.clone());
+        let Some(model) = self
+            .composer_store
+            .read(cx)
+            .selected_model()
+            .map(|m| m.id.clone())
+        else {
+            return;
+        };
+        let task = store.update(cx, |s, cx| s.add_message_pair(text.clone(), model, cx));
+        let used = self.composer_store.read(cx).text_only();
+        // Given back as taken: the mentions' places are in that text.
+        let (taken, mentions) = self.composer.update(cx, |c, cx| c.take_text(window, cx));
+        let text = if taken.is_empty() { text } else { taken };
+        let used = used.with_mentions(mentions);
+        // Dictated words' recordings go with them, as a send's do.
+        let held = self.composer.update(cx, |c, _| c.take_sent_recordings());
+        let used = used.with_recordings(held);
+        cx.spawn_in(window, async move |this, cx| {
+            let added = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if added {
+                    this.composer
+                        .update(cx, |c, cx| c.recordings_taken(held, cx));
+                    transcript.update(cx, |t, cx| t.scroll_to_end(cx));
+                } else {
+                    this.composer
+                        .update(cx, |c, cx| c.give_back(&text, used, window, cx));
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// An answer's More › Save as Note, once its words as stored are read
+    /// (`read`; none keeps what the answer shows, `shown`). For the account
+    /// that asked only: another in charge by the time they are read gets no
+    /// note of them.
+    pub fn save_stored_answer_as_note(
+        &mut self,
+        read: gpui_kit::Task<Option<String>>,
+        shown: String,
+        cx: &mut Context<Self>,
+    ) {
+        let asked = self.stores.accounts.read(cx).scope_key();
+        cx.spawn(async move |this, cx| {
+            let text = read.await.unwrap_or(shown);
+            let _ = this.update(cx, |p, cx| {
+                if p.stores.accounts.read(cx).scope_key() == asked {
+                    p.save_answer_as_note(text, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// An answer's More › Save as Note: its text as a new note.
+    pub fn save_answer_as_note(&mut self, text: String, cx: &mut Context<Self>) {
+        if text.trim().is_empty() {
+            return;
+        }
+        let note = self.note_of(&text, cx);
+        let call = self
+            .stores
+            .connection
+            .read(cx)
+            .rpc()
+            .call::<methods::NotesSave>(&note);
+        cx.spawn(async move |this, cx| {
+            let result = call.await;
+            let _ = this.update(cx, |this, cx| {
+                let l10n = cx.l10n().clone();
+                match result {
+                    Ok(_) => this.toast(NoticeLevel::Info, l10n.desktop_saved_as_note(), cx),
+                    Err(e) => {
+                        log::warn!("notes.save: {e}");
+                        this.toast(NoticeLevel::Warning, l10n.error_message(), cx);
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn save_as_note(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        let note = self.note_of(&text, cx);
         let call = self
             .stores
             .connection
@@ -4631,6 +4749,41 @@ mod tests {
             }
         }
 
+        /// Save as Note reads the answer's words first: another account in
+        /// charge by the time they are read gets no note of them.
+        #[gpui_kit::test]
+        fn a_note_of_an_answer_is_saved_for_the_account_that_asked_only(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            stores.accounts.update(vcx, |a, cx| {
+                a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
+            });
+            vcx.run_until_parked();
+            let ask = |vcx: &mut VisualTestContext| {
+                let (words, read) = futures::channel::oneshot::channel::<Option<String>>();
+                let read = vcx
+                    .executor()
+                    .spawn(async move { read.await.ok().flatten() });
+                pane.update(vcx, |p, cx| {
+                    p.save_stored_answer_as_note(read, "As shown".into(), cx)
+                });
+                words
+            };
+            // Still Avery when the words are read: the note is saved.
+            let words = ask(vcx);
+            words.send(Some("Stored words".into())).unwrap();
+            vcx.run_until_parked();
+            assert_eq!(daemon.calls::<methods::NotesSave>().len(), 1);
+            // Blair is in charge by the time they are read: no note.
+            let words = ask(vcx);
+            stores.accounts.update(vcx, |a, cx| {
+                a.adopt(list(vec![account("b", "Blair", true, true)]), cx)
+            });
+            vcx.run_until_parked();
+            words.send(Some("Stored words".into())).unwrap();
+            vcx.run_until_parked();
+            assert_eq!(daemon.calls::<methods::NotesSave>().len(), 1);
+        }
+
         /// Another account takes over while the files are looked at: its
         /// composer gets nothing, whoever the request named.
         #[gpui_kit::test]
@@ -6452,6 +6605,90 @@ mod tests {
             vcx.run_until_parked();
             assert!(attachment_names(&pane, vcx).is_empty());
             assert_eq!(composer_text(&pane, vcx), "");
+        }
+
+        /// Generate Message Pair takes the text at once: a chat opened
+        /// meanwhile keeps its own words, and a refused pair gives the text
+        /// back to the draft it came from.
+        #[gpui_kit::test]
+        fn a_message_pair_takes_its_text_at_once_and_gives_it_back_if_refused(
+            cx: &mut TestAppContext,
+        ) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            let mut chat = chat_a(serde_json::json!([
+                {"id": "u1", "role": "user", "content": "Which beans first?", "timestampMs": 1},
+                {"id": "a1", "role": "assistant", "content": "Runner beans.",
+                    "timestampMs": 2, "model": "k"}
+            ]));
+            if let Some(d) = chat.chat.as_mut() {
+                d.abilities.branch = true;
+            }
+            daemon.returns::<methods::ChatsGet>(chat);
+            daemon.once::<methods::MessagesAddPair>(Err(conduit_daemon::protocol::error(
+                "rpc.daemonUnavailable",
+                "away",
+            )));
+            stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+            vcx.run_until_parked();
+            let set = |text: &str, pane: &Entity<ChatPane>, vcx: &mut VisualTestContext| {
+                let text = text.to_string();
+                pane.update_in(vcx, |p, window, cx| {
+                    p.composer.update(cx, |c, cx| c.set_text(&text, window, cx))
+                });
+            };
+
+            // Refused: the words come back.
+            set("And the peas?", &pane, vcx);
+            pane.update_in(vcx, |p, window, cx| {
+                p.add_message_pair("And the peas?".into(), window, cx)
+            });
+            assert_eq!(
+                composer_text(&pane, vcx),
+                "",
+                "the text stayed in the field"
+            );
+            vcx.run_until_parked();
+            assert_eq!(composer_text(&pane, vcx), "And the peas?");
+
+            // Taken while another chat opens: that chat's words stay.
+            let held = daemon.hold::<methods::MessagesAddPair>();
+            daemon.returns::<methods::MessagesAddPair>(conduit_protocol::MessagePairAdded {
+                question_id: "u2".into(),
+                answer_id: "a2".into(),
+                chat: None,
+            });
+            pane.update_in(vcx, |p, window, cx| {
+                p.add_message_pair("And the peas?".into(), window, cx)
+            });
+            stores.navigation.update(vcx, |n, cx| n.open("chat-b", cx));
+            vcx.run_until_parked();
+            set("And the peas?", &pane, vcx);
+            held.release();
+            vcx.run_until_parked();
+            assert_eq!(
+                composer_text(&pane, vcx),
+                "And the peas?",
+                "another chat's words went"
+            );
+
+            // The chat opened next has not heard its own models yet: no pair
+            // names the last chat's, and the words stay in the field.
+            let models = daemon.hold::<methods::ModelsList>();
+            stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+            vcx.run_until_parked();
+            set("And the leeks?", &pane, vcx);
+            let asked = daemon.calls::<methods::MessagesAddPair>().len();
+            pane.update_in(vcx, |p, window, cx| {
+                p.add_message_pair("And the leeks?".into(), window, cx)
+            });
+            vcx.run_until_parked();
+            assert_eq!(
+                daemon.calls::<methods::MessagesAddPair>().len(),
+                asked,
+                "a pair went out before the chat's own models answered"
+            );
+            assert_eq!(composer_text(&pane, vcx), "And the leeks?");
+            models.release();
         }
 
         /// `chat-a` holding `messages` (JSON), as the daemon answers it.
