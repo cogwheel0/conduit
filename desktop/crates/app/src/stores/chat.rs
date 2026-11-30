@@ -310,6 +310,15 @@ pub enum Row {
     Live,
 }
 
+/// Whether a finished answer can be read aloud from the stored copy
+/// ([`ChatStore::answer_readiness`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnswerReadiness {
+    Ready,
+    Waiting,
+    Gone,
+}
+
 /// A row as the views draw it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RowItem {
@@ -1352,19 +1361,36 @@ impl ChatStore {
         });
     }
 
-    /// Whether answer `message_id` has settled into the stored copy: no
-    /// overlay of it is still shown over a copy that may be behind, and the
-    /// copy holds its words (what read aloud reads by its id).
-    pub fn answer_settled(&self, message_id: &str) -> bool {
-        !self
+    /// Whether answer `message_id`, which finished with `finished`, can be
+    /// read aloud from the stored copy (read aloud reads it there, by its
+    /// id, as an answer or as a version of one, as a comparison's other
+    /// answers are kept): `Ready` once that copy holds all of it; `Waiting`
+    /// while an overlay of it still stands over a copy that may be behind;
+    /// `Gone` when the answer is no longer in the chat, or the overlay was
+    /// let go with the copy still short of it (all of it can't be known).
+    pub fn answer_readiness(&self, message_id: &str, finished: &str) -> AnswerReadiness {
+        let overlay = self
             .live
             .as_ref()
             .is_some_and(|l| l.message_id == message_id)
-            && !self.companions.iter().any(|c| c.message_id == message_id)
-            && self
-                .messages()
+            || self.companions.iter().any(|c| c.message_id == message_id);
+        if overlay {
+            return AnswerReadiness::Waiting;
+        }
+        let stored = self.messages().iter().find_map(|m| {
+            if m.id == message_id {
+                return (!m.streaming).then_some(m.content.as_str());
+            }
+            m.versions
                 .iter()
-                .any(|m| m.id == message_id && !m.streaming && !m.content.trim().is_empty())
+                .find(|v| v.id == message_id)
+                .map(|v| v.content.as_str())
+        });
+        match stored {
+            Some(text) if text.trim().len() >= finished.trim().len() => AnswerReadiness::Ready,
+            None if self.loading => AnswerReadiness::Waiting,
+            _ => AnswerReadiness::Gone,
+        }
     }
 
     /// A daemon event (the window forwards every one; the store picks its
@@ -1376,8 +1402,13 @@ impl ChatStore {
         }
         match event {
             Event::TurnStarted(e) if e.chat_id == self.chat_id => {
+                // A comparison's other answers are waited for only in the
+                // window whose turn this is: one opened while it runs is
+                // told of each answer's start again, finished ones too.
+                if self.awaiting || self.expected.contains(&e.message_id) {
+                    self.expected.extend(e.companion_ids.iter().cloned());
+                }
                 self.expected.insert(e.message_id.clone());
-                self.expected.extend(e.companion_ids.iter().cloned());
                 let generation = self.generation;
                 let live = self.live_for(&e.message_id);
                 live.since = generation;
@@ -4833,9 +4864,10 @@ mod tests {
             told.borrow().last().cloned(),
             Some(("a1".to_string(), "Tide at six, then calm".to_string()))
         );
-        // A comparison: each answer is told as it completes, the second
-        // too when the first failed.
+        // A comparison this window sent: each answer is told as it
+        // completes, the second too when the first failed.
         store.update(cx, |s, cx| {
+            s.awaiting = true;
             s.on_event(&turn_started("a3", &["b3"]), cx);
             s.on_event(&turn_failed("a3", "Synthetic model failure"), cx);
             s.on_event(&completed("b3", "From the second model"), cx);
@@ -4846,6 +4878,43 @@ mod tests {
             Some(("b3".to_string(), "From the second model".to_string()))
         );
         assert_eq!(told.borrow().len(), 3);
+    }
+
+    /// A chat opened while a comparison runs is told of each answer's
+    /// start again, and of the answers that completed before it opened:
+    /// those are not answers it waited for.
+    #[gpui_kit::test]
+    fn a_comparison_caught_up_on_tells_no_answer_finished(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(chat("c1", vec![message("u1", "user", "hi")]));
+        let (store, _) = open(&daemon, "c1", cx);
+        let told: Rc<RefCell<Vec<String>>> = Rc::default();
+        {
+            let told = told.clone();
+            cx.update(|cx| {
+                cx.subscribe(&store, move |_, e: &ChatStoreEvent, _| {
+                    if let ChatStoreEvent::AnswerFinished { message_id, .. } = e {
+                        told.borrow_mut().push(message_id.clone());
+                    }
+                })
+                .detach()
+            });
+        }
+        store.update(cx, |s, cx| {
+            s.on_event(&turn_started("a1", &["b1"]), cx);
+            s.on_event(
+                &Event::TurnCompleted(TurnCompleted {
+                    chat_id: "c1".into(),
+                    message_id: "b1".into(),
+                    text: "Finished before this window opened".into(),
+                    reasoning: None,
+                    usage: None,
+                }),
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        assert!(told.borrow().is_empty(), "{:?}", told.borrow());
     }
 
     #[gpui_kit::test]
