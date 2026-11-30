@@ -31,6 +31,7 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
+import 'package:conduit_core/features/hermes/models/hermes_session_tools.dart';
 import 'package:conduit_core/features/hermes/models/hermes_side_task.dart';
 import 'package:conduit_core/features/hermes/models/hermes_slash_command.dart';
 import 'package:conduit_core/features/hermes/models/hermes_todo.dart';
@@ -59,6 +60,7 @@ part 'hermes_desktop_event_projection.dart';
 part 'hermes_desktop_live_runtime.dart';
 part 'hermes_desktop_raw_rest.dart';
 part 'hermes_desktop_rooms.dart';
+part 'hermes_desktop_session_tools.dart';
 part 'hermes_desktop_todos.dart';
 part 'hermes_desktop_turn_runtime.dart';
 part 'hermes_desktop_working_directories.dart';
@@ -652,11 +654,13 @@ final class HermesDesktopApiService
     bool? pinned,
     bool? archived,
     bool? hidden,
+    bool? unread,
   }) => _runtimeSetSessionFlags(
     id,
     pinned: pinned,
     archived: archived,
     hidden: hidden,
+    unread: unread,
   );
   @override
   Future<List<Map<String, dynamic>>?> listArchivedSessions() =>

@@ -735,11 +735,13 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     bool? pinned,
     bool? archived,
     bool? hidden,
+    bool? unread,
   }) async {
     final flags = <String, Object?>{
       'pinned': ?pinned,
       'archived': ?archived,
       'hidden': ?hidden,
+      'unread': ?unread,
     };
     if (flags.isEmpty) return;
     await _fencedSessionWrite(

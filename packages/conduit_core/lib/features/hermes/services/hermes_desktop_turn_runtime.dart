@@ -115,6 +115,17 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     var forwarded = false;
     final segments = HermesDeltaSegments();
     var disconnectReconciliationRunning = false;
+    // Gap replay: the gateway numbers each session's events (`seq`) within
+    // a process (`replay_epoch`, from `gateway.ready`). A socket that drops
+    // mid-turn asks the new one for what came after [lastSeq] instead of
+    // reading the whole history again, when the gateway is the same process.
+    var replayEpoch = _replayEpochOf(_rpc.readyPayload);
+    int? lastSeq;
+    final seenSeqs = <int>{};
+    final seenSeqOrder = Queue<int>();
+    // Live events that come while the missed ones are being asked for: they
+    // follow the replayed ones, never come before them.
+    Queue<HermesDesktopEvent>? heldForReplay;
     final eventsBeforePromptAcknowledgement = Queue<HermesDesktopEvent>();
     late final StreamSubscription<HermesDesktopEvent> subscription;
     late final StreamSubscription<void> disconnectSubscription;
@@ -151,9 +162,25 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       unawaited(controller.close());
     }
 
-    void handleEvent(HermesDesktopEvent event) {
+    void handleEvent(HermesDesktopEvent event, {bool replayed = false}) {
       if (event.sessionId != null && event.sessionId != binding.runtimeId) {
         return;
+      }
+      final held = heldForReplay;
+      if (held != null && !replayed) {
+        held.addLast(event);
+        if (held.length > 4096) held.removeFirst();
+        return;
+      }
+      if (event.seq case final seq?
+          when event.sessionId == activeRuntimeId &&
+              event.replayEpoch == null) {
+        if (!seenSeqs.add(seq)) return;
+        seenSeqOrder.addLast(seq);
+        if (seenSeqOrder.length > 4096) {
+          seenSeqs.remove(seenSeqOrder.removeFirst());
+        }
+        if (lastSeq == null || seq > lastSeq!) lastSeq = seq;
       }
       if (!promptAcknowledged) {
         eventsBeforePromptAcknowledgement.addLast(event);
@@ -420,9 +447,44 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
         return;
       }
       disconnectReconciliationRunning = true;
+      final replayFrom = lastSeq;
+      final epochBefore = replayEpoch;
+      final replayable = replayFrom != null && epochBefore != null;
+      if (replayable) heldForReplay = Queue<HermesDesktopEvent>();
+      void releaseHeld() {
+        final held = heldForReplay;
+        heldForReplay = null;
+        if (held == null) return;
+        final ordered = held.toList()
+          ..sort((a, b) => (a.seq ?? 0).compareTo(b.seq ?? 0));
+        for (final event in ordered) {
+          if (!terminal) handleEvent(event);
+        }
+      }
+
       unawaited(() async {
         try {
           final reconciled = await _resumeSnapshot(storedId, refresh: true);
+          if (terminal) return;
+          final epochNow = _replayEpochOf(_rpc.readyPayload);
+          if (replayable &&
+              epochNow == epochBefore &&
+              reconciled.binding.runtimeId == activeRuntimeId) {
+            final missed = await _replayMissedEvents(
+              runtimeId: activeRuntimeId,
+              storedId: reconciled.binding.storedId,
+              after: replayFrom,
+              epoch: epochBefore,
+            );
+            if (missed != null) {
+              for (final event in missed) {
+                if (terminal) break;
+                handleEvent(event, replayed: true);
+              }
+            }
+          }
+          replayEpoch = epochNow;
+          releaseHeld();
           if (terminal) return;
           binding = reconciled.binding;
           if (reconciled.binding.runtimeId != activeRuntimeId) {
@@ -480,6 +542,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           finish(authoritativeIdle: !sessionRunning);
           _emitTranscriptChange(storedId);
         } catch (error) {
+          releaseHeld();
           if (!terminal) finish(error: error.toString());
         } finally {
           disconnectReconciliationRunning = false;
@@ -821,6 +884,71 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       finish(error: error.toString());
     }
     return response();
+  }
+
+  /// The process a gateway's event numbers belong to, from its
+  /// `gateway.ready`; null on a gateway that keeps no replay.
+  String? _replayEpochOf(Map<String, dynamic> ready) =>
+      validateHermesOpaqueIdentifier(ready['replay_epoch']);
+
+  /// The events of session [runtimeId] after number [after], as the gateway
+  /// kept them (`session.events.since`), oldest first. Null when they cannot
+  /// be trusted to be all of them: the gateway lost some (`truncated`),
+  /// restarted since ([epoch] differs), or refused the request.
+  Future<List<HermesDesktopEvent>?> _replayMissedEvents({
+    required String runtimeId,
+    required String storedId,
+    required int after,
+    required String epoch,
+  }) async {
+    final Map<String, dynamic> result;
+    try {
+      result = _object(
+        await _rpc.request<Object?>(
+          'session.events.since',
+          params: {
+            'session_id': runtimeId,
+            'last_seen': after,
+            ..._sessionScope(storedId),
+          },
+        ),
+      );
+    } catch (error) {
+      DebugLogger.warning(
+        'event-replay-refused',
+        scope: 'hermes/desktop',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return null;
+    }
+    if (result['truncated'] != false ||
+        validateHermesOpaqueIdentifier(result['epoch']) != epoch ||
+        result['events'] is! List) {
+      return null;
+    }
+    final events = <HermesDesktopEvent>[];
+    for (final frame in (result['events'] as List).take(4096)) {
+      if (frame is! Map) return null;
+      final type = frame['type'];
+      final seq = frame['seq'];
+      if (type is! String || type.isEmpty || seq is! int) return null;
+      final payload = frame['payload'];
+      final generation = frame['execution_generation'];
+      events.add(
+        HermesDesktopEvent(
+          type: type,
+          payload: payload is Map
+              ? Map<String, dynamic>.from(payload)
+              : <String, dynamic>{},
+          sessionId: frame['session_id']?.toString() ?? runtimeId,
+          seq: seq,
+          executionGeneration: generation is int ? generation : null,
+          admissionId: validateHermesOpaqueIdentifier(frame['admission_id']),
+        ),
+      );
+    }
+    events.sort((a, b) => a.seq!.compareTo(b.seq!));
+    return events;
   }
 
   String? _eventIdentity(HermesDesktopEvent event) {

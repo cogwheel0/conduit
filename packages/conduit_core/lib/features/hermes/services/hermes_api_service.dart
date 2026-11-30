@@ -1957,12 +1957,18 @@ class HermesApiService implements HermesBackendService, HermesTurnService {
     bool? pinned,
     bool? archived,
     bool? hidden,
+    bool? unread,
   }) async {
     final encodedId = Uri.encodeComponent(_requireOpaqueIdentifier(id));
     await _requestAndConsumeBounded(
       'PATCH',
       '$_root/api/sessions/$encodedId',
-      data: {'pinned': ?pinned, 'archived': ?archived, 'hidden': ?hidden},
+      data: {
+        'pinned': ?pinned,
+        'archived': ?archived,
+        'hidden': ?hidden,
+        'unread': ?unread,
+      },
     );
   }
 
