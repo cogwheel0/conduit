@@ -570,6 +570,8 @@ pub struct ComposerStore {
     /// (`folders.draftModel`), until the user picks another.
     pub draft_model: Option<String>,
     _draft_model: Option<Task<()>>,
+    /// The folder's model is still being looked up ([`Files::Unknown`]).
+    draft_model_out: bool,
     /// The picker's extras for the selected model: reasoning effort (an
     /// Ollama model's thinking level) and Hermes' Fast tier.
     pub model_options: Option<conduit_protocol::ModelOptionsDto>,
@@ -723,6 +725,7 @@ impl ComposerStore {
             params_rev: 0,
             draft_model: None,
             _draft_model: None,
+            draft_model_out: false,
             model_options: None,
             _model_options: None,
             model_controls: None,
@@ -1371,6 +1374,7 @@ impl ComposerStore {
         // looked up.
         self.draft_model = None;
         self._draft_model = None;
+        self.draft_model_out = false;
         // A coding agent answers alone: a comparison prepared before goes.
         if self
             .models
@@ -1410,21 +1414,21 @@ impl ComposerStore {
                     let Some((_, query)) = s.selecting.take() else {
                         return;
                     };
-                    if s.list_query() != query {
-                        return;
-                    }
-                    match result {
-                        Ok(list) => {
-                            if s.newer_answer(&query, (session, list.revision, seq)) {
-                                s.set_models(list, query, seq, cx);
-                                s.refresh_options(cx);
+                    if s.list_query() == query {
+                        match result {
+                            Ok(list) => {
+                                if s.newer_answer(&query, (session, list.revision, seq)) {
+                                    s.set_models(list, query, seq, cx);
+                                    s.refresh_options(cx);
+                                }
+                            }
+                            Err(e) => {
+                                cx.emit(ComposerEvent::ModelNotSelected(e.to_string()));
+                                s.refresh_models(cx);
                             }
                         }
-                        Err(e) => {
-                            cx.emit(ComposerEvent::ModelNotSelected(e.to_string()));
-                            s.refresh_models(cx);
-                        }
                     }
+                    s.release_held(cx);
                 });
             }),
         );
@@ -2110,7 +2114,8 @@ impl ComposerStore {
         {
             return Files::Hermes;
         }
-        if !self.list_answered() {
+        // A pick or a folder's model still out may change the model.
+        if !self.list_answered() || self.selecting.is_some() || self.draft_model_out {
             return Files::Unknown;
         }
         if self.next_model().is_some_and(is_hermes_agent) {
@@ -2653,6 +2658,7 @@ impl ComposerStore {
         self.new_chat_folder = None;
         self.draft_model = None;
         self._draft_model = None;
+        self.draft_model_out = false;
         cx.notify();
     }
 
@@ -2663,23 +2669,25 @@ impl ComposerStore {
             .call::<methods::FoldersDraftModel>(&conduit_protocol::FolderRef {
                 folder_id: folder_id.clone(),
             });
+        self.draft_model_out = true;
         self._draft_model = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
+                    s.draft_model_out = false;
                     let still = s.draft.as_ref().is_none_or(|k| k.chat_id.is_none())
                         && s.new_chat_folder.as_deref() == Some(folder_id.as_str());
-                    if !still {
-                        return;
-                    }
-                    match result {
-                        Ok(found) => {
-                            s.draft_model = found.model_ids.first().cloned();
-                            s.refresh_options(cx);
-                            s.follow_model_options(cx);
+                    if still {
+                        match result {
+                            Ok(found) => {
+                                s.draft_model = found.model_ids.first().cloned();
+                                s.refresh_options(cx);
+                                s.follow_model_options(cx);
+                            }
+                            Err(e) => log::info!("folders.draftModel: {e}"),
                         }
-                        Err(e) => log::info!("folders.draftModel: {e}"),
                     }
+                    s.release_held(cx);
                     cx.notify();
                 });
             },
@@ -2884,6 +2892,7 @@ impl ComposerStore {
         // drops a new chat's settings (mobile drops its pending ones).
         self.draft_model = None;
         self._draft_model = None;
+        self.draft_model_out = false;
         // Another folder's new chat: settings saved on this one stay
         // behind (a temporary switch in the same folder keeps them).
         let opened = key.as_ref().is_some_and(|k| k.chat_id.is_some());
@@ -3203,6 +3212,7 @@ impl ComposerStore {
         self.set_params(serde_json::Value::Null);
         self.draft_model = None;
         self._draft_model = None;
+        self.draft_model_out = false;
         self.refresh_models(cx);
         // The last account's text, panel and prompt leave the field.
         cx.emit(ComposerEvent::DraftSwitched);
@@ -3959,7 +3969,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::stores::rpc::fake::FakeDaemon;
+    use crate::stores::rpc::fake::{FakeDaemon, Hold};
     use conduit_protocol::Draft;
 
     fn t(kind: TriggerKind, start: usize, query: &str) -> Option<Trigger> {
@@ -4515,6 +4525,130 @@ mod tests {
         });
         cx.run_until_parked();
         assert_eq!(*asked.lock().unwrap(), vec!["Tide table.txt".to_string()]);
+    }
+
+    /// A daemon whose list names Kestrel (revision 1), with a Hermes agent
+    /// beside it; a pick of the agent answers it selected (revision 2).
+    fn kestrel_and_hermes(daemon: &FakeDaemon) {
+        let models = vec![
+            model("kestrel", "Kestrel"),
+            model("hermes:agent:default", "Hermes"),
+        ];
+        daemon.returns::<methods::ModelsList>(ModelList {
+            models: models.clone(),
+            selected_id: Some("kestrel".into()),
+            revision: 1,
+            ..Default::default()
+        });
+        daemon.returns::<methods::ModelsSelect>(ModelList {
+            models,
+            selected_id: Some("hermes:agent:default".into()),
+            revision: 2,
+            ..Default::default()
+        });
+    }
+
+    /// A store with c1's models answered, then c2 opened with its models
+    /// and a pick of the Hermes agent both still out (the pick shown at once
+    /// in the list kept from c1), and a file added.
+    fn pick_hermes_while_models_load(
+        daemon: &FakeDaemon,
+        asked: &Arc<Mutex<Vec<String>>>,
+        cx: &mut TestAppContext,
+    ) -> (Entity<ComposerStore>, Hold, Hold) {
+        daemon.returns::<methods::DraftsGet>(Draft::default());
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| ComposerStore::new(rpc, Some(counting_uploader(asked.clone()))));
+        store.update(cx, |s, cx| {
+            s.switch_draft(Some(key(Some("c1"))), "", cx);
+            s.refresh_models(cx);
+        });
+        cx.run_until_parked();
+        let list = daemon.hold::<methods::ModelsList>();
+        let pick = daemon.hold::<methods::ModelsSelect>();
+        store.update(cx, |s, cx| {
+            s.switch_draft(Some(key(Some("c2"))), "", cx);
+            s.refresh_models(cx);
+            s.select_model("hermes:agent:default", cx);
+        });
+        let tides = a_file("hermes-pick", "Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
+        cx.run_until_parked();
+        (store, list, pick)
+    }
+
+    /// A pick of a Hermes agent still out holds a file, though the chat's
+    /// models answer meanwhile naming the model it replaces; the pick lands
+    /// and the file is refused, never uploaded.
+    #[gpui_kit::test]
+    fn a_file_waits_for_a_pick_still_out(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        kestrel_and_hermes(&daemon);
+        let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+        let (store, list, pick) = pick_hermes_while_models_load(&daemon, &asked, cx);
+        let seen = events(&store, cx);
+        drop(list);
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
+        assert_eq!(refused(&seen), 0, "the pick is not answered yet");
+        drop(pick);
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
+        assert_eq!(refused(&seen), 1);
+        store.read_with(cx, |s, _| assert!(s.attachments[0].failed()));
+    }
+
+    /// A pick of a Hermes agent that is refused leaves the chat's model:
+    /// the file held meanwhile then goes up.
+    #[gpui_kit::test]
+    fn a_file_held_for_a_refused_pick_goes_up(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        kestrel_and_hermes(&daemon);
+        daemon.once::<methods::ModelsSelect>(Err(conduit_daemon::protocol::error(
+            "rpc.notFound",
+            "no such agent",
+        )));
+        let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+        let (_store, list, pick) = pick_hermes_while_models_load(&daemon, &asked, cx);
+        drop(list);
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
+        drop(pick);
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), vec!["Tide table.txt".to_string()]);
+    }
+
+    /// A new chat in a folder whose model (a Hermes agent) is still being
+    /// looked up holds a file, then refuses it once the folder's model is in.
+    #[gpui_kit::test]
+    fn a_file_waits_for_a_folders_model(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        kestrel_and_hermes(&daemon);
+        daemon.returns::<methods::DraftsGet>(Draft::default());
+        daemon.returns::<methods::FoldersDraftModel>(
+            serde_json::from_value(json!({"folderId": "f", "modelIds": ["hermes:agent:default"]}))
+                .unwrap(),
+        );
+        let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| ComposerStore::new(rpc, Some(counting_uploader(asked.clone()))));
+        store.update(cx, |s, cx| s.refresh_models(cx));
+        cx.run_until_parked();
+        let lookup = daemon.hold::<methods::FoldersDraftModel>();
+        let folder = DraftKey {
+            chat_id: None,
+            folder_id: Some("f".into()),
+        };
+        store.update(cx, |s, cx| s.switch_draft(Some(folder), "", cx));
+        cx.run_until_parked();
+        let tides = a_file("hermes-folder", "Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
+        drop(lookup);
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
+        store.read_with(cx, |s, _| assert!(s.attachments[0].failed()));
     }
 
     /// A chat saved with a coding agent, opened while another model is
