@@ -86,6 +86,190 @@ void main() {
   });
 
   test(
+    'cancelSpeaking stops playback, returns to listening, and sends the next utterance',
+    () async {
+      final input = _FakeVoiceInputService()
+        ..serverSttAvailable = true
+        ..sttPreference = SttPreference.serverOnly;
+      final tts = _FakeTextToSpeechService()..holdCompletion = true;
+      final container = ProviderContainer(
+        overrides: [
+          ...openWebUiStorageOpenOverrides(),
+          authNavigationStateProvider.overrideWithValue(
+            AuthNavigationState.authenticated,
+          ),
+          selectedModelProvider.overrideWithValue(_model),
+          appSettingsProvider.overrideWithValue(
+            const AppSettings(
+              sttPreference: SttPreference.serverOnly,
+              voiceBargeInEnabled: false,
+            ),
+          ),
+          reviewerModeProvider.overrideWithValue(true),
+          voiceModeInputProvider.overrideWithValue(input),
+          voiceModeSpeechProvider.overrideWithValue(tts),
+          voiceCallKitProvider.overrideWithValue(_UnavailableCallKitService()),
+          chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(
+            _FakeChatVoiceBackgroundCoordinator(),
+          ),
+          voiceAudioSessionProvider.overrideWithValue(
+            _FakeChatVoiceAudioSessionCoordinator(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final controller = container.read(
+        chatVoiceModeControllerProvider.notifier,
+      );
+
+      await controller.start(startNewConversation: false);
+      await input.completeCurrent('first turn');
+      await _until(
+        () =>
+            container.read(chatVoiceModeControllerProvider).phase ==
+            ChatVoiceModePhase.speaking,
+      );
+
+      await controller.cancelSpeaking();
+
+      check(tts.stopStreamingCalls).equals(1);
+      check(tts.stopCalls).equals(1);
+      final afterSkip = container.read(chatVoiceModeControllerProvider);
+      check(afterSkip.phase).equals(ChatVoiceModePhase.listening);
+      check(afterSkip.spokenResponse).isEmpty();
+
+      await input.completeCurrent('second turn after skip');
+      await _until(
+        () =>
+            container
+                .read(chatMessagesProvider)
+                .where((message) => message.role == 'user')
+                .length ==
+            2,
+      );
+      final userMessages = container
+          .read(chatMessagesProvider)
+          .where((message) => message.role == 'user')
+          .map((message) => message.content)
+          .toList();
+      check(userMessages).deepEquals(<String>[
+        'first turn',
+        'second turn after skip',
+      ]);
+      await controller.stop();
+    },
+  );
+
+  test('cancelSpeaking while listening is an idempotent no-op', () async {
+    final input = _FakeVoiceInputService();
+    final tts = _FakeTextToSpeechService();
+    final container = ProviderContainer(
+      overrides: [
+        ...openWebUiStorageOpenOverrides(),
+        authNavigationStateProvider.overrideWithValue(
+          AuthNavigationState.authenticated,
+        ),
+        selectedModelProvider.overrideWithValue(_model),
+        appSettingsProvider.overrideWithValue(const AppSettings()),
+        reviewerModeProvider.overrideWithValue(true),
+        voiceModeInputProvider.overrideWithValue(input),
+        voiceModeSpeechProvider.overrideWithValue(tts),
+        voiceCallKitProvider.overrideWithValue(_UnavailableCallKitService()),
+        chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(
+          _FakeChatVoiceBackgroundCoordinator(),
+        ),
+        voiceAudioSessionProvider.overrideWithValue(
+          _FakeChatVoiceAudioSessionCoordinator(),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final controller = container.read(chatVoiceModeControllerProvider.notifier);
+
+    await controller.start(startNewConversation: false);
+    await input.completeCurrent(
+      'still speaking',
+      finalResult: false,
+      close: false,
+    );
+    await _until(
+      () =>
+          container.read(chatVoiceModeControllerProvider).transcript ==
+          'still speaking',
+    );
+    final beginsBefore = input.beginCalls;
+
+    await controller.cancelSpeaking();
+
+    check(tts.stopStreamingCalls).equals(0);
+    check(tts.stopCalls).equals(0);
+    check(input.beginCalls).equals(beginsBefore);
+    final snapshot = container.read(chatVoiceModeControllerProvider);
+    check(snapshot.phase).equals(ChatVoiceModePhase.listening);
+    check(snapshot.transcript).equals('still speaking');
+    await controller.stop();
+  });
+
+  test(
+    'unmuting mid-reply resumes barge-in when willUseNativeLocalStt is true',
+    () async {
+      final input = _FakeVoiceInputService()
+        ..nativeLocalStt = true
+        ..willUseNativeLocalSttOverride = true;
+      final tts = _FakeTextToSpeechService()..holdCompletion = true;
+      final container = ProviderContainer(
+        overrides: [
+          ...openWebUiStorageOpenOverrides(),
+          authNavigationStateProvider.overrideWithValue(
+            AuthNavigationState.authenticated,
+          ),
+          selectedModelProvider.overrideWithValue(_model),
+          appSettingsProvider.overrideWithValue(
+            const AppSettings(voiceBargeInEnabled: true),
+          ),
+          reviewerModeProvider.overrideWithValue(true),
+          voiceModeInputProvider.overrideWithValue(input),
+          voiceModeSpeechProvider.overrideWithValue(tts),
+          voiceCallKitProvider.overrideWithValue(_UnavailableCallKitService()),
+          chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(
+            _FakeChatVoiceBackgroundCoordinator(),
+          ),
+          voiceAudioSessionProvider.overrideWithValue(
+            _FakeChatVoiceAudioSessionCoordinator(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final controller = container.read(
+        chatVoiceModeControllerProvider.notifier,
+      );
+
+      await controller.start(startNewConversation: false);
+      await input.completeCurrent('first turn', close: false);
+      await _until(
+        () =>
+            container.read(chatVoiceModeControllerProvider).phase ==
+            ChatVoiceModePhase.speaking,
+      );
+
+      await controller.toggleMute();
+      check(container.read(chatVoiceModeControllerProvider).phase)
+          .equals(ChatVoiceModePhase.muted);
+      final beginsBeforeUnmute = input.beginCalls;
+
+      await controller.toggleMute();
+
+      check(container.read(chatVoiceModeControllerProvider).phase)
+          .equals(ChatVoiceModePhase.listening);
+      check(input.beginCalls).equals(beginsBeforeUnmute + 1);
+      await controller.stop();
+    },
+  );
+
+  test(
     'start requests microphone access before opening its background lease',
     () async {
       final input = _FakeVoiceInputService()..permissionsGranted = false;
@@ -3541,6 +3725,7 @@ class _FakeVoiceInputService implements VoiceModeInput {
   SttPreference sttPreference = SttPreference.deviceOnly;
   bool completedTranscriptSendable = false;
   bool nativeLocalStt = false;
+  bool? willUseNativeLocalSttOverride;
   bool nativeCaptureDetachedForResponseWait = false;
   bool holdServerRecorderForResponse = false;
   bool holdServerRecorderOnComplete = false;
@@ -3572,7 +3757,7 @@ class _FakeVoiceInputService implements VoiceModeInput {
   /// The Flutter service only hands native capture to the response wait on
   /// iOS, which a test host is not.
   @override
-  bool get willUseNativeLocalStt => false;
+  bool get willUseNativeLocalStt => willUseNativeLocalSttOverride ?? false;
 
   @override
   bool get lastCompletedTranscriptSendable => completedTranscriptSendable;

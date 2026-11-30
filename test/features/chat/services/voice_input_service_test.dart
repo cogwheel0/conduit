@@ -363,6 +363,30 @@ void main() {
     },
   );
 
+  test(
+    'willUseNativeLocalStt tracks native availability without iOS response-wait capture',
+    () async {
+      final nativeStt = _FakeNativeSttService();
+      final service = _SupportedVoiceInputService(
+        nativeStt: nativeStt,
+        serverSpeech: () => OpenWebUiServerSpeech(_MockApiService()),
+        supportsNativeResponseWaitCapture: false,
+      );
+
+      await service.initialize(forceLocalStt: true);
+      check(service.willUseNativeLocalStt).isTrue();
+
+      service.updatePreference(SttPreference.serverOnly);
+      check(service.willUseNativeLocalStt).isFalse();
+
+      service.updatePreference(SttPreference.deviceOnly);
+      check(service.willUseNativeLocalStt).isTrue();
+
+      await service.dispose();
+      await nativeStt.dispose();
+    },
+  );
+
   group('VoiceInputService server STT consumers', () {
     test('cancels a queued server recorder start after stop', () async {
       final recorder = _FakeServerVadRecorder();

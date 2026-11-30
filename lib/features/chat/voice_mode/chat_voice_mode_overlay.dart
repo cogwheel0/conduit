@@ -390,6 +390,16 @@ class _ExpandedVoicePanel extends ConsumerWidget {
               ? controller.resume
               : (snapshot.canPause ? controller.pause : null),
         ),
+        if (snapshot.phase == ChatVoiceModePhase.speaking) ...[
+          const SizedBox(width: Spacing.sm),
+          _CircleAction(
+            tooltip: l10n.voiceCallStopSpeaking,
+            icon: Platform.isIOS
+                ? CupertinoIcons.forward_end_fill
+                : Icons.skip_next_rounded,
+            onPressed: controller.cancelSpeaking,
+          ),
+        ],
         const Spacer(),
         _CircleAction(
           tooltip: l10n.voiceCallEnd,

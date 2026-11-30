@@ -1121,14 +1121,32 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         return;
       }
       final tts = _textToSpeech;
-      if (tts == null) return;
+      if (tts == null || !state.isActive) return;
+      if (!_awaitingAssistant && state.phase != ChatVoiceModePhase.speaking) {
+        return;
+      }
+      final token = _token;
       await tts.stopStreamingTts();
       await tts.stop();
-      if (_disposed) return;
-      _streamingTtsStarted = false;
+      if (!_isCurrent(token)) return;
       _assistantFinalized = true;
-      if (state.isActive && !state.isMuted) {
-        await _startListening(_token);
+      _pausedDuringSpeech = false;
+      _pausedDuringAssistantTurn = false;
+      _mutedDuringSpeech = false;
+      _assistantFinalizationDeferred = false;
+      _pendingPausedAssistantText = null;
+      _pendingPausedAssistantFinalText = null;
+      if (_awaitingAssistant) {
+        state = state.copyWith(clearSpokenResponse: true);
+        await _resumeAfterAssistantSpeech(token, playedOut: false);
+        return;
+      }
+      _streamingTtsStarted = false;
+      if (state.phase == ChatVoiceModePhase.speaking) {
+        state = state.copyWith(clearSpokenResponse: true);
+        if (!state.isMuted) {
+          await _startListening(token);
+        }
       }
     });
   }

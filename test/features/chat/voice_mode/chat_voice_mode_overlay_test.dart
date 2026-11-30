@@ -201,6 +201,69 @@ void main() {
   });
 
   testWidgets(
+    'shows Stop Speaking only while speaking and invokes cancelSpeaking',
+    (tester) async {
+      final container = ProviderContainer(
+        overrides: [
+          chatVoiceModeControllerProvider.overrideWith(
+            () => _TestVoiceModeController(
+              const ChatVoiceModeSnapshot(phase: ChatVoiceModePhase.listening),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(_buildActiveHarness(container));
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(ChatVoiceModeOverlay)),
+      )!;
+      final controller = container.read(
+        chatVoiceModeControllerProvider.notifier,
+      ) as _TestVoiceModeController;
+
+      Finder stopSpeakingButton() => find.descendant(
+        of: find.byWidgetPredicate(
+          (widget) =>
+              widget is AdaptiveTooltip &&
+              widget.message == l10n.voiceCallStopSpeaking,
+        ),
+        matching: find.byType(AdaptiveButton),
+      );
+
+      for (final phase in const [
+        ChatVoiceModePhase.listening,
+        ChatVoiceModePhase.sending,
+        ChatVoiceModePhase.paused,
+        ChatVoiceModePhase.muted,
+      ]) {
+        controller.update(
+          ChatVoiceModeSnapshot(
+            phase: phase,
+            isMuted: phase == ChatVoiceModePhase.muted,
+          ),
+        );
+        await tester.pump();
+        expect(stopSpeakingButton(), findsNothing);
+      }
+
+      controller.update(
+        const ChatVoiceModeSnapshot(
+          phase: ChatVoiceModePhase.speaking,
+          spokenResponse: 'Reading the answer aloud.',
+        ),
+      );
+      await tester.pump();
+
+      expect(stopSpeakingButton(), findsOneWidget);
+      await tester.tap(stopSpeakingButton());
+      await tester.pump();
+
+      expect(controller.cancelSpeakingCalls, 1);
+    },
+  );
+
+  testWidgets(
     'iOS 26 toggles animate their native symbols in place as the call changes',
     (tester) async {
       stubNativePlatformViews();
@@ -487,9 +550,15 @@ class _TestVoiceModeController extends ChatVoiceModeController {
   _TestVoiceModeController(this.initialState);
 
   final ChatVoiceModeSnapshot initialState;
+  int cancelSpeakingCalls = 0;
 
   @override
   ChatVoiceModeSnapshot build() => initialState;
 
   void update(ChatVoiceModeSnapshot next) => state = next;
+
+  @override
+  Future<void> cancelSpeaking() async {
+    cancelSpeakingCalls += 1;
+  }
 }
