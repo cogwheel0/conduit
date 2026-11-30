@@ -2,7 +2,14 @@
 /// app's response editor saves it.
 library;
 
-final RegExp _details = RegExp(r'<details[\s\S]*?</details>', caseSensitive: false);
+final RegExp _details = RegExp(
+  r'<details[\s\S]*?</details>',
+  caseSensitive: false,
+);
+
+/// Fenced code blocks (to their close, or the end) and inline code spans:
+/// a `<details>` written in them is an example, part of the text.
+final RegExp _code = RegExp(r'```[\s\S]*?(?:```|$)|`[^`\n]*`');
 
 /// [message] with its text replaced by [text], or null when its text cannot
 /// be edited as one text: an `output` with more than one message item (text
@@ -45,9 +52,17 @@ Map<String, dynamic>? withEditedAnswerText(
     return next;
   }
   final old = message['content'];
-  final kept = old is String
-      ? [for (final m in _details.allMatches(old)) m[0]!]
-      : const <String>[];
+  final kept = old is String ? _sections(old) : const <String>[];
   next['content'] = [...kept, text].join('\n');
   return next;
+}
+
+/// The `<details>` sections of [content] outside code.
+List<String> _sections(String content) {
+  final code = [for (final m in _code.allMatches(content)) (m.start, m.end)];
+  bool inCode(int at) => code.any((r) => at >= r.$1 && at < r.$2);
+  return [
+    for (final m in _details.allMatches(content))
+      if (!inCode(m.start)) m[0]!,
+  ];
 }

@@ -68,10 +68,7 @@ void main() {
 
   Future<List<Map<String, dynamic>>> ops() async => [
     for (final op in await db.outboxDao.pendingForChat('c1'))
-      <String, dynamic>{
-        'kind': op.kind,
-        'payload': jsonDecode(op.payload),
-      },
+      <String, dynamic>{'kind': op.kind, 'payload': jsonDecode(op.payload)},
   ];
 
   group('saving an edited answer', () {
@@ -242,6 +239,196 @@ void main() {
           updatedAt: 9,
         ),
       ).isFalse();
+    });
+  });
+
+  group('what a push would lose', () {
+    Future<void> seedBlob(Map<String, dynamic> history) =>
+        db.chatsDao.upsertServerChat(
+          rows: ChatBlobMapper.blobToRows(
+            chatId: 'c1',
+            title: 'Pottery plans',
+            createdAt: 1,
+            updatedAt: 1,
+            blob: <String, dynamic>{
+              'title': 'Pottery plans',
+              'history': history,
+            },
+          ),
+        );
+
+    Map<String, dynamic> question({List<String> children = const ['a1']}) =>
+        <String, dynamic>{
+          'id': 'u1',
+          'parentId': null,
+          'childrenIds': children,
+          'role': 'user',
+          'content': 'When is the kiln free?',
+          'timestamp': 1,
+        };
+
+    Map<String, dynamic> answer(Map<String, dynamic> extra) =>
+        <String, dynamic>{
+          'id': 'a1',
+          'parentId': 'u1',
+          'childrenIds': <String>[],
+          'role': 'assistant',
+          'content': 'Tuesday, unless the glaze firing runs long.',
+          'timestamp': 2,
+          'done': true,
+          ...extra,
+        };
+
+    test('an edit of an answer stopped or cut off here drops the marks that '
+        'let a push put the longer text back', () async {
+      await seedBlob(<String, dynamic>{
+        'currentId': 'a1',
+        'messages': <String, dynamic>{
+          'u1': question(),
+          'a1': answer({
+            'metadata': <String, dynamic>{
+              'settledHere': true,
+              'stoppedHere': true,
+              'kept': 1,
+            },
+          }),
+        },
+      });
+
+      await db.chatsDao.saveAnswerTextWithOutbox(
+        'c1',
+        'a1',
+        text: 'Tuesday.',
+        updatedAt: 9,
+      );
+      await db.chatsDao.insertAnswerCopyWithOutbox(
+        'c1',
+        'a1',
+        copyId: 'a2',
+        text: 'Wednesday.',
+        updatedAt: 10,
+      );
+
+      final messages = (await history())['messages'] as Map;
+      check(messages['a1']['metadata'] as Map).deepEquals({'kept': 1});
+      check(messages['a2']['metadata'] as Map).deepEquals({'kept': 1});
+    });
+
+    test('an answer whose output says otherwise is saved even when its '
+        'content already has the text', () async {
+      await seedBlob(<String, dynamic>{
+        'currentId': 'a1',
+        'messages': <String, dynamic>{
+          'u1': question(),
+          'a1': answer({
+            'content': 'Tuesday.',
+            'output': <Object?>[
+              <String, dynamic>{
+                'type': 'message',
+                'content': <Object?>[
+                  <String, dynamic>{'type': 'output_text', 'text': 'Monday.'},
+                ],
+              },
+            ],
+          }),
+        },
+      });
+
+      check(
+        await db.chatsDao.saveAnswerTextWithOutbox(
+          'c1',
+          'a1',
+          text: 'Tuesday.',
+          updatedAt: 9,
+        ),
+      ).equals(AnswerTextSave.saved);
+      final output = ((await history())['messages']['a1']['output']) as List;
+      check((output.single as Map)['content'] as List).deepEquals([
+        {'type': 'output_text', 'text': 'Tuesday.'},
+      ]);
+    });
+
+    test('a copy or a pair is refused while a malformed currentId would '
+        'shadow the new current message', () async {
+      await seedBlob(<String, dynamic>{
+        'currentId': 7,
+        'messages': <String, dynamic>{'u1': question(), 'a1': answer({})},
+      });
+
+      check(
+        await db.chatsDao.insertAnswerCopyWithOutbox(
+          'c1',
+          'a1',
+          copyId: 'a2',
+          text: 'x',
+          updatedAt: 9,
+        ),
+      ).equals(AnswerTextSave.unavailable);
+      check(
+        await db.chatsDao.insertMessagePairWithOutbox(
+          'c1',
+          questionId: 'u2',
+          answerId: 'a2',
+          text: 'x',
+          model: 'm',
+          updatedAt: 9,
+        ),
+      ).isFalse();
+      check(await ops()).isEmpty();
+      check(await db.messagesDao.getMessage('c1', 'a2')).isNull();
+    });
+
+    test('a pair in a chat whose history has no messages yet reaches the '
+        'blob', () async {
+      await seedBlob(<String, dynamic>{});
+
+      check(
+        await db.chatsDao.insertMessagePairWithOutbox(
+          'c1',
+          questionId: 'u2',
+          answerId: 'a2',
+          text: 'First question',
+          model: 'm',
+          updatedAt: 9,
+        ),
+      ).isTrue();
+      final h = await history();
+      check((h['messages'] as Map).keys).unorderedEquals(['u2', 'a2']);
+      check(h['currentId']).equals('a2');
+    });
+
+    test('an edit here keeps a chat that was read, read', () async {
+      await seed();
+      await db.chatsDao.setLastReadAt('c1', 1);
+      Future<bool> read() async {
+        final chat = (await db.chatsDao.getChat('c1'))!;
+        return (chat.lastReadAt ?? 0) >= chat.updatedAt;
+      }
+
+      await db.chatsDao.saveAnswerTextWithOutbox(
+        'c1',
+        'a1',
+        text: 'Thursday.',
+        updatedAt: 9,
+      );
+      check(await read()).isTrue();
+      await db.chatsDao.insertAnswerCopyWithOutbox(
+        'c1',
+        'a1',
+        copyId: 'a2',
+        text: 'Friday.',
+        updatedAt: 10,
+      );
+      check(await read()).isTrue();
+      await db.chatsDao.insertMessagePairWithOutbox(
+        'c1',
+        questionId: 'u2',
+        answerId: 'a3',
+        text: 'And Saturday?',
+        model: 'm',
+        updatedAt: 11,
+      );
+      check(await read()).isTrue();
     });
   });
 }

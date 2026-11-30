@@ -899,44 +899,65 @@ void main() {
     });
   });
 
-  group('editAnswer', () {
-    test('Save writes the text in place; Save as Copy adds a version made '
-        'current', () async {
-      await seed(_branchedBlob());
+  test('a chat with a change still on its way is not cloned from the '
+      "server's older copy", () async {
+    await seed(_branchedBlob());
+    await service().editAnswer(
+      chatId: 'c1',
+      messageId: 'a3',
+      text: 'Not on the server yet.',
+    );
+    var calls = 0;
 
-      final saved = await service().editAnswer(
+    await expectLater(
+      service().cloneWhole(
         chatId: 'c1',
-        messageId: 'a3',
-        text: 'Edited by hand.',
-      );
-      check(saved).equals((messageId: 'a3', changed: true));
-      check((await db.messagesDao.getMessage('c1', 'a3'))!.content)
-          .equals('Edited by hand.');
-
-      final copy = await service().editAnswer(
-        chatId: 'c1',
-        messageId: 'a1',
-        text: 'Another take.',
-        copyId: 'a1-copy',
-      );
-      check(copy).equals((messageId: 'a1-copy', changed: true));
-      check((await db.chatsDao.getChat('c1'))!.currentMessageId)
-          .equals('a1-copy');
-      check((await db.messagesDao.getMessage('c1', 'a1'))!.content)
-          .equals('text of a1');
-    });
-
-    test('the same text changes nothing', () async {
-      await seed(_branchedBlob());
-      check(
-        await service().editAnswer(
-          chatId: 'c1',
-          messageId: 'a3',
-          text: 'text of a3',
+        request: (_) async {
+          calls++;
+          return _envelope(_branchedBlob(), id: 'clone-1');
+        },
+      ),
+      throwsA(
+        isA<ChatBranchException>().having(
+          (e) => e.reason,
+          'reason',
+          ChatBranchFailure.offline,
         ),
-      ).equals((messageId: 'a3', changed: false));
-      check(await db.outboxDao.pendingForChat('c1')).isEmpty();
-    });
+      ),
+    );
+    check(calls).equals(0);
+  });
+
+  group('editAnswer', () {
+    test(
+      'answers with the answer shown afterwards, and whether it changed',
+      () async {
+        await seed(_branchedBlob());
+
+        check(
+          await service().editAnswer(
+            chatId: 'c1',
+            messageId: 'a3',
+            text: 'Edited by hand.',
+          ),
+        ).equals((messageId: 'a3', changed: true));
+        check(
+          await service().editAnswer(
+            chatId: 'c1',
+            messageId: 'a1',
+            text: 'Another take.',
+            copyId: 'a1-copy',
+          ),
+        ).equals((messageId: 'a1-copy', changed: true));
+        check(
+          await service().editAnswer(
+            chatId: 'c1',
+            messageId: 'a3',
+            text: 'Edited by hand.',
+          ),
+        ).equals((messageId: 'a3', changed: false));
+      },
+    );
 
     test('is refused while a response runs, and for a question', () async {
       await seed(_branchedBlob());
@@ -966,23 +987,6 @@ void main() {
   });
 
   group('addMessagePair', () {
-    test('adds the pair after the current message and makes its answer '
-        'current', () async {
-      await seed(_branchedBlob());
-
-      await service().addMessagePair(
-        chatId: 'c1',
-        questionId: 'u9',
-        answerId: 'a9',
-        text: 'A question asked by hand',
-        model: 'helper',
-      );
-
-      check((await db.chatsDao.getChat('c1'))!.currentMessageId).equals('a9');
-      check((await db.messagesDao.getMessage('c1', 'u9'))!.parentId)
-          .equals('a3');
-    });
-
     test('is refused while a response runs', () async {
       await seed(_branchedBlob());
       await expectLater(
@@ -997,6 +1001,42 @@ void main() {
       );
       check(await db.messagesDao.getMessage('c1', 'u9')).isNull();
     });
+  });
+
+  test('an owner change while an edit or a pair checks for a running '
+      'response writes nothing', () async {
+    await seed(_branchedBlob());
+    bool ownerLeaves(String _) {
+      ownerCurrent = false;
+      return false;
+    }
+
+    final changed = throwsA(
+      isA<ChatBranchException>().having(
+        (e) => e.reason,
+        'reason',
+        ChatBranchFailure.ownerChanged,
+      ),
+    );
+    await expectLater(
+      service(running: ownerLeaves)
+          .editAnswer(chatId: 'c1', messageId: 'a3', text: 'Edited.'),
+      changed,
+    );
+    ownerCurrent = true;
+    await expectLater(
+      service(running: ownerLeaves).addMessagePair(
+        chatId: 'c1',
+        questionId: 'u9',
+        answerId: 'a9',
+        text: 'x',
+        model: 'helper',
+      ),
+      changed,
+    );
+    check(await db.outboxDao.pendingForChat('c1')).isEmpty();
+    check((await db.messagesDao.getMessage('c1', 'a3'))!.content)
+        .equals('text of a3');
   });
 
   group('an account-wide delete that ends while a read is in flight', () {

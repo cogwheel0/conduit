@@ -262,9 +262,7 @@ typedef ChatForkRequest = Future<Map<String, dynamic>> Function(
 );
 
 /// Sends the clone request for the account that started the operation.
-typedef ChatCloneRequest = Future<Map<String, dynamic>> Function(
-  String chatId,
-);
+typedef ChatCloneRequest = Future<Map<String, dynamic>> Function(String chatId);
 
 @immutable
 final class ChatBranchSelection {
@@ -434,10 +432,18 @@ final class ChatBranchService {
   /// Copies the whole of [chatId] on the server (Open WebUI's Clone) and
   /// stores the copy, as [forkAt] stores a fork: sent once, the server's
   /// answer stored as given, its failures classified as a fork's.
+  ///
+  /// A change of the chat still on its way to the server ([OutboxDao]
+  /// `updateChat`) refuses it as [ChatBranchFailure.offline]: the server's
+  /// copy, which it clones, lacks that change.
   Future<ChatForkOutcome> cloneWhole({
     required String chatId,
     required ChatCloneRequest request,
-  }) {
+  }) async {
+    _requireOwner();
+    if (await database.outboxDao.hasUnconfirmedUpdate(chatId)) {
+      throw const ChatBranchException(ChatBranchFailure.offline);
+    }
     _requireOwner();
     return _storeCopyOf(chatId, () => request(chatId));
   }
@@ -493,6 +499,7 @@ final class ChatBranchService {
       if (await _responseIsRunning(chatId)) {
         throw const ChatBranchException(ChatBranchFailure.responseRunning);
       }
+      _requireOwner();
       final now = nowEpochSeconds();
       final saved = copyId == null
           ? await database.chatsDao.saveAnswerTextWithOutbox(
@@ -540,6 +547,7 @@ final class ChatBranchService {
       if (await _responseIsRunning(chatId)) {
         throw const ChatBranchException(ChatBranchFailure.responseRunning);
       }
+      _requireOwner();
       final added = await database.chatsDao.insertMessagePairWithOutbox(
         chatId,
         questionId: questionId,

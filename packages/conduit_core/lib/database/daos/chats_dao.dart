@@ -1788,9 +1788,12 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       final found = await _storedAnswer(chatId, messageId);
       if (found == null) return AnswerTextSave.unavailable;
       final payload = _decodeJsonObject(found.message.payload);
-      final edited = withEditedAnswerText(payload, text);
+      final edited = _withoutRecoveryMarks(
+        withEditedAnswerText(payload, text),
+      );
       if (edited == null) return AnswerTextSave.structured;
-      if (edited['content'] == payload['content']) {
+      if (edited['content'] == payload['content'] &&
+          jsonEncode(edited['output']) == jsonEncode(payload['output'])) {
         return AnswerTextSave.unchanged;
       }
       final old = payload['content'];
@@ -1804,12 +1807,32 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
           dirty: const Value(true),
         ),
       );
+      await keepReadThroughOwnPush(chatId, updatedAt);
       await (update(chats)..where((t) => t.id.equals(chatId))).write(
         ChatsCompanion(updatedAt: Value(updatedAt), dirty: const Value(true)),
       );
       await _outboxDao.enqueue(kind: OutboxKind.updateChat, chatId: chatId);
       return AnswerTextSave.saved;
     });
+  }
+
+  /// [message] without the marks a push reads to keep the server's longer
+  /// text over an answer stopped or cut off here: an edit is the user's
+  /// text, and goes as written.
+  static Map<String, dynamic>? _withoutRecoveryMarks(
+    Map<String, dynamic>? message,
+  ) {
+    final metadata = message?['metadata'];
+    if (message == null || metadata is! Map) return message;
+    final rest = <String, dynamic>{
+      for (final entry in metadata.entries)
+        if (entry.key != kSettledHereMetadataKey &&
+            entry.key != kStoppedHereMetadataKey)
+          '${entry.key}': entry.value,
+    };
+    message.remove('metadata');
+    if (rest.isNotEmpty) message['metadata'] = rest;
+    return message;
   }
 
   /// Save as Copy on an edited answer: another answer to the same question
@@ -1825,7 +1848,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   }) {
     return transaction(() async {
       final found = await _storedAnswer(chatId, messageId);
-      if (found == null) return AnswerTextSave.unavailable;
+      if (found == null || !_takesNewCurrent(found.chat)) {
+        return AnswerTextSave.unavailable;
+      }
       final original = found.message;
       final parentId = original.parentId;
       if (await _messageRow(chatId, copyId) != null) {
@@ -1836,7 +1861,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         ..remove('annotation')
         ..remove('feedbackId')
         ..remove('originalContent');
-      final edited = withEditedAnswerText(payload, text);
+      final edited = _withoutRecoveryMarks(
+        withEditedAnswerText(payload, text),
+      );
       if (edited == null) return AnswerTextSave.structured;
       edited
         ..['id'] = copyId
@@ -1879,9 +1906,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     return transaction(() async {
       final chat = await getChat(chatId);
       if (chat == null || chat.deleted || !chat.bodySynced) return false;
-      if (_decodeJsonObject(chat.blobMeta)['blobHadHistory'] != true) {
-        return false;
-      }
+      if (!_takesNewCurrent(chat)) return false;
       if (await _messageRow(chatId, questionId) != null ||
           await _messageRow(chatId, answerId) != null) {
         return false;
@@ -1993,6 +2018,17 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     );
   }
 
+  /// Whether [chat]'s stored history can take a message made current here:
+  /// it has a history, and no `currentId` or `messages` kept verbatim
+  /// (malformed), which would shadow the rows on every push.
+  bool _takesNewCurrent(ChatRow chat) {
+    final blobMeta = _decodeJsonObject(chat.blobMeta);
+    if (blobMeta['blobHadHistory'] != true) return false;
+    final extra = blobMeta['historyExtra'];
+    return !(extra is Map &&
+        (extra.containsKey('currentId') || extra.containsKey('messages')));
+  }
+
   /// Points [chatId]'s current message at [messageId], just written, and
   /// queues the chat as a branch edit, so a pull keeps it current.
   Future<void> _makeCurrentAfterInsert(
@@ -2002,14 +2038,18 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     int updatedAt,
   ) async {
     final blobMeta = _decodeJsonObject(chat.blobMeta);
-    final emitsCurrentId = blobMeta['historyHadCurrentId'] == true;
-    if (!emitsCurrentId) blobMeta['historyHadCurrentId'] = true;
+    // A history without these keys yet gets them: the new rows and the
+    // choice are emitted only where the blob says it had them.
+    final complete =
+        blobMeta['historyHadCurrentId'] == true &&
+        blobMeta['historyHadMessages'] == true;
+    blobMeta['historyHadCurrentId'] = true;
+    blobMeta['historyHadMessages'] = true;
+    await keepReadThroughOwnPush(chatId, updatedAt);
     await (update(chats)..where((t) => t.id.equals(chatId))).write(
       ChatsCompanion(
         currentMessageId: Value(messageId),
-        blobMeta: emitsCurrentId
-            ? const Value.absent()
-            : Value(jsonEncode(blobMeta)),
+        blobMeta: complete ? const Value.absent() : Value(jsonEncode(blobMeta)),
         updatedAt: Value(updatedAt),
         dirty: const Value(true),
       ),

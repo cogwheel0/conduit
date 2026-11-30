@@ -110,5 +110,23 @@ void main() {
         }, 'Anything'),
       ).isNull();
     });
+
+    test('a <details> written as an example in code is the text, not a '
+        'section kept', () {
+      const example =
+          'Use this:\n```html\n<details><summary>More</summary>Body</details>\n'
+          '```\nand `<details></details>` inline.';
+      final edited = withEditedAnswerText(<String, dynamic>{
+        'role': 'assistant',
+        'content':
+            '<details type="reasoning" done="true">\nThinking.\n</details>\n'
+            '$example',
+      }, example);
+
+      check(edited!['content']).equals(
+        '<details type="reasoning" done="true">\nThinking.\n</details>\n'
+        '$example',
+      );
+    });
   });
 }
