@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.81.0",
+  "protocolVersion": "1.82.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -16,7 +16,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.81.0",
+  "protocolVersion": "1.82.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -8014,6 +8014,76 @@ const Map<String, String> protocolGoldens = <String, String>{
   'messagesDeleted': r'''
 {
   "count": 2,
+  "chat": {
+    "summary": {
+      "id": "chat-9a2e4d1b",
+      "title": "Pond liner sizes",
+      "updatedAtMs": 1758412900000,
+      "pinned": false,
+      "archived": false,
+      "tags": [],
+      "shared": false,
+      "readOnly": false,
+      "unread": false,
+      "menu": {
+        "share": false,
+        "duplicate": false,
+        "move": false,
+        "markUnread": false,
+        "generateTitle": false,
+        "export": false
+      }
+    },
+    "messages": [],
+    "readOnly": false,
+    "abilities": {
+      "fork": false,
+      "export": false,
+      "merge": false,
+      "branch": false,
+      "deleteMessages": false,
+      "markUnread": false,
+      "generateTitle": false,
+      "share": false,
+      "saveTemporary": false,
+      "compare": false,
+      "branchFromHere": false,
+      "undoLastTurn": false,
+      "hermesWork": false,
+      "hermesContext": false
+    },
+    "temporary": false,
+    "tasks": []
+  }
+}''',
+
+  'editAnswer': r'''
+{
+  "chatId": "chat-9a2e4d1b",
+  "messageId": "msg-a1",
+  "text": "A 3 m liner covers the 2 m pond with overlap.",
+  "asCopy": false
+}''',
+
+  'editAnswerAsCopy': r'''
+{
+  "chatId": "chat-9a2e4d1b",
+  "messageId": "msg-a1",
+  "text": "A 3 m liner covers the 2 m pond with overlap.",
+  "asCopy": true
+}''',
+
+  'addMessagePair': r'''
+{
+  "chatId": "chat-9a2e4d1b",
+  "text": "How deep should the marginal shelf be?",
+  "model": "pond-helper"
+}''',
+
+  'messagePairAdded': r'''
+{
+  "questionId": "msg-q2",
+  "answerId": "msg-a2",
   "chat": {
     "summary": {
       "id": "chat-9a2e4d1b",

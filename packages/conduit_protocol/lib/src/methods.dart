@@ -275,6 +275,11 @@ abstract final class ConduitMethods {
   /// fork); answers with the new chat's id.
   static const String chatsFork = 'chats.fork';
 
+  /// Duplicate Chat: a copy of the whole chat on its server (Open WebUI's
+  /// clone, titled "Clone of …"; LibreChat's duplicate); answers with the
+  /// copy's id.
+  static const String chatsClone = 'chats.clone';
+
   /// A chat as a file to save: a JSON backup Open WebUI imports (every
   /// branch), or a Markdown transcript of the branch shown.
   static const String chatsExport = 'chats.export';
@@ -300,6 +305,12 @@ abstract final class ConduitMethods {
 
   /// Deletes messages (with the answers to them), or counts what would go.
   static const String messagesDelete = 'messages.delete';
+
+  /// Saves an edited answer in place, or as another version of it.
+  static const String messagesEditAnswer = 'messages.editAnswer';
+
+  /// Adds a message and an empty answer to it without asking a model.
+  static const String messagesAddPair = 'messages.addPair';
 
   // ---------------------------------------------------------------------
   // models.* -- what the active server offers.

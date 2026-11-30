@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.81.0",
+  "protocolVersion": "1.82.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -592,6 +592,11 @@
       "result": "ChatForked"
     },
     {
+      "name": "chats.clone",
+      "params": "ChatRef",
+      "result": "ChatForked"
+    },
+    {
       "name": "chats.export",
       "params": "ExportChat",
       "result": "ChatExportFile"
@@ -620,6 +625,16 @@
       "name": "messages.delete",
       "params": "DeleteMessages",
       "result": "MessagesDeleted"
+    },
+    {
+      "name": "messages.editAnswer",
+      "params": "EditAnswer",
+      "result": "ChatResult"
+    },
+    {
+      "name": "messages.addPair",
+      "params": "AddMessagePair",
+      "result": "MessagePairAdded"
     },
     {
       "name": "models.list",

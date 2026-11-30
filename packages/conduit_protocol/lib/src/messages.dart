@@ -39,6 +39,66 @@ abstract class MessagesDeleted with _$MessagesDeleted {
       _$MessagesDeletedFromJson(json);
 }
 
+/// Params for `messages.editAnswer`: Save, or Save as Copy, on an answer
+/// edited in place, as Open WebUI's response editor saves it. Only the
+/// account's own stored Open WebUI chat ([ChatAbilities.branch]), and not
+/// while it answers.
+@freezed
+abstract class EditAnswer with _$EditAnswer {
+  const factory EditAnswer({
+    required String chatId,
+
+    /// The answer edited: the one the window shows (a version's id while
+    /// another version is shown).
+    required String messageId,
+
+    /// Its new text, markdown. Reasoning it showed is kept.
+    required String text,
+
+    /// Save as Copy: the text becomes another version of the answer, shown
+    /// now, and the answer stays as it was.
+    @Default(false) bool asCopy,
+  }) = _EditAnswer;
+
+  factory EditAnswer.fromJson(Map<String, dynamic> json) =>
+      _$EditAnswerFromJson(json);
+}
+
+/// Params for `messages.addPair`: Generate Message Pair, Open WebUI's
+/// ⌘⇧↩. [text] becomes a message after the one shown last, with an empty
+/// answer to it from [model], and no model is asked; the answer is then
+/// edited by hand. The account's own stored Open WebUI chat only.
+@freezed
+abstract class AddMessagePair with _$AddMessagePair {
+  const factory AddMessagePair({
+    required String chatId,
+    required String text,
+
+    /// The model the answer is put down to: the composer's.
+    required String model,
+  }) = _AddMessagePair;
+
+  factory AddMessagePair.fromJson(Map<String, dynamic> json) =>
+      _$AddMessagePairFromJson(json);
+}
+
+/// Reply to `messages.addPair`.
+@freezed
+abstract class MessagePairAdded with _$MessagePairAdded {
+  const factory MessagePairAdded({
+    required String questionId,
+
+    /// The empty answer, for the window to open for editing.
+    required String answerId,
+
+    /// The chat afterwards. Always on the wire.
+    @JsonKey(includeIfNull: true) ChatDetail? chat,
+  }) = _MessagePairAdded;
+
+  factory MessagePairAdded.fromJson(Map<String, dynamic> json) =>
+      _$MessagePairAddedFromJson(json);
+}
+
 /// Params for `turns.merge`: Merge Responses (mixture of agents) on a
 /// Compare Models answer.
 @freezed

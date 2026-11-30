@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.81.0"
+public let protocolVersion = "1.82.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -24639,6 +24639,141 @@ public struct MessagesDeleted: Codable, Equatable, Sendable {
   }
 }
 
+/// Params for `messages.editAnswer`: Save, or Save as Copy, on an answer
+/// edited in place, as Open WebUI's response editor saves it. Only the
+/// account's own stored Open WebUI chat ([ChatAbilities.branch]), and not
+/// while it answers.
+public struct EditAnswer: Codable, Equatable, Sendable {
+  public var chatId: String
+  /// The answer edited: the one the window shows (a version's id while
+  /// another version is shown).
+  public var messageId: String
+  /// Its new text, markdown. Reasoning it showed is kept.
+  public var text: String
+  /// Save as Copy: the text becomes another version of the answer, shown
+  /// now, and the answer stays as it was.
+  public var asCopy: Bool
+
+  public init(
+    chatId: String,
+    messageId: String,
+    text: String,
+    asCopy: Bool = false
+  ) {
+    self.chatId = chatId
+    self.messageId = messageId
+    self.text = text
+    self.asCopy = asCopy
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case messageId
+    case text
+    case asCopy
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.messageId = try container.decode(String.self, forKey: .messageId)
+    self.text = try container.decode(String.self, forKey: .text)
+    self.asCopy = try container.decodeIfPresent(Bool.self, forKey: .asCopy) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.messageId, forKey: .messageId)
+    try container.encode(self.text, forKey: .text)
+    try container.encode(self.asCopy, forKey: .asCopy)
+  }
+}
+
+/// Params for `messages.addPair`: Generate Message Pair, Open WebUI's
+/// ⌘⇧↩. [text] becomes a message after the one shown last, with an empty
+/// answer to it from [model], and no model is asked; the answer is then
+/// edited by hand. The account's own stored Open WebUI chat only.
+public struct AddMessagePair: Codable, Equatable, Sendable {
+  public var chatId: String
+  public var text: String
+  /// The model the answer is put down to: the composer's.
+  public var model: String
+
+  public init(
+    chatId: String,
+    text: String,
+    model: String
+  ) {
+    self.chatId = chatId
+    self.text = text
+    self.model = model
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case text
+    case model
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.text = try container.decode(String.self, forKey: .text)
+    self.model = try container.decode(String.self, forKey: .model)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.text, forKey: .text)
+    try container.encode(self.model, forKey: .model)
+  }
+}
+
+/// Reply to `messages.addPair`.
+public struct MessagePairAdded: Codable, Equatable, Sendable {
+  public var questionId: String
+  /// The empty answer, for the window to open for editing.
+  public var answerId: String
+  /// The chat afterwards. Always on the wire.
+  public var chat: ChatDetail?
+
+  public init(
+    questionId: String,
+    answerId: String,
+    chat: ChatDetail? = nil
+  ) {
+    self.questionId = questionId
+    self.answerId = answerId
+    self.chat = chat
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case questionId
+    case answerId
+    case chat
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.questionId = try container.decode(String.self, forKey: .questionId)
+    self.answerId = try container.decode(String.self, forKey: .answerId)
+    self.chat = try container.decodeIfPresent(ChatDetail.self, forKey: .chat)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.questionId, forKey: .questionId)
+    try container.encode(self.answerId, forKey: .answerId)
+    if let value = self.chat {
+      try container.encode(value, forKey: .chat)
+    } else {
+      try container.encodeNil(forKey: .chat)
+    }
+  }
+}
+
 /// Params for `turns.merge`: Merge Responses (mixture of agents) on a
 /// Compare Models answer.
 public struct MergeTurn: Codable, Equatable, Sendable {
@@ -38565,6 +38700,17 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ChatForked
   }
 
+  /// Duplicate Chat: a copy of the whole chat on its server (Open WebUI's
+  /// clone, titled "Clone of …"; LibreChat's duplicate); answers with the
+  /// copy's id.
+  ///
+  /// `chats.clone`: ChatRef -> ChatForked.
+  public enum ChatsClone: ConduitMethod {
+    public static let name = "chats.clone"
+    public typealias Params = ConduitProtocol.ChatRef
+    public typealias Result = ConduitProtocol.ChatForked
+  }
+
   /// A chat as a file to save: a JSON backup Open WebUI imports (every
   /// branch), or a Markdown transcript of the branch shown.
   ///
@@ -38621,6 +38767,24 @@ public enum Methods {
     public static let name = "messages.delete"
     public typealias Params = ConduitProtocol.DeleteMessages
     public typealias Result = ConduitProtocol.MessagesDeleted
+  }
+
+  /// Saves an edited answer in place, or as another version of it.
+  ///
+  /// `messages.editAnswer`: EditAnswer -> ChatResult.
+  public enum MessagesEditAnswer: ConduitMethod {
+    public static let name = "messages.editAnswer"
+    public typealias Params = ConduitProtocol.EditAnswer
+    public typealias Result = ConduitProtocol.ChatResult
+  }
+
+  /// Adds a message and an empty answer to it without asking a model.
+  ///
+  /// `messages.addPair`: AddMessagePair -> MessagePairAdded.
+  public enum MessagesAddPair: ConduitMethod {
+    public static let name = "messages.addPair"
+    public typealias Params = ConduitProtocol.AddMessagePair
+    public typealias Result = ConduitProtocol.MessagePairAdded
   }
 
   /// Every model the server offers, and which one is selected.
@@ -41417,12 +41581,15 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "chats.share", params: "ShareChat", result: "ChatShare"),
   MethodSpec(name: "chats.unshare", params: "ChatRef", result: "ChatShare"),
   MethodSpec(name: "chats.fork", params: "ForkChat", result: "ChatForked"),
+  MethodSpec(name: "chats.clone", params: "ChatRef", result: "ChatForked"),
   MethodSpec(name: "chats.export", params: "ExportChat", result: "ChatExportFile"),
   MethodSpec(name: "chats.generateTitle", params: "ChatRef", result: "GeneratedTitle"),
   MethodSpec(name: "chats.markUnread", params: "MarkUnread", result: "ChatList"),
   MethodSpec(name: "chats.setShown", params: "ShownChat", result: "OkResult"),
   MethodSpec(name: "chats.saveTemporary", params: "ChatRef", result: "ChatForked"),
   MethodSpec(name: "messages.delete", params: "DeleteMessages", result: "MessagesDeleted"),
+  MethodSpec(name: "messages.editAnswer", params: "EditAnswer", result: "ChatResult"),
+  MethodSpec(name: "messages.addPair", params: "AddMessagePair", result: "MessagePairAdded"),
   MethodSpec(name: "models.list", params: "ModelListQuery", result: "ModelList"),
   MethodSpec(name: "models.select", params: "SelectModel", result: "ModelList"),
   MethodSpec(name: "models.setPinned", params: "SetModelPinned", result: "ModelList"),
@@ -42412,6 +42579,7 @@ public enum Conformance {
     "AccountUser",
     "AccountsChanged",
     "AddAccount",
+    "AddMessagePair",
     "AnswerNotice",
     "ApiKeyLogin",
     "AppPreferences",
@@ -42602,6 +42770,7 @@ public enum Conformance {
     "Draft",
     "DraftRef",
     "DraftSave",
+    "EditAnswer",
     "EditTurn",
     "EmbedDto",
     "EventEnvelope",
@@ -42797,6 +42966,7 @@ public enum Conformance {
     "MergeStarted",
     "MergeTurn",
     "MessageBlockDto",
+    "MessagePairAdded",
     "MessageStatusDto",
     "MessagesDeleted",
     "ModelControlDto",
@@ -43079,6 +43249,7 @@ public enum Conformance {
     case "AccountUser": return try json.roundTrip(AccountUser.self)
     case "AccountsChanged": return try json.roundTrip(AccountsChanged.self)
     case "AddAccount": return try json.roundTrip(AddAccount.self)
+    case "AddMessagePair": return try json.roundTrip(AddMessagePair.self)
     case "AnswerNotice": return try json.roundTrip(AnswerNotice.self)
     case "ApiKeyLogin": return try json.roundTrip(ApiKeyLogin.self)
     case "AppPreferences": return try json.roundTrip(AppPreferences.self)
@@ -43269,6 +43440,7 @@ public enum Conformance {
     case "Draft": return try json.roundTrip(Draft.self)
     case "DraftRef": return try json.roundTrip(DraftRef.self)
     case "DraftSave": return try json.roundTrip(DraftSave.self)
+    case "EditAnswer": return try json.roundTrip(EditAnswer.self)
     case "EditTurn": return try json.roundTrip(EditTurn.self)
     case "EmbedDto": return try json.roundTrip(EmbedDto.self)
     case "EventEnvelope": return try json.roundTrip(EventEnvelope.self)
@@ -43464,6 +43636,7 @@ public enum Conformance {
     case "MergeStarted": return try json.roundTrip(MergeStarted.self)
     case "MergeTurn": return try json.roundTrip(MergeTurn.self)
     case "MessageBlockDto": return try json.roundTrip(MessageBlockDto.self)
+    case "MessagePairAdded": return try json.roundTrip(MessagePairAdded.self)
     case "MessageStatusDto": return try json.roundTrip(MessageStatusDto.self)
     case "MessagesDeleted": return try json.roundTrip(MessagesDeleted.self)
     case "ModelControlDto": return try json.roundTrip(ModelControlDto.self)

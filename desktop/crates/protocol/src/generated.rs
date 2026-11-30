@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.81.0";
+pub const PROTOCOL_VERSION: &str = "1.82.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -10094,6 +10094,50 @@ pub struct MessagesDeleted {
     pub chat: Option<ChatDetail>,
 }
 
+/// Params for `messages.editAnswer`: Save, or Save as Copy, on an answer
+/// edited in place, as Open WebUI's response editor saves it. Only the
+/// account's own stored Open WebUI chat (`ChatAbilities.branch`), and not
+/// while it answers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditAnswer {
+    pub chat_id: String,
+    /// The answer edited: the one the window shows (a version's id while
+    /// another version is shown).
+    pub message_id: String,
+    /// Its new text, markdown. Reasoning it showed is kept.
+    pub text: String,
+    /// Save as Copy: the text becomes another version of the answer, shown
+    /// now, and the answer stays as it was.
+    #[serde(default)]
+    pub as_copy: bool,
+}
+
+/// Params for `messages.addPair`: Generate Message Pair, Open WebUI's
+/// ⌘⇧↩. `text` becomes a message after the one shown last, with an empty
+/// answer to it from `model`, and no model is asked; the answer is then
+/// edited by hand. The account's own stored Open WebUI chat only.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddMessagePair {
+    pub chat_id: String,
+    pub text: String,
+    /// The model the answer is put down to: the composer's.
+    pub model: String,
+}
+
+/// Reply to `messages.addPair`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessagePairAdded {
+    pub question_id: String,
+    /// The empty answer, for the window to open for editing.
+    pub answer_id: String,
+    /// The chat afterwards. Always on the wire.
+    #[serde(default)]
+    pub chat: Option<ChatDetail>,
+}
+
 /// Params for `turns.merge`: Merge Responses (mixture of agents) on a
 /// Compare Models answer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -16876,6 +16920,20 @@ pub mod methods {
         type Result = super::ChatForked;
     }
 
+    /// Duplicate Chat: a copy of the whole chat on its server (Open WebUI's
+    /// clone, titled "Clone of …"; LibreChat's duplicate); answers with the
+    /// copy's id.
+    ///
+    /// `chats.clone`: ChatRef -> ChatForked.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ChatsClone;
+
+    impl RpcMethod for ChatsClone {
+        const NAME: &'static str = "chats.clone";
+        type Params = super::ChatRef;
+        type Result = super::ChatForked;
+    }
+
     /// A chat as a file to save: a JSON backup Open WebUI imports (every
     /// branch), or a Markdown transcript of the branch shown.
     ///
@@ -16950,6 +17008,30 @@ pub mod methods {
         const NAME: &'static str = "messages.delete";
         type Params = super::DeleteMessages;
         type Result = super::MessagesDeleted;
+    }
+
+    /// Saves an edited answer in place, or as another version of it.
+    ///
+    /// `messages.editAnswer`: EditAnswer -> ChatResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct MessagesEditAnswer;
+
+    impl RpcMethod for MessagesEditAnswer {
+        const NAME: &'static str = "messages.editAnswer";
+        type Params = super::EditAnswer;
+        type Result = super::ChatResult;
+    }
+
+    /// Adds a message and an empty answer to it without asking a model.
+    ///
+    /// `messages.addPair`: AddMessagePair -> MessagePairAdded.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct MessagesAddPair;
+
+    impl RpcMethod for MessagesAddPair {
+        const NAME: &'static str = "messages.addPair";
+        type Params = super::AddMessagePair;
+        type Result = super::MessagePairAdded;
     }
 
     /// Every model the server offers, and which one is selected.
@@ -21096,6 +21178,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("ChatForked"),
     },
     MethodSpec {
+        name: "chats.clone",
+        params: Some("ChatRef"),
+        result: Some("ChatForked"),
+    },
+    MethodSpec {
         name: "chats.export",
         params: Some("ExportChat"),
         result: Some("ChatExportFile"),
@@ -21124,6 +21211,16 @@ pub const METHODS: &[MethodSpec] = &[
         name: "messages.delete",
         params: Some("DeleteMessages"),
         result: Some("MessagesDeleted"),
+    },
+    MethodSpec {
+        name: "messages.editAnswer",
+        params: Some("EditAnswer"),
+        result: Some("ChatResult"),
+    },
+    MethodSpec {
+        name: "messages.addPair",
+        params: Some("AddMessagePair"),
+        result: Some("MessagePairAdded"),
     },
     MethodSpec {
         name: "models.list",
@@ -23536,6 +23633,7 @@ pub mod conformance {
         "AccountUser",
         "AccountsChanged",
         "AddAccount",
+        "AddMessagePair",
         "AnswerNotice",
         "ApiKeyLogin",
         "AppPreferences",
@@ -23726,6 +23824,7 @@ pub mod conformance {
         "Draft",
         "DraftRef",
         "DraftSave",
+        "EditAnswer",
         "EditTurn",
         "EmbedDto",
         "EventEnvelope",
@@ -23921,6 +24020,7 @@ pub mod conformance {
         "MergeStarted",
         "MergeTurn",
         "MessageBlockDto",
+        "MessagePairAdded",
         "MessageStatusDto",
         "MessagesDeleted",
         "ModelControlDto",
@@ -24213,6 +24313,7 @@ pub mod conformance {
             "AccountUser" => roundtrip::<super::AccountUser>(json),
             "AccountsChanged" => roundtrip::<super::AccountsChanged>(json),
             "AddAccount" => roundtrip::<super::AddAccount>(json),
+            "AddMessagePair" => roundtrip::<super::AddMessagePair>(json),
             "AnswerNotice" => roundtrip::<super::AnswerNotice>(json),
             "ApiKeyLogin" => roundtrip::<super::ApiKeyLogin>(json),
             "AppPreferences" => roundtrip::<super::AppPreferences>(json),
@@ -24403,6 +24504,7 @@ pub mod conformance {
             "Draft" => roundtrip::<super::Draft>(json),
             "DraftRef" => roundtrip::<super::DraftRef>(json),
             "DraftSave" => roundtrip::<super::DraftSave>(json),
+            "EditAnswer" => roundtrip::<super::EditAnswer>(json),
             "EditTurn" => roundtrip::<super::EditTurn>(json),
             "EmbedDto" => roundtrip::<super::EmbedDto>(json),
             "EventEnvelope" => roundtrip::<super::EventEnvelope>(json),
@@ -24600,6 +24702,7 @@ pub mod conformance {
             "MergeStarted" => roundtrip::<super::MergeStarted>(json),
             "MergeTurn" => roundtrip::<super::MergeTurn>(json),
             "MessageBlockDto" => roundtrip::<super::MessageBlockDto>(json),
+            "MessagePairAdded" => roundtrip::<super::MessagePairAdded>(json),
             "MessageStatusDto" => roundtrip::<super::MessageStatusDto>(json),
             "MessagesDeleted" => roundtrip::<super::MessagesDeleted>(json),
             "ModelControlDto" => roundtrip::<super::ModelControlDto>(json),
