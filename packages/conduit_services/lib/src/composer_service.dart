@@ -121,6 +121,10 @@ final class ComposerService {
     final offer = _container.read(codeInterpreterOfferProvider);
     final block = _container.read(codeInterpreterBlockProvider);
     final kinds = composerAttachmentKinds(read, model);
+    // Attachments here upload to Open WebUI (`FilesService.upload`), never
+    // to a Hermes gateway, so a Hermes model is offered none for now. The
+    // phone reads a Hermes chat's files on the device instead.
+    final hermes = model != null && isHermesModel(model);
     final openWebUi = composerSkillsAvailable(read, model);
     final directModel = model != null && hasReservedDirectIdentity(model);
     final webSearch = _container.read(webSearchAvailableProvider);
@@ -170,9 +174,9 @@ final class ComposerService {
           ? null
           : block.name,
       attachments: AttachmentAvailability(
-        files: kinds.file,
+        files: kinds.file && !hermes,
         serverFiles: kinds.serverFile,
-        images: kinds.image,
+        images: kinds.image && !hermes,
         webPage: kinds.web,
         mcpContent: kinds.mcpContent,
       ),

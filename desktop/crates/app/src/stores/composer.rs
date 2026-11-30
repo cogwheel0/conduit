@@ -401,6 +401,9 @@ impl Attachment {
 pub enum ComposerEvent {
     /// A file could not be added or uploaded.
     AttachmentFailed { name: String },
+    /// Files were offered in a Hermes chat, which takes none for now: the
+    /// composer's uploads go to Open WebUI.
+    HermesFilesRefused,
     /// `models.setControl` was refused: the pick was put back.
     ControlNotSaved(String),
     /// `models.select` was refused.
@@ -1752,9 +1755,34 @@ impl ComposerStore {
 
     // ── Attachments ─────────────────────────────────────────────────────
 
+    /// Whether files may be added: not while the next message goes to
+    /// Hermes (the chat's, or a Hermes model chosen for it or with `@`).
+    /// Every upload goes to Open WebUI (`/upload`), which must never see a
+    /// Hermes chat's files; the gateway does not take them yet.
+    pub fn takes_files(&self) -> bool {
+        self.channel.is_some()
+            || !(self.is_hermes()
+                || self
+                    .next_model()
+                    .is_some_and(|m| m.id.starts_with("hermes:")))
+    }
+
+    /// False, with [`ComposerEvent::HermesFilesRefused`], when files may
+    /// not be added ([`Self::takes_files`]).
+    fn admit_files(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.takes_files() {
+            return true;
+        }
+        cx.emit(ComposerEvent::HermesFilesRefused);
+        false
+    }
+
     /// Adds files by path: each is read (a HEIC, RAW or BMP picture turned
     /// into a JPEG) and uploaded on its own.
     pub fn add_paths(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        if paths.is_empty() || !self.admit_files(cx) {
+            return;
+        }
         for path in paths {
             let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
             self.add_file(path, size, path.is_dir(), cx);
@@ -1767,6 +1795,9 @@ impl ComposerStore {
     /// waits on the disk, a network share's included. Their bytes are read
     /// and checked in the background, as every file's are.
     pub fn add_checked_files(&mut self, files: &[(PathBuf, u64)], cx: &mut Context<Self>) {
+        if files.is_empty() || !self.admit_files(cx) {
+            return;
+        }
         for (path, size) in files {
             self.add_file(path, *size, false, cx);
         }
@@ -1823,6 +1854,9 @@ impl ComposerStore {
 
     /// Adds an image from the clipboard.
     pub fn add_image(&mut self, image: &Image, cx: &mut Context<Self>) {
+        if !self.admit_files(cx) {
+            return;
+        }
         let ext = extension_for(image.format);
         let name = format!("Pasted image.{ext}");
         let bytes = image.bytes.clone();
@@ -1909,6 +1943,15 @@ impl ComposerStore {
             self.fail(id, "the daemon is not running".into(), false, cx);
             return;
         };
+        // Added before the chat or model became a Hermes one, or tried
+        // again since: kept for Try Again once it is not.
+        if !self.takes_files() {
+            if let Some(a) = self.get(id) {
+                a.bytes = Some(bytes);
+            }
+            self.fail(id, "a Hermes chat takes no files yet".into(), true, cx);
+            return;
+        }
         // The bytes read, not the size first seen: a file that grew since
         // is held to the same limit.
         if bytes.len() as u64 > MAX_ATTACHMENT_BYTES {
@@ -3789,6 +3832,95 @@ mod tests {
         });
         cx.run_until_parked();
         store.read_with(cx, |s, _| assert!(s.has_attachments() && !s.uploading()));
+    }
+
+    /// An uploader that counts what it is asked to send.
+    fn counting_uploader(asked: Arc<Mutex<Vec<String>>>) -> Uploader {
+        Arc::new(move |req: UploadRequest| {
+            asked.lock().unwrap().push(req.name.clone());
+            Box::pin(async move { uploaded("f1") })
+        })
+    }
+
+    fn a_file(tag: &str, name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        std::fs::write(&path, b"Low tide at 06:12").unwrap();
+        path
+    }
+
+    /// Every way a file reaches the composer (the + panel and a drop, Open
+    /// With, a pasted image) is refused in a Hermes chat, once per gesture
+    /// and with nothing left in the composer: its uploads go to Open WebUI.
+    #[gpui_kit::test]
+    fn a_hermes_chat_uploads_no_file(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| {
+            ComposerStore::new(rpc, Some(counting_uploader(asked.clone()))).with_converter(None)
+        });
+        let seen: Arc<Mutex<Vec<ComposerEvent>>> = Arc::default();
+        let log = seen.clone();
+        cx.update(|cx| {
+            cx.subscribe(&store, move |_, e: &ComposerEvent, _| {
+                log.lock().unwrap().push(e.clone())
+            })
+            .detach()
+        });
+        store.update(cx, |s, cx| {
+            s.follow_chat(Some("local:hermes_tides".into()), cx)
+        });
+        let tides = a_file("hermes-files", "Tide table.txt");
+        let chart = a_file("hermes-files", "Harbour chart.txt");
+        let png = Image::from_bytes(ImageFormat::Png, b"\x89PNG\r\n\x1a\nxxxx".to_vec());
+        store.update(cx, |s, cx| {
+            s.add_paths(&[tides.clone(), chart.clone()], cx);
+            s.add_checked_files(&[(tides.clone(), 17)], cx);
+            s.add_image(&png, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
+        store.read_with(cx, |s, _| assert!(s.attachments.is_empty()));
+        let refused = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| **e == ComposerEvent::HermesFilesRefused)
+            .count();
+        assert_eq!(refused, 3, "one notice for each gesture");
+    }
+
+    /// A file still being read when the next message's model becomes a
+    /// Hermes one (an `@` mention) is not uploaded, nor on Try Again while
+    /// it stays one.
+    #[gpui_kit::test]
+    fn a_file_read_as_the_model_becomes_hermes_is_not_uploaded(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| ComposerStore::new(rpc, Some(counting_uploader(asked.clone()))));
+        let tides = a_file("hermes-mention", "Tide table.txt");
+        store.update(cx, |s, cx| {
+            s.add_paths(std::slice::from_ref(&tides), cx);
+            s.set_mention(Some(summary("hermes:agent:default", false)), cx);
+        });
+        cx.run_until_parked();
+        let id = store.read_with(cx, |s, _| {
+            assert!(matches!(s.attachments[0].state, UploadState::Failed { .. }));
+            s.attachments[0].local_id
+        });
+        store.update(cx, |s, cx| s.retry_attachment(id, cx));
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
+        // Back to the chat's own model: Try Again uploads it.
+        store.update(cx, |s, cx| {
+            s.set_mention(None, cx);
+            s.retry_attachment(id, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), vec!["Tide table.txt".to_string()]);
     }
 
     /// A chat saved with a coding agent, opened while another model is
