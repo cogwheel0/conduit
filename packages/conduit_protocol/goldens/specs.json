@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.81.0",
+  "protocolVersion": "1.82.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -274,6 +274,11 @@
     {
       "name": "profile.removeImage",
       "params": null,
+      "result": "ProfileDto"
+    },
+    {
+      "name": "profile.setStatus",
+      "params": "ProfileStatusEdit",
       "result": "ProfileDto"
     },
     {
@@ -585,6 +590,11 @@
       "name": "chats.unshare",
       "params": "ChatRef",
       "result": "ChatShare"
+    },
+    {
+      "name": "chats.shared",
+      "params": null,
+      "result": "SharedChatList"
     },
     {
       "name": "chats.fork",

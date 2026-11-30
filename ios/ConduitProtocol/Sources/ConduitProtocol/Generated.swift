@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.81.0"
+public let protocolVersion = "1.82.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -9318,6 +9318,8 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
   public var generateTitle: Bool
   /// Export as a JSON backup or a Markdown transcript.
   public var export: Bool
+  /// Tags… (an Open WebUI chat the server holds).
+  public var tags: Bool
 
   public init(
     share: Bool = false,
@@ -9325,7 +9327,8 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     move: Bool = false,
     markUnread: Bool = false,
     generateTitle: Bool = false,
-    export: Bool = false
+    export: Bool = false,
+    tags: Bool = false
   ) {
     self.share = share
     self.duplicate = duplicate
@@ -9333,6 +9336,7 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     self.markUnread = markUnread
     self.generateTitle = generateTitle
     self.export = export
+    self.tags = tags
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -9342,6 +9346,7 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     case markUnread
     case generateTitle
     case export
+    case tags
   }
 
   public init(from decoder: Decoder) throws {
@@ -9352,6 +9357,7 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     self.markUnread = try container.decodeIfPresent(Bool.self, forKey: .markUnread) ?? false
     self.generateTitle = try container.decodeIfPresent(Bool.self, forKey: .generateTitle) ?? false
     self.export = try container.decodeIfPresent(Bool.self, forKey: .export) ?? false
+    self.tags = try container.decodeIfPresent(Bool.self, forKey: .tags) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -9362,6 +9368,7 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     try container.encode(self.markUnread, forKey: .markUnread)
     try container.encode(self.generateTitle, forKey: .generateTitle)
     try container.encode(self.export, forKey: .export)
+    try container.encode(self.tags, forKey: .tags)
   }
 }
 
@@ -11596,6 +11603,77 @@ public struct ChatShare: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.shareId, forKey: .shareId)
     try container.encodeIfPresent(self.url, forKey: .url)
     try container.encodeIfPresent(self.audience, forKey: .audience)
+  }
+}
+
+/// A chat the account has made a link for, in `chats.shared`.
+public struct SharedChatDto: Codable, Equatable, Sendable {
+  public var chatId: String
+  public var title: String
+  /// The link to copy, as [ChatShare.url] builds it; null when the server
+  /// sent no share id or its address is not one a link can be made from.
+  public var url: String?
+  /// When the link last took the chat as it was (made or updated).
+  public var updatedAtMs: Int
+
+  public init(
+    chatId: String,
+    title: String = "",
+    url: String? = nil,
+    updatedAtMs: Int = 0
+  ) {
+    self.chatId = chatId
+    self.title = title
+    self.url = url
+    self.updatedAtMs = updatedAtMs
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case title
+    case url
+    case updatedAtMs
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
+    self.url = try container.decodeIfPresent(String.self, forKey: .url)
+    self.updatedAtMs = try container.decodeIfPresent(Int.self, forKey: .updatedAtMs) ?? 0
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.title, forKey: .title)
+    try container.encodeIfPresent(self.url, forKey: .url)
+    try container.encode(self.updatedAtMs, forKey: .updatedAtMs)
+  }
+}
+
+/// Reply to `chats.shared`.
+public struct SharedChatList: Codable, Equatable, Sendable {
+  public var chats: [SharedChatDto]
+
+  public init(
+    chats: [SharedChatDto] = []
+  ) {
+    self.chats = chats
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chats
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chats = try container.decodeIfPresent([SharedChatDto].self, forKey: .chats) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chats, forKey: .chats)
   }
 }
 
@@ -26942,8 +27020,13 @@ public struct ProfileDto: Codable, Equatable, Sendable {
   public var gender: String?
   /// `yyyy-MM-dd`.
   public var dateOfBirth: String?
+  /// The status's emoji, as the system draws it (Open WebUI saves a
+  /// shortcode for it; one it does not know comes as saved).
   public var statusEmoji: String?
   public var statusMessage: String?
+  /// The server lets accounts set a status (`profile.setStatus`): Open
+  /// WebUI 0.13 with statuses turned on by its admin.
+  public var statusEditable: Bool
   public var isActive: Bool
   /// The server lets accounts change their password here (Open WebUI's
   /// `enable_password_change_form`).
@@ -26961,6 +27044,7 @@ public struct ProfileDto: Codable, Equatable, Sendable {
     dateOfBirth: String? = nil,
     statusEmoji: String? = nil,
     statusMessage: String? = nil,
+    statusEditable: Bool = false,
     isActive: Bool = true,
     passwordChangeAllowed: Bool = true
   ) {
@@ -26975,6 +27059,7 @@ public struct ProfileDto: Codable, Equatable, Sendable {
     self.dateOfBirth = dateOfBirth
     self.statusEmoji = statusEmoji
     self.statusMessage = statusMessage
+    self.statusEditable = statusEditable
     self.isActive = isActive
     self.passwordChangeAllowed = passwordChangeAllowed
   }
@@ -26991,6 +27076,7 @@ public struct ProfileDto: Codable, Equatable, Sendable {
     case dateOfBirth
     case statusEmoji
     case statusMessage
+    case statusEditable
     case isActive
     case passwordChangeAllowed
   }
@@ -27008,6 +27094,7 @@ public struct ProfileDto: Codable, Equatable, Sendable {
     self.dateOfBirth = try container.decodeIfPresent(String.self, forKey: .dateOfBirth)
     self.statusEmoji = try container.decodeIfPresent(String.self, forKey: .statusEmoji)
     self.statusMessage = try container.decodeIfPresent(String.self, forKey: .statusMessage)
+    self.statusEditable = try container.decodeIfPresent(Bool.self, forKey: .statusEditable) ?? false
     self.isActive = try container.decodeIfPresent(Bool.self, forKey: .isActive) ?? true
     self.passwordChangeAllowed = try container.decodeIfPresent(Bool.self, forKey: .passwordChangeAllowed) ?? true
   }
@@ -27025,6 +27112,7 @@ public struct ProfileDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.dateOfBirth, forKey: .dateOfBirth)
     try container.encodeIfPresent(self.statusEmoji, forKey: .statusEmoji)
     try container.encodeIfPresent(self.statusMessage, forKey: .statusMessage)
+    try container.encode(self.statusEditable, forKey: .statusEditable)
     try container.encode(self.isActive, forKey: .isActive)
     try container.encode(self.passwordChangeAllowed, forKey: .passwordChangeAllowed)
   }
@@ -27078,6 +27166,39 @@ public struct ProfileEdit: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.gender, forKey: .gender)
     try container.encodeIfPresent(self.dateOfBirth, forKey: .dateOfBirth)
     try container.encode(self.clear, forKey: .clear)
+  }
+}
+
+/// Params for `profile.setStatus`: both empty clears the status. The emoji
+/// is one emoji as typed or picked; it is saved as Open WebUI's shortcode
+/// for it when it has one.
+public struct ProfileStatusEdit: Codable, Equatable, Sendable {
+  public var emoji: String
+  public var message: String
+
+  public init(
+    emoji: String = "",
+    message: String = ""
+  ) {
+    self.emoji = emoji
+    self.message = message
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case emoji
+    case message
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.emoji = try container.decodeIfPresent(String.self, forKey: .emoji) ?? ""
+    self.message = try container.decodeIfPresent(String.self, forKey: .message) ?? ""
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.emoji, forKey: .emoji)
+    try container.encode(self.message, forKey: .message)
   }
 }
 
@@ -38009,6 +38130,16 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ProfileDto
   }
 
+  /// Sets or clears the account's status (an emoji and a message), where
+  /// the server lets accounts set one ([ProfileDto.statusEditable]).
+  ///
+  /// `profile.setStatus`: ProfileStatusEdit -> ProfileDto.
+  public enum ProfileSetStatus: ConduitMethod {
+    public static let name = "profile.setStatus"
+    public typealias Params = ConduitProtocol.ProfileStatusEdit
+    public typealias Result = ConduitProtocol.ProfileDto
+  }
+
   /// `profile.changePassword`: PasswordChange -> PasswordChangeResult.
   public enum ProfileChangePassword: ConduitMethod {
     public static let name = "profile.changePassword"
@@ -38553,6 +38684,16 @@ public enum Methods {
     public static let name = "chats.unshare"
     public typealias Params = ConduitProtocol.ChatRef
     public typealias Result = ConduitProtocol.ChatShare
+  }
+
+  /// The chats the account has made a link for, newest first, each with
+  /// its link (`chats.unshare` deletes one).
+  ///
+  /// `chats.shared`: no params -> SharedChatList.
+  public enum ChatsShared: ConduitMethod {
+    public static let name = "chats.shared"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.SharedChatList
   }
 
   /// A new chat from the start of one to a message in it (Open WebUI's
@@ -41354,6 +41495,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "profile.update", params: "ProfileEdit", result: "ProfileDto"),
   MethodSpec(name: "profile.setImage", params: "ProfileImageEdit", result: "ProfileDto"),
   MethodSpec(name: "profile.removeImage", params: nil, result: "ProfileDto"),
+  MethodSpec(name: "profile.setStatus", params: "ProfileStatusEdit", result: "ProfileDto"),
   MethodSpec(name: "profile.changePassword", params: "PasswordChange", result: "PasswordChangeResult"),
   MethodSpec(name: "profile.signOutAll", params: "SignOutAll", result: "AccountChangeResult"),
   MethodSpec(name: "memories.list", params: nil, result: "MemoryList"),
@@ -41416,6 +41558,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "chats.setArchivedVisible", params: "ArchivedVisibility", result: "ChatList"),
   MethodSpec(name: "chats.share", params: "ShareChat", result: "ChatShare"),
   MethodSpec(name: "chats.unshare", params: "ChatRef", result: "ChatShare"),
+  MethodSpec(name: "chats.shared", params: nil, result: "SharedChatList"),
   MethodSpec(name: "chats.fork", params: "ForkChat", result: "ChatForked"),
   MethodSpec(name: "chats.export", params: "ExportChat", result: "ChatExportFile"),
   MethodSpec(name: "chats.generateTitle", params: "ChatRef", result: "GeneratedTitle"),
@@ -42858,6 +43001,7 @@ public enum Conformance {
     "ProfileDto",
     "ProfileEdit",
     "ProfileImageEdit",
+    "ProfileStatusEdit",
     "PromptInput",
     "PromptList",
     "PromptSummary",
@@ -42922,6 +43066,8 @@ public enum Conformance {
     "SetModelPinned",
     "SetReasoningEffort",
     "ShareChat",
+    "SharedChatDto",
+    "SharedChatList",
     "ShownChat",
     "ShutdownResult",
     "SignOutAll",
@@ -43525,6 +43671,7 @@ public enum Conformance {
     case "ProfileDto": return try json.roundTrip(ProfileDto.self)
     case "ProfileEdit": return try json.roundTrip(ProfileEdit.self)
     case "ProfileImageEdit": return try json.roundTrip(ProfileImageEdit.self)
+    case "ProfileStatusEdit": return try json.roundTrip(ProfileStatusEdit.self)
     case "PromptInput": return try json.roundTrip(PromptInput.self)
     case "PromptList": return try json.roundTrip(PromptList.self)
     case "PromptSummary": return try json.roundTrip(PromptSummary.self)
@@ -43589,6 +43736,8 @@ public enum Conformance {
     case "SetModelPinned": return try json.roundTrip(SetModelPinned.self)
     case "SetReasoningEffort": return try json.roundTrip(SetReasoningEffort.self)
     case "ShareChat": return try json.roundTrip(ShareChat.self)
+    case "SharedChatDto": return try json.roundTrip(SharedChatDto.self)
+    case "SharedChatList": return try json.roundTrip(SharedChatList.self)
     case "ShownChat": return try json.roundTrip(ShownChat.self)
     case "ShutdownResult": return try json.roundTrip(ShutdownResult.self)
     case "SignOutAll": return try json.roundTrip(SignOutAll.self)

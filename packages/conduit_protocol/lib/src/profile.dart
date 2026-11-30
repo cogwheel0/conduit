@@ -26,8 +26,15 @@ abstract class ProfileDto with _$ProfileDto {
 
     /// `yyyy-MM-dd`.
     String? dateOfBirth,
+
+    /// The status's emoji, as the system draws it (Open WebUI saves a
+    /// shortcode for it; one it does not know comes as saved).
     String? statusEmoji,
     String? statusMessage,
+
+    /// The server lets accounts set a status (`profile.setStatus`): Open
+    /// WebUI 0.13 with statuses turned on by its admin.
+    @Default(false) bool statusEditable,
     @Default(true) bool isActive,
 
     /// The server lets accounts change their password here (Open WebUI's
@@ -54,6 +61,20 @@ abstract class ProfileEdit with _$ProfileEdit {
 
   factory ProfileEdit.fromJson(Map<String, dynamic> json) =>
       _$ProfileEditFromJson(json);
+}
+
+/// Params for `profile.setStatus`: both empty clears the status. The emoji
+/// is one emoji as typed or picked; it is saved as Open WebUI's shortcode
+/// for it when it has one.
+@freezed
+abstract class ProfileStatusEdit with _$ProfileStatusEdit {
+  const factory ProfileStatusEdit({
+    @Default('') String emoji,
+    @Default('') String message,
+  }) = _ProfileStatusEdit;
+
+  factory ProfileStatusEdit.fromJson(Map<String, dynamic> json) =>
+      _$ProfileStatusEditFromJson(json);
 }
 
 /// Params for `profile.setImage`: an image file to use as the photo (scaled

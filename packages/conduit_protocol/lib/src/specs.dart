@@ -383,6 +383,12 @@ abstract final class ConduitMethodSpecs {
         params: ProfileImageEdit.fromJson,
         result: ProfileDto.fromJson,
       );
+  static const profileSetStatus =
+      ConduitMethodSpec<ProfileStatusEdit, ProfileDto>(
+        ConduitMethods.profileSetStatus,
+        params: ProfileStatusEdit.fromJson,
+        result: ProfileDto.fromJson,
+      );
   static const profileRemoveImage = ConduitMethodSpec<void, ProfileDto>(
     ConduitMethods.profileRemoveImage,
     result: ProfileDto.fromJson,
@@ -718,6 +724,10 @@ abstract final class ConduitMethodSpecs {
     ConduitMethods.chatsUnshare,
     params: ChatRef.fromJson,
     result: ChatShare.fromJson,
+  );
+  static const chatsShared = ConduitMethodSpec<void, SharedChatList>(
+    ConduitMethods.chatsShared,
+    result: SharedChatList.fromJson,
   );
   static const chatsFork = ConduitMethodSpec<ForkChat, ChatForked>(
     ConduitMethods.chatsFork,
@@ -2520,6 +2530,7 @@ abstract final class ConduitMethodSpecs {
         profileUpdate,
         profileSetImage,
         profileRemoveImage,
+        profileSetStatus,
         profileChangePassword,
         profileSignOutAll,
         memoriesList,
@@ -2582,6 +2593,7 @@ abstract final class ConduitMethodSpecs {
         chatsSetArchivedVisible,
         chatsShare,
         chatsUnshare,
+        chatsShared,
         chatsFork,
         chatsExport,
         chatsGenerateTitle,
