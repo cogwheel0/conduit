@@ -3014,6 +3014,12 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     shareId: '3f0b2a7c-1d4e-4a9c-8b7e-2d3f4a5b6c7d',
   ),
   'chatShareRemoved': const ChatShare(chatId: 'chat-7c1f0b2a'),
+  'sharedChatDto': const SharedChatDto(
+    chatId: 'chat-2b9e4d10',
+    title: 'Seed catalogue',
+    url: 'https://chat.example.com/s/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
+    updatedAtMs: 1758412800000,
+  ),
   'sharedChatList': const SharedChatList(
     chats: <SharedChatDto>[
       SharedChatDto(
@@ -5501,6 +5507,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'setChatFlag': SetChatFlag.fromJson,
       'chatShare': ChatShare.fromJson,
       'chatShareRemoved': ChatShare.fromJson,
+      'sharedChatDto': SharedChatDto.fromJson,
       'sharedChatList': SharedChatList.fromJson,
       'chatSearchQuery': ChatSearchQuery.fromJson,
       'chatSearchHit': ChatSearchHit.fromJson,

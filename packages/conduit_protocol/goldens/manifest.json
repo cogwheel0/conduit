@@ -658,6 +658,7 @@
   "setModelPinned": "SetModelPinned",
   "setReasoningEffort": "SetReasoningEffort",
   "shareChat": "ShareChat",
+  "sharedChatDto": "SharedChatDto",
   "sharedChatList": "SharedChatList",
   "shownChat": "ShownChat",
   "shownChatNone": "ShownChat",

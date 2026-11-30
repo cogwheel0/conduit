@@ -5960,6 +5960,14 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatId": "chat-7c1f0b2a"
 }''',
 
+  'sharedChatDto': r'''
+{
+  "chatId": "chat-2b9e4d10",
+  "title": "Seed catalogue",
+  "url": "https://chat.example.com/s/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+  "updatedAtMs": 1758412800000
+}''',
+
   'sharedChatList': r'''
 {
   "chats": [
