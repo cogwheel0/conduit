@@ -105,22 +105,10 @@ List<MessageBlock> segmentAssistantMessage(
     return <MessageBlock>[TextMessageBlock(_tidyText(prepared))];
   }
 
-  final tokenizer = MathTokenizer();
-  final tokenized = tokenizeMathOutsideDetailsTags(tokenizer, prepared);
-  final lines = LineSplitter.split(tokenized)
-      .map(md.Line.new)
-      .toList(growable: false);
-  final recorder = _RecordingDetailsSyntax(lines);
-  final document = md.Document(
-    extensionSet: conduitGitHubWebExtensionSet,
-    blockSyntaxes: <md.BlockSyntax>[recorder],
-    encodeHtml: false,
-  );
-  md.BlockParser(lines, document).parseLines();
-
+  final (:tokenizer, :lines, :records) = _parseSections(prepared);
   final builder = _BlockListBuilder(tokenizer);
   var cursor = 0;
-  for (final record in recorder.records) {
+  for (final record in records) {
     builder.addText(_joinLines(lines, cursor, record.start));
     cursor = record.end;
     final node = record.node;
@@ -169,14 +157,14 @@ List<MessageBlock> segmentAssistantMessage(
   return builder.build();
 }
 
-/// The top-level `<details>` sections of [content], each as written, found
-/// as [segmentAssistantMessage] finds them: by the block parser, so a tag in
-/// any code (fenced with backticks or tildes, indented, a code span) or in
-/// running text is not one. For an edit that keeps an answer's sections and
-/// replaces its words.
-List<String> assistantDetailsSections(String content) {
-  if (!_detailsTagHint.hasMatch(content)) return const <String>[];
-  final lines = LineSplitter.split(content)
+/// Steps 2 and 3 of [segmentAssistantMessage] over [prepared] content: the
+/// math tokenizer, its lines, and which top-level lines each `<details>`
+/// block consumed.
+({MathTokenizer tokenizer, List<md.Line> lines, List<_DetailsRecord> records})
+_parseSections(String prepared) {
+  final tokenizer = MathTokenizer();
+  final tokenized = tokenizeMathOutsideDetailsTags(tokenizer, prepared);
+  final lines = LineSplitter.split(tokenized)
       .map(md.Line.new)
       .toList(growable: false);
   final recorder = _RecordingDetailsSyntax(lines);
@@ -186,11 +174,38 @@ List<String> assistantDetailsSections(String content) {
     encodeHtml: false,
   );
   md.BlockParser(lines, document).parseLines();
-  return <String>[
-    for (final record in recorder.records)
-      if (record.node is md.Element)
-        _joinLines(lines, record.start, record.end),
-  ];
+  return (tokenizer: tokenizer, lines: lines, records: recorder.records);
+}
+
+/// The sections [segmentAssistantMessage] finds in [content] (finished, not
+/// streaming), each as its own markdown: the same parse, so a tag in code,
+/// in running text or never closed is text, a nested section is kept whole,
+/// and words after a closing tag on its line are not part of it. Each comes
+/// as the renderer reads it (normalized, math restored), which segments to
+/// the same section. For an edit that keeps an answer's sections and
+/// replaces its words.
+List<String> assistantDetailsSections(String content) {
+  final prepared = prepareAssistantMarkdown(content, streaming: false);
+  if (prepared.trim().isEmpty || !_detailsTagHint.hasMatch(prepared)) {
+    return const <String>[];
+  }
+  final (:tokenizer, :lines, :records) = _parseSections(prepared);
+  final sections = <String>[];
+  for (final record in records) {
+    final node = record.node;
+    final raw = _joinLines(lines, record.start, record.end);
+    if (node is md.Element && node.tag == 'details') {
+      sections.add(tokenizer.restore(raw));
+    } else if (node is md.Element && node.tag == 'div') {
+      // The section, then words on its closing line: the section only.
+      final closing = raw.toLowerCase().lastIndexOf('</details>');
+      sections.add(
+        tokenizer.restore(raw.substring(0, closing + '</details>'.length)),
+      );
+    }
+    // Anything else is a section never closed, which shows as text.
+  }
+  return sections;
 }
 
 String _joinLines(List<md.Line> lines, int start, int end) =>

@@ -1,38 +1,86 @@
 import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:test/test.dart';
 
+/// [blocks] without their text, tool-call groups opened into their calls:
+/// what a section is, whichever group the renderer put it in.
+List<Object> _sectionsOf(List<MessageBlock> blocks) => <Object>[
+  for (final block in blocks)
+    if (block is ToolCallsMessageBlock)
+      ...block.calls
+    else if (block is! TextMessageBlock && block is! AlertMessageBlock)
+      block,
+];
+
+const _reasoning =
+    '<details type="reasoning" done="true" duration="2">\n'
+    '<summary>Thought for 2 seconds</summary>\n'
+    '&gt; Weighing it.\n'
+    '</details>';
+
+const _toolCall =
+    '<details type="tool_calls" done="true" id="call_1" name="kiln_status" '
+    'arguments="{&quot;kiln&quot;:&quot;A&quot;}" result="&quot;cool&quot;">\n'
+    '<summary>Tool Executed</summary>\n'
+    '</details>';
+
+const _plain = '<details>\n<summary>More</summary>\nBody.\n</details>';
+
+/// What the renderer treats as a section, and what as text. Each case is
+/// checked against [segmentAssistantMessage], never against a list kept
+/// here, so the two cannot drift apart.
+const _cases = <String, String>{
+  'a section on its own': '$_reasoning\nTuesday works.',
+  'a section after running text': 'Let me check.\n$_toolCall\nIt is cool.',
+  'a section right after text on its line':
+      'Let me check. $_toolCall\nIt is cool.',
+  'text after the closing tag on its line':
+      '<details>\n<summary>A</summary>\nB\n</details> and then words.\nMore.',
+  'an unclosed section':
+      'Before.\n<details>\n<summary>A</summary>\nNever closed.',
+  'a nested section':
+      '<details type="reasoning" done="true">\n<summary>Outer</summary>\n'
+      'Before.\n<details>\n<summary>Inner</summary>\nIn.\n</details>\n'
+      'After.\n</details>\nThe answer.',
+  'sections side by side': '$_reasoning\n$_toolCall\n$_toolCall\nDone.',
+  'sections split by text': '$_toolCall\nThen.\n$_toolCall\nDone.',
+  'attributes and upper case':
+      '<DETAILS open type="note">\n<SUMMARY>Note</SUMMARY>\n'
+      'Body.\n</DETAILS>\nText.',
+  'in a backtick fence': 'Use:\n```html\n$_plain\n```\nDone.',
+  'in a longer backtick fence': 'Use:\n````md\n```\n$_plain\n```\n````\nDone.',
+  'in a tilde fence': 'Use:\n~~~\n$_plain\n~~~\nDone.',
+  'in indented code':
+      'Use:\n\n    <details><summary>A</summary>B</details>\n\nDone.',
+  'in code spans': 'Inline `<details>x</details>` and ``<details></details>``.',
+  'mid-line in running text':
+      'Words <details><summary>A</summary>B</details> words.',
+  'escaped': 'Shown as &lt;details&gt; text.',
+  'in a list item': '- item\n\n  $_plain\n\nDone.',
+};
+
 void main() {
-  const reasoning =
-      '<details type="reasoning" done="true">\n<summary>Thought</summary>\n'
-      'Weighing it.\n</details>';
-
-  test('a section at the top level is found, as written', () {
-    expect(assistantDetailsSections('$reasoning\nTuesday works.'), <String>[
-      reasoning,
-    ]);
-  });
-
-  test('a <details> in code or in running text is not a section', () {
-    const examples = <String>[
-      '```html\n<details><summary>A</summary>B</details>\n```',
-      '~~~html\n<details><summary>A</summary>B</details>\n~~~',
-      '````md\n```\n<details><summary>A</summary>B</details>\n```\n````',
-      'Indented:\n\n    <details><summary>A</summary>B</details>',
-      'Inline ``<details>x</details>`` and `<details></details>` spans.',
-      'Mid-line <details><summary>A</summary>B</details> text.',
-    ];
-    for (final example in examples) {
-      expect(assistantDetailsSections('$reasoning\n$example'), <String>[
-        reasoning,
-      ], reason: example);
-    }
-  });
-
-  test('a section with a section inside is found whole', () {
-    const nested =
-        '<details type="reasoning" done="true">\n<summary>Outer</summary>\n'
-        'Before.\n<details>\n<summary>Inner</summary>\nIn.\n</details>\n'
-        'After.\n</details>';
-    expect(assistantDetailsSections('$nested\nThe answer.'), <String>[nested]);
-  });
+  group(
+    'assistantDetailsSections finds what segmentAssistantMessage finds',
+    () {
+      for (final MapEntry(key: name, value: content) in _cases.entries) {
+        test(name, () {
+          final sections = assistantDetailsSections(content);
+          final found = <Object>[
+            for (final section in sections)
+              ..._sectionsOf(segmentAssistantMessage(section)),
+          ];
+          expect(found, _sectionsOf(segmentAssistantMessage(content)));
+          // Each kept source is one section and nothing else: no words of
+          // the answer ride along with it.
+          for (final section in sections) {
+            expect(
+              segmentAssistantMessage(section).whereType<TextMessageBlock>(),
+              isEmpty,
+              reason: section,
+            );
+          }
+        });
+      }
+    },
+  );
 }
