@@ -2800,15 +2800,23 @@ class HermesSessionsController
     final showScheduled = ref.watch(
       appSettingsProvider.select((s) => s.hermesShowScheduledSessions),
     );
+    // A read that a newer one replaced (after a rename, or a title Hermes
+    // announced) may end last, with the title from before it.
+    var replaced = false;
+    ref.onDispose(() => replaced = true);
     final raw = await service.listSessions(
       excludeScheduledRuns: !showScheduled,
     );
     final sessions = _hermesSessionSummaries(raw);
-    final openId = ref
-        .read(activeConversationProvider)
-        ?.metadata['hermesSessionId'];
-    final open = sessions.where((session) => session.id == openId).firstOrNull;
-    if (open != null) adoptHermesSessionTitle(ref, open.id, open.title);
+    if (!replaced) {
+      final openId = ref
+          .read(activeConversationProvider)
+          ?.metadata['hermesSessionId'];
+      final open = sessions
+          .where((session) => session.id == openId)
+          .firstOrNull;
+      if (open != null) adoptHermesSessionTitle(ref, open.id, open.title);
+    }
     return [
       for (final session in sessions)
         if (!session.archived && !session.hidden) session,

@@ -44,6 +44,10 @@ final class _Routes implements HttpClientAdapter {
   final Map<String, (int, Object?) Function(RequestOptions)> routes;
   final requests = <_Request>[];
 
+  /// Awaited once a request's answer is decided, before it is given: a
+  /// test's way to hold one answer back.
+  Future<void> Function(RequestOptions)? hold;
+
   @override
   void close({bool force = false}) {}
 
@@ -77,6 +81,7 @@ final class _Routes implements HttpClientAdapter {
         (options.uri.path == '/api/status'
             ? (200, {'auth_required': false, 'gateway_running': true})
             : (200, <String, Object?>{}));
+    await hold?.call(options);
     return ResponseBody.fromString(
       jsonEncode(response),
       status,
@@ -472,6 +477,59 @@ void main() {
       check(
         container.read(activeConversationProvider)!.messages.map((m) => m.id),
       ).deepEquals(['reply-1']);
+    });
+
+    test('a list read that ends after a rename does not put the old title '
+        'back', () async {
+      var listed = 'Tide pool survey';
+      final routes = _Routes({
+        'GET /api/sessions': (_) => (
+          200,
+          {
+            'data': [
+              {'id': 'api_1', 'title': listed},
+            ],
+          },
+        ),
+      });
+      final service = _rest(routes);
+      final container = ProviderContainer(
+        overrides: [
+          hermesApiServiceProvider.overrideWithValue(service),
+          activeConversationProvider.overrideWith(_OpenHermesChat.new),
+          chatMessagesProvider.overrideWith(_ShownReply.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      String title() => container.read(activeConversationProvider)!.title;
+      await container.read(hermesSessionsProvider.future);
+
+      // A list read is answered with the old title, and that answer held.
+      final asked = Completer<void>();
+      final answer = Completer<void>();
+      routes.hold = (options) {
+        if (options.method != 'GET' || asked.isCompleted) return Future.value();
+        asked.complete();
+        return answer.future;
+      };
+      container.invalidate(hermesSessionsProvider);
+      final sub = container.listen(hermesSessionsProvider, (_, _) {});
+      addTearDown(sub.close);
+      await asked.future;
+
+      listed = 'Sea anemones';
+      await container
+          .read(hermesSessionsProvider.notifier)
+          .rename('api_1', 'Sea anemones');
+      // The read the rename asked for ends first, with the new title.
+      await container.read(hermesSessionsProvider.future);
+      check(title()).equals('Sea anemones');
+      answer.complete();
+      // A later request through the same client: by its answer the held one
+      // has been taken.
+      await service.listSessions();
+
+      check(title()).equals('Sea anemones');
     });
 
     test('leaves archived and hidden rows out of the list', () async {

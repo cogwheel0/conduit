@@ -2156,8 +2156,14 @@ void main() {
       );
       addTearDown(sub.cancel);
 
+      // Heard after [seen] has it: listeners are told in the order they
+      // began to listen.
+      final resumed = service.sessionTitleChanges.first;
       await service.pendingDecisionsForSession('local-1');
-      await _settle();
+      await resumed;
+      final last = service.sessionTitleChanges.firstWhere(
+        (change) => change.sessionId == 'local-other',
+      );
       // A repeat, an info without a title and an untitled one change
       // nothing.
       gateway.event('session.info', {'title': 'Is the tide out?'});
@@ -2173,7 +2179,7 @@ void main() {
         {'title': 'Rock pools'},
         session: 'local-other',
       );
-      await _settle();
+      await last;
 
       check(seen).deepEquals([
         ('local-1', 'Is the tide out?'),
@@ -2206,11 +2212,14 @@ void main() {
       final native = open(_NativeHermesChat.new);
       final bot = open(_BotHermesChat.new);
       final mixed = open(_MixedChat.new);
+      // The three chats began to listen first, so each has acted on the
+      // title by the time this hears it.
+      final heard = service.sessionTitleChanges.first;
       gateway.event('session.title', {
         'session_id': 'local-1',
         'title': 'Tide pool survey',
       });
-      await _settle();
+      await heard;
 
       final named = native.read(activeConversationProvider)!;
       check(named.title).equals('Tide pool survey');

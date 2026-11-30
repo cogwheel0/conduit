@@ -731,12 +731,20 @@ void main() {
     await titled.read(hermesSessionsProvider.future);
     seen.clear();
 
+    // The chat's notice is the last thing told.
+    final told = Completer<void>();
+    addTearDown(
+      events.tap((event, _, _) {
+        if (event == ConduitEvents.chatsChanged && !told.isCompleted) {
+          told.complete();
+        }
+      }),
+    );
+
     listed = 'Tide pool survey';
     titled.invalidate(hermesSessionsProvider);
     titles.add((sessionId: 's-1', title: 'Tide pool survey'));
-    await Future<void>.delayed(Duration.zero);
-    await titled.read(hermesSessionsProvider.future);
-    await Future<void>.delayed(Duration.zero);
+    await told.future;
 
     expect(
       seen.map((e) => e.event),
