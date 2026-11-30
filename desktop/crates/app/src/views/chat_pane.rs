@@ -1756,6 +1756,11 @@ impl ChatPane {
         let Some(chat) = self.chat.as_ref() else {
             return;
         };
+        // As Send: not before the open chat's own model list has answered,
+        // which would name another chat's model.
+        if !self.composer_store.read(cx).can_name_model() {
+            return;
+        }
         let (store, transcript) = (chat.store.clone(), chat.transcript.clone());
         let Some(model) = self
             .composer_store

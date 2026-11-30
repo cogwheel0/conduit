@@ -678,14 +678,15 @@ impl AssistantRow {
         if self.answer_editor.is_some() {
             return;
         }
-        // A draft the store kept (this row was dropped and made again while
-        // the answer was being edited) comes back as it was.
-        let draft = self
+        // The answer's words as stored when the edit opened, or what was
+        // typed since (also when this row was dropped and made again): never
+        // the blocks' markdown, which is written for display.
+        let text = self
             .host
             .store
             .upgrade()
-            .and_then(|s| s.read(cx).answer_draft().map(str::to_string));
-        let text = draft.unwrap_or_else(|| answer_markdown(&self.item));
+            .and_then(|s| s.read(cx).answer_draft().map(str::to_string))
+            .unwrap_or_default();
         let editor = cx.new(|cx| {
             let mut s = TextareaState::new(window, cx).auto_grow(3, 20);
             s.set_value(text, window, cx);
@@ -702,18 +703,18 @@ impl AssistantRow {
         self.answer_editor = Some(editor);
     }
 
-    /// Save, or (`as_copy`) Save as Copy, on the edited answer; an unchanged
-    /// text just closes the field.
+    /// Save, or (`as_copy`) Save as Copy, on the edited answer, to the
+    /// answer whose words filled the field; an unchanged text just closes
+    /// the field.
     fn save_answer(&mut self, as_copy: bool, cx: &mut Context<Self>) {
         let Some(editor) = &self.answer_editor else {
             return;
         };
         let text = editor.read(cx).value().to_string();
-        let target = shown_answer_id(&self.item);
-        let shown = answer_markdown(&self.item);
-        let _ = self.host.store.update(cx, |s, cx| {
-            s.save_answer_field(&target, &text, &shown, as_copy, cx)
-        });
+        let _ = self
+            .host
+            .store
+            .update(cx, |s, cx| s.save_answer_field(&text, as_copy, cx));
     }
 
     fn cancel_answer_edit(&mut self, cx: &mut Context<Self>) {
@@ -2361,6 +2362,16 @@ impl UserRow {
             return;
         }
         let key = self.item.key.clone();
+        // One message is edited at a time: while another's field holds the
+        // edit, this one does not open (its words are not taken over).
+        let other = self
+            .host
+            .store
+            .upgrade()
+            .is_some_and(|s| s.read(cx).question_edit().is_some_and(|(k, _)| k != key));
+        if other {
+            return;
+        }
         // An edit the chat kept (this row was made again, the chat was
         // opened again, or its send was refused) comes back as it was.
         let kept = self.host.store.upgrade().and_then(|s| {
@@ -3295,6 +3306,32 @@ mod embed_tests {
             Some("Which clay?"),
             "editing again threw the edit away"
         );
+
+        // Another message does not open while this one's edit is held.
+        let other = RowItem {
+            key: "u2".into(),
+            role: crate::stores::chat::Role::User,
+            text: "And the kiln?".into(),
+            stored: true,
+            ..Default::default()
+        };
+        let host = RowHost {
+            store: store.downgrade(),
+            pane: RowSink::None,
+            server_id: None,
+            composer: None,
+        };
+        let flags = RowFlags {
+            can_branch: true,
+            ..Default::default()
+        };
+        let second = vcx.update(|_, cx| cx.new(|_| UserRow::new(host, other, flags)));
+        vcx.update(|window, cx| second.update(cx, |r, cx| r.start_editing(window, cx)));
+        assert!(
+            second.read_with(vcx, |r, _| r.editor.is_none()),
+            "two messages took one edit"
+        );
+        assert_eq!(text(vcx).as_deref(), Some("Which clay?"));
     }
 
     /// An answer with no text is named by what its row shows, block by

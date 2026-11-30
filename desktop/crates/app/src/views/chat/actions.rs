@@ -269,12 +269,23 @@ pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut A
         }
         RowCommand::Delete => confirm_delete(ctx, window, cx),
         RowCommand::EditAnswer => {
-            let _ = store.update(cx, |s, cx| s.begin_answer_edit(&ctx.key, cx));
+            let _ = store.update(cx, |s, cx| s.open_answer_edit(&ctx.key, &ctx.target, cx));
         }
-        RowCommand::SaveAsNote(text) => {
-            if let Some(p) = &ctx.pane {
-                let _ = p.update(cx, |p, cx| p.save_answer_as_note(text, cx));
-            }
+        RowCommand::SaveAsNote(shown) => {
+            // The answer's words as stored, not as drawn (escaped, its
+            // citations linked); an answer with none here (another backend's,
+            // or words split around tool calls) keeps what it shows.
+            let Some(pane) = ctx.pane.clone() else {
+                return;
+            };
+            let Ok(read) = store.update(cx, |s, cx| s.stored_answer_text(&ctx.target, cx)) else {
+                return;
+            };
+            cx.spawn(async move |cx| {
+                let text = read.await.unwrap_or(shown);
+                let _ = pane.update(cx, |p, cx| p.save_answer_as_note(text, cx));
+            })
+            .detach();
         }
         history @ (RowCommand::BranchFromHere | RowCommand::UndoLastTurn) => {
             let Some(chat_id) = store.upgrade().map(|s| s.read(cx).chat_id().to_string()) else {

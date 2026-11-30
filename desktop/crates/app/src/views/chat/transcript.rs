@@ -2158,7 +2158,7 @@ mod tests {
             for _ in 0..4 {
                 s.load_older(cx);
             }
-            s.begin_answer_edit("a0", cx);
+            s.begin_answer_edit("a0", "a0", String::new(), cx);
         });
         let rows = store.read_with(cx, |s, _| s.rows().len());
         assert!(rows > ROW_CACHE, "{rows} rows, not enough to prune");

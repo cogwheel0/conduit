@@ -50,14 +50,14 @@ use std::rc::Rc;
 
 use conduit_daemon::RpcError;
 use conduit_protocol::{
-    AcceptedResult, AddMessagePair, ChatAbilities, ChatCurrent, ChatDetail, ChatFileDto,
-    ChatForked, ChatMessageDto, ChatPromptAnswer, ChatPromptAnswerItem, ChatPromptDecision,
-    ChatPromptDto, ChatPromptRef, ChatPromptState, ChatRef, ChatSourceDto, ChatTaskDto,
-    ChatUsageDto, ComposerMentionDto, ContextAttachmentDto, DeleteMessages, EditAnswer, EditTurn,
-    Event, ForkChat, KnowledgeSummary, McpAppEvent, MergeProgress, MergeTurn, MessageBlockDto,
-    MessageBlockKind, QueueAdd, QueueDraftRef, QueueEdit, QueueSendNowResult, QueueState,
-    QueuedCompletionDto, QueuedTurnRef, RateTurn, RegenerateTurn, SendTurn, SendTurnAccepted,
-    SteerResult, SteerTurn, StopTurn, events, methods,
+    AcceptedResult, AddMessagePair, AnswerRef, AnswerText, ChatAbilities, ChatCurrent, ChatDetail,
+    ChatFileDto, ChatForked, ChatMessageDto, ChatPromptAnswer, ChatPromptAnswerItem,
+    ChatPromptDecision, ChatPromptDto, ChatPromptRef, ChatPromptState, ChatRef, ChatSourceDto,
+    ChatTaskDto, ChatUsageDto, ComposerMentionDto, ContextAttachmentDto, DeleteMessages,
+    EditAnswer, EditTurn, Event, ForkChat, KnowledgeSummary, McpAppEvent, MergeProgress, MergeTurn,
+    MessageBlockDto, MessageBlockKind, QueueAdd, QueueDraftRef, QueueEdit, QueueSendNowResult,
+    QueueState, QueuedCompletionDto, QueuedTurnRef, RateTurn, RegenerateTurn, SendTurn,
+    SendTurnAccepted, SteerResult, SteerTurn, StopTurn, events, methods,
 };
 use gpui_kit::{
     App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Subscription, Task, WeakEntity,
@@ -388,24 +388,42 @@ pub enum Role {
 /// shown: a chat opened again gets them back. Dropped when another account
 /// takes charge ([`forget_held_edits`]).
 #[derive(Default)]
-pub struct HeldEdits(HashMap<String, Edits>);
+pub struct HeldEdits {
+    edits: HashMap<String, Edits>,
+    /// Bumped by each account change: a store made before it (one still
+    /// open, or a save still out) holds nothing for the account now in
+    /// charge.
+    epoch: u64,
+}
 
 impl gpui_kit::Global for HeldEdits {}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Edits {
     answer: Option<String>,
+    answer_target: Option<String>,
+    answer_original: Option<String>,
     answer_draft: Option<String>,
     question: Option<(String, String)>,
 }
 
-/// Another account is in charge: no chat's open edits carry over.
+/// Another account is in charge: no chat's open edits carry over, and no
+/// store made before writes one back.
 pub fn forget_held_edits(cx: &mut App) {
-    if let Some(held) = cx.try_global::<HeldEdits>().map(|h| h.0.is_empty())
-        && !held
-    {
-        cx.set_global(HeldEdits::default());
-    }
+    let held = cx.default_global::<HeldEdits>();
+    held.edits.clear();
+    held.epoch += 1;
+}
+
+/// What a change's reply did to the transcript.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Adoption {
+    /// The chat it answered with is shown.
+    Adopted,
+    /// It landed, with no chat to show here.
+    Accepted,
+    /// The daemon refused it.
+    Refused,
 }
 
 /// What a failed action was, for the window's notice.
@@ -607,9 +625,15 @@ pub struct ChatStore {
     queued_version: Option<String>,
     /// The answer edited in place (its row's key), if one is.
     editing_answer: Option<String>,
-    /// The text in the answer's field now, once it has been typed in or
-    /// saved: kept here, not only in the row, which the transcript may drop.
+    /// The answer the edit saves to (the version whose text filled the
+    /// field), and its words as stored when the edit opened or last saved.
+    answer_target: Option<String>,
+    answer_original: Option<String>,
+    /// The text in the answer's field now: kept here, not only in the row,
+    /// which the transcript may drop.
     answer_draft: Option<String>,
+    /// [`HeldEdits::epoch`] when this store was made.
+    held_epoch: u64,
     /// A message being edited in place, with what its field holds now.
     question_edit: Option<(String, String)>,
     /// A Save of the answer being edited is on its way: another waits.
@@ -690,7 +714,10 @@ impl ChatStore {
             switching: false,
             queued_version: None,
             editing_answer: None,
+            answer_target: None,
+            answer_original: None,
             answer_draft: None,
+            held_epoch: 0,
             question_edit: None,
             saving_answer: false,
             adding_pair: false,
@@ -713,12 +740,12 @@ impl ChatStore {
         };
         store.queue.chat_id = store.chat_id.clone();
         // Edits left open when this chat was last shown come back.
-        if let Some(held) = cx
-            .try_global::<HeldEdits>()
-            .and_then(|h| h.0.get(&store.chat_id))
-            .cloned()
-        {
+        let held = cx.default_global::<HeldEdits>();
+        store.held_epoch = held.epoch;
+        if let Some(held) = held.edits.get(&store.chat_id).cloned() {
             store.editing_answer = held.answer;
+            store.answer_target = held.answer_target;
+            store.answer_original = held.answer_original;
             store.answer_draft = held.answer_draft;
             store.question_edit = held.question;
         }
@@ -2483,12 +2510,66 @@ impl ChatStore {
         self.editing_answer.as_deref()
     }
 
-    /// Opens answer `key` for editing in place (Edit, or a message pair's
-    /// new answer); another one being edited closes.
-    pub fn begin_answer_edit(&mut self, key: &str, cx: &mut Context<Self>) {
+    /// Answer `target`'s words as stored (`messages.answerText`), for Save
+    /// as Note; none where the daemon keeps no such copy, or its words are
+    /// split around tool calls.
+    pub fn stored_answer_text(&self, target: &str, cx: &mut Context<Self>) -> Task<Option<String>> {
+        let call = self.rpc.call::<methods::MessagesAnswerText>(&AnswerRef {
+            chat_id: self.chat_id.clone(),
+            message_id: target.to_string(),
+        });
+        cx.background_spawn(async move { call.await.ok().and_then(|r| r.text) })
+    }
+
+    /// Edit on the answer in row `key`, showing version `target`: its words
+    /// as stored are read (`messages.answerText`, never the blocks' display
+    /// markdown, which escapes and links them), then the field opens with
+    /// them. Words split around tool calls are edited on the web.
+    pub fn open_answer_edit(&mut self, key: &str, target: &str, cx: &mut Context<Self>) {
+        if !self.can_branch() || !self.abilities().branch {
+            return;
+        }
+        let call = self.rpc.call::<methods::MessagesAnswerText>(&AnswerRef {
+            chat_id: self.chat_id.clone(),
+            message_id: target.to_string(),
+        });
+        let (asked, key, target) = (self.chat_id.clone(), key.to_string(), target.to_string());
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                if s.chat_id != asked {
+                    return;
+                }
+                match result {
+                    Ok(AnswerText { text: Some(text) }) => {
+                        s.begin_answer_edit(&key, &target, text, cx)
+                    }
+                    Ok(AnswerText { text: None }) => cx.emit(ChatStoreEvent::Failed {
+                        action: ChatAction::Branch,
+                        error: "the answer's words are split around tool calls".into(),
+                        reason: Some("unavailable".into()),
+                    }),
+                    Err(e) => s.failed(ChatAction::Branch, &e, cx),
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Opens answer `key` for editing in place, saving to `target`, whose
+    /// words as stored are `stored`; another one being edited closes.
+    pub fn begin_answer_edit(
+        &mut self,
+        key: &str,
+        target: &str,
+        stored: String,
+        cx: &mut Context<Self>,
+    ) {
         if self.can_branch() && self.abilities().branch {
             self.editing_answer = Some(key.to_string());
-            self.answer_draft = None;
+            self.answer_target = Some(target.to_string());
+            self.answer_draft = Some(stored.clone());
+            self.answer_original = Some(stored);
             self.hold_edits(cx);
             self.rebuild(cx);
         }
@@ -2497,6 +2578,8 @@ impl ChatStore {
     /// Closes the answer being edited, keeping it as it was.
     pub fn end_answer_edit(&mut self, cx: &mut Context<Self>) {
         self.answer_draft = None;
+        self.answer_target = None;
+        self.answer_original = None;
         if self.editing_answer.take().is_some() {
             self.hold_edits(cx);
             self.rebuild(cx);
@@ -2529,14 +2612,20 @@ impl ChatStore {
     fn hold_edits(&self, cx: &mut App) {
         let held = Edits {
             answer: self.editing_answer.clone(),
+            answer_target: self.answer_target.clone(),
+            answer_original: self.answer_original.clone(),
             answer_draft: self.answer_draft.clone(),
             question: self.question_edit.clone(),
         };
-        let all = &mut cx.default_global::<HeldEdits>().0;
+        let all = cx.default_global::<HeldEdits>();
+        // Made under an account no longer in charge: nothing of it is kept.
+        if all.epoch != self.held_epoch {
+            return;
+        }
         if held == Edits::default() {
-            all.remove(&self.chat_id);
+            all.edits.remove(&self.chat_id);
         } else {
-            all.insert(self.chat_id.clone(), held);
+            all.edits.insert(self.chat_id.clone(), held);
         }
     }
 
@@ -2553,33 +2642,35 @@ impl ChatStore {
         }
     }
 
-    /// Save, or (`as_copy`) Save as Copy, on answer `answer_id` edited to
-    /// `text` (`messages.editAnswer`): the chat the daemon answers with
-    /// shows, with the copy as the version shown.
-    /// Save (or, `as_copy`, Save as Copy) pressed on answer `answer_id`'s
-    /// field holding `text`, where the answer shows `shown`: a text left as
-    /// shown just closes the field. Not while a save is still out: the text
-    /// shown is then of before that save, so the field and its words stay
-    /// until it lands and Save can tell what changed.
-    pub fn save_answer_field(
-        &mut self,
-        answer_id: &str,
-        text: &str,
-        shown: &str,
-        as_copy: bool,
-        cx: &mut Context<Self>,
-    ) {
+    /// Save (or, `as_copy`, Save as Copy) pressed on the answer field
+    /// holding `text`: saved to the answer whose words filled the field. A
+    /// text left as stored just closes the field (stored words compared with
+    /// stored words). Not while a save is still out: the words stored are
+    /// then of before that save, so the field and its words stay until it
+    /// lands and Save can tell what changed.
+    pub fn save_answer_field(&mut self, text: &str, as_copy: bool, cx: &mut Context<Self>) {
         if self.saving_answer {
             return;
         }
+        let Some(target) = self
+            .answer_target
+            .clone()
+            .or_else(|| self.editing_answer.clone())
+        else {
+            return;
+        };
         let text = text.trim();
-        if text.is_empty() || (text == shown.trim() && !as_copy) {
+        let stored = self.answer_original.as_deref().map(str::trim);
+        if text.is_empty() || (Some(text) == stored && !as_copy) {
             self.end_answer_edit(cx);
         } else {
-            self.edit_answer(answer_id, text.to_string(), as_copy, cx);
+            self.edit_answer(&target, text.to_string(), as_copy, cx);
         }
     }
 
+    /// Save, or (`as_copy`) Save as Copy, on answer `answer_id` edited to
+    /// `text` (`messages.editAnswer`): the chat the daemon answers with
+    /// shows, with the copy as the version shown.
     pub fn edit_answer(
         &mut self,
         answer_id: &str,
@@ -2612,15 +2703,23 @@ impl ChatStore {
             let _ = this.update(cx, |s, cx| {
                 s.saving_answer = false;
                 let unchanged = (s.editing_answer.clone(), s.answer_draft.clone()) == saved;
-                if !s.adopt_result(&asked, result, cx) {
+                // Only a transcript taken in moves the field: a save that
+                // landed with no chat to show (another account in charge,
+                // or the chat saved under a new id) leaves it as it is.
+                if s.adopt_result(&asked, result, cx) != Adoption::Adopted {
                     return;
                 }
                 if unchanged {
                     s.end_answer_edit(cx);
-                } else if as_copy {
-                    // Words typed since go on in the copy, which now
-                    // stands where the answer was.
-                    s.follow_copy(saved.0.as_deref(), cx);
+                } else {
+                    // Words typed since stay open on what now holds the
+                    // saved words: the answer, or the copy in its place.
+                    if s.editing_answer == saved.0 {
+                        s.answer_original = saved.1.clone();
+                    }
+                    if as_copy {
+                        s.follow_copy(saved.0.as_deref(), cx);
+                    }
                 }
             });
         })
@@ -2658,17 +2757,20 @@ impl ChatStore {
                     .as_ref()
                     .map(|r| r.chat.clone())
                     .map_err(Clone::clone);
-                let ok = s.adopt_result(&asked, chat, cx);
-                // The new answer opens for editing only while no answer is
-                // being edited: one open before, or opened meanwhile, keeps
-                // its field and its words.
-                if ok
+                let adoption = s.adopt_result(&asked, chat, cx);
+                // The new answer opens for editing only once the transcript
+                // shows it, and only while no answer is being edited: one
+                // open before, or opened meanwhile, keeps its field and its
+                // words. Its words as stored are none yet.
+                if adoption == Adoption::Adopted
                     && s.editing_answer.is_none()
                     && let Ok(added) = &result
                 {
-                    s.begin_answer_edit(&added.answer_id, cx);
+                    s.begin_answer_edit(&added.answer_id, &added.answer_id, String::new(), cx);
                 }
-                ok
+                // Taken by the daemon, shown or not: its words are not
+                // given back to the composer.
+                adoption != Adoption::Refused
             })
             .unwrap_or(false)
         })
@@ -2686,7 +2788,8 @@ impl ChatStore {
             .find(|m| m.id != old && m.sibling_ids.iter().any(|id| id == old))
             .map(|m| m.id.clone());
         if let Some(copy) = copy {
-            self.editing_answer = Some(copy);
+            self.editing_answer = Some(copy.clone());
+            self.answer_target = Some(copy);
             self.hold_edits(cx);
             self.rebuild(cx);
         }
@@ -2697,28 +2800,31 @@ impl ChatStore {
         asked: &str,
         result: Result<Option<ChatDetail>, RpcError>,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) -> Adoption {
         // Saved under a new id meanwhile: its own fetch shows it.
         if self.chat_id != asked {
-            return result.is_ok();
+            return if result.is_ok() {
+                Adoption::Accepted
+            } else {
+                Adoption::Refused
+            };
         }
         // A fetch already on its way would show the chat before the change.
         self.generation += 1;
-        let ok = match result {
-            Ok(chat) => {
-                if let Some(chat) = chat {
-                    self.detail = Some(chat);
-                }
-                true
+        let adoption = match result {
+            Ok(Some(chat)) => {
+                self.detail = Some(chat);
+                Adoption::Adopted
             }
+            Ok(None) => Adoption::Accepted,
             Err(e) => {
                 self.failed(ChatAction::Branch, &e, cx);
-                false
+                Adoption::Refused
             }
         };
         self.versions.clear();
         self.rebuild(cx);
-        ok
+        adoption
     }
 
     /// Rates an answer: shown at once, taken back if the daemon refuses.
@@ -3376,7 +3482,9 @@ mod tests {
             store.read_with(cx, |s, _| s.item(s.rows()[1]).unwrap().editing)
         };
 
-        store.update(cx, |s, cx| s.begin_answer_edit("a1", cx));
+        store.update(cx, |s, cx| {
+            s.begin_answer_edit("a1", "a1", String::new(), cx)
+        });
         assert!(editing(&store, cx), "Edit did not open the answer");
         store.update(cx, |s, cx| {
             s.edit_answer("a1", "By evening.".into(), true, cx)
@@ -3416,7 +3524,9 @@ mod tests {
         let editing = |store: &Entity<ChatStore>, cx: &mut TestAppContext| {
             store.read_with(cx, |s, _| s.editing_answer().map(str::to_string))
         };
-        store.update(cx, |s, cx| s.begin_answer_edit("a1", cx));
+        store.update(cx, |s, cx| {
+            s.begin_answer_edit("a1", "a1", String::new(), cx)
+        });
 
         store.update(cx, |s, cx| {
             s.edit_answer("a1", "By evening.".into(), false, cx)
@@ -3464,9 +3574,9 @@ mod tests {
         // Another answer opened while the save is on its way stays open.
         let held = daemon.hold::<methods::MessagesEditAnswer>();
         store.update(cx, |s, cx| {
-            s.begin_answer_edit("a1", cx);
+            s.begin_answer_edit("a1", "a1", String::new(), cx);
             s.edit_answer("a1", "At one.".into(), false, cx);
-            s.begin_answer_edit("a2", cx);
+            s.begin_answer_edit("a2", "a2", String::new(), cx);
         });
         held.release();
         cx.run_until_parked();
@@ -3509,7 +3619,7 @@ mod tests {
         ));
         let (first, _) = open(&daemon, "c1", cx);
         first.update(cx, |s, cx| {
-            s.begin_answer_edit("a1", cx);
+            s.begin_answer_edit("a1", "a1", String::new(), cx);
             s.set_answer_draft("By one.".into(), cx);
             s.set_question_edit("u1", "When does kiln B cool?".into(), cx);
         });
@@ -3549,7 +3659,7 @@ mod tests {
         let (store, _) = open(&daemon, "c1", cx);
         let held = daemon.hold::<methods::MessagesEditAnswer>();
         store.update(cx, |s, cx| {
-            s.begin_answer_edit("a1", cx);
+            s.begin_answer_edit("a1", "a1", String::new(), cx);
             s.edit_answer("a1", "At one.".into(), true, cx);
             s.set_answer_draft("At one, or two.".into(), cx);
         });
@@ -3585,7 +3695,7 @@ mod tests {
             })
             .detach();
         store.update(cx, |s, cx| {
-            s.begin_answer_edit("a1", cx);
+            s.begin_answer_edit("a1", "a1", String::new(), cx);
             s.set_answer_draft("hello there".into(), cx);
         });
         held.release();
@@ -3632,15 +3742,15 @@ mod tests {
         let held = daemon.hold::<methods::MessagesEditAnswer>();
         let (store, _) = open(&daemon, "c1", cx);
         store.update(cx, |s, cx| {
-            s.begin_answer_edit("a1", cx);
+            s.begin_answer_edit("a1", "a1", "hello".into(), cx);
             s.set_answer_draft("hello there".into(), cx);
-            s.save_answer_field("a1", "hello there", "hello", false, cx);
+            s.save_answer_field("hello there", false, cx);
         });
         cx.run_until_parked();
         // Put back as shown, and Save again before the first lands.
         store.update(cx, |s, cx| {
             s.set_answer_draft("hello".into(), cx);
-            s.save_answer_field("a1", "hello", "hello", false, cx);
+            s.save_answer_field("hello", false, cx);
         });
         store.read_with(cx, |s, _| {
             assert_eq!(s.editing_answer(), Some("a1"));
@@ -3699,6 +3809,116 @@ mod tests {
         assert_eq!(send(&store, cx), None, "a taken edit stayed open");
     }
 
+    /// Edit opens with the answer's words as stored, not the blocks'
+    /// display markdown (an escaped dollar, a citation linked), and Save
+    /// with them untouched writes nothing.
+    #[gpui_kit::test]
+    fn edit_opens_with_the_stored_words_and_saves_nothing_untouched(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let mut answer = message("a1", "assistant", "");
+        answer.blocks = vec![text_block(r"It costs \$5, see [1](conduit-cite:1).")];
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![message("u1", "user", "How much?"), answer],
+        ));
+        const STORED: &str = "It costs $5, see [1]. Keep <b>this</b>.";
+        daemon.returns::<methods::MessagesAnswerText>(conduit_protocol::AnswerText {
+            text: Some(STORED.into()),
+        });
+        let (store, _) = open(&daemon, "c1", cx);
+
+        store.update(cx, |s, cx| s.open_answer_edit("a1", "a1", cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.editing_answer(), Some("a1"));
+            assert_eq!(s.answer_draft(), Some(STORED));
+        });
+        assert_eq!(
+            daemon.calls::<methods::MessagesAnswerText>(),
+            vec![json!({"chatId": "c1", "messageId": "a1"})]
+        );
+
+        store.update(cx, |s, cx| s.save_answer_field(STORED, false, cx));
+        cx.run_until_parked();
+        assert!(daemon.calls::<methods::MessagesEditAnswer>().is_empty());
+        store.read_with(cx, |s, _| assert!(s.editing_answer().is_none()));
+    }
+
+    /// Save goes to the version whose words filled the field, whichever
+    /// version the row shows by then.
+    #[gpui_kit::test]
+    fn save_goes_to_the_version_the_field_was_opened_on(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let chat = branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello"),
+            ],
+        );
+        daemon.returns::<methods::ChatsGet>(chat.clone());
+        daemon.returns::<methods::MessagesEditAnswer>(chat);
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| {
+            s.begin_answer_edit("a1", "a1-older", "hello once".into(), cx);
+            s.save_answer_field("hello twice", false, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::MessagesEditAnswer>()[0]["messageId"],
+            "a1-older"
+        );
+    }
+
+    /// A save that landed with no chat to show (another account in charge)
+    /// leaves the field as it is.
+    #[gpui_kit::test]
+    fn a_save_answered_with_no_chat_moves_no_field(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello"),
+            ],
+        ));
+        daemon.returns::<methods::MessagesEditAnswer>(ChatResult { chat: None });
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| {
+            s.begin_answer_edit("a1", "a1", "hello".into(), cx);
+            s.save_answer_field("hello there", false, cx);
+        });
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert_eq!(s.editing_answer(), Some("a1")));
+    }
+
+    /// A store made under the last account writes no edit back once another
+    /// is in charge.
+    #[gpui_kit::test]
+    fn no_edit_is_held_for_the_last_account_after_a_switch(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello"),
+            ],
+        ));
+        let (old, _) = open(&daemon, "c1", cx);
+        old.update(cx, |s, cx| {
+            s.begin_answer_edit("a1", "a1", "hello".into(), cx)
+        });
+        cx.update(forget_held_edits);
+        old.update(cx, |s, cx| {
+            s.set_answer_draft("hello from before".into(), cx)
+        });
+
+        let (new, _) = open(&daemon, "c1", cx);
+        new.read_with(cx, |s, _| {
+            assert!(s.editing_answer().is_none() && s.answer_draft().is_none());
+        });
+    }
+
     #[gpui_kit::test]
     fn a_second_message_pair_waits_for_the_first(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
@@ -3735,7 +3955,9 @@ mod tests {
             ],
         ));
         let (store, _) = open(&daemon, "c1", cx);
-        store.update(cx, |s, cx| s.begin_answer_edit("a1", cx));
+        store.update(cx, |s, cx| {
+            s.begin_answer_edit("a1", "a1", String::new(), cx)
+        });
         store.read_with(cx, |s, _| {
             assert!(!s.item(s.rows()[1]).unwrap().editing);
         });
