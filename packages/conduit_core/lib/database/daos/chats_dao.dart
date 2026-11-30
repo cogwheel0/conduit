@@ -13,6 +13,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../../sync/chat_merger.dart';
 import '../app_database.dart';
+import '../mappers/answer_edit.dart';
 import '../mappers/chat_blob_mapper.dart';
 import '../mappers/conversation_assembler.dart';
 import '../tables/chats.dart';
@@ -173,6 +174,22 @@ class ServerChatBulkScope {
 /// What [ChatsDao.settleHeldTurn] did: whether the question was answered
 /// meanwhile, and the empty answers it removed.
 typedef HeldTurnSettle = ({bool answeredMeanwhile, Set<String> removed});
+
+/// What saving an edited answer did.
+enum AnswerTextSave {
+  /// Written and queued for the server.
+  saved,
+
+  /// The answer already had that text: nothing written.
+  unchanged,
+
+  /// Its text is split around tool calls and cannot be edited as one text.
+  structured,
+
+  /// No such stored answer (absent or tombstoned chat, a question, an
+  /// unknown message): nothing written.
+  unavailable,
+}
 
 /// Chat row accessor (CDT-RFC-001 §6, §7.4, §10).
 @DriftAccessor(tables: [Chats, Messages])
@@ -1755,6 +1772,316 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       return true;
     });
   }
+
+  /// Save on an edited answer: [messageId]'s text becomes [text] in place
+  /// ([withEditedAnswerText]), the old text kept as `originalContent`, as
+  /// Open WebUI's editor saves it. The row and chat are marked dirty and the
+  /// chat's `updateChat` op queued in the same transaction. Caller holds the
+  /// chat lock.
+  Future<AnswerTextSave> saveAnswerTextWithOutbox(
+    String chatId,
+    String messageId, {
+    required String text,
+    required int updatedAt,
+  }) {
+    return transaction(() async {
+      final found = await _storedAnswer(chatId, messageId);
+      if (found == null) return AnswerTextSave.unavailable;
+      final payload = _decodeJsonObject(found.message.payload);
+      final edited = _withoutRecoveryMarks(
+        withEditedAnswerText(payload, text),
+      );
+      if (edited == null) return AnswerTextSave.structured;
+      if (edited['content'] == payload['content'] &&
+          jsonEncode(edited['output']) == jsonEncode(payload['output'])) {
+        return AnswerTextSave.unchanged;
+      }
+      final old = payload['content'];
+      if (old is String) edited['originalContent'] = old;
+      await (update(messages)
+            ..where((t) => t.chatId.equals(chatId) & t.id.equals(messageId)))
+          .write(
+        MessagesCompanion(
+          content: Value(_contentColumn(edited['content'])),
+          payload: Value(jsonEncode(edited)),
+          dirty: const Value(true),
+        ),
+      );
+      // Never dated back by a clock behind the chat's date.
+      final dated = math.max(found.chat.updatedAt, updatedAt);
+      await keepReadThroughOwnPush(chatId, dated);
+      await (update(chats)..where((t) => t.id.equals(chatId))).write(
+        ChatsCompanion(updatedAt: Value(dated), dirty: const Value(true)),
+      );
+      await _outboxDao.enqueue(kind: OutboxKind.updateChat, chatId: chatId);
+      return AnswerTextSave.saved;
+    });
+  }
+
+  /// [message] without the marks a push reads to keep the server's longer
+  /// text over an answer stopped or cut off here: an edit is the user's
+  /// text, and goes as written.
+  static Map<String, dynamic>? _withoutRecoveryMarks(
+    Map<String, dynamic>? message,
+  ) {
+    final metadata = message?['metadata'];
+    if (message == null || metadata is! Map) return message;
+    final rest = <String, dynamic>{
+      for (final entry in metadata.entries)
+        if (entry.key != kSettledHereMetadataKey &&
+            entry.key != kStoppedHereMetadataKey)
+          '${entry.key}': entry.value,
+    };
+    message.remove('metadata');
+    if (rest.isNotEmpty) message['metadata'] = rest;
+    return message;
+  }
+
+  /// The text an edit of stored answer [messageId] starts from
+  /// ([editableAnswerText]): `found` false when there is no such stored
+  /// answer; `text` null when its words are split around tool calls.
+  Future<({bool found, String? text})> editableAnswerTextOf(
+    String chatId,
+    String messageId,
+  ) async {
+    final found = await _storedAnswer(chatId, messageId);
+    if (found == null) return (found: false, text: null);
+    return (
+      found: true,
+      text: editableAnswerText(_decodeJsonObject(found.message.payload)),
+    );
+  }
+
+  /// Save as Copy on an edited answer: another answer to the same question
+  /// with [text], under [copyId], made the chat's current message; the
+  /// original stays as it was. Queued as a branch edit, so a pull keeps the
+  /// copy current. Caller holds the chat lock.
+  Future<AnswerTextSave> insertAnswerCopyWithOutbox(
+    String chatId,
+    String messageId, {
+    required String copyId,
+    required String text,
+    required int updatedAt,
+  }) {
+    return transaction(() async {
+      final found = await _storedAnswer(chatId, messageId);
+      if (found == null || !_takesNewCurrent(found.chat)) {
+        return AnswerTextSave.unavailable;
+      }
+      final original = found.message;
+      final parentId = original.parentId;
+      if (await _messageRow(chatId, copyId) != null) {
+        return AnswerTextSave.unavailable;
+      }
+      final payload = _decodeJsonObject(original.payload)
+        ..remove('files')
+        ..remove('annotation')
+        ..remove('feedbackId')
+        ..remove('originalContent');
+      final edited = _withoutRecoveryMarks(
+        withEditedAnswerText(payload, text),
+      );
+      if (edited == null) return AnswerTextSave.structured;
+      edited
+        ..['id'] = copyId
+        ..['parentId'] = parentId
+        ..['childrenIds'] = <String>[]
+        ..['timestamp'] = updatedAt;
+      await into(messages).insert(
+        MessagesCompanion.insert(
+          id: copyId,
+          chatId: chatId,
+          parentId: Value(parentId),
+          role: 'assistant',
+          content: _contentColumn(edited['content']),
+          model: Value(original.model),
+          createdAt: updatedAt,
+          orderIndex: await _nextOrderIndex(chatId),
+          payload: jsonEncode(edited),
+          dirty: const Value(true),
+        ),
+      );
+      if (parentId != null) await _appendChild(chatId, parentId, copyId);
+      await _makeCurrentAfterInsert(chatId, found.chat, copyId, updatedAt);
+      return AnswerTextSave.saved;
+    });
+  }
+
+  /// Generate Message Pair: a question with [text] after the chat's current
+  /// message and an empty answer to it by [model], made current, with no
+  /// model asked. Queued as a branch edit. False, writing nothing, when the
+  /// chat is absent, tombstoned or has no stored body. Caller holds the
+  /// chat lock.
+  Future<bool> insertMessagePairWithOutbox(
+    String chatId, {
+    required String questionId,
+    required String answerId,
+    required String text,
+    required String model,
+    required int updatedAt,
+  }) {
+    return transaction(() async {
+      final chat = await getChat(chatId);
+      if (chat == null || chat.deleted || !chat.bodySynced) return false;
+      if (!_takesNewCurrent(chat)) return false;
+      if (await _messageRow(chatId, questionId) != null ||
+          await _messageRow(chatId, answerId) != null) {
+        return false;
+      }
+      final tip = chat.currentMessageId;
+      final parentId = tip != null && await _messageRow(chatId, tip) != null
+          ? tip
+          : null;
+      final order = await _nextOrderIndex(chatId);
+      await into(messages).insert(
+        MessagesCompanion.insert(
+          id: questionId,
+          chatId: chatId,
+          parentId: Value(parentId),
+          role: 'user',
+          content: text,
+          createdAt: updatedAt,
+          orderIndex: order,
+          payload: jsonEncode(<String, dynamic>{
+            'id': questionId,
+            'parentId': parentId,
+            'childrenIds': <String>[answerId],
+            'role': 'user',
+            'content': text,
+            'models': <String>[model],
+            'timestamp': updatedAt,
+          }),
+          dirty: const Value(true),
+        ),
+      );
+      await into(messages).insert(
+        MessagesCompanion.insert(
+          id: answerId,
+          chatId: chatId,
+          parentId: Value(questionId),
+          role: 'assistant',
+          content: '',
+          model: Value(model),
+          createdAt: updatedAt,
+          orderIndex: order + 1,
+          payload: jsonEncode(<String, dynamic>{
+            'id': answerId,
+            'parentId': questionId,
+            'childrenIds': <String>[],
+            'role': 'assistant',
+            'content': '',
+            'model': model,
+            'modelIdx': 0,
+            'timestamp': updatedAt,
+            'done': true,
+          }),
+          dirty: const Value(true),
+        ),
+      );
+      if (parentId != null) await _appendChild(chatId, parentId, questionId);
+      await _makeCurrentAfterInsert(chatId, chat, answerId, updatedAt);
+      return true;
+    });
+  }
+
+  /// [messageId] of [chatId] when it is an assistant message of a stored,
+  /// live chat, with the chat.
+  Future<({ChatRow chat, MessageRow message})?> _storedAnswer(
+    String chatId,
+    String messageId,
+  ) async {
+    final chat = await getChat(chatId);
+    if (chat == null || chat.deleted || !chat.bodySynced) return null;
+    final message = await _messageRow(chatId, messageId);
+    if (message == null || message.role != 'assistant') return null;
+    return (chat: chat, message: message);
+  }
+
+  Future<MessageRow?> _messageRow(String chatId, String messageId) =>
+      (select(messages)
+            ..where((t) => t.chatId.equals(chatId) & t.id.equals(messageId)))
+          .getSingleOrNull();
+
+  Future<int> _nextOrderIndex(String chatId) async {
+    final maxExpr = messages.orderIndex.max();
+    final query = selectOnly(messages)
+      ..addColumns([maxExpr])
+      ..where(messages.chatId.equals(chatId));
+    return ((await query.getSingle()).read(maxExpr) ?? -1) + 1;
+  }
+
+  /// Adds [childId] to [parentId]'s stored `childrenIds`, which a push sends
+  /// as stored.
+  Future<void> _appendChild(
+    String chatId,
+    String parentId,
+    String childId,
+  ) async {
+    final parent = await _messageRow(chatId, parentId);
+    if (parent == null) return;
+    final payload = _decodeJsonObject(parent.payload);
+    final children = payload['childrenIds'];
+    payload['childrenIds'] = <Object?>[
+      if (children is List) ...children.where((id) => id != childId),
+      childId,
+    ];
+    await (update(messages)
+          ..where((t) => t.chatId.equals(chatId) & t.id.equals(parentId)))
+        .write(
+      MessagesCompanion(
+        payload: Value(jsonEncode(payload)),
+        dirty: const Value(true),
+      ),
+    );
+  }
+
+  /// Whether [chat]'s stored history can take a message made current here:
+  /// it has a history, and no `currentId` or `messages` kept verbatim
+  /// (malformed), which would shadow the rows on every push.
+  bool _takesNewCurrent(ChatRow chat) {
+    final blobMeta = _decodeJsonObject(chat.blobMeta);
+    if (blobMeta['blobHadHistory'] != true) return false;
+    final extra = blobMeta['historyExtra'];
+    return !(extra is Map &&
+        (extra.containsKey('currentId') || extra.containsKey('messages')));
+  }
+
+  /// Points [chatId]'s current message at [messageId], just written, and
+  /// queues the chat as a branch edit, so a pull keeps it current.
+  Future<void> _makeCurrentAfterInsert(
+    String chatId,
+    ChatRow chat,
+    String messageId,
+    int updatedAt,
+  ) async {
+    final blobMeta = _decodeJsonObject(chat.blobMeta);
+    // A history without these keys yet gets them: the new rows and the
+    // choice are emitted only where the blob says it had them.
+    final complete =
+        blobMeta['historyHadCurrentId'] == true &&
+        blobMeta['historyHadMessages'] == true;
+    blobMeta['historyHadCurrentId'] = true;
+    blobMeta['historyHadMessages'] = true;
+    // Never dated back by a clock behind the chat's date.
+    final dated = math.max(chat.updatedAt, updatedAt);
+    await keepReadThroughOwnPush(chatId, dated);
+    await (update(chats)..where((t) => t.id.equals(chatId))).write(
+      ChatsCompanion(
+        currentMessageId: Value(messageId),
+        blobMeta: complete ? const Value.absent() : Value(jsonEncode(blobMeta)),
+        updatedAt: Value(dated),
+        dirty: const Value(true),
+      ),
+    );
+    await _outboxDao.enqueue(
+      kind: OutboxKind.updateChat,
+      chatId: chatId,
+      payload: const <String, dynamic>{kUpdateChatBranchEditKey: true},
+    );
+  }
+
+  static String _contentColumn(Object? content) =>
+      content is String ? content : jsonEncode(content);
 
   /// Merges a realtime call's [voice] record into one message's `meta`, as
   /// Open WebUI stores it, keeping the message's other `meta` keys and the

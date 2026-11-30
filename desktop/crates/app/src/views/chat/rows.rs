@@ -130,6 +130,14 @@ impl RowHost {
         )
     }
 
+    /// The account has notes (the composer's `ComposerOptions.notes`).
+    pub fn notes(&self, cx: &App) -> bool {
+        self.composer
+            .as_ref()
+            .and_then(WeakEntity::upgrade)
+            .is_some_and(|c| c.read(cx).options.notes)
+    }
+
     /// The chat talks to a coding agent (the composer's
     /// `ComposerOptions.agentChat`).
     pub fn agent_chat(&self, cx: &App) -> bool {
@@ -163,6 +171,8 @@ pub struct RowFlags {
     /// WebUI takes only a new message at its end, so no answer is run
     /// again (Regenerate, Retry) and no message is edited.
     pub agent_chat: bool,
+    /// The account has notes (`ComposerOptions.notes`): Save as Note.
+    pub notes: bool,
 }
 
 impl RowFlags {
@@ -233,6 +243,26 @@ pub fn answer_markdown(item: &RowItem) -> String {
     } else {
         parts.join("\n\n")
     }
+}
+
+/// Whether an answer's text is one text, which Edit can rewrite: no tool
+/// calls, code runs or other sections between its words, which the web app
+/// edits block by block.
+pub fn answer_is_one_text(item: &RowItem) -> bool {
+    let mut texts = 0;
+    item.blocks.iter().all(|b| match b.kind {
+        MessageBlockKind::Text => {
+            texts += 1;
+            texts <= 1
+        }
+        // Around the words, not between them.
+        MessageBlockKind::Reasoning
+        | MessageBlockKind::Files
+        | MessageBlockKind::Status
+        | MessageBlockKind::Sources
+        | MessageBlockKind::FollowUps => true,
+        _ => false,
+    })
 }
 
 fn small_action(
@@ -317,6 +347,27 @@ impl AnswerActions {
         if pane && ab.undo_last_turn && stored && flags.can_branch && item.last_answer {
             available.push(A::UndoLastTurn);
         }
+        // Open WebUI's answer editor: the account's own stored chat, an
+        // answer whose text is one text (not split around tool calls).
+        if pane
+            && ab.branch
+            && stored
+            && flags.can_edit()
+            && !flags.hermes
+            && error.is_none()
+            && item.columns.len() <= 1
+            && answer_is_one_text(item)
+        {
+            available.push(A::EditAnswer);
+        }
+        if pane
+            && flags.notes
+            && error.is_none()
+            && !item.streaming
+            && !answer_markdown(item).trim().is_empty()
+        {
+            available.push(A::SaveAsNote);
+        }
         if error.is_none() && !answer_markdown(item).is_empty() && !item.streaming {
             available.push(A::Share);
         }
@@ -348,6 +399,8 @@ fn action_icon(a: MessageAction, merging: bool, reading: bool) -> IconName {
         MessageAction::Fork => IconName::GitBranch,
         MessageAction::BranchFromHere => IconName::Split,
         MessageAction::UndoLastTurn => IconName::Undo2,
+        MessageAction::EditAnswer => IconName::Pencil,
+        MessageAction::SaveAsNote => IconName::NotebookPen,
         MessageAction::Share => IconName::Share,
         MessageAction::Delete => IconName::Trash,
     }
@@ -373,6 +426,8 @@ fn action_label(
         MessageAction::Fork => l10n.chat_branch_fork_chat(),
         MessageAction::BranchFromHere => l10n.hermes_branch_from_here(),
         MessageAction::UndoLastTurn => l10n.hermes_undo_last_turn(),
+        MessageAction::EditAnswer => l10n.edit(),
+        MessageAction::SaveAsNote => l10n.composer_save_draft_as_note(),
         MessageAction::Share => l10n.share_system_sheet(),
         MessageAction::Delete if menu => l10n.desktop_delete_ellipsis(),
         MessageAction::Delete => l10n.delete(),
@@ -392,6 +447,8 @@ fn action_command(a: MessageAction, item: &RowItem) -> RowCommand {
         MessageAction::Fork => RowCommand::Fork,
         MessageAction::BranchFromHere => RowCommand::BranchFromHere,
         MessageAction::UndoLastTurn => RowCommand::UndoLastTurn,
+        MessageAction::EditAnswer => RowCommand::EditAnswer,
+        MessageAction::SaveAsNote => RowCommand::SaveAsNote(answer_markdown(item)),
         MessageAction::Share => RowCommand::Share(answer_markdown(item)),
         MessageAction::Delete => RowCommand::Delete,
     }
@@ -539,6 +596,9 @@ pub struct AssistantRow {
     /// Whether the answer has a selection, worked out once for the frame
     /// being drawn (its long text blocks all ask).
     pub(super) selection_now: Option<bool>,
+    /// The field the answer is edited in, while it is ([`RowItem::editing`]).
+    answer_editor: Option<Entity<TextareaState>>,
+    _answer_editor: Option<Subscription>,
 }
 
 /// One column of a Compare Models answer.
@@ -601,7 +661,128 @@ impl AssistantRow {
             places: HashMap::new(),
             revealing_until: None,
             selection_now: None,
+            answer_editor: None,
+            _answer_editor: None,
         }
+    }
+
+    /// The field Edit opens, made the first time the row draws it editing
+    /// and dropped once it no longer is.
+    fn sync_answer_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let editing = self.item.editing && self.column_of.is_none();
+        if !editing {
+            self.answer_editor = None;
+            self._answer_editor = None;
+            return;
+        }
+        if self.answer_editor.is_some() {
+            return;
+        }
+        // The answer's words as stored when the edit opened, or what was
+        // typed since (also when this row was dropped and made again): never
+        // the blocks' markdown, which is written for display.
+        let text = self
+            .host
+            .store
+            .upgrade()
+            .and_then(|s| s.read(cx).answer_draft().map(str::to_string))
+            .unwrap_or_default();
+        let editor = cx.new(|cx| {
+            let mut s = TextareaState::new(window, cx).auto_grow(3, 20);
+            s.set_value(text, window, cx);
+            s
+        });
+        editor.update(cx, |s, cx| s.focus(window, cx));
+        let store = self.host.store.clone();
+        self._answer_editor = Some(cx.subscribe(&editor, move |_, field, e: &InputEvent, cx| {
+            if matches!(e, InputEvent::Change) {
+                let text = field.read(cx).value().to_string();
+                let _ = store.update(cx, |s, cx| s.set_answer_draft(text, cx));
+            }
+        }));
+        self.answer_editor = Some(editor);
+    }
+
+    /// Save, or (`as_copy`) Save as Copy, on the edited answer, to the
+    /// answer whose words filled the field; an unchanged text just closes
+    /// the field.
+    fn save_answer(&mut self, as_copy: bool, cx: &mut Context<Self>) {
+        let Some(editor) = &self.answer_editor else {
+            return;
+        };
+        let text = editor.read(cx).value().to_string();
+        let _ = self
+            .host
+            .store
+            .update(cx, |s, cx| s.save_answer_field(&text, as_copy, cx));
+    }
+
+    fn cancel_answer_edit(&mut self, cx: &mut Context<Self>) {
+        let _ = self.host.store.update(cx, |s, cx| s.end_answer_edit(cx));
+    }
+
+    /// The edited answer: its text in a field, with Cancel, Save as Copy and
+    /// Save under it.
+    fn answer_editor_view(
+        &self,
+        editor: &Entity<TextareaState>,
+        key: &str,
+        t: &ConduitTheme,
+        l10n: &crate::l10n::L10n,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        use conduit_components::views::kit::Button;
+        let (r, m) = (t.roles, t.metrics);
+        let this = cx.entity().downgrade();
+        let button = |id: &str, label: String, run: fn(&mut Self, &mut Context<Self>)| {
+            let this = this.clone();
+            Button::new(ElementId::Name(format!("{id}-{key}").into()), label).on_click(
+                std::rc::Rc::new(move |_, _, cx| {
+                    let _ = this.update(cx, run);
+                }),
+            )
+        };
+        div()
+            .w_full()
+            .p(px(8.))
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .rounded(px(12.))
+            .border_1()
+            .border_color(r.focus)
+            .bg(t.surfaces.panel)
+            .child(
+                div().px(px(6.)).text_size(px(m.body)).child(
+                    Textarea::new(editor)
+                        .appearance(false)
+                        .bordered(false)
+                        .text_size(px(m.body))
+                        .aria_label(l10n.desktop_edit_answer_label())
+                        .accessibility_id("edit-answer-input"),
+                ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(px(6.))
+                    .child(button("edit-answer-cancel", l10n.cancel(), |row, cx| {
+                        row.cancel_answer_edit(cx)
+                    }))
+                    .child(button(
+                        "edit-answer-copy",
+                        l10n.desktop_save_as_copy(),
+                        |row, cx| row.save_answer(true, cx),
+                    ))
+                    .child(
+                        button("edit-answer-save", l10n.save(), |row, cx| {
+                            row.save_answer(false, cx)
+                        })
+                        .primary(),
+                    ),
+            )
+            .into_any_element()
     }
 
     /// The row's new content; text states are reused (incremental
@@ -1865,6 +2046,12 @@ impl Render for AssistantRow {
             .into_any_element(),
         };
 
+        self.sync_answer_editor(window, cx);
+        let content = match self.answer_editor.clone() {
+            Some(editor) => self.answer_editor_view(&editor, &key, &t, &l10n, cx),
+            None => content,
+        };
+
         let spoken = self.spoken(cx);
         let compared = item.columns.len() > 1;
         // A Bot Chat's replies are its bot's: its name and face.
@@ -2164,13 +2351,39 @@ impl UserRow {
         self.editor.is_some()
     }
 
-    /// Edit in place: the bubble becomes a field with Cancel and Send.
+    /// Edit in place: the bubble becomes a field with Cancel and Send. A
+    /// field already open keeps its words, and the cursor goes back to it.
     pub fn start_editing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.flags.can_edit() || !self.item.stored {
             return;
         }
-        let text = self.item.text.clone();
-        let label = cx.l10n().desktop_edit_message_label();
+        if let Some(editor) = &self.editor {
+            editor.update(cx, |s, cx| s.focus(window, cx));
+            return;
+        }
+        let key = self.item.key.clone();
+        // One message is edited at a time: while another's field holds the
+        // edit, this one does not open (its words are not taken over).
+        let other = self
+            .host
+            .store
+            .upgrade()
+            .is_some_and(|s| s.read(cx).edits_another_question(&key));
+        if other {
+            return;
+        }
+        // An edit the chat kept (this row was made again, the chat was
+        // opened again, or its send was refused) comes back as it was.
+        let kept = self
+            .host
+            .store
+            .upgrade()
+            .and_then(|s| s.read(cx).kept_question_edit(&key).map(str::to_string));
+        let text = kept.unwrap_or_else(|| self.item.text.clone());
+        let _ = self
+            .host
+            .store
+            .update(cx, |s, cx| s.set_question_edit(&key, text.clone(), cx));
         let editor = cx.new(|cx| {
             let mut s = TextareaState::new(window, cx)
                 .auto_grow(1, 12)
@@ -2183,6 +2396,13 @@ impl UserRow {
             &editor,
             window,
             |this, state, e: &InputEvent, window, cx| {
+                if let InputEvent::Change = e {
+                    let (key, text) = (this.item.key.clone(), state.read(cx).value().to_string());
+                    let _ = this
+                        .host
+                        .store
+                        .update(cx, |s, cx| s.set_question_edit(&key, text, cx));
+                }
                 if let InputEvent::PressEnter {
                     shift: false,
                     secondary: false,
@@ -2196,13 +2416,22 @@ impl UserRow {
                 }
             },
         );
-        let _ = label;
         self.editor = Some(editor);
         self._editor = Some(sub);
         cx.notify();
     }
 
+    /// Cancel: the field closes and its words go.
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
+        let key = self.item.key.clone();
+        let _ = self
+            .host
+            .store
+            .update(cx, |s, cx| s.end_question_edit(&key, cx));
+        self.close_editor(cx);
+    }
+
+    fn close_editor(&mut self, cx: &mut Context<Self>) {
         self.editor = None;
         self._editor = None;
         cx.notify();
@@ -2219,16 +2448,28 @@ impl UserRow {
             return;
         }
         let key = self.item.key.clone();
+        // The chat keeps the edit until the send is taken: a refused one
+        // opens the field again with these words.
         let _ = self
             .host
             .store
             .update(cx, |s, cx| s.edit(&key, text.trim().to_string(), cx));
-        self.cancel(cx);
+        self.close_editor(cx);
     }
 }
 
 impl Render for UserRow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // An edit the chat kept for this message, with no field open here
+        // (the row was made again, or its send was refused): it opens.
+        let kept = self.editor.is_none()
+            && self.host.store.upgrade().is_some_and(|s| {
+                let s = s.read(cx);
+                !s.is_streaming() && s.question_edit().is_some_and(|(k, _)| k == self.item.key)
+            });
+        if kept {
+            self.start_editing(window, cx);
+        }
         let t = cx.conduit().clone();
         let l10n = cx.l10n().clone();
         let r = t.roles;
@@ -2748,7 +2989,72 @@ mod activity_tests {
             stale: false,
             queued: None,
             held: false,
+            editing: false,
         }
+    }
+
+    #[test]
+    fn edit_is_offered_for_an_answer_of_one_text_in_a_chat_that_branches() {
+        use crate::stores::chat::empty_block;
+        use MessageAction as A;
+        let l10n = crate::l10n::L10n::new("en");
+        let text = |md: &str| conduit_protocol::MessageBlockDto {
+            markdown: Some(md.into()),
+            ..empty_block(MessageBlockKind::Text)
+        };
+        let flags = RowFlags {
+            can_branch: true,
+            can_follow_up: true,
+            abilities: conduit_protocol::ChatAbilities {
+                branch: true,
+                ..Default::default()
+            },
+            notes: true,
+            ..Default::default()
+        };
+        let plain = answer(vec![text("Fire it at cone 6.")], "Fire it at cone 6.");
+        let offered = AnswerActions::of(&plain, &flags, true, &l10n).available;
+        assert!(offered.contains(&A::EditAnswer) && offered.contains(&A::SaveAsNote));
+        // Its sources and suggestions come after its words, not between.
+        let cited = answer(
+            vec![
+                text("Fire it at cone 6."),
+                empty_block(MessageBlockKind::Sources),
+                empty_block(MessageBlockKind::FollowUps),
+            ],
+            "Fire it at cone 6.",
+        );
+        assert!(
+            AnswerActions::of(&cited, &flags, true, &l10n)
+                .available
+                .contains(&A::EditAnswer),
+            "sources or suggestions hid Edit"
+        );
+        // Words around a tool call are edited block by block on the web.
+        let split = answer(
+            vec![
+                text("Looking it up."),
+                empty_block(MessageBlockKind::ToolCalls),
+                text("Cone 6."),
+            ],
+            "Looking it up. Cone 6.",
+        );
+        assert!(
+            !AnswerActions::of(&split, &flags, true, &l10n)
+                .available
+                .contains(&A::EditAnswer)
+        );
+        // Not where the chat cannot branch (LibreChat, another user's), nor
+        // in Quick Ask; no notes, no Save as Note.
+        let no_branch = RowFlags {
+            abilities: Default::default(),
+            notes: false,
+            ..flags.clone()
+        };
+        let offered = AnswerActions::of(&plain, &no_branch, true, &l10n).available;
+        assert!(!offered.contains(&A::EditAnswer) && !offered.contains(&A::SaveAsNote));
+        let quick = AnswerActions::of(&plain, &flags, false, &l10n).available;
+        assert!(!quick.contains(&A::EditAnswer) && !quick.contains(&A::SaveAsNote));
     }
 
     #[test]
@@ -2945,6 +3251,86 @@ mod embed_tests {
             embeds: Some(sources.iter().map(|s| page(s)).collect()),
             ..empty_block(MessageBlockKind::Embeds)
         }]
+    }
+
+    /// Edit again (↑ in the empty message box, or the Edit button) while
+    /// the message is being edited keeps what was typed.
+    #[gpui_kit::test]
+    fn editing_a_message_again_keeps_what_was_typed(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_global(crate::l10n::L10n::new("en"));
+        });
+        let daemon = FakeDaemon::new();
+        let subscribe: Subscribe = std::rc::Rc::new(|_, _| {});
+        let rpc = daemon.rpc();
+        let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+        let host = RowHost {
+            store: store.downgrade(),
+            pane: RowSink::None,
+            server_id: None,
+            composer: None,
+        };
+        let item = RowItem {
+            key: "u1".into(),
+            role: crate::stores::chat::Role::User,
+            text: "Which glaze?".into(),
+            stored: true,
+            ..Default::default()
+        };
+        let flags = RowFlags {
+            can_branch: true,
+            ..Default::default()
+        };
+        let vcx = cx.add_empty_window();
+        let row = vcx.update(|_, cx| cx.new(|_| UserRow::new(host, item, flags)));
+        let text = |vcx: &mut gpui_kit::VisualTestContext| {
+            row.read_with(vcx, |r, cx| {
+                r.editor.as_ref().map(|e| e.read(cx).value().to_string())
+            })
+        };
+
+        vcx.update(|window, cx| row.update(cx, |r, cx| r.start_editing(window, cx)));
+        vcx.update(|window, cx| {
+            row.update(cx, |r, cx| {
+                if let Some(e) = &r.editor {
+                    e.update(cx, |s, cx| s.set_value("Which clay?", window, cx));
+                }
+            })
+        });
+        vcx.update(|window, cx| row.update(cx, |r, cx| r.start_editing(window, cx)));
+
+        assert_eq!(
+            text(vcx).as_deref(),
+            Some("Which clay?"),
+            "editing again threw the edit away"
+        );
+
+        // Another message does not open while this one's edit is held.
+        let other = RowItem {
+            key: "u2".into(),
+            role: crate::stores::chat::Role::User,
+            text: "And the kiln?".into(),
+            stored: true,
+            ..Default::default()
+        };
+        let host = RowHost {
+            store: store.downgrade(),
+            pane: RowSink::None,
+            server_id: None,
+            composer: None,
+        };
+        let flags = RowFlags {
+            can_branch: true,
+            ..Default::default()
+        };
+        let second = vcx.update(|_, cx| cx.new(|_| UserRow::new(host, other, flags)));
+        vcx.update(|window, cx| second.update(cx, |r, cx| r.start_editing(window, cx)));
+        assert!(
+            second.read_with(vcx, |r, _| r.editor.is_none()),
+            "two messages took one edit"
+        );
+        assert_eq!(text(vcx).as_deref(), Some("Which clay?"));
     }
 
     /// An answer with no text is named by what its row shows, block by

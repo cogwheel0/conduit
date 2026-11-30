@@ -1285,6 +1285,10 @@
       "name": { "type": "String" }
     }
   },
+  "desktopHermesFilesUnavailable": "Files can't be attached in a Hermes chat yet.",
+  "@desktopHermesFilesUnavailable": {
+    "description": "Notice when files are dropped, pasted or opened into a Hermes chat on the desktop, which cannot send them yet."
+  },
   "desktopAttachmentsUploading": "Waiting for attachments to finish",
   "@desktopAttachmentsUploading": {
     "description": "Shown when the desktop send button is pressed while an attachment is still uploading."
@@ -6850,6 +6854,18 @@
   "desktopNoCommandsMatch": "No commands match.",
   "@desktopNoCommandsMatch": {
     "description": "Shown in the / menu of a Hermes chat when no command or skill matches what was typed."
+  },
+  "desktopEditAnswerLabel": "Edit the answer",
+  "@desktopEditAnswerLabel": {
+    "description": "Accessibility label of the field that edits an answer in place (an answer's More › Edit)."
+  },
+  "desktopSaveAsCopy": "Save as Copy",
+  "@desktopSaveAsCopy": {
+    "description": "Button under an answer edited in place: keeps the edited text as another version of the answer and leaves the original as it was (Open WebUI's Save As Copy)."
+  },
+  "desktopGenerateMessagePair": "Generate Message Pair",
+  "@desktopGenerateMessagePair": {
+    "description": "Composer + menu item (Open WebUI's Generate Message Pair, ⌘⇧↩ on the Mac): adds the typed text as a message with an empty answer, without asking the model, and opens the answer for editing."
   },
   "desktopTagsNone": "No tags",
   "@desktopTagsNone": {

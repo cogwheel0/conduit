@@ -466,6 +466,7 @@
       }
     }
   },
+  "desktopHermesFilesUnavailable": "Hermes のチャットにはまだファイルを添付できません。",
   "desktopAttachmentsUploading": "添付ファイルのアップロード完了を待っています",
   "desktopAlreadyGenerating": "現在の回答が完了するまで待つか、停止してください。",
   "desktopPreviousAnswer": "前の回答",
@@ -2031,6 +2032,9 @@
   "desktopHermesBackgroundTask": "バックグラウンドタスク",
   "desktopHermesSideAnswering": "回答中…",
   "desktopNoCommandsMatch": "一致するコマンドはありません。",
+  "desktopEditAnswerLabel": "回答を編集",
+  "desktopSaveAsCopy": "コピーとして保存",
+  "desktopGenerateMessagePair": "メッセージペアを生成",
   "desktopTagsNone": "タグなし",
   "desktopTagsOther": "その他のタグ",
   "desktopSharedChatsSection": "共有したチャット",

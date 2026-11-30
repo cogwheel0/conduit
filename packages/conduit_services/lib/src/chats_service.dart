@@ -15,6 +15,10 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         exportOpenWebUiChat,
         exportOpenWebUiChatTranscript,
         forkChatAtMessage,
+        cloneChatOnServer,
+        editChatAnswer,
+        editableChatAnswerText,
+        addChatMessagePair,
         isReasoningEffortRejection,
         markConversationUnread,
         openWebUiChatActionAllowedProvider,
@@ -22,6 +26,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         shareConversationLink;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatCapabilitiesProvider;
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
+    show LibreChatApiException;
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
 import 'package:conduit_core/features/chat/providers/conversation_title_generation.dart';
@@ -1356,6 +1362,20 @@ final class ChatsService {
 
   Future<String>? _moved(String id) => movedChatId(_container, id);
 
+  /// [_load] for [account]: refused once another account is in charge, even
+  /// where the read itself failed because of the change.
+  Future<Conversation> _loadFor(AccountScope account, String chatId) async {
+    final Conversation conversation;
+    try {
+      conversation = await _load(chatId);
+    } on RpcError {
+      account.require('reading the chat');
+      rethrow;
+    }
+    account.require('reading the chat');
+    return conversation;
+  }
+
   /// [chatId] as the chat goes now, read where it is used after a wait: a
   /// chat made here may have moved to its server id meanwhile. Not a check
   /// of who asked: the request already acted for its account.
@@ -1430,6 +1450,158 @@ final class ChatsService {
     }
     _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
     return ChatForked(chatId: outcome.chatId);
+  }
+
+  /// Duplicate Chat: a copy of the whole of chat [chatId] on its server,
+  /// stored here as the server made it -- Open WebUI's Clone ("Clone of …")
+  /// through the core, or LibreChat's duplicate. Every window's sidebar
+  /// lists it.
+  Future<ChatForked> clone(String chatId) async {
+    final account = AccountScope.capture(_container);
+    if (_moved(chatId) case final moved?) chatId = await moved;
+    _refuseWhileAnswering(chatId);
+    if (_isLibreChat(chatId)) {
+      try {
+        final copy = await copyLibreChatConversation(_container, chatId);
+        // The copy is the asking account's: another in charge since hears
+        // nothing of it.
+        if (account.isCurrent) {
+          _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
+        }
+        return ChatForked(chatId: copy.id);
+      } on LibreChatApiException catch (error) {
+        throw RpcError(
+          code: ConduitErrorCodes.serverError,
+          args: <String, String>{'detail': error.message},
+          debugMessage: 'the chat could not be duplicated: ${error.message}',
+        );
+      }
+    }
+    // What this device changed goes first: the server copies its own copy.
+    await _drain();
+    final conversation = await _loadFor(account, chatId);
+    final String copyId;
+    try {
+      copyId = await cloneChatOnServer(_container, conversation: conversation);
+    } on ChatBranchException catch (error) {
+      throw branchError(error);
+    }
+    // The copy is the asking account's: another in charge since hears
+    // nothing of it.
+    if (account.isCurrent) {
+      _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
+    }
+    return ChatForked(chatId: copyId);
+  }
+
+  /// The words an edit of an answer starts from, as stored on this device:
+  /// the core's [editableChatAnswerText], for the account that asked.
+  Future<AnswerText> answerText(AnswerRef request) async {
+    final account = AccountScope.capture(_container);
+    if (_moved(request.chatId) case final moved?) {
+      request = request.copyWith(chatId: await moved);
+    }
+    final conversation = await _loadFor(account, request.chatId);
+    try {
+      final text = await editableChatAnswerText(
+        _container,
+        conversation: conversation,
+        messageId: request.messageId,
+      );
+      account.require('reading the answer');
+      return AnswerText(text: text);
+    } on ChatBranchException catch (error) {
+      throw branchError(error);
+    }
+  }
+
+  /// Save, or Save as Copy, on an answer edited in place: the core's
+  /// [editChatAnswer], stored and queued under the chat's lock, then sent.
+  /// Refused while the chat is answering. Answers with the chat afterwards.
+  Future<ChatDetail?> editAnswer(EditAnswer request) async {
+    final account = AccountScope.capture(_container);
+    if (_moved(request.chatId) case final moved?) {
+      request = request.copyWith(chatId: await moved);
+    }
+    if (request.text.trim().isEmpty) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'messages.editAnswer needs a non-empty text',
+      );
+    }
+    return _changeStoredTurns(account, request.chatId, (conversation) async {
+      await editChatAnswer(
+        _container,
+        conversation: conversation,
+        messageId: request.messageId,
+        text: request.text,
+        asCopy: request.asCopy,
+      );
+    });
+  }
+
+  /// Generate Message Pair: the core's [addChatMessagePair], stored and
+  /// queued like [editAnswer]. Answers with the new ids and the chat.
+  Future<MessagePairAdded> addPair(AddMessagePair request) async {
+    final account = AccountScope.capture(_container);
+    if (_moved(request.chatId) case final moved?) {
+      request = request.copyWith(chatId: await moved);
+    }
+    if (request.text.trim().isEmpty || request.model.isEmpty) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'messages.addPair needs a text and a model',
+      );
+    }
+    late final ({String questionId, String answerId}) ids;
+    final chat = await _changeStoredTurns(account, request.chatId, (
+      conversation,
+    ) async {
+      ids = await addChatMessagePair(
+        _container,
+        conversation: conversation,
+        text: request.text,
+        model: request.model,
+      );
+    });
+    return MessagePairAdded(
+      questionId: ids.questionId,
+      answerId: ids.answerId,
+      chat: chat,
+    );
+  }
+
+  /// Runs [change] on the stored copy of [chatId] once no answer runs in it,
+  /// sends what it queued, and answers with the chat afterwards: for
+  /// [account], which asked, only (refused once another is in charge, and
+  /// answered with no chat when one took charge after the change landed).
+  Future<ChatDetail?> _changeStoredTurns(
+    AccountScope account,
+    String chatId,
+    Future<void> Function(Conversation conversation) change,
+  ) async {
+    _refuseWhileAnswering(chatId);
+    // The last answer's own pulls first: one that read the server before
+    // this change and lands after it would put the old text back.
+    await turns?.settled(chatId);
+    account.require('changing the chat');
+    turns?.forgetIdle(chatId);
+    _refuseWhileAnswering(chatId);
+    final conversation = await _loadFor(account, chatId);
+    try {
+      await change(conversation);
+    } on ChatBranchException catch (error) {
+      throw branchError(error);
+    }
+    await _drain();
+    if (!account.isCurrent) return null;
+    turns?.forgetIdle(chatId);
+    _container.invalidate(loadConversationProvider(chatId));
+    _events?.emit(ConduitEventSpecs.chatsChanged, ChatsChanged(chatId: chatId));
+    final chat = await get(chatId);
+    // Read after a wait: another account in charge by then is not answered
+    // with its chat of that id. The change landed; no chat says so.
+    return account.isCurrent ? chat : null;
   }
 
   /// [ExportChat.chatId] as a file: the JSON backup Open WebUI imports, every

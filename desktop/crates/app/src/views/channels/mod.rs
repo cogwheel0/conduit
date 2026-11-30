@@ -193,6 +193,7 @@ impl ChannelPane {
                     c.channel_mode = true;
                     c.inline_model = false;
                     c.compare_ui = false;
+                    c.edit_last = false;
                     c.new_chat = false;
                     c
                 })

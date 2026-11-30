@@ -466,6 +466,7 @@
       }
     }
   },
+  "desktopHermesFilesUnavailable": "暫時無法在 Hermes 聊天中附加檔案。",
   "desktopAttachmentsUploading": "正在等待附件上傳完成",
   "desktopAlreadyGenerating": "請等待目前的回答完成，或將其停止。",
   "desktopPreviousAnswer": "上一個回答",
@@ -2031,6 +2032,9 @@
   "desktopHermesBackgroundTask": "背景工作",
   "desktopHermesSideAnswering": "正在回答…",
   "desktopNoCommandsMatch": "沒有相符的指令。",
+  "desktopEditAnswerLabel": "編輯回答",
+  "desktopSaveAsCopy": "另存為副本",
+  "desktopGenerateMessagePair": "產生訊息對",
   "desktopTagsNone": "無標籤",
   "desktopTagsOther": "其他標籤",
   "desktopSharedChatsSection": "已分享的聊天",

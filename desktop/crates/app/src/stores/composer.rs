@@ -362,6 +362,12 @@ impl Attachment {
         }
     }
 
+    /// Read, and held until the open chat's models say where its message
+    /// goes ([`Files::Unknown`]).
+    fn held(&self) -> bool {
+        self.state == UploadState::Reading && self.bytes.is_some()
+    }
+
     /// Still being read, converted or uploaded, or waiting to be tried again.
     fn in_flight(&self) -> bool {
         matches!(
@@ -397,10 +403,32 @@ impl Attachment {
     }
 }
 
+/// Whether the next message's files may be uploaded. Every upload goes to
+/// Open WebUI (`/upload`), which must never see a Hermes agent's files;
+/// the gateway does not take them yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Files {
+    Take,
+    /// The message goes to a Hermes agent: files are refused.
+    Hermes,
+    /// The open chat's own models have not answered (opening, a switch, a
+    /// reconnect, or a failed read): files are read and held.
+    Unknown,
+}
+
+/// A Hermes agent's model id: the prefix the core reserves for them
+/// (`kHermesModelIdPrefix`), which a server's model may not claim.
+fn is_hermes_agent(model: &ModelSummary) -> bool {
+    model.id.starts_with("hermes:agent:")
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum ComposerEvent {
     /// A file could not be added or uploaded.
     AttachmentFailed { name: String },
+    /// Files were offered in a Hermes chat, which takes none for now: the
+    /// composer's uploads go to Open WebUI.
+    HermesFilesRefused,
     /// `models.setControl` was refused: the pick was put back.
     ControlNotSaved(String),
     /// `models.select` was refused.
@@ -542,6 +570,8 @@ pub struct ComposerStore {
     /// (`folders.draftModel`), until the user picks another.
     pub draft_model: Option<String>,
     _draft_model: Option<Task<()>>,
+    /// The folder's model is still being looked up ([`Files::Unknown`]).
+    draft_model_out: bool,
     /// The picker's extras for the selected model: reasoning effort (an
     /// Ollama model's thinking level) and Hermes' Fast tier.
     pub model_options: Option<conduit_protocol::ModelOptionsDto>,
@@ -695,6 +725,7 @@ impl ComposerStore {
             params_rev: 0,
             draft_model: None,
             _draft_model: None,
+            draft_model_out: false,
             model_options: None,
             _model_options: None,
             model_controls: None,
@@ -1316,6 +1347,7 @@ impl ComposerStore {
         self.models_for = Some(query);
         self.list_failed = None;
         self.follow_model_options(cx);
+        self.release_held(cx);
         cx.notify();
     }
 
@@ -1342,6 +1374,7 @@ impl ComposerStore {
         // looked up.
         self.draft_model = None;
         self._draft_model = None;
+        self.draft_model_out = false;
         // A coding agent answers alone: a comparison prepared before goes.
         if self
             .models
@@ -1381,21 +1414,27 @@ impl ComposerStore {
                     let Some((_, query)) = s.selecting.take() else {
                         return;
                     };
-                    if s.list_query() != query {
-                        return;
-                    }
-                    match result {
-                        Ok(list) => {
-                            if s.newer_answer(&query, (session, list.revision, seq)) {
-                                s.set_models(list, query, seq, cx);
-                                s.refresh_options(cx);
+                    if s.list_query() == query {
+                        match result {
+                            Ok(list) => {
+                                if s.newer_answer(&query, (session, list.revision, seq)) {
+                                    s.set_models(list, query, seq, cx);
+                                    s.refresh_options(cx);
+                                }
+                            }
+                            Err(e) => {
+                                cx.emit(ComposerEvent::ModelNotSelected(e.to_string()));
+                                // The list shown still names the refused
+                                // pick, so it is no longer this chat's
+                                // answer: files (and Send) wait for it to
+                                // be read again, and a read that fails is
+                                // asked again as any failed one is.
+                                s.models_for = None;
+                                s.refresh_models(cx);
                             }
                         }
-                        Err(e) => {
-                            cx.emit(ComposerEvent::ModelNotSelected(e.to_string()));
-                            s.refresh_models(cx);
-                        }
                     }
+                    s.release_held(cx);
                 });
             }),
         );
@@ -1779,6 +1818,7 @@ impl ComposerStore {
 
     pub fn set_mention(&mut self, model: Option<ModelSummary>, cx: &mut Context<Self>) {
         self.mention = model;
+        self.release_held(cx);
         cx.notify();
     }
 
@@ -2065,9 +2105,67 @@ impl ComposerStore {
 
     // ── Attachments ─────────────────────────────────────────────────────
 
+    /// Whether the next message's files may be uploaded: not to a Hermes
+    /// session's chat or agent (chosen for the chat or with `@`), and not
+    /// before the open chat's own models say which it is (the models shown
+    /// until then are the last chat's).
+    pub fn files(&self) -> Files {
+        if self.channel.is_some() {
+            return Files::Take;
+        }
+        if self
+            .chat_id()
+            .is_some_and(|id| id.starts_with("local:hermes_"))
+            || self.mention.as_ref().is_some_and(is_hermes_agent)
+        {
+            return Files::Hermes;
+        }
+        // A pick or a folder's model still out may change the model.
+        if !self.list_answered() || self.selecting.is_some() || self.draft_model_out {
+            return Files::Unknown;
+        }
+        if self.next_model().is_some_and(is_hermes_agent) {
+            Files::Hermes
+        } else {
+            Files::Take
+        }
+    }
+
+    /// False, with [`ComposerEvent::HermesFilesRefused`], when the next
+    /// message goes to Hermes. Files whose destination is not known yet
+    /// are taken and held ([`Self::upload`]).
+    fn admit_files(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.files() != Files::Hermes {
+            return true;
+        }
+        cx.emit(ComposerEvent::HermesFilesRefused);
+        false
+    }
+
+    /// The files held for the open chat's models go on (or are refused)
+    /// once the models say where the message goes. Only the files shown:
+    /// a parked one is another chat's, decided when its draft is back.
+    fn release_held(&mut self, cx: &mut Context<Self>) {
+        if self.files() == Files::Unknown {
+            return;
+        }
+        let held: Vec<_> = self
+            .attachments
+            .iter()
+            .filter(|a| a.held())
+            .filter_map(|a| Some((a.local_id, a.bytes.clone()?)))
+            .collect();
+        for (id, bytes) in held {
+            self.upload(id, bytes, cx);
+        }
+    }
+
     /// Adds files by path: each is read (a HEIC, RAW or BMP picture turned
     /// into a JPEG) and uploaded on its own.
     pub fn add_paths(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        if paths.is_empty() || !self.admit_files(cx) {
+            return;
+        }
         for path in paths {
             let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
             self.add_file(path, size, path.is_dir(), cx);
@@ -2080,6 +2178,9 @@ impl ComposerStore {
     /// waits on the disk, a network share's included. Their bytes are read
     /// and checked in the background, as every file's are.
     pub fn add_checked_files(&mut self, files: &[(PathBuf, u64)], cx: &mut Context<Self>) {
+        if files.is_empty() || !self.admit_files(cx) {
+            return;
+        }
         for (path, size) in files {
             self.add_file(path, *size, false, cx);
         }
@@ -2136,6 +2237,9 @@ impl ComposerStore {
 
     /// Adds an image from the clipboard.
     pub fn add_image(&mut self, image: &Image, cx: &mut Context<Self>) {
+        if !self.admit_files(cx) {
+            return;
+        }
         let ext = extension_for(image.format);
         let name = format!("Pasted image.{ext}");
         let bytes = image.bytes.clone();
@@ -2222,6 +2326,27 @@ impl ComposerStore {
             self.fail(id, "the daemon is not running".into(), false, cx);
             return;
         };
+        // A parked file is another chat's: held until its draft is back.
+        let shown = self.attachments.iter().any(|a| a.local_id == id);
+        let files = if shown { self.files() } else { Files::Unknown };
+        if files != Files::Take {
+            let Some(a) = self.get(id) else {
+                return;
+            };
+            a.bytes = Some(bytes);
+            if files == Files::Hermes {
+                // Kept for Try Again once the message does not go to Hermes.
+                a.state = UploadState::Failed {
+                    error: "a Hermes chat takes no files yet".into(),
+                    retry: true,
+                };
+                cx.emit(ComposerEvent::HermesFilesRefused);
+            } else {
+                a.state = UploadState::Reading;
+            }
+            cx.notify();
+            return;
+        }
         // The bytes read, not the size first seen: a file that grew since
         // is held to the same limit.
         if bytes.len() as u64 > MAX_ATTACHMENT_BYTES {
@@ -2539,6 +2664,7 @@ impl ComposerStore {
         self.new_chat_folder = None;
         self.draft_model = None;
         self._draft_model = None;
+        self.draft_model_out = false;
         cx.notify();
     }
 
@@ -2549,23 +2675,25 @@ impl ComposerStore {
             .call::<methods::FoldersDraftModel>(&conduit_protocol::FolderRef {
                 folder_id: folder_id.clone(),
             });
+        self.draft_model_out = true;
         self._draft_model = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
+                    s.draft_model_out = false;
                     let still = s.draft.as_ref().is_none_or(|k| k.chat_id.is_none())
                         && s.new_chat_folder.as_deref() == Some(folder_id.as_str());
-                    if !still {
-                        return;
-                    }
-                    match result {
-                        Ok(found) => {
-                            s.draft_model = found.model_ids.first().cloned();
-                            s.refresh_options(cx);
-                            s.follow_model_options(cx);
+                    if still {
+                        match result {
+                            Ok(found) => {
+                                s.draft_model = found.model_ids.first().cloned();
+                                s.refresh_options(cx);
+                                s.follow_model_options(cx);
+                            }
+                            Err(e) => log::info!("folders.draftModel: {e}"),
                         }
-                        Err(e) => log::info!("folders.draftModel: {e}"),
                     }
+                    s.release_held(cx);
                     cx.notify();
                 });
             },
@@ -2770,6 +2898,7 @@ impl ComposerStore {
         // drops a new chat's settings (mobile drops its pending ones).
         self.draft_model = None;
         self._draft_model = None;
+        self.draft_model_out = false;
         // Another folder's new chat: settings saved on this one stay
         // behind (a temporary switch in the same folder keeps them).
         let opened = key.as_ref().is_some_and(|k| k.chat_id.is_some());
@@ -3008,7 +3137,9 @@ impl ComposerStore {
             }
         }
         used.draft = self.draft_round;
-        self.give_back(used, cx)
+        let given = self.give_back(used, cx);
+        self.release_held(cx);
+        given
     }
 
     /// A new draft: what one message would use goes (attachments,
@@ -3087,6 +3218,7 @@ impl ComposerStore {
         self.set_params(serde_json::Value::Null);
         self.draft_model = None;
         self._draft_model = None;
+        self.draft_model_out = false;
         self.refresh_models(cx);
         // The last account's text, panel and prompt leave the field.
         cx.emit(ComposerEvent::DraftSwitched);
@@ -3843,7 +3975,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::stores::rpc::fake::FakeDaemon;
+    use crate::stores::rpc::fake::{FakeDaemon, Hold};
     use conduit_protocol::Draft;
 
     fn t(kind: TriggerKind, start: usize, query: &str) -> Option<Trigger> {
@@ -4046,6 +4178,7 @@ mod tests {
             ),
         ]);
         let store = cx.new(|_| ComposerStore::new(rpc, Some(uploader)));
+        models_answered(&daemon, &store, cx);
         let dir = std::env::temp_dir().join(format!("p7-attach-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (a, b) = (dir.join("notes.md"), dir.join("big.pdf"));
@@ -4098,6 +4231,7 @@ mod tests {
         });
         let rpc = daemon.rpc();
         let store = cx.new(|_| ComposerStore::new(rpc, Some(upload)).with_converter(None));
+        models_answered(&daemon, &store, cx);
         let png = Image::from_bytes(ImageFormat::Png, b"\x89PNG".to_vec());
         store.update(cx, |s, cx| s.add_image(&png, cx));
         let dir = std::env::temp_dir().join(format!("q3r-park-{}", std::process::id()));
@@ -4136,6 +4270,7 @@ mod tests {
         let daemon = FakeDaemon::new();
         let outcome = Arc::new(Mutex::new(vec![uploaded("img")]));
         let store = store(&daemon, outcome, cx);
+        models_answered(&daemon, &store, cx);
         let png = Image::from_bytes(ImageFormat::Png, b"\x89PNG\r\n\x1a\nxxxx".to_vec());
         store.update(cx, |s, cx| s.add_image(&png, cx));
         store.read_with(cx, |s, _| {
@@ -4145,6 +4280,416 @@ mod tests {
         });
         cx.run_until_parked();
         store.read_with(cx, |s, _| assert!(s.has_attachments() && !s.uploading()));
+    }
+
+    /// An uploader that counts what it is asked to send.
+    fn counting_uploader(asked: Arc<Mutex<Vec<String>>>) -> Uploader {
+        Arc::new(move |req: UploadRequest| {
+            asked.lock().unwrap().push(req.name.clone());
+            Box::pin(async move { uploaded("f1") })
+        })
+    }
+
+    fn a_file(tag: &str, name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        std::fs::write(&path, b"Low tide at 06:12").unwrap();
+        path
+    }
+
+    /// Every way a file reaches the composer (the + panel and a drop, Open
+    /// With, a pasted image) is refused in a Hermes chat, once per gesture
+    /// and with nothing left in the composer: its uploads go to Open WebUI.
+    #[gpui_kit::test]
+    fn a_hermes_chat_uploads_no_file(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| {
+            ComposerStore::new(rpc, Some(counting_uploader(asked.clone()))).with_converter(None)
+        });
+        let seen: Arc<Mutex<Vec<ComposerEvent>>> = Arc::default();
+        let log = seen.clone();
+        cx.update(|cx| {
+            cx.subscribe(&store, move |_, e: &ComposerEvent, _| {
+                log.lock().unwrap().push(e.clone())
+            })
+            .detach()
+        });
+        store.update(cx, |s, cx| {
+            s.follow_chat(Some("local:hermes_tides".into()), cx)
+        });
+        let tides = a_file("hermes-files", "Tide table.txt");
+        let chart = a_file("hermes-files", "Harbour chart.txt");
+        let png = Image::from_bytes(ImageFormat::Png, b"\x89PNG\r\n\x1a\nxxxx".to_vec());
+        store.update(cx, |s, cx| {
+            s.add_paths(&[tides.clone(), chart.clone()], cx);
+            s.add_checked_files(&[(tides.clone(), 17)], cx);
+            s.add_image(&png, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
+        store.read_with(cx, |s, _| assert!(s.attachments.is_empty()));
+        let refused = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| **e == ComposerEvent::HermesFilesRefused)
+            .count();
+        assert_eq!(refused, 3, "one notice for each gesture");
+    }
+
+    /// The open chat's models answered with an ordinary model, so its
+    /// files go up ([`Files::Take`]).
+    fn models_answered(
+        daemon: &FakeDaemon,
+        store: &Entity<ComposerStore>,
+        cx: &mut TestAppContext,
+    ) {
+        models_by_chat(daemon, &[("", &["kestrel"])]);
+        store.update(cx, |s, cx| s.refresh_models(cx));
+        cx.run_until_parked();
+    }
+
+    /// `models.list` answering each chat with its own models: `selected`
+    /// first, then the others.
+    fn models_by_chat(
+        daemon: &FakeDaemon,
+        lists: &'static [(&'static str, &'static [&'static str])],
+    ) {
+        daemon.on::<methods::ModelsList>(move |params| {
+            let chat = params.get("chatId").and_then(|c| c.as_str()).unwrap_or("");
+            let ids = lists
+                .iter()
+                .find(|(c, _)| *c == chat)
+                .map(|(_, ids)| *ids)
+                .unwrap_or(&[]);
+            let models: Vec<_> = ids.iter().map(|id| json!({"id": id, "name": id})).collect();
+            Ok(json!({"models": models, "selectedId": ids.first()}))
+        });
+    }
+
+    fn refused(seen: &Mutex<Vec<ComposerEvent>>) -> usize {
+        seen.lock()
+            .unwrap()
+            .iter()
+            .filter(|e| **e == ComposerEvent::HermesFilesRefused)
+            .count()
+    }
+
+    fn events(
+        store: &Entity<ComposerStore>,
+        cx: &mut TestAppContext,
+    ) -> Arc<Mutex<Vec<ComposerEvent>>> {
+        let seen: Arc<Mutex<Vec<ComposerEvent>>> = Arc::default();
+        let log = seen.clone();
+        cx.update(|cx| {
+            cx.subscribe(store, move |_, e: &ComposerEvent, _| {
+                log.lock().unwrap().push(e.clone())
+            })
+            .detach()
+        });
+        seen
+    }
+
+    /// Opened from a Hermes chat, an ordinary chat neither refuses a file
+    /// nor uploads it while its own models are still out (the models shown
+    /// are the last chat's): the file waits, and goes once they answer. A
+    /// server's own model whose id starts `hermes:` is no Hermes agent.
+    #[gpui_kit::test]
+    fn files_wait_for_the_open_chats_own_models(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::DraftsGet>(Draft::default());
+        models_by_chat(
+            &daemon,
+            &[
+                ("c1", &["hermes:agent:default"]),
+                ("c2", &["hermes:latest"]),
+            ],
+        );
+        let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| ComposerStore::new(rpc, Some(counting_uploader(asked.clone()))));
+        let seen = events(&store, cx);
+        store.update(cx, |s, cx| {
+            s.switch_draft(Some(key(Some("c1"))), "", cx);
+            s.refresh_models(cx);
+        });
+        cx.run_until_parked();
+        let tides = a_file("hermes-wait", "Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
+        assert_eq!(refused(&seen), 1, "c1 sends to a Hermes agent");
+        store.read_with(cx, |s, _| assert!(s.attachments.is_empty()));
+
+        let held = daemon.hold::<methods::ModelsList>();
+        store.update(cx, |s, cx| {
+            s.switch_draft(Some(key(Some("c2"))), "", cx);
+            s.refresh_models(cx);
+        });
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
+        cx.run_until_parked();
+        assert_eq!(refused(&seen), 1, "c2 is not known to be Hermes");
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.attachments.len(), 1);
+            assert!(s.uploading(), "Send waits for it");
+        });
+
+        drop(held);
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), vec!["Tide table.txt".to_string()]);
+        assert_eq!(refused(&seen), 1);
+    }
+
+    /// Quick Ask opening with a Hermes agent selected: a file dropped or
+    /// pasted before the models answer is held, then refused once they
+    /// name the agent, and never uploaded.
+    #[gpui_kit::test]
+    fn a_file_added_while_hermes_models_load_is_never_uploaded(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        models_by_chat(&daemon, &[("", &["hermes:agent:default"])]);
+        let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| {
+            ComposerStore::new(rpc, Some(counting_uploader(asked.clone()))).with_converter(None)
+        });
+        let seen = events(&store, cx);
+        let held = daemon.hold::<methods::ModelsList>();
+        store.update(cx, |s, cx| s.refresh_models(cx));
+        cx.run_until_parked();
+        let tides = a_file("hermes-loading", "Tide table.txt");
+        let png = Image::from_bytes(ImageFormat::Png, b"\x89PNG\r\n\x1a\nxxxx".to_vec());
+        store.update(cx, |s, cx| {
+            s.add_paths(std::slice::from_ref(&tides), cx);
+            s.add_image(&png, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
+        store.read_with(cx, |s, _| assert_eq!(s.attachments.len(), 2));
+
+        drop(held);
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
+        assert!(refused(&seen) >= 1);
+        let ids = store.read_with(cx, |s, _| {
+            assert!(s.attachments.iter().all(Attachment::can_retry));
+            s.attachments.iter().map(|a| a.local_id).collect::<Vec<_>>()
+        });
+
+        // After a reconnect the models are asked again: Try Again before
+        // they answer holds the files, and they answer Hermes again.
+        let held = daemon.hold::<methods::ModelsList>();
+        store.update(cx, |s, cx| {
+            s.reconnected(cx);
+            for id in &ids {
+                s.retry_attachment(*id, cx);
+            }
+        });
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
+        drop(held);
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
+        store.read_with(cx, |s, _| {
+            assert!(s.attachments.iter().all(Attachment::failed));
+        });
+    }
+
+    /// A file waiting for the models when an `@` Hermes agent is chosen is
+    /// not uploaded, nor when the models answer, nor on Try Again while the
+    /// agent stays chosen; without it, Try Again uploads it.
+    #[gpui_kit::test]
+    fn a_file_waiting_as_a_hermes_agent_is_mentioned_is_not_uploaded(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        models_by_chat(&daemon, &[("", &["kestrel", "hermes:agent:default"])]);
+        let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| ComposerStore::new(rpc, Some(counting_uploader(asked.clone()))));
+        let held = daemon.hold::<methods::ModelsList>();
+        store.update(cx, |s, cx| s.refresh_models(cx));
+        cx.run_until_parked();
+        let tides = a_file("hermes-mention", "Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            s.set_mention(Some(summary("hermes:agent:default", false)), cx)
+        });
+        drop(held);
+        cx.run_until_parked();
+        let id = store.read_with(cx, |s, _| {
+            assert!(s.attachments[0].failed());
+            s.attachments[0].local_id
+        });
+        store.update(cx, |s, cx| s.retry_attachment(id, cx));
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
+        store.update(cx, |s, cx| {
+            s.set_mention(None, cx);
+            s.retry_attachment(id, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), vec!["Tide table.txt".to_string()]);
+    }
+
+    /// A daemon whose list names Kestrel (revision 1), with a Hermes agent
+    /// beside it; a pick of the agent answers it selected (revision 2).
+    fn kestrel_and_hermes(daemon: &FakeDaemon) {
+        let models = vec![
+            model("kestrel", "Kestrel"),
+            model("hermes:agent:default", "Hermes"),
+        ];
+        daemon.returns::<methods::ModelsList>(ModelList {
+            models: models.clone(),
+            selected_id: Some("kestrel".into()),
+            revision: 1,
+            ..Default::default()
+        });
+        daemon.returns::<methods::ModelsSelect>(ModelList {
+            models,
+            selected_id: Some("hermes:agent:default".into()),
+            revision: 2,
+            ..Default::default()
+        });
+    }
+
+    /// A store with c1's models answered, then c2 opened with its models
+    /// and a pick of the Hermes agent both still out (the pick shown at once
+    /// in the list kept from c1), and a file added.
+    fn pick_hermes_while_models_load(
+        daemon: &FakeDaemon,
+        asked: &Arc<Mutex<Vec<String>>>,
+        cx: &mut TestAppContext,
+    ) -> (Entity<ComposerStore>, Hold, Hold) {
+        daemon.returns::<methods::DraftsGet>(Draft::default());
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| ComposerStore::new(rpc, Some(counting_uploader(asked.clone()))));
+        store.update(cx, |s, cx| {
+            s.switch_draft(Some(key(Some("c1"))), "", cx);
+            s.refresh_models(cx);
+        });
+        cx.run_until_parked();
+        let list = daemon.hold::<methods::ModelsList>();
+        let pick = daemon.hold::<methods::ModelsSelect>();
+        store.update(cx, |s, cx| {
+            s.switch_draft(Some(key(Some("c2"))), "", cx);
+            s.refresh_models(cx);
+            s.select_model("hermes:agent:default", cx);
+        });
+        let tides = a_file("hermes-pick", "Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
+        cx.run_until_parked();
+        (store, list, pick)
+    }
+
+    /// A pick of a Hermes agent still out holds a file, though the chat's
+    /// models answer meanwhile naming the model it replaces; the pick lands
+    /// and the file is refused, never uploaded.
+    #[gpui_kit::test]
+    fn a_file_waits_for_a_pick_still_out(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        kestrel_and_hermes(&daemon);
+        let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+        let (store, list, pick) = pick_hermes_while_models_load(&daemon, &asked, cx);
+        let seen = events(&store, cx);
+        drop(list);
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
+        assert_eq!(refused(&seen), 0, "the pick is not answered yet");
+        drop(pick);
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
+        assert_eq!(refused(&seen), 1);
+        store.read_with(cx, |s, _| assert!(s.attachments[0].failed()));
+    }
+
+    /// A pick of a Hermes agent that is refused leaves the chat's model:
+    /// the file held meanwhile waits for the models to be read again (the
+    /// list shown still names the refused pick), then goes up.
+    #[gpui_kit::test]
+    fn a_file_held_for_a_refused_pick_goes_up(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        kestrel_and_hermes(&daemon);
+        daemon.once::<methods::ModelsSelect>(Err(conduit_daemon::protocol::error(
+            "rpc.notFound",
+            "no such agent",
+        )));
+        let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+        let (store, list, pick) = pick_hermes_while_models_load(&daemon, &asked, cx);
+        let seen = events(&store, cx);
+        drop(list);
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
+        let read_again = daemon.hold::<methods::ModelsList>();
+        drop(pick);
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
+        assert_eq!(refused(&seen), 0, "refused on the pick the daemon refused");
+        store.read_with(cx, |s, _| assert_eq!(s.files(), Files::Unknown));
+        drop(read_again);
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), vec!["Tide table.txt".to_string()]);
+    }
+
+    /// A refused pick whose models cannot be read again leaves nothing
+    /// stuck: the read is asked again (as Send does), and the file goes.
+    #[gpui_kit::test]
+    fn a_file_held_for_a_refused_pick_goes_up_once_the_models_are_read(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        kestrel_and_hermes(&daemon);
+        daemon.once::<methods::ModelsSelect>(Err(conduit_daemon::protocol::error(
+            "rpc.notFound",
+            "no such agent",
+        )));
+        let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+        let (store, list, pick) = pick_hermes_while_models_load(&daemon, &asked, cx);
+        drop(list);
+        cx.run_until_parked();
+        daemon.once::<methods::ModelsList>(Err(conduit_daemon::protocol::error(
+            "server.error",
+            "down",
+        )));
+        drop(pick);
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
+        store.read_with(cx, |s, _| assert_eq!(s.files(), Files::Unknown));
+        store.update(cx, |s, cx| s.ask_list_again(cx));
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), vec!["Tide table.txt".to_string()]);
+    }
+
+    /// A new chat in a folder whose model (a Hermes agent) is still being
+    /// looked up holds a file, then refuses it once the folder's model is in.
+    #[gpui_kit::test]
+    fn a_file_waits_for_a_folders_model(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        kestrel_and_hermes(&daemon);
+        daemon.returns::<methods::DraftsGet>(Draft::default());
+        daemon.returns::<methods::FoldersDraftModel>(
+            serde_json::from_value(json!({"folderId": "f", "modelIds": ["hermes:agent:default"]}))
+                .unwrap(),
+        );
+        let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| ComposerStore::new(rpc, Some(counting_uploader(asked.clone()))));
+        store.update(cx, |s, cx| s.refresh_models(cx));
+        cx.run_until_parked();
+        let lookup = daemon.hold::<methods::FoldersDraftModel>();
+        let folder = DraftKey {
+            chat_id: None,
+            folder_id: Some("f".into()),
+        };
+        store.update(cx, |s, cx| s.switch_draft(Some(folder), "", cx));
+        cx.run_until_parked();
+        let tides = a_file("hermes-folder", "Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
+        drop(lookup);
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
+        store.read_with(cx, |s, _| assert!(s.attachments[0].failed()));
     }
 
     /// A chat saved with a coding agent, opened while another model is
@@ -5848,6 +6393,7 @@ mod tests {
         });
         let rpc = daemon.rpc();
         let store = cx.new(|_| ComposerStore::new(rpc, Some(upload)).with_converter(None));
+        models_answered(&daemon, &store, cx);
         let png = Image::from_bytes(ImageFormat::Png, b"\x89PNG".to_vec());
         store.update(cx, |s, cx| s.add_image(&png, cx));
         cx.run_until_parked();
@@ -5904,6 +6450,7 @@ mod tests {
         let convert: Converter = Arc::new(|_: &Path| Ok(b"JPEG".to_vec()));
         let rpc = daemon.rpc();
         let store = cx.new(|_| ComposerStore::new(rpc, Some(upload)).with_converter(Some(convert)));
+        models_answered(&daemon, &store, cx);
         let dir = std::env::temp_dir().join(format!("c1-heic-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let heic = dir.join("Garden.HEIC");
