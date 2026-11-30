@@ -87,6 +87,14 @@ void main() {
     }
   }
 
+  /// Frames for a change made to the page's own state, which waits on
+  /// nothing outside the test's clock.
+  Future<void> layOut(WidgetTester tester) async {
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+  }
+
   /// Closes the page [compareOnPage] opened; a second call does nothing.
   Future<void> Function() closePage = () async {};
 
@@ -522,12 +530,12 @@ void main() {
     final messages = container.read(chatMessagesProvider.notifier);
     expect(container.read(chatMessagesProvider), hasLength(4));
     messages.finishStreaming();
-    await settle(tester);
+    await layOut(tester);
     final answer = find.text('It is.', findRichText: true);
     expect(tester.getRect(answer).bottom, lessThan(0));
 
     messages.setMessages(firstTurn);
-    await settle(tester);
+    await layOut(tester);
 
     final transcript = tester.getRect(
       find.byKey(const ValueKey<String>('actual_messages')),
