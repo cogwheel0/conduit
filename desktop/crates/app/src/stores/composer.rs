@@ -53,7 +53,9 @@ use super::rpc::Rpc;
 
 /// Whether pasted `text` becomes a file (Paste Large Text as File, the
 /// Open WebUI account's Interface setting): longer than the web client's
-/// limit, in a chat that is not Hermes's (a Hermes chat has its own rule).
+/// limit, and only when the next message does not go to Hermes (`hermes`,
+/// [`ComposerStore::next_message_to_hermes`]): the one uploader sends files
+/// to Open WebUI, which a Hermes chat's turn never reads.
 pub fn pastes_as_file(
     text: &str,
     settings: &conduit_protocol::InterfaceSettingsDto,
@@ -2166,6 +2168,34 @@ impl ComposerStore {
         self.upload(id, Arc::new(bytes), cx);
     }
 
+    /// Whether the next message goes to Hermes: a Hermes session's chat or
+    /// the Hermes model chosen for it ([`Self::is_hermes`]), or a Hermes
+    /// model named for this one message with `@`.
+    pub fn next_message_to_hermes(&self) -> bool {
+        self.is_hermes()
+            || self
+                .mention
+                .as_ref()
+                .is_some_and(|m| m.id.starts_with("hermes:"))
+    }
+
+    /// A paste of `text`: attached as a file called `name` when
+    /// [`pastes_as_file`] says so (answering true), else left to the field
+    /// to take as text.
+    pub fn paste_text(
+        &mut self,
+        text: &str,
+        settings: &conduit_protocol::InterfaceSettingsDto,
+        name: String,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !pastes_as_file(text, settings, self.next_message_to_hermes()) {
+            return false;
+        }
+        self.add_text_file(name, text.to_string(), cx);
+        true
+    }
+
     /// Attaches `text` as a plain text file called `name` (a long paste,
     /// with Paste Large Text as File).
     pub fn add_text_file(&mut self, name: String, text: String, cx: &mut Context<Self>) {
@@ -4078,6 +4108,88 @@ mod tests {
         store.read_with(cx, |s, _| {
             assert!(matches!(s.attachments[0].state, UploadState::Failed { .. }));
         });
+    }
+
+    /// Paste Large Text as File uploads to Open WebUI, which a Hermes
+    /// chat's turn never reads: in a Hermes session's chat, or with a
+    /// Hermes model named for the message, the paste stays text and no
+    /// upload is asked for.
+    #[gpui_kit::test]
+    fn a_long_paste_is_never_uploaded_for_a_message_to_hermes(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let asked = Arc::new(Mutex::new(Vec::<String>::new()));
+        let uploader: Uploader = {
+            let asked = asked.clone();
+            Arc::new(move |req: UploadRequest| {
+                asked.lock().unwrap().push(req.name.clone());
+                Box::pin(async { uploaded("f1") })
+            })
+        };
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| ComposerStore::new(rpc, Some(uploader)));
+        let on = conduit_protocol::InterfaceSettingsDto {
+            available: true,
+            large_text_as_file: true,
+            ..Default::default()
+        };
+        let long = "a".repeat(1500);
+        let paste = |store: &Entity<ComposerStore>, cx: &mut TestAppContext| {
+            let taken = store.update(cx, |s, cx| {
+                s.paste_text(&long, &on, "Pasted text.txt".into(), cx)
+            });
+            cx.run_until_parked();
+            taken
+        };
+        // A Hermes session's chat.
+        store.update(cx, |s, cx| {
+            s.switch_draft(
+                Some(DraftKey {
+                    chat_id: Some("local:hermes_s1".into()),
+                    folder_id: None,
+                }),
+                "",
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        assert!(!paste(&store, cx));
+        // An Open WebUI chat with a Hermes model named for the message.
+        store.update(cx, |s, cx| {
+            s.switch_draft(
+                Some(DraftKey {
+                    chat_id: Some("c1".into()),
+                    folder_id: None,
+                }),
+                "",
+                cx,
+            );
+            s.set_mention(
+                Some(conduit_protocol::ModelSummary {
+                    id: "hermes:local:agent".into(),
+                    name: "Hermes".into(),
+                    description: None,
+                    pinned: false,
+                    capabilities: vec![],
+                    connection: None,
+                    logo: None,
+                    agent: None,
+                    device: None,
+                }),
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        assert!(!paste(&store, cx));
+        assert!(
+            asked.lock().unwrap().is_empty(),
+            "{:?}",
+            asked.lock().unwrap()
+        );
+        store.read_with(cx, |s, _| assert!(s.attachments.is_empty()));
+        // The same chat with the mention gone: the paste is a file.
+        store.update(cx, |s, cx| s.set_mention(None, cx));
+        assert!(paste(&store, cx));
+        assert_eq!(*asked.lock().unwrap(), ["Pasted text.txt"]);
     }
 
     #[gpui_kit::test]

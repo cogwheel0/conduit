@@ -4621,7 +4621,6 @@ impl Render for ChatComposer {
             .accessibility_id("composer-input")
             .on_paste(move |item, _, cx| {
                 let interface = crate::stores::interface::InterfaceStore::applied(cx);
-                let hermes = paste_store.read(cx).is_hermes();
                 let file_name = cx.l10n().desktop_pasted_text_file_name();
                 let mut used = false;
                 for entry in item.entries() {
@@ -4636,19 +4635,14 @@ impl Render for ChatComposer {
                             paste_store.update(cx, |c, cx| c.add_paths(&paths, cx));
                             used = true;
                         }
-                        ClipboardEntry::String(text)
-                            if crate::stores::composer::pastes_as_file(
-                                text.text(),
-                                &interface,
-                                hermes,
-                            ) =>
-                        {
-                            let text = text.text().to_string();
-                            let name = file_name.clone();
-                            paste_store.update(cx, |c, cx| c.add_text_file(name, text, cx));
-                            used = true;
+                        ClipboardEntry::String(text) => {
+                            let (text, name) = (text.text().to_string(), file_name.clone());
+                            if paste_store
+                                .update(cx, |c, cx| c.paste_text(&text, &interface, name, cx))
+                            {
+                                used = true;
+                            }
                         }
-                        ClipboardEntry::String(_) => {}
                     }
                 }
                 used

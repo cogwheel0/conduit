@@ -6528,6 +6528,83 @@ mod tests {
                 .count()
         }
 
+        /// Auto-Copy Response and Auto-Playback Response (the account's
+        /// Interface settings): the answer that just finished in the open
+        /// chat is copied and read aloud.
+        #[gpui_kit::test]
+        fn a_finished_answer_is_copied_and_read_aloud_as_the_account_asks(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            daemon.returns::<methods::SettingsInterface>(conduit_protocol::InterfaceSettingsDto {
+                available: true,
+                response_auto_copy: true,
+                response_auto_playback: true,
+                ..Default::default()
+            });
+            vcx.update(|_, cx| {
+                stores.interface.update(cx, |s, cx| s.refresh(cx));
+                crate::install_state_for_test(stores.clone(), cx);
+            });
+            daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([
+                {"id": "u1", "role": "user", "content": "Which beans first?", "timestampMs": 1},
+                {"id": "a1", "role": "assistant", "content": "Broad", "timestampMs": 2,
+                    "model": "k", "streaming": true}
+            ])));
+            stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+            vcx.run_until_parked();
+            assert!(daemon.calls::<methods::SpeechToggle>().is_empty());
+            daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([
+                {"id": "u1", "role": "user", "content": "Which beans first?", "timestampMs": 1},
+                {"id": "a1", "role": "assistant", "content": "Broad beans go in first.",
+                    "timestampMs": 2, "model": "k"}
+            ])));
+            let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
+            store.update(vcx, |s, cx| {
+                s.on_event(
+                    &conduit_protocol::Event::TurnStarted(conduit_protocol::TurnStarted {
+                        companion_ids: vec![],
+                        chat_id: "chat-a".into(),
+                        message_id: "a1".into(),
+                        model: "k".into(),
+                    }),
+                    cx,
+                );
+                s.on_event(
+                    &conduit_protocol::Event::TurnBlocks(conduit_protocol::TurnBlocks {
+                        chat_id: "chat-a".into(),
+                        message_id: "a1".into(),
+                        blocks: vec![conduit_protocol::MessageBlockDto {
+                            markdown: Some("Broad beans go in first.".into()),
+                            ..crate::stores::chat::empty_block(
+                                conduit_protocol::MessageBlockKind::Text,
+                            )
+                        }],
+                        tasks: None,
+                    }),
+                    cx,
+                );
+                s.on_event(
+                    &conduit_protocol::Event::TurnFinished(conduit_protocol::TurnFinished {
+                        chat_id: "chat-a".into(),
+                        message_id: "a1".into(),
+                        ok: true,
+                        code: None,
+                        queued: false,
+                        held: false,
+                    }),
+                    cx,
+                )
+            });
+            vcx.run_until_parked();
+            assert_eq!(
+                vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+                Some("Broad beans go in first.")
+            );
+            assert_eq!(
+                daemon.calls::<methods::SpeechToggle>(),
+                vec![serde_json::json!({"chatId": "chat-a", "messageId": "a1"})]
+            );
+        }
+
         /// A send that waits for the network says so to a screen reader as
         /// its answer's banner shows (A-B3: NVDA and Orca said nothing).
         #[gpui_kit::test]
