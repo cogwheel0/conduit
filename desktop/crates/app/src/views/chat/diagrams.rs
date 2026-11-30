@@ -164,14 +164,21 @@ impl MarkdownPlugin for ChatCodePlugin {
             Some(kind) if data.closed || !self.streaming => {
                 diagram_block(&self.key, kind, &data.code, window, cx)
             }
-            _ => code_block(data.lang, data.code),
+            _ => code_block(
+                data.lang,
+                data.code,
+                crate::stores::interface::InterfaceStore::applied(cx).collapse_code_blocks,
+            ),
         }
     }
 }
 
-/// Code as a code block, with Preview for HTML, Mermaid and charts.
-fn code_block(lang: Option<String>, code: String) -> AnyElement {
-    let block = CodeBlock::new(code.clone()).lang(lang.clone());
+/// Code as a code block, with Preview for HTML, Mermaid and charts; folded
+/// to its header with Always Collapse Code Blocks.
+fn code_block(lang: Option<String>, code: String, collapsed: bool) -> AnyElement {
+    let block = CodeBlock::new(code.clone())
+        .lang(lang.clone())
+        .collapsed(collapsed);
     match lang {
         Some(lang) if preview::preview_kind(&lang).is_some() => block
             .on_preview(Rc::new(move |_, window, cx| {

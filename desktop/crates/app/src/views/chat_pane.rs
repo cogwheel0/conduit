@@ -406,6 +406,14 @@ impl ChatPane {
                     this.sync_speech(cx);
                 }
             }),
+            // The account's Interface settings: the transcript's look and
+            // the column's width.
+            cx.observe(&stores.interface, |this, _, cx| {
+                if let Some(chat) = &this.chat {
+                    chat.transcript.update(cx, |t, cx| t.interface_changed(cx));
+                }
+                cx.notify();
+            }),
             // Settings › Chat changes the composer as it changes.
             cx.observe(&stores.app_settings, |this, settings, cx| {
                 this.adopt_prefs(cx);
@@ -1243,8 +1251,15 @@ impl ChatPane {
         if self.find_open && !query.is_empty() {
             transcript.update(cx, |t, cx| t.set_find(Some(query), cx));
         }
+        // Whether this chat's answer was being written at the last change:
+        // the end of one is when Auto-Copy and Auto-Playback act.
+        let writing = Rc::new(std::cell::Cell::new(store.read(cx).is_streaming()));
         let subscriptions = vec![
-            cx.observe(&store, |this, store, cx| {
+            cx.observe(&store, move |this, store, cx| {
+                let streaming_now = store.read(cx).is_streaming();
+                if writing.replace(streaming_now) && !streaming_now {
+                    this.answer_finished(&store, cx);
+                }
                 // Chat › Context & Usage… comes with a Hermes chat.
                 let context = store
                     .read(cx)
@@ -1284,8 +1299,9 @@ impl ChatPane {
                         this.toast(NoticeLevel::Warning, text, cx);
                     }
                     ChatStoreEvent::Missing => cx.notify(),
-                    // For the app's view in the transcript.
-                    ChatStoreEvent::McpApp(_) => {}
+                    // For the app's view in the transcript; the transcript
+                    // scrolls for a version shown itself.
+                    ChatStoreEvent::McpApp(_) | ChatStoreEvent::VersionShown => {}
                     // Heard as well as drawn: the row's error block is an
                     // alert, which screen readers don't speak by itself.
                     ChatStoreEvent::AnswerFailed { error } => {
@@ -2656,6 +2672,29 @@ impl ChatPane {
         }
     }
 
+    /// An answer in this chat was just written: Auto-Copy Response copies
+    /// it and Auto-Playback Response reads it aloud (the account's
+    /// Interface settings), as the web client does. Nothing for an answer
+    /// that failed or said nothing.
+    fn answer_finished(&mut self, store: &Entity<ChatStore>, cx: &mut Context<Self>) {
+        let interface = crate::stores::interface::InterfaceStore::applied(cx);
+        if !interface.response_auto_copy && !interface.response_auto_playback {
+            return;
+        }
+        let Some((id, text)) = store.read(cx).finished_answer() else {
+            return;
+        };
+        if interface.response_auto_copy {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+        if interface.response_auto_playback && !self.stores.speech.read(cx).is_active() {
+            let chat_id = store.read(cx).chat_id().to_string();
+            self.stores
+                .speech
+                .update(cx, |s, cx| s.toggle(chat_id, id, cx));
+        }
+    }
+
     fn last_reply(&self, cx: &App) -> Option<String> {
         self.chat.as_ref()?.store.read(cx).last_reply()
     }
@@ -3448,6 +3487,7 @@ impl Render for ChatPane {
                     .into_any_element()
             });
         let docked = self.docked(window, cx);
+        let column = crate::views::chat::column_width(cx);
         let toasts = crate::views::toasts::toast_dock(&self.stores.toasts, window, cx)
             .map(IntoElement::into_any_element);
         // The voice call in this chat, open: its strip where the composer is.
@@ -3497,6 +3537,7 @@ impl Render for ChatPane {
                         call_strip
                             .take()
                             .unwrap_or_else(|| self.composer.clone().into_any_element()),
+                        column,
                     )),
                 )
                 .into_any_element(),
@@ -3542,6 +3583,7 @@ impl Render for ChatPane {
                             .take()
                             .unwrap_or_else(|| self.composer.clone().into_any_element())
                     },
+                    column,
                 )))
                 .into_any_element(),
         };
@@ -3785,6 +3827,7 @@ fn composer_dock(
     toasts: Option<AnyElement>,
     docked: Option<AnyElement>,
     composer: AnyElement,
+    column: f32,
 ) -> impl IntoElement {
     div()
         .relative()
@@ -3797,7 +3840,7 @@ fn composer_dock(
         .child(
             div()
                 .w_full()
-                .max_w(px(conduit_components::views::shell::CHAT_COLUMN + 40.))
+                .max_w(px(column + 40.))
                 .flex()
                 .flex_col()
                 // The card brings its own gap (it opens and closes with it),

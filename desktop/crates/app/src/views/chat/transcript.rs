@@ -43,7 +43,6 @@ use std::collections::{HashMap, HashSet};
 use conduit_components::ActiveConduitTheme as _;
 
 use conduit_components::motion::{self, Chase, specs};
-use conduit_components::views::shell::CHAT_COLUMN;
 use conduit_protocol::ChatSourceDto;
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -55,7 +54,7 @@ use gpui_kit::{
 use super::CitationTarget;
 use super::rows::{RowFlags, RowHost, RowView};
 use crate::l10n::ActiveL10n as _;
-use crate::stores::chat::{ChatStore, Role as ChatRole, Row};
+use crate::stores::chat::{ChatStore, ChatStoreEvent, Role as ChatRole, Row};
 
 struct Citation {
     key: String,
@@ -382,7 +381,19 @@ impl Transcript {
                 t.scrolled(at_top, cx)
             });
         });
-        let mut subscriptions = vec![cx.observe(&store, |this, _, cx| this.sync(cx))];
+        let mut subscriptions = vec![
+            cx.observe(&store, |this, _, cx| this.sync(cx)),
+            // Scroll on Version Change (the account's Interface setting):
+            // another version of a message goes to the chat's end, as the
+            // web client does.
+            cx.subscribe(&store, |this, _, event: &ChatStoreEvent, cx| {
+                if matches!(event, ChatStoreEvent::VersionShown)
+                    && crate::stores::interface::InterfaceStore::applied(cx).scroll_on_branch_change
+                {
+                    this.scroll_to_end(cx);
+                }
+            }),
+        ];
         // A chat a coding agent answers offers no Regenerate or Edit: the
         // rows follow the composer's word on it.
         if let Some(composer) = host
@@ -469,7 +480,16 @@ impl Transcript {
             reading: self.reading.clone(),
             hermes: store.hermes().is_some(),
             agent_chat: self.host.agent_chat(cx),
+            interface: crate::stores::interface::InterfaceStore::applied(cx),
         }
+    }
+
+    /// The account's Interface settings changed: every row is drawn and
+    /// measured again (bubbles, the column's width and folded sections
+    /// change heights).
+    pub fn interface_changed(&mut self, cx: &mut Context<Self>) {
+        self.list.remeasure();
+        cx.notify();
     }
 
     /// Which row popover shows, if one does (the E2E pass checks it).
@@ -528,6 +548,8 @@ impl Transcript {
         let revisions = store.revisions();
         let live_ix = store.rows().iter().position(|r| *r == Row::Live);
         let mut grows = false;
+        // The answer being written grew (not rows added at the end).
+        let mut written = false;
         let newest = newest_answer(store);
         if (keys != self.keys || store.is_streaming())
             && let Some(pin) = self.answer_pin.take()
@@ -577,6 +599,7 @@ impl Transcript {
         {
             self.list.remeasure_items(ix..ix + 1);
             grows = true;
+            written = true;
         }
         self.seen = revisions;
         let was = std::mem::replace(&mut self.newest, newest);
@@ -594,7 +617,12 @@ impl Transcript {
             ) if before == key => self.arm_pin(),
             _ => {}
         }
-        if grows {
+        if written && !self.follows_answers(cx) {
+            // Response Auto-Scroll off: the answer is written below the
+            // view, which stays where it is (a send still went to the end).
+            self.let_go();
+            self.list.pause_following_tail();
+        } else if grows {
             self.ease_to_end(cx);
         }
         self.find_rows_changed();
@@ -926,6 +954,12 @@ impl Transcript {
         }
     }
 
+    /// Response Auto-Scroll: the view follows an answer as it is written
+    /// (the Open WebUI account's Interface setting).
+    fn follows_answers(&self, cx: &App) -> bool {
+        crate::stores::interface::InterfaceStore::applied(cx).scroll_on_response_generation
+    }
+
     /// Following the end, by the list or by the eased chase.
     pub fn follows_end(&self) -> bool {
         self.chase.is_some() || self.list.is_following_tail()
@@ -1164,7 +1198,12 @@ impl Transcript {
             .px(px(32.))
             .pt(px(top))
             .pb(px(bottom))
-            .child(div().w_full().max_w(px(CHAT_COLUMN)).child(view.element()))
+            .child(
+                div()
+                    .w_full()
+                    .max_w(px(super::column_width(cx)))
+                    .child(view.element()),
+            )
             .into_any_element()
     }
 
@@ -1335,7 +1374,7 @@ impl Transcript {
         let count = store.item(row).map_or(1, |i| i.sources.len().max(1)).min(4);
         let b = self.bounds.get();
         let column = (b.size.width - px(64.))
-            .min(px(CHAT_COLUMN))
+            .min(px(super::column_width(cx)))
             .max(px(POPOVER_WIDTH));
         let column_left = b.origin.x + (b.size.width - column) / 2.;
         let at = citation.position;
@@ -1515,7 +1554,9 @@ impl Transcript {
         let t = cx.conduit().clone();
         let r = t.roles;
         let b = self.bounds.get();
-        let column = (b.size.width - px(64.)).min(px(CHAT_COLUMN)).max(px(width));
+        let column = (b.size.width - px(64.))
+            .min(px(super::column_width(cx)))
+            .max(px(width));
         let column_left = b.origin.x + (b.size.width - column) / 2.;
         let left = (at.x - px(32.))
             .max(column_left)

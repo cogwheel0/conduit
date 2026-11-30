@@ -432,6 +432,9 @@ pub enum ChatStoreEvent {
     /// An answer waiting to go out is now in `state`, as its banner shows,
     /// for screen readers to hear ([`ToldQueued`]).
     Queued { state: QueuedState },
+    /// Another version of a message is shown (the version pager, or a pick
+    /// from the versions card).
+    VersionShown,
 }
 
 /// What an answer waiting to go out waits for, as its banner says.
@@ -2013,6 +2016,24 @@ impl ChatStore {
             .map(|m| m.id.clone())
     }
 
+    /// The answer that ends the chat, by id and text, when it is done and
+    /// says something (not an error, not empty): what Auto-Copy Response
+    /// copies and Auto-Playback Response reads.
+    pub fn finished_answer(&self) -> Option<(String, String)> {
+        if self.is_streaming() {
+            return None;
+        }
+        self.messages()
+            .last()
+            .filter(|m| {
+                m.role == "assistant"
+                    && !m.streaming
+                    && m.error_code.is_none()
+                    && !m.content.trim().is_empty()
+            })
+            .map(|m| (m.id.clone(), m.content.clone()))
+    }
+
     /// The newest answer's text (the live one while it streams).
     pub fn last_reply(&self) -> Option<String> {
         if let Some(live) = &self.live
@@ -2130,6 +2151,7 @@ impl ChatStore {
                 self.versions.remove(message_id);
                 self.stored_rev += 1;
                 cx.notify();
+                cx.emit(ChatStoreEvent::VersionShown);
             }
         }
         if branch && !self.switching && target != message_id {
@@ -2151,6 +2173,7 @@ impl ChatStore {
         self.versions.insert(message_id.to_string(), index);
         self.stored_rev += 1;
         cx.notify();
+        cx.emit(ChatStoreEvent::VersionShown);
     }
 
     /// Steps the shown version by `delta`, within bounds: in the server's
@@ -3474,6 +3497,63 @@ mod tests {
         });
         cx.run_until_parked();
         assert_eq!(told.borrow().len(), 2, "{:?}", told.borrow());
+    }
+
+    /// What Auto-Copy Response copies and Auto-Playback Response reads:
+    /// the answer that ends the chat once it is stored, never one still
+    /// being written, an older answer, or a failure.
+    #[gpui_kit::test]
+    fn the_finished_answer_is_the_stored_last_answer_only(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(chat(
+            "c1",
+            vec![
+                message("u0", "user", "earlier"),
+                message("a0", "assistant", "An older answer"),
+                message("u1", "user", "hi"),
+            ],
+        ));
+        let (store, _) = open(&daemon, "c1", cx);
+        store.read_with(cx, |s, _| assert_eq!(s.finished_answer(), None));
+        store.update(cx, |s, cx| {
+            s.on_event(&turn_started("a1", &[]), cx);
+            s.on_event(&blocks("c1", "a1", vec![text_block("Tide at six")]), cx);
+        });
+        store.read_with(cx, |s, _| assert_eq!(s.finished_answer(), None));
+        daemon.returns::<methods::ChatsGet>(chat(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "Tide at six"),
+            ],
+        ));
+        store.update(cx, |s, cx| {
+            s.on_event(
+                &Event::TurnFinished(TurnFinished {
+                    chat_id: "c1".into(),
+                    message_id: "a1".into(),
+                    ok: true,
+                    code: None,
+                    queued: false,
+                    held: false,
+                }),
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(
+                s.finished_answer(),
+                Some(("a1".to_string(), "Tide at six".to_string()))
+            );
+        });
+
+        let mut failed = message("a2", "assistant", "Partial words");
+        failed.error_code = Some("server.error".into());
+        daemon.returns::<methods::ChatsGet>(chat("c1", vec![message("u2", "user", "again"), failed]));
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert_eq!(s.finished_answer(), None));
     }
 
     #[gpui_kit::test]

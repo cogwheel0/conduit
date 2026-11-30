@@ -51,6 +51,20 @@ use gpui_kit::{
 use super::chat::{ReadSwitches, TurnOptions, TurnSwitches};
 use super::rpc::Rpc;
 
+/// Whether pasted `text` becomes a file (Paste Large Text as File, the
+/// Open WebUI account's Interface setting): longer than the web client's
+/// limit, in a chat that is not Hermes's (a Hermes chat has its own rule).
+pub fn pastes_as_file(
+    text: &str,
+    settings: &conduit_protocol::InterfaceSettingsDto,
+    hermes: bool,
+) -> bool {
+    settings.available
+        && settings.large_text_as_file
+        && !hermes
+        && text.chars().count() as i64 > settings.pasted_text_character_limit
+}
+
 /// The largest file the composer uploads (as Open with Conduit does).
 pub const MAX_ATTACHMENT_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -1839,6 +1853,14 @@ impl ComposerStore {
         self.upload(id, Arc::new(bytes), cx);
     }
 
+    /// Attaches `text` as a plain text file called `name` (a long paste,
+    /// with Paste Large Text as File).
+    pub fn add_text_file(&mut self, name: String, text: String, cx: &mut Context<Self>) {
+        let bytes = text.into_bytes();
+        let id = self.push(name, bytes.len() as u64, Some("text/plain".into()));
+        self.upload(id, Arc::new(bytes), cx);
+    }
+
     /// A file already on the server: attached as it is.
     pub fn add_server_file(&mut self, file: &ServerFile, cx: &mut Context<Self>) {
         let already = self
@@ -3487,6 +3509,30 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_long_paste_becomes_a_file_only_with_the_switch_and_past_the_limit() {
+        let on = conduit_protocol::InterfaceSettingsDto {
+            available: true,
+            large_text_as_file: true,
+            ..Default::default()
+        };
+        let long = "a".repeat(1001);
+        assert!(pastes_as_file(&long, &on, false));
+        assert!(!pastes_as_file(&"a".repeat(1000), &on, false));
+        // Hermes keeps its own rule; the switch off, or no account, pastes.
+        assert!(!pastes_as_file(&long, &on, true));
+        let off = conduit_protocol::InterfaceSettingsDto {
+            large_text_as_file: false,
+            ..on.clone()
+        };
+        assert!(!pastes_as_file(&long, &off, false));
+        let no_account = conduit_protocol::InterfaceSettingsDto {
+            available: false,
+            ..on
+        };
+        assert!(!pastes_as_file(&long, &no_account, false));
+    }
     use crate::stores::rpc::fake::FakeDaemon;
     use conduit_protocol::Draft;
 

@@ -52,7 +52,7 @@ impl InterfaceStore {
         cx.try_global::<crate::AppState>()
             .map(|s| s.stores.interface.read(cx).settings.clone())
             .filter(|s| s.available)
-            .unwrap_or_default()
+            .unwrap_or_else(without_account)
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -111,6 +111,15 @@ impl InterfaceStore {
             });
         })
         .detach();
+    }
+}
+
+/// What applies with no Open WebUI account: Open WebUI's defaults, except
+/// that your messages show as typed, as Conduit has always shown them.
+pub fn without_account() -> InterfaceSettingsDto {
+    InterfaceSettingsDto {
+        render_markdown_in_user_messages: false,
+        ..Default::default()
     }
 }
 

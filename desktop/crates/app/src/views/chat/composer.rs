@@ -720,16 +720,24 @@ impl ChatComposer {
                     .update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
             }
             DictationEvent::Ended { restore } => {
-                if let Some(base) = self.dictation_base.take()
+                let base = self.dictation_base.take();
+                if let Some(base) = &base
                     && *restore
                 {
-                    self.set_text(&base, window, cx);
+                    self.set_text(base, window, cx);
                 }
                 let placeholder = self.placeholder_now(cx);
                 self.shown_placeholder = placeholder.clone();
                 self.input
                     .update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
                 self.focus_input(window, cx);
+                // Auto-Send (the account's Interface setting): what was
+                // just said goes out as the dictation ends.
+                let auto_send =
+                    crate::stores::interface::InterfaceStore::applied(cx).speech_auto_send;
+                if sends_dictation(base.as_deref(), &self.text(cx), *restore, auto_send) {
+                    self.submit(window, cx);
+                }
                 cx.notify();
             }
         }
@@ -4344,6 +4352,9 @@ impl Render for ChatComposer {
             .aria_label(l10n.desktop_message_field())
             .accessibility_id("composer-input")
             .on_paste(move |item, _, cx| {
+                let interface = crate::stores::interface::InterfaceStore::applied(cx);
+                let hermes = paste_store.read(cx).is_hermes();
+                let file_name = cx.l10n().desktop_pasted_text_file_name();
                 let mut used = false;
                 for entry in item.entries() {
                     match entry {
@@ -4355,6 +4366,18 @@ impl Render for ChatComposer {
                         ClipboardEntry::ExternalPaths(paths) => {
                             let paths = paths.paths().to_vec();
                             paste_store.update(cx, |c, cx| c.add_paths(&paths, cx));
+                            used = true;
+                        }
+                        ClipboardEntry::String(text)
+                            if crate::stores::composer::pastes_as_file(
+                                text.text(),
+                                &interface,
+                                hermes,
+                            ) =>
+                        {
+                            let text = text.text().to_string();
+                            let name = file_name.clone();
+                            paste_store.update(cx, |c, cx| c.add_text_file(name, text, cx));
                             used = true;
                         }
                         ClipboardEntry::String(_) => {}
@@ -4886,6 +4909,13 @@ fn content_with_mentions(text: &str, mentions: &[ComposerMentionDto]) -> InputCo
     out
 }
 
+/// Whether a dictation that just ended sends its message (Auto-Send): it
+/// was dictated into the field (`base` is what the field held before), it
+/// was not cancelled, and it added words.
+pub fn sends_dictation(base: Option<&str>, text: &str, restore: bool, auto_send: bool) -> bool {
+    auto_send && !restore && base.is_some_and(|b| text.trim() != b.trim()) && !text.trim().is_empty()
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -4899,6 +4929,16 @@ mod tests {
     use conduit_protocol::ComposerOptions;
 
     type Seen = Rc<RefCell<Vec<ChatComposerEvent>>>;
+
+    #[test]
+    fn a_dictation_sends_itself_only_with_auto_send_and_new_words() {
+        assert!(sends_dictation(Some("Draft:"), "Draft: plant beans", false, true));
+        assert!(!sends_dictation(Some("Draft:"), "Draft: plant beans", false, false));
+        // Cancelled, nothing said, or not dictated into the field.
+        assert!(!sends_dictation(Some("Draft:"), "Draft:", true, true));
+        assert!(!sends_dictation(Some("Draft:"), "Draft: ", false, true));
+        assert!(!sends_dictation(None, "Typed words", false, true));
+    }
 
     /// A fresh request, as the chat pane runs one: a new composition as it
     /// comes in, then its content.
