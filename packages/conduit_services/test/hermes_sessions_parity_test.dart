@@ -1,0 +1,313 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+import 'support/fake_hermes_gateway.dart';
+
+const _chat = 'local:hermes_stored-1';
+
+/// A Desktop Gateway's sessions in the windows: search, read state,
+/// export and checkpoints.
+void main() {
+  late FakeHermesGateway gateway;
+  late ProviderContainer container;
+  late HermesService hermes;
+
+  setUp(() async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    gateway = await FakeHermesGateway.start();
+    addTearDown(gateway.close);
+    final service = HermesDesktopApiService(
+      config: HermesConfig(
+        enabled: true,
+        baseUrl: gateway.baseUrl,
+        mode: HermesBackendMode.desktopGateway,
+        desktopAuthKind: HermesDesktopAuthKind.legacyToken,
+        desktopCredentials: HermesDesktopCredentials(legacyToken: 'token'),
+      ),
+    );
+    addTearDown(service.close);
+    container = ProviderContainer(
+      overrides: [hermesApiServiceProvider.overrideWith((ref) => service)],
+    );
+    addTearDown(container.dispose);
+    hermes = HermesService(container, events: EventBus());
+    addTearDown(hermes.dispose);
+  });
+
+  /// The gateway's list: [rows], each read or not.
+  void listing(List<Map<String, Object?>> rows) {
+    gateway.rest['GET /api/sessions'] = (uri, _) => (
+      200,
+      {
+        'sessions': uri.queryParameters['archived'] == 'only'
+            ? <Object?>[]
+            : rows,
+      },
+    );
+  }
+
+  /// The PATCH bodies session [id] was sent.
+  List<Map<String, dynamic>> patches(String id) => [
+    for (final (method, uri, body) in gateway.restCalls)
+      if (method == 'PATCH' && uri.path == '/api/sessions/$id')
+        Map<String, dynamic>.from(body as Map),
+  ];
+
+  group('search', () {
+    test('finds sessions in their messages, as chats to open', () async {
+      gateway.rest['GET /api/sessions/search'] = (uri, _) => (
+        200,
+        {
+          'results': [
+            {
+              'session_id': 'tip-2',
+              'title': 'Ferry times',
+              'snippet': 'the >>>ferry<<< leaves at nine',
+              'last_active': 1764498000,
+            },
+          ],
+        },
+      );
+
+      final found = await hermes.search(
+        const HermesSessionSearch(query: 'ferry', limit: 5),
+      );
+
+      expect(found.offered, isTrue);
+      expect(found.hits, const [
+        HermesSessionSearchHitDto(
+          sessionId: 'tip-2',
+          chatId: 'local:hermes_tip-2',
+          title: 'Ferry times',
+          snippet: 'the \u2068ferry\u2069 leaves at nine',
+          updatedAtMs: 1764498000000,
+        ),
+      ]);
+      final (_, asked, _) = gateway.restCalls.single;
+      expect(asked.queryParameters['q'], 'ferry');
+      expect(asked.queryParameters['limit'], '5');
+    });
+
+    test('is not offered by a gateway without it', () async {
+      gateway.rest['GET /api/sessions/search'] = (_, _) =>
+          (404, {'detail': 'Not Found'});
+      final found = await hermes.search(
+        const HermesSessionSearch(query: 'ferry'),
+      );
+      expect(found.offered, isFalse);
+      expect(found.hits, isEmpty);
+    });
+  });
+
+  group('read state', () {
+    test('a session carries its dot where the gateway keeps read state, and '
+        'Mark as Read is kept there', () async {
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times', 'unread': true},
+        {'id': 'stored-2', 'title': 'Tide tables'},
+      ]);
+
+      final listed = await hermes.sessions();
+      expect(
+        {for (final s in listed.sessions) s.id: s.unread},
+        {'stored-1': true, 'stored-2': null},
+      );
+
+      gateway.rest['GET /api/sessions/stored-1/mutation-snapshot'] = (_, _) =>
+          (200, {'exists': true, 'runtime_revision': 3});
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times', 'unread': false},
+      ]);
+      final read = await hermes.update(
+        const HermesSessionUpdate(id: 'stored-1', unread: false),
+      );
+
+      expect(patches('stored-1').single['unread'], isFalse);
+      expect(read.sessions.single.unread, isFalse);
+    });
+
+    test(
+      'Mark as Read is refused where the gateway keeps no read state',
+      () async {
+        listing([
+          {'id': 'stored-2', 'title': 'Tide tables'},
+        ]);
+        await hermes.sessions();
+        await expectLater(
+          hermes.update(
+            const HermesSessionUpdate(id: 'stored-2', unread: true),
+          ),
+          throwsA(
+            isA<RpcError>().having(
+              (e) => e.code,
+              'code',
+              ConduitErrorCodes.unsupported,
+            ),
+          ),
+        );
+        expect(patches('stored-2'), isEmpty);
+      },
+    );
+
+    test('a session on screen is read, and stays read when news lands in '
+        'it', () async {
+      final patched = Completer<void>();
+      gateway.rest['PATCH /api/sessions/stored-1'] = (_, _) {
+        if (!patched.isCompleted) patched.complete();
+        return (200, {'ok': true});
+      };
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times', 'unread': true},
+      ]);
+      await hermes.sessions();
+
+      hermes.setShown('w1/main', _chat);
+      await patched.future;
+
+      expect(patches('stored-1').single['unread'], isFalse);
+      // A turn lands while it is on screen: the gateway says unread, the
+      // list does not.
+      final listed = await hermes.sessions();
+      expect(listed.sessions.single.unread, isFalse);
+    });
+
+    test('a session marked unread on screen keeps its dot until it is '
+        'shown again', () async {
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times', 'unread': false},
+      ]);
+      await hermes.sessions();
+      hermes.setShown('w1/main', _chat);
+
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times', 'unread': true},
+      ]);
+      final marked = await hermes.update(
+        const HermesSessionUpdate(id: 'stored-1', unread: true),
+      );
+      expect(marked.sessions.single.unread, isTrue);
+      expect(patches('stored-1').map((p) => p['unread']), [true]);
+
+      final patched = Completer<void>();
+      gateway.rest['PATCH /api/sessions/stored-1'] = (_, _) {
+        patched.complete();
+        return (200, {'ok': true});
+      };
+      hermes
+        ..setShown('w1/main', null)
+        ..setShown('w1/main', _chat);
+      await patched.future;
+      expect(patches('stored-1').map((p) => p['unread']), [true, false]);
+    });
+  });
+
+  group('a Hermes chat', () {
+    test(
+      'offers its export and its checkpoints on a Desktop Gateway',
+      () async {
+        final abilities = hermes.abilities('stored-1');
+        expect(abilities.export, isTrue);
+        expect(abilities.exportJsonOnly, isTrue);
+        expect(abilities.rollback, isTrue);
+      },
+    );
+
+    test('exports as Hermes Desktop does', () async {
+      gateway.rest['GET /api/sessions/stored-1'] = (_, _) =>
+          (200, {'id': 'stored-1', 'title': 'Ferry times'});
+      gateway.rest['GET /api/sessions/stored-1/messages'] = (uri, _) => (
+        200,
+        {
+          'messages': uri.queryParameters['offset'] == '0'
+              ? [
+                  {'id': 1, 'role': 'user', 'content': 'When is the ferry?'},
+                ]
+              : <Object?>[],
+        },
+      );
+
+      final file = await hermes.export(
+        'stored-1',
+        now: DateTime(2026, 11, 30, 12),
+      );
+
+      expect(file.mimeType, 'application/json');
+      expect(file.fileName, endsWith('.json'));
+      final content = jsonDecode(file.content) as Map;
+      expect(content['session_id'], 'stored-1');
+      expect(content['message_count'], 1);
+    });
+
+    test('lists, compares and restores its checkpoints', () async {
+      gateway.answers['rollback.list'] = (_) => {
+        'enabled': true,
+        'checkpoints': [
+          {
+            'hash': 'b2c3d4e5f6a7',
+            'timestamp': '2026-11-30T10:20:00+00:00',
+            'message': 'before patch notes.md',
+          },
+        ],
+      };
+      gateway.answers['rollback.diff'] = (_) => {
+        'stat': ' notes.md | 2 +-\n 1 file changed',
+        'diff': '--- a/notes.md',
+      };
+      gateway.answers['rollback.restore'] = (_) => {
+        'success': true,
+        'restored_files': ['notes.md'],
+        'history_removed': 0,
+      };
+
+      final list = await hermes.checkpoints(_chat);
+      expect(list.enabled, isTrue);
+      expect(list.checkpoints.single.hash, 'b2c3d4e5f6a7');
+      expect(
+        list.checkpoints.single.takenAtMs,
+        DateTime.utc(2026, 11, 30, 10, 20).millisecondsSinceEpoch,
+      );
+
+      const ref = HermesCheckpointRef(chatId: _chat, hash: 'b2c3d4e5f6a7');
+      final diff = await hermes.checkpointDiff(ref);
+      expect(diff.files, ['notes.md']);
+
+      final restored = await hermes.restoreCheckpoint(ref);
+      expect(restored.success, isTrue);
+      expect(restored.restoredFiles, ['notes.md']);
+      expect(gateway.paramsOf('rollback.restore').single, {
+        'session_id': 'rt-stored-1',
+        'hash': 'b2c3d4e5f6a7',
+        'profile': 'default',
+      });
+    });
+
+    test('another chat is not a Hermes one to restore', () async {
+      await expectLater(
+        hermes.restoreCheckpoint(
+          const HermesCheckpointRef(chatId: 'chat-1', hash: 'b2c3d4e5'),
+        ),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.invalidParams,
+          ),
+        ),
+      );
+    });
+  });
+}

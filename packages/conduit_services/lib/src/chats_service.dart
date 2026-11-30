@@ -1610,6 +1610,18 @@ final class ChatsService {
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
     }
+    // A Hermes session: the gateway's every message, as Hermes Desktop
+    // exports it. It has no Markdown transcript.
+    if (hermesSessionOf(request.chatId) case final sessionId?
+        when _hermes != null) {
+      if (request.format != ChatExportFormat.json) {
+        throw const RpcError(
+          code: ConduitErrorCodes.unsupported,
+          debugMessage: 'a Hermes chat exports as JSON only',
+        );
+      }
+      return _hermes.export(sessionId, now: _now());
+    }
     final conversation = await _load(request.chatId);
     final owner = captureChatMutationOwner(_container, conversation);
     final now = _now();
@@ -1731,9 +1743,9 @@ final class ChatsService {
   /// none: the core reads each change of its stored copy while it shows
   /// ([ShownChats]).
   void setShown(String window, ShownChat request) {
-    _container
-        .read(shownChatsProvider.notifier)
-        .show('$window/${request.view.name}', request.chatId);
+    final view = '$window/${request.view.name}';
+    _container.read(shownChatsProvider.notifier).show(view, request.chatId);
+    _hermes?.setShown(view, request.chatId);
   }
 
   /// A message on one line, without its reasoning and tool-call markup,

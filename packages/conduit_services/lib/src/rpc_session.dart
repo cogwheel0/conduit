@@ -1288,6 +1288,22 @@ class RpcSession {
     );
     _on(ConduitMethodSpecs.hermesHiddenList, (_) => _requireHermes().hidden());
     _on(
+      ConduitMethodSpecs.hermesSessionsSearch,
+      (p) => _requireHermes().search(p),
+    );
+    _on(
+      ConduitMethodSpecs.hermesRollbackList,
+      (p) => _requireHermes().checkpoints(p.id),
+    );
+    _on(
+      ConduitMethodSpecs.hermesRollbackDiff,
+      (p) => _requireHermes().checkpointDiff(p),
+    );
+    _on(
+      ConduitMethodSpecs.hermesRollbackRestore,
+      (p) => _requireHermes().restoreCheckpoint(p),
+    );
+    _on(
       ConduitMethodSpecs.hermesHistoryBranch,
       (p) => _requireTurns().branchHermes(p),
     );

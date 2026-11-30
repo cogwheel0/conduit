@@ -14,6 +14,8 @@ import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart
 import 'package:conduit_core/features/hermes/services/hermes_session_open.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
+import 'package:conduit_core/features/hermes/models/hermes_session_tools.dart';
+import 'package:conduit_core/features/chat/utils/chat_export_file_name.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show activeServerProvider;
@@ -107,6 +109,7 @@ final class HermesService {
     _transcripts.clear();
     _previous.clear();
     _lastRead.clear();
+    _unreadHere.clear();
   }
 
   ProviderSubscription<bool>? _scheduledWatch;
@@ -441,7 +444,70 @@ final class HermesService {
         hidden: session.hidden,
         source: session.source,
         running: _isRunning(session.id),
+        unread: session.unread == null
+            ? null
+            : session.unread! && !_readOnScreen(session),
       );
+
+  // ---------------------------------------------------------------------------
+  // Read state
+  // ---------------------------------------------------------------------------
+
+  /// The session each window's view shows on screen, by `<window>/<view>`.
+  final Map<String, String> _shown = <String, String>{};
+
+  /// Sessions marked unread while on screen: they keep their dot until
+  /// shown again.
+  final Set<String> _unreadHere = <String>{};
+
+  /// Sessions whose read is on its way to the gateway.
+  final Set<String> _reading = <String>{};
+
+  /// [chatId] is what view [view] shows now (null: no chat, or not a
+  /// Hermes one). A session coming on screen is read, as Hermes Desktop
+  /// reads a session it opens, and while on screen it stays read: a turn
+  /// that lands in it is read too.
+  void setShown(String view, String? chatId) {
+    final sessionId = chatId == null ? null : hermesSessionOf(chatId);
+    final before = _shown[view];
+    if (sessionId == null) {
+      _shown.remove(view);
+      return;
+    }
+    if (before == sessionId) return;
+    _shown[view] = sessionId;
+    // Shown again: a mark of unread made while it was on screen is spent.
+    _unreadHere.remove(sessionId);
+    final known = _known[sessionId];
+    if (known != null) _readOnScreen(known);
+  }
+
+  /// Whether [session] is read because it is on screen; reads it on the
+  /// gateway when the gateway says otherwise.
+  bool _readOnScreen(HermesSessionSummary session) {
+    if (session.unread != true ||
+        _unreadHere.contains(session.id) ||
+        !_shown.containsValue(session.id)) {
+      return false;
+    }
+    if (_reading.add(session.id)) {
+      final generation = _serverGeneration;
+      unawaited(() async {
+        try {
+          await _sessions().setUnread(session, false);
+          if (generation != _serverGeneration) return;
+          if (_known[session.id] case final known?) {
+            _known[session.id] = known.copyWith(unread: false);
+          }
+        } on Object {
+          // Read again when it next comes on screen or is listed.
+        } finally {
+          _reading.remove(session.id);
+        }
+      }());
+    }
+    return true;
+  }
 
   /// The sessions the windows have been told of, by id: what an action on
   /// one changes from.
@@ -491,6 +557,22 @@ final class HermesService {
         if (request.pinned case final pinned?) {
           await controller.setPinned(session, pinned);
           session = session.copyWith(pinned: pinned);
+        }
+        if (request.unread case final unread?) {
+          if (session.unread == null) {
+            throw const RpcError(
+              code: ConduitErrorCodes.unsupported,
+              debugMessage: 'this Hermes server keeps no read state',
+            );
+          }
+          // A mark made on screen holds until the session is shown again.
+          if (unread && _shown.containsValue(session.id)) {
+            _unreadHere.add(session.id);
+          } else if (!unread) {
+            _unreadHere.remove(session.id);
+          }
+          await controller.setUnread(session, unread);
+          session = session.copyWith(unread: unread);
         }
         _known[session.id] = session;
         _announce();
@@ -681,13 +763,162 @@ final class HermesService {
   ChatAbilities abilities(String sessionId) {
     final service = _container.read(hermesApiServiceProvider);
     final readOnly = chatState(sessionId).readOnly;
+    final gateway = service is HermesDesktopApiService;
     return ChatAbilities(
       branchFromHere: !readOnly,
-      undoLastTurn: !readOnly && service is HermesDesktopApiService,
+      undoLastTurn: !readOnly && gateway,
+      // A Desktop Gateway keeps every message of a session, which Hermes
+      // Desktop exports as one JSON file.
+      export: gateway,
+      exportJsonOnly: gateway,
+      // Restoring changes files where the session works; another app's
+      // session is left to it.
+      rollback: !readOnly && gateway,
       hermesWork: service != null,
       hermesContext: service != null,
     );
   }
+
+  // ---------------------------------------------------------------------------
+  // Search, export and checkpoints
+  // ---------------------------------------------------------------------------
+
+  /// The Desktop Gateway's full-text search of its sessions. Not offered
+  /// (`offered` false) without one, or when its gateway has no search; an
+  /// answer from a connection no longer in use is dropped.
+  Future<HermesSessionSearchResults> search(HermesSessionSearch request) =>
+      _guard(() async {
+        final service = _container.read(hermesApiServiceProvider);
+        if (service is! HermesDesktopApiService) {
+          return const HermesSessionSearchResults();
+        }
+        final generation = _serverGeneration;
+        final List<HermesSessionSearchHit> hits;
+        try {
+          hits = await service.searchSessions(
+            request.query,
+            limit: request.limit,
+          );
+        } on HermesSessionSearchUnavailable {
+          return const HermesSessionSearchResults();
+        }
+        if (generation != _serverGeneration ||
+            !identical(_container.read(hermesApiServiceProvider), service)) {
+          return const HermesSessionSearchResults();
+        }
+        return HermesSessionSearchResults(
+          offered: true,
+          hits: [
+            for (final hit in hits)
+              HermesSessionSearchHitDto(
+                sessionId: hit.sessionId,
+                chatId: hermesChatId(hit.sessionId),
+                title: hit.title,
+                snippet: hit.snippet,
+                updatedAtMs: hit.updatedAt?.millisecondsSinceEpoch,
+              ),
+          ],
+        );
+      });
+
+  HermesDesktopApiService _gateway() {
+    final service = _container.read(hermesApiServiceProvider);
+    if (service is HermesDesktopApiService) return service;
+    throw const RpcError(
+      code: ConduitErrorCodes.unsupported,
+      debugMessage: 'needs a Desktop Gateway connection',
+    );
+  }
+
+  /// Session [sessionId] as a JSON file, as Hermes Desktop exports one.
+  Future<ChatExportFile> export(String sessionId, {DateTime? now}) =>
+      _guard(() async {
+        final service = _gateway();
+        final title = await titleOf(sessionId);
+        final String content;
+        try {
+          content = await service.exportSession(sessionId, title: title);
+        } on HermesExportTooLarge catch (error) {
+          throw RpcError(
+            code: ConduitErrorCodes.invalidParams,
+            debugMessage: error.toString(),
+          );
+        }
+        return ChatExportFile(
+          fileName: chatExportFileName(
+            title ?? '',
+            now ?? DateTime.now(),
+            'json',
+          ),
+          content: content,
+          mimeType: 'application/json',
+        );
+      });
+
+  /// Hermes chat [chatId]'s checkpoints, newest first.
+  Future<HermesCheckpointList> checkpoints(String chatId) => _guard(() async {
+    final service = _gateway();
+    final list = await service.listCheckpoints(_sessionOfChat(chatId));
+    return HermesCheckpointList(
+      enabled: list.enabled,
+      checkpoints: [
+        for (final checkpoint in list.checkpoints)
+          HermesCheckpointDto(
+            hash: checkpoint.hash,
+            takenAtMs: checkpoint.timestamp?.millisecondsSinceEpoch,
+            message: checkpoint.message,
+          ),
+      ],
+    );
+  });
+
+  /// What restoring a checkpoint of [request.chatId] would change.
+  Future<HermesCheckpointDiffDto> checkpointDiff(HermesCheckpointRef request) =>
+      _guard(() async {
+        final diff = await _gateway().checkpointDiff(
+          _sessionOfChat(request.chatId),
+          request.hash,
+        );
+        return HermesCheckpointDiffDto(
+          stat: diff.stat,
+          diff: diff.diff,
+          files: diff.files,
+        );
+      });
+
+  /// Puts [request.chatId]'s working directory back to a checkpoint, on the
+  /// gateway's machine. Refused for another app's session.
+  Future<HermesCheckpointRestored> restoreCheckpoint(
+    HermesCheckpointRef request,
+  ) => _guard(() async {
+    final sessionId = _sessionOfChat(request.chatId);
+    if (chatState(sessionId).readOnly) {
+      throw const RpcError(
+        code: ConduitErrorCodes.unsupported,
+        debugMessage: 'another Hermes app owns this session',
+      );
+    }
+    final result = await _gateway().restoreCheckpoint(sessionId, request.hash);
+    if (result.historyRemoved > 0) {
+      _transcripts.remove(sessionId);
+      _announceChat(sessionId);
+    }
+    return HermesCheckpointRestored(
+      success: result.success,
+      error: result.success ? null : result.error,
+      restoredFiles: result.restoredFiles,
+      skippedUserEdits: result.skippedUserEdits,
+      historyRemoved: result.historyRemoved,
+    );
+  });
+
+  String _sessionOfChat(String chatId) =>
+      hermesSessionOf(chatId) ??
+      (throw RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        args: <String, String>{'chatId': chatId},
+        debugMessage: 'not a Hermes chat',
+      ));
 
   /// A copy of a session to go on from; answers with the copy.
   Future<HermesSessionDto> fork(String id) => _guard(() async {

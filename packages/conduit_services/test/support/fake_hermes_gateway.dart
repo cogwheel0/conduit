@@ -5,7 +5,8 @@ import 'dart:io';
 /// A Hermes Desktop Gateway on loopback: `/api/status` and the `/api/ws`
 /// JSON-RPC socket, in the shapes a real one answers (Hermes 0.23.3).
 ///
-/// Every request is kept in [calls]. [answers] answers a method with a
+/// Every request is kept in [calls], every REST request in [restCalls];
+/// [rest] answers a REST route. [answers] answers a method with a
 /// fixed result or a function of its params; a method it does not name gets
 /// the defaults (`session.resume` resumes into `rt-<stored id>` with
 /// [contract], anything else an empty object). [event] sends an event to
@@ -19,6 +20,17 @@ final class FakeHermesGateway {
   final int contract;
   final List<(String, Map<String, dynamic>)> calls = [];
   final Map<String, Object? Function(Map<String, dynamic> params)> answers = {};
+
+  /// REST routes by `METHOD /path`: the status and body each answers with,
+  /// from the request's query and decoded body. Anything else answers 200
+  /// with an empty object.
+  final Map<String, (int, Object?) Function(Uri uri, Object? body)> rest = {};
+
+  /// Each REST request (`/api/status` aside) as its method, URI and body.
+  final List<(String, Uri, Object?)> restCalls = [];
+
+  /// What each new socket's `gateway.ready` says.
+  Map<String, Object?> ready = <String, Object?>{};
   final List<WebSocket> _sockets = [];
 
   String get baseUrl => 'http://127.0.0.1:${_server.port}';
@@ -63,16 +75,28 @@ final class FakeHermesGateway {
         jsonEncode({
           'jsonrpc': '2.0',
           'method': 'event',
-          'params': {'type': 'gateway.ready', 'payload': <String, Object?>{}},
+          'params': {'type': 'gateway.ready', 'payload': ready},
         }),
       );
       socket.listen((raw) => _answer(socket, raw));
       return;
     }
-    final body = request.uri.path == '/api/status'
-        ? {'auth_required': false, 'gateway_running': true}
-        : <String, Object?>{};
+    final raw = await utf8.decodeStream(request);
+    final sent = raw.isEmpty ? null : jsonDecode(raw);
+    final route = rest['${request.method} ${request.uri.path}'];
+    if (request.uri.path != '/api/status') {
+      restCalls.add((request.method, request.uri, sent));
+    }
+    final (status, body) =
+        route?.call(request.uri, sent) ??
+        (
+          200,
+          request.uri.path == '/api/status'
+              ? {'auth_required': false, 'gateway_running': true}
+              : <String, Object?>{},
+        );
     request.response
+      ..statusCode = status
       ..headers.contentType = ContentType.json
       ..write(jsonEncode(body));
     await request.response.close();
