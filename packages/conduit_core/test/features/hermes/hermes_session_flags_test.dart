@@ -12,10 +12,17 @@ import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/hermes/services/hermes_set_aside_session_store.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show ChatMessagesNotifier, chatMessagesProvider;
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show ActiveConversationNotifier, activeConversationProvider;
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
@@ -127,6 +134,33 @@ ProviderContainer _container(HermesBackendService service) {
   );
   addTearDown(container.dispose);
   return container;
+}
+
+/// The Hermes chat of session `api_1` open, under the title this app gave
+/// it from its first prompt.
+final class _OpenHermesChat extends ActiveConversationNotifier {
+  @override
+  Conversation? build() => markNativeHermesConversation(
+    Conversation(
+      id: 'local:hermes_api_1',
+      title: 'Is the tide out?',
+      createdAt: DateTime.utc(2030),
+      updatedAt: DateTime.utc(2030),
+      metadata: const {'hermesSessionId': 'api_1'},
+    ),
+  );
+}
+
+final class _ShownReply extends ChatMessagesNotifier {
+  @override
+  List<ChatMessage> build() => [
+    ChatMessage(
+      id: 'reply-1',
+      role: 'assistant',
+      content: 'Low tide is at noon.',
+      timestamp: DateTime.utc(2030),
+    ),
+  ];
 }
 
 /// Preferences whose writes fail while [refuseWrites] is set.
@@ -398,6 +432,46 @@ void main() {
         '"kind":"archived"}',
       );
       check(older).isNotNull().has((r) => r.source, 'source').isNull();
+    });
+
+    test('names the open chat as Hermes lists it, and as it is renamed '
+        'here', () async {
+      var listed = 'Tide pool survey';
+      final routes = _Routes({
+        'GET /api/sessions': (_) => (
+          200,
+          {
+            'data': [
+              {'id': 'api_2', 'title': 'Rock pools'},
+              {'id': 'api_1', 'title': listed},
+            ],
+          },
+        ),
+      });
+      final container = ProviderContainer(
+        overrides: [
+          hermesApiServiceProvider.overrideWithValue(_rest(routes)),
+          activeConversationProvider.overrideWith(_OpenHermesChat.new),
+          chatMessagesProvider.overrideWith(_ShownReply.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      String title() => container.read(activeConversationProvider)!.title;
+
+      await container.read(hermesSessionsProvider.future);
+      check(title()).equals('Tide pool survey');
+
+      listed = 'Sea anemones';
+      await container
+          .read(hermesSessionsProvider.notifier)
+          .rename('api_1', 'Sea anemones');
+      check(title()).equals('Sea anemones');
+      check(
+        routes.called('PATCH', '/api/sessions/api_1').single.body,
+      ).isA<Map>().deepEquals({'title': 'Sea anemones'});
+      check(
+        container.read(activeConversationProvider)!.messages.map((m) => m.id),
+      ).deepEquals(['reply-1']);
     });
 
     test('leaves archived and hidden rows out of the list', () async {

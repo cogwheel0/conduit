@@ -11,6 +11,10 @@ import 'package:synchronized/synchronized.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show chatMessagesProvider;
+import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
+    show chatHermesBotPresentation;
 import 'package:conduit_core/database/database_provider.dart';
 
 import 'package:conduit_core/models/chat_message.dart';
@@ -2366,6 +2370,7 @@ final hermesApiServiceProvider = Provider<HermesBackendService?>((ref) {
       },
     );
     desktopService.startLifecycleObservation(ref.read(appLifecycleProvider));
+    followHermesSessionTitles(ref, desktopService);
     service = desktopService;
   } else {
     service = HermesApiService(config: config);
@@ -2414,6 +2419,15 @@ final hermesDesktopTranscriptChangesProvider =
       return service is HermesDesktopApiService
           ? service.transcriptChanges.map(HermesTranscriptChange.new)
           : const Stream<HermesTranscriptChange>.empty();
+    });
+
+/// Each new title a Desktop gateway gives a session, by its stored id.
+final hermesSessionTitleChangesProvider =
+    StreamProvider<({String sessionId, String title})>((ref) {
+      final service = ref.watch(hermesApiServiceProvider);
+      return service is HermesDesktopApiService
+          ? service.sessionTitleChanges
+          : const Stream<({String sessionId, String title})>.empty();
     });
 
 final hermesDesktopModelsProvider = FutureProvider<List<Model>>((ref) async {
@@ -2693,6 +2707,47 @@ bool hermesSetAsideScopeOfConnection(String scope, String connectionId) {
   }
 }
 
+/// Keeps the session list and the open chat on each title [service] hears
+/// Hermes give a session, for as long as [ref] lives.
+void followHermesSessionTitles(Ref ref, HermesDesktopApiService service) {
+  final titles = service.sessionTitleChanges.listen((change) {
+    ref.invalidate(hermesSessionsProvider);
+    adoptHermesSessionTitle(ref, change.sessionId, change.title);
+  });
+  ref.onDispose(titles.cancel);
+}
+
+/// Gives the open Hermes chat of session [sessionId] the title Hermes has
+/// for it: Hermes's title wins, as Hermes Desktop shows it, and a rename
+/// made here reaches Hermes first. A Bot Chat keeps its bot's name.
+void adoptHermesSessionTitle(Ref ref, String sessionId, String title) {
+  final adopted = title.trim();
+  if (adopted.isEmpty || adopted == kHermesUntitledSessionTitle) return;
+  final active = ref.read(activeConversationProvider);
+  if (active == null ||
+      !isNativeHermesConversation(active) ||
+      active.metadata['hermesSessionId'] != sessionId ||
+      chatHermesBotPresentation(active) != null ||
+      active.title == adopted) {
+    return;
+  }
+  // The shown messages, not the chat's last snapshot of them: a same-chat
+  // update takes its messages as the transcript, and a reply may be
+  // streaming.
+  final shown = ref.read(chatMessagesProvider);
+  ref
+      .read(activeConversationProvider.notifier)
+      .set(
+        inheritNativeHermesConversationProvenance(
+          active,
+          active.copyWith(
+            title: adopted,
+            messages: shown.isEmpty ? active.messages : shown,
+          ),
+        ),
+      );
+}
+
 /// [raw] session rows as summaries, newest first. Rows without an id go.
 List<HermesSessionSummary> _hermesSessionSummaries(
   Iterable<Map<String, dynamic>> raw,
@@ -2723,8 +2778,14 @@ class HermesSessionsController
     final raw = await service.listSessions(
       excludeScheduledRuns: !showScheduled,
     );
+    final sessions = _hermesSessionSummaries(raw);
+    final openId = ref
+        .read(activeConversationProvider)
+        ?.metadata['hermesSessionId'];
+    final open = sessions.where((session) => session.id == openId).firstOrNull;
+    if (open != null) adoptHermesSessionTitle(ref, open.id, open.title);
     return [
-      for (final session in _hermesSessionSummaries(raw))
+      for (final session in sessions)
         if (!session.archived && !session.hidden) session,
     ];
   }
@@ -3371,6 +3432,7 @@ class HermesSessionsController
     await service.renameSession(id, title);
     if (configController.sessionActionAdmissionIsCurrent(admission) &&
         identical(ref.read(hermesApiServiceProvider), service)) {
+      adoptHermesSessionTitle(ref, id, title);
       ref.invalidateSelf();
     }
   }

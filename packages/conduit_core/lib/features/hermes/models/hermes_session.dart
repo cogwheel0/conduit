@@ -2,6 +2,9 @@ import 'package:conduit_core/features/hermes/utils/hermes_time_parsing.dart';
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 
 const int kMaxHermesSessionTitleCharacters = 512;
+
+/// The title a session Hermes has not titled is listed under.
+const String kHermesUntitledSessionTitle = 'Untitled session';
 const int kMaxHermesSessionPreviewCharacters = 4096;
 const int kMaxHermesSessionSourceCharacters = 128;
 
@@ -115,7 +118,7 @@ class HermesSessionSummary {
 
     return HermesSessionSummary(
       id: id,
-      title: rawTitle ?? 'Untitled session',
+      title: rawTitle ?? kHermesUntitledSessionTitle,
       preview: rawPreview,
       source: validateHermesBoundedString(
         json['source'],

@@ -8,6 +8,8 @@ import 'dart:typed_data';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart' as core;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart' as core;
+import 'package:conduit_core/features/hermes/models/hermes_session.dart'
+    show HermesSessionSummary;
 import 'package:conduit_core/features/hermes/models/hermes_room_log.dart'
     as core;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -360,6 +362,18 @@ HermesDesktopApiService _scriptedBotGateway({
 /// a microtask, which runs before this one.
 Future<void> _sent() => Future<void>.microtask(() {});
 
+/// Lists session `s-1` under the title [title] gives at each read.
+final class _ListedSessions extends HermesSessionsController {
+  _ListedSessions(this.title);
+
+  final String Function() title;
+
+  @override
+  Future<List<HermesSessionSummary>> build() async => [
+    HermesSessionSummary(id: 's-1', title: title()),
+  ];
+}
+
 void main() {
   late EventBus events;
   late List<EventEnvelope> seen;
@@ -694,6 +708,46 @@ void main() {
     expect(canonicalRooms.botOf('bc-root')?.title, 'Fern');
     expect(canonicalRooms.botMetadataOf('bc-tip-4')['hermesBotTitle'], 'Fern');
     expect(canonicalRooms.botMetadataOf('bc-root')['hermesBotTitle'], 'Fern');
+  });
+
+  // Hermes names a chat during its turn: the windows read the list and the
+  // chat again once the list has the new title.
+  test('a title Hermes gives a session reaches its windows', () async {
+    final titles = StreamController<({String sessionId, String title})>();
+    addTearDown(titles.close);
+    var listed = 'Is the tide out?';
+    final titled = ProviderContainer(
+      overrides: [
+        hermesApiServiceProvider.overrideWithValue(null),
+        hermesSessionTitleChangesProvider.overrideWith((ref) => titles.stream),
+        hermesSessionsProvider.overrideWith(
+          () => _ListedSessions(() => listed),
+        ),
+      ],
+    );
+    addTearDown(titled.dispose);
+    final hermes = HermesService(titled, events: events);
+    addTearDown(hermes.dispose);
+    await titled.read(hermesSessionsProvider.future);
+    seen.clear();
+
+    listed = 'Tide pool survey';
+    titled.invalidate(hermesSessionsProvider);
+    titles.add((sessionId: 's-1', title: 'Tide pool survey'));
+    await Future<void>.delayed(Duration.zero);
+    await titled.read(hermesSessionsProvider.future);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(
+      seen.map((e) => e.event),
+      containsAll(<String>[
+        ConduitEvents.hermesChanged,
+        ConduitEvents.chatsChanged,
+      ]),
+    );
+    final chat = seen.firstWhere((e) => e.event == ConduitEvents.chatsChanged);
+    expect(ChatsChanged.fromJson(chat.payload).chatId, 'local:hermes_s-1');
+    expect(await hermes.titleOf('s-1'), 'Tide pool survey');
   });
 
   test('openBot surfaces gateway RPC refusal detail and omits detail on disconnect', () async {

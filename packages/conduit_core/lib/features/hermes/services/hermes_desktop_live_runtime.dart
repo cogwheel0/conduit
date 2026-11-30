@@ -113,6 +113,14 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       }
       if (event.type == 'session.info') {
         _adoptWorkingDirectory(event.sessionId, event.payload['cwd']);
+        _adoptSessionTitle(event.sessionId, event.payload['title']);
+      }
+      // Auto-titling names the session by its stored key in the payload.
+      if (event.type == 'session.title') {
+        _adoptSessionTitle(
+          event.payload['session_id']?.toString() ?? event.sessionId,
+          event.payload['title'],
+        );
       }
       _observeBackgroundWorkEvent(event);
       if (event.type == 'approval.responded' ||
@@ -310,6 +318,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     _recordDesktopContract(info);
     final binding = HermesSessionBinding(storedId: stored, runtimeId: runtime);
     _adoptWorkingDirectory(stored, info['cwd']);
+    _adoptSessionTitle(stored, info['title']);
     final profile = _sessionProfiles[storedId];
     if (profile != null) _sessionProfiles[stored] = profile;
     _bindings[storedId] = binding;
@@ -456,6 +465,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     final info = _object(result['info']);
     _recordDesktopContract(info);
     _adoptWorkingDirectory(stored, info['cwd']);
+    _adoptSessionTitle(stored, info['title']);
     if (_canonical) _adoptCanonicalSnapshot(runtime, result);
     final running = result['running'] ?? info['running'];
     if (running is bool) {

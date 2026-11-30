@@ -1898,6 +1898,9 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   void announceFinished() {
     if (announcedFinish || owner.usesOpenWebUiBackend) return;
     announcedFinish = true;
+    // Hermes titles a chat during its turn; a gateway that announces no
+    // title lists it by now.
+    ref.invalidate(hermesSessionsProvider);
     // A stop finishes the stream too; there is no reply to tell about.
     if (registry.wasStopped(cancelToken)) return;
     final connectionId = runConnectionId;

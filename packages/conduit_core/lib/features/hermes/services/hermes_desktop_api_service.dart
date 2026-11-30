@@ -43,7 +43,7 @@ import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart
 import 'package:conduit_core/features/hermes/services/hermes_json_guard.dart';
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart'
-    show kHermesScheduledSessionSource;
+    show kHermesScheduledSessionSource, kMaxHermesSessionTitleCharacters;
 
 part 'hermes_desktop_administration.dart';
 part 'hermes_desktop_audio.dart';
@@ -56,6 +56,7 @@ part 'hermes_desktop_event_projection.dart';
 part 'hermes_desktop_live_runtime.dart';
 part 'hermes_desktop_raw_rest.dart';
 part 'hermes_desktop_rooms.dart';
+part 'hermes_desktop_session_titles.dart';
 part 'hermes_desktop_todos.dart';
 part 'hermes_desktop_turn_runtime.dart';
 part 'hermes_desktop_working_directories.dart';
@@ -430,6 +431,12 @@ final class HermesDesktopApiService
   final Map<String, String> _workingDirectories = {};
   final _workingDirectoryChanges = StreamController<String>.broadcast();
 
+  /// The title Hermes last gave each session (stored id), and which
+  /// session's changed.
+  final LinkedHashMap<String, String> _sessionTitles = LinkedHashMap();
+  final _sessionTitleChanges =
+      StreamController<({String sessionId, String title})>.broadcast();
+
   /// Chats whose subagents or background processes may have changed.
   final _backgroundWorkHints = StreamController<String>.broadcast();
   final _desktopContractChanges = StreamController<int>.broadcast();
@@ -548,6 +555,12 @@ final class HermesDesktopApiService
   /// info gives it when the chat is opened or created.
   Stream<String?> workingDirectoriesFor(String storedId) =>
       _workingDirectoriesFor(storedId);
+
+  /// Each new title Hermes gives a session (by stored id): its own title
+  /// as it names the chat (Hermes titles a chat from its first prompt, then
+  /// better), and a rename.
+  Stream<({String sessionId, String title})> get sessionTitleChanges =>
+      _sessionTitleChanges.stream;
   Stream<int> get desktopContractChanges => _desktopContractChanges.stream;
   Stream<int> desktopContracts() => Stream<int>.multi((controller) {
     final subscription = _desktopContractChanges.stream.listen(
@@ -1021,6 +1034,7 @@ final class HermesDesktopApiService
     unawaited(_transcriptChanges.close());
     unawaited(_todoChanges.close());
     unawaited(_workingDirectoryChanges.close());
+    unawaited(_sessionTitleChanges.close());
     unawaited(_backgroundWorkHints.close());
     unawaited(_desktopContractChanges.close());
     _eventBuffer.clear();
