@@ -143,7 +143,7 @@ impl SizeFields {
 
 /// A side as typed: `Ok(None)` when empty (no limit), `Ok(Some(px))` for a
 /// whole number of pixels from 1 to 16384, `Err` for anything else.
-pub fn parse_side(text: &str) -> Result<Option<i64>, ()> {
+fn parse_side(text: &str) -> Result<Option<i64>, ()> {
     let t = text.trim();
     if t.is_empty() {
         return Ok(None);
@@ -664,7 +664,7 @@ mod tests {
     /// and what is not a size is said so and never clears a saved limit.
     #[gpui_kit::test]
     fn the_size_fields_keep_what_is_typed_and_refuse_what_is_not_a_size(cx: &mut TestAppContext) {
-        cx.update(|cx| crate::views::test_globals(cx));
+        cx.update(crate::views::test_globals);
         let daemon = FakeDaemon::new();
         let saved = |w: Option<i64>, h: Option<i64>| InterfaceSettingsDto {
             available: true,
