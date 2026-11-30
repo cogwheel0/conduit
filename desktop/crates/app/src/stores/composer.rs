@@ -483,6 +483,9 @@ pub struct ComposerStore {
     approval_change: u64,
     /// The change [`Self::approval_confirmed`] answered.
     approval_confirmed_change: u64,
+    /// The latest change was refused: an earlier one confirmed after it is
+    /// the mode the gateway kept, and is shown.
+    approval_refused: bool,
     _approval: Option<Task<()>>,
     /// `@`: the server's users and channels for the query typed.
     pub mention_results: MentionList,
@@ -643,6 +646,7 @@ impl ComposerStore {
             approval_confirmed: None,
             approval_change: 0,
             approval_confirmed_change: 0,
+            approval_refused: false,
             _approval: None,
             mention_results: MentionList::default(),
             channel: None,
@@ -1470,6 +1474,7 @@ impl ComposerStore {
         self.approval_mode = None;
         self.approval_confirmed = None;
         self.approval_change += 1;
+        self.approval_refused = false;
         self._approval = None;
     }
 
@@ -1532,7 +1537,7 @@ impl ComposerStore {
         text: &'a str,
     ) -> Option<(&conduit_protocol::HermesCommandDto, &'a str)> {
         // Commands read for a Hermes chat are no other chat's.
-        if !self.prompts_hermes || !self.is_hermes() {
+        if !self.prompts_hermes || !self.is_hermes_for_certain() {
             return None;
         }
         hermes_command_in(&self.hermes_commands, text)
@@ -1620,6 +1625,7 @@ impl ComposerStore {
     ) -> Task<Result<(), RpcError>> {
         self.approval_change += 1;
         let change = self.approval_change;
+        self.approval_refused = false;
         // A read still out would answer for the mode before this change.
         self._approval = None;
         if let Some(current) = &mut self.approval_mode {
@@ -1641,19 +1647,29 @@ impl ComposerStore {
                 }
                 // Answers may come out of order: an older one never
                 // replaces a newer confirmation.
-                if let Ok(kept) = &result
-                    && change >= s.approval_confirmed_change
-                {
-                    s.approval_confirmed = Some(kept.clone());
-                    s.approval_confirmed_change = change;
-                }
-                // A later change shows its own answer.
+                let confirmed = match &result {
+                    Ok(kept) if change >= s.approval_confirmed_change => {
+                        s.approval_confirmed = Some(kept.clone());
+                        s.approval_confirmed_change = change;
+                        true
+                    }
+                    _ => false,
+                };
+                // A later change shows its own answer; refused already,
+                // it left the gateway with this one.
                 if s.approval_change != change {
+                    if confirmed && s.approval_refused {
+                        s.approval_mode = s.approval_confirmed.clone();
+                        cx.notify();
+                    }
                     return;
                 }
                 match &result {
                     Ok(kept) => s.approval_mode = Some(kept.clone()),
-                    Err(_) => s.approval_mode = s.approval_confirmed.clone(),
+                    Err(_) => {
+                        s.approval_refused = true;
+                        s.approval_mode = s.approval_confirmed.clone();
+                    }
                 }
                 cx.notify();
             });
@@ -1716,6 +1732,17 @@ impl ComposerStore {
             || self
                 .selected_model()
                 .is_some_and(|m| m.id.starts_with("hermes:"))
+    }
+
+    /// [`Self::is_hermes`], going by the model only once the open chat's own
+    /// list has answered: until then the model named is the last chat's.
+    fn is_hermes_for_certain(&self) -> bool {
+        self.chat_id()
+            .is_some_and(|id| id.starts_with("local:hermes_"))
+            || (self.list_answered()
+                && self
+                    .selected_model()
+                    .is_some_and(|m| m.id.starts_with("hermes:")))
     }
 
     /// The agent's skills were read again (Reload Skills) on
@@ -6101,6 +6128,76 @@ mod tests {
             Some("manual"),
             "the earlier answer came last"
         );
+    }
+
+    /// The later of two changes is refused before the earlier one is
+    /// confirmed: the mode shown is the one the gateway kept.
+    #[gpui_kit::test]
+    fn a_refused_approval_change_shows_an_earlier_one_confirmed_after_it(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::HermesApprovalModeGet>(conduit_protocol::HermesApprovalModeDto {
+            available: true,
+            mode: Some("smart".into()),
+        });
+        daemon.on::<methods::HermesApprovalModeSet>(|params| {
+            if params["mode"] == "manual" {
+                return Err(RpcError::new(conduit_protocol::ErrorCode::InvalidParams));
+            }
+            Ok(json!({"available": true, "mode": params["mode"]}))
+        });
+        let store = store(&daemon, Arc::default(), cx);
+        store.update(cx, |s, cx| s.set_options(hermes_options(), cx));
+        cx.run_until_parked();
+        let mode = |cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| {
+                s.approval_mode.as_ref().and_then(|m| m.mode.clone())
+            })
+        };
+        let first = daemon.hold_one::<methods::HermesApprovalModeSet>(0);
+        let off = store.update(cx, |s, cx| s.set_approval_mode("off", None, cx));
+        let manual = store.update(cx, |s, cx| s.set_approval_mode("manual", None, cx));
+        cx.run_until_parked();
+        assert!(cx.foreground_executor().block_test(manual).is_err());
+        assert_eq!(mode(cx).as_deref(), Some("smart"), "the last confirmed");
+        drop(first);
+        cx.run_until_parked();
+        assert!(cx.foreground_executor().block_test(off).is_ok());
+        assert_eq!(mode(cx).as_deref(), Some("off"), "the gateway kept Off");
+    }
+
+    /// A new Hermes chat's commands are not another chat's while that
+    /// chat's own models are still out (the model named is the last chat's).
+    #[gpui_kit::test]
+    fn hermes_commands_wait_for_the_open_chats_own_models(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::DraftsGet>(Draft::default());
+        daemon.on::<methods::HermesCatalog>(|_| {
+            Ok(json!({"commands": [{"name": "new", "action": "newChat"}]}))
+        });
+        daemon.on::<methods::ModelsList>(|_| {
+            Ok(json!({"models": [{"id": "hermes:agent", "name": "Hermes"}],
+                      "selectedId": "hermes:agent"}))
+        });
+        let store = store(&daemon, Arc::default(), cx);
+        store.update(cx, |s, cx| {
+            s.switch_draft(Some(key(None)), "", cx);
+            s.refresh_models(cx);
+        });
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.load_prompts(None, cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert!(s.hermes_command("/new ").is_some()));
+        let held = daemon.hold::<methods::ModelsList>();
+        store.update(cx, |s, cx| {
+            s.switch_draft(Some(key(Some("c2"))), "", cx);
+            s.refresh_models(cx);
+        });
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(!s.list_answered(), "c2's own models are still out");
+            assert!(s.hermes_command("/new ").is_none());
+        });
+        drop(held);
     }
 
     /// A Hermes chat's commands are no other chat's, and its completions

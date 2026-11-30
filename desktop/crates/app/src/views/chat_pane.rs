@@ -116,6 +116,10 @@ pub struct ChatPane {
     pub prompt_card: Entity<crate::views::chat::prompt::PromptCard>,
     /// The open chat's task checklist shows every task.
     tasks_open: bool,
+    /// The side answers' scroll, and how many it last showed: a new one is
+    /// scrolled to (the newest sits nearest the composer).
+    side_tasks_scroll: gpui_kit::ScrollHandle,
+    side_tasks_shown: std::cell::Cell<usize>,
     pub composer_store: Entity<ComposerStore>,
     pub composer: Entity<ChatComposer>,
     pub chat: Option<OpenChat>,
@@ -545,6 +549,8 @@ impl ChatPane {
             approvals,
             prompt_card,
             tasks_open: false,
+            side_tasks_scroll: gpui_kit::ScrollHandle::new(),
+            side_tasks_shown: std::cell::Cell::new(0),
             composer_store,
             composer,
             chat: None,
@@ -1804,7 +1810,8 @@ impl ChatPane {
                 return true;
             }
             "newChat" => window.dispatch_action(Box::new(crate::actions::NewChat), cx),
-            "stop" => self.stop(cx),
+            // The answer, whatever is read aloud meanwhile (Esc stops that).
+            "stop" => self.stop_turn(cx),
             "undo" => {
                 if let Some(chat_id) = &chat_id {
                     crate::views::hermes_sessions::undo(&self.stores, chat_id, cx);
@@ -2393,6 +2400,11 @@ impl ChatPane {
             self.stores.speech.update(cx, |s, cx| s.stop(cx));
             return;
         }
+        self.stop_turn(cx);
+    }
+
+    /// Stops the running answer.
+    fn stop_turn(&mut self, cx: &mut Context<Self>) {
         if let Some(chat) = &self.chat {
             chat.store.update(cx, |s, cx| {
                 if s.is_streaming() {
@@ -3286,6 +3298,26 @@ impl ChatPane {
                 crate::views::chat::hermes_work::side_task_card(task, i, dismiss, &l10n, &t)
             })
             .collect();
+        // However many there are, they take a limited height and scroll,
+        // so the chat keeps its room.
+        let shown = side_tasks.len();
+        if shown > self.side_tasks_shown.get() {
+            self.side_tasks_scroll.scroll_to_bottom();
+        }
+        self.side_tasks_shown.set(shown);
+        let side_tasks = (shown > 0).then(|| {
+            div()
+                .id("hermes-side-tasks")
+                .debug_selector(|| "hermes-side-tasks".into())
+                .flex_none()
+                .flex()
+                .flex_col()
+                .max_h(px(SIDE_TASKS_HEIGHT))
+                .overflow_y_scroll()
+                .track_scroll(&self.side_tasks_scroll)
+                .children(side_tasks)
+                .into_any_element()
+        });
         chip.into_iter().chain(plan).chain(side_tasks).collect()
     }
 
@@ -3356,6 +3388,10 @@ impl ChatPane {
         )
     }
 }
+
+/// The most height the side answers' cards take over the composer before
+/// they scroll: one whole answer and the start of the next.
+pub const SIDE_TASKS_HEIGHT: f32 = 300.;
 
 /// Runs `f` on the main window's chat pane.
 ///
@@ -6668,6 +6704,96 @@ mod tests {
             let sent = daemon.calls::<methods::TurnsSend>();
             assert_eq!(sent.len(), 1);
             assert_eq!(sent[0]["text"], "/stop");
+        }
+
+        /// `/stop` stops the running answer even while another is read
+        /// aloud (Esc stops the reading first; the command names the turn).
+        #[gpui_kit::test]
+        fn the_stop_command_stops_the_answer_while_one_is_read_aloud(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            daemon.on::<methods::HermesCatalog>(|_| {
+                Ok(serde_json::json!({"commands": [{"name": "stop", "action": "stop"}]}))
+            });
+            daemon.returns::<methods::TurnsSend>(
+                serde_json::from_value(serde_json::json!({
+                    "chatId": "local:hermes_s1",
+                    "userMessageId": "m",
+                    "assistantMessageId": "a",
+                }))
+                .unwrap(),
+            );
+            daemon.returns::<methods::TurnsStop>(conduit_protocol::StoppedResult { stopped: true });
+            daemon.on::<methods::SpeechGet>(|_| {
+                Ok(serde_json::json!({"progress": {
+                    "status": "speaking", "reading": 1,
+                    "chatId": "local:hermes_s1", "messageId": "a0",
+                }}))
+            });
+            stores
+                .navigation
+                .update(vcx, |n, cx| n.open("local:hermes_s1", cx));
+            vcx.run_until_parked();
+            pane.update_in(vcx, |p, window, cx| {
+                p.send_text("Plan the trip".into(), vec![], window, cx)
+            });
+            vcx.run_until_parked();
+            stores.speech.update(vcx, |s, cx| s.refresh(cx));
+            vcx.run_until_parked();
+            assert!(stores.speech.read_with(vcx, |s, _| s.is_active()));
+            assert!(
+                pane.read_with(vcx, |p, cx| {
+                    let chat = p.chat.as_ref().expect("the chat is open");
+                    chat.store.read(cx).is_streaming()
+                }),
+                "an answer is running"
+            );
+            pane.update_in(vcx, |p, window, cx| {
+                p.send_text("/stop".into(), vec![], window, cx)
+            });
+            vcx.run_until_parked();
+            assert_eq!(daemon.calls::<methods::TurnsStop>().len(), 1);
+        }
+
+        /// However many side answers there are, their cards take a limited
+        /// height and scroll, so the chat keeps its room.
+        #[gpui_kit::test]
+        fn many_side_answers_leave_the_chat_its_room(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            let next = std::sync::atomic::AtomicUsize::new(0);
+            daemon.on::<methods::HermesWorkAsk>(move |params| {
+                let n = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                Ok(serde_json::json!({
+                    "id": format!("btw_{n}"),
+                    "kind": params["kind"],
+                    "prompt": params["text"],
+                    "text": "The museum was on day two. ".repeat(120),
+                }))
+            });
+            stores
+                .navigation
+                .update(vcx, |n, cx| n.open("local:hermes_s1", cx));
+            vcx.run_until_parked();
+            let hermes = pane.read_with(vcx, |p, cx| {
+                let chat = p.chat.as_ref().expect("the chat is open");
+                chat.store.read(cx).hermes.clone()
+            });
+            for n in 0..12 {
+                hermes
+                    .update(vcx, |h, cx| h.ask("btw", &format!("Question {n}"), cx))
+                    .detach();
+            }
+            vcx.run_until_parked();
+            assert_eq!(hermes.read_with(vcx, |h, _| h.side_tasks().len()), 12);
+            let cards = vcx
+                .debug_bounds("hermes-side-tasks")
+                .expect("the side answers");
+            assert!(
+                cards.size.height <= gpui_kit::px(super::super::SIDE_TASKS_HEIGHT + 0.5),
+                "{cards:?}"
+            );
+            // The cards keep their own height: the list scrolls.
+            let hidden = pane.read_with(vcx, |p, _| p.side_tasks_scroll.max_offset().y);
+            assert!(hidden > gpui_kit::px(0.), "{hidden:?}");
         }
 
         /// A first send whose composition is replaced while it waits (a

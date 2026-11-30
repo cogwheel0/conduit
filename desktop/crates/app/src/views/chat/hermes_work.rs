@@ -361,6 +361,9 @@ pub fn side_task_card(
         .role(Role::Group)
         .aria_label(SharedString::from(format!("{title}, {}", task.prompt)))
         .w_full()
+        // Its own height: the cards' list scrolls, they are not pressed
+        // together.
+        .flex_none()
         .mb(px(8.))
         .px(px(8.))
         .py(px(4.))

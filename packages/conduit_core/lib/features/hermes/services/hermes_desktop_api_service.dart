@@ -442,6 +442,10 @@ final class HermesDesktopApiService
 
   /// Side task answers that came before their task's id, by task id.
   final _earlySideAnswers = <String, String>{};
+
+  /// Side tasks asked of each chat and not yet answered with an id, by
+  /// stored id: each holds a place among the chat's running ones.
+  final _sideTasksAsked = <String, int>{};
   final _sideTaskChanges = StreamController<String>.broadcast();
   final _desktopContractChanges = StreamController<int>.broadcast();
 

@@ -137,29 +137,42 @@ extension HermesDesktopChatCommands on HermesDesktopApiService {
     if (prompt.isEmpty) throw ArgumentError.value(text, 'text', 'is empty');
     final binding = await _resume(storedId);
     // A running task is never dropped (its answer would be lost): past the
-    // limit, no more are asked until one is answered or dismissed.
+    // limit, no more are asked until one is answered or dismissed. One
+    // being asked holds its place, so two asked at once never take one.
     final running =
         _sideTasks[binding.storedId]?.where((task) => task.running).length ?? 0;
-    if (running >= _kMaxHermesSideTasks) {
+    final asked = _sideTasksAsked[binding.storedId] ?? 0;
+    if (running + asked >= _kMaxHermesSideTasks) {
       throw StateError('Too many side questions are still being answered.');
     }
-    final result = _object(
-      await _rpc.request<Object?>(
-        kind == HermesSideTaskKind.btw ? 'prompt.btw' : 'prompt.background',
-        params: {
-          'session_id': binding.runtimeId,
-          'text': prompt,
-          ..._sessionScope(binding.storedId),
-        },
-      ),
-    );
+    _sideTasksAsked[binding.storedId] = asked + 1;
+    final Map<String, dynamic> result;
+    try {
+      result = _object(
+        await _rpc.request<Object?>(
+          kind == HermesSideTaskKind.btw ? 'prompt.btw' : 'prompt.background',
+          params: {
+            'session_id': binding.runtimeId,
+            'text': prompt,
+            ..._sessionScope(binding.storedId),
+          },
+        ),
+      );
+    } finally {
+      final left = (_sideTasksAsked[binding.storedId] ?? 1) - 1;
+      if (left > 0) {
+        _sideTasksAsked[binding.storedId] = left;
+      } else {
+        _sideTasksAsked.remove(binding.storedId);
+      }
+    }
     final id = validateHermesOpaqueIdentifier(result['task_id']);
     if (id == null) {
       throw const FormatException('Hermes returned no task id.');
     }
-    final asked = HermesSideTask(id: id, kind: kind, prompt: prompt);
+    final sent = HermesSideTask(id: id, kind: kind, prompt: prompt);
     final early = _earlySideAnswers.remove(id);
-    final task = early == null ? asked : asked.answered(early);
+    final task = early == null ? sent : sent.answered(early);
     final tasks = _sideTasks.putIfAbsent(
       binding.storedId,
       () => <HermesSideTask>[],

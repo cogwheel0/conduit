@@ -401,6 +401,43 @@ void main() {
       check(tasks.every((t) => t.running)).isTrue();
     });
 
+    test('two asked at once take one free place, not two, and a refused '
+        'one gives its place back', () async {
+      var next = 0;
+      var refuse = false;
+      final gateway = _Gateway()
+        ..handler = (method, _) {
+          if (method != 'prompt.btw') return null;
+          if (refuse) throw const _Refusal(4002, 'busy');
+          return {'task_id': 'btw_${next++}'};
+        };
+      final service = _service(gateway);
+      for (var i = 0; i < 19; i++) {
+        await service.askAside('stored-1', HermesSideTaskKind.btw, 'Q$i');
+      }
+      final first = service.askAside('stored-1', HermesSideTaskKind.btw, 'A');
+      final second = service.askAside('stored-1', HermesSideTaskKind.btw, 'B');
+      await check(second).throws<StateError>();
+      await first;
+      check(gateway.calls('prompt.btw')).length.equals(20);
+      check(service.sideTasksFor('stored-1')).length.equals(20);
+
+      // One answered leaves a place; a refused ask keeps it free for the
+      // next.
+      final answered = service.sideTaskChanges.first;
+      gateway.event('btw.complete', {'task_id': 'btw_0', 'text': 'A0'});
+      await answered;
+      refuse = true;
+      await check(
+        service.askAside('stored-1', HermesSideTaskKind.btw, 'C'),
+      ).throws<Object>();
+      refuse = false;
+      await service.askAside('stored-1', HermesSideTaskKind.btw, 'D');
+      check(
+        service.sideTasksFor('stored-1').where((t) => t.running),
+      ).length.equals(20);
+    });
+
     test('an answer too long to keep whole is kept cut, not blank', () async {
       final gateway = _Gateway()
         ..handler = (method, _) =>
