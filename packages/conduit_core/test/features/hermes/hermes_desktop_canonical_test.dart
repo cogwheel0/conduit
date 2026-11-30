@@ -2151,19 +2151,17 @@ void main() {
       final gateway = _Authority()..title = 'Is the tide out?';
       final service = _service(gateway);
       final seen = <(String, String)>[];
-      final sub = service.sessionTitleChanges.listen(
-        (change) => seen.add((change.sessionId, change.title)),
-      );
+      // Completed by the listener itself, as it takes its first and its
+      // third title.
+      final heard = {1: Completer<void>(), 3: Completer<void>()};
+      final sub = service.sessionTitleChanges.listen((change) {
+        seen.add((change.sessionId, change.title));
+        heard[seen.length]?.complete();
+      });
       addTearDown(sub.cancel);
 
-      // Heard after [seen] has it: listeners are told in the order they
-      // began to listen.
-      final resumed = service.sessionTitleChanges.first;
       await service.pendingDecisionsForSession('local-1');
-      await resumed;
-      final last = service.sessionTitleChanges.firstWhere(
-        (change) => change.sessionId == 'local-other',
-      );
+      await heard[1]!.future;
       // A repeat, an info without a title and an untitled one change
       // nothing.
       gateway.event('session.info', {'title': 'Is the tide out?'});
@@ -2179,7 +2177,7 @@ void main() {
         {'title': 'Rock pools'},
         session: 'local-other',
       );
-      await last;
+      await heard[3]!.future;
 
       check(seen).deepEquals([
         ('local-1', 'Is the tide out?'),
@@ -2210,16 +2208,24 @@ void main() {
       }
 
       final native = open(_NativeHermesChat.new);
-      final bot = open(_BotHermesChat.new);
-      final mixed = open(_MixedChat.new);
-      // The three chats began to listen first, so each has acted on the
-      // title by the time this hears it.
-      final heard = service.sessionTitleChanges.first;
+      final retitled = Completer<void>();
+      native.listen(activeConversationProvider, (_, chat) {
+        if (chat?.title == 'Tide pool survey' && !retitled.isCompleted) {
+          retitled.complete();
+        }
+      });
       gateway.event('session.title', {
         'session_id': 'local-1',
         'title': 'Tide pool survey',
       });
-      await heard;
+      await retitled.future;
+      // A Bot Chat and an Open WebUI chat are offered the same title, as the
+      // listener offers it, and keep theirs.
+      final offer = Provider<void>(
+        (ref) => adoptHermesSessionTitle(ref, 'local-1', 'Tide pool survey'),
+      );
+      final bot = open(_BotHermesChat.new)..read(offer);
+      final mixed = open(_MixedChat.new)..read(offer);
 
       final named = native.read(activeConversationProvider)!;
       check(named.title).equals('Tide pool survey');
