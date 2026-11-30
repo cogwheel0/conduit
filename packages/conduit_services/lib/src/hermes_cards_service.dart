@@ -14,6 +14,8 @@ import 'package:conduit_core/features/hermes/models/hermes_context_usage.dart'
     as core;
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart'
     show HermesDecisionKind;
+import 'package:conduit_core/features/hermes/models/hermes_side_task.dart'
+    as core;
 import 'package:conduit_core/features/hermes/models/hermes_todo.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_background_work_providers.dart'
     hide HermesSubagentRef;
@@ -118,6 +120,13 @@ final class HermesCardsService {
           _changed(watch);
         }),
       ]);
+      final service = _container.read(hermesApiServiceProvider);
+      final sessionId = hermesSessionOf(chatId);
+      if (service is HermesDesktopApiService && sessionId != null) {
+        watch.sideTasks = service.sideTaskChanges.listen((changed) {
+          if (service.isSameChat(sessionId, changed)) _changed(watch);
+        });
+      }
       _watches[chatId] = watch;
       return watch;
     }();
@@ -167,6 +176,7 @@ final class HermesCardsService {
       subscription.close();
     }
     watch.output?.close();
+    unawaited(watch.sideTasks?.cancel());
     watch.closed = true;
     _release(watch.chatId);
   }
@@ -215,6 +225,11 @@ final class HermesCardsService {
         .value;
     final subagentId = watch.outputFor;
     final output = watch.output?.read();
+    final service = _container.read(hermesApiServiceProvider);
+    final sessionId = hermesSessionOf(watch.chatId);
+    final sideTasks = service is HermesDesktopApiService && sessionId != null
+        ? service.sideTasksFor(sessionId)
+        : const <core.HermesSideTask>[];
     return HermesWork(
       chatId: watch.chatId,
       loaded: work != null,
@@ -258,6 +273,103 @@ final class HermesCardsService {
               truncated: output?.tail?.truncated ?? false,
             ),
       workingDirectory: directory,
+      sideTasks: <HermesSideTaskDto>[
+        for (final task in sideTasks) _sideTask(task),
+      ],
+    );
+  }
+
+  static HermesSideTaskDto _sideTask(core.HermesSideTask task) =>
+      HermesSideTaskDto(
+        id: task.id,
+        kind: task.kind.name,
+        prompt: task.prompt,
+        running: task.running,
+        text: task.text,
+        failed: task.failed,
+      );
+
+  // ---------------------------------------------------------------------------
+  // hermes.work.ask, hermes.work.dismiss
+  // ---------------------------------------------------------------------------
+
+  HermesDesktopApiService _desktop() {
+    final service = _container.read(hermesApiServiceProvider);
+    if (service is HermesDesktopApiService) return service;
+    throw const RpcError(
+      code: ConduitErrorCodes.unsupported,
+      debugMessage: 'only a Hermes Desktop Gateway takes this',
+    );
+  }
+
+  /// A side question or background run from [HermesSideTaskStart.chatId];
+  /// its answer comes with the chat's work.
+  Future<HermesSideTaskDto> ask(HermesSideTaskStart request) async {
+    final sessionId = _sessionOf(request.chatId);
+    final kind = core.HermesSideTaskKind.values
+        .where((kind) => kind.name == request.kind)
+        .firstOrNull;
+    final text = request.text.trim();
+    if (kind == null || text.isEmpty) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'a side task needs a kind and words',
+      );
+    }
+    final service = _desktop();
+    return _sideTask(
+      await _guard(() => service.askAside(sessionId, kind, text)),
+    );
+  }
+
+  OkResult dismiss(HermesSideTaskRef request) {
+    final sessionId = _sessionOf(request.chatId);
+    return OkResult(ok: _desktop().dismissSideTask(sessionId, request.taskId));
+  }
+
+  // ---------------------------------------------------------------------------
+  // hermes.completeSlash, hermes.completePath
+  // ---------------------------------------------------------------------------
+
+  /// The gateway's completions for a `/` command's words, in the chat's
+  /// session when [HermesCompleteRequest.chatId] is a Hermes chat.
+  Future<HermesCompletions> completeSlash(HermesCompleteRequest request) =>
+      _completions(
+        request,
+        (service, storedId) =>
+            service.completeSlash(request.text, storedId: storedId),
+      );
+
+  /// The gateway's completions for an `@` word.
+  Future<HermesCompletions> completePath(HermesCompleteRequest request) =>
+      _completions(
+        request,
+        (service, storedId) =>
+            service.completePath(request.text, storedId: storedId),
+      );
+
+  Future<HermesCompletions> _completions(
+    HermesCompleteRequest request,
+    Future<core.HermesCompletions> Function(
+      HermesDesktopApiService service,
+      String? storedId,
+    )
+    complete,
+  ) async {
+    final service = _desktop();
+    final chatId = request.chatId;
+    final storedId = chatId == null ? null : hermesSessionOf(chatId);
+    final result = await _guard(() => complete(service, storedId));
+    return HermesCompletions(
+      items: <HermesCompletionDto>[
+        for (final item in result.items)
+          HermesCompletionDto(
+            text: item.text,
+            display: item.display,
+            meta: item.meta,
+          ),
+      ],
+      replaceFrom: result.replaceFrom,
     );
   }
 
@@ -794,6 +906,9 @@ final class _Watch {
   /// The subagent whose output is read, and its subscription.
   String? outputFor;
   ProviderSubscription<HermesSubagentTailView>? output;
+
+  /// The connection's side task changes, while it is a Desktop Gateway.
+  StreamSubscription<String>? sideTasks;
   HermesWork? last;
   bool scheduled = false;
   bool closed = false;

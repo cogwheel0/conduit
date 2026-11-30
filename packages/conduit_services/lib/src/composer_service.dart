@@ -185,6 +185,8 @@ final class ComposerService {
       // the server would carry their tokens as plain text.
       mentions: openWebUi && !directModel,
       steer: isHermesDesktopComposer(read, model),
+      redirect: composerRedirectAvailable(read, model),
+      hermesPaths: isHermesDesktopComposer(read, model),
       imageConversions: alwaysConvertImageFormats.toList()..sort(),
       compareModels:
           !agentChat && _container.read(comparisonCommandAvailableProvider),

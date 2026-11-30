@@ -1,0 +1,201 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+import 'support/fake_hermes_gateway.dart';
+
+const _chat = 'local:hermes_stored-1';
+
+/// A Hermes chat's `/` commands, side questions, completions and approval
+/// mode, from the window's methods to a Desktop Gateway.
+void main() {
+  late FakeHermesGateway gateway;
+  late ProviderContainer container;
+  late EventBus events;
+  late HermesCardsService cards;
+  late HermesAdminService admin;
+
+  setUp(() async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    gateway = await FakeHermesGateway.start();
+    addTearDown(gateway.close);
+    final service = HermesDesktopApiService(
+      config: HermesConfig(
+        enabled: true,
+        baseUrl: gateway.baseUrl,
+        mode: HermesBackendMode.desktopGateway,
+        desktopAuthKind: HermesDesktopAuthKind.legacyToken,
+        desktopCredentials: HermesDesktopCredentials(legacyToken: 'token'),
+      ),
+    );
+    addTearDown(service.close);
+    container = ProviderContainer(
+      overrides: [hermesApiServiceProvider.overrideWith((ref) => service)],
+    );
+    addTearDown(container.dispose);
+    events = EventBus();
+    cards = HermesCardsService(
+      container,
+      events,
+      hold: (_) async => container,
+      release: (_) {},
+    );
+    admin = HermesAdminService(container);
+    addTearDown(admin.dispose);
+  });
+
+  /// The next `hermes.work.changed` for [_chat] that [test] accepts.
+  Future<HermesWork> workWhere(bool Function(HermesWork work) test) {
+    final found = Completer<HermesWork>();
+    events.tap((event, scope, payload) {
+      if (event != ConduitEvents.hermesWorkChanged || scope != _chat) return;
+      final work = HermesWork.fromJson(payload);
+      if (test(work) && !found.isCompleted) found.complete(work);
+    });
+    return found.future;
+  }
+
+  test('the / menu lists the commands the gateway offers, with what the '
+      'window does for them', () async {
+    gateway.answers['commands.catalog'] = (_) => {
+      'pairs': [
+        ['/btw', 'Ask a side question'],
+        ['/clear', 'Clear screen'],
+        ['/status', 'Show session status'],
+        ['/packing-list', 'Packs a bag'],
+      ],
+      'commands': {
+        '/btw': {'argument_mode': 'text', 'desktop': null},
+        '/clear': {'argument_mode': null, 'desktop': 'terminal'},
+        '/status': {'argument_mode': null, 'desktop': null},
+      },
+      'skills': {
+        '/packing-list': {'usage': 1, 'origin': 'local'},
+      },
+    };
+    final catalog = await admin.catalog();
+    expect(catalog.commands, const <HermesCommandDto>[
+      HermesCommandDto(
+        name: 'btw',
+        description: 'Ask a side question',
+        action: 'btw',
+        argumentMode: 'text',
+      ),
+      HermesCommandDto(name: 'status', description: 'Show session status'),
+      HermesCommandDto(
+        name: 'packing-list',
+        description: 'Packs a bag',
+        skill: true,
+      ),
+    ]);
+  });
+
+  test(
+    'a side question comes with the chat\'s work, then its answer',
+    () async {
+      gateway.answers['prompt.btw'] = (_) => {'task_id': 'btw_1a2b3c'};
+      await cards.watch('w1', const HermesWorkWatch(chatId: _chat));
+
+      final asked = workWhere((work) => work.sideTasks.isNotEmpty);
+      final task = await cards.ask(
+        const HermesSideTaskStart(
+          chatId: _chat,
+          kind: 'btw',
+          text: 'Which day had the museum?',
+        ),
+      );
+      expect(
+        task,
+        const HermesSideTaskDto(
+          id: 'btw_1a2b3c',
+          kind: 'btw',
+          prompt: 'Which day had the museum?',
+        ),
+      );
+      expect((await asked).sideTasks, [task]);
+      expect(gateway.paramsOf('prompt.btw').single, {
+        'profile': 'default',
+        'session_id': 'rt-stored-1',
+        'text': 'Which day had the museum?',
+      });
+
+      final answered = workWhere(
+        (work) => work.sideTasks.any((task) => !task.running),
+      );
+      gateway.event('rt-stored-1', 'btw.complete', {
+        'task_id': 'btw_1a2b3c',
+        'question': 'Which day had the museum?',
+        'text': 'Day one, in the afternoon.',
+      });
+      expect((await answered).sideTasks, [
+        task.copyWith(running: false, text: 'Day one, in the afternoon.'),
+      ]);
+
+      final dismissed = workWhere((work) => work.sideTasks.isEmpty);
+      expect(
+        cards.dismiss(
+          const HermesSideTaskRef(chatId: _chat, taskId: 'btw_1a2b3c'),
+        ),
+        const OkResult(ok: true),
+      );
+      await dismissed;
+    },
+  );
+
+  test('an @ word is completed in the chat\'s session', () async {
+    gateway.answers['complete.path'] = (_) => {
+      'items': [
+        {'text': '@folder:src/models/', 'display': 'models/', 'meta': 'dir'},
+      ],
+    };
+    final result = await cards.completePath(
+      const HermesCompleteRequest(chatId: _chat, text: '@folder:src/mo'),
+    );
+    expect(result.items, const <HermesCompletionDto>[
+      HermesCompletionDto(
+        text: '@folder:src/models/',
+        display: 'models/',
+        meta: 'dir',
+      ),
+    ]);
+    expect(gateway.paramsOf('complete.path').single, {
+      'profile': 'default',
+      'word': '@folder:src/mo',
+      'session_id': 'rt-stored-1',
+    });
+  });
+
+  test('the approval mode is read and set', () async {
+    var mode = 'smart';
+    gateway.answers['config.get'] = (_) => {'value': mode};
+    gateway.answers['config.set'] = (params) {
+      mode = params['value'] as String;
+      return {'value': mode};
+    };
+    expect(
+      await admin.approvalMode(),
+      const HermesApprovalModeDto(available: true, mode: 'smart'),
+    );
+    expect(
+      await admin.setApprovalMode(const HermesApprovalModeSet(mode: 'manual')),
+      const HermesApprovalModeDto(available: true, mode: 'manual'),
+    );
+    expect(mode, 'manual');
+    await expectLater(
+      admin.setApprovalMode(const HermesApprovalModeSet(mode: 'always')),
+      throwsA(isA<RpcError>()),
+    );
+  });
+}

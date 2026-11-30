@@ -2363,7 +2363,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
       final accepted = await session.scope.container
           .read(hermesBusyTurnControllerProvider)
           .submit(
-            action: request.steer
+            action: request.redirect
+                ? HermesBusyTurnAction.redirect
+                : request.steer
                 ? HermesBusyTurnAction.steer
                 : HermesBusyTurnAction.sendNext,
             text: text,
