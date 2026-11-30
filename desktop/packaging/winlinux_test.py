@@ -688,5 +688,29 @@ class Icons(unittest.TestCase):
                 winlinux.ico([bad])
 
 
+WORKFLOWS = HERE.parent.parent / ".github" / "workflows"
+
+
+def apt_packages(workflow, job):
+    """The packages `job` in `workflow` installs with apt-get."""
+    text = (WORKFLOWS / workflow).read_text(encoding="utf-8")
+    start = re.search(rf"^  {re.escape(job)}:$", text, re.MULTILINE)
+    assert start, f"{workflow} has no job {job}"
+    end = re.search(r"^  [a-z][a-z0-9-]*:$", text[start.end():], re.MULTILINE)
+    block = text[start.end(): start.end() + end.start()] if end else text[start.end():]
+    packages = set()
+    for run in re.finditer(r"apt-get install -y --no-install-recommends((?:[^\n]*\\\n)*[^\n]*)", block):
+        packages.update(t for t in run.group(1).replace("\\", " ").split() if not t.startswith("-"))
+    return packages
+
+
+class SmokePackages(unittest.TestCase):
+    def test_the_release_linux_smoke_installs_what_ci_does(self):
+        # The release workflow runs the same packaging/linux/smoke.sh as
+        # desktop.yml's install smoke, so it needs the same tools.
+        missing = apt_packages("desktop.yml", "install-linux") - apt_packages("release-desktop.yml", "smoke-linux")
+        self.assertEqual(missing, set(), "release-desktop.yml's smoke-linux lacks what smoke.sh needs")
+
+
 if __name__ == "__main__":
     unittest.main()
