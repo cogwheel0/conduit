@@ -4140,6 +4140,38 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       ),
     ),
   ),
+  'answerRef': const AnswerRef(chatId: 'chat-9a2e4d1b', messageId: 'msg-a1'),
+  'answerText': const AnswerText(
+    text: r'A 3 m liner ($40) covers the 2 m pond, see [1].',
+  ),
+  'answerTextNone': const AnswerText(),
+  'editAnswer': const EditAnswer(
+    chatId: 'chat-9a2e4d1b',
+    messageId: 'msg-a1',
+    text: 'A 3 m liner covers the 2 m pond with overlap.',
+  ),
+  'editAnswerAsCopy': const EditAnswer(
+    chatId: 'chat-9a2e4d1b',
+    messageId: 'msg-a1',
+    text: 'A 3 m liner covers the 2 m pond with overlap.',
+    asCopy: true,
+  ),
+  'addMessagePair': const AddMessagePair(
+    chatId: 'chat-9a2e4d1b',
+    text: 'How deep should the marginal shelf be?',
+    model: 'pond-helper',
+  ),
+  'messagePairAdded': const MessagePairAdded(
+    questionId: 'msg-q2',
+    answerId: 'msg-a2',
+    chat: ChatDetail(
+      summary: ChatSummary(
+        id: 'chat-9a2e4d1b',
+        title: 'Pond liner sizes',
+        updatedAtMs: 1758412900000,
+      ),
+    ),
+  ),
   'mergeTurn': const MergeTurn(
     chatId: 'chat-9a2e4d1b',
     messageId: 'msg-a1',
@@ -5827,6 +5859,13 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'deleteMessages': DeleteMessages.fromJson,
       'messagesDeletedDryRun': MessagesDeleted.fromJson,
       'messagesDeleted': MessagesDeleted.fromJson,
+      'answerRef': AnswerRef.fromJson,
+      'answerText': AnswerText.fromJson,
+      'answerTextNone': AnswerText.fromJson,
+      'editAnswer': EditAnswer.fromJson,
+      'editAnswerAsCopy': EditAnswer.fromJson,
+      'addMessagePair': AddMessagePair.fromJson,
+      'messagePairAdded': MessagePairAdded.fromJson,
       'mergeTurn': MergeTurn.fromJson,
       'mergeStarted': MergeStarted.fromJson,
       'mergeProgress': MergeProgress.fromJson,

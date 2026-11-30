@@ -142,6 +142,36 @@ mixin _ChatsRawApi on _ApiServiceBase {
     return map;
   }
 
+  /// POST `/api/v1/chats/{id}/clone` body `{}` -- the raw `ChatResponse` of
+  /// a copy of the whole chat ("Clone of …", every branch, in the same
+  /// folder), as Open WebUI's Clone makes it.
+  ///
+  /// Sent exactly once, with the [authSnapshot] the caller captured. Every HTTP
+  /// failure is rethrown for the caller to classify, as [forkChatRaw]'s are
+  /// (403 no `chat.import`, 401 not the account's chat).
+  Future<Map<String, dynamic>> cloneChatRaw(
+    String id, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    DebugLogger.log('clone-raw', scope: 'api/chat', data: {'id': id});
+    final response = await _dio.post(
+      '/api/v1/chats/$id/clone',
+      data: const <String, dynamic>{},
+      options: _withAuthSnapshot(
+        Options(responseType: ResponseType.bytes),
+        authSnapshot,
+      ),
+    );
+    final map = await _decodeChatEnvelopeResponse(
+      response.data,
+      'cloneChatRaw $id',
+    );
+    if (map['id'] is! String || (map['id'] as String).isEmpty) {
+      throw FormatException('cloneChatRaw $id: response without a chat id');
+    }
+    return map;
+  }
+
   /// Decodes a `ChatResponse` body, off the UI isolate when it is large. Throws
   /// [FormatException] unless the body is a JSON object.
   Future<Map<String, dynamic>> _decodeChatEnvelopeResponse(

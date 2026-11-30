@@ -755,6 +755,11 @@ abstract final class ConduitMethodSpecs {
     params: ForkChat.fromJson,
     result: ChatForked.fromJson,
   );
+  static const chatsClone = ConduitMethodSpec<ChatRef, ChatForked>(
+    ConduitMethods.chatsClone,
+    params: ChatRef.fromJson,
+    result: ChatForked.fromJson,
+  );
   static const chatsExport = ConduitMethodSpec<ExportChat, ChatExportFile>(
     ConduitMethods.chatsExport,
     params: ExportChat.fromJson,
@@ -788,6 +793,22 @@ abstract final class ConduitMethodSpecs {
         ConduitMethods.messagesDelete,
         params: DeleteMessages.fromJson,
         result: MessagesDeleted.fromJson,
+      );
+  static const messagesAnswerText = ConduitMethodSpec<AnswerRef, AnswerText>(
+    ConduitMethods.messagesAnswerText,
+    params: AnswerRef.fromJson,
+    result: AnswerText.fromJson,
+  );
+  static const messagesEditAnswer = ConduitMethodSpec<EditAnswer, ChatResult>(
+    ConduitMethods.messagesEditAnswer,
+    params: EditAnswer.fromJson,
+    result: ChatResult.fromJson,
+  );
+  static const messagesAddPair =
+      ConduitMethodSpec<AddMessagePair, MessagePairAdded>(
+        ConduitMethods.messagesAddPair,
+        params: AddMessagePair.fromJson,
+        result: MessagePairAdded.fromJson,
       );
 
   // models.*, composer.*, prompts.*
@@ -2655,12 +2676,16 @@ abstract final class ConduitMethodSpecs {
         chatsUnshare,
         chatsShared,
         chatsFork,
+        chatsClone,
         chatsExport,
         chatsGenerateTitle,
         chatsMarkUnread,
         chatsSetShown,
         chatsSaveTemporary,
         messagesDelete,
+        messagesAnswerText,
+        messagesEditAnswer,
+        messagesAddPair,
         modelsList,
         modelsSelect,
         modelsSetPinned,

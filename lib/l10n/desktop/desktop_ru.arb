@@ -466,6 +466,7 @@
       }
     }
   },
+  "desktopHermesFilesUnavailable": "В чат Hermes пока нельзя прикреплять файлы.",
   "desktopAttachmentsUploading": "Дождитесь окончания загрузки вложений",
   "desktopAlreadyGenerating": "Дождитесь окончания текущего ответа или остановите его.",
   "desktopPreviousAnswer": "Предыдущий ответ",
@@ -2031,6 +2032,9 @@
   "desktopHermesBackgroundTask": "Фоновая задача",
   "desktopHermesSideAnswering": "Отвечает…",
   "desktopNoCommandsMatch": "Нет подходящих команд.",
+  "desktopEditAnswerLabel": "Изменить ответ",
+  "desktopSaveAsCopy": "Сохранить как копию",
+  "desktopGenerateMessagePair": "Сгенерировать пару сообщений",
   "desktopTagsNone": "Нет тегов",
   "desktopTagsOther": "Другие теги",
   "desktopSharedChatsSection": "Общие чаты",

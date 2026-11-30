@@ -50,14 +50,14 @@ use std::rc::Rc;
 
 use conduit_daemon::RpcError;
 use conduit_protocol::{
-    AcceptedResult, ChatAbilities, ChatCurrent, ChatDetail, ChatFileDto, ChatForked,
-    ChatMessageDto, ChatPromptAnswer, ChatPromptAnswerItem, ChatPromptDecision, ChatPromptDto,
-    ChatPromptRef, ChatPromptState, ChatRef, ChatSourceDto, ChatTaskDto, ChatUsageDto,
-    ComposerMentionDto, ContextAttachmentDto, DeleteMessages, EditTurn, Event, ForkChat,
-    KnowledgeSummary, McpAppEvent, MergeProgress, MergeTurn, MessageBlockDto, MessageBlockKind,
-    QueueAdd, QueueDraftRef, QueueEdit, QueueSendNowResult, QueueState, QueuedCompletionDto,
-    QueuedTurnRef, RateTurn, RegenerateTurn, SendTurn, SendTurnAccepted, SteerResult, SteerTurn,
-    StopTurn, events, methods,
+    AcceptedResult, AddMessagePair, AnswerRef, AnswerText, ChatAbilities, ChatCurrent, ChatDetail,
+    ChatFileDto, ChatForked, ChatMessageDto, ChatPromptAnswer, ChatPromptAnswerItem,
+    ChatPromptDecision, ChatPromptDto, ChatPromptRef, ChatPromptState, ChatRef, ChatSourceDto,
+    ChatTaskDto, ChatUsageDto, ComposerMentionDto, ContextAttachmentDto, DeleteMessages,
+    EditAnswer, EditTurn, Event, ForkChat, KnowledgeSummary, McpAppEvent, MergeProgress, MergeTurn,
+    MessageBlockDto, MessageBlockKind, QueueAdd, QueueDraftRef, QueueEdit, QueueSendNowResult,
+    QueueState, QueuedCompletionDto, QueuedTurnRef, RateTurn, RegenerateTurn, SendTurn,
+    SendTurnAccepted, SteerResult, SteerTurn, StopTurn, events, methods,
 };
 use gpui_kit::{
     App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Subscription, Task, WeakEntity,
@@ -361,6 +361,8 @@ pub struct RowItem {
     /// A question the server holds until a reply still running in the chat
     /// ends, and answers then.
     pub held: bool,
+    /// The answer is open for editing in place.
+    pub editing: bool,
 }
 
 /// One model's answer in a Compare Models row.
@@ -380,6 +382,62 @@ pub enum Role {
     #[default]
     User,
     Assistant,
+}
+
+/// `text` without the blank lines before it and the blank space after it,
+/// its first line's indentation kept.
+fn without_blank_edges(text: &str) -> &str {
+    let text = text.trim_end();
+    let start = text
+        .char_indices()
+        .take_while(|(_, c)| c.is_whitespace())
+        .filter(|(_, c)| *c == '\n')
+        .last()
+        .map_or(0, |(i, _)| i + 1);
+    &text[start..]
+}
+
+/// The edits open in each chat, by chat id, kept while another chat is
+/// shown: a chat opened again gets them back. Dropped when another account
+/// takes charge ([`forget_held_edits`]).
+#[derive(Default)]
+pub struct HeldEdits {
+    edits: HashMap<String, Edits>,
+    /// Bumped by each account change: a store made before it (one still
+    /// open, or a save still out) holds nothing for the account now in
+    /// charge.
+    epoch: u64,
+}
+
+impl gpui_kit::Global for HeldEdits {}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Edits {
+    answer: Option<String>,
+    answer_target: Option<String>,
+    answer_original: Option<String>,
+    answer_draft: Option<String>,
+    question: Option<(String, String)>,
+    parked_questions: HashMap<String, String>,
+}
+
+/// Another account is in charge: no chat's open edits carry over, and no
+/// store made before writes one back.
+pub fn forget_held_edits(cx: &mut App) {
+    let held = cx.default_global::<HeldEdits>();
+    held.edits.clear();
+    held.epoch += 1;
+}
+
+/// What a change's reply did to the transcript.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Adoption {
+    /// The chat it answered with is shown.
+    Adopted,
+    /// It landed, with no chat to show here.
+    Accepted,
+    /// The daemon refused it.
+    Refused,
 }
 
 /// What a failed action was, for the window's notice.
@@ -605,6 +663,31 @@ pub struct ChatStore {
     /// A version chosen while a switch was on its way: made the chat's once
     /// that one has landed (the last choice wins).
     queued_version: Option<String>,
+    /// The answer edited in place (its row's key), if one is.
+    editing_answer: Option<String>,
+    /// The answer the edit saves to (the version whose text filled the
+    /// field), and its words as stored when the edit opened or last saved.
+    answer_target: Option<String>,
+    answer_original: Option<String>,
+    /// The text in the answer's field now: kept here, not only in the row,
+    /// which the transcript may drop.
+    answer_draft: Option<String>,
+    /// [`HeldEdits::epoch`] when this store was made.
+    held_epoch: u64,
+    /// A message being edited in place, with what its field holds now.
+    question_edit: Option<(String, String)>,
+    /// What was typed in the edits of messages on a branch no longer shown,
+    /// by message: kept until Edit opens that message again or its edit
+    /// ends. One message is edited at a time; these wait their turn.
+    parked_questions: HashMap<String, String>,
+    /// A Save of the answer being edited is on its way: another waits.
+    saving_answer: bool,
+    /// Bumped whenever the answer being edited is opened, asked for or
+    /// closed: a read of an answer's words that answers after another of
+    /// these opens nothing.
+    answer_edit_round: u64,
+    /// A message pair is on its way: another waits.
+    adding_pair: bool,
     /// Open WebUI's question or approval waiting in this chat.
     pub prompt: Option<ChatPromptDto>,
     /// Its answer is on its way.
@@ -679,6 +762,16 @@ impl ChatStore {
             merge: None,
             switching: false,
             queued_version: None,
+            editing_answer: None,
+            answer_target: None,
+            answer_original: None,
+            answer_draft: None,
+            held_epoch: 0,
+            question_edit: None,
+            parked_questions: HashMap::new(),
+            saving_answer: false,
+            answer_edit_round: 0,
+            adding_pair: false,
             prompt: None,
             prompt_busy: false,
             prompt_failed: false,
@@ -697,6 +790,17 @@ impl ChatStore {
             switches: None,
         };
         store.queue.chat_id = store.chat_id.clone();
+        // Edits left open when this chat was last shown come back.
+        let held = cx.default_global::<HeldEdits>();
+        store.held_epoch = held.epoch;
+        if let Some(held) = held.edits.get(&store.chat_id).cloned() {
+            store.editing_answer = held.answer;
+            store.answer_target = held.answer_target;
+            store.answer_original = held.answer_original;
+            store.answer_draft = held.answer_draft;
+            store.question_edit = held.question;
+            store.parked_questions = held.parked_questions;
+        }
         store.resubscribe(cx);
         store.fetch(cx);
         store.refresh_queue(cx);
@@ -1762,6 +1866,14 @@ impl ChatStore {
 
     /// The row's view model.
     pub fn item(&self, row: Row) -> Option<RowItem> {
+        let mut item = self.item_as_stored(row)?;
+        item.editing = item.role == Role::Assistant
+            && item.stored
+            && self.editing_answer.as_deref() == Some(item.key.as_str());
+        Some(item)
+    }
+
+    fn item_as_stored(&self, row: Row) -> Option<RowItem> {
         let last_answer = self.last_answer_row() == Some(row);
         match row {
             Row::Stored(i) => {
@@ -1865,6 +1977,7 @@ impl ChatStore {
                     siblings: m.sibling_ids.clone(),
                     queued: if assistant { m.queued.clone() } else { None },
                     held: !assistant && m.held,
+                    editing: false,
                 })
             }
             Row::Pending => {
@@ -2447,6 +2560,7 @@ impl ChatStore {
             code_interpreter: switches.as_ref().map(|s| s.code_interpreter),
             tool_ids: switches.map(|s| s.tool_ids),
         });
+        let edited = message_id.to_string();
         let pending = PendingMessage {
             replaces: Some(message_id.to_string()),
             ..PendingMessage::new(text)
@@ -2459,6 +2573,7 @@ impl ChatStore {
             let _ = this.update(cx, |s, cx| {
                 match result {
                     Ok(accepted) => {
+                        s.end_question_edit(&edited, cx);
                         s.pending = Some(PendingMessage {
                             message_id: Some(accepted.user_message_id.clone()),
                             ..pending
@@ -2476,6 +2591,373 @@ impl ChatStore {
             });
         })
         .detach();
+    }
+
+    /// The answer edited in place now, by its row's key.
+    pub fn editing_answer(&self) -> Option<&str> {
+        self.editing_answer.as_deref()
+    }
+
+    /// Answer `target`'s words as stored (`messages.answerText`), for Save
+    /// as Note; none where the daemon keeps no such copy, or its words are
+    /// split around tool calls.
+    pub fn stored_answer_text(&self, target: &str, cx: &mut Context<Self>) -> Task<Option<String>> {
+        let call = self.rpc.call::<methods::MessagesAnswerText>(&AnswerRef {
+            chat_id: self.chat_id.clone(),
+            message_id: target.to_string(),
+        });
+        cx.background_spawn(async move { call.await.ok().and_then(|r| r.text) })
+    }
+
+    /// Edit on the answer in row `key`, showing version `target`: its words
+    /// as stored are read (`messages.answerText`, never the blocks' display
+    /// markdown, which escapes and links them), then the field opens with
+    /// them. Words split around tool calls are edited on the web.
+    pub fn open_answer_edit(&mut self, key: &str, target: &str, cx: &mut Context<Self>) {
+        if !self.can_branch() || !self.abilities().branch {
+            return;
+        }
+        let call = self.rpc.call::<methods::MessagesAnswerText>(&AnswerRef {
+            chat_id: self.chat_id.clone(),
+            message_id: target.to_string(),
+        });
+        let (asked, key, target) = (self.chat_id.clone(), key.to_string(), target.to_string());
+        self.answer_edit_round += 1;
+        let round = self.answer_edit_round;
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                // Another answer was opened, asked for or closed since: its
+                // field and words are not taken over by this late read.
+                if s.chat_id != asked || s.answer_edit_round != round {
+                    return;
+                }
+                match result {
+                    Ok(AnswerText { text: Some(text) }) => {
+                        s.begin_answer_edit(&key, &target, text, cx)
+                    }
+                    Ok(AnswerText { text: None }) => cx.emit(ChatStoreEvent::Failed {
+                        action: ChatAction::Branch,
+                        error: "the answer's words are split around tool calls".into(),
+                        reason: Some("unavailable".into()),
+                    }),
+                    Err(e) => s.failed(ChatAction::Branch, &e, cx),
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Opens answer `key` for editing in place, saving to `target`, whose
+    /// words as stored are `stored`; another one being edited closes.
+    pub fn begin_answer_edit(
+        &mut self,
+        key: &str,
+        target: &str,
+        stored: String,
+        cx: &mut Context<Self>,
+    ) {
+        if self.can_branch() && self.abilities().branch {
+            self.answer_edit_round += 1;
+            self.editing_answer = Some(key.to_string());
+            self.answer_target = Some(target.to_string());
+            self.answer_draft = Some(stored.clone());
+            self.answer_original = Some(stored);
+            self.hold_edits(cx);
+            self.rebuild(cx);
+        }
+    }
+
+    /// Closes the answer being edited, keeping it as it was.
+    pub fn end_answer_edit(&mut self, cx: &mut Context<Self>) {
+        self.answer_edit_round += 1;
+        self.answer_draft = None;
+        self.answer_target = None;
+        self.answer_original = None;
+        if self.editing_answer.take().is_some() {
+            self.hold_edits(cx);
+            self.rebuild(cx);
+        }
+    }
+
+    /// Whether a message other than `key` is being edited: one message is
+    /// edited at a time. Not an edit left on a branch no longer shown (the
+    /// chat is read and none of its messages is that one), which does not
+    /// keep the messages shown now from being edited.
+    pub fn edits_another_question(&self, key: &str) -> bool {
+        self.question_edit.as_ref().is_some_and(|(held, _)| {
+            let left_behind =
+                self.detail.is_some() && !self.messages().iter().any(|m| m.id == *held);
+            held != key && !left_behind
+        })
+    }
+
+    /// The message being edited in place, and what its field holds.
+    pub fn question_edit(&self) -> Option<(&str, &str)> {
+        self.question_edit
+            .as_ref()
+            .map(|(key, text)| (key.as_str(), text.as_str()))
+    }
+
+    /// Message `key`'s field holds `text`.
+    pub fn set_question_edit(&mut self, key: &str, text: String, cx: &mut Context<Self>) {
+        // Another message's edit (left on a branch no longer shown, or it
+        // would have kept this one from opening) keeps its words aside.
+        if let Some((held, words)) = self.question_edit.take()
+            && held != key
+        {
+            self.parked_questions.insert(held, words);
+        }
+        self.parked_questions.remove(key);
+        self.question_edit = Some((key.to_string(), text));
+        self.hold_edits(cx);
+    }
+
+    /// What was typed in message `key`'s edit and kept: the edit open now,
+    /// or one set aside while its message was not shown.
+    pub fn kept_question_edit(&self, key: &str) -> Option<&str> {
+        match &self.question_edit {
+            Some((held, words)) if held == key => Some(words),
+            _ => self.parked_questions.get(key).map(String::as_str),
+        }
+    }
+
+    /// Message `key` is no longer edited (sent, or cancelled).
+    pub fn end_question_edit(&mut self, key: &str, cx: &mut Context<Self>) {
+        let parked = self.parked_questions.remove(key).is_some();
+        let open = self.question_edit.as_ref().is_some_and(|(k, _)| k == key);
+        if open {
+            self.question_edit = None;
+        }
+        if open || parked {
+            self.hold_edits(cx);
+        }
+    }
+
+    /// Keeps this chat's open edits for when it is opened again: a chat's
+    /// store is made anew each time it is shown.
+    fn hold_edits(&self, cx: &mut App) {
+        let held = Edits {
+            answer: self.editing_answer.clone(),
+            answer_target: self.answer_target.clone(),
+            answer_original: self.answer_original.clone(),
+            answer_draft: self.answer_draft.clone(),
+            question: self.question_edit.clone(),
+            parked_questions: self.parked_questions.clone(),
+        };
+        let all = cx.default_global::<HeldEdits>();
+        // Made under an account no longer in charge: nothing of it is kept.
+        if all.epoch != self.held_epoch {
+            return;
+        }
+        if held == Edits::default() {
+            all.edits.remove(&self.chat_id);
+        } else {
+            all.edits.insert(self.chat_id.clone(), held);
+        }
+    }
+
+    /// What the answer's field holds now, if it was typed in.
+    pub fn answer_draft(&self) -> Option<&str> {
+        self.answer_draft.as_deref()
+    }
+
+    /// The answer's field changed to `text`.
+    pub fn set_answer_draft(&mut self, text: String, cx: &mut Context<Self>) {
+        if self.editing_answer.is_some() {
+            self.answer_draft = Some(text);
+            self.hold_edits(cx);
+        }
+    }
+
+    /// Save (or, `as_copy`, Save as Copy) pressed on the answer field
+    /// holding `text`: saved to the answer whose words filled the field. A
+    /// text left as stored just closes the field (stored words compared with
+    /// stored words). Not while a save is still out: the words stored are
+    /// then of before that save, so the field and its words stay until it
+    /// lands and Save can tell what changed.
+    pub fn save_answer_field(&mut self, text: &str, as_copy: bool, cx: &mut Context<Self>) {
+        if self.saving_answer {
+            return;
+        }
+        let Some(target) = self
+            .answer_target
+            .clone()
+            .or_else(|| self.editing_answer.clone())
+        else {
+            return;
+        };
+        // Blank lines around the words go; the first line's indentation
+        // stays (an indented code block stays one).
+        let text = without_blank_edges(text);
+        let stored = self.answer_original.as_deref().map(without_blank_edges);
+        if text.is_empty() || (Some(text) == stored && !as_copy) {
+            self.end_answer_edit(cx);
+        } else {
+            self.edit_answer(&target, text.to_string(), as_copy, cx);
+        }
+    }
+
+    /// Save, or (`as_copy`) Save as Copy, on answer `answer_id` edited to
+    /// `text` (`messages.editAnswer`): the chat the daemon answers with
+    /// shows, with the copy as the version shown.
+    pub fn edit_answer(
+        &mut self,
+        answer_id: &str,
+        text: String,
+        as_copy: bool,
+        cx: &mut Context<Self>,
+    ) {
+        // The field and its text stay open until the save lands: a chat
+        // busy answering, or a refused save, loses nothing.
+        if self.saving_answer || !self.can_branch() || text.trim().is_empty() {
+            return;
+        }
+        let saved_text = text.clone();
+        let call = self.rpc.call::<methods::MessagesEditAnswer>(&EditAnswer {
+            chat_id: self.chat_id.clone(),
+            message_id: answer_id.to_string(),
+            text,
+            as_copy,
+        });
+        self.saving_answer = true;
+        // The field this save closes: the one it was made from, with the
+        // words it sent. Another answer opened meanwhile, or words typed
+        // since, stay.
+        let editing = self.editing_answer.clone();
+        self.answer_draft = Some(saved_text);
+        let saved = (editing, self.answer_draft.clone());
+        let asked = self.chat_id.clone();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await.map(|r| r.chat);
+            let _ = this.update(cx, |s, cx| {
+                s.saving_answer = false;
+                let unchanged = (s.editing_answer.clone(), s.answer_draft.clone()) == saved;
+                // Only a transcript taken in moves the field: a save that
+                // landed with no chat to show (another account in charge,
+                // or the chat saved under a new id) leaves it as it is.
+                if s.adopt_result(&asked, result, cx) != Adoption::Adopted {
+                    return;
+                }
+                if unchanged {
+                    s.end_answer_edit(cx);
+                } else {
+                    // Words typed since stay open on what now holds the
+                    // saved words: the answer, or the copy in its place.
+                    if s.editing_answer == saved.0 {
+                        s.answer_original = saved.1.clone();
+                        // Kept for when the chat is opened again, which
+                        // compares the field with these words.
+                        s.hold_edits(cx);
+                    }
+                    if as_copy {
+                        s.follow_copy(saved.0.as_deref(), cx);
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Generate Message Pair (`messages.addPair`): `text` as a message after
+    /// the last one, with an empty answer from `model`, which then opens for
+    /// editing. Resolves true once the daemon took it.
+    pub fn add_message_pair(
+        &mut self,
+        text: String,
+        model: String,
+        cx: &mut Context<Self>,
+    ) -> Task<bool> {
+        if self.adding_pair
+            || !self.can_branch()
+            || !self.abilities().branch
+            || text.trim().is_empty()
+        {
+            return Task::ready(false);
+        }
+        let call = self.rpc.call::<methods::MessagesAddPair>(&AddMessagePair {
+            chat_id: self.chat_id.clone(),
+            text,
+            model,
+        });
+        self.adding_pair = true;
+        let asked = self.chat_id.clone();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            this.update(cx, |s, cx| {
+                s.adding_pair = false;
+                let chat = result
+                    .as_ref()
+                    .map(|r| r.chat.clone())
+                    .map_err(Clone::clone);
+                let adoption = s.adopt_result(&asked, chat, cx);
+                // The new answer opens for editing only once the transcript
+                // shows it, and only while no answer is being edited: one
+                // open before, or opened meanwhile, keeps its field and its
+                // words. Its words as stored are none yet.
+                if adoption == Adoption::Adopted
+                    && s.editing_answer.is_none()
+                    && let Ok(added) = &result
+                {
+                    s.begin_answer_edit(&added.answer_id, &added.answer_id, String::new(), cx);
+                }
+                // Taken by the daemon, shown or not: its words are not
+                // given back to the composer.
+                adoption != Adoption::Refused
+            })
+            .unwrap_or(false)
+        })
+    }
+
+    /// The edit of answer `old` moves to the copy of it shown now (another
+    /// answer to the same question listing it as a version).
+    fn follow_copy(&mut self, old: Option<&str>, cx: &mut Context<Self>) {
+        let Some(old) = old.filter(|old| self.editing_answer.as_deref() == Some(*old)) else {
+            return;
+        };
+        let copy = self
+            .messages()
+            .iter()
+            .find(|m| m.id != old && m.sibling_ids.iter().any(|id| id == old))
+            .map(|m| m.id.clone());
+        if let Some(copy) = copy {
+            self.editing_answer = Some(copy.clone());
+            self.answer_target = Some(copy);
+            self.hold_edits(cx);
+            self.rebuild(cx);
+        }
+    }
+
+    fn adopt_result(
+        &mut self,
+        asked: &str,
+        result: Result<Option<ChatDetail>, RpcError>,
+        cx: &mut Context<Self>,
+    ) -> Adoption {
+        // Saved under a new id meanwhile: its own fetch shows it.
+        if self.chat_id != asked {
+            return if result.is_ok() {
+                Adoption::Accepted
+            } else {
+                Adoption::Refused
+            };
+        }
+        // A fetch already on its way would show the chat before the change.
+        self.generation += 1;
+        let adoption = match result {
+            Ok(Some(chat)) => {
+                self.detail = Some(chat);
+                Adoption::Adopted
+            }
+            Ok(None) => Adoption::Accepted,
+            Err(e) => {
+                self.failed(ChatAction::Branch, &e, cx);
+                Adoption::Refused
+            }
+        };
+        self.versions.clear();
+        self.rebuild(cx);
+        adoption
     }
 
     /// Rates an answer: shown at once, taken back if the daemon refuses.
@@ -3097,6 +3579,732 @@ mod tests {
             assert_eq!(item.role, Role::Assistant);
             assert!(item.last_answer && item.stored);
             assert_eq!(s.title(), Some("A chat"));
+        });
+    }
+
+    /// A chat the account may branch: its own stored Open WebUI chat.
+    fn branchable(id: &str, messages: Vec<ChatMessageDto>) -> ChatResult {
+        let mut result = chat(id, messages);
+        if let Some(detail) = result.chat.as_mut() {
+            detail.abilities.branch = true;
+        }
+        result
+    }
+
+    #[gpui_kit::test]
+    fn edit_opens_the_answer_and_save_sends_it_then_shows_the_chat_answered(
+        cx: &mut TestAppContext,
+    ) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "When does the kiln cool?"),
+                message("a1", "assistant", "By noon."),
+            ],
+        ));
+        daemon.returns::<methods::MessagesEditAnswer>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "When does the kiln cool?"),
+                message("a1", "assistant", "By evening."),
+            ],
+        ));
+        let (store, _) = open(&daemon, "c1", cx);
+        let editing = |store: &Entity<ChatStore>, cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| s.item(s.rows()[1]).unwrap().editing)
+        };
+
+        store.update(cx, |s, cx| {
+            s.begin_answer_edit("a1", "a1", String::new(), cx)
+        });
+        assert!(editing(&store, cx), "Edit did not open the answer");
+        store.update(cx, |s, cx| {
+            s.edit_answer("a1", "By evening.".into(), true, cx)
+        });
+        cx.run_until_parked();
+        assert!(!editing(&store, cx), "the field stayed open after Save");
+
+        assert_eq!(
+            daemon.calls::<methods::MessagesEditAnswer>(),
+            vec![json!({
+                "chatId": "c1",
+                "messageId": "a1",
+                "text": "By evening.",
+                "asCopy": true,
+            })]
+        );
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.item(s.rows()[1]).unwrap().text, "By evening.");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_save_that_fails_or_cannot_go_keeps_the_answer_open_for_editing(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "When does the kiln cool?"),
+                message("a1", "assistant", "By noon."),
+            ],
+        ));
+        daemon.once::<methods::MessagesEditAnswer>(Err(conduit_daemon::protocol::error(
+            "rpc.daemonUnavailable",
+            "away",
+        )));
+        let (store, _) = open(&daemon, "c1", cx);
+        let editing = |store: &Entity<ChatStore>, cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| s.editing_answer().map(str::to_string))
+        };
+        store.update(cx, |s, cx| {
+            s.begin_answer_edit("a1", "a1", String::new(), cx)
+        });
+
+        store.update(cx, |s, cx| {
+            s.edit_answer("a1", "By evening.".into(), false, cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            editing(&store, cx).as_deref(),
+            Some("a1"),
+            "a failed Save closed the field"
+        );
+
+        // A turn started meanwhile: the save cannot go, and nothing is lost.
+        store.update(cx, |s, cx| {
+            s.awaiting = true;
+            s.edit_answer("a1", "By evening.".into(), false, cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            editing(&store, cx).as_deref(),
+            Some("a1"),
+            "a refused Save closed the field"
+        );
+        assert_eq!(daemon.calls::<methods::MessagesEditAnswer>().len(), 1);
+    }
+
+    #[gpui_kit::test]
+    fn a_save_closes_only_the_field_it_saved_as_it_was(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let chat = branchable(
+            "c1",
+            vec![
+                message("u1", "user", "When does the kiln cool?"),
+                message("a1", "assistant", "By noon."),
+                message("u2", "user", "And the glaze kiln?"),
+                message("a2", "assistant", "By evening."),
+            ],
+        );
+        daemon.returns::<methods::ChatsGet>(chat.clone());
+        daemon.returns::<methods::MessagesEditAnswer>(chat);
+        let (store, _) = open(&daemon, "c1", cx);
+        let editing = |store: &Entity<ChatStore>, cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| s.editing_answer().map(str::to_string))
+        };
+
+        // Another answer opened while the save is on its way stays open.
+        let held = daemon.hold::<methods::MessagesEditAnswer>();
+        store.update(cx, |s, cx| {
+            s.begin_answer_edit("a1", "a1", String::new(), cx);
+            s.edit_answer("a1", "At one.".into(), false, cx);
+            s.begin_answer_edit("a2", "a2", String::new(), cx);
+        });
+        held.release();
+        cx.run_until_parked();
+        assert_eq!(
+            editing(&store, cx).as_deref(),
+            Some("a2"),
+            "another answer's field closed"
+        );
+
+        // Words typed after Save stay too.
+        let held = daemon.hold::<methods::MessagesEditAnswer>();
+        store.update(cx, |s, cx| {
+            s.edit_answer("a2", "At six.".into(), false, cx);
+            s.set_answer_draft("At six, or seven.".into(), cx);
+        });
+        held.release();
+        cx.run_until_parked();
+        assert_eq!(
+            editing(&store, cx).as_deref(),
+            Some("a2"),
+            "words typed after Save went"
+        );
+        assert_eq!(
+            store
+                .read_with(cx, |s, _| s.answer_draft().map(str::to_string))
+                .as_deref(),
+            Some("At six, or seven.")
+        );
+    }
+
+    #[gpui_kit::test]
+    fn open_edits_come_back_when_the_chat_is_opened_again(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "When does the kiln cool?"),
+                message("a1", "assistant", "By noon."),
+            ],
+        ));
+        let (first, _) = open(&daemon, "c1", cx);
+        first.update(cx, |s, cx| {
+            s.begin_answer_edit("a1", "a1", String::new(), cx);
+            s.set_answer_draft("By one.".into(), cx);
+            s.set_question_edit("u1", "When does kiln B cool?".into(), cx);
+        });
+        drop(first);
+
+        let (again, _) = open(&daemon, "c1", cx);
+        again.read_with(cx, |s, _| {
+            assert_eq!(s.editing_answer(), Some("a1"));
+            assert_eq!(s.answer_draft(), Some("By one."));
+            assert_eq!(s.question_edit(), Some(("u1", "When does kiln B cool?")));
+        });
+
+        // Another account: nothing carries over.
+        cx.update(forget_held_edits);
+        let (other, _) = open(&daemon, "c1", cx);
+        other.read_with(cx, |s, _| {
+            assert!(s.editing_answer().is_none() && s.question_edit().is_none());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn words_typed_while_a_copy_is_saved_go_on_in_the_copy(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "When does the kiln cool?"),
+                message("a1", "assistant", "By noon."),
+            ],
+        ));
+        let mut copy = message("a1-copy", "assistant", "At one.");
+        copy.sibling_ids = vec!["a1".into(), "a1-copy".into()];
+        daemon.returns::<methods::MessagesEditAnswer>(branchable(
+            "c1",
+            vec![message("u1", "user", "When does the kiln cool?"), copy],
+        ));
+        let (store, _) = open(&daemon, "c1", cx);
+        let held = daemon.hold::<methods::MessagesEditAnswer>();
+        store.update(cx, |s, cx| {
+            s.begin_answer_edit("a1", "a1", String::new(), cx);
+            s.edit_answer("a1", "At one.".into(), true, cx);
+            s.set_answer_draft("At one, or two.".into(), cx);
+        });
+        held.release();
+        cx.run_until_parked();
+
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.editing_answer(), Some("a1-copy"));
+            assert_eq!(s.answer_draft(), Some("At one, or two."));
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_message_pair_does_not_take_over_an_edit_opened_meanwhile(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello"),
+            ],
+        ));
+        // The reply's chat is taken in, as the daemon's is: only then would
+        // the new answer open for editing.
+        daemon.returns::<methods::MessagesAddPair>(conduit_protocol::MessagePairAdded {
+            question_id: "u2".into(),
+            answer_id: "a2".into(),
+            chat: branchable(
+                "c1",
+                vec![
+                    message("u1", "user", "hi"),
+                    message("a1", "assistant", "hello"),
+                    message("u2", "user", "And?"),
+                    message("a2", "assistant", ""),
+                ],
+            )
+            .chat,
+        });
+        let held = daemon.hold::<methods::MessagesAddPair>();
+        let (store, _) = open(&daemon, "c1", cx);
+        store
+            .update(cx, |s, cx| {
+                s.add_message_pair("And?".into(), "m".into(), cx)
+            })
+            .detach();
+        store.update(cx, |s, cx| {
+            s.begin_answer_edit("a1", "a1", String::new(), cx);
+            s.set_answer_draft("hello there".into(), cx);
+        });
+        held.release();
+        cx.run_until_parked();
+
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.editing_answer(), Some("a1"));
+            assert_eq!(s.answer_draft(), Some("hello there"));
+        });
+
+        // Nor one open before the pair was asked for, its words untouched.
+        store
+            .update(cx, |s, cx| {
+                s.add_message_pair("And then?".into(), "m".into(), cx)
+            })
+            .detach();
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.editing_answer(), Some("a1"));
+            assert_eq!(s.answer_draft(), Some("hello there"));
+        });
+    }
+
+    /// Save pressed again with the text put back as shown, while the first
+    /// save is still out: the field and its words stay (the answer shown is
+    /// of before that save), so the correction can be saved once it lands.
+    #[gpui_kit::test]
+    fn save_with_the_text_put_back_waits_for_the_save_still_out(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello"),
+            ],
+        ));
+        daemon.returns::<methods::MessagesEditAnswer>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello there"),
+            ],
+        ));
+        let held = daemon.hold::<methods::MessagesEditAnswer>();
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| {
+            s.begin_answer_edit("a1", "a1", "hello".into(), cx);
+            s.set_answer_draft("hello there".into(), cx);
+            s.save_answer_field("hello there", false, cx);
+        });
+        cx.run_until_parked();
+        // Put back as shown, and Save again before the first lands.
+        store.update(cx, |s, cx| {
+            s.set_answer_draft("hello".into(), cx);
+            s.save_answer_field("hello", false, cx);
+        });
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.editing_answer(), Some("a1"));
+            assert_eq!(s.answer_draft(), Some("hello"));
+        });
+        held.release();
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(
+                s.editing_answer(),
+                Some("a1"),
+                "the correction is still to save"
+            );
+            assert_eq!(s.answer_draft(), Some("hello"));
+        });
+        assert_eq!(daemon.calls::<methods::MessagesEditAnswer>().len(), 1);
+    }
+
+    #[gpui_kit::test]
+    fn a_message_edit_stays_until_its_send_is_taken(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello"),
+            ],
+        ));
+        daemon.once::<methods::TurnsEdit>(Err(conduit_daemon::protocol::error(
+            "rpc.daemonUnavailable",
+            "away",
+        )));
+        daemon.returns::<methods::TurnsEdit>(SendTurnAccepted {
+            chat_id: "c1".into(),
+            user_message_id: "u2".into(),
+            assistant_message_id: "a2".into(),
+        });
+        let (store, _) = open(&daemon, "c1", cx);
+        let send = |store: &Entity<ChatStore>, cx: &mut TestAppContext| {
+            store.update(cx, |s, cx| {
+                s.set_question_edit("u1", "hi again".into(), cx);
+                s.edit("u1", "hi again".into(), cx);
+            });
+            cx.run_until_parked();
+            store.read_with(cx, |s, _| {
+                s.question_edit()
+                    .map(|(k, t)| (k.to_string(), t.to_string()))
+            })
+        };
+
+        assert_eq!(
+            send(&store, cx),
+            Some(("u1".into(), "hi again".into())),
+            "a refused edit lost its words"
+        );
+        assert_eq!(send(&store, cx), None, "a taken edit stayed open");
+    }
+
+    /// Edit opens with the answer's words as stored, not the blocks'
+    /// display markdown (an escaped dollar, a citation linked), and Save
+    /// with them untouched writes nothing.
+    /// An answer's words read late, after another answer was opened and
+    /// typed in, open nothing: the newer edit keeps its field and words.
+    #[gpui_kit::test]
+    fn a_late_read_of_an_answer_does_not_take_over_a_newer_edit(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello"),
+                message("u2", "user", "and?"),
+                message("a2", "assistant", "more"),
+            ],
+        ));
+        daemon.on::<methods::MessagesAnswerText>(|params| Ok(json!({"text": params["messageId"]})));
+        let held = daemon.hold_one::<methods::MessagesAnswerText>(0);
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| s.open_answer_edit("a1", "a1", cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.open_answer_edit("a2", "a2", cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.set_answer_draft("more, typed".into(), cx));
+        drop(held);
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.editing_answer(), Some("a2"));
+            assert_eq!(s.answer_draft(), Some("more, typed"));
+        });
+    }
+
+    /// A save that lands after more was typed leaves the field open on the
+    /// words saved; opened again, the chat still compares the field with
+    /// those, so putting the first words back is a change to save.
+    #[gpui_kit::test]
+    fn a_reopened_edit_compares_with_the_words_last_saved(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello"),
+            ],
+        ));
+        daemon.returns::<methods::MessagesAnswerText>(conduit_protocol::AnswerText {
+            text: Some("hello".into()),
+        });
+        daemon.returns::<methods::MessagesEditAnswer>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello there"),
+            ],
+        ));
+        let held = daemon.hold::<methods::MessagesEditAnswer>();
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| s.open_answer_edit("a1", "a1", cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            s.set_answer_draft("hello there".into(), cx);
+            s.save_answer_field("hello there", false, cx);
+        });
+        cx.run_until_parked();
+        // More is typed while the save is out.
+        store.update(cx, |s, cx| s.set_answer_draft("hello again".into(), cx));
+        held.release();
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert_eq!(s.editing_answer(), Some("a1")));
+        drop(store);
+
+        let (again, _) = open(&daemon, "c1", cx);
+        again.update(cx, |s, cx| {
+            s.set_answer_draft("hello".into(), cx);
+            s.save_answer_field("hello", false, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::MessagesEditAnswer>().len(),
+            2,
+            "the first words put back are a change from the saved ones"
+        );
+    }
+
+    /// Save keeps the first line's indentation (an answer that opens with
+    /// an indented code block keeps it), dropping only blank lines around.
+    #[gpui_kit::test]
+    fn a_saved_answer_keeps_its_first_lines_indentation(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "    let x = 1;"),
+            ],
+        ));
+        daemon.returns::<methods::MessagesAnswerText>(conduit_protocol::AnswerText {
+            text: Some("    let x = 1;".into()),
+        });
+        daemon.returns::<methods::MessagesEditAnswer>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "    let x = 2;"),
+            ],
+        ));
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| s.open_answer_edit("a1", "a1", cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            s.save_answer_field("\n    let x = 2;\n\n", false, cx)
+        });
+        cx.run_until_parked();
+        let saved = daemon.calls::<methods::MessagesEditAnswer>();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0]["text"], "    let x = 2;");
+    }
+
+    /// One message is edited at a time, among those shown: an edit left on
+    /// a branch no longer shown does not keep the others from being edited.
+    #[gpui_kit::test]
+    fn an_edit_left_on_another_branch_does_not_block_the_messages_shown(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello"),
+                message("u2", "user", "and?"),
+            ],
+        ));
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| s.set_question_edit("u1", "hi there".into(), cx));
+        store.read_with(cx, |s, _| {
+            assert!(s.edits_another_question("u2"));
+            assert!(!s.edits_another_question("u1"));
+        });
+        store.update(cx, |s, cx| s.set_question_edit("u9", "gone".into(), cx));
+        store.read_with(cx, |s, _| assert!(!s.edits_another_question("u2")));
+        // Its words are kept aside while a message shown is edited, and
+        // come back when Edit opens it again; ending an edit drops its own.
+        store.update(cx, |s, cx| {
+            s.set_question_edit("u2", "and then?".into(), cx)
+        });
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.kept_question_edit("u9"), Some("gone"));
+            assert_eq!(s.kept_question_edit("u2"), Some("and then?"));
+        });
+        store.update(cx, |s, cx| s.end_question_edit("u2", cx));
+        drop(store);
+        let (again, _) = open(&daemon, "c1", cx);
+        again.read_with(cx, |s, _| {
+            assert_eq!(
+                s.kept_question_edit("u9"),
+                Some("gone"),
+                "kept with the chat"
+            );
+            assert_eq!(s.kept_question_edit("u2"), None);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn edit_opens_with_the_stored_words_and_saves_nothing_untouched(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let mut answer = message("a1", "assistant", "");
+        answer.blocks = vec![text_block(r"It costs \$5, see [1](conduit-cite:1).")];
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![message("u1", "user", "How much?"), answer],
+        ));
+        const STORED: &str = "It costs $5, see [1]. Keep <b>this</b>.";
+        daemon.returns::<methods::MessagesAnswerText>(conduit_protocol::AnswerText {
+            text: Some(STORED.into()),
+        });
+        let (store, _) = open(&daemon, "c1", cx);
+
+        store.update(cx, |s, cx| s.open_answer_edit("a1", "a1", cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.editing_answer(), Some("a1"));
+            assert_eq!(s.answer_draft(), Some(STORED));
+        });
+        assert_eq!(
+            daemon.calls::<methods::MessagesAnswerText>(),
+            vec![json!({"chatId": "c1", "messageId": "a1"})]
+        );
+
+        store.update(cx, |s, cx| s.save_answer_field(STORED, false, cx));
+        cx.run_until_parked();
+        assert!(daemon.calls::<methods::MessagesEditAnswer>().is_empty());
+        store.read_with(cx, |s, _| assert!(s.editing_answer().is_none()));
+    }
+
+    /// Save goes to the version whose words filled the field, whichever
+    /// version the row shows by then.
+    #[gpui_kit::test]
+    fn save_goes_to_the_version_the_field_was_opened_on(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let chat = branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello"),
+            ],
+        );
+        daemon.returns::<methods::ChatsGet>(chat.clone());
+        daemon.returns::<methods::MessagesEditAnswer>(chat);
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| {
+            s.begin_answer_edit("a1", "a1-older", "hello once".into(), cx);
+            s.save_answer_field("hello twice", false, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::MessagesEditAnswer>()[0]["messageId"],
+            "a1-older"
+        );
+    }
+
+    /// A save that landed with no chat to show (another account in charge)
+    /// leaves the field as it is.
+    #[gpui_kit::test]
+    fn a_save_answered_with_no_chat_moves_no_field(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello"),
+            ],
+        ));
+        daemon.returns::<methods::MessagesEditAnswer>(ChatResult { chat: None });
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| {
+            s.begin_answer_edit("a1", "a1", "hello".into(), cx);
+            s.save_answer_field("hello there", false, cx);
+        });
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert_eq!(s.editing_answer(), Some("a1")));
+    }
+
+    /// A store made under the last account writes no edit back once another
+    /// is in charge.
+    #[gpui_kit::test]
+    fn no_edit_is_held_for_the_last_account_after_a_switch(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello"),
+            ],
+        ));
+        let (old, _) = open(&daemon, "c1", cx);
+        old.update(cx, |s, cx| {
+            s.begin_answer_edit("a1", "a1", "hello".into(), cx)
+        });
+        cx.update(forget_held_edits);
+        old.update(cx, |s, cx| {
+            s.set_answer_draft("hello from before".into(), cx)
+        });
+
+        let (new, _) = open(&daemon, "c1", cx);
+        new.read_with(cx, |s, _| {
+            assert!(s.editing_answer().is_none() && s.answer_draft().is_none());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_second_message_pair_waits_for_the_first(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello"),
+            ],
+        ));
+        let held = daemon.hold::<methods::MessagesAddPair>();
+        let (store, _) = open(&daemon, "c1", cx);
+
+        for _ in 0..2 {
+            store
+                .update(cx, |s, cx| {
+                    s.add_message_pair("Glaze or bisque first?".into(), "m".into(), cx)
+                })
+                .detach();
+        }
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::MessagesAddPair>().len(), 1);
+        held.release();
+    }
+
+    #[gpui_kit::test]
+    fn an_answer_is_edited_only_where_the_chat_branches(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(chat(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello"),
+            ],
+        ));
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| {
+            s.begin_answer_edit("a1", "a1", String::new(), cx)
+        });
+        store.read_with(cx, |s, _| {
+            assert!(!s.item(s.rows()[1]).unwrap().editing);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_message_pair_opens_its_empty_answer_for_editing(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello"),
+            ],
+        ));
+        let mut after = branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello"),
+                message("u2", "user", "Glaze or bisque first?"),
+                message("a2", "assistant", ""),
+            ],
+        );
+        daemon.returns::<methods::MessagesAddPair>(conduit_protocol::MessagePairAdded {
+            question_id: "u2".into(),
+            answer_id: "a2".into(),
+            chat: after.chat.take(),
+        });
+        let (store, _) = open(&daemon, "c1", cx);
+
+        let added = store.update(cx, |s, cx| {
+            s.add_message_pair("Glaze or bisque first?".into(), "m".into(), cx)
+        });
+        cx.run_until_parked();
+
+        assert!(added.now_or_never().unwrap_or(false));
+        assert_eq!(
+            daemon.calls::<methods::MessagesAddPair>(),
+            vec![json!({"chatId": "c1", "text": "Glaze or bisque first?", "model": "m"})]
+        );
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.editing_answer(), Some("a2"));
+            assert!(s.item(s.rows()[3]).unwrap().editing);
         });
     }
 

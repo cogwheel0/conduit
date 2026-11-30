@@ -466,6 +466,7 @@
       }
     }
   },
+  "desktopHermesFilesUnavailable": "In een Hermes-chat kunnen nog geen bestanden worden bijgevoegd.",
   "desktopAttachmentsUploading": "Wachten tot de bijlagen klaar zijn",
   "desktopAlreadyGenerating": "Wacht tot het huidige antwoord klaar is, of stop het.",
   "desktopPreviousAnswer": "Vorig antwoord",
@@ -2031,6 +2032,9 @@
   "desktopHermesBackgroundTask": "Achtergrondtaak",
   "desktopHermesSideAnswering": "Bezig met antwoorden…",
   "desktopNoCommandsMatch": "Geen opdrachten gevonden.",
+  "desktopEditAnswerLabel": "Het antwoord bewerken",
+  "desktopSaveAsCopy": "Opslaan als kopie",
+  "desktopGenerateMessagePair": "Berichtenpaar genereren",
   "desktopTagsNone": "Geen tags",
   "desktopTagsOther": "Andere tags",
   "desktopSharedChatsSection": "Gedeelde chats",

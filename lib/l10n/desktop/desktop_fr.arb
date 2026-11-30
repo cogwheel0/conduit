@@ -466,6 +466,7 @@
       }
     }
   },
+  "desktopHermesFilesUnavailable": "Impossible de joindre des fichiers dans une discussion Hermes pour le moment.",
   "desktopAttachmentsUploading": "En attente de la fin de l’envoi des pièces jointes",
   "desktopAlreadyGenerating": "Attendez la fin de la réponse en cours, ou arrêtez-la.",
   "desktopPreviousAnswer": "Réponse précédente",
@@ -2031,6 +2032,9 @@
   "desktopHermesBackgroundTask": "Tâche en arrière-plan",
   "desktopHermesSideAnswering": "Réponse en cours…",
   "desktopNoCommandsMatch": "Aucune commande ne correspond.",
+  "desktopEditAnswerLabel": "Modifier la réponse",
+  "desktopSaveAsCopy": "Enregistrer comme copie",
+  "desktopGenerateMessagePair": "Générer une paire de messages",
   "desktopTagsNone": "Aucune étiquette",
   "desktopTagsOther": "Autres étiquettes",
   "desktopSharedChatsSection": "Chats partagés",

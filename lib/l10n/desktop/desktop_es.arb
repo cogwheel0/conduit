@@ -466,6 +466,7 @@
       }
     }
   },
+  "desktopHermesFilesUnavailable": "Todavía no se pueden adjuntar archivos en un chat de Hermes.",
   "desktopAttachmentsUploading": "Esperando a que terminen de subirse los adjuntos",
   "desktopAlreadyGenerating": "Espera a que termine la respuesta actual o detenla.",
   "desktopPreviousAnswer": "Respuesta anterior",
@@ -2031,6 +2032,9 @@
   "desktopHermesBackgroundTask": "Tarea en segundo plano",
   "desktopHermesSideAnswering": "Respondiendo…",
   "desktopNoCommandsMatch": "Ningún comando coincide.",
+  "desktopEditAnswerLabel": "Editar la respuesta",
+  "desktopSaveAsCopy": "Guardar como copia",
+  "desktopGenerateMessagePair": "Generar par de mensajes",
   "desktopTagsNone": "Sin etiquetas",
   "desktopTagsOther": "Otras etiquetas",
   "desktopSharedChatsSection": "Chats compartidos",

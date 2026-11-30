@@ -78,7 +78,9 @@ final class ChatMenuAvailability {
   /// one already).
   final bool share;
 
-  /// Duplicate Chat: a LibreChat chat's copy on its server, while online.
+  /// Duplicate Chat: a copy of the whole chat on its server, while online:
+  /// a LibreChat chat's duplicate, or an Open WebUI chat's clone (the
+  /// account's own, which needs `chat.import`).
   final bool duplicate;
 
   /// Move To a folder: an Open WebUI chat while folders are on.
@@ -109,6 +111,7 @@ ChatMenuAvailability _chatMenuRule(
   required bool libreChatSharedLinks,
   required bool markUnreadSupported,
   required bool exportAllowed,
+  required bool importAllowed,
   required bool online,
   required bool foldersAvailable,
 }) {
@@ -132,7 +135,15 @@ ChatMenuAvailability _chatMenuRule(
       apiPresent;
   return ChatMenuAvailability(
     share: share,
-    duplicate: libreChat && !readOnly && online,
+    duplicate: libreChat
+        ? !readOnly && online
+        : menu &&
+              online &&
+              apiPresent &&
+              importAllowed &&
+              !isNativeHermesConversation(conversation) &&
+              chatMutationOwnerScopeForConversation(conversation) ==
+                  openWebUiChatMutationOwnerScope(conversation.id),
     move: menu && !libreChat && foldersAvailable,
     markUnread: menu && !libreChat && markUnreadSupported,
     generateTitle: serverChat,
@@ -181,6 +192,11 @@ ChatMenuAvailability chatMenuAvailability(
       () => (ref.read(
         openWebUiChatActionAllowedProvider('export'),
       ) as AsyncValue<bool>).asData?.value,
+    ),
+    importAllowed: read(
+      () => (ref.read(openWebUiChatImportAllowedProvider) as AsyncValue<bool>)
+          .asData
+          ?.value,
     ),
     online: read(() => ref.read(isOnlineProvider)),
     foldersAvailable: read(() => ref.read(foldersAvailableProvider)),
@@ -277,6 +293,8 @@ Future<ChatActionAvailability> chatActionAvailability(
               ref.read(openWebUiChatActionAllowedProvider('export').future)
                   as Future<bool>,
         ),
+    // Read above for Fork, which the same permission allows.
+    importAllowed: fork,
     online: true,
     foldersAvailable: true,
   );
