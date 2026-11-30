@@ -12546,6 +12546,12 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// The selected model is Hermes on a Desktop Gateway: a message typed
   /// while it answers goes to the running turn (`turns.steer`).
   public var steer: Bool
+  /// The gateway can also redirect a running turn (`turns.steer` with
+  /// `redirect`): a Desktop Gateway of contract 4 or later.
+  public var redirect: Bool
+  /// `@` completes the gateway's paths and references
+  /// (`hermes.completePath`) instead of naming a model.
+  public var hermesPaths: Bool
   /// Image extensions (with the dot, lower case) the composer turns into a
   /// JPEG before uploading, as mobile does: HEIC, RAW and BMP (the core's
   /// `alwaysConvertImageFormats`).
@@ -12591,6 +12597,8 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     notes: Bool = false,
     mentions: Bool = false,
     steer: Bool = false,
+    redirect: Bool = false,
+    hermesPaths: Bool = false,
     imageConversions: [String] = [],
     compareModels: Bool = false,
     quickPills: [QuickPillOption] = [],
@@ -12612,6 +12620,8 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.notes = notes
     self.mentions = mentions
     self.steer = steer
+    self.redirect = redirect
+    self.hermesPaths = hermesPaths
     self.imageConversions = imageConversions
     self.compareModels = compareModels
     self.quickPills = quickPills
@@ -12635,6 +12645,8 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     case notes
     case mentions
     case steer
+    case redirect
+    case hermesPaths
     case imageConversions
     case compareModels
     case quickPills
@@ -12659,6 +12671,8 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.notes = try container.decodeIfPresent(Bool.self, forKey: .notes) ?? false
     self.mentions = try container.decodeIfPresent(Bool.self, forKey: .mentions) ?? false
     self.steer = try container.decodeIfPresent(Bool.self, forKey: .steer) ?? false
+    self.redirect = try container.decodeIfPresent(Bool.self, forKey: .redirect) ?? false
+    self.hermesPaths = try container.decodeIfPresent(Bool.self, forKey: .hermesPaths) ?? false
     self.imageConversions = try container.decodeIfPresent([String].self, forKey: .imageConversions) ?? []
     self.compareModels = try container.decodeIfPresent(Bool.self, forKey: .compareModels) ?? false
     self.quickPills = try container.decodeIfPresent([QuickPillOption].self, forKey: .quickPills) ?? []
@@ -12683,6 +12697,8 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     try container.encode(self.notes, forKey: .notes)
     try container.encode(self.mentions, forKey: .mentions)
     try container.encode(self.steer, forKey: .steer)
+    try container.encode(self.redirect, forKey: .redirect)
+    try container.encode(self.hermesPaths, forKey: .hermesPaths)
     try container.encode(self.imageConversions, forKey: .imageConversions)
     try container.encode(self.compareModels, forKey: .compareModels)
     try container.encode(self.quickPills, forKey: .quickPills)
@@ -17064,20 +17080,86 @@ public struct HermesToolsetDto: Codable, Equatable, Sendable {
   }
 }
 
+/// One row of a Hermes chat's `/` menu: a gateway command or a skill.
+public struct HermesCommandDto: Codable, Equatable, Sendable {
+  /// Without its `/`.
+  public var name: String
+  public var description: String?
+  /// A skill (the menu's Skills group), not one of Hermes' commands.
+  public var skill: Bool
+  /// What the window does for it instead of sending it as a message, as
+  /// Hermes Desktop does (the core's `HermesSlashAction`, by name: `btw`,
+  /// `background`, `newChat`, `stop`, `undo`, `retry`, `steer`, `queue`,
+  /// `agents`, `compress`). Null: it is sent, and Hermes runs it.
+  public var action: String?
+  /// How the words after it are read: `options` (one of the gateway's
+  /// completions), `text` (free text) or `mixed`. Null when Hermes did
+  /// not say.
+  public var argumentMode: String?
+  /// Other names it answers to, without their `/`.
+  public var aliases: [String]
+
+  public init(
+    name: String,
+    description: String? = nil,
+    skill: Bool = false,
+    action: String? = nil,
+    argumentMode: String? = nil,
+    aliases: [String] = []
+  ) {
+    self.name = name
+    self.description = description
+    self.skill = skill
+    self.action = action
+    self.argumentMode = argumentMode
+    self.aliases = aliases
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case name
+    case description
+    case skill
+    case action
+    case argumentMode
+    case aliases
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.name = try container.decode(String.self, forKey: .name)
+    self.description = try container.decodeIfPresent(String.self, forKey: .description)
+    self.skill = try container.decodeIfPresent(Bool.self, forKey: .skill) ?? false
+    self.action = try container.decodeIfPresent(String.self, forKey: .action)
+    self.argumentMode = try container.decodeIfPresent(String.self, forKey: .argumentMode)
+    self.aliases = try container.decodeIfPresent([String].self, forKey: .aliases) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.name, forKey: .name)
+    try container.encodeIfPresent(self.description, forKey: .description)
+    try container.encode(self.skill, forKey: .skill)
+    try container.encodeIfPresent(self.action, forKey: .action)
+    try container.encodeIfPresent(self.argumentMode, forKey: .argumentMode)
+    try container.encode(self.aliases, forKey: .aliases)
+  }
+}
+
 /// Reply to `hermes.catalog`: the agent's skills and toolsets, and the
 /// `/` commands a Hermes chat's composer offers.
 public struct HermesCatalog: Codable, Equatable, Sendable {
   public var skills: [HermesSkillDto]
   public var toolsets: [HermesToolsetDto]
-  /// What `/` lists in a Hermes chat, as on a phone: each sent as
-  /// `/<name> ` (a Desktop Gateway's command catalog, an API server's
-  /// skills). Empty when the server offers none.
-  public var commands: [HermesSkillDto]
+  /// What `/` lists in a Hermes chat: a Desktop Gateway's commands that
+  /// it offers to remote clients and that the window can do, then its
+  /// skills (an API server's skills only). Empty when the server offers
+  /// none.
+  public var commands: [HermesCommandDto]
 
   public init(
     skills: [HermesSkillDto] = [],
     toolsets: [HermesToolsetDto] = [],
-    commands: [HermesSkillDto] = []
+    commands: [HermesCommandDto] = []
   ) {
     self.skills = skills
     self.toolsets = toolsets
@@ -17094,7 +17176,7 @@ public struct HermesCatalog: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.skills = try container.decodeIfPresent([HermesSkillDto].self, forKey: .skills) ?? []
     self.toolsets = try container.decodeIfPresent([HermesToolsetDto].self, forKey: .toolsets) ?? []
-    self.commands = try container.decodeIfPresent([HermesSkillDto].self, forKey: .commands) ?? []
+    self.commands = try container.decodeIfPresent([HermesCommandDto].self, forKey: .commands) ?? []
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -17102,6 +17184,184 @@ public struct HermesCatalog: Codable, Equatable, Sendable {
     try container.encode(self.skills, forKey: .skills)
     try container.encode(self.toolsets, forKey: .toolsets)
     try container.encode(self.commands, forKey: .commands)
+  }
+}
+
+/// Params for `hermes.completeSlash` and `hermes.completePath`: what is
+/// typed, in the chat it is typed in.
+public struct HermesCompleteRequest: Codable, Equatable, Sendable {
+  /// The open chat; null for a new one.
+  public var chatId: String?
+  /// `hermes.completeSlash`: the message so far (`/rollback di`).
+  /// `hermes.completePath`: the `@` word at the caret (`@file:src/ma`).
+  public var text: String
+
+  public init(
+    chatId: String? = nil,
+    text: String
+  ) {
+    self.chatId = chatId
+    self.text = text
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case text
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
+    self.text = try container.decode(String.self, forKey: .text)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.chatId, forKey: .chatId)
+    try container.encode(self.text, forKey: .text)
+  }
+}
+
+/// One completion a Desktop Gateway offers.
+public struct HermesCompletionDto: Codable, Equatable, Sendable {
+  /// What replaces the typed word.
+  public var text: String
+  /// What the menu shows.
+  public var display: String
+  /// A short note beside it (`dir`, `attach file`); empty for none.
+  public var meta: String
+
+  public init(
+    text: String,
+    display: String,
+    meta: String = ""
+  ) {
+    self.text = text
+    self.display = display
+    self.meta = meta
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case text
+    case display
+    case meta
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.text = try container.decode(String.self, forKey: .text)
+    self.display = try container.decode(String.self, forKey: .display)
+    self.meta = try container.decodeIfPresent(String.self, forKey: .meta) ?? ""
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.text, forKey: .text)
+    try container.encode(self.display, forKey: .display)
+    try container.encode(self.meta, forKey: .meta)
+  }
+}
+
+/// Reply to `hermes.completeSlash` and `hermes.completePath`.
+public struct HermesCompletions: Codable, Equatable, Sendable {
+  public var items: [HermesCompletionDto]
+  /// `hermes.completeSlash`: where in the text (a UTF-16 offset) an
+  /// item's [HermesCompletionDto.text] goes, replacing the rest. Null
+  /// replaces the whole command word.
+  public var replaceFrom: Int?
+
+  public init(
+    items: [HermesCompletionDto] = [],
+    replaceFrom: Int? = nil
+  ) {
+    self.items = items
+    self.replaceFrom = replaceFrom
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case items
+    case replaceFrom
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.items = try container.decodeIfPresent([HermesCompletionDto].self, forKey: .items) ?? []
+    self.replaceFrom = try container.decodeIfPresent(Int.self, forKey: .replaceFrom)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.items, forKey: .items)
+    try container.encodeIfPresent(self.replaceFrom, forKey: .replaceFrom)
+  }
+}
+
+/// Reply to `hermes.approvalMode.get` and `hermes.approvalMode.set`: when
+/// the agent asks before running something.
+public struct HermesApprovalModeDto: Codable, Equatable, Sendable {
+  /// The gateway lets the mode be read and set from here (a session
+  /// authority, and an API server, do not).
+  public var available: Bool
+  /// `manual`, `smart` or `off`; null while unavailable.
+  public var mode: String?
+
+  public init(
+    available: Bool = false,
+    mode: String? = nil
+  ) {
+    self.available = available
+    self.mode = mode
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case available
+    case mode
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.available = try container.decodeIfPresent(Bool.self, forKey: .available) ?? false
+    self.mode = try container.decodeIfPresent(String.self, forKey: .mode)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.available, forKey: .available)
+    try container.encodeIfPresent(self.mode, forKey: .mode)
+  }
+}
+
+/// Params for `hermes.approvalMode.set`.
+public struct HermesApprovalModeSet: Codable, Equatable, Sendable {
+  /// `manual`, `smart` or `off`.
+  public var mode: String
+  /// The Hermes connection the request was made under
+  /// (`HermesChanged.connection`): refused once another is in use.
+  public var connection: String?
+
+  public init(
+    mode: String,
+    connection: String? = nil
+  ) {
+    self.mode = mode
+    self.connection = connection
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case mode
+    case connection
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.mode = try container.decode(String.self, forKey: .mode)
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.mode, forKey: .mode)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
   }
 }
 
@@ -19991,6 +20251,9 @@ public struct HermesWork: Codable, Equatable, Sendable {
   /// The directory the chat runs its tools in, when Hermes said: changed
   /// files inside it are listed by their path from there.
   public var workingDirectory: String?
+  /// Side questions (`/btw`) and background runs (`/bg`) asked from this
+  /// chat on this connection, oldest first, until dismissed.
+  public var sideTasks: [HermesSideTaskDto]
 
   public init(
     chatId: String,
@@ -19999,7 +20262,8 @@ public struct HermesWork: Codable, Equatable, Sendable {
     processes: [HermesProcessDto] = [],
     plan: HermesPlanDto? = nil,
     output: HermesSubagentOutputDto? = nil,
-    workingDirectory: String? = nil
+    workingDirectory: String? = nil,
+    sideTasks: [HermesSideTaskDto] = []
   ) {
     self.chatId = chatId
     self.loaded = loaded
@@ -20008,6 +20272,7 @@ public struct HermesWork: Codable, Equatable, Sendable {
     self.plan = plan
     self.output = output
     self.workingDirectory = workingDirectory
+    self.sideTasks = sideTasks
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -20018,6 +20283,7 @@ public struct HermesWork: Codable, Equatable, Sendable {
     case plan
     case output
     case workingDirectory
+    case sideTasks
   }
 
   public init(from decoder: Decoder) throws {
@@ -20029,6 +20295,7 @@ public struct HermesWork: Codable, Equatable, Sendable {
     self.plan = try container.decodeIfPresent(HermesPlanDto.self, forKey: .plan)
     self.output = try container.decodeIfPresent(HermesSubagentOutputDto.self, forKey: .output)
     self.workingDirectory = try container.decodeIfPresent(String.self, forKey: .workingDirectory)
+    self.sideTasks = try container.decodeIfPresent([HermesSideTaskDto].self, forKey: .sideTasks) ?? []
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -20040,6 +20307,7 @@ public struct HermesWork: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.plan, forKey: .plan)
     try container.encodeIfPresent(self.output, forKey: .output)
     try container.encodeIfPresent(self.workingDirectory, forKey: .workingDirectory)
+    try container.encode(self.sideTasks, forKey: .sideTasks)
   }
 }
 
@@ -20348,6 +20616,138 @@ public struct HermesSubagentOutputDto: Codable, Equatable, Sendable {
     try container.encode(self.available, forKey: .available)
     try container.encode(self.text, forKey: .text)
     try container.encode(self.truncated, forKey: .truncated)
+  }
+}
+
+/// A side question (`/btw`) or a background run (`/bg`): Hermes answers it
+/// apart from the chat's own turns, without adding to its history.
+public struct HermesSideTaskDto: Codable, Equatable, Sendable {
+  /// Hermes' task id.
+  public var id: String
+  /// `btw` or `background`.
+  public var kind: String
+  /// What was asked.
+  public var prompt: String
+  /// Not answered yet.
+  public var running: Bool
+  /// The answer, once there is one.
+  public var text: String?
+  /// Hermes answered with an error ([text] says which).
+  public var failed: Bool
+
+  public init(
+    id: String,
+    kind: String,
+    prompt: String,
+    running: Bool = true,
+    text: String? = nil,
+    failed: Bool = false
+  ) {
+    self.id = id
+    self.kind = kind
+    self.prompt = prompt
+    self.running = running
+    self.text = text
+    self.failed = failed
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case kind
+    case prompt
+    case running
+    case text
+    case failed
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.kind = try container.decode(String.self, forKey: .kind)
+    self.prompt = try container.decode(String.self, forKey: .prompt)
+    self.running = try container.decodeIfPresent(Bool.self, forKey: .running) ?? true
+    self.text = try container.decodeIfPresent(String.self, forKey: .text)
+    self.failed = try container.decodeIfPresent(Bool.self, forKey: .failed) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encode(self.prompt, forKey: .prompt)
+    try container.encode(self.running, forKey: .running)
+    try container.encodeIfPresent(self.text, forKey: .text)
+    try container.encode(self.failed, forKey: .failed)
+  }
+}
+
+/// Params for `hermes.work.ask`: a side question or a background run from
+/// [chatId].
+public struct HermesSideTaskStart: Codable, Equatable, Sendable {
+  public var chatId: String
+  /// `btw` or `background`.
+  public var kind: String
+  public var text: String
+
+  public init(
+    chatId: String,
+    kind: String,
+    text: String
+  ) {
+    self.chatId = chatId
+    self.kind = kind
+    self.text = text
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case kind
+    case text
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.kind = try container.decode(String.self, forKey: .kind)
+    self.text = try container.decode(String.self, forKey: .text)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encode(self.text, forKey: .text)
+  }
+}
+
+/// Params for `hermes.work.dismiss`: one of [chatId]'s side tasks.
+public struct HermesSideTaskRef: Codable, Equatable, Sendable {
+  public var chatId: String
+  public var taskId: String
+
+  public init(
+    chatId: String,
+    taskId: String
+  ) {
+    self.chatId = chatId
+    self.taskId = taskId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case taskId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.taskId = try container.decode(String.self, forKey: .taskId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.taskId, forKey: .taskId)
   }
 }
 
@@ -34146,17 +34546,22 @@ public struct SteerTurn: Codable, Equatable, Sendable {
   /// True steers the running turn; false sends the text as the next
   /// message, after it (the core's `HermesBusyTurnAction`).
   public var steer: Bool
+  /// Redirects the running turn instead: it changes course to the text,
+  /// keeping the work done so far ([ComposerOptions.redirect]).
+  public var redirect: Bool
 
   public init(
     chatId: String,
     text: String,
     mentions: [ComposerMentionDto] = [],
-    steer: Bool = true
+    steer: Bool = true,
+    redirect: Bool = false
   ) {
     self.chatId = chatId
     self.text = text
     self.mentions = mentions
     self.steer = steer
+    self.redirect = redirect
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -34164,6 +34569,7 @@ public struct SteerTurn: Codable, Equatable, Sendable {
     case text
     case mentions
     case steer
+    case redirect
   }
 
   public init(from decoder: Decoder) throws {
@@ -34172,6 +34578,7 @@ public struct SteerTurn: Codable, Equatable, Sendable {
     self.text = try container.decode(String.self, forKey: .text)
     self.mentions = try container.decodeIfPresent([ComposerMentionDto].self, forKey: .mentions) ?? []
     self.steer = try container.decodeIfPresent(Bool.self, forKey: .steer) ?? true
+    self.redirect = try container.decodeIfPresent(Bool.self, forKey: .redirect) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -34180,6 +34587,7 @@ public struct SteerTurn: Codable, Equatable, Sendable {
     try container.encode(self.text, forKey: .text)
     try container.encode(self.mentions, forKey: .mentions)
     try container.encode(self.steer, forKey: .steer)
+    try container.encode(self.redirect, forKey: .redirect)
   }
 }
 
@@ -41274,6 +41682,41 @@ public enum Methods {
     public typealias Result = ConduitProtocol.HermesCatalog
   }
 
+  /// A Desktop Gateway's completions for a `/` command's words.
+  ///
+  /// `hermes.completeSlash`: HermesCompleteRequest -> HermesCompletions.
+  public enum HermesCompleteSlash: ConduitMethod {
+    public static let name = "hermes.completeSlash"
+    public typealias Params = ConduitProtocol.HermesCompleteRequest
+    public typealias Result = ConduitProtocol.HermesCompletions
+  }
+
+  /// A Desktop Gateway's completions for an `@` word: paths and references
+  /// on its machine.
+  ///
+  /// `hermes.completePath`: HermesCompleteRequest -> HermesCompletions.
+  public enum HermesCompletePath: ConduitMethod {
+    public static let name = "hermes.completePath"
+    public typealias Params = ConduitProtocol.HermesCompleteRequest
+    public typealias Result = ConduitProtocol.HermesCompletions
+  }
+
+  /// When the agent asks before running something (manual, smart, off).
+  ///
+  /// `hermes.approvalMode.get`: no params -> HermesApprovalModeDto.
+  public enum HermesApprovalModeGet: ConduitMethod {
+    public static let name = "hermes.approvalMode.get"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.HermesApprovalModeDto
+  }
+
+  /// `hermes.approvalMode.set`: HermesApprovalModeSet -> HermesApprovalModeDto.
+  public enum HermesApprovalModeSet: ConduitMethod {
+    public static let name = "hermes.approvalMode.set"
+    public typealias Params = ConduitProtocol.HermesApprovalModeSet
+    public typealias Result = ConduitProtocol.HermesApprovalModeDto
+  }
+
   /// The sessions a scheduled agent's runs wrote, newest first (a Desktop
   /// Gateway's).
   ///
@@ -41534,6 +41977,25 @@ public enum Methods {
     public static let name = "hermes.work.kill"
     public typealias Params = ConduitProtocol.HermesProcessRef
     public typealias Result = ConduitProtocol.HermesProcessKill
+  }
+
+  /// A side question (`/btw`) or a background run (`/bg`) from a chat; its
+  /// answer comes with the chat's work.
+  ///
+  /// `hermes.work.ask`: HermesSideTaskStart -> HermesSideTaskDto.
+  public enum HermesWorkAsk: ConduitMethod {
+    public static let name = "hermes.work.ask"
+    public typealias Params = ConduitProtocol.HermesSideTaskStart
+    public typealias Result = ConduitProtocol.HermesSideTaskDto
+  }
+
+  /// Puts away a side question's or background run's card.
+  ///
+  /// `hermes.work.dismiss`: HermesSideTaskRef -> OkResult.
+  public enum HermesWorkDismiss: ConduitMethod {
+    public static let name = "hermes.work.dismiss"
+    public typealias Params = ConduitProtocol.HermesSideTaskRef
+    public typealias Result = ConduitProtocol.OkResult
   }
 
   /// A Hermes chat's context window, token totals and plan usage.
@@ -42428,6 +42890,10 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "hermes.runJob", params: "HermesJobRef", result: "HermesJobs"),
   MethodSpec(name: "hermes.deleteJob", params: "HermesJobRef", result: "HermesJobs"),
   MethodSpec(name: "hermes.catalog", params: nil, result: "HermesCatalog"),
+  MethodSpec(name: "hermes.completeSlash", params: "HermesCompleteRequest", result: "HermesCompletions"),
+  MethodSpec(name: "hermes.completePath", params: "HermesCompleteRequest", result: "HermesCompletions"),
+  MethodSpec(name: "hermes.approvalMode.get", params: nil, result: "HermesApprovalModeDto"),
+  MethodSpec(name: "hermes.approvalMode.set", params: "HermesApprovalModeSet", result: "HermesApprovalModeDto"),
   MethodSpec(name: "hermes.jobs.runs", params: "HermesJobRef", result: "HermesSessions"),
   MethodSpec(name: "hermes.jobs.stop", params: "HermesJobRef", result: "HermesJobs"),
   MethodSpec(name: "hermes.jobs.delivery", params: nil, result: "HermesDeliveryOptions"),
@@ -42457,6 +42923,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "hermes.work.steer", params: "HermesSteerSubagent", result: "OkResult"),
   MethodSpec(name: "hermes.work.stop", params: "HermesSubagentRef", result: "OkResult"),
   MethodSpec(name: "hermes.work.kill", params: "HermesProcessRef", result: "HermesProcessKill"),
+  MethodSpec(name: "hermes.work.ask", params: "HermesSideTaskStart", result: "HermesSideTaskDto"),
+  MethodSpec(name: "hermes.work.dismiss", params: "HermesSideTaskRef", result: "OkResult"),
   MethodSpec(name: "hermes.context.get", params: "HermesContextRef", result: "HermesContextReportDto"),
   MethodSpec(name: "hermes.context.compact", params: "HermesCompact", result: "HermesCompactResultDto"),
   MethodSpec(name: "hermes.decisions.answer", params: "HermesDecisionAnswer", result: "HermesDecisionResult"),
@@ -43444,6 +43912,8 @@ public enum Conformance {
     "HandshakeRequest",
     "HandshakeResponse",
     "HermesAccessHeaderEdit",
+    "HermesApprovalModeDto",
+    "HermesApprovalModeSet",
     "HermesBotAvatar",
     "HermesBotDto",
     "HermesBotRef",
@@ -43455,8 +43925,12 @@ public enum Conformance {
     "HermesChanged",
     "HermesChatDto",
     "HermesClarifyAnswer",
+    "HermesCommandDto",
     "HermesCompact",
     "HermesCompactResultDto",
+    "HermesCompleteRequest",
+    "HermesCompletionDto",
+    "HermesCompletions",
     "HermesConnectionDto",
     "HermesConnectionEdit",
     "HermesConnectionRef",
@@ -43528,6 +44002,9 @@ public enum Conformance {
     "HermesSessions",
     "HermesSettings",
     "HermesSettingsEdit",
+    "HermesSideTaskDto",
+    "HermesSideTaskRef",
+    "HermesSideTaskStart",
     "HermesSignInRequest",
     "HermesSkillDto",
     "HermesStatus",
@@ -44120,6 +44597,8 @@ public enum Conformance {
     case "HandshakeRequest": return try json.roundTrip(HandshakeRequest.self)
     case "HandshakeResponse": return try json.roundTrip(HandshakeResponse.self)
     case "HermesAccessHeaderEdit": return try json.roundTrip(HermesAccessHeaderEdit.self)
+    case "HermesApprovalModeDto": return try json.roundTrip(HermesApprovalModeDto.self)
+    case "HermesApprovalModeSet": return try json.roundTrip(HermesApprovalModeSet.self)
     case "HermesBotAvatar": return try json.roundTrip(HermesBotAvatar.self)
     case "HermesBotDto": return try json.roundTrip(HermesBotDto.self)
     case "HermesBotRef": return try json.roundTrip(HermesBotRef.self)
@@ -44131,8 +44610,12 @@ public enum Conformance {
     case "HermesChanged": return try json.roundTrip(HermesChanged.self)
     case "HermesChatDto": return try json.roundTrip(HermesChatDto.self)
     case "HermesClarifyAnswer": return try json.roundTrip(HermesClarifyAnswer.self)
+    case "HermesCommandDto": return try json.roundTrip(HermesCommandDto.self)
     case "HermesCompact": return try json.roundTrip(HermesCompact.self)
     case "HermesCompactResultDto": return try json.roundTrip(HermesCompactResultDto.self)
+    case "HermesCompleteRequest": return try json.roundTrip(HermesCompleteRequest.self)
+    case "HermesCompletionDto": return try json.roundTrip(HermesCompletionDto.self)
+    case "HermesCompletions": return try json.roundTrip(HermesCompletions.self)
     case "HermesConnectionDto": return try json.roundTrip(HermesConnectionDto.self)
     case "HermesConnectionEdit": return try json.roundTrip(HermesConnectionEdit.self)
     case "HermesConnectionRef": return try json.roundTrip(HermesConnectionRef.self)
@@ -44204,6 +44687,9 @@ public enum Conformance {
     case "HermesSessions": return try json.roundTrip(HermesSessions.self)
     case "HermesSettings": return try json.roundTrip(HermesSettings.self)
     case "HermesSettingsEdit": return try json.roundTrip(HermesSettingsEdit.self)
+    case "HermesSideTaskDto": return try json.roundTrip(HermesSideTaskDto.self)
+    case "HermesSideTaskRef": return try json.roundTrip(HermesSideTaskRef.self)
+    case "HermesSideTaskStart": return try json.roundTrip(HermesSideTaskStart.self)
     case "HermesSignInRequest": return try json.roundTrip(HermesSignInRequest.self)
     case "HermesSkillDto": return try json.roundTrip(HermesSkillDto.self)
     case "HermesStatus": return try json.roundTrip(HermesStatus.self)
