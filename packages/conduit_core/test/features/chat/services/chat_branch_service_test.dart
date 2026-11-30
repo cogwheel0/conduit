@@ -852,6 +852,153 @@ void main() {
     });
   });
 
+  group('cloneWhole', () {
+    test('sends once and stores the copy the server made, leaving the '
+        'source as it was', () async {
+      await seed(_branchedBlob());
+      final sent = <String>[];
+
+      final outcome = await service().cloneWhole(
+        chatId: 'c1',
+        request: (chatId) async {
+          sent.add(chatId);
+          return _envelope(
+            _branchedBlob(title: 'Clone of Branches'),
+            id: 'clone-1',
+            title: 'Clone of Branches',
+          );
+        },
+      );
+
+      check(outcome.chatId).equals('clone-1');
+      check(sent).deepEquals(['c1']);
+      final stored = (await db.chatsDao.getChat('clone-1'))!;
+      check(stored.title).equals('Clone of Branches');
+      check(stored.currentMessageId).equals('a3');
+      check(await db.messagesDao.getForChat('clone-1')).length.equals(9);
+      check(await db.outboxDao.pendingForChat('clone-1')).isEmpty();
+      check(await db.outboxDao.pendingForChat('c1')).isEmpty();
+    });
+
+    test("a refusal is classified as a fork's", () async {
+      await seed(_branchedBlob());
+      await expectLater(
+        service().cloneWhole(
+          chatId: 'c1',
+          request: (_) async => throw _http(403),
+        ),
+        throwsA(
+          isA<ChatBranchException>().having(
+            (e) => e.reason,
+            'reason',
+            ChatBranchFailure.forkForbidden,
+          ),
+        ),
+      );
+      check(await db.chatsDao.getChat('clone-1')).isNull();
+    });
+  });
+
+  group('editAnswer', () {
+    test('Save writes the text in place; Save as Copy adds a version made '
+        'current', () async {
+      await seed(_branchedBlob());
+
+      final saved = await service().editAnswer(
+        chatId: 'c1',
+        messageId: 'a3',
+        text: 'Edited by hand.',
+      );
+      check(saved).equals((messageId: 'a3', changed: true));
+      check((await db.messagesDao.getMessage('c1', 'a3'))!.content)
+          .equals('Edited by hand.');
+
+      final copy = await service().editAnswer(
+        chatId: 'c1',
+        messageId: 'a1',
+        text: 'Another take.',
+        copyId: 'a1-copy',
+      );
+      check(copy).equals((messageId: 'a1-copy', changed: true));
+      check((await db.chatsDao.getChat('c1'))!.currentMessageId)
+          .equals('a1-copy');
+      check((await db.messagesDao.getMessage('c1', 'a1'))!.content)
+          .equals('text of a1');
+    });
+
+    test('the same text changes nothing', () async {
+      await seed(_branchedBlob());
+      check(
+        await service().editAnswer(
+          chatId: 'c1',
+          messageId: 'a3',
+          text: 'text of a3',
+        ),
+      ).equals((messageId: 'a3', changed: false));
+      check(await db.outboxDao.pendingForChat('c1')).isEmpty();
+    });
+
+    test('is refused while a response runs, and for a question', () async {
+      await seed(_branchedBlob());
+      await expectLater(
+        service(running: (id) => id == 'c1')
+            .editAnswer(chatId: 'c1', messageId: 'a3', text: 'x'),
+        throwsA(
+          isA<ChatBranchException>().having(
+            (e) => e.reason,
+            'reason',
+            ChatBranchFailure.responseRunning,
+          ),
+        ),
+      );
+      await expectLater(
+        service().editAnswer(chatId: 'c1', messageId: 'u2', text: 'x'),
+        throwsA(
+          isA<ChatBranchException>().having(
+            (e) => e.reason,
+            'reason',
+            ChatBranchFailure.messageNotFound,
+          ),
+        ),
+      );
+      check(await db.outboxDao.pendingForChat('c1')).isEmpty();
+    });
+  });
+
+  group('addMessagePair', () {
+    test('adds the pair after the current message and makes its answer '
+        'current', () async {
+      await seed(_branchedBlob());
+
+      await service().addMessagePair(
+        chatId: 'c1',
+        questionId: 'u9',
+        answerId: 'a9',
+        text: 'A question asked by hand',
+        model: 'helper',
+      );
+
+      check((await db.chatsDao.getChat('c1'))!.currentMessageId).equals('a9');
+      check((await db.messagesDao.getMessage('c1', 'u9'))!.parentId)
+          .equals('a3');
+    });
+
+    test('is refused while a response runs', () async {
+      await seed(_branchedBlob());
+      await expectLater(
+        service(running: (id) => id == 'c1').addMessagePair(
+          chatId: 'c1',
+          questionId: 'u9',
+          answerId: 'a9',
+          text: 'x',
+          model: 'helper',
+        ),
+        throwsA(isA<ChatBranchException>()),
+      );
+      check(await db.messagesDao.getMessage('c1', 'u9')).isNull();
+    });
+  });
+
   group('an account-wide delete that ends while a read is in flight', () {
     test('a body loaded before it is not stored after it', () async {
       await db.chatsDao.upsertEnvelopeStub(
