@@ -15,6 +15,32 @@ String? emojiForShortcode(String shortcode) {
   return codePoints == null ? null : _emojiFor(codePoints);
 }
 
+/// The shortcode Open WebUI names [emoji] with (its first, as its picker
+/// saves it), or null for anything that is not one emoji it knows. A
+/// variation selector (U+FE0F) on either side is ignored.
+String? shortcodeForEmoji(String emoji) {
+  final runes = emoji.trim().runes.where((r) => r != 0xFE0F).toList();
+  if (runes.isEmpty) return null;
+  final key = [for (final r in runes) r.toRadixString(16)].join('-');
+  return _shortcodeByCodePoints[key];
+}
+
+/// Each emoji's code points (hex without leading zeros, joined by `-`,
+/// without U+FE0F) mapped to its first shortcode.
+final Map<String, String> _shortcodeByCodePoints = () {
+  final map = <String, String>{};
+  for (final entry in openWebUiEmojiShortcodeTable.split(';')) {
+    final colon = entry.indexOf(':');
+    final key = [
+      for (final hex in entry.substring(0, colon).split('-'))
+        if (int.parse(hex, radix: 16) case final rune when rune != 0xFE0F)
+          rune.toRadixString(16),
+    ].join('-');
+    map.putIfAbsent(key, () => entry.substring(colon + 1).split(',').first);
+  }
+  return map;
+}();
+
 /// Every shortcode, read from [openWebUiEmojiShortcodeTable] when first
 /// needed, mapped to its emoji's code points.
 final Map<String, String> _codePointsByShortcode = () {

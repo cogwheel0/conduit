@@ -71,6 +71,9 @@ abstract class ChatMenuAbilities with _$ChatMenuAbilities {
 
     /// Export as a JSON backup or a Markdown transcript.
     @Default(false) bool export,
+
+    /// Tags… (an Open WebUI chat the server holds).
+    @Default(false) bool tags,
   }) = _ChatMenuAbilities;
 
   factory ChatMenuAbilities.fromJson(Map<String, dynamic> json) =>
@@ -992,6 +995,36 @@ abstract class ChatShare with _$ChatShare {
 
   factory ChatShare.fromJson(Map<String, dynamic> json) =>
       _$ChatShareFromJson(json);
+}
+
+/// A chat the account has made a link for, in `chats.shared`.
+@freezed
+abstract class SharedChatDto with _$SharedChatDto {
+  const factory SharedChatDto({
+    required String chatId,
+    @Default('') String title,
+
+    /// The link to copy, as [ChatShare.url] builds it; null when the server
+    /// sent no share id or its address is not one a link can be made from.
+    String? url,
+
+    /// When the link last took the chat as it was (made or updated).
+    @Default(0) int updatedAtMs,
+  }) = _SharedChatDto;
+
+  factory SharedChatDto.fromJson(Map<String, dynamic> json) =>
+      _$SharedChatDtoFromJson(json);
+}
+
+/// Reply to `chats.shared`.
+@freezed
+abstract class SharedChatList with _$SharedChatList {
+  const factory SharedChatList({
+    @Default(<SharedChatDto>[]) List<SharedChatDto> chats,
+  }) = _SharedChatList;
+
+  factory SharedChatList.fromJson(Map<String, dynamic> json) =>
+      _$SharedChatListFromJson(json);
 }
 
 /// Params for `chats.setArchivedVisible`.

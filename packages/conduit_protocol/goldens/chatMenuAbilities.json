@@ -4,5 +4,6 @@
   "move": true,
   "markUnread": true,
   "generateTitle": true,
-  "export": true
+  "export": true,
+  "tags": true
 }

@@ -1179,6 +1179,24 @@ impl ComposerStore {
                 pinned,
                 chat_id: self.chat_id(),
             });
+        let call = futures::FutureExt::shared(call);
+        // The sidebar lists the pinned models, and a pin publishes no
+        // `models.changed`: it reads them again once the pin is answered,
+        // whatever list this composer asks for meanwhile (which drops the
+        // task below).
+        let pinned = call.clone();
+        cx.spawn(async move |_, cx: &mut AsyncApp| {
+            let _ = pinned.await;
+            cx.update(|cx| {
+                if let Some(list) = cx
+                    .try_global::<crate::AppState>()
+                    .map(|a| a.stores.chat_list.clone())
+                {
+                    list.update(cx, |c, cx| c.refresh_pinned_models(cx));
+                }
+            });
+        })
+        .detach();
         let query = self.list_query();
         let session = self.session;
         let seq = self.next_list_seq();

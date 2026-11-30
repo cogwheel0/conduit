@@ -2021,5 +2021,17 @@
     "description": "Heading in the message box's + menu above the tools and terminals the user's own computers offer through Tether (Open WebUI 0.13.4 and later), in Title Case as Mac menu headings are."
   },
   "desktopPickerHour": "Hora",
-  "desktopPickerMinute": "Minuto"
+  "desktopPickerMinute": "Minuto",
+  "desktopTagsNone": "Sin etiquetas",
+  "desktopTagsOther": "Otras etiquetas",
+  "desktopSharedChatsSection": "Chats compartidos",
+  "desktopSharedChatsNone": "No tienes chats compartidos.",
+  "desktopStatusEmoji": "Emoji",
+  "desktopStatusMessage": "Mensaje",
+  "desktopStatusPlaceholder": "¿Qué tienes en mente?",
+  "desktopSetStatus": "Establecer estado",
+  "desktopClearStatus": "Borrar estado",
+  "desktopStatusUpdated": "Estado actualizado.",
+  "desktopPinnedModels": "Modelos fijados",
+  "desktopNewChatWithModel": "Nuevo chat con {model}"
 }

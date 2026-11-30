@@ -157,6 +157,13 @@ pub const GO_SECTIONS: usize = 8;
 
 /// Chat › Move To: files the open chat in `folder_id` (`None`: out of any
 /// folder).
+/// A pinned model in the sidebar: a new chat with it.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = conduit, no_json)]
+pub struct NewChatWithModel {
+    pub model_id: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = conduit, no_json)]
 pub struct MoveChatTo {
