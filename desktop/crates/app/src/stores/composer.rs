@@ -2144,19 +2144,6 @@ impl ComposerStore {
         self.upload(id, Arc::new(bytes), cx);
     }
 
-    /// A long pasted text, as a text file named as a pasted picture is.
-    pub fn add_pasted_text(&mut self, text: &str, cx: &mut Context<Self>) {
-        let bytes = text.as_bytes().to_vec();
-        let name = "Pasted text.txt".to_string();
-        if bytes.len() as u64 > MAX_ATTACHMENT_BYTES {
-            let id = self.push(name, bytes.len() as u64, None);
-            self.fail(id, "larger than 256 MB".into(), false, cx);
-            return;
-        }
-        let id = self.push(name, bytes.len() as u64, Some("text/plain".into()));
-        self.upload(id, Arc::new(bytes), cx);
-    }
-
     /// A file already on the server: attached as it is.
     pub fn add_server_file(&mut self, file: &ServerFile, cx: &mut Context<Self>) {
         let already = self
@@ -6096,21 +6083,6 @@ mod tests {
         // Another model's composer has no approval mode.
         store.update(cx, |s, cx| s.set_options(ComposerOptions::default(), cx));
         assert!(mode(cx).is_none());
-    }
-
-    /// A long pasted text goes as a text file.
-    #[gpui_kit::test]
-    fn a_long_paste_goes_as_a_text_file(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        let store = store(&daemon, Arc::new(Mutex::new(vec![uploaded("f1")])), cx);
-        let text = "Tide tables for the week.\n".repeat(200);
-        store.update(cx, |s, cx| s.add_pasted_text(&text, cx));
-        store.read_with(cx, |s, _| {
-            let a = s.attachments.last().expect("an attachment");
-            assert_eq!(a.name, "Pasted text.txt");
-            assert_eq!(a.size, text.len() as u64);
-            assert_eq!(a.content_type.as_deref(), Some("text/plain"));
-        });
     }
 
     fn hermes_options() -> ComposerOptions {

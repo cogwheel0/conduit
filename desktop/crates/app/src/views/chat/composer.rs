@@ -1517,6 +1517,16 @@ impl ChatComposer {
             return false;
         }
         let len = self.menu_len(cx);
+        // A command's words with nothing to complete draw no menu
+        // (`menu_view`): the keys are the field's.
+        if len == 0
+            && self
+                .menu
+                .as_ref()
+                .is_some_and(|m| m.trigger.kind == TriggerKind::HermesArgs)
+        {
+            return false;
+        }
         let menu = self.menu.as_mut().expect("checked");
         match key {
             "up" | "down" => {
@@ -4270,33 +4280,6 @@ pub fn model_control_option_label(
     }
 }
 
-/// A `/`, `@`, `#` or `$` menu row's name for VoiceOver: its title, then
-/// its group when the menu has groups.
-/// Characters past which a pasted text goes as a file in a Hermes chat
-/// (Hermes Desktop's `LARGE_PASTE_ATTACHMENT_THRESHOLD`).
-const LARGE_PASTE_CHARS: usize = 3_000;
-
-/// Whether a pasted text is long enough to go as a file.
-pub(crate) fn is_large_paste(text: &str) -> bool {
-    text.chars().nth(LARGE_PASTE_CHARS).is_some()
-}
-
-/// Whether a paste of `pasted` into a field holding `field` goes as a text
-/// file: a long one, with a message. Not to the running turn (Steer, Send
-/// Next and Redirect take text), nor as a command's words: one being
-/// typed, or one pasted whole into an empty field.
-pub(crate) fn pastes_as_file(streaming: bool, field: &str, pasted: &str) -> bool {
-    if streaming || !is_large_paste(pasted) {
-        return false;
-    }
-    let draft = if field.trim().is_empty() {
-        pasted
-    } else {
-        field
-    };
-    !draft.trim_start().starts_with('/')
-}
-
 /// The approval modes a Desktop Gateway takes, in Hermes Desktop's order.
 const APPROVAL_MODES: [&str; 3] = ["manual", "smart", "off"];
 
@@ -4311,6 +4294,8 @@ fn approval_mode_label(mode: &str, l10n: &crate::l10n::L10n) -> String {
     }
 }
 
+/// A `/`, `@`, `#` or `$` menu row's name for VoiceOver: its title, then
+/// its group when the menu has groups.
 fn entry_label(entry: &Entry) -> String {
     match &entry.group {
         Some(g) => format!("{}, {g}", entry.title),
@@ -4615,8 +4600,6 @@ impl Render for ChatComposer {
             .map(|(d, n)| dictation_view::notice_banner(&me, &d, &n, cx));
 
         let paste_store = composer.clone();
-        let paste_streaming = self.streaming;
-        let paste_field = self.text(cx);
         // No input while dictating, nor while the chat's draft is read:
         // what was typed then would be neither the draft nor kept apart
         // from it.
@@ -4640,17 +4623,6 @@ impl Render for ChatComposer {
                         ClipboardEntry::ExternalPaths(paths) => {
                             let paths = paths.paths().to_vec();
                             paste_store.update(cx, |c, cx| c.add_paths(&paths, cx));
-                            used = true;
-                        }
-                        // In a Desktop Gateway chat a long paste goes as a
-                        // text file, as Hermes Desktop sends it, not into
-                        // the field.
-                        ClipboardEntry::String(text)
-                            if paste_store.read(cx).options.hermes_paths
-                                && pastes_as_file(paste_streaming, &paste_field, text.text()) =>
-                        {
-                            let text = text.text().to_string();
-                            paste_store.update(cx, |c, cx| c.add_pasted_text(&text, cx));
                             used = true;
                         }
                         ClipboardEntry::String(_) => {}
@@ -6426,11 +6398,15 @@ mod tests {
                 _ => serde_json::json!({"items": []}),
             })
         });
-        daemon.on::<conduit_protocol::methods::HermesCompleteSlash>(|_| {
-            Ok(serde_json::json!({
-                "items": [{"text": "list", "display": "list", "meta": "Show the queue"}],
-                "replaceFrom": 7,
-            }))
+        daemon.on::<conduit_protocol::methods::HermesCompleteSlash>(|params| {
+            Ok(if params["text"] == "/queue li" {
+                serde_json::json!({
+                    "items": [{"text": "list", "display": "list", "meta": "Show the queue"}],
+                    "replaceFrom": 7,
+                })
+            } else {
+                serde_json::json!({"items": []})
+            })
         });
         let (view, cx, _) = composer_with(&daemon, cx);
         let store = view.read_with(cx, |c, _| c.composer.clone());
@@ -6503,36 +6479,17 @@ mod tests {
             daemon.calls::<conduit_protocol::methods::HermesCompleteSlash>(),
             vec![serde_json::json!({"chatId": "local:hermes_s1", "text": "/queue li"})]
         );
-    }
-
-    /// Past 3,000 characters, a paste goes as a file (Hermes Desktop's
-    /// threshold, in characters, not bytes).
-    #[test]
-    fn a_paste_is_large_past_three_thousand_characters() {
-        assert!(!is_large_paste(&"a".repeat(3_000)));
-        assert!(is_large_paste(&"a".repeat(3_001)));
-        assert!(!is_large_paste(&"é".repeat(3_000)), "bytes do not count");
-    }
-
-    /// A long paste goes as a file with a message only: never to a running
-    /// turn, into a command being typed, or as a command pasted whole.
-    #[test]
-    fn a_long_paste_is_a_file_only_with_a_message() {
-        let long = "a".repeat(3_001);
-        assert!(pastes_as_file(false, "", &long));
-        assert!(pastes_as_file(false, "See the notes: ", &long));
-        assert!(!pastes_as_file(false, "", "short"));
-        assert!(
-            !pastes_as_file(true, "", &long),
-            "a running turn takes text"
-        );
-        assert!(!pastes_as_file(false, "/btw ", &long), "a command's words");
-        let command = format!("/btw {long}");
-        assert!(
-            !pastes_as_file(false, "", &command),
-            "a command pasted whole"
-        );
-        assert!(!pastes_as_file(false, "  ", &format!("  {command}")));
+        // Words with nothing to complete: no menu shows, and the keys go to
+        // the field.
+        cx.update(|window, cx| view.update(cx, |c, cx| c.clear_text(window, cx)));
+        cx.simulate_input("/queue tidy the shed");
+        settle(cx);
+        for key in ["up", "down", "tab"] {
+            assert!(
+                !cx.update(|window, cx| view.update(cx, |c, cx| c.menu_key(key, window, cx))),
+                "{key} went to a menu nobody sees"
+            );
+        }
     }
 
     #[gpui_kit::test]
