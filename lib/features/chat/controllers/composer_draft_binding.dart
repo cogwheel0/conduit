@@ -217,17 +217,24 @@ class ComposerDraftBinding {
   /// Replaces [target]'s input with [text] once any pending switch to [target]
   /// has saved the outgoing chat. Drops the prefill if the composer has moved
   /// on to another chat.
-  Future<bool> applyPrefill(ComposerDraftContext target, String text) async {
-    // Let a pending provider bind finish its outgoing input snapshot first.
+  Future<bool> applyPrefill(
+    ComposerDraftContext target,
+    String text, {
+    bool Function(ComposerDraftContext current)? matchesTarget,
+  }) async {
+    // Let pending provider binds finish saving any outgoing input first.
     await Future<void>.value();
+    while (!_disposed && _requested != null && _requested != _context) {
+      await Future<void>.value();
+    }
     if (_disposed) return false;
     final current = _context;
-    if (current == null ||
-        _requested != current ||
-        current.temporary != target.temporary ||
-        composerDraftKey(current) != composerDraftKey(target)) {
-      return false;
-    }
+    if (current == null || _requested != current) return false;
+    final matches =
+        matchesTarget?.call(current) ??
+        (current.temporary == target.temporary &&
+            composerDraftKey(current) == composerDraftKey(target));
+    if (!matches) return false;
     _restoring = true;
     try {
       _controller.replacePlainText(text);

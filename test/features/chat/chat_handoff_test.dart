@@ -15,6 +15,7 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/chat/providers/chat_handoff_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/model.dart';
@@ -27,8 +28,6 @@ import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-
-import '../../support/native_database.dart';
 
 const _general = Model(id: 'general', name: 'General');
 const _coder = Model(id: 'coder', name: 'Code Assistant');
@@ -111,8 +110,7 @@ void main() {
     (tester) async {
       final database = AppDatabase(NativeDatabase.memory());
       try {
-        await pumpDatabaseOperation(
-          tester,
+        await tester.runAsync(
           () => database
               .into(database.chats)
               .insert(
@@ -153,12 +151,10 @@ void main() {
 
         expect(await reply, {'handled': true});
         expect(_composerText(tester), 'Review this diff');
-        final sourceDraft = await pumpDatabaseOperation(
-          tester,
+        final sourceDraft = await tester.runAsync(
           () => database.composerDraftsDao.readDraft('chat', 'chat-1'),
         );
-        final destinationDraft = await pumpDatabaseOperation(
-          tester,
+        final destinationDraft = await tester.runAsync(
           () => database.composerDraftsDao.readDraft('new:', ''),
         );
         expect(
@@ -192,7 +188,55 @@ void main() {
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
-        await pumpDatabaseOperation(tester, database.close);
+        await tester.runAsync(database.close);
+      }
+    },
+  );
+
+  testWidgets(
+    'prefill survives default-model settlement from Hermes to Open WebUI on a new chat',
+    (tester) async {
+      final database = AppDatabase(NativeDatabase.memory());
+      try {
+        await tester.runAsync(
+          () => database
+              .into(database.chats)
+              .insert(
+                ChatsCompanion.insert(
+                  id: 'chat-1',
+                  title: 'Routing',
+                  createdAt: 1,
+                  updatedAt: 1,
+                ),
+              ),
+        );
+        final container = await _pumpChat(
+          tester,
+          onSend: (_) {},
+          database: database,
+        );
+        container
+            .read(selectedModelProvider.notifier)
+            .set(hermesSyntheticModel());
+        await tester.pumpAndSettle();
+
+        // Simulate startNewChat() clearing the active chat before its async
+        // default-model restore completes: prefill fires while selectedModel is
+        // still Hermes, then default resolution switches to Open WebUI before
+        // the frame's post-frame callback runs.
+        container.read(activeConversationProvider.notifier).clear();
+        container
+            .read(prefilledInputTextProvider.notifier)
+            .set('Shared prompt');
+        container.read(selectedModelProvider.notifier).set(_general);
+        await tester.pump();
+        await tester.pumpAndSettle();
+
+        expect(_composerText(tester), 'Shared prompt');
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        await tester.runAsync(database.close);
       }
     },
   );
