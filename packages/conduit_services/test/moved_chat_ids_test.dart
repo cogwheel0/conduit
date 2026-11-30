@@ -977,6 +977,71 @@ void main() {
     );
   });
 
+  group('a version choice whose account changes', () {
+    step('while it checks the server: the choice stands, and nothing is read '
+        'or told under the account now in charge', () async {
+      holdSyncCycles();
+      await signIn('ada@example.com', 'pw-ada');
+      final (_, now) = await movedChat();
+      await turns.settled(now);
+      final first = (await chats.get(now))!.messages
+          .firstWhere((m) => m.role == 'assistant');
+      var switched = false;
+      var from = 0;
+      beforeBranchCheck = () async {
+        if (switched) return;
+        switched = true;
+        await signIn('bob@example.com', 'pw-bob');
+        from = owui.requests.length;
+      };
+      final told = toldChanged();
+
+      final detail = await chats.setCurrent(
+        ChatCurrent(chatId: now, messageId: first.id),
+      );
+
+      expect(switched, isTrue);
+      expect(detail, isNull);
+      expect(
+        owui.requests.skip(from),
+        isNot(contains('GET /api/v1/chats/$now')),
+      );
+      expect(told, isNot(contains(now)));
+      final history =
+          (owui.chats.stored[now]!['chat'] as Map)['history'] as Map;
+      expect(history['currentId'], first.id);
+    });
+
+    step('before it is made: it is refused as session expired', () async {
+      holdSyncCycles();
+      await signIn('ada@example.com', 'pw-ada');
+      final (old, now) = await movedChat();
+      await turns.settled(now);
+      final first = (await chats.get(now))!.messages
+          .firstWhere((m) => m.role == 'assistant');
+      final lookup = moves.held = Completer<void>();
+
+      final choosing = chats.setCurrent(
+        ChatCurrent(chatId: old, messageId: first.id),
+      );
+      await moves.asked.future;
+      await signIn('bob@example.com', 'pw-bob');
+      moves.held = null;
+      lookup.complete();
+
+      await expectLater(
+        choosing,
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.sessionExpired,
+          ),
+        ),
+      );
+    });
+  });
+
   step('an archive and a rename by a scoped old id reach the server under '
       'the raw current id', () async {
     await signIn('ada@example.com', 'pw-ada');
