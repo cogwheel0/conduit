@@ -1750,6 +1750,7 @@ impl ChatPane {
                 | "compress"
                 | "steer"
                 | "queue"
+                | "rollback"
         ) {
             return false;
         }
@@ -1765,9 +1766,14 @@ impl ChatPane {
         // message goes as typed.
         let needs_chat = matches!(
             action.as_str(),
-            "btw" | "background" | "undo" | "agents" | "compress"
+            "btw" | "background" | "undo" | "agents" | "compress" | "rollback"
         );
         if needs_chat && chat_id.is_none() {
+            return false;
+        }
+        // Another app's session has no checkpoints view here: the gateway
+        // answers the command itself.
+        if action == "rollback" && !self.hermes_checkpoints(cx) {
             return false;
         }
         // `/steer` and `/queue` hand their words on, which take the
@@ -1845,6 +1851,9 @@ impl ChatPane {
                     self.compress(chat_id, arg, window, cx);
                 }
             }
+            // Hermes Desktop's `/rollback` words (diff, a number) are the
+            // view's own choices here.
+            "rollback" => self.show_checkpoints(window, cx),
             _ => {}
         }
         self.composer
@@ -2973,7 +2982,38 @@ impl ChatPane {
                 Box::new(crate::actions::ShowContextUsage),
             ));
         }
+        if self.hermes_checkpoints(cx) {
+            items.push((
+                l10n.desktop_hermes_checkpoints_menu(),
+                Box::new(crate::actions::ShowCheckpoints),
+            ));
+        }
         items
+    }
+
+    /// The open chat is a Hermes session whose checkpoints can be looked at
+    /// and restored (a Desktop Gateway's, owned by this app).
+    pub fn hermes_checkpoints(&self, cx: &App) -> bool {
+        self.chat.as_ref().is_some_and(|chat| {
+            chat.store
+                .read(cx)
+                .detail
+                .as_ref()
+                .is_some_and(|d| d.abilities.rollback)
+        })
+    }
+
+    /// Chat › Checkpoints… and `/rollback`: the open Hermes chat's
+    /// checkpoints.
+    pub fn show_checkpoints(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.hermes_checkpoints(cx) {
+            return;
+        }
+        let Some(chat) = self.chat.as_ref() else {
+            return;
+        };
+        let chat_id = chat.store.read(cx).chat_id().to_string();
+        crate::views::hermes_checkpoints_sheet::open(chat_id, window, cx);
     }
 
     /// The open chat is a Hermes session whose context window can be read.

@@ -23,7 +23,7 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::menus::ChatCommandSlot;
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
-use crate::stores::navigation::AreaItem;
+use crate::stores::navigation::{AreaItem, hermes_chat_id};
 use gpui_kit::component::native_menu::NativeMenu;
 
 /// One command on a Hermes session.
@@ -31,7 +31,14 @@ use gpui_kit::component::native_menu::NativeMenu;
 pub enum HermesCommand {
     Pin,
     Unpin,
+    /// Mark as Read and Mark as Unread, kept on the gateway (offered where
+    /// it keeps read state).
+    MarkRead,
+    MarkUnread,
     Rename,
+    /// Export Chat…: the session as Hermes Desktop exports it, one JSON
+    /// file (a Desktop Gateway's).
+    Export,
     Fork,
     Archive,
     Unarchive,
@@ -45,7 +52,9 @@ impl HermesCommand {
     pub fn slot(self) -> ChatCommandSlot {
         match self {
             Self::Pin | Self::Unpin => ChatCommandSlot::Pin,
+            Self::MarkRead | Self::MarkUnread => ChatCommandSlot::MarkUnread,
             Self::Rename => ChatCommandSlot::Rename,
+            Self::Export => ChatCommandSlot::Export,
             Self::Fork => ChatCommandSlot::Fork,
             Self::Archive | Self::Unarchive => ChatCommandSlot::Archive,
             Self::Hide | Self::Unhide => ChatCommandSlot::Hide,
@@ -58,7 +67,10 @@ impl HermesCommand {
         match self {
             Self::Pin => l.desktop_pin_chat(),
             Self::Unpin => l.desktop_unpin_chat(),
+            Self::MarkRead => l.desktop_mark_as_read(),
+            Self::MarkUnread => l.mark_as_unread(),
             Self::Rename => l.desktop_rename_ellipsis(),
+            Self::Export => format!("{}…", l.chat_export_action()),
             Self::Fork => l.hermes_session_fork(),
             Self::Archive => l.desktop_archive_chat(),
             Self::Unarchive => l.unarchive(),
@@ -78,8 +90,10 @@ pub struct HermesMenu {
 }
 
 /// What `session` offers, in the shared order: a hidden one only comes
-/// back (or goes); an archived one is not pinned.
-pub fn commands(session: &HermesSessionDto) -> Vec<HermesCommand> {
+/// back (or goes); an archived one is not pinned. Mark as Read or Unread
+/// where the gateway keeps read state; Export Chat… on a Desktop Gateway
+/// (`gateway`), which keeps every message.
+pub fn commands(session: &HermesSessionDto, gateway: bool) -> Vec<HermesCommand> {
     use HermesCommand as C;
     let mut out = if session.hidden {
         vec![C::Unhide, C::Delete]
@@ -87,6 +101,14 @@ pub fn commands(session: &HermesSessionDto) -> Vec<HermesCommand> {
         let mut out = vec![];
         if !session.archived {
             out.push(if session.pinned { C::Unpin } else { C::Pin });
+        }
+        match session.unread {
+            Some(true) => out.push(C::MarkRead),
+            Some(false) => out.push(C::MarkUnread),
+            None => {}
+        }
+        if gateway {
+            out.push(C::Export);
         }
         out.extend([
             C::Rename,
@@ -110,12 +132,13 @@ pub fn commands(session: &HermesSessionDto) -> Vec<HermesCommand> {
 /// menu has them.
 pub fn native_menu(
     session: &HermesSessionDto,
+    gateway: bool,
     open_items: Vec<(String, Box<dyn Action>)>,
     l: &L10n,
 ) -> NativeMenu {
     let mut menu = NativeMenu::new();
     let mut open_items = Some(open_items);
-    for command in commands(session) {
+    for command in commands(session, gateway) {
         if command == HermesCommand::Delete {
             menu = menu.separator();
             let open = open_items.take().unwrap_or_default();
@@ -149,10 +172,33 @@ pub fn run(stores: &Stores, id: &str, command: HermesCommand, window: &mut Windo
         pinned,
         archived,
         hidden,
+        unread: None,
+    };
+    let read = |unread| HermesSessionUpdate {
+        unread: Some(unread),
+        ..update(None, None, None)
     };
     match command {
         HermesCommand::Pin => set_flags(stores, update(Some(true), None, None), cx),
         HermesCommand::Unpin => set_flags(stores, update(Some(false), None, None), cx),
+        HermesCommand::MarkRead => {
+            stores
+                .areas
+                .update(cx, |a, _| a.hermes_marked_unread_here(id, false));
+            set_flags(stores, read(false), cx)
+        }
+        HermesCommand::MarkUnread => {
+            stores
+                .areas
+                .update(cx, |a, _| a.hermes_marked_unread_here(id, true));
+            set_flags(stores, read(true), cx)
+        }
+        HermesCommand::Export => crate::views::chat::export::export(
+            hermes_chat_id(id),
+            conduit_protocol::ChatExportFormat::Json,
+            window,
+            cx,
+        ),
         HermesCommand::Archive => set_flags(stores, update(None, Some(true), None), cx),
         HermesCommand::Unarchive => set_flags(stores, update(None, Some(false), None), cx),
         HermesCommand::Hide => set_flags(stores, update(None, None, Some(true)), cx),
@@ -425,6 +471,7 @@ mod tests {
             hidden,
             source: None,
             running: false,
+            unread: None,
         }
     }
 
@@ -503,25 +550,91 @@ mod tests {
     fn a_session_offers_the_phones_commands_in_the_shared_order() {
         use HermesCommand as C;
         assert_eq!(
-            commands(&session(false, false, false)),
+            commands(&session(false, false, false), false),
             [C::Pin, C::Rename, C::Fork, C::Archive, C::Hide, C::Delete]
         );
-        assert_eq!(commands(&session(true, false, false))[0], C::Unpin);
+        assert_eq!(commands(&session(true, false, false), false)[0], C::Unpin);
         // An archived session is not pinned.
         assert_eq!(
-            commands(&session(false, true, false)),
+            commands(&session(false, true, false), false),
             [C::Rename, C::Fork, C::Unarchive, C::Hide, C::Delete]
         );
         // A hidden one only comes back, or goes.
         assert_eq!(
-            commands(&session(false, false, true)),
+            commands(&session(false, false, true), false),
             [C::Unhide, C::Delete]
         );
         // Each in its slot of the order every chat menu shares.
-        let ranks: Vec<usize> = commands(&session(false, false, false))
+        let ranks: Vec<usize> = commands(&session(false, false, false), false)
             .iter()
             .map(|c| c.slot().rank())
             .collect();
         assert!(ranks.windows(2).all(|w| w[0] < w[1]));
+    }
+
+    #[test]
+    fn a_gateways_session_offers_read_state_and_export_in_their_slots() {
+        use HermesCommand as C;
+        let unread = HermesSessionDto {
+            unread: Some(true),
+            ..session(false, false, false)
+        };
+        let offered = commands(&unread, true);
+        assert_eq!(
+            offered,
+            [
+                C::Pin,
+                C::MarkRead,
+                C::Rename,
+                C::Export,
+                C::Fork,
+                C::Archive,
+                C::Hide,
+                C::Delete
+            ]
+        );
+        let ranks: Vec<usize> = offered.iter().map(|c| c.slot().rank()).collect();
+        assert!(ranks.windows(2).all(|w| w[0] < w[1]));
+        let read = HermesSessionDto {
+            unread: Some(false),
+            ..session(false, false, false)
+        };
+        assert!(commands(&read, false).contains(&C::MarkUnread));
+        // A hidden session still only comes back, or goes.
+        let hidden = HermesSessionDto {
+            unread: Some(true),
+            ..session(false, false, true)
+        };
+        assert_eq!(commands(&hidden, true), [C::Unhide, C::Delete]);
+    }
+
+    /// Mark as Unread is kept on the gateway, and the session keeps its dot
+    /// while open until it is opened again.
+    #[gpui_kit::test]
+    fn mark_as_unread_goes_to_the_gateway(cx: &mut gpui_kit::TestAppContext) {
+        use crate::stores::rpc::fake::FakeDaemon;
+        let daemon = FakeDaemon::new();
+        let scratch = std::env::temp_dir().join(format!("conduit-hunread-{}", std::process::id()));
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        daemon
+            .returns::<methods::HermesSessionsUpdate>(conduit_protocol::HermesSessions::default());
+        let vcx = cx.add_empty_window();
+        vcx.update(|window, cx| run(&stores, "s1", HermesCommand::MarkUnread, window, cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::HermesSessionsUpdate>(),
+            vec![serde_json::json!({"id": "s1", "unread": true})]
+        );
+        stores
+            .areas
+            .read_with(vcx, |a, _| assert!(a.hermes_unread_while_open("s1")));
+        vcx.update(|window, cx| run(&stores, "s1", HermesCommand::MarkRead, window, cx));
+        vcx.run_until_parked();
+        stores
+            .areas
+            .read_with(vcx, |a, _| assert!(!a.hermes_unread_while_open("s1")));
     }
 }

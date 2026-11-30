@@ -2046,5 +2046,21 @@
   "desktopClearStatus": "清除状态",
   "desktopStatusUpdated": "状态已更新。",
   "desktopPinnedModels": "已固定的模型",
-  "desktopNewChatWithModel": "使用 {model} 新建聊天"
+  "desktopNewChatWithModel": "使用 {model} 新建聊天",
+  "desktopHermesCheckpoints": "检查点",
+  "desktopHermesCheckpointsMenu": "检查点…",
+  "desktopHermesCheckpointsOff": "此聊天未启用检查点。请在网关的 config.yaml 中用 checkpoints.enabled 启用。",
+  "desktopHermesCheckpointsEmpty": "此工作目录还没有检查点。",
+  "desktopHermesCheckpointsFailed": "无法加载检查点。",
+  "desktopHermesCheckpointChanges": "自此检查点以来的更改",
+  "desktopHermesCheckpointNoChanges": "自该检查点以来没有更改。",
+  "desktopHermesCheckpointDiffFailed": "无法加载更改。",
+  "desktopHermesCheckpointRestore": "恢复…",
+  "desktopHermesCheckpointRestoreTitle": "恢复此检查点？",
+  "desktopHermesCheckpointRestoreMessage": "在网关所在的电脑上，这些文件将恢复到检查点时的状态：{files}。此后你自己编辑过的文件会保留。如果这些更改是最近一轮做的，该轮也会从聊天中移除。",
+  "desktopHermesCheckpointRestoreConfirm": "恢复",
+  "desktopHermesCheckpointRestored": "已恢复检查点 {hash}。",
+  "desktopHermesCheckpointRewound": "{count, plural, other{已从此聊天中移除 {count} 条消息。}}",
+  "desktopHermesCheckpointKeptEdits": "已保留你对 {files} 的编辑。",
+  "desktopHermesCheckpointRestoreFailed": "无法恢复检查点：{error}"
 }

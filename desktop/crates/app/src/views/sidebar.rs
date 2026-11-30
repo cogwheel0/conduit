@@ -1471,10 +1471,7 @@ impl SidebarView {
             .on_hover(self.hover_listener(id, cx))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.cursor = Some(KeyRow::Item(item.clone()));
-                let item = item.clone();
-                this.stores
-                    .navigation
-                    .update(cx, |n, cx| n.open_item(item, cx));
+                this.open_hermes_item(item.clone(), cx);
             }))
             .when_some(note, |d, note| {
                 d.on_mouse_down(
@@ -1509,6 +1506,7 @@ impl SidebarView {
             .updated_at_ms
             .map(|ms| dates::stamp(ms, now, &l))
             .unwrap_or_default();
+        let key = KeyRow::Item(item.clone());
         let row = ChatRow {
             id: id.clone().into(),
             title: title.clone().into(),
@@ -1519,9 +1517,10 @@ impl SidebarView {
             working: session.running,
             reduce_motion: cx.reduce_motion(),
             status: Some(l.desktop_chat_running().into()),
+            unread: self.hermes_shows_unread(session, &key, cx),
+            unread_spoken: Some(l.desktop_unread().into()),
             ..Default::default()
         };
-        let key = KeyRow::Item(item.clone());
         let hovered = self.hovered.as_deref() == Some(id.as_str());
         let field = self.name_field_for(&NameTarget::HermesSession(session.id.clone()), t, cx);
         let actions = if hovered && field.is_none() {
@@ -1574,6 +1573,38 @@ impl SidebarView {
                 }),
             )
             .into_any_element()
+    }
+
+    /// Opens a Hermes session's item; one marked unread here shows as read
+    /// again once it is opened.
+    fn open_hermes_item(&mut self, item: AreaItem, cx: &mut Context<Self>) {
+        if let AreaItem::HermesSession(id) = &item {
+            self.stores
+                .areas
+                .update(cx, |a, _| a.hermes_marked_unread_here(id, false));
+        }
+        self.stores
+            .navigation
+            .update(cx, |n, cx| n.open_item(item, cx));
+    }
+
+    /// A Hermes session's unread dot, kept on the gateway: not on the
+    /// session that is open (it is read while on screen), unless it was
+    /// marked unread here.
+    fn hermes_shows_unread(&self, session: &HermesSessionDto, key: &KeyRow, cx: &App) -> bool {
+        session.unread == Some(true)
+            && (!self.is_selection(key)
+                || self
+                    .stores
+                    .areas
+                    .read(cx)
+                    .hermes_unread_while_open(&session.id))
+    }
+
+    /// Whether the Hermes connection in use is a Desktop Gateway, which
+    /// keeps every message of a session (Export Chat…).
+    pub fn hermes_gateway(&self, cx: &App) -> bool {
+        hermes_gateway(&self.stores, cx)
     }
 
     /// A heading of Hermes's section: Bots and Rooms open and close (their
@@ -1903,7 +1934,9 @@ impl SidebarView {
         else {
             return;
         };
-        let menu = crate::views::hermes_sessions::native_menu(&session, open_items, cx.l10n());
+        let gateway = self.hermes_gateway(cx);
+        let menu =
+            crate::views::hermes_sessions::native_menu(&session, gateway, open_items, cx.l10n());
         let target = area_item_id(&AreaItem::HermesSession(session.id));
         self.context_target = Some(target);
         cx.notify();
@@ -3126,6 +3159,13 @@ impl SidebarView {
         if self.is_renaming(Some(chat_id)) {
             return;
         }
+        // A Hermes session a search found opens as its own; it is never
+        // one of the chats chosen together.
+        if let Some(session) = crate::stores::navigation::hermes_session_of(chat_id) {
+            self.cursor = Some(KeyRow::Chat(chat_id.to_string()));
+            self.open_hermes_item(AreaItem::HermesSession(session.to_string()), cx);
+            return;
+        }
         self.cursor = Some(KeyRow::Chat(chat_id.to_string()));
         // With checkboxes, any click ticks or unticks.
         if self.selecting.is_some() && self.checkboxes {
@@ -3156,7 +3196,11 @@ impl SidebarView {
             return;
         }
         let store = self.stores.chat_list.read(cx);
-        let pickable = |id: &str| store.find(id).is_none_or(|c| !c.read_only);
+        // A Hermes session a search found is opened, never chosen with
+        // chats.
+        let pickable = |id: &str| {
+            !crate::stores::areas::is_hermes_chat(id) && store.find(id).is_none_or(|c| !c.read_only)
+        };
         let picked = pick(
             &self.rows,
             self.selecting.as_ref().filter(|_| !self.checkboxes),
@@ -4601,6 +4645,15 @@ fn row_height(item: &SidebarItem, previous: Option<&SidebarItem>, t: &ConduitThe
 /// A Hermes session's name in its row, as the phone's tile: its title,
 /// else (Hermes left it untitled: a cron or messaging session) the start
 /// of what it says, else "Untitled Conversation".
+/// Whether the Hermes connection in use is a Desktop Gateway.
+pub fn hermes_gateway(stores: &Stores, cx: &App) -> bool {
+    stores
+        .hermes_admin
+        .read(cx)
+        .active()
+        .is_some_and(|c| c.mode == "desktop")
+}
+
 pub fn hermes_title(session: &HermesSessionDto, l: &L10n) -> String {
     let title = session.title.trim();
     if !title.is_empty() && title != "Untitled session" {
@@ -5349,6 +5402,96 @@ mod selection_tests {
             assert!(!unread("chat-a"), "the chat on screen shows Unread");
             assert!(unread("chat-b"), "another chat lost its Unread");
         });
+    }
+
+    /// A Hermes session's dot is the gateway's read state: not on the
+    /// session on screen (it is read there), unless it was marked unread
+    /// here; never on a gateway that keeps none.
+    #[gpui_kit::test]
+    fn a_hermes_sessions_dot_follows_the_gateway_but_not_on_screen(cx: &mut TestAppContext) {
+        let session = |id: &str, unread: Option<bool>| -> HermesSessionDto {
+            serde_json::from_value(serde_json::json!({
+                "id": id,
+                "chatId": format!("local:hermes_{id}"),
+                "title": "Ferry times",
+                "unread": unread,
+            }))
+            .unwrap()
+        };
+        let (stores, view, vcx) = bench_on(FakeDaemon::new(), cx);
+        stores.navigation.update(vcx, |n, cx| {
+            n.open_item(AreaItem::HermesSession("s1".into()), cx)
+        });
+        vcx.run_until_parked();
+        view.read_with(vcx, |s, cx| {
+            let dot = |session: &HermesSessionDto| {
+                let key = KeyRow::Item(AreaItem::HermesSession(session.id.clone()));
+                s.hermes_shows_unread(session, &key, cx)
+            };
+            assert!(
+                !dot(&session("s1", Some(true))),
+                "the session on screen shows Unread"
+            );
+            assert!(
+                dot(&session("s2", Some(true))),
+                "another session lost its Unread"
+            );
+            assert!(!dot(&session("s2", Some(false))));
+            assert!(
+                !dot(&session("s2", None)),
+                "a gateway without read state shows a dot"
+            );
+        });
+        stores
+            .areas
+            .update(vcx, |a, _| a.hermes_marked_unread_here("s1", true));
+        view.read_with(vcx, |s, cx| {
+            let key = KeyRow::Item(AreaItem::HermesSession("s1".into()));
+            assert!(
+                s.hermes_shows_unread(&session("s1", Some(true)), &key, cx),
+                "a session marked unread here lost its dot while on screen"
+            );
+        });
+    }
+
+    /// A Hermes session a search found opens as its session, and is never
+    /// taken into chats chosen together (no bulk change can touch it).
+    #[gpui_kit::test]
+    fn a_hermes_search_hit_opens_its_session_and_is_never_chosen(cx: &mut TestAppContext) {
+        let (stores, view, vcx) = bench_on(FakeDaemon::new(), cx);
+        stores.chat_list.update(vcx, |c, _| {
+            c.set_query_for_test("ferry", "ferry");
+            c.results = Some(conduit_protocol::ChatSearchResults {
+                hits: serde_json::from_value(serde_json::json!([
+                    {"chatId": "c1", "title": "Ferry notes", "updatedAtMs": 2},
+                    {"chatId": "c2", "title": "Ferry fares", "updatedAtMs": 1},
+                    {"chatId": "local:hermes_s2", "title": "Ferry times", "updatedAtMs": 0},
+                ]))
+                .unwrap(),
+                complete: true,
+            });
+        });
+        view.update(vcx, |s, cx| s.rebuild_if_needed(cx));
+        view.update(vcx, |s, cx| {
+            s.pick_chat("c1", Pick::Only, cx);
+            s.pick_chat("local:hermes_s2", Pick::Range, cx);
+        });
+        vcx.run_until_parked();
+        view.read_with(vcx, |s, _| {
+            let chosen = s.selecting.clone().unwrap_or_default();
+            assert!(
+                !chosen.contains("local:hermes_s2"),
+                "a Hermes session was chosen with chats: {chosen:?}"
+            );
+        });
+        view.update(vcx, |s, cx| s.pick_chat("local:hermes_s2", Pick::Only, cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            stores
+                .navigation
+                .read_with(vcx, |n, _| n.selected_item().cloned()),
+            Some(AreaItem::HermesSession("s2".into()))
+        );
     }
 
     /// Mark as Unread on the chat on screen shows its mark, the dot and

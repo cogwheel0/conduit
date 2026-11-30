@@ -2046,5 +2046,21 @@
   "desktopClearStatus": "清除狀態",
   "desktopStatusUpdated": "狀態已更新。",
   "desktopPinnedModels": "已釘選的模型",
-  "desktopNewChatWithModel": "使用 {model} 新增聊天"
+  "desktopNewChatWithModel": "使用 {model} 新增聊天",
+  "desktopHermesCheckpoints": "檢查點",
+  "desktopHermesCheckpointsMenu": "檢查點…",
+  "desktopHermesCheckpointsOff": "此聊天未啟用檢查點。請在閘道的 config.yaml 中以 checkpoints.enabled 啟用。",
+  "desktopHermesCheckpointsEmpty": "此工作目錄還沒有檢查點。",
+  "desktopHermesCheckpointsFailed": "無法載入檢查點。",
+  "desktopHermesCheckpointChanges": "自此檢查點以來的變更",
+  "desktopHermesCheckpointNoChanges": "自該檢查點以來沒有變更。",
+  "desktopHermesCheckpointDiffFailed": "無法載入變更。",
+  "desktopHermesCheckpointRestore": "還原…",
+  "desktopHermesCheckpointRestoreTitle": "還原此檢查點？",
+  "desktopHermesCheckpointRestoreMessage": "在閘道所在的電腦上，這些檔案將還原到檢查點時的狀態：{files}。之後你自己編輯過的檔案會保留。如果這些變更是最近一輪做的，該輪也會從聊天中移除。",
+  "desktopHermesCheckpointRestoreConfirm": "還原",
+  "desktopHermesCheckpointRestored": "已還原檢查點 {hash}。",
+  "desktopHermesCheckpointRewound": "{count, plural, other{已從此聊天中移除 {count} 則訊息。}}",
+  "desktopHermesCheckpointKeptEdits": "已保留你對 {files} 的編輯。",
+  "desktopHermesCheckpointRestoreFailed": "無法還原檢查點：{error}"
 }

@@ -2046,5 +2046,21 @@
   "desktopClearStatus": "Status wissen",
   "desktopStatusUpdated": "Status bijgewerkt.",
   "desktopPinnedModels": "Vastgezette modellen",
-  "desktopNewChatWithModel": "Nieuwe chat met {model}"
+  "desktopNewChatWithModel": "Nieuwe chat met {model}",
+  "desktopHermesCheckpoints": "Controlepunten",
+  "desktopHermesCheckpointsMenu": "Controlepunten…",
+  "desktopHermesCheckpointsOff": "Controlepunten zijn niet ingeschakeld voor deze chat. Zet ze aan met checkpoints.enabled in de config.yaml van de gateway.",
+  "desktopHermesCheckpointsEmpty": "Nog geen controlepunten voor deze werkmap.",
+  "desktopHermesCheckpointsFailed": "Kan de controlepunten niet laden.",
+  "desktopHermesCheckpointChanges": "Wijzigingen sinds dit controlepunt",
+  "desktopHermesCheckpointNoChanges": "Geen wijzigingen sinds dat controlepunt.",
+  "desktopHermesCheckpointDiffFailed": "Kan de wijzigingen niet laden.",
+  "desktopHermesCheckpointRestore": "Herstel…",
+  "desktopHermesCheckpointRestoreTitle": "Dit controlepunt herstellen?",
+  "desktopHermesCheckpointRestoreMessage": "Op de computer van de gateway gaan deze bestanden terug naar hoe ze waren bij het controlepunt: {files}. Bestanden die je sindsdien zelf hebt bewerkt, blijven behouden. Heeft de laatste beurt deze wijzigingen gemaakt, dan wordt die ook uit de chat gehaald.",
+  "desktopHermesCheckpointRestoreConfirm": "Herstel",
+  "desktopHermesCheckpointRestored": "Controlepunt {hash} hersteld.",
+  "desktopHermesCheckpointRewound": "{count, plural, =1{1 bericht uit deze chat gehaald.} other{{count} berichten uit deze chat gehaald.}}",
+  "desktopHermesCheckpointKeptEdits": "Je eigen bewerkingen van {files} zijn behouden.",
+  "desktopHermesCheckpointRestoreFailed": "Kan het controlepunt niet herstellen: {error}"
 }

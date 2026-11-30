@@ -2046,5 +2046,21 @@
   "desktopClearStatus": "Effacer le statut",
   "desktopStatusUpdated": "Statut mis à jour.",
   "desktopPinnedModels": "Modèles épinglés",
-  "desktopNewChatWithModel": "Nouveau chat avec {model}"
+  "desktopNewChatWithModel": "Nouveau chat avec {model}",
+  "desktopHermesCheckpoints": "Points de contrôle",
+  "desktopHermesCheckpointsMenu": "Points de contrôle…",
+  "desktopHermesCheckpointsOff": "Les points de contrôle ne sont pas activés pour cette discussion. Activez-les avec checkpoints.enabled dans le config.yaml de la passerelle.",
+  "desktopHermesCheckpointsEmpty": "Aucun point de contrôle pour ce répertoire de travail pour l’instant.",
+  "desktopHermesCheckpointsFailed": "Impossible de charger les points de contrôle.",
+  "desktopHermesCheckpointChanges": "Modifications depuis ce point de contrôle",
+  "desktopHermesCheckpointNoChanges": "Aucune modification depuis ce point de contrôle.",
+  "desktopHermesCheckpointDiffFailed": "Impossible de charger les modifications.",
+  "desktopHermesCheckpointRestore": "Restaurer…",
+  "desktopHermesCheckpointRestoreTitle": "Restaurer ce point de contrôle ?",
+  "desktopHermesCheckpointRestoreMessage": "Sur la machine de la passerelle, ces fichiers reviennent à leur état au moment du point de contrôle : {files}. Les fichiers que vous avez modifiés vous-même depuis sont conservés. Si le dernier tour a fait ces modifications, il est aussi retiré de la discussion.",
+  "desktopHermesCheckpointRestoreConfirm": "Restaurer",
+  "desktopHermesCheckpointRestored": "Point de contrôle {hash} restauré.",
+  "desktopHermesCheckpointRewound": "{count, plural, =1{1 message retiré de cette discussion.} other{{count} messages retirés de cette discussion.}}",
+  "desktopHermesCheckpointKeptEdits": "Vos propres modifications de {files} ont été conservées.",
+  "desktopHermesCheckpointRestoreFailed": "Impossible de restaurer le point de contrôle : {error}"
 }

@@ -2046,5 +2046,21 @@
   "desktopClearStatus": "ステータスを消去",
   "desktopStatusUpdated": "ステータスを更新しました。",
   "desktopPinnedModels": "固定したモデル",
-  "desktopNewChatWithModel": "{model} で新しいチャット"
+  "desktopNewChatWithModel": "{model} で新しいチャット",
+  "desktopHermesCheckpoints": "チェックポイント",
+  "desktopHermesCheckpointsMenu": "チェックポイント…",
+  "desktopHermesCheckpointsOff": "このチャットではチェックポイントが有効になっていません。ゲートウェイの config.yaml の checkpoints.enabled で有効にしてください。",
+  "desktopHermesCheckpointsEmpty": "この作業ディレクトリのチェックポイントはまだありません。",
+  "desktopHermesCheckpointsFailed": "チェックポイントを読み込めませんでした。",
+  "desktopHermesCheckpointChanges": "このチェックポイント以降の変更",
+  "desktopHermesCheckpointNoChanges": "そのチェックポイント以降の変更はありません。",
+  "desktopHermesCheckpointDiffFailed": "変更を読み込めませんでした。",
+  "desktopHermesCheckpointRestore": "復元…",
+  "desktopHermesCheckpointRestoreTitle": "このチェックポイントを復元しますか？",
+  "desktopHermesCheckpointRestoreMessage": "ゲートウェイのコンピュータ上で、次のファイルがチェックポイント時点の状態に戻ります: {files}。それ以降に自分で編集したファイルはそのまま残ります。最後のターンがこれらの変更を行った場合、そのターンもチャットから取り除かれます。",
+  "desktopHermesCheckpointRestoreConfirm": "復元",
+  "desktopHermesCheckpointRestored": "チェックポイント {hash} を復元しました。",
+  "desktopHermesCheckpointRewound": "{count, plural, other{このチャットから {count} 件のメッセージを取り除きました。}}",
+  "desktopHermesCheckpointKeptEdits": "{files} への自分の編集はそのまま残しました。",
+  "desktopHermesCheckpointRestoreFailed": "チェックポイントを復元できませんでした: {error}"
 }

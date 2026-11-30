@@ -2046,5 +2046,21 @@
   "desktopClearStatus": "Vymazať stav",
   "desktopStatusUpdated": "Stav bol aktualizovaný.",
   "desktopPinnedModels": "Pripnuté modely",
-  "desktopNewChatWithModel": "Nový chat s {model}"
+  "desktopNewChatWithModel": "Nový chat s {model}",
+  "desktopHermesCheckpoints": "Kontrolné body",
+  "desktopHermesCheckpointsMenu": "Kontrolné body…",
+  "desktopHermesCheckpointsOff": "Kontrolné body nie sú pre tento chat zapnuté. Zapnite ich voľbou checkpoints.enabled v súbore config.yaml brány.",
+  "desktopHermesCheckpointsEmpty": "Pre tento pracovný priečinok zatiaľ nie sú žiadne kontrolné body.",
+  "desktopHermesCheckpointsFailed": "Kontrolné body sa nepodarilo načítať.",
+  "desktopHermesCheckpointChanges": "Zmeny od tohto kontrolného bodu",
+  "desktopHermesCheckpointNoChanges": "Od tohto kontrolného bodu nie sú žiadne zmeny.",
+  "desktopHermesCheckpointDiffFailed": "Zmeny sa nepodarilo načítať.",
+  "desktopHermesCheckpointRestore": "Obnoviť…",
+  "desktopHermesCheckpointRestoreTitle": "Obnoviť tento kontrolný bod?",
+  "desktopHermesCheckpointRestoreMessage": "Na počítači brány sa tieto súbory vrátia do stavu z kontrolného bodu: {files}. Súbory, ktoré ste odvtedy sami upravili, zostanú zachované. Ak tieto zmeny urobilo posledné kolo, odstráni sa aj z chatu.",
+  "desktopHermesCheckpointRestoreConfirm": "Obnoviť",
+  "desktopHermesCheckpointRestored": "Kontrolný bod {hash} bol obnovený.",
+  "desktopHermesCheckpointRewound": "{count, plural, =1{Z tohto chatu bola odstránená 1 správa.} few{Z tohto chatu boli odstránené {count} správy.} many{Z tohto chatu bolo odstránených {count} správy.} other{Z tohto chatu bolo odstránených {count} správ.}}",
+  "desktopHermesCheckpointKeptEdits": "Vaše vlastné úpravy súborov {files} zostali zachované.",
+  "desktopHermesCheckpointRestoreFailed": "Kontrolný bod sa nepodarilo obnoviť: {error}"
 }

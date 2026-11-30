@@ -2046,5 +2046,21 @@
   "desktopClearStatus": "Cancella stato",
   "desktopStatusUpdated": "Stato aggiornato.",
   "desktopPinnedModels": "Modelli fissati",
-  "desktopNewChatWithModel": "Nuova chat con {model}"
+  "desktopNewChatWithModel": "Nuova chat con {model}",
+  "desktopHermesCheckpoints": "Checkpoint",
+  "desktopHermesCheckpointsMenu": "Checkpoint…",
+  "desktopHermesCheckpointsOff": "I checkpoint non sono attivi per questa chat. Attivali con checkpoints.enabled nel config.yaml del gateway.",
+  "desktopHermesCheckpointsEmpty": "Ancora nessun checkpoint per questa cartella di lavoro.",
+  "desktopHermesCheckpointsFailed": "Impossibile caricare i checkpoint.",
+  "desktopHermesCheckpointChanges": "Modifiche da questo checkpoint",
+  "desktopHermesCheckpointNoChanges": "Nessuna modifica da quel checkpoint.",
+  "desktopHermesCheckpointDiffFailed": "Impossibile caricare le modifiche.",
+  "desktopHermesCheckpointRestore": "Ripristina…",
+  "desktopHermesCheckpointRestoreTitle": "Ripristinare questo checkpoint?",
+  "desktopHermesCheckpointRestoreMessage": "Sul computer del gateway, questi file tornano com’erano al checkpoint: {files}. I file che hai modificato tu da allora vengono mantenuti. Se l’ultimo turno ha fatto queste modifiche, viene tolto anche dalla chat.",
+  "desktopHermesCheckpointRestoreConfirm": "Ripristina",
+  "desktopHermesCheckpointRestored": "Checkpoint {hash} ripristinato.",
+  "desktopHermesCheckpointRewound": "{count, plural, =1{1 messaggio tolto da questa chat.} other{{count} messaggi tolti da questa chat.}}",
+  "desktopHermesCheckpointKeptEdits": "Le tue modifiche a {files} sono state mantenute.",
+  "desktopHermesCheckpointRestoreFailed": "Impossibile ripristinare il checkpoint: {error}"
 }

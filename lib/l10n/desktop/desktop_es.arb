@@ -2046,5 +2046,21 @@
   "desktopClearStatus": "Borrar estado",
   "desktopStatusUpdated": "Estado actualizado.",
   "desktopPinnedModels": "Modelos fijados",
-  "desktopNewChatWithModel": "Nuevo chat con {model}"
+  "desktopNewChatWithModel": "Nuevo chat con {model}",
+  "desktopHermesCheckpoints": "Puntos de control",
+  "desktopHermesCheckpointsMenu": "Puntos de control…",
+  "desktopHermesCheckpointsOff": "Los puntos de control no están activados para este chat. Actívalos con checkpoints.enabled en el config.yaml de la pasarela.",
+  "desktopHermesCheckpointsEmpty": "Todavía no hay puntos de control para este directorio de trabajo.",
+  "desktopHermesCheckpointsFailed": "No se pudieron cargar los puntos de control.",
+  "desktopHermesCheckpointChanges": "Cambios desde este punto de control",
+  "desktopHermesCheckpointNoChanges": "No hay cambios desde ese punto de control.",
+  "desktopHermesCheckpointDiffFailed": "No se pudieron cargar los cambios.",
+  "desktopHermesCheckpointRestore": "Restaurar…",
+  "desktopHermesCheckpointRestoreTitle": "¿Restaurar este punto de control?",
+  "desktopHermesCheckpointRestoreMessage": "En el equipo de la pasarela, estos archivos vuelven a como estaban en el punto de control: {files}. Los archivos que hayas editado tú desde entonces se conservan. Si el último turno hizo estos cambios, también se quita del chat.",
+  "desktopHermesCheckpointRestoreConfirm": "Restaurar",
+  "desktopHermesCheckpointRestored": "Punto de control {hash} restaurado.",
+  "desktopHermesCheckpointRewound": "{count, plural, =1{Se quitó 1 mensaje de este chat.} other{Se quitaron {count} mensajes de este chat.}}",
+  "desktopHermesCheckpointKeptEdits": "Se conservaron tus propias ediciones de {files}.",
+  "desktopHermesCheckpointRestoreFailed": "No se pudo restaurar el punto de control: {error}"
 }

@@ -1692,6 +1692,7 @@ mod tests {
             hidden: false,
             source: None,
             running: false,
+            unread: None,
         };
         let hermes = HermesSessions {
             sessions: vec![session("s1", false)],
@@ -1813,6 +1814,7 @@ mod tests {
             hidden: false,
             source: None,
             running: false,
+            unread: None,
         };
         let hermes = HermesSessions {
             sessions: vec![session("s1")],

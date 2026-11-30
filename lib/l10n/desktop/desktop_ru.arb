@@ -2046,5 +2046,21 @@
   "desktopClearStatus": "Очистить статус",
   "desktopStatusUpdated": "Статус обновлён.",
   "desktopPinnedModels": "Закреплённые модели",
-  "desktopNewChatWithModel": "Новый чат с {model}"
+  "desktopNewChatWithModel": "Новый чат с {model}",
+  "desktopHermesCheckpoints": "Контрольные точки",
+  "desktopHermesCheckpointsMenu": "Контрольные точки…",
+  "desktopHermesCheckpointsOff": "Контрольные точки для этого чата не включены. Включите их параметром checkpoints.enabled в config.yaml шлюза.",
+  "desktopHermesCheckpointsEmpty": "Для этой рабочей папки пока нет контрольных точек.",
+  "desktopHermesCheckpointsFailed": "Не удалось загрузить контрольные точки.",
+  "desktopHermesCheckpointChanges": "Изменения с этой контрольной точки",
+  "desktopHermesCheckpointNoChanges": "С этой контрольной точки изменений нет.",
+  "desktopHermesCheckpointDiffFailed": "Не удалось загрузить изменения.",
+  "desktopHermesCheckpointRestore": "Восстановить…",
+  "desktopHermesCheckpointRestoreTitle": "Восстановить эту контрольную точку?",
+  "desktopHermesCheckpointRestoreMessage": "На компьютере шлюза эти файлы вернутся к состоянию контрольной точки: {files}. Файлы, которые вы с тех пор правили сами, останутся как есть. Если эти изменения сделал последний ход, он тоже будет удалён из чата.",
+  "desktopHermesCheckpointRestoreConfirm": "Восстановить",
+  "desktopHermesCheckpointRestored": "Контрольная точка {hash} восстановлена.",
+  "desktopHermesCheckpointRewound": "{count, plural, one{Из этого чата удалено {count} сообщение.} few{Из этого чата удалено {count} сообщения.} many{Из этого чата удалено {count} сообщений.} other{Из этого чата удалено {count} сообщения.}}",
+  "desktopHermesCheckpointKeptEdits": "Ваши собственные правки в {files} сохранены.",
+  "desktopHermesCheckpointRestoreFailed": "Не удалось восстановить контрольную точку: {error}"
 }
