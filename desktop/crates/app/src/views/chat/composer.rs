@@ -2389,8 +2389,8 @@ impl ChatComposer {
             });
         };
         let a = &options.attachments;
-        // A Hermes chat takes no files for now (`takes_files`).
-        let takes_files = store.takes_files();
+        // A Hermes chat takes no files for now.
+        let takes_files = store.files() != crate::stores::composer::Files::Hermes;
         let ellipsis = |s: String| format!("{s}\u{2026}");
         item(
             &mut rows,
