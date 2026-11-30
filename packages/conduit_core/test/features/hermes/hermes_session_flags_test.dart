@@ -1217,5 +1217,29 @@ void main() {
       check(read.query['order']).equals('oldest');
       check(read.query['include_compacted']).equals('true');
     });
+
+    test('pages of large tool outputs shrink until each fits', () async {
+      // Three fit in the transport's limit; twenty-five do not.
+      final output = 'x' * 600000;
+      final messages = [
+        for (var i = 0; i < 5; i++)
+          {'id': i + 1, 'role': 'tool', 'content': output},
+      ];
+      final routes = _Routes({
+        'GET /api/sessions/local-1/messages': (options) {
+          final offset = int.parse(options.uri.queryParameters['offset']!);
+          final limit = int.parse(options.uri.queryParameters['limit']!);
+          return (
+            200,
+            {'messages': messages.skip(offset).take(limit).toList()},
+          );
+        },
+      });
+
+      final file =
+          jsonDecode(await _desktop(routes).exportSession('local-1')) as Map;
+
+      check(file['message_count']).equals(5);
+    });
   });
 }

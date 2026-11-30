@@ -63,30 +63,33 @@ extension HermesDesktopSessionTools on HermesDesktopApiService {
     final storedId = _bindings[id]?.storedId ?? id;
     final session = await _runtimeGetSession(storedId);
     var characters = 0;
-    final messages = await loadHermesDesktopTranscriptPages((
-      offset,
-      limit,
-    ) async {
-      final page = _objects(
-        await _requestJson(
-          'GET',
-          '/api/sessions/${Uri.encodeComponent(storedId)}/messages',
-          query: {
-            'limit': limit,
-            'offset': offset,
-            'order': 'oldest',
-            'include_compacted': true,
-            ..._sessionScope(storedId),
-          },
-        ),
-        'messages',
-      );
-      characters += jsonEncode(page).length;
-      if (characters > kHermesExportMaxJsonCharacters) {
-        throw const HermesExportTooLarge();
-      }
-      return page;
-    }, maximum: 1000000);
+    final messages = await loadHermesDesktopTranscriptPages(
+      (offset, limit) async {
+        final page = _objects(
+          await _requestJson(
+            'GET',
+            '/api/sessions/${Uri.encodeComponent(storedId)}/messages',
+            query: {
+              'limit': limit,
+              'offset': offset,
+              'order': 'oldest',
+              'include_compacted': true,
+              ..._sessionScope(storedId),
+            },
+          ),
+          'messages',
+        );
+        characters += jsonEncode(page).length;
+        if (characters > kHermesExportMaxJsonCharacters) {
+          throw const HermesExportTooLarge();
+        }
+        return page;
+      },
+      maximum: 1000000,
+      // A page of large tool outputs can pass the transport's limit when
+      // the whole chat does not: a page shrinks to one message first.
+      minimumPageSize: 1,
+    );
     final named = title ?? session?['title'];
     return const JsonEncoder.withIndent('  ').convert({
       'exported_at': (now ?? DateTime.now()).toUtc().toIso8601String(),
