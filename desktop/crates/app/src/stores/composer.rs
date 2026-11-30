@@ -462,6 +462,37 @@ pub struct ComposerStore {
     /// The Hermes connection a Hermes chat's commands were read from (the
     /// daemon's name for it): another one reads its own.
     prompts_connection: Option<String>,
+    /// A Hermes chat's `/` rows as the catalog names them: whether each is
+    /// a skill, and what the window does for it (`hermes.catalog`).
+    pub hermes_commands: Vec<conduit_protocol::HermesCommandDto>,
+    /// The last read of them failed: they are read again when `/` is typed,
+    /// not on every change.
+    pub hermes_commands_failed: bool,
+    /// Bumped when another Hermes connection comes into use: a catalog
+    /// asked of the one before is not this one's, whenever it answers.
+    hermes_catalog_round: u64,
+    /// `@` in a Desktop Gateway chat: the gateway's paths and references,
+    /// with the chat and word they answer (`hermes.completePath`).
+    path_results: Option<(String, Vec<conduit_protocol::HermesCompletionDto>)>,
+    /// A Hermes command's words: the gateway's completions, with the chat
+    /// and text they answer (`hermes.completeSlash`).
+    arg_results: Option<(String, conduit_protocol::HermesCompletions)>,
+    /// When the Desktop Gateway's agent asks before acting, as shown
+    /// (`hermes.approvalMode.get`); unavailable where it cannot be set.
+    pub approval_mode: Option<conduit_protocol::HermesApprovalModeDto>,
+    /// The mode the gateway last confirmed: a refused change goes back to it.
+    approval_confirmed: Option<conduit_protocol::HermesApprovalModeDto>,
+    /// Bumped by each change: only the latest one's answer is shown.
+    approval_change: u64,
+    /// The change [`Self::approval_confirmed`] answered.
+    approval_confirmed_change: u64,
+    /// The latest change was refused: an earlier one confirmed after it is
+    /// the mode the gateway kept, and is shown.
+    approval_refused: bool,
+    /// Changes of the mode still out. No read starts meanwhile: its answer
+    /// could be of before the change, and come after the change's own.
+    approval_sets_out: std::rc::Rc<std::cell::Cell<u32>>,
+    _approval: Option<Task<()>>,
     /// `@`: the server's users and channels for the query typed.
     pub mention_results: MentionList,
     /// A channel's composer: `@` lists the channel's members (and models,
@@ -472,7 +503,7 @@ pub struct ComposerStore {
     /// `$`: skills for the query typed.
     pub skill_results: Vec<SkillSummary>,
     /// The query each list answers, once it has answered.
-    searched: [Option<String>; 3],
+    searched: [Option<String>; 5],
     pub attachments: Vec<Attachment>,
     /// Files still being read or uploaded when their draft was taken
     /// ([`Self::take_draft`]): their upload lands here, and they go back
@@ -567,7 +598,7 @@ pub struct ComposerStore {
     /// whatever id it has now.
     selecting: Option<(u64, conduit_protocol::ModelListQuery)>,
     _options: Option<Task<()>>,
-    _searches: [Option<Task<()>>; 3],
+    _searches: [Option<Task<()>>; 5],
     _draft: Option<Task<()>>,
 }
 
@@ -589,9 +620,28 @@ enum Search {
     Mentions = 0,
     Context = 1,
     Skills = 2,
+    HermesPaths = 3,
+    HermesArgs = 4,
 }
 
 impl EventEmitter<ComposerEvent> for ComposerStore {}
+
+/// One change of the approval mode still out: counted from when it is sent
+/// until it is answered, or dropped unanswered.
+struct ApprovalSetOut(std::rc::Rc<std::cell::Cell<u32>>);
+
+impl ApprovalSetOut {
+    fn begin(count: &std::rc::Rc<std::cell::Cell<u32>>) -> Self {
+        count.set(count.get() + 1);
+        Self(count.clone())
+    }
+}
+
+impl Drop for ApprovalSetOut {
+    fn drop(&mut self) {
+        self.0.set(self.0.get().saturating_sub(1));
+    }
+}
 
 impl ComposerStore {
     pub fn new(rpc: Rpc, uploader: Option<Uploader>) -> Self {
@@ -611,11 +661,23 @@ impl ComposerStore {
             prompts: None,
             prompts_hermes: false,
             prompts_connection: None,
+            hermes_commands: vec![],
+            hermes_commands_failed: false,
+            hermes_catalog_round: 0,
+            path_results: None,
+            arg_results: None,
+            approval_mode: None,
+            approval_confirmed: None,
+            approval_change: 0,
+            approval_confirmed_change: 0,
+            approval_refused: false,
+            approval_sets_out: Default::default(),
+            _approval: None,
             mention_results: MentionList::default(),
             channel: None,
             context_results: vec![],
             skill_results: vec![],
-            searched: [None, None, None],
+            searched: [None, None, None, None, None],
             attachments: vec![],
             parked: vec![],
             web_search: false,
@@ -655,7 +717,7 @@ impl ComposerStore {
             shown_order: (0, 0, 0),
             selecting: None,
             _options: None,
-            _searches: [None, None, None],
+            _searches: [None, None, None, None, None],
             _draft: None,
         }
     }
@@ -844,6 +906,7 @@ impl ComposerStore {
     /// what is still asked for them: nothing a daemon session or account
     /// said before stays to be shown or acted on until it is answered again.
     fn forget_models(&mut self) {
+        self.forget_approval_mode();
         self.models = None;
         self.models_for = None;
         self.list_failed = None;
@@ -1440,8 +1503,238 @@ impl ComposerStore {
                 .cloned()
                 .collect();
         }
+        let paths = options.hermes_paths;
         self.options = options;
+        if !paths {
+            self.forget_approval_mode();
+        } else if self.approval_mode.is_none() && self._approval.is_none() {
+            self.load_approval_mode(cx);
+        }
         cx.notify();
+    }
+
+    fn forget_approval_mode(&mut self) {
+        self.approval_mode = None;
+        self.approval_confirmed = None;
+        self.approval_change += 1;
+        self.approval_refused = false;
+        self._approval = None;
+    }
+
+    fn forget_hermes_completions(&mut self) {
+        self.path_results = None;
+        self.arg_results = None;
+        for slot in [Search::HermesPaths, Search::HermesArgs] {
+            self.searched[slot as usize] = None;
+            self._searches[slot as usize] = None;
+        }
+    }
+
+    /// Another Hermes connection is in use (or Hermes was turned off or
+    /// on): its commands, completions and approval mode are read anew.
+    pub fn hermes_connection_changed(&mut self, cx: &mut Context<Self>) {
+        self.forget_hermes_completions();
+        self.forget_approval_mode();
+        self.hermes_commands_failed = false;
+        self.hermes_catalog_round += 1;
+        if self.prompts_hermes {
+            self.prompts = None;
+            self.hermes_commands.clear();
+        }
+        if self.options.hermes_paths {
+            self.load_approval_mode(cx);
+        }
+        cx.notify();
+    }
+
+    /// What a Hermes completion answers: the chat and the text typed.
+    fn hermes_key(&self, text: &str) -> String {
+        format!("{}\u{1f}{text}", self.chat_id().unwrap_or_default())
+    }
+
+    /// The gateway's paths for the `@` word `word` in this chat, once they
+    /// have answered for it.
+    pub fn hermes_paths(&self, word: &str) -> &[conduit_protocol::HermesCompletionDto] {
+        let key = self.hermes_key(word);
+        match &self.path_results {
+            Some((answered, items)) if *answered == key => items,
+            _ => &[],
+        }
+    }
+
+    /// The gateway's completions for the command words `text` in this chat,
+    /// once they have answered for it.
+    pub fn hermes_args(&self, text: &str) -> Option<&conduit_protocol::HermesCompletions> {
+        let key = self.hermes_key(text);
+        self.arg_results
+            .as_ref()
+            .filter(|(answered, _)| *answered == key)
+            .map(|(_, list)| list)
+    }
+
+    // ── Hermes: commands, completions, approval mode ───────────────────
+
+    /// The Hermes command `text` starts with (by its name or an alias),
+    /// and the words after it.
+    pub fn hermes_command<'a>(
+        &self,
+        text: &'a str,
+    ) -> Option<(&conduit_protocol::HermesCommandDto, &'a str)> {
+        // Commands read for a Hermes chat are no other chat's.
+        if !self.prompts_hermes || !self.is_hermes_for_certain() {
+            return None;
+        }
+        hermes_command_in(&self.hermes_commands, text)
+    }
+
+    /// `hermes.completePath` for the `@` word typed (as typed: paths are
+    /// case-sensitive).
+    pub fn search_hermes_paths(&mut self, word: &str, cx: &mut Context<Self>) {
+        let params = conduit_protocol::HermesCompleteRequest {
+            chat_id: self.chat_id(),
+            text: word.to_string(),
+        };
+        let key = self.hermes_key(word);
+        self.search::<methods::HermesCompletePath>(
+            Search::HermesPaths,
+            &key,
+            params,
+            cx,
+            |s, list| {
+                let asked = s.searched[Search::HermesPaths as usize]
+                    .clone()
+                    .unwrap_or_default();
+                s.path_results = Some((asked, list.items));
+            },
+        );
+    }
+
+    /// `hermes.completeSlash` for a command's words: `text` is the message
+    /// so far.
+    pub fn complete_hermes_args(&mut self, text: &str, cx: &mut Context<Self>) {
+        let params = conduit_protocol::HermesCompleteRequest {
+            chat_id: self.chat_id(),
+            text: text.to_string(),
+        };
+        let key = self.hermes_key(text);
+        self.search::<methods::HermesCompleteSlash>(
+            Search::HermesArgs,
+            &key,
+            params,
+            cx,
+            |s, list| {
+                let asked = s.searched[Search::HermesArgs as usize]
+                    .clone()
+                    .unwrap_or_default();
+                s.arg_results = Some((asked, list));
+            },
+        );
+    }
+
+    /// Reads the gateway's approval mode again (the model menu opens): the
+    /// mode is the gateway's, and another window, or Hermes itself, may have
+    /// changed it since this composer read it.
+    pub fn refresh_approval_mode(&mut self, cx: &mut Context<Self>) {
+        if self.options.hermes_paths
+            && self._approval.is_none()
+            && self.approval_sets_out.get() == 0
+        {
+            self.load_approval_mode(cx);
+        }
+    }
+
+    /// `hermes.approvalMode.get`: when a Desktop Gateway composer first
+    /// shows, and each time its model menu opens.
+    fn load_approval_mode(&mut self, cx: &mut Context<Self>) {
+        let call = self.rpc.call::<methods::HermesApprovalModeGet>(&NoParams);
+        let scope = self.scope;
+        let change = self.approval_change;
+        self._approval = Some(
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let result = call.await;
+                let _ = this.update(cx, |s, cx| {
+                    if s.scope != scope || s.approval_change != change {
+                        return;
+                    }
+                    // Done: a failed read is asked again with the next options.
+                    s._approval = None;
+                    match result {
+                        Ok(mode) => {
+                            s.approval_confirmed = Some(mode.clone());
+                            s.approval_confirmed_change = change;
+                            s.approval_mode = Some(mode);
+                        }
+                        Err(e) => log::info!("hermes.approvalMode.get: {e}"),
+                    }
+                    cx.notify();
+                });
+            }),
+        );
+    }
+
+    /// Sets when the agent asks before acting, on `connection` (the Hermes
+    /// connection in use). Shown at once; put back if the gateway refuses.
+    pub fn set_approval_mode(
+        &mut self,
+        mode: &str,
+        connection: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), RpcError>> {
+        self.approval_change += 1;
+        let change = self.approval_change;
+        self.approval_refused = false;
+        // A read still out would answer for the mode before this change.
+        self._approval = None;
+        if let Some(current) = &mut self.approval_mode {
+            current.mode = Some(mode.to_string());
+        }
+        cx.notify();
+        let call = self.rpc.call::<methods::HermesApprovalModeSet>(
+            &conduit_protocol::HermesApprovalModeSet {
+                mode: mode.to_string(),
+                connection,
+            },
+        );
+        let scope = self.scope;
+        let out = ApprovalSetOut::begin(&self.approval_sets_out);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            // Counted until it is answered, or dropped unanswered.
+            let _out = out;
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                if s.scope != scope {
+                    return;
+                }
+                // Answers may come out of order: an older one never
+                // replaces a newer confirmation.
+                let confirmed = match &result {
+                    Ok(kept) if change >= s.approval_confirmed_change => {
+                        s.approval_confirmed = Some(kept.clone());
+                        s.approval_confirmed_change = change;
+                        true
+                    }
+                    _ => false,
+                };
+                // A later change shows its own answer; refused already,
+                // it left the gateway with this one.
+                if s.approval_change != change {
+                    if confirmed && s.approval_refused {
+                        s.approval_mode = s.approval_confirmed.clone();
+                        cx.notify();
+                    }
+                    return;
+                }
+                match &result {
+                    Ok(kept) => s.approval_mode = Some(kept.clone()),
+                    Err(_) => {
+                        s.approval_refused = true;
+                        s.approval_mode = s.approval_confirmed.clone();
+                    }
+                }
+                cx.notify();
+            });
+            result.map(|_| ())
+        })
     }
 
     pub fn toggle_web_search(&mut self, cx: &mut Context<Self>) {
@@ -1501,6 +1794,17 @@ impl ComposerStore {
                 .is_some_and(|m| m.id.starts_with("hermes:"))
     }
 
+    /// [`Self::is_hermes`], going by the model only once the open chat's own
+    /// list has answered: until then the model named is the last chat's.
+    fn is_hermes_for_certain(&self) -> bool {
+        self.chat_id()
+            .is_some_and(|id| id.starts_with("local:hermes_"))
+            || (self.list_answered()
+                && self
+                    .selected_model()
+                    .is_some_and(|m| m.id.starts_with("hermes:")))
+    }
+
     /// The agent's skills were read again (Reload Skills) on
     /// `hermes_connection`, the one in use: a Hermes chat's `/` list is read
     /// again now, so a menu that is open shows them.
@@ -1536,22 +1840,31 @@ impl ComposerStore {
         let scope = self.scope;
         if hermes {
             let call = self.rpc.call::<methods::HermesCatalog>(&NoParams);
+            let round = self.hermes_catalog_round;
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
-                    // Another account's, the chat left Hermes since, or
-                    // another connection's commands were asked for since.
+                    // Another account's, the chat left Hermes since,
+                    // another connection's commands were asked for since,
+                    // or another connection came into use since.
                     if s.scope != scope
                         || !s.prompts_hermes
                         || s.prompts_connection != hermes_connection
+                        || s.hermes_catalog_round != round
                     {
                         return;
                     }
                     match result {
-                        Ok(catalog) => s.prompts = Some(hermes_prompts(&catalog)),
+                        Ok(catalog) => {
+                            s.prompts = Some(hermes_prompts(&catalog));
+                            s.hermes_commands = catalog.commands;
+                            s.hermes_commands_failed = false;
+                        }
                         Err(e) => {
                             log::info!("hermes.catalog: {e}");
                             s.prompts = None;
+                            s.hermes_commands.clear();
+                            s.hermes_commands_failed = true;
                         }
                     }
                     cx.notify();
@@ -2452,6 +2765,7 @@ impl ComposerStore {
         // Another chat's draft: a send still on its way from the last one
         // gives nothing back to this one.
         self.draft_round += 1;
+        self.forget_hermes_completions();
         // A folder's model belongs to its new chat alone; an opened chat
         // drops a new chat's settings (mobile drops its pending ones).
         self.draft_model = None;
@@ -2742,12 +3056,16 @@ impl ComposerStore {
         self.forget_models();
         self.draft_round += 1;
         self.parked.clear();
-        self._searches = [None, None, None];
+        self._searches = [None, None, None, None, None];
         self.prompts = None;
+        self.hermes_commands.clear();
+        self.forget_hermes_completions();
+        self.forget_approval_mode();
+        self.hermes_commands_failed = false;
         self.mention_results = MentionList::default();
         self.context_results.clear();
         self.skill_results.clear();
-        self.searched = [None, None, None];
+        self.searched = [None, None, None, None, None];
         self.attachments.clear();
         self.mention = None;
         self.compare_with = None;
@@ -2819,6 +3137,10 @@ pub enum TriggerKind {
     Knowledge,
     /// `$skill`: an Open WebUI skill.
     Skill,
+    /// A Hermes command's words (`/queue li`): the gateway's completions.
+    /// Never found by [`trigger_at`]; the composer opens it for a command
+    /// that takes options.
+    HermesArgs,
 }
 
 /// A `/`, `@`, `#` or `$` word being typed at the caret.
@@ -3176,6 +3498,40 @@ pub fn hermes_prompts(catalog: &conduit_protocol::HermesCatalog) -> Vec<PromptSu
             }
         })
         .collect()
+}
+
+/// The command of `commands` that `text` starts with (`/name` or an alias,
+/// any case), and the words after it, trimmed.
+pub fn hermes_command_in<'c, 't>(
+    commands: &'c [conduit_protocol::HermesCommandDto],
+    text: &'t str,
+) -> Option<(&'c conduit_protocol::HermesCommandDto, &'t str)> {
+    let rest = text.trim_start().strip_prefix('/')?;
+    let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+    let word = rest[..end].to_lowercase();
+    if word.is_empty() {
+        return None;
+    }
+    let command = commands.iter().find(|c| {
+        c.name.to_lowercase() == word || c.aliases.iter().any(|a| a.to_lowercase() == word)
+    })?;
+    Some((command, rest[end..].trim()))
+}
+
+/// `text` up to `utf16` (a UTF-16 offset, as the gateway counts), then
+/// `insert`: a `hermes.completeSlash` item put in place. Past the end, the
+/// item follows the text.
+pub fn replace_from_utf16(text: &str, utf16: usize, insert: &str) -> String {
+    let mut units = 0;
+    let mut at = text.len();
+    for (i, c) in text.char_indices() {
+        if units >= utf16 {
+            at = i;
+            break;
+        }
+        units += c.len_utf16();
+    }
+    format!("{}{insert}", &text[..at])
 }
 
 /// Prompts whose command starts with `query`, then those whose title
@@ -5607,5 +5963,385 @@ mod tests {
             1,
             "a server file is not uploaded"
         );
+    }
+
+    fn hermes(name: &str, aliases: &[&str]) -> conduit_protocol::HermesCommandDto {
+        conduit_protocol::HermesCommandDto {
+            name: name.into(),
+            description: None,
+            skill: false,
+            action: None,
+            argument_mode: None,
+            aliases: aliases.iter().map(|a| a.to_string()).collect(),
+        }
+    }
+
+    /// A message starting with a Hermes command is that command (by its
+    /// name or an alias, any case), with its words trimmed.
+    #[test]
+    fn a_hermes_command_is_found_by_its_name_or_an_alias() {
+        let commands = vec![hermes("bg", &["background"]), hermes("status", &[])];
+        let found = |text: &str| {
+            hermes_command_in(&commands, text).map(|(c, arg)| (c.name.clone(), arg.to_string()))
+        };
+        assert_eq!(
+            found("/bg  tidy the notes "),
+            Some(("bg".into(), "tidy the notes".into()))
+        );
+        assert_eq!(
+            found("/Background list beaches"),
+            Some(("bg".into(), "list beaches".into()))
+        );
+        assert_eq!(found("  /status"), Some(("status".into(), String::new())));
+        assert_eq!(
+            found("/statusbar"),
+            None,
+            "a word that only starts like one"
+        );
+        assert_eq!(found("bg tidy"), None, "no slash");
+        assert_eq!(found("/"), None);
+        assert_eq!(found("please /bg"), None, "not at the start");
+    }
+
+    /// A completion goes in at the gateway's UTF-16 offset.
+    #[test]
+    fn a_completion_goes_in_at_its_utf16_offset() {
+        assert_eq!(replace_from_utf16("/queue li", 7, "list"), "/queue list");
+        // "é" is one UTF-16 unit and two bytes; "😀" two units, four bytes.
+        assert_eq!(replace_from_utf16("/q é😀 x", 7, "y"), "/q é😀 y");
+        assert_eq!(replace_from_utf16("/q", 9, " rm"), "/q rm");
+    }
+
+    /// The `/` rows of a Hermes chat keep what the catalog says of them, and
+    /// a message is read against them once they are in.
+    #[gpui_kit::test]
+    fn a_hermes_chats_commands_say_what_the_window_does(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::DraftsGet>(Draft::default());
+        daemon.on::<methods::HermesCatalog>(|_| {
+            Ok(json!({"commands": [
+                {"name": "btw", "action": "btw", "argumentMode": "text"},
+                {"name": "packing-list", "skill": true},
+            ]}))
+        });
+        let store = store(&daemon, Arc::default(), cx);
+        store.update(cx, |s, cx| {
+            s.switch_draft(Some(key(Some("local:hermes_s1"))), "", cx);
+            s.prompts_hermes = true;
+        });
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.load_prompts(Some("0a1b2c3d:1".into()), cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            let (command, arg) = s.hermes_command("/btw Which day?").expect("a command");
+            assert_eq!(command.action.as_deref(), Some("btw"));
+            assert_eq!(arg, "Which day?");
+            assert!(
+                s.hermes_command("/packing-list")
+                    .is_some_and(|(c, _)| c.skill)
+            );
+        });
+    }
+
+    /// A Desktop Gateway composer reads the approval mode once; a change
+    /// shows at once and goes back if the gateway refuses it.
+    #[gpui_kit::test]
+    fn the_approval_mode_is_read_once_and_a_refused_change_goes_back(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::HermesApprovalModeGet>(conduit_protocol::HermesApprovalModeDto {
+            available: true,
+            mode: Some("smart".into()),
+        });
+        daemon.once::<methods::HermesApprovalModeSet>(Err(RpcError::new(
+            conduit_protocol::ErrorCode::InvalidParams,
+        )));
+        let store = store(&daemon, Arc::default(), cx);
+        let hermes = ComposerOptions {
+            steer: true,
+            hermes_paths: true,
+            ..Default::default()
+        };
+        store.update(cx, |s, cx| {
+            s.set_options(hermes.clone(), cx);
+            s.set_options(hermes.clone(), cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesApprovalModeGet>().len(), 1);
+        let mode = |cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| {
+                s.approval_mode.as_ref().and_then(|m| m.mode.clone())
+            })
+        };
+        assert_eq!(mode(cx).as_deref(), Some("smart"));
+        let task = store.update(cx, |s, cx| {
+            s.set_approval_mode("off", Some("0a1b2c3d:1".into()), cx)
+        });
+        assert_eq!(mode(cx).as_deref(), Some("off"), "shown at once");
+        cx.run_until_parked();
+        assert!(cx.foreground_executor().block_test(task).is_err());
+        assert_eq!(
+            mode(cx).as_deref(),
+            Some("smart"),
+            "refused: back as it was"
+        );
+        assert_eq!(
+            daemon.calls::<methods::HermesApprovalModeSet>(),
+            vec![json!({"mode": "off", "connection": "0a1b2c3d:1"})]
+        );
+        // Another model's composer has no approval mode.
+        store.update(cx, |s, cx| s.set_options(ComposerOptions::default(), cx));
+        assert!(mode(cx).is_none());
+    }
+
+    fn hermes_options() -> ComposerOptions {
+        ComposerOptions {
+            steer: true,
+            hermes_paths: true,
+            ..Default::default()
+        }
+    }
+
+    /// A failed read of the approval mode is asked again with the next
+    /// options, and a reconnect reads it anew.
+    #[gpui_kit::test]
+    fn the_approval_mode_is_read_again_after_a_failure_or_a_reconnect(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::HermesApprovalModeGet>(Err(RpcError::new(
+            conduit_protocol::ErrorCode::InvalidParams,
+        )));
+        daemon.returns::<methods::HermesApprovalModeGet>(conduit_protocol::HermesApprovalModeDto {
+            available: true,
+            mode: Some("manual".into()),
+        });
+        let store = store(&daemon, Arc::default(), cx);
+        store.update(cx, |s, cx| s.set_options(hermes_options(), cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.set_options(hermes_options(), cx));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesApprovalModeGet>().len(), 2);
+        let mode = |cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| {
+                s.approval_mode.as_ref().and_then(|m| m.mode.clone())
+            })
+        };
+        assert_eq!(mode(cx).as_deref(), Some("manual"));
+        store.update(cx, |s, cx| s.reconnected(cx));
+        assert!(mode(cx).is_none(), "the last daemon session's mode goes");
+        store.update(cx, |s, cx| s.set_options(hermes_options(), cx));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesApprovalModeGet>().len(), 3);
+    }
+
+    /// Two changes answered out of order: the latest one shows, and a
+    /// refusal goes back to the mode the gateway confirmed.
+    #[gpui_kit::test]
+    fn only_the_latest_approval_change_shows(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::HermesApprovalModeGet>(conduit_protocol::HermesApprovalModeDto {
+            available: true,
+            mode: Some("smart".into()),
+        });
+        daemon.on::<methods::HermesApprovalModeSet>(|params| {
+            Ok(json!({"available": true, "mode": params["mode"]}))
+        });
+        let store = store(&daemon, Arc::default(), cx);
+        store.update(cx, |s, cx| s.set_options(hermes_options(), cx));
+        cx.run_until_parked();
+        let first = daemon.hold_one::<methods::HermesApprovalModeSet>(0);
+        let off = store.update(cx, |s, cx| s.set_approval_mode("off", None, cx));
+        let manual = store.update(cx, |s, cx| s.set_approval_mode("manual", None, cx));
+        cx.run_until_parked();
+        assert!(cx.foreground_executor().block_test(manual).is_ok());
+        drop(first);
+        cx.run_until_parked();
+        assert!(cx.foreground_executor().block_test(off).is_ok());
+        let mode = store.read_with(cx, |s, _| {
+            s.approval_mode.as_ref().and_then(|m| m.mode.clone())
+        });
+        assert_eq!(
+            mode.as_deref(),
+            Some("manual"),
+            "the earlier answer came last"
+        );
+    }
+
+    /// The later of two changes is refused before the earlier one is
+    /// confirmed: the mode shown is the one the gateway kept.
+    #[gpui_kit::test]
+    fn a_refused_approval_change_shows_an_earlier_one_confirmed_after_it(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::HermesApprovalModeGet>(conduit_protocol::HermesApprovalModeDto {
+            available: true,
+            mode: Some("smart".into()),
+        });
+        daemon.on::<methods::HermesApprovalModeSet>(|params| {
+            if params["mode"] == "manual" {
+                return Err(RpcError::new(conduit_protocol::ErrorCode::InvalidParams));
+            }
+            Ok(json!({"available": true, "mode": params["mode"]}))
+        });
+        let store = store(&daemon, Arc::default(), cx);
+        store.update(cx, |s, cx| s.set_options(hermes_options(), cx));
+        cx.run_until_parked();
+        let mode = |cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| {
+                s.approval_mode.as_ref().and_then(|m| m.mode.clone())
+            })
+        };
+        let first = daemon.hold_one::<methods::HermesApprovalModeSet>(0);
+        let off = store.update(cx, |s, cx| s.set_approval_mode("off", None, cx));
+        let manual = store.update(cx, |s, cx| s.set_approval_mode("manual", None, cx));
+        cx.run_until_parked();
+        assert!(cx.foreground_executor().block_test(manual).is_err());
+        assert_eq!(mode(cx).as_deref(), Some("smart"), "the last confirmed");
+        drop(first);
+        cx.run_until_parked();
+        assert!(cx.foreground_executor().block_test(off).is_ok());
+        assert_eq!(mode(cx).as_deref(), Some("off"), "the gateway kept Off");
+    }
+
+    /// A new Hermes chat's commands are not another chat's while that
+    /// chat's own models are still out (the model named is the last chat's).
+    #[gpui_kit::test]
+    fn hermes_commands_wait_for_the_open_chats_own_models(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::DraftsGet>(Draft::default());
+        daemon.on::<methods::HermesCatalog>(|_| {
+            Ok(json!({"commands": [{"name": "new", "action": "newChat"}]}))
+        });
+        daemon.on::<methods::ModelsList>(|_| {
+            Ok(json!({"models": [{"id": "hermes:agent", "name": "Hermes"}],
+                      "selectedId": "hermes:agent"}))
+        });
+        let store = store(&daemon, Arc::default(), cx);
+        store.update(cx, |s, cx| {
+            s.switch_draft(Some(key(None)), "", cx);
+            s.refresh_models(cx);
+        });
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.load_prompts(None, cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert!(s.hermes_command("/new ").is_some()));
+        let held = daemon.hold::<methods::ModelsList>();
+        store.update(cx, |s, cx| {
+            s.switch_draft(Some(key(Some("c2"))), "", cx);
+            s.refresh_models(cx);
+        });
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(!s.list_answered(), "c2's own models are still out");
+            assert!(s.hermes_command("/new ").is_none());
+        });
+        drop(held);
+    }
+
+    /// While a change of the mode is out, the menu's read waits: its answer
+    /// could be of before the change and come after the change's own.
+    #[gpui_kit::test]
+    fn the_approval_mode_is_not_read_while_a_change_is_out(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::HermesApprovalModeGet>(conduit_protocol::HermesApprovalModeDto {
+            available: true,
+            mode: Some("smart".into()),
+        });
+        daemon.on::<methods::HermesApprovalModeSet>(|params| {
+            Ok(json!({"available": true, "mode": params["mode"]}))
+        });
+        let store = store(&daemon, Arc::default(), cx);
+        store.update(cx, |s, cx| s.set_options(hermes_options(), cx));
+        cx.run_until_parked();
+        let held = daemon.hold::<methods::HermesApprovalModeSet>();
+        let off = store.update(cx, |s, cx| s.set_approval_mode("off", None, cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.refresh_approval_mode(cx));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesApprovalModeGet>().len(), 1);
+        drop(held);
+        cx.run_until_parked();
+        assert!(cx.foreground_executor().block_test(off).is_ok());
+        let mode = store.read_with(cx, |s, _| {
+            s.approval_mode.as_ref().and_then(|m| m.mode.clone())
+        });
+        assert_eq!(mode.as_deref(), Some("off"));
+        // Answered: the menu reads again.
+        store.update(cx, |s, cx| s.refresh_approval_mode(cx));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesApprovalModeGet>().len(), 2);
+    }
+
+    /// A catalog asked of the connection in use before a switch is not the
+    /// new one's, whenever it answers: the commands are read anew.
+    #[gpui_kit::test]
+    fn a_catalog_answered_after_a_connection_switch_is_dropped(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::DraftsGet>(Draft::default());
+        daemon.on::<methods::HermesCatalog>(|_| {
+            Ok(json!({"commands": [{"name": "new", "action": "newChat"}]}))
+        });
+        let store = store(&daemon, Arc::default(), cx);
+        store.update(cx, |s, cx| {
+            s.switch_draft(Some(key(Some("local:hermes_s1"))), "", cx);
+            s.set_options(hermes_options(), cx);
+        });
+        cx.run_until_parked();
+        let held = daemon.hold::<methods::HermesCatalog>();
+        store.update(cx, |s, cx| s.load_prompts(Some("gateway".into()), cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.hermes_connection_changed(cx));
+        drop(held);
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(s.hermes_command("/new ").is_none(), "the last gateway's");
+        });
+        // Asked again, even of a connection by the same name.
+        store.update(cx, |s, cx| s.load_prompts(Some("gateway".into()), cx));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesCatalog>().len(), 2);
+        store.read_with(cx, |s, _| assert!(s.hermes_command("/new ").is_some()));
+    }
+
+    /// A Hermes chat's commands are no other chat's, and its completions
+    /// are asked again in another chat.
+    #[gpui_kit::test]
+    fn hermes_commands_and_completions_belong_to_their_chat(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::DraftsGet>(Draft::default());
+        daemon.on::<methods::HermesCatalog>(|_| {
+            Ok(json!({"commands": [{"name": "new", "action": "newChat"}]}))
+        });
+        daemon.on::<methods::HermesCompletePath>(|params| {
+            Ok(json!({"items": [{"text": format!("@file:{}", params["chatId"].as_str().unwrap_or("")), "display": "x"}]}))
+        });
+        let store = store(&daemon, Arc::default(), cx);
+        store.update(cx, |s, cx| {
+            s.switch_draft(Some(key(Some("local:hermes_s1"))), "", cx);
+            s.set_options(hermes_options(), cx);
+        });
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.load_prompts(None, cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.search_hermes_paths("@", cx));
+        cx.executor().advance_clock(Duration::from_millis(200));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(s.hermes_command("/new ").is_some());
+            assert_eq!(s.hermes_paths("@")[0].text, "@file:local:hermes_s1");
+        });
+        store.update(cx, |s, cx| s.switch_draft(Some(key(Some("c2"))), "", cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(s.hermes_command("/new ").is_none(), "not a Hermes chat");
+            assert!(s.hermes_paths("@").is_empty());
+        });
+        store.update(cx, |s, cx| {
+            s.switch_draft(Some(key(Some("local:hermes_s2"))), "", cx);
+            s.search_hermes_paths("@", cx);
+        });
+        cx.executor().advance_clock(Duration::from_millis(200));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesCompletePath>().len(), 2);
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.hermes_paths("@")[0].text, "@file:local:hermes_s2");
+        });
     }
 }

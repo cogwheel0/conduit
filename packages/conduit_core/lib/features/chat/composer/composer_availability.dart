@@ -12,6 +12,7 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
     show isLibreChatModel;
 import 'package:conduit_core/models/model.dart';
@@ -106,3 +107,14 @@ bool isHermesDesktopComposer(ComposerAvailabilityRead read, Model? model) =>
     model != null &&
     isHermesModel(model) &&
     read(hermesConfigProvider).mode == HermesBackendMode.desktopGateway;
+
+/// Whether a running turn of [model] can be redirected, keeping its work so
+/// far (Hermes Desktop's Redirect): a Desktop Gateway that serves
+/// `session.redirect`, which it says once a chat is open on it.
+bool composerRedirectAvailable(ComposerAvailabilityRead read, Model? model) {
+  if (!isHermesDesktopComposer(read, model)) return false;
+  // Read so that a host recomputes once the gateway's contract is known.
+  read(hermesDesktopContractProvider);
+  final service = read(hermesApiServiceProvider);
+  return service is HermesDesktopApiService && service.redirectAvailable;
+}

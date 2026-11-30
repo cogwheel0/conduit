@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.82.0",
+  "protocolVersion": "1.83.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -1667,6 +1667,26 @@
       "result": "HermesCatalog"
     },
     {
+      "name": "hermes.completeSlash",
+      "params": "HermesCompleteRequest",
+      "result": "HermesCompletions"
+    },
+    {
+      "name": "hermes.completePath",
+      "params": "HermesCompleteRequest",
+      "result": "HermesCompletions"
+    },
+    {
+      "name": "hermes.approvalMode.get",
+      "params": null,
+      "result": "HermesApprovalModeDto"
+    },
+    {
+      "name": "hermes.approvalMode.set",
+      "params": "HermesApprovalModeSet",
+      "result": "HermesApprovalModeDto"
+    },
+    {
       "name": "hermes.jobs.runs",
       "params": "HermesJobRef",
       "result": "HermesSessions"
@@ -1810,6 +1830,16 @@
       "name": "hermes.work.kill",
       "params": "HermesProcessRef",
       "result": "HermesProcessKill"
+    },
+    {
+      "name": "hermes.work.ask",
+      "params": "HermesSideTaskStart",
+      "result": "HermesSideTaskDto"
+    },
+    {
+      "name": "hermes.work.dismiss",
+      "params": "HermesSideTaskRef",
+      "result": "OkResult"
     },
     {
       "name": "hermes.context.get",

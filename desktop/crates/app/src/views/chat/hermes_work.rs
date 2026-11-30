@@ -6,13 +6,15 @@
 //!   folded it shows the step under way, unfolded every item with its state.
 //!   It folds on its own once nothing is left to do, unless the user chose
 //!   otherwise for that chat.
+//! * **Side questions and background runs** ([`side_task_card`]): what
+//!   `/btw` or `/bg` asked, then Hermes' answer, until dismissed.
 
 use std::rc::Rc;
 
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::{ConduitTheme, with_alpha};
 use conduit_components::views::focus::{ControlExt as _, Ring};
-use conduit_protocol::HermesPlanDto;
+use conduit_protocol::{HermesPlanDto, HermesSideTaskDto};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, ElementId, FontWeight, Role, SharedString, Window, div, px};
 
@@ -251,6 +253,129 @@ pub fn plan_card(
             })
             .into_any_element(),
     )
+}
+
+/// What a side task's card is titled: Side Question or Background Task.
+pub fn side_task_title(task: &HermesSideTaskDto, l10n: &L10n) -> String {
+    if task.kind == "background" {
+        l10n.desktop_hermes_background_task()
+    } else {
+        l10n.desktop_hermes_side_question()
+    }
+}
+
+/// A side question's (`/btw`) or background run's (`/bg`) card: its kind
+/// and what was asked, then Hermes' answer, or that it is still under way.
+/// Dismiss puts it away.
+pub fn side_task_card(
+    task: &HermesSideTaskDto,
+    index: usize,
+    on_dismiss: Action,
+    l10n: &L10n,
+    t: &ConduitTheme,
+) -> AnyElement {
+    let r = t.roles;
+    let m = t.metrics;
+    let title = side_task_title(task, l10n);
+    let status = if task.kind == "background" {
+        l10n.scheduled_task_running()
+    } else {
+        l10n.desktop_hermes_side_answering()
+    };
+    let header = div()
+        .min_h(px(m.row_height + 4.))
+        .px(px(4.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .child(icon(
+            if task.kind == "background" {
+                IconName::Network
+            } else {
+                IconName::MessageSquare
+            },
+            14.,
+            r.text_subtle,
+        ))
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(m.small))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(r.text)
+                .child(SharedString::from(title.clone())),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(m.small))
+                .text_color(r.text_subtle)
+                .child(SharedString::from(task.prompt.clone())),
+        )
+        .child(
+            conduit_components::views::kit::IconButton::new(
+                ElementId::NamedInteger("hermes-side-task-dismiss".into(), index as u64),
+                IconName::X,
+                l10n.desktop_release_dismiss(),
+            )
+            .size(22., 12.)
+            .tooltip(l10n.desktop_release_dismiss())
+            .on_click(Rc::new(move |_, window, cx| on_dismiss(window, cx))),
+        );
+    let body = match &task.text {
+        None => div()
+            .px(px(4.))
+            .pb(px(4.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(icon(IconName::LoaderCircle, 12., r.text_faint))
+            .child(
+                div()
+                    .text_size(px(m.small))
+                    .text_color(r.text_subtle)
+                    .child(SharedString::from(status)),
+            )
+            .into_any_element(),
+        Some(text) => div()
+            .id(ElementId::NamedInteger(
+                "hermes-side-task-answer".into(),
+                index as u64,
+            ))
+            .px(px(4.))
+            .pb(px(4.))
+            .max_h(px(180.))
+            .overflow_y_scroll()
+            .text_size(px(m.small))
+            .text_color(if task.failed { r.danger } else { r.text })
+            .child(SharedString::from(text.clone()))
+            .into_any_element(),
+    };
+    div()
+        .id(ElementId::NamedInteger(
+            "hermes-side-task".into(),
+            index as u64,
+        ))
+        .role(Role::Group)
+        .aria_label(SharedString::from(format!("{title}, {}", task.prompt)))
+        .w_full()
+        // Its own height: the cards' list scrolls, they are not pressed
+        // together.
+        .flex_none()
+        .mb(px(8.))
+        .px(px(8.))
+        .py(px(4.))
+        .flex()
+        .flex_col()
+        .rounded(t.card_radius())
+        .border_1()
+        .border_color(r.border)
+        .bg(conduit_components::views::kit::on_raised_fill(t))
+        .child(header)
+        .child(body)
+        .into_any_element()
 }
 
 #[cfg(test)]

@@ -50,6 +50,7 @@ import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
+import 'package:conduit_core/features/hermes/models/hermes_slash_command.dart';
 import 'package:conduit_core/features/hermes/models/hermes_toolset.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
@@ -2482,6 +2483,30 @@ final hermesSkillPromptsProvider = FutureProvider<List<Prompt>>((ref) async {
     );
   }
   return prompts;
+});
+
+/// The rows of a Hermes chat's `/` menu as a desktop window offers them: a
+/// Desktop Gateway's commands and skills ([hermesSlashCommandsFromCatalog]),
+/// an API server's skills. Empty when Hermes is off.
+final hermesSlashCommandsProvider = FutureProvider<List<HermesSlashCommand>>((
+  ref,
+) async {
+  final service = ref.watch(hermesApiServiceProvider);
+  if (service == null) return const [];
+  if (service is HermesDesktopApiService) return service.slashCommands();
+  final skills = await service.listSkills();
+  return <HermesSlashCommand>[
+    for (final skill in skills.take(kMaxHermesSlashCommands))
+      if (validateHermesOpaqueIdentifier(skill['name']) case final name?)
+        HermesSlashCommand(
+          name: name,
+          description: validateHermesBoundedString(
+            skill['description'],
+            maxCharacters: 4096,
+          ),
+          skill: true,
+        ),
+  ];
 });
 
 final hermesInstalledSkillsProvider =

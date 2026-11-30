@@ -123,6 +123,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
         );
       }
       _observeBackgroundWorkEvent(event);
+      _observeSideTaskEvent(event);
       if (event.type == 'approval.responded' ||
           event.type == 'approval.expire' ||
           event.type == 'clarify.expire' ||
