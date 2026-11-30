@@ -977,6 +977,7 @@ impl ComposerStore {
         if self.channel.is_some() {
             return;
         }
+        self.hold_gateway_files_again();
         self.forget_models();
         cx.notify();
         self.refresh_models(cx);
@@ -1632,6 +1633,8 @@ impl ComposerStore {
     /// Another Hermes connection is in use (or Hermes was turned off or
     /// on): its commands, completions and approval mode are read anew.
     pub fn hermes_connection_changed(&mut self, cx: &mut Context<Self>) {
+        self.hold_gateway_files_again();
+        self.release_held(cx);
         self.forget_hermes_completions();
         self.forget_approval_mode();
         self.hermes_commands_failed = false;
@@ -2218,6 +2221,19 @@ impl ComposerStore {
         }
         cx.emit(ComposerEvent::HermesFilesRefused);
         false
+    }
+
+    /// The daemon holds a Hermes chat's files only while it runs, for the
+    /// connection they were held for: after a reconnect or on another
+    /// connection, those it held are held again from the bytes kept here
+    /// ([`Self::release_held`]), shown or parked.
+    fn hold_gateway_files_again(&mut self) {
+        for a in self.attachments.iter_mut().chain(self.parked.iter_mut()) {
+            if a.for_hermes && a.bytes.is_some() && matches!(a.state, UploadState::Done { .. }) {
+                a.attempt = 1;
+                a.state = UploadState::Reading;
+            }
+        }
     }
 
     /// The files held for the open chat's models go on (or are refused)
@@ -7274,6 +7290,44 @@ mod tests {
         );
         assert_eq!(sent_to(&asked, UploadTo::OpenWebUi), Vec::<String>::new());
         store.read_with(cx, |s, _| {
+            assert_eq!(s.file_ids(), ["hermes-local:held-Tide table.txt"]);
+        });
+    }
+
+    /// The daemon holds a Hermes chat's files in memory: after a reconnect
+    /// (perhaps a new daemon) or on another Hermes connection, a file it held
+    /// is held again from the bytes kept here, without a Try Again, once
+    /// the chat's options say the gateway takes files.
+    #[gpui_kit::test]
+    fn gateway_files_are_held_again_after_a_reconnect(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        hermes_files_options(&daemon, true);
+        let asked: Arc<Mutex<Vec<(String, UploadTo)>>> = Arc::default();
+        let store = hermes_chat(&daemon, asked.clone(), cx);
+        cx.run_until_parked();
+        let tides = a_file("hermes-again", "Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
+        cx.run_until_parked();
+        assert_eq!(sent_to(&asked, UploadTo::HermesGateway).len(), 1);
+
+        let held = daemon.hold::<methods::ComposerOptions>();
+        store.update(cx, |s, cx| s.reconnected(cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(s.uploading(), "Send waits for the file to be held again");
+            assert!(s.file_ids().is_empty());
+        });
+        assert_eq!(sent_to(&asked, UploadTo::HermesGateway).len(), 1);
+        drop(held);
+        cx.run_until_parked();
+        assert_eq!(sent_to(&asked, UploadTo::HermesGateway).len(), 2);
+
+        store.update(cx, |s, cx| s.hermes_connection_changed(cx));
+        cx.run_until_parked();
+        assert_eq!(sent_to(&asked, UploadTo::HermesGateway).len(), 3);
+        assert_eq!(sent_to(&asked, UploadTo::OpenWebUi), Vec::<String>::new());
+        store.read_with(cx, |s, _| {
+            assert!(!s.uploading());
             assert_eq!(s.file_ids(), ["hermes-local:held-Tide table.txt"]);
         });
     }
