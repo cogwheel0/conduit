@@ -16,6 +16,10 @@
 //!   when the list or the sync moves, because the index fills during the
 //!   first sync. The previous answer stays up while the next one runs.
 //!
+//! * **Pinned models.** `models.list` for a new chat, refetched on
+//!   `models.changed`: the models pinned in the picker, which the sidebar
+//!   lists above the chats (Open WebUI's pinned models).
+//!
 //! `chats.tree` is here too ([`ChatListStore::tree`]): the chat view's
 //! branch overview asks for it.
 
@@ -26,8 +30,8 @@ use conduit_daemon::{RpcError, RpcMethod};
 use conduit_protocol::{
     ArchivedVisibility, BulkChatAction, BulkChats, ChatList, ChatRef, ChatSearchQuery,
     ChatSearchResults, ChatShare, ChatSummary, ChatTree, ChatView, CreateFolder, Event, FolderRef,
-    FolderSummary, MoveChat, NoParams, RenameChat, RenameFolder, SetChatFlag, SharedChatList,
-    ShownChat, SyncState, TagList, events, methods,
+    FolderSummary, ModelListQuery, ModelSummary, MoveChat, NoParams, RenameChat, RenameFolder,
+    SetChatFlag, SharedChatList, ShownChat, SyncState, TagList, events, methods,
 };
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
@@ -133,6 +137,9 @@ pub struct ChatListStore {
     _search: Option<Task<()>>,
     _more: Option<Task<()>>,
     folder_fetches: HashMap<String, Task<()>>,
+    /// The models pinned in the picker, in its order.
+    pub pinned_models: Vec<ModelSummary>,
+    _pinned_models: Option<Task<()>>,
 }
 
 impl EventEmitter<ChatListEvent> for ChatListStore {}
@@ -166,7 +173,41 @@ impl ChatListStore {
             _search: None,
             _more: None,
             folder_fetches: HashMap::new(),
+            pinned_models: vec![],
+            _pinned_models: None,
         }
+    }
+
+    /// `models.list` for a new chat: the pinned ones. An answer from before
+    /// another account came in is dropped; a failure keeps what shows.
+    pub fn refresh_pinned_models(&mut self, cx: &mut Context<Self>) {
+        let call = self.rpc.call::<methods::ModelsList>(&ModelListQuery {
+            chat_id: None,
+            temporary: false,
+        });
+        let account = self.account;
+        self._pinned_models = Some(cx.spawn(
+            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let result = call.await;
+                this.update(cx, |s, cx| {
+                    if s.account != account {
+                        return;
+                    }
+                    match result {
+                        Ok(list) => {
+                            let pinned: Vec<ModelSummary> =
+                                list.models.into_iter().filter(|m| m.pinned).collect();
+                            if pinned != s.pinned_models {
+                                s.pinned_models = pinned;
+                                s.changed(cx);
+                            }
+                        }
+                        Err(e) => log::warn!("models.list (pinned): {e}"),
+                    }
+                })
+                .ok();
+            },
+        ));
     }
 
     /// Changes whenever anything the sidebar draws from changes.
@@ -204,6 +245,8 @@ impl ChatListStore {
         self._fetch = None;
         self._search = None;
         self._more = None;
+        self.pinned_models.clear();
+        self._pinned_models = None;
         self.changed(cx);
     }
 
@@ -1242,7 +1285,11 @@ pub fn wire(stores: &Stores, cx: &mut App) {
     stores.connection.update(cx, |c, _| {
         c.subscribe(
             "chat-list",
-            &[events::CHATS_CHANGED, events::SYNC_STATUS],
+            &[
+                events::CHATS_CHANGED,
+                events::SYNC_STATUS,
+                events::MODELS_CHANGED,
+            ],
             vec![],
         )
     });
@@ -1254,9 +1301,13 @@ pub fn wire(stores: &Stores, cx: &mut App) {
                 s.chat_list.update(cx, |c, cx| {
                     c.refresh(cx);
                     c.refresh_sync(cx);
+                    c.refresh_pinned_models(cx);
                 });
             }
             ConnectionEvent::Daemon(event) => match event.as_ref() {
+                Event::ModelsChanged if main(&s, cx) => {
+                    s.chat_list.update(cx, |c, cx| c.refresh_pinned_models(cx))
+                }
                 Event::ChatsChanged(_) if main(&s, cx) => {
                     s.chat_list.update(cx, |c, cx| c.on_chats_changed(cx))
                 }
@@ -1288,6 +1339,7 @@ pub fn wire(stores: &Stores, cx: &mut App) {
                 s.chat_list.update(cx, |c, cx| {
                     c.refresh(cx);
                     c.refresh_sync(cx);
+                    c.refresh_pinned_models(cx);
                 });
             }
         }
@@ -1424,6 +1476,33 @@ mod tests {
             assert!(s.list.is_none());
             assert!(!s.is_expanded("home"));
         });
+    }
+
+    /// The sidebar's pinned models are the picker's pinned ones, in its
+    /// order; a list asked for before another account came in is dropped.
+    #[gpui_kit::test]
+    fn pinned_models_are_the_pickers_pins_for_this_account(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        let model =
+            |id: &str, pinned: bool| serde_json::json!({"id": id, "name": id, "pinned": pinned});
+        let list = serde_json::json!({"models": [
+            model("kestrel", true), model("wren", false), model("heron", true),
+        ]});
+        daemon.on::<methods::ModelsList>(move |_| Ok(list.clone()));
+        store.update(cx, |s, cx| s.refresh_pinned_models(cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            let ids: Vec<&str> = s.pinned_models.iter().map(|m| m.id.as_str()).collect();
+            assert_eq!(ids, ["kestrel", "heron"]);
+        });
+        let held = daemon.hold::<methods::ModelsList>();
+        store.update(cx, |s, cx| s.refresh_pinned_models(cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.reset(cx));
+        held.release();
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert!(s.pinned_models.is_empty()));
     }
 
     #[gpui_kit::test]

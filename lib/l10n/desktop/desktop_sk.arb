@@ -2031,5 +2031,7 @@
   "desktopStatusPlaceholder": "Na čo myslíte?",
   "desktopSetStatus": "Nastaviť stav",
   "desktopClearStatus": "Vymazať stav",
-  "desktopStatusUpdated": "Stav bol aktualizovaný."
+  "desktopStatusUpdated": "Stav bol aktualizovaný.",
+  "desktopPinnedModels": "Pripnuté modely",
+  "desktopNewChatWithModel": "Nový chat s {model}"
 }

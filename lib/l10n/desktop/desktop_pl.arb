@@ -2031,5 +2031,7 @@
   "desktopStatusPlaceholder": "Co słychać?",
   "desktopSetStatus": "Ustaw status",
   "desktopClearStatus": "Wyczyść status",
-  "desktopStatusUpdated": "Status zaktualizowany."
+  "desktopStatusUpdated": "Status zaktualizowany.",
+  "desktopPinnedModels": "Przypięte modele",
+  "desktopNewChatWithModel": "Nowy czat z {model}"
 }

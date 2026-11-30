@@ -2024,12 +2024,14 @@
   "desktopPickerMinute": "Minute",
   "desktopTagsNone": "Aucune étiquette",
   "desktopTagsOther": "Autres étiquettes",
-  "desktopSharedChatsSection": "Discussions partagées",
-  "desktopSharedChatsNone": "Vous n’avez aucune discussion partagée.",
+  "desktopSharedChatsSection": "Chats partagés",
+  "desktopSharedChatsNone": "Vous n’avez aucun chat partagé.",
   "desktopStatusEmoji": "Emoji",
   "desktopStatusMessage": "Message",
   "desktopStatusPlaceholder": "À quoi pensez-vous ?",
   "desktopSetStatus": "Définir le statut",
   "desktopClearStatus": "Effacer le statut",
-  "desktopStatusUpdated": "Statut mis à jour."
+  "desktopStatusUpdated": "Statut mis à jour.",
+  "desktopPinnedModels": "Modèles épinglés",
+  "desktopNewChatWithModel": "Nouveau chat avec {model}"
 }

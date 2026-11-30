@@ -2031,5 +2031,7 @@
   "desktopStatusPlaceholder": "О чём думаете?",
   "desktopSetStatus": "Установить статус",
   "desktopClearStatus": "Очистить статус",
-  "desktopStatusUpdated": "Статус обновлён."
+  "desktopStatusUpdated": "Статус обновлён.",
+  "desktopPinnedModels": "Закреплённые модели",
+  "desktopNewChatWithModel": "Новый чат с {model}"
 }

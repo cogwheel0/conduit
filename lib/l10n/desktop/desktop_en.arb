@@ -6854,5 +6854,14 @@
   "desktopStatusUpdated": "Status updated.",
   "@desktopStatusUpdated": {
     "description": "Note under the desktop app's Settings › Profile › Status after the status was set or cleared."
+  },
+  "desktopPinnedModels": "Pinned Models",
+  "@desktopPinnedModels": {
+    "description": "Accessible name of the group of models pinned in the model picker, listed at the top of the desktop sidebar (Open WebUI's pinned models)."
+  },
+  "desktopNewChatWithModel": "New Chat with {model}",
+  "@desktopNewChatWithModel": {
+    "description": "Accessible name of a pinned model in the desktop sidebar: clicking it starts a new chat with that model.",
+    "placeholders": {"model": {"type": "String", "example": "Llama 3.1"}}
   }
 }

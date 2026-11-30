@@ -342,6 +342,23 @@ impl MainWindow {
             .update(cx, |p, cx| p.focus_composer(window, cx));
     }
 
+    /// A pinned model in the sidebar: a new chat, with that model picked
+    /// once the composer shows the new chat.
+    pub fn new_chat_with_model(
+        &mut self,
+        model_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.shows_main(cx) {
+            return;
+        }
+        self.new_chat(false, window, cx);
+        let store = self.chat_pane.read(cx).composer.read(cx).composer.clone();
+        let id = model_id.to_string();
+        cx.defer(move |cx| store.update(cx, |c, cx| c.select_model(&id, cx)));
+    }
+
     /// The open chat's id, when the Chat menu can act on it (not another
     /// user's).
     fn menu_chat(&self, cx: &App) -> Option<String> {
@@ -790,6 +807,11 @@ impl Render for MainWindow {
             }))
             .on_action(
                 cx.listener(|this, _: &NewChat, window, cx| this.new_chat(false, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, a: &crate::actions::NewChatWithModel, window, cx| {
+                    this.new_chat_with_model(&a.model_id, window, cx)
+                }),
             )
             .on_action(
                 cx.listener(|this, _: &NewTemporaryChat, window, cx| {
@@ -1636,6 +1658,41 @@ mod chat_menu_tests {
             main.update_in(vcx, |m, window, _| m.focus.is_focused(window)),
             "the window lost its own focus"
         );
+    }
+
+    /// A pinned model in the sidebar starts a new chat, and picks the model
+    /// for that new chat (never for the chat that was open).
+    #[gpui_kit::test]
+    fn a_pinned_model_starts_a_new_chat_with_it(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = chats();
+        let (stores, main, vcx) = bench(&daemon, cx);
+        stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+        vcx.run_until_parked();
+        main.update_in(vcx, |m, window, cx| {
+            window.dispatch_action(
+                Box::new(crate::actions::NewChatWithModel {
+                    model_id: "kestrel".into(),
+                }),
+                cx,
+            );
+            let _ = m;
+        });
+        vcx.run_until_parked();
+        stores.navigation.read_with(vcx, |n, _| {
+            assert!(
+                matches!(
+                    n.selection(),
+                    crate::stores::navigation::Selection::New { temporary: false }
+                ),
+                "{:?}",
+                n.selection()
+            )
+        });
+        let picks = daemon.calls::<methods::ModelsSelect>();
+        let pick = picks.last().expect("the model was picked");
+        assert_eq!(pick["id"], "kestrel");
+        assert!(pick.get("chatId").is_none_or(|c| c.is_null()), "{pick}");
     }
 
     fn composer_focused(main: &Entity<MainWindow>, vcx: &mut VisualTestContext) -> bool {

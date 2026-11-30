@@ -2676,6 +2676,108 @@ impl SidebarView {
         }
     }
 
+    /// The models pinned in the picker, above the chats while the list
+    /// shows (not search results): each starts a new chat with it.
+    fn pinned_models(
+        &self,
+        t: &ConduitTheme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let store = self.stores.chat_list.read(cx);
+        if store.is_searching() || store.pinned_models.is_empty() {
+            return None;
+        }
+        let models = store.pinned_models.clone();
+        let (r, m) = (t.roles, t.metrics);
+        let l = cx.l10n().clone();
+        let rows: Vec<AnyElement> = models
+            .into_iter()
+            .enumerate()
+            .map(|(ix, model)| {
+                let mark: AnyElement = match model
+                    .logo
+                    .as_deref()
+                    .and_then(|id| crate::views::model_logo::logo(id, 14., r.sidebar_text))
+                {
+                    Some(svg) => svg.into_any_element(),
+                    None => conduit_components::views::kit::avatar(
+                        &model
+                            .name
+                            .chars()
+                            .next()
+                            .map(String::from)
+                            .unwrap_or_default(),
+                        16.,
+                        r.hover,
+                        r.sidebar_text,
+                    )
+                    .into_any_element(),
+                };
+                let id = model.id.clone();
+                div()
+                    .id(("pinned-model", ix))
+                    .role(Role::Button)
+                    .aria_label(SharedString::from(
+                        l.desktop_new_chat_with_model(&model.name),
+                    ))
+                    .h(px(m.row_height))
+                    .px(px(conduit_components::views::sidebar::ROW_CONTENT_INSET))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .rounded(t.row_radius())
+                    .cursor_pointer()
+                    .hover(|s| s.bg(r.hover))
+                    .text_size(px(m.control))
+                    .text_color(r.sidebar_text)
+                    .child(
+                        div()
+                            .size(px(16.))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(mark),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(model.name.clone()),
+                    )
+                    .on_click(move |_, window, cx| {
+                        window.dispatch_action(
+                            Box::new(crate::actions::NewChatWithModel {
+                                model_id: id.clone(),
+                            }),
+                            cx,
+                        )
+                    })
+                    .keyboard_control(
+                        conduit_components::views::focus::Ring::Inset(6.),
+                        window,
+                        cx,
+                    )
+                    .into_any_element()
+            })
+            .collect();
+        Some(
+            div()
+                .id("sidebar-pinned-models")
+                .debug_selector(|| "sidebar-pinned-models".into())
+                .role(Role::Group)
+                .aria_label(SharedString::from(l.desktop_pinned_models()))
+                .flex_none()
+                .pb(px(6.))
+                .flex()
+                .flex_col()
+                .children(rows)
+                .into_any_element(),
+        )
+    }
+
     /// Searches for `query`, as if typed in the search field.
     pub fn search_for(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.search
@@ -4693,6 +4795,14 @@ impl Render for SidebarView {
             .relative()
             .child(list)
             .child(self.edges(window, &t, cx));
+        let pinned = self.pinned_models(&t, window, cx);
+        let body = div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .children(pinned)
+            .child(body);
         let search = bare_input(&self.search, l.desktop_search_chats(), t.metrics.control)
             .accessibility_id("sidebar-search-field");
         // While it holds a query: its ⓧ, in the hint's place.
@@ -4930,6 +5040,37 @@ mod selection_tests {
         });
         assert!(!stopped.get(), "Esc in the name field stopped a reply");
         assert!(daemon.calls::<methods::ChatsRename>().is_empty());
+    }
+
+    /// The pinned models show above the chats, and go while a search's
+    /// results show.
+    #[gpui_kit::test]
+    fn pinned_models_show_above_the_list_but_not_over_search_results(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = two_chats_and_a_folder();
+        daemon.returns::<methods::ModelsList>(
+            serde_json::from_value(serde_json::json!({"models": [
+                {"id": "kestrel", "name": "Kestrel", "pinned": true},
+                {"id": "wren", "name": "Wren"},
+            ]}))
+            .unwrap(),
+        );
+        let (stores, view, vcx) = bench_on(daemon, cx);
+        stores.chat_list.update(vcx, |c, cx| {
+            c.refresh(cx);
+            c.refresh_pinned_models(cx);
+        });
+        vcx.run_until_parked();
+        let shown = |vcx: &mut VisualTestContext| {
+            view.update(vcx, |_, cx| cx.notify());
+            vcx.run_until_parked();
+            vcx.debug_bounds("sidebar-pinned-models").is_some()
+        };
+        assert!(shown(vcx));
+        stores
+            .chat_list
+            .update(vcx, |c, _| c.set_query_for_test("bread", "bread"));
+        assert!(!shown(vcx));
     }
 
     /// Tags… is offered where the core says the chat keeps tags (an Open
