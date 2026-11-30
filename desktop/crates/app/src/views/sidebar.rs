@@ -2717,6 +2717,9 @@ impl SidebarView {
                 let id = model.id.clone();
                 div()
                     .id(("pinned-model", ix))
+                    .debug_selector(move || format!("pinned-model-{ix}"))
+                    // Its own height in the capped group, which scrolls.
+                    .flex_none()
                     .role(Role::Button)
                     .aria_label(SharedString::from(
                         l.desktop_new_chat_with_model(&model.name),
@@ -5108,6 +5111,10 @@ mod selection_tests {
             pinned.size.height <= px(row * PINNED_MODELS_SHOWN + 6.5),
             "{pinned:?}"
         );
+        // Each keeps its height: the group scrolls, its rows are not
+        // pressed together.
+        let first = vcx.debug_bounds("pinned-model-0").expect("the first pin");
+        assert_eq!(first.size.height, px(row));
     }
 
     /// Tags… is offered where the core says the chat keeps tags (an Open
