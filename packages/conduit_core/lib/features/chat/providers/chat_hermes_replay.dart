@@ -85,10 +85,12 @@ Future<_PreparedHermesTurn> _prepareHermesTurn(
         'Attach text or DOCX files instead.',
       );
     }
+    // Every file the message sends counts: sent as a file, or read here.
+    if (inputFiles.length + documentSources.length + 1 >
+        kHermesMaxLocalDocuments) {
+      throw const HermesChatInputException(kHermesTooManyFilesMessage);
+    }
     if (desktop || responsesPdf) {
-      if (inputFiles.length + 1 > kHermesMaxLocalDocuments) {
-        throw const HermesChatInputException(kHermesTooManyFilesMessage);
-      }
       final remaining = kHermesMaxAggregateLocalDocumentBytes - inputFileBytes;
       final bytes = await _readBoundedHermesFile(
         state.file,

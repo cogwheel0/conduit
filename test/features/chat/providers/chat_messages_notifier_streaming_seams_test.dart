@@ -2965,7 +2965,7 @@ void main() {
       );
       addTearDown(() => directory.delete(recursive: true));
       final attachments = <FileUploadState>[];
-      for (var index = 0; index <= kHermesMaxLocalDocuments; index++) {
+      for (var index = 0; index < kHermesMaxLocalDocuments; index++) {
         final pdf = File('${directory.path}/schedule-$index.pdf');
         await pdf.writeAsString('%PDF-1.4\n');
         attachments.add(
