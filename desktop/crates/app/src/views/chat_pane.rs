@@ -116,10 +116,10 @@ pub struct ChatPane {
     pub prompt_card: Entity<crate::views::chat::prompt::PromptCard>,
     /// The open chat's task checklist shows every task.
     tasks_open: bool,
-    /// The side answers' scroll, and how many it last showed: a new one is
-    /// scrolled to (the newest sits nearest the composer).
+    /// The side answers' scroll, and the newest it last showed: a new one
+    /// is scrolled to (the newest sits nearest the composer).
     side_tasks_scroll: gpui_kit::ScrollHandle,
-    side_tasks_shown: std::cell::Cell<usize>,
+    side_tasks_newest: std::cell::RefCell<Option<String>>,
     pub composer_store: Entity<ComposerStore>,
     pub composer: Entity<ChatComposer>,
     pub chat: Option<OpenChat>,
@@ -550,7 +550,7 @@ impl ChatPane {
             prompt_card,
             tasks_open: false,
             side_tasks_scroll: gpui_kit::ScrollHandle::new(),
-            side_tasks_shown: std::cell::Cell::new(0),
+            side_tasks_newest: std::cell::RefCell::new(None),
             composer_store,
             composer,
             chat: None,
@@ -3300,12 +3300,14 @@ impl ChatPane {
             .collect();
         // However many there are, they take a limited height and scroll,
         // so the chat keeps its room.
-        let shown = side_tasks.len();
-        if shown > self.side_tasks_shown.get() {
+        // A new one is brought into view, by which it is rather than how
+        // many there are: at the most kept, one comes as another goes.
+        let newest = hermes.read(cx).side_tasks().last().map(|t| t.id.clone());
+        if newest.is_some() && *self.side_tasks_newest.borrow() != newest {
             self.side_tasks_scroll.scroll_to_bottom();
         }
-        self.side_tasks_shown.set(shown);
-        let side_tasks = (shown > 0).then(|| {
+        *self.side_tasks_newest.borrow_mut() = newest;
+        let side_tasks = (!side_tasks.is_empty()).then(|| {
             div()
                 .id("hermes-side-tasks")
                 .debug_selector(|| "hermes-side-tasks".into())
@@ -6794,6 +6796,22 @@ mod tests {
             // The cards keep their own height: the list scrolls.
             let hidden = pane.read_with(vcx, |p, _| p.side_tasks_scroll.max_offset().y);
             assert!(hidden > gpui_kit::px(0.), "{hidden:?}");
+            // Scrolled up, then one comes as another goes (as many as
+            // before): the new one is brought into view.
+            pane.update(vcx, |p, _| {
+                p.side_tasks_scroll
+                    .set_offset(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(0.)))
+            });
+            hermes.update(vcx, |h, cx| {
+                let tasks = &mut h.work.as_mut().expect("the work").side_tasks;
+                let mut newer = tasks.remove(0);
+                newer.id = "btw_newer".into();
+                tasks.push(newer);
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            let offset = pane.read_with(vcx, |p, _| p.side_tasks_scroll.offset().y);
+            assert_eq!(offset, -hidden, "the newest is in view");
         }
 
         /// A first send whose composition is replaced while it waits (a
