@@ -2856,6 +2856,21 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     WidgetsBinding.instance.scheduleFrame();
   }
 
+  /// A pin outlives its turn's reply, keeping a viewport of room below the
+  /// prompt. Once the prompt leaves the chat (an undo, a delete, a shorter
+  /// branch) that room would be all the screen shows, so the chat rests on
+  /// its latest message instead, as when it is opened.
+  void _releasePinWhosePromptLeft(List<ChatMessage> messages) {
+    final pinnedId = _wantsPinToTop ? _pinnedUserMessageId : null;
+    if (pinnedId == null) return;
+    for (var index = messages.length - 1; index >= 0; index--) {
+      if (messages[index].id == pinnedId) return;
+    }
+    _bottomAnchorController.requestBottomAnchor();
+    _clearPinToTopAnchor();
+    _scheduleScrollToBottomVisibilitySync();
+  }
+
   void _releasePinForUserDrag() {
     _cancelExplicitLatestNavigation();
     final shouldReleasePin =
@@ -3089,6 +3104,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     // History is already in memory. Let the sliver lazily build the full list
     // so revealing earlier messages cannot change the scrollbar's range.
     final messages = watchRef.read(chatMessagesProvider);
+    _releasePinWhosePromptLeft(messages);
     final pinnedAssistantId = _pinnedStreamingMessageId;
     final pinnedAssistantPhase = pinnedAssistantId == null
         ? null
