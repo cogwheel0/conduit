@@ -389,6 +389,15 @@ fn fixed_keys(command: FixedCommand, keys: String, label: String) -> ShortcutFie
     .fixed(true)
 }
 
+/// What signing out of every account removes, from this Mac or this
+/// computer.
+fn sign_out_all_message(l10n: &L10n) -> String {
+    crate::l10n::mac_or_pc(
+        l10n.desktop_sign_out_all_message(),
+        l10n.desktop_sign_out_all_message_pc(),
+    )
+}
+
 /// Clear Local Data's message: "this Mac" on the Mac, "this computer"
 /// elsewhere.
 fn clear_local_data_body(l10n: &L10n) -> String {
@@ -1857,7 +1866,10 @@ impl SettingsView {
                     if several {
                         l10n.accounts_sign_out_confirm_message()
                     } else {
-                        l10n.desktop_sign_out_last_footer()
+                        crate::l10n::mac_or_pc(
+                            l10n.desktop_sign_out_last_footer(),
+                            l10n.desktop_sign_out_last_footer_pc(),
+                        )
                     },
                     cx,
                 ))
@@ -1872,7 +1884,7 @@ impl SettingsView {
         let l10n = cx.l10n().clone();
         let spec = SheetSpec::new(
             l10n.desktop_sign_out_all_title(),
-            l10n.desktop_sign_out_all_message(),
+            sign_out_all_message(&l10n),
             l10n.accounts_sign_out_all(),
             l10n.cancel(),
         )
@@ -1905,7 +1917,7 @@ impl SettingsView {
                                     window,
                                     SheetSpec::new(
                                         l10n.desktop_reply_in_progress(),
-                                        l10n.desktop_sign_out_all_message(),
+                                        sign_out_all_message(&l10n),
                                         l10n.desktop_sign_out_anyway(),
                                         l10n.cancel(),
                                     )
@@ -2044,15 +2056,19 @@ impl SettingsView {
             settings_section(
                 l10n.desktop_menu_bar_section(),
                 None,
-                vec![
-                    setting_row(
-                        l10n.desktop_close_to_menu_bar(),
-                        Some(l10n.desktop_close_to_menu_bar_description().into()),
-                        close,
-                        cx,
-                    )
-                    .into_any_element(),
-                    if login_unavailable {
+                // Windows and Linux have no menu-bar item to close to.
+                cfg!(target_os = "macos")
+                    .then(|| {
+                        setting_row(
+                            l10n.desktop_close_to_menu_bar(),
+                            Some(l10n.desktop_close_to_menu_bar_description().into()),
+                            close,
+                            cx,
+                        )
+                        .into_any_element()
+                    })
+                    .into_iter()
+                    .chain([if login_unavailable {
                         warning_row(
                             l10n.desktop_launch_at_login(),
                             login_hint,
@@ -2068,8 +2084,8 @@ impl SettingsView {
                             cx,
                         )
                         .into_any_element()
-                    },
-                ],
+                    }])
+                    .collect(),
                 cx,
             )
             .into_any_element(),
