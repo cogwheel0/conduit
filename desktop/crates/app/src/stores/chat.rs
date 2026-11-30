@@ -463,7 +463,8 @@ impl QueuedState {
 /// store. Each state is heard once: Quick Ask and the main window read the
 /// chat with stores of their own, which finish in any order, and nothing a
 /// read brings says which is newer, so a state heard before is never said
-/// again. Retry asks again: what follows it is heard anew.
+/// again. Retry asks again: its old failure stays heard until a state after
+/// it comes, and then the next failure is heard.
 #[derive(Default)]
 struct ToldQueued(std::collections::HashSet<(String, String, QueuedState)>);
 
@@ -784,9 +785,13 @@ impl ChatStore {
         cx: &mut Context<Self>,
     ) {
         let chat_id = self.chat_id.clone();
+        // The old failure stays heard until the retry moves past it (a read
+        // under way may still show it); the states after it are heard anew.
         cx.default_global::<ToldQueued>()
             .0
-            .retain(|(chat, answer, _)| !(*chat == chat_id && answer == message_id));
+            .retain(|(chat, answer, state)| {
+                !(*chat == chat_id && answer == message_id && *state != QueuedState::Failed)
+            });
         let call = self.rpc.call::<methods::TurnsRetryQueued>(&QueuedTurnRef {
             chat_id: self.chat_id.clone(),
             message_id: message_id.to_string(),
@@ -1598,7 +1603,12 @@ impl ChatStore {
         };
         for (id, state) in shown {
             let told = &mut cx.default_global::<ToldQueued>().0;
-            if told.insert((self.chat_id.clone(), id, state)) {
+            if told.insert((self.chat_id.clone(), id.clone(), state)) {
+                // A state after a failure (a retry under way) lets the next
+                // failure be heard.
+                if state != QueuedState::Failed {
+                    told.remove(&(self.chat_id.clone(), id, QueuedState::Failed));
+                }
                 cx.emit(ChatStoreEvent::Queued { state });
             }
         }
@@ -4307,6 +4317,55 @@ mod tests {
                 QueuedState::Pending,
                 QueuedState::Failed
             ]
+        );
+    }
+
+    /// A read made while a Retry is on its way still shows the old failure:
+    /// it isn't said again, and the retry's own failure is still heard.
+    #[gpui_kit::test]
+    fn a_read_during_retry_neither_repeats_the_old_failure_nor_hides_the_next(
+        cx: &mut TestAppContext,
+    ) {
+        let daemon = FakeDaemon::new();
+        let failed = QueuedCompletionDto {
+            failed: true,
+            ..Default::default()
+        };
+        daemon.returns::<methods::TurnsRetryQueued>(conduit_protocol::OkResult { ok: true });
+        daemon.returns::<methods::ChatsGet>(queued_in(failed.clone()));
+        let subscribe: Subscribe = Rc::new(|_, _| {});
+        let rpc = daemon.rpc();
+        let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+        let told: Rc<RefCell<Vec<QueuedState>>> = Rc::default();
+        let heard = told.clone();
+        cx.update(|cx| {
+            cx.subscribe(&store, move |_, e: &ChatStoreEvent, _| {
+                if let ChatStoreEvent::Queued { state } = e {
+                    heard.borrow_mut().push(*state);
+                }
+            })
+            .detach()
+        });
+        cx.run_until_parked();
+        // The read the retry brings still shows the old failure.
+        store.update(cx, |s, cx| s.retry_queued("a1", false, cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        daemon.returns::<methods::ChatsGet>(queued_in(QueuedCompletionDto::default()));
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        daemon.returns::<methods::ChatsGet>(queued_in(failed));
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        assert_eq!(
+            *told.borrow(),
+            [
+                QueuedState::Failed,
+                QueuedState::Pending,
+                QueuedState::Failed
+            ],
+            "the old failure said again during the retry, or the next one silent"
         );
     }
 
