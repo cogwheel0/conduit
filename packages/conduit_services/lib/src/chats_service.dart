@@ -1334,6 +1334,20 @@ final class ChatsService {
 
   Future<String>? _moved(String id) => movedChatId(_container, id);
 
+  /// [_load] for [account]: refused once another account is in charge, even
+  /// where the read itself failed because of the change.
+  Future<Conversation> _loadFor(AccountScope account, String chatId) async {
+    final Conversation conversation;
+    try {
+      conversation = await _load(chatId);
+    } on RpcError {
+      account.require('reading the chat');
+      rethrow;
+    }
+    account.require('reading the chat');
+    return conversation;
+  }
+
   /// [chatId] as the chat goes now, read where it is used after a wait: a
   /// chat made here may have moved to its server id meanwhile. Not a check
   /// of who asked: the request already acted for its account.
@@ -1415,6 +1429,7 @@ final class ChatsService {
   /// through the core, or LibreChat's duplicate. Every window's sidebar
   /// lists it.
   Future<ChatForked> clone(String chatId) async {
+    final account = AccountScope.capture(_container);
     if (_moved(chatId) case final moved?) chatId = await moved;
     _refuseWhileAnswering(chatId);
     if (_isLibreChat(chatId)) {
@@ -1430,14 +1445,20 @@ final class ChatsService {
         );
       }
     }
-    final conversation = await _load(chatId);
+    // What this device changed goes first: the server copies its own copy.
+    await _drain();
+    final conversation = await _loadFor(account, chatId);
     final String copyId;
     try {
       copyId = await cloneChatOnServer(_container, conversation: conversation);
     } on ChatBranchException catch (error) {
       throw branchError(error);
     }
-    _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
+    // The copy is the asking account's: another in charge since hears
+    // nothing of it.
+    if (account.isCurrent) {
+      _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
+    }
     return ChatForked(chatId: copyId);
   }
 
@@ -1445,6 +1466,7 @@ final class ChatsService {
   /// [editChatAnswer], stored and queued under the chat's lock, then sent.
   /// Refused while the chat is answering. Answers with the chat afterwards.
   Future<ChatDetail?> editAnswer(EditAnswer request) async {
+    final account = AccountScope.capture(_container);
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
     }
@@ -1454,23 +1476,21 @@ final class ChatsService {
         debugMessage: 'messages.editAnswer needs a non-empty text',
       );
     }
-    return _changeStoredTurns(
-      request.chatId,
-      (conversation) async {
-        await editChatAnswer(
-          _container,
-          conversation: conversation,
-          messageId: request.messageId,
-          text: request.text,
-          asCopy: request.asCopy,
-        );
-      },
-    );
+    return _changeStoredTurns(account, request.chatId, (conversation) async {
+      await editChatAnswer(
+        _container,
+        conversation: conversation,
+        messageId: request.messageId,
+        text: request.text,
+        asCopy: request.asCopy,
+      );
+    });
   }
 
   /// Generate Message Pair: the core's [addChatMessagePair], stored and
   /// queued like [editAnswer]. Answers with the new ids and the chat.
   Future<MessagePairAdded> addPair(AddMessagePair request) async {
+    final account = AccountScope.capture(_container);
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
     }
@@ -1481,7 +1501,9 @@ final class ChatsService {
       );
     }
     late final ({String questionId, String answerId}) ids;
-    final chat = await _changeStoredTurns(request.chatId, (conversation) async {
+    final chat = await _changeStoredTurns(account, request.chatId, (
+      conversation,
+    ) async {
       ids = await addChatMessagePair(
         _container,
         conversation: conversation,
@@ -1497,8 +1519,11 @@ final class ChatsService {
   }
 
   /// Runs [change] on the stored copy of [chatId] once no answer runs in it,
-  /// sends what it queued, and answers with the chat afterwards.
+  /// sends what it queued, and answers with the chat afterwards: for
+  /// [account], which asked, only (refused once another is in charge, and
+  /// answered with no chat when one took charge after the change landed).
   Future<ChatDetail?> _changeStoredTurns(
+    AccountScope account,
     String chatId,
     Future<void> Function(Conversation conversation) change,
   ) async {
@@ -1506,15 +1531,17 @@ final class ChatsService {
     // The last answer's own pulls first: one that read the server before
     // this change and lands after it would put the old text back.
     await turns?.settled(chatId);
+    account.require('changing the chat');
     turns?.forgetIdle(chatId);
     _refuseWhileAnswering(chatId);
-    final conversation = await _load(chatId);
+    final conversation = await _loadFor(account, chatId);
     try {
       await change(conversation);
     } on ChatBranchException catch (error) {
       throw branchError(error);
     }
     await _drain();
+    if (!account.isCurrent) return null;
     turns?.forgetIdle(chatId);
     _container.invalidate(loadConversationProvider(chatId));
     _events?.emit(ConduitEventSpecs.chatsChanged, ChatsChanged(chatId: chatId));

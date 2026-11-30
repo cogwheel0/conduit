@@ -36,6 +36,7 @@ void main() {
     owui = await FakeOwuiAuthServer.start(
       users: const {
         'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
+        'bob@example.com': (id: 'user-bob', name: 'Bob', password: 'pw-bob'),
       },
     );
     addTearDown(owui.close);
@@ -52,7 +53,10 @@ void main() {
     addTearDown(chats.dispose);
   });
 
-  Future<void> signIn() async {
+  Future<void> signIn({
+    String email = 'ada@example.com',
+    String password = 'pw-ada',
+  }) async {
     await accounts.add(
       AddAccount(
         server: ServerDraft(name: 'Studio', url: owui.url),
@@ -60,7 +64,7 @@ void main() {
       ),
     );
     await auth.loginWithPassword(
-      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+      PasswordLogin(username: email, password: password),
     );
     final id = (await accounts.list()).activeAccountId!;
     final done = Completer<void>();
@@ -76,7 +80,7 @@ void main() {
   }
 
   /// A chat on the server with one question and its answer, pulled here.
-  Future<Map<String, dynamic>> answeredChat() async {
+  Future<Map<String, dynamic>> answeredChat({bool pull = true}) async {
     owui.chats.seed(chatId, userId: 'user-ada', title: 'Glaze test');
     final chat = owui.chats.stored[chatId]!['chat'] as Map<String, dynamic>;
     chat['history'] = <String, dynamic>{
@@ -102,9 +106,11 @@ void main() {
         },
       },
     };
-    await runtime.container
-        .read(syncEngineProvider.notifier)
-        .pullChatNow(chatId);
+    if (pull) {
+      await runtime.container
+          .read(syncEngineProvider.notifier)
+          .pullChatNow(chatId);
+    }
     return chat;
   }
 
@@ -227,5 +233,34 @@ void main() {
     expect(owui.chats.stored[copy.chatId]?['title'], 'Clone of Glaze test');
     final detail = await chats.get(copy.chatId);
     expect(detail?.summary.title, 'Clone of Glaze test');
+  });
+
+  test('an edit whose chat is read after the account changed is refused, '
+      'and written to neither account', () async {
+    await signIn();
+    await answeredChat(pull: false);
+    final reads = owui.chats.holdChatReads = Completer<void>();
+    addTearDown(() {
+      if (!reads.isCompleted) reads.complete();
+    });
+
+    final editing = chats.editAnswer(
+      const EditAnswer(chatId: chatId, messageId: 'glaze-a', text: 'Later.'),
+    );
+    await owui.chats.chatReadAsked.future;
+    await signIn(email: 'bob@example.com', password: 'pw-bob');
+    reads.complete();
+
+    await expectLater(
+      editing,
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.sessionExpired,
+        ),
+      ),
+    );
+    expect((serverMessages()['glaze-a'] as Map)['content'], 'A day.');
   });
 }
