@@ -598,6 +598,7 @@ pub struct AssistantRow {
     pub(super) selection_now: Option<bool>,
     /// The field the answer is edited in, while it is ([`RowItem::editing`]).
     answer_editor: Option<Entity<TextareaState>>,
+    _answer_editor: Option<Subscription>,
 }
 
 /// One column of a Compare Models answer.
@@ -661,6 +662,7 @@ impl AssistantRow {
             revealing_until: None,
             selection_now: None,
             answer_editor: None,
+            _answer_editor: None,
         }
     }
 
@@ -670,18 +672,33 @@ impl AssistantRow {
         let editing = self.item.editing && self.column_of.is_none();
         if !editing {
             self.answer_editor = None;
+            self._answer_editor = None;
             return;
         }
         if self.answer_editor.is_some() {
             return;
         }
-        let text = answer_markdown(&self.item);
+        // A draft the store kept (this row was dropped and made again while
+        // the answer was being edited) comes back as it was.
+        let draft = self
+            .host
+            .store
+            .upgrade()
+            .and_then(|s| s.read(cx).answer_draft().map(str::to_string));
+        let text = draft.unwrap_or_else(|| answer_markdown(&self.item));
         let editor = cx.new(|cx| {
             let mut s = TextareaState::new(window, cx).auto_grow(3, 20);
             s.set_value(text, window, cx);
             s
         });
         editor.update(cx, |s, cx| s.focus(window, cx));
+        let store = self.host.store.clone();
+        self._answer_editor = Some(cx.subscribe(&editor, move |_, field, e: &InputEvent, cx| {
+            if matches!(e, InputEvent::Change) {
+                let text = field.read(cx).value().to_string();
+                let _ = store.update(cx, |s, _| s.set_answer_draft(text));
+            }
+        }));
         self.answer_editor = Some(editor);
     }
 
@@ -2337,9 +2354,14 @@ impl UserRow {
         self.editor.is_some()
     }
 
-    /// Edit in place: the bubble becomes a field with Cancel and Send.
+    /// Edit in place: the bubble becomes a field with Cancel and Send. A
+    /// field already open keeps its words, and the cursor goes back to it.
     pub fn start_editing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.flags.can_edit() || !self.item.stored {
+            return;
+        }
+        if let Some(editor) = &self.editor {
+            editor.update(cx, |s, cx| s.focus(window, cx));
             return;
         }
         let text = self.item.text.clone();
@@ -3183,6 +3205,60 @@ mod embed_tests {
             embeds: Some(sources.iter().map(|s| page(s)).collect()),
             ..empty_block(MessageBlockKind::Embeds)
         }]
+    }
+
+    /// Edit again (↑ in the empty message box, or the Edit button) while
+    /// the message is being edited keeps what was typed.
+    #[gpui_kit::test]
+    fn editing_a_message_again_keeps_what_was_typed(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_global(crate::l10n::L10n::new("en"));
+        });
+        let daemon = FakeDaemon::new();
+        let subscribe: Subscribe = std::rc::Rc::new(|_, _| {});
+        let rpc = daemon.rpc();
+        let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+        let host = RowHost {
+            store: store.downgrade(),
+            pane: RowSink::None,
+            server_id: None,
+            composer: None,
+        };
+        let item = RowItem {
+            key: "u1".into(),
+            role: crate::stores::chat::Role::User,
+            text: "Which glaze?".into(),
+            stored: true,
+            ..Default::default()
+        };
+        let flags = RowFlags {
+            can_branch: true,
+            ..Default::default()
+        };
+        let vcx = cx.add_empty_window();
+        let row = vcx.update(|_, cx| cx.new(|_| UserRow::new(host, item, flags)));
+        let text = |vcx: &mut gpui_kit::VisualTestContext| {
+            row.read_with(vcx, |r, cx| {
+                r.editor.as_ref().map(|e| e.read(cx).value().to_string())
+            })
+        };
+
+        vcx.update(|window, cx| row.update(cx, |r, cx| r.start_editing(window, cx)));
+        vcx.update(|window, cx| {
+            row.update(cx, |r, cx| {
+                if let Some(e) = &r.editor {
+                    e.update(cx, |s, cx| s.set_value("Which clay?", window, cx));
+                }
+            })
+        });
+        vcx.update(|window, cx| row.update(cx, |r, cx| r.start_editing(window, cx)));
+
+        assert_eq!(
+            text(vcx).as_deref(),
+            Some("Which clay?"),
+            "editing again threw the edit away"
+        );
     }
 
     /// An answer with no text is named by what its row shows, block by

@@ -1767,10 +1767,15 @@ impl ChatPane {
         let task = store.update(cx, |s, cx| s.add_message_pair(text.clone(), model, cx));
         let used = self.composer_store.read(cx).text_only();
         self.composer.update(cx, |c, cx| c.clear_text(window, cx));
+        // Dictated words' recordings go with them, as a send's do.
+        let held = self.composer.update(cx, |c, _| c.take_sent_recordings());
+        let used = used.with_recordings(held);
         cx.spawn_in(window, async move |this, cx| {
             let added = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if added {
+                    this.composer
+                        .update(cx, |c, cx| c.recordings_taken(held, cx));
                     transcript.update(cx, |t, cx| t.scroll_to_end(cx));
                 } else {
                     this.composer

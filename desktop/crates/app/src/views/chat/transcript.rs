@@ -1198,7 +1198,13 @@ impl Transcript {
         if self.rows.len() > ROW_CACHE {
             let drawn = std::mem::take(&mut self.drawn);
             // The answer open for editing holds its draft in its row.
-            let editing = self.store.read(cx).editing_answer().map(str::to_string);
+            // By its row's key, which a regenerated answer keeps from the
+            // answer it replaced.
+            let store = self.store.read(cx);
+            let editing = store
+                .editing_answer()
+                .and_then(|id| store.row_for_key(id))
+                .map(|row| store.row_key(row));
             // Find holds the text states of the rows it searched: those rows
             // stay while it is open, or a match would light a state no row
             // draws.

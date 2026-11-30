@@ -583,6 +583,9 @@ pub struct ChatStore {
     queued_version: Option<String>,
     /// The answer edited in place (its row's key), if one is.
     editing_answer: Option<String>,
+    /// The text in the answer's field now, once it has been typed in or
+    /// saved: kept here, not only in the row, which the transcript may drop.
+    answer_draft: Option<String>,
     /// A Save of the answer being edited is on its way: another waits.
     saving_answer: bool,
     /// A message pair is on its way: another waits.
@@ -661,6 +664,7 @@ impl ChatStore {
             switching: false,
             queued_version: None,
             editing_answer: None,
+            answer_draft: None,
             saving_answer: false,
             adding_pair: false,
             prompt: None,
@@ -2445,14 +2449,28 @@ impl ChatStore {
     pub fn begin_answer_edit(&mut self, key: &str, cx: &mut Context<Self>) {
         if self.can_branch() && self.abilities().branch {
             self.editing_answer = Some(key.to_string());
+            self.answer_draft = None;
             self.rebuild(cx);
         }
     }
 
     /// Closes the answer being edited, keeping it as it was.
     pub fn end_answer_edit(&mut self, cx: &mut Context<Self>) {
+        self.answer_draft = None;
         if self.editing_answer.take().is_some() {
             self.rebuild(cx);
+        }
+    }
+
+    /// What the answer's field holds now, if it was typed in.
+    pub fn answer_draft(&self) -> Option<&str> {
+        self.answer_draft.as_deref()
+    }
+
+    /// The answer's field changed to `text`.
+    pub fn set_answer_draft(&mut self, text: String) {
+        if self.editing_answer.is_some() {
+            self.answer_draft = Some(text);
         }
     }
 
@@ -2471,6 +2489,7 @@ impl ChatStore {
         if self.saving_answer || !self.can_branch() || text.trim().is_empty() {
             return;
         }
+        let saved_text = text.clone();
         let call = self.rpc.call::<methods::MessagesEditAnswer>(&EditAnswer {
             chat_id: self.chat_id.clone(),
             message_id: answer_id.to_string(),
@@ -2478,12 +2497,19 @@ impl ChatStore {
             as_copy,
         });
         self.saving_answer = true;
+        // The field this save closes: the one it was made from, with the
+        // words it sent. Another answer opened meanwhile, or words typed
+        // since, stay.
+        let editing = self.editing_answer.clone();
+        self.answer_draft = Some(saved_text);
+        let saved = (editing, self.answer_draft.clone());
         let asked = self.chat_id.clone();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await.map(|r| r.chat);
             let _ = this.update(cx, |s, cx| {
                 s.saving_answer = false;
-                if s.adopt_result(&asked, result, cx) {
+                let unchanged = (s.editing_answer.clone(), s.answer_draft.clone()) == saved;
+                if s.adopt_result(&asked, result, cx) && unchanged {
                     s.end_answer_edit(cx);
                 }
             });
@@ -3280,6 +3306,61 @@ mod tests {
             "a refused Save closed the field"
         );
         assert_eq!(daemon.calls::<methods::MessagesEditAnswer>().len(), 1);
+    }
+
+    #[gpui_kit::test]
+    fn a_save_closes_only_the_field_it_saved_as_it_was(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let chat = branchable(
+            "c1",
+            vec![
+                message("u1", "user", "When does the kiln cool?"),
+                message("a1", "assistant", "By noon."),
+                message("u2", "user", "And the glaze kiln?"),
+                message("a2", "assistant", "By evening."),
+            ],
+        );
+        daemon.returns::<methods::ChatsGet>(chat.clone());
+        daemon.returns::<methods::MessagesEditAnswer>(chat);
+        let (store, _) = open(&daemon, "c1", cx);
+        let editing = |store: &Entity<ChatStore>, cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| s.editing_answer().map(str::to_string))
+        };
+
+        // Another answer opened while the save is on its way stays open.
+        let held = daemon.hold::<methods::MessagesEditAnswer>();
+        store.update(cx, |s, cx| {
+            s.begin_answer_edit("a1", cx);
+            s.edit_answer("a1", "At one.".into(), false, cx);
+            s.begin_answer_edit("a2", cx);
+        });
+        held.release();
+        cx.run_until_parked();
+        assert_eq!(
+            editing(&store, cx).as_deref(),
+            Some("a2"),
+            "another answer's field closed"
+        );
+
+        // Words typed after Save stay too.
+        let held = daemon.hold::<methods::MessagesEditAnswer>();
+        store.update(cx, |s, cx| {
+            s.edit_answer("a2", "At six.".into(), false, cx);
+            s.set_answer_draft("At six, or seven.".into());
+        });
+        held.release();
+        cx.run_until_parked();
+        assert_eq!(
+            editing(&store, cx).as_deref(),
+            Some("a2"),
+            "words typed after Save went"
+        );
+        assert_eq!(
+            store
+                .read_with(cx, |s, _| s.answer_draft().map(str::to_string))
+                .as_deref(),
+            Some("At six, or seven.")
+        );
     }
 
     #[gpui_kit::test]
