@@ -3296,9 +3296,11 @@ mod tests {
         let (store, _) = open(&daemon, "c1", cx);
 
         for _ in 0..2 {
-            let _ = store.update(cx, |s, cx| {
-                s.add_message_pair("Glaze or bisque first?".into(), "m".into(), cx)
-            });
+            store
+                .update(cx, |s, cx| {
+                    s.add_message_pair("Glaze or bisque first?".into(), "m".into(), cx)
+                })
+                .detach();
         }
         cx.run_until_parked();
         assert_eq!(daemon.calls::<methods::MessagesAddPair>().len(), 1);
