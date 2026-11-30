@@ -415,6 +415,9 @@ pub struct CodeBlock {
     on_preview: Option<ClickHandler>,
     /// Starts folded to its header (Always Collapse Code Blocks).
     collapsed: bool,
+    /// What the reader's fold choice is kept under: the block in its
+    /// message, which stays the same as streamed code grows.
+    fold_key: Option<SharedString>,
 }
 
 impl CodeBlock {
@@ -424,7 +427,14 @@ impl CodeBlock {
             lang: None,
             on_preview: None,
             collapsed: false,
+            fold_key: None,
         }
+    }
+    /// Keeps the fold choice under `key` (the block in its message) rather
+    /// than under the code, which a streamed block grows.
+    pub fn fold_key(mut self, key: impl Into<SharedString>) -> Self {
+        self.fold_key = Some(key.into());
+        self
     }
     /// Folded to its header until opened (its own chevron opens and folds
     /// it); otherwise open until folded.
@@ -484,10 +494,12 @@ impl RenderOnce for CodeBlock {
         let strings = cx.strings().clone();
         // What the reader chose for this block, if anything: it stays
         // across redraws, and the default follows the setting until then.
+        let fold_id = match &self.fold_key {
+            Some(key) => format!("code-fold-{key}"),
+            None => format!("{id}-open"),
+        };
         let chosen =
-            window.use_keyed_state(ElementId::Name(format!("{id}-open").into()), cx, |_, _| {
-                None::<bool>
-            });
+            window.use_keyed_state(ElementId::Name(fold_id.into()), cx, |_, _| None::<bool>);
         let open = chosen.read(cx).unwrap_or(!self.collapsed);
         let fold = {
             let label = if open {

@@ -628,7 +628,7 @@ mod tests {
     use super::*;
     use crate::stores::rpc::fake::FakeDaemon;
     use conduit_protocol::methods;
-    use gpui_kit::{AppContext as _, Render, TestAppContext, VisualTestContext};
+    use gpui_kit::{Render, TestAppContext, VisualTestContext};
 
     #[test]
     fn a_side_is_a_size_no_limit_or_refused() {
