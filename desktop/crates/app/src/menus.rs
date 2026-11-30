@@ -81,12 +81,13 @@ pub fn search_chats_stroke() -> KeyStroke {
 /// they share with every chat: Pin, Rename…, Archive and Delete…);
 /// Duplicate is a server's copy of the chat (Open WebUI's Clone,
 /// LibreChat's duplicate), offered as the core says.
-pub const CHAT_COMMAND_ORDER: [ChatCommandSlot; 14] = [
+pub const CHAT_COMMAND_ORDER: [ChatCommandSlot; 15] = [
     ChatCommandSlot::Pin,
     ChatCommandSlot::MarkUnread,
     ChatCommandSlot::Rename,
     ChatCommandSlot::Duplicate,
     ChatCommandSlot::GenerateTitle,
+    ChatCommandSlot::Tags,
     ChatCommandSlot::Share,
     ChatCommandSlot::Export,
     ChatCommandSlot::Fork,
@@ -109,6 +110,8 @@ pub enum ChatCommandSlot {
     /// Duplicate Chat (a LibreChat chat's copy, on its server).
     Duplicate,
     GenerateTitle,
+    /// Tags… (an Open WebUI chat's).
+    Tags,
     Share,
     /// The Export submenu (Backup, Transcript).
     Export,
@@ -133,6 +136,7 @@ impl ChatCommandSlot {
             ChatCommand::Duplicate => Self::Duplicate,
             ChatCommand::MarkUnread | ChatCommand::MarkRead => Self::MarkUnread,
             ChatCommand::GenerateTitle => Self::GenerateTitle,
+            ChatCommand::Tags => Self::Tags,
             ChatCommand::Export(_) => Self::Export,
             ChatCommand::Share => Self::Share,
             ChatCommand::MoveTo(_) => Self::MoveTo,
@@ -1404,8 +1408,12 @@ fn chat_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
                 )
             }
             // Selecting is the sidebar's own mode: its menus only. Fork and
-            // Hide are a Hermes session's.
-            ChatCommandSlot::Select | ChatCommandSlot::Fork | ChatCommandSlot::Hide => {}
+            // Hide are a Hermes session's. Tags… is in the chat's own
+            // menus (the sidebar's and the toolbar's More).
+            ChatCommandSlot::Select
+            | ChatCommandSlot::Fork
+            | ChatCommandSlot::Hide
+            | ChatCommandSlot::Tags => {}
             ChatCommandSlot::Delete => {
                 items.extend([
                     MenuItem::separator(),
@@ -1551,6 +1559,7 @@ mod tests {
                     mark_unread: true,
                     generate_title: true,
                     export: true,
+                    tags: true,
                 },
                 branches: true,
             }),
@@ -2140,6 +2149,7 @@ mod tests {
             ChatCommand::MarkUnread,
             ChatCommand::MarkRead,
             ChatCommand::GenerateTitle,
+            ChatCommand::Tags,
             ChatCommand::Export(conduit_protocol::ChatExportFormat::Json),
             ChatCommand::Share,
             ChatCommand::MoveTo("f".into()),

@@ -2024,5 +2024,17 @@
   "desktopPickerMinute": "Минуты",
   "desktopEditAnswerLabel": "Изменить ответ",
   "desktopSaveAsCopy": "Сохранить как копию",
-  "desktopGenerateMessagePair": "Сгенерировать пару сообщений"
+  "desktopGenerateMessagePair": "Сгенерировать пару сообщений",
+  "desktopTagsNone": "Нет тегов",
+  "desktopTagsOther": "Другие теги",
+  "desktopSharedChatsSection": "Общие чаты",
+  "desktopSharedChatsNone": "У вас нет общих чатов.",
+  "desktopStatusEmoji": "Эмодзи",
+  "desktopStatusMessage": "Сообщение",
+  "desktopStatusPlaceholder": "О чём думаете?",
+  "desktopSetStatus": "Установить статус",
+  "desktopClearStatus": "Очистить статус",
+  "desktopStatusUpdated": "Статус обновлён.",
+  "desktopPinnedModels": "Закреплённые модели",
+  "desktopNewChatWithModel": "Новый чат с {model}"
 }

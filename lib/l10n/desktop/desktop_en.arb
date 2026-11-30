@@ -1557,20 +1557,20 @@
   },
   "desktopAddTag": "Add tag",
   "@desktopAddTag": {
-    "description": "Button in the desktop conversation header that opens a field for tagging the conversation."
+    "description": "Button in the desktop app's Tags sheet (a chat's menu › Tags…) that tags the chat with the name typed in the field beside it."
   },
   "desktopTagName": "Tag name",
   "@desktopTagName": {
-    "description": "Placeholder and label of the field that names a new tag in the desktop conversation header."
+    "description": "Placeholder and label of the field that names a new tag in the desktop app's Tags sheet."
   },
   "desktopRemoveTag": "Remove tag {name}",
   "@desktopRemoveTag": {
-    "description": "Accessible name of the small button that takes a tag off the conversation in the desktop app.",
+    "description": "Accessible name of the small × button that takes a tag off the chat in the desktop app's Tags sheet.",
     "placeholders": { "name": { "type": "String", "example": "work" } }
   },
   "desktopShowTagged": "Show conversations tagged {name}",
   "@desktopShowTagged": {
-    "description": "Tooltip of a tag in the desktop conversation header. Clicking it filters the sidebar to conversations with that tag.",
+    "description": "Tooltip and accessible name of a tag in the desktop app's Tags sheet. Clicking it closes the sheet and searches the sidebar for chats with that tag.",
     "placeholders": { "name": { "type": "String", "example": "work" } }
   },
   "desktopMoveTo": "Move to {folder}",
@@ -6826,5 +6826,54 @@
   "desktopGenerateMessagePair": "Generate Message Pair",
   "@desktopGenerateMessagePair": {
     "description": "Composer + menu item (Open WebUI's Generate Message Pair, ⌘⇧↩ on the Mac): adds the typed text as a message with an empty answer, without asking the model, and opens the answer for editing."
+  },
+  "desktopTagsNone": "No tags",
+  "@desktopTagsNone": {
+    "description": "Tags sheet of an Open WebUI chat in the desktop app (chat menu › Tags…): shown in place of the chat's tags while it has none."
+  },
+  "desktopTagsOther": "Other Tags",
+  "@desktopTagsOther": {
+    "description": "Heading in the desktop Tags sheet over the account's other tags, each a button that adds it to the chat."
+  },
+  "desktopSharedChatsSection": "Shared Chats",
+  "@desktopSharedChatsSection": {
+    "description": "Heading of the list of chats the account has made a share link for, in the desktop app's Settings › Data Controls (Open WebUI's Shared Chats)."
+  },
+  "desktopSharedChatsNone": "You have no shared chats.",
+  "@desktopSharedChatsNone": {
+    "description": "Settings › Data Controls › Shared Chats in the desktop app, when the account has no share links."
+  },
+  "desktopStatusEmoji": "Emoji",
+  "@desktopStatusEmoji": {
+    "description": "Label of the field for the emoji of the account's status, in the desktop app's Settings › Profile › Status (Open WebUI 0.13 statuses)."
+  },
+  "desktopStatusMessage": "Message",
+  "@desktopStatusMessage": {
+    "description": "Label of the field for the words of the account's status, in the desktop app's Settings › Profile › Status."
+  },
+  "desktopStatusPlaceholder": "What’s on your mind?",
+  "@desktopStatusPlaceholder": {
+    "description": "Placeholder of the status message field in the desktop app's Settings › Profile › Status, Open WebUI's own wording."
+  },
+  "desktopSetStatus": "Set Status",
+  "@desktopSetStatus": {
+    "description": "Button in the desktop app's Settings › Profile › Status that saves the emoji and message as the account's status."
+  },
+  "desktopClearStatus": "Clear Status",
+  "@desktopClearStatus": {
+    "description": "Button in the desktop app's Settings › Profile › Status that removes the account's status."
+  },
+  "desktopStatusUpdated": "Status updated.",
+  "@desktopStatusUpdated": {
+    "description": "Note under the desktop app's Settings › Profile › Status after the status was set or cleared."
+  },
+  "desktopPinnedModels": "Pinned Models",
+  "@desktopPinnedModels": {
+    "description": "Accessible name of the group of models pinned in the model picker, listed at the top of the desktop sidebar (Open WebUI's pinned models)."
+  },
+  "desktopNewChatWithModel": "New Chat with {model}",
+  "@desktopNewChatWithModel": {
+    "description": "Accessible name of a pinned model in the desktop sidebar: clicking it starts a new chat with that model.",
+    "placeholders": {"model": {"type": "String", "example": "Llama 3.1"}}
   }
 }

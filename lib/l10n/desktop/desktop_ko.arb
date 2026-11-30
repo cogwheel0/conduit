@@ -2024,5 +2024,17 @@
   "desktopPickerMinute": "분",
   "desktopEditAnswerLabel": "답변 편집",
   "desktopSaveAsCopy": "사본으로 저장",
-  "desktopGenerateMessagePair": "메시지 쌍 생성"
+  "desktopGenerateMessagePair": "메시지 쌍 생성",
+  "desktopTagsNone": "태그 없음",
+  "desktopTagsOther": "다른 태그",
+  "desktopSharedChatsSection": "공유한 채팅",
+  "desktopSharedChatsNone": "공유한 채팅이 없습니다.",
+  "desktopStatusEmoji": "이모지",
+  "desktopStatusMessage": "메시지",
+  "desktopStatusPlaceholder": "무슨 생각을 하고 있나요?",
+  "desktopSetStatus": "상태 설정",
+  "desktopClearStatus": "상태 지우기",
+  "desktopStatusUpdated": "상태를 업데이트했습니다.",
+  "desktopPinnedModels": "고정된 모델",
+  "desktopNewChatWithModel": "{model}(으)로 새 채팅"
 }

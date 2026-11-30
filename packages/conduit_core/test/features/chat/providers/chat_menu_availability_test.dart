@@ -84,6 +84,7 @@ void main() {
     check(menu.markUnread).isTrue();
     check(menu.generateTitle).isTrue();
     check(menu.export).isTrue();
+    check(menu.tags).isTrue();
     check(menu.duplicate).isTrue();
   });
 
@@ -115,6 +116,7 @@ void main() {
     check(closed.markUnread).isFalse();
     check(closed.generateTitle).isFalse();
     check(closed.export).isFalse();
+    check(closed.tags).isFalse();
     check(chatMenuAvailability(_account(sharedLinks: true), chat).share)
         .isTrue();
     // Offline, nothing to copy it with.
@@ -132,6 +134,7 @@ void main() {
     check(menu.markUnread).isFalse();
     check(menu.generateTitle).isFalse();
     check(menu.export).isFalse();
+    check(menu.tags).isFalse();
     check(menu.duplicate).isFalse();
   });
 

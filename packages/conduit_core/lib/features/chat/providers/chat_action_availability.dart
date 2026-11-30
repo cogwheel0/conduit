@@ -70,6 +70,7 @@ final class ChatMenuAvailability {
     this.markUnread = false,
     this.generateTitle = false,
     this.export = false,
+    this.tags = false,
   });
 
   /// Share Chat: not for an on-device or temporary chat, nor another
@@ -95,6 +96,10 @@ final class ChatMenuAvailability {
 
   /// Export: an Open WebUI chat the account may export.
   final bool export;
+
+  /// Tags: an Open WebUI chat the server holds (Open WebUI keeps a chat's
+  /// tags; LibreChat and native Hermes sessions have none).
+  final bool tags;
 }
 
 /// The one rule behind [ChatMenuAvailability], from what the caller read.
@@ -123,6 +128,11 @@ ChatMenuAvailability _chatMenuRule(
   } else {
     share = (shareId != null && shareId.isNotEmpty) || libreChatSharedLinks;
   }
+  final serverChat =
+      menu &&
+      !libreChat &&
+      !isNativeHermesConversation(conversation) &&
+      apiPresent;
   return ChatMenuAvailability(
     share: share,
     duplicate: libreChat
@@ -136,11 +146,8 @@ ChatMenuAvailability _chatMenuRule(
                   openWebUiChatMutationOwnerScope(conversation.id),
     move: menu && !libreChat && foldersAvailable,
     markUnread: menu && !libreChat && markUnreadSupported,
-    generateTitle:
-        menu &&
-        !libreChat &&
-        !isNativeHermesConversation(conversation) &&
-        apiPresent,
+    generateTitle: serverChat,
+    tags: serverChat,
     export:
         apiPresent &&
         !temporary &&

@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.82.0";
+pub const PROTOCOL_VERSION: &str = "1.83.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -3954,6 +3954,9 @@ pub struct ChatMenuAbilities {
     /// Export as a JSON backup or a Markdown transcript.
     #[serde(default)]
     pub export: bool,
+    /// Tags… (an Open WebUI chat the server holds).
+    #[serde(default)]
+    pub tags: bool,
 }
 
 /// A folder as the sidebar shows it.
@@ -4838,6 +4841,30 @@ pub struct ChatShare {
     /// Who may open it, when the server said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audience: Option<ShareAudience>,
+}
+
+/// A chat the account has made a link for, in `chats.shared`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedChatDto {
+    pub chat_id: String,
+    #[serde(default)]
+    pub title: String,
+    /// The link to copy, as `ChatShare.url` builds it; null when the server
+    /// sent no share id or its address is not one a link can be made from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// When the link last took the chat as it was (made or updated).
+    #[serde(default)]
+    pub updated_at_ms: i64,
+}
+
+/// Reply to `chats.shared`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedChatList {
+    #[serde(default)]
+    pub chats: Vec<SharedChatDto>,
 }
 
 /// Params for `chats.setArchivedVisible`.
@@ -11099,10 +11126,16 @@ pub struct ProfileDto {
     /// `yyyy-MM-dd`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub date_of_birth: Option<String>,
+    /// The status's emoji, as the system draws it (Open WebUI saves a
+    /// shortcode for it; one it does not know comes as saved).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status_emoji: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status_message: Option<String>,
+    /// The server lets accounts set a status (`profile.setStatus`): Open
+    /// WebUI 0.13 with statuses turned on by its admin.
+    #[serde(default)]
+    pub status_editable: bool,
     #[serde(default = "default_profile_dto_is_active")]
     pub is_active: bool,
     /// The server lets accounts change their password here (Open WebUI's
@@ -11139,6 +11172,18 @@ pub struct ProfileEdit {
     pub date_of_birth: Option<String>,
     #[serde(default)]
     pub clear: Vec<String>,
+}
+
+/// Params for `profile.setStatus`: both empty clears the status. The emoji
+/// is one emoji as typed or picked; it is saved as Open WebUI's shortcode
+/// for it when it has one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileStatusEdit {
+    #[serde(default)]
+    pub emoji: String,
+    #[serde(default)]
+    pub message: String,
 }
 
 /// Params for `profile.setImage`: an image file to use as the photo (scaled
@@ -16175,6 +16220,19 @@ pub mod methods {
         type Result = super::ProfileDto;
     }
 
+    /// Sets or clears the account's status (an emoji and a message), where
+    /// the server lets accounts set one (`ProfileDto.statusEditable`).
+    ///
+    /// `profile.setStatus`: ProfileStatusEdit -> ProfileDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileSetStatus;
+
+    impl RpcMethod for ProfileSetStatus {
+        const NAME: &'static str = "profile.setStatus";
+        type Params = super::ProfileStatusEdit;
+        type Result = super::ProfileDto;
+    }
+
     /// `profile.changePassword`: PasswordChange -> PasswordChangeResult.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct ProfileChangePassword;
@@ -16711,6 +16769,18 @@ pub mod methods {
         type Result = super::TagList;
     }
 
+    /// A chat's tags, by name, as its server keeps them.
+    ///
+    /// `chats.tags.get`: ChatRef -> TagList.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ChatsTagsGet;
+
+    impl RpcMethod for ChatsTagsGet {
+        const NAME: &'static str = "chats.tags.get";
+        type Params = super::ChatRef;
+        type Result = super::TagList;
+    }
+
     /// Tags a chat; answers with the chat's tags afterwards.
     ///
     /// `chats.tags.add`: ChatTagEdit -> TagList.
@@ -16905,6 +16975,19 @@ pub mod methods {
         const NAME: &'static str = "chats.unshare";
         type Params = super::ChatRef;
         type Result = super::ChatShare;
+    }
+
+    /// The chats the account has made a link for, newest first, each with
+    /// its link (`chats.unshare` deletes one).
+    ///
+    /// `chats.shared`: no params -> SharedChatList.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ChatsShared;
+
+    impl RpcMethod for ChatsShared {
+        const NAME: &'static str = "chats.shared";
+        type Params = NoParams;
+        type Result = super::SharedChatList;
     }
 
     /// A new chat from the start of one to a message in it (Open WebUI's
@@ -20863,6 +20946,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("ProfileDto"),
     },
     MethodSpec {
+        name: "profile.setStatus",
+        params: Some("ProfileStatusEdit"),
+        result: Some("ProfileDto"),
+    },
+    MethodSpec {
         name: "profile.changePassword",
         params: Some("PasswordChange"),
         result: Some("PasswordChangeResult"),
@@ -21093,6 +21181,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("TagList"),
     },
     MethodSpec {
+        name: "chats.tags.get",
+        params: Some("ChatRef"),
+        result: Some("TagList"),
+    },
+    MethodSpec {
         name: "chats.tags.add",
         params: Some("ChatTagEdit"),
         result: Some("TagList"),
@@ -21171,6 +21264,11 @@ pub const METHODS: &[MethodSpec] = &[
         name: "chats.unshare",
         params: Some("ChatRef"),
         result: Some("ChatShare"),
+    },
+    MethodSpec {
+        name: "chats.shared",
+        params: None,
+        result: Some("SharedChatList"),
     },
     MethodSpec {
         name: "chats.fork",
@@ -24082,6 +24180,7 @@ pub mod conformance {
         "ProfileDto",
         "ProfileEdit",
         "ProfileImageEdit",
+        "ProfileStatusEdit",
         "PromptInput",
         "PromptList",
         "PromptSummary",
@@ -24146,6 +24245,8 @@ pub mod conformance {
         "SetModelPinned",
         "SetReasoningEffort",
         "ShareChat",
+        "SharedChatDto",
+        "SharedChatList",
         "ShownChat",
         "ShutdownResult",
         "SignOutAll",
@@ -24766,6 +24867,7 @@ pub mod conformance {
             "ProfileDto" => roundtrip::<super::ProfileDto>(json),
             "ProfileEdit" => roundtrip::<super::ProfileEdit>(json),
             "ProfileImageEdit" => roundtrip::<super::ProfileImageEdit>(json),
+            "ProfileStatusEdit" => roundtrip::<super::ProfileStatusEdit>(json),
             "PromptInput" => roundtrip::<super::PromptInput>(json),
             "PromptList" => roundtrip::<super::PromptList>(json),
             "PromptSummary" => roundtrip::<super::PromptSummary>(json),
@@ -24830,6 +24932,8 @@ pub mod conformance {
             "SetModelPinned" => roundtrip::<super::SetModelPinned>(json),
             "SetReasoningEffort" => roundtrip::<super::SetReasoningEffort>(json),
             "ShareChat" => roundtrip::<super::ShareChat>(json),
+            "SharedChatDto" => roundtrip::<super::SharedChatDto>(json),
+            "SharedChatList" => roundtrip::<super::SharedChatList>(json),
             "ShownChat" => roundtrip::<super::ShownChat>(json),
             "ShutdownResult" => roundtrip::<super::ShutdownResult>(json),
             "SignOutAll" => roundtrip::<super::SignOutAll>(json),

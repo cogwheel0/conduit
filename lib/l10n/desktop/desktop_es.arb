@@ -2024,5 +2024,17 @@
   "desktopPickerMinute": "Minuto",
   "desktopEditAnswerLabel": "Editar la respuesta",
   "desktopSaveAsCopy": "Guardar como copia",
-  "desktopGenerateMessagePair": "Generar par de mensajes"
+  "desktopGenerateMessagePair": "Generar par de mensajes",
+  "desktopTagsNone": "Sin etiquetas",
+  "desktopTagsOther": "Otras etiquetas",
+  "desktopSharedChatsSection": "Chats compartidos",
+  "desktopSharedChatsNone": "No tienes chats compartidos.",
+  "desktopStatusEmoji": "Emoji",
+  "desktopStatusMessage": "Mensaje",
+  "desktopStatusPlaceholder": "¿Qué tienes en mente?",
+  "desktopSetStatus": "Establecer estado",
+  "desktopClearStatus": "Borrar estado",
+  "desktopStatusUpdated": "Estado actualizado.",
+  "desktopPinnedModels": "Modelos fijados",
+  "desktopNewChatWithModel": "Nuevo chat con {model}"
 }

@@ -131,6 +131,8 @@ pub enum ChatCommand {
     MarkUnread,
     MarkRead,
     GenerateTitle,
+    /// Tags…: the chat's tags, to add and take off.
+    Tags,
     /// Export › Backup (JSON)… or Transcript (Markdown)….
     Export(conduit_protocol::ChatExportFormat),
     /// Duplicate Chat: a LibreChat chat copied whole, on its server.
@@ -2674,6 +2676,126 @@ impl SidebarView {
         }
     }
 
+    /// The models pinned in the picker, above the chats while the list
+    /// shows (not search results): each starts a new chat with it.
+    fn pinned_models(
+        &self,
+        t: &ConduitTheme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let store = self.stores.chat_list.read(cx);
+        if store.is_searching() || store.pinned_models.is_empty() {
+            return None;
+        }
+        let models = store.pinned_models.clone();
+        let (r, m) = (t.roles, t.metrics);
+        let l = cx.l10n().clone();
+        let rows: Vec<AnyElement> = models
+            .into_iter()
+            .enumerate()
+            .map(|(ix, model)| {
+                let mark: AnyElement = match model
+                    .logo
+                    .as_deref()
+                    .and_then(|id| crate::views::model_logo::logo(id, 14., r.sidebar_text))
+                {
+                    Some(svg) => svg.into_any_element(),
+                    None => conduit_components::views::kit::avatar(
+                        &model
+                            .name
+                            .chars()
+                            .next()
+                            .map(String::from)
+                            .unwrap_or_default(),
+                        16.,
+                        r.hover,
+                        r.sidebar_text,
+                    )
+                    .into_any_element(),
+                };
+                let id = model.id.clone();
+                div()
+                    .id(("pinned-model", ix))
+                    .debug_selector(move || format!("pinned-model-{ix}"))
+                    // Its own height in the capped group, which scrolls.
+                    .flex_none()
+                    .role(Role::Button)
+                    .aria_label(SharedString::from(
+                        l.desktop_new_chat_with_model(&model.name),
+                    ))
+                    .h(px(m.row_height))
+                    .px(px(conduit_components::views::sidebar::ROW_CONTENT_INSET))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .rounded(t.row_radius())
+                    .cursor_pointer()
+                    .hover(|s| s.bg(r.hover))
+                    .text_size(px(m.control))
+                    .text_color(r.sidebar_text)
+                    .child(
+                        div()
+                            .size(px(16.))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(mark),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(model.name.clone()),
+                    )
+                    .on_click(move |_, window, cx| {
+                        window.dispatch_action(
+                            Box::new(crate::actions::NewChatWithModel {
+                                model_id: id.clone(),
+                            }),
+                            cx,
+                        )
+                    })
+                    .keyboard_control(
+                        conduit_components::views::focus::Ring::Inset(6.),
+                        window,
+                        cx,
+                    )
+                    .into_any_element()
+            })
+            .collect();
+        Some(
+            div()
+                .id("sidebar-pinned-models")
+                .debug_selector(|| "sidebar-pinned-models".into())
+                .role(Role::Group)
+                .aria_label(SharedString::from(l.desktop_pinned_models()))
+                // At most a few rows' height, scrolling past them, so the
+                // chats keep their room however many are pinned.
+                .flex_shrink(1.)
+                .min_h_0()
+                .max_h(px(m.row_height * PINNED_MODELS_SHOWN + 6.))
+                .overflow_y_scroll()
+                .pb(px(6.))
+                .flex()
+                .flex_col()
+                .children(rows)
+                .into_any_element(),
+        )
+    }
+
+    /// Searches for `query`, as if typed in the search field.
+    pub fn search_for(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.search
+            .update(cx, |s, cx| s.set_value(query.to_string(), window, cx));
+        let query = query.to_string();
+        self.stores
+            .chat_list
+            .update(cx, |c, cx| c.set_query(query, cx));
+    }
+
     /// The search field's ⓧ (or Esc): empties it, the list back.
     pub fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search.update(cx, |s, cx| s.set_value("", window, cx));
@@ -3227,6 +3349,12 @@ impl SidebarView {
         if offered.generate_title {
             items.push((l.generate_title(), ChatCommand::GenerateTitle));
         }
+        if offered.tags {
+            items.push((
+                format!("{}…", l.desktop_workspace_model_tags()),
+                ChatCommand::Tags,
+            ));
+        }
         if offered.share {
             items.push((l.desktop_share_chat_sheet(), ChatCommand::Share));
         }
@@ -3368,6 +3496,9 @@ impl SidebarView {
                 .detach();
             }
             ChatCommand::GenerateTitle => self.generate_title(&id, cx),
+            ChatCommand::Tags => {
+                crate::views::chat::tags_sheet::open(id, window, cx);
+            }
             ChatCommand::Duplicate => self.duplicate(&id, cx),
             ChatCommand::Export(format) => {
                 crate::views::chat::export::export(id, format, window, cx)
@@ -4215,6 +4346,9 @@ impl SidebarView {
     }
 }
 
+/// The pinned models shown above the chats before they scroll.
+pub const PINNED_MODELS_SHOWN: f32 = 5.;
+
 /// How long a closed folder stays under a dragged chat before it springs
 /// open (Finder waits about as long).
 pub const SPRING_LOAD_DELAY: Duration = Duration::from_millis(700);
@@ -4672,6 +4806,14 @@ impl Render for SidebarView {
             .relative()
             .child(list)
             .child(self.edges(window, &t, cx));
+        let pinned = self.pinned_models(&t, window, cx);
+        let body = div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .children(pinned)
+            .child(body);
         let search = bare_input(&self.search, l.desktop_search_chats(), t.metrics.control)
             .accessibility_id("sidebar-search-field");
         // While it holds a query: its ⓧ, in the hint's place.
@@ -4911,6 +5053,108 @@ mod selection_tests {
         assert!(daemon.calls::<methods::ChatsRename>().is_empty());
     }
 
+    /// The pinned models show above the chats, and go while a search's
+    /// results show.
+    #[gpui_kit::test]
+    fn pinned_models_show_above_the_list_but_not_over_search_results(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = two_chats_and_a_folder();
+        daemon.returns::<methods::ModelsList>(
+            serde_json::from_value(serde_json::json!({"models": [
+                {"id": "kestrel", "name": "Kestrel", "pinned": true},
+                {"id": "wren", "name": "Wren"},
+            ]}))
+            .unwrap(),
+        );
+        let (stores, view, vcx) = bench_on(daemon, cx);
+        stores.chat_list.update(vcx, |c, cx| {
+            c.refresh(cx);
+            c.refresh_pinned_models(cx);
+        });
+        vcx.run_until_parked();
+        let shown = |vcx: &mut VisualTestContext| {
+            view.update(vcx, |_, cx| cx.notify());
+            vcx.run_until_parked();
+            vcx.debug_bounds("sidebar-pinned-models").is_some()
+        };
+        assert!(shown(vcx));
+        stores
+            .chat_list
+            .update(vcx, |c, _| c.set_query_for_test("bread", "bread"));
+        assert!(!shown(vcx));
+    }
+
+    /// However many models are pinned, they take a few rows' height and
+    /// scroll, so the chats keep their room.
+    #[gpui_kit::test]
+    fn many_pinned_models_leave_the_chats_their_room(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = two_chats_and_a_folder();
+        let models: Vec<_> = (0..30)
+            .map(|n| serde_json::json!({"id": format!("m{n}"), "name": format!("Model {n}"), "pinned": true}))
+            .collect();
+        daemon.returns::<methods::ModelsList>(
+            serde_json::from_value(serde_json::json!({"models": models})).unwrap(),
+        );
+        let (stores, _view, vcx) = bench_on(daemon, cx);
+        vcx.simulate_resize(gpui_kit::size(px(280.), px(600.)));
+        stores.chat_list.update(vcx, |c, cx| {
+            c.refresh(cx);
+            c.refresh_pinned_models(cx);
+        });
+        vcx.run_until_parked();
+        let row = vcx.update(|_, cx| cx.conduit().metrics.row_height);
+        let pinned = vcx
+            .debug_bounds("sidebar-pinned-models")
+            .expect("the pinned models");
+        assert!(
+            pinned.size.height <= px(row * PINNED_MODELS_SHOWN + 6.5),
+            "{pinned:?}"
+        );
+        // Each keeps its height: the group scrolls, its rows are not
+        // pressed together.
+        let first = vcx.debug_bounds("pinned-model-0").expect("the first pin");
+        assert_eq!(first.size.height, px(row));
+    }
+
+    /// Tags… is offered where the core says the chat keeps tags (an Open
+    /// WebUI chat), after Generate Title and before Share Chat…, and never
+    /// on a chat without them.
+    #[gpui_kit::test]
+    fn tags_are_offered_only_on_a_chat_that_keeps_them(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let now = Local::now().timestamp_millis();
+        let list: conduit_protocol::ChatList = serde_json::from_value(serde_json::json!({
+            "chats": [
+                {"id": "owui", "title": "Tide tables", "updatedAtMs": now,
+                 "menu": {"share": true, "generateTitle": true, "tags": true}},
+                {"id": "direct", "title": "Bread starter", "updatedAtMs": now - 1},
+            ],
+        }))
+        .unwrap();
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsList>(list);
+        let (stores, view, vcx) = bench_on(daemon, cx);
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        let labels = |id: &str, vcx: &mut VisualTestContext| -> Vec<String> {
+            view.read_with(vcx, |s, cx| {
+                let chat = s.stores.chat_list.read(cx).find(id).cloned().unwrap();
+                s.menu_items(&chat, cx)
+                    .into_iter()
+                    .map(|(l, _)| l)
+                    .collect()
+            })
+        };
+        let owui = labels("owui", vcx);
+        let at = |t: &str| owui.iter().position(|l| l == t);
+        assert!(at("Tags…").is_some(), "{owui:?}");
+        assert!(at("Generate Title") < at("Tags…"), "{owui:?}");
+        assert!(at("Tags…") < at("Share Chat…"), "{owui:?}");
+        let direct = labels("direct", vcx);
+        assert!(!direct.iter().any(|l| l == "Tags…"), "{direct:?}");
+    }
+
     /// With chats chosen, the Chat menu greys what the selection would
     /// swallow (Rename… and the other commands for one chat: a selection
     /// never falls through to the open chat), and keeps what acts on all
@@ -4937,6 +5181,7 @@ mod selection_tests {
                     mark_unread: true,
                     generate_title: true,
                     export: true,
+                    tags: true,
                 },
                 branches: false,
             }),

@@ -2024,5 +2024,17 @@
   "desktopPickerMinute": "分",
   "desktopEditAnswerLabel": "回答を編集",
   "desktopSaveAsCopy": "コピーとして保存",
-  "desktopGenerateMessagePair": "メッセージペアを生成"
+  "desktopGenerateMessagePair": "メッセージペアを生成",
+  "desktopTagsNone": "タグなし",
+  "desktopTagsOther": "その他のタグ",
+  "desktopSharedChatsSection": "共有したチャット",
+  "desktopSharedChatsNone": "共有したチャットはありません。",
+  "desktopStatusEmoji": "絵文字",
+  "desktopStatusMessage": "メッセージ",
+  "desktopStatusPlaceholder": "いまどうしてる？",
+  "desktopSetStatus": "ステータスを設定",
+  "desktopClearStatus": "ステータスを消去",
+  "desktopStatusUpdated": "ステータスを更新しました。",
+  "desktopPinnedModels": "固定したモデル",
+  "desktopNewChatWithModel": "{model} で新しいチャット"
 }

@@ -2024,5 +2024,17 @@
   "desktopPickerMinute": "Minuut",
   "desktopEditAnswerLabel": "Het antwoord bewerken",
   "desktopSaveAsCopy": "Opslaan als kopie",
-  "desktopGenerateMessagePair": "Berichtenpaar genereren"
+  "desktopGenerateMessagePair": "Berichtenpaar genereren",
+  "desktopTagsNone": "Geen tags",
+  "desktopTagsOther": "Andere tags",
+  "desktopSharedChatsSection": "Gedeelde chats",
+  "desktopSharedChatsNone": "Je hebt geen gedeelde chats.",
+  "desktopStatusEmoji": "Emoji",
+  "desktopStatusMessage": "Bericht",
+  "desktopStatusPlaceholder": "Waar denk je aan?",
+  "desktopSetStatus": "Status instellen",
+  "desktopClearStatus": "Status wissen",
+  "desktopStatusUpdated": "Status bijgewerkt.",
+  "desktopPinnedModels": "Vastgezette modellen",
+  "desktopNewChatWithModel": "Nieuwe chat met {model}"
 }

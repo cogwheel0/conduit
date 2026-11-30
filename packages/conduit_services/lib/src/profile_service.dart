@@ -8,7 +8,9 @@ import 'package:conduit_core/models/account_metadata.dart';
 import 'package:conduit_core/persistence/account_scoped_preferences.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/models/server_about_info.dart';
 import 'package:conduit_core/utils/account_profile_form.dart';
+import 'package:conduit_core/utils/emoji_shortcodes.dart';
 import 'package:conduit_core/utils/profile_avatar.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
@@ -81,16 +83,9 @@ final class ProfileService {
     Object session,
     ApiService api,
   ) async {
-    var passwordChange = true;
-    try {
-      final about = await readSettled(
-        _container,
-        serverAboutInfoProvider.future,
-      ).timeout(const Duration(seconds: 5));
-      passwordChange = about?.enablePasswordChangeForm ?? true;
-    } on Object {
-      // As the phone: the form shows unless the server says otherwise.
-    }
+    final about = await _about();
+    // As the phone: the form shows unless the server says otherwise.
+    final passwordChange = about?.enablePasswordChangeForm ?? true;
     _stillIn(session, api);
     final image = await _image(m.profileImageUrl, api);
     _stillIn(session, api);
@@ -104,11 +99,27 @@ final class ProfileService {
       bio: m.bio,
       gender: m.gender,
       dateOfBirth: m.dateOfBirth,
-      statusEmoji: m.statusEmoji,
+      statusEmoji: switch (m.statusEmoji) {
+        final code? => emojiForShortcode(code) ?? code,
+        null => null,
+      },
       statusMessage: m.statusMessage,
+      statusEditable: about?.enableUserStatus ?? false,
       isActive: m.isActive,
       passwordChangeAllowed: passwordChange,
     );
+  }
+
+  /// The server's About, or null when it cannot be read in time.
+  Future<ServerAboutInfo?> _about() async {
+    try {
+      return await readSettled(
+        _container,
+        serverAboutInfoProvider.future,
+      ).timeout(const Duration(seconds: 5));
+    } on Object {
+      return null;
+    }
   }
 
   /// The photo as a `data:` URL, or null for the initials: no photo, the
@@ -283,6 +294,34 @@ final class ProfileService {
           ));
     }
     return _save(m, session, image: image);
+  }
+
+  /// Sets the account's status, or clears it when both are empty. The
+  /// emoji is saved as Open WebUI's shortcode for it, as its own picker
+  /// saves it; one it does not know is saved as typed.
+  Future<ProfileDto> setStatus(ProfileStatusEdit edit) {
+    final session = _session();
+    return _oneAtATime(() => _setStatus(edit, session));
+  }
+
+  Future<ProfileDto> _setStatus(ProfileStatusEdit edit, Object session) async {
+    final api = _api();
+    final about = await _about();
+    _stillIn(session, api);
+    if (about?.enableUserStatus != true) {
+      throw const RpcError(
+        code: ConduitErrorCodes.unsupported,
+        debugMessage: 'this server does not let accounts set a status',
+      );
+    }
+    final emoji = edit.emoji.trim();
+    await api.updateUserStatus(
+      emoji: emoji.isEmpty ? '' : (shortcodeForEmoji(emoji) ?? emoji),
+      message: edit.message.trim(),
+    );
+    _stillIn(session, api);
+    _container.invalidate(accountProfileProvider);
+    return _dto(await _metadata(), session, api);
   }
 
   Future<ProfileDto> removeImage() {

@@ -2024,5 +2024,17 @@
   "desktopPickerMinute": "Minuta",
   "desktopEditAnswerLabel": "Upravit odpověď",
   "desktopSaveAsCopy": "Uložit jako kopii",
-  "desktopGenerateMessagePair": "Vygenerovat dvojici zpráv"
+  "desktopGenerateMessagePair": "Vygenerovat dvojici zpráv",
+  "desktopTagsNone": "Žádné štítky",
+  "desktopTagsOther": "Další štítky",
+  "desktopSharedChatsSection": "Sdílené chaty",
+  "desktopSharedChatsNone": "Nemáte žádné sdílené chaty.",
+  "desktopStatusEmoji": "Emoji",
+  "desktopStatusMessage": "Zpráva",
+  "desktopStatusPlaceholder": "Co máte na mysli?",
+  "desktopSetStatus": "Nastavit stav",
+  "desktopClearStatus": "Vymazat stav",
+  "desktopStatusUpdated": "Stav byl aktualizován.",
+  "desktopPinnedModels": "Připnuté modely",
+  "desktopNewChatWithModel": "Nový chat s {model}"
 }
