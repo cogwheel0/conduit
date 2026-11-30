@@ -2021,5 +2021,14 @@
     "description": "Heading in the message box's + menu above the tools and terminals the user's own computers offer through Tether (Open WebUI 0.13.4 and later), in Title Case as Mac menu headings are."
   },
   "desktopPickerHour": "Hora",
-  "desktopPickerMinute": "Minuto"
+  "desktopPickerMinute": "Minuto",
+  "desktopHermesRedirect": "Redirigir",
+  "desktopHermesRedirectTooltip": "Cambiar ahora el rumbo del turno en curso, conservando su trabajo",
+  "desktopHermesApprovalMode": "Modo de aprobación",
+  "desktopHermesApprovalManual": "Manual",
+  "desktopHermesApprovalSmart": "Inteligente",
+  "desktopHermesSideQuestion": "Pregunta aparte",
+  "desktopHermesBackgroundTask": "Tarea en segundo plano",
+  "desktopHermesSideAnswering": "Respondiendo…",
+  "desktopNoCommandsMatch": "Ningún comando coincide."
 }

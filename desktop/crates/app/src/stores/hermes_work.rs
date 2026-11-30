@@ -8,13 +8,18 @@
 //! daemon stops polling the gateway for a chat nobody sees. Watching again
 //! with a subagent named makes that subagent's output come with the work,
 //! for the background work sheet.
+//!
+//! Side questions (`/btw`) and background runs (`/bg`) asked from the chat
+//! come with its work too (`HermesWork::side_tasks`), from `hermes.work.ask`
+//! until `hermes.work.dismiss` puts their card away.
 
 use std::collections::HashMap;
 
 use conduit_daemon::RpcError;
 use conduit_protocol::{
-    Event, HermesProcessKill, HermesProcessRef, HermesSteerSubagent, HermesSubagentRef, HermesWork,
-    HermesWorkChat, HermesWorkWatch, OkResult, methods,
+    Event, HermesProcessKill, HermesProcessRef, HermesSideTaskDto, HermesSideTaskRef,
+    HermesSideTaskStart, HermesSteerSubagent, HermesSubagentRef, HermesWork, HermesWorkChat,
+    HermesWorkWatch, OkResult, methods,
 };
 use gpui_kit::{App, AsyncApp, Context, Global, Task, WeakEntity};
 
@@ -163,6 +168,70 @@ impl HermesWorkStore {
             })
     }
 
+    /// The side questions and background runs asked from the chat, oldest
+    /// first.
+    pub fn side_tasks(&self) -> &[HermesSideTaskDto] {
+        self.work.as_ref().map_or(&[], |w| w.side_tasks.as_slice())
+    }
+
+    /// Asks `text` apart from the chat's turns (`kind`: `btw` or
+    /// `background`). Its card shows at once; the answer comes with the
+    /// work.
+    pub fn ask(
+        &mut self,
+        kind: &str,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<HermesSideTaskDto, RpcError>> {
+        let call = self
+            .rpc
+            .call::<methods::HermesWorkAsk>(&HermesSideTaskStart {
+                chat_id: self.chat_id.clone(),
+                kind: kind.to_string(),
+                text: text.to_string(),
+            });
+        let chat_id = self.chat_id.clone();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let task = call.await?;
+            let _ = this.update(cx, |s, cx| {
+                if s.chat_id != chat_id {
+                    return;
+                }
+                let work = s.work.get_or_insert_with(|| HermesWork {
+                    chat_id: chat_id.clone(),
+                    loaded: false,
+                    subagents: vec![],
+                    processes: vec![],
+                    plan: None,
+                    output: None,
+                    working_directory: None,
+                    side_tasks: vec![],
+                });
+                // The work may have come with it already.
+                if !work.side_tasks.iter().any(|t| t.id == task.id) {
+                    work.side_tasks.push(task.clone());
+                    cx.notify();
+                }
+            });
+            Ok(task)
+        })
+    }
+
+    /// Puts a side task's card away.
+    pub fn dismiss(&mut self, task_id: &str, cx: &mut Context<Self>) {
+        drop(
+            self.rpc
+                .call::<methods::HermesWorkDismiss>(&HermesSideTaskRef {
+                    chat_id: self.chat_id.clone(),
+                    task_id: task_id.to_string(),
+                }),
+        );
+        if let Some(work) = &mut self.work {
+            work.side_tasks.retain(|t| t.id != task_id);
+            cx.notify();
+        }
+    }
+
     /// Kills a background process.
     pub fn kill(
         &self,
@@ -267,5 +336,58 @@ mod tests {
             set_plan_folded("c", false, cx);
             assert!(!plan_folded("c", false, cx));
         });
+    }
+
+    /// A side question's card shows once asked, takes its answer from the
+    /// work, and goes when dismissed.
+    #[gpui_kit::test]
+    fn a_side_question_is_asked_answered_and_dismissed(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.on::<methods::HermesWorkAsk>(|params| {
+            Ok(json!({"id": "btw_1a2b3c", "kind": params["kind"], "prompt": params["text"]}))
+        });
+        daemon.returns::<methods::HermesWorkDismiss>(OkResult { ok: true });
+        let store = cx.new(|_| HermesWorkStore::new(daemon.rpc(), "local:hermes_a".into()));
+        let task = store.update(cx, |s, cx| s.ask("btw", "Which day had the museum?", cx));
+        cx.run_until_parked();
+        assert!(cx.foreground_executor().block_test(task).is_ok());
+        store.read_with(cx, |s, _| {
+            let tasks = s.side_tasks();
+            assert_eq!(tasks.len(), 1);
+            assert!(tasks[0].running);
+            assert_eq!(tasks[0].prompt, "Which day had the museum?");
+        });
+        assert_eq!(
+            daemon.calls::<methods::HermesWorkAsk>(),
+            vec![json!({
+                "chatId": "local:hermes_a",
+                "kind": "btw",
+                "text": "Which day had the museum?",
+            })]
+        );
+        let mut answered = work("local:hermes_a", false);
+        answered.side_tasks = vec![
+            serde_json::from_value(json!({
+                "id": "btw_1a2b3c",
+                "kind": "btw",
+                "prompt": "Which day had the museum?",
+                "running": false,
+                "text": "Day one.",
+            }))
+            .unwrap(),
+        ];
+        store.update(cx, |s, cx| {
+            s.on_event(&Event::HermesWorkChanged(answered), cx)
+        });
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.side_tasks()[0].text.as_deref(), Some("Day one."));
+        });
+        store.update(cx, |s, cx| s.dismiss("btw_1a2b3c", cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert!(s.side_tasks().is_empty()));
+        assert_eq!(
+            daemon.calls::<methods::HermesWorkDismiss>(),
+            vec![json!({"chatId": "local:hermes_a", "taskId": "btw_1a2b3c"})]
+        );
     }
 }

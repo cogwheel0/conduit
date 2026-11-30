@@ -462,6 +462,19 @@ pub struct ComposerStore {
     /// The Hermes connection a Hermes chat's commands were read from (the
     /// daemon's name for it): another one reads its own.
     prompts_connection: Option<String>,
+    /// A Hermes chat's `/` rows as the catalog names them: whether each is
+    /// a skill, and what the window does for it (`hermes.catalog`).
+    pub hermes_commands: Vec<conduit_protocol::HermesCommandDto>,
+    /// `@` in a Desktop Gateway chat: the gateway's paths and references
+    /// for the word typed (`hermes.completePath`).
+    pub path_results: Vec<conduit_protocol::HermesCompletionDto>,
+    /// A Hermes command's words: the gateway's completions, and the text
+    /// they answer (`hermes.completeSlash`).
+    pub arg_results: Option<(String, conduit_protocol::HermesCompletions)>,
+    /// When the Desktop Gateway's agent asks before acting, once read
+    /// (`hermes.approvalMode.get`); unavailable where it cannot be set.
+    pub approval_mode: Option<conduit_protocol::HermesApprovalModeDto>,
+    _approval: Option<Task<()>>,
     /// `@`: the server's users and channels for the query typed.
     pub mention_results: MentionList,
     /// A channel's composer: `@` lists the channel's members (and models,
@@ -472,7 +485,7 @@ pub struct ComposerStore {
     /// `$`: skills for the query typed.
     pub skill_results: Vec<SkillSummary>,
     /// The query each list answers, once it has answered.
-    searched: [Option<String>; 3],
+    searched: [Option<String>; 5],
     pub attachments: Vec<Attachment>,
     /// Files still being read or uploaded when their draft was taken
     /// ([`Self::take_draft`]): their upload lands here, and they go back
@@ -567,7 +580,7 @@ pub struct ComposerStore {
     /// whatever id it has now.
     selecting: Option<(u64, conduit_protocol::ModelListQuery)>,
     _options: Option<Task<()>>,
-    _searches: [Option<Task<()>>; 3],
+    _searches: [Option<Task<()>>; 5],
     _draft: Option<Task<()>>,
 }
 
@@ -589,6 +602,8 @@ enum Search {
     Mentions = 0,
     Context = 1,
     Skills = 2,
+    HermesPaths = 3,
+    HermesArgs = 4,
 }
 
 impl EventEmitter<ComposerEvent> for ComposerStore {}
@@ -611,11 +626,16 @@ impl ComposerStore {
             prompts: None,
             prompts_hermes: false,
             prompts_connection: None,
+            hermes_commands: vec![],
+            path_results: vec![],
+            arg_results: None,
+            approval_mode: None,
+            _approval: None,
             mention_results: MentionList::default(),
             channel: None,
             context_results: vec![],
             skill_results: vec![],
-            searched: [None, None, None],
+            searched: [None, None, None, None, None],
             attachments: vec![],
             parked: vec![],
             web_search: false,
@@ -655,7 +675,7 @@ impl ComposerStore {
             shown_order: (0, 0, 0),
             selecting: None,
             _options: None,
-            _searches: [None, None, None],
+            _searches: [None, None, None, None, None],
             _draft: None,
         }
     }
@@ -1422,8 +1442,128 @@ impl ComposerStore {
                 .cloned()
                 .collect();
         }
+        let paths = options.hermes_paths;
         self.options = options;
+        if !paths {
+            self.approval_mode = None;
+            self._approval = None;
+        } else if self.approval_mode.is_none() && self._approval.is_none() {
+            self.load_approval_mode(cx);
+        }
         cx.notify();
+    }
+
+    // ── Hermes: commands, completions, approval mode ───────────────────
+
+    /// The Hermes command `text` starts with (by its name or an alias),
+    /// and the words after it.
+    pub fn hermes_command<'a>(
+        &self,
+        text: &'a str,
+    ) -> Option<(&conduit_protocol::HermesCommandDto, &'a str)> {
+        if !self.prompts_hermes {
+            return None;
+        }
+        hermes_command_in(&self.hermes_commands, text)
+    }
+
+    /// `hermes.completePath` for the `@` word typed (as typed: paths are
+    /// case-sensitive).
+    pub fn search_hermes_paths(&mut self, word: &str, cx: &mut Context<Self>) {
+        let params = conduit_protocol::HermesCompleteRequest {
+            chat_id: self.chat_id(),
+            text: word.to_string(),
+        };
+        self.search::<methods::HermesCompletePath>(
+            Search::HermesPaths,
+            word,
+            params,
+            cx,
+            |s, list| s.path_results = list.items,
+        );
+    }
+
+    /// `hermes.completeSlash` for a command's words: `text` is the message
+    /// so far.
+    pub fn complete_hermes_args(&mut self, text: &str, cx: &mut Context<Self>) {
+        let params = conduit_protocol::HermesCompleteRequest {
+            chat_id: self.chat_id(),
+            text: text.to_string(),
+        };
+        let asked = text.to_string();
+        self.arg_results = self
+            .arg_results
+            .take()
+            .filter(|(answered, _)| *answered == asked);
+        self.search::<methods::HermesCompleteSlash>(
+            Search::HermesArgs,
+            text,
+            params,
+            cx,
+            |s, list| {
+                let asked = s.searched[Search::HermesArgs as usize]
+                    .clone()
+                    .unwrap_or_default();
+                s.arg_results = Some((asked, list));
+            },
+        );
+    }
+
+    /// `hermes.approvalMode.get`, once per Desktop Gateway composer.
+    fn load_approval_mode(&mut self, cx: &mut Context<Self>) {
+        let call = self.rpc.call::<methods::HermesApprovalModeGet>(&NoParams);
+        let scope = self.scope;
+        self._approval = Some(
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let result = call.await;
+                let _ = this.update(cx, |s, cx| {
+                    if s.scope != scope {
+                        return;
+                    }
+                    match result {
+                        Ok(mode) => s.approval_mode = Some(mode),
+                        Err(e) => log::info!("hermes.approvalMode.get: {e}"),
+                    }
+                    cx.notify();
+                });
+            }),
+        );
+    }
+
+    /// Sets when the agent asks before acting, on `connection` (the Hermes
+    /// connection in use). Shown at once; put back if the gateway refuses.
+    pub fn set_approval_mode(
+        &mut self,
+        mode: &str,
+        connection: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), RpcError>> {
+        let before = self.approval_mode.clone();
+        if let Some(current) = &mut self.approval_mode {
+            current.mode = Some(mode.to_string());
+        }
+        cx.notify();
+        let call = self.rpc.call::<methods::HermesApprovalModeSet>(
+            &conduit_protocol::HermesApprovalModeSet {
+                mode: mode.to_string(),
+                connection,
+            },
+        );
+        let scope = self.scope;
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                if s.scope != scope {
+                    return;
+                }
+                match &result {
+                    Ok(kept) => s.approval_mode = Some(kept.clone()),
+                    Err(_) => s.approval_mode = before,
+                }
+                cx.notify();
+            });
+            result.map(|_| ())
+        })
     }
 
     pub fn toggle_web_search(&mut self, cx: &mut Context<Self>) {
@@ -1530,10 +1670,14 @@ impl ComposerStore {
                         return;
                     }
                     match result {
-                        Ok(catalog) => s.prompts = Some(hermes_prompts(&catalog)),
+                        Ok(catalog) => {
+                            s.prompts = Some(hermes_prompts(&catalog));
+                            s.hermes_commands = catalog.commands;
+                        }
                         Err(e) => {
                             log::info!("hermes.catalog: {e}");
                             s.prompts = None;
+                            s.hermes_commands.clear();
                         }
                     }
                     cx.notify();
@@ -1818,6 +1962,19 @@ impl ComposerStore {
             bytes.len() as u64,
             Some(mime_for(image.format).into()),
         );
+        self.upload(id, Arc::new(bytes), cx);
+    }
+
+    /// A long pasted text, as a text file named as a pasted picture is.
+    pub fn add_pasted_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        let bytes = text.as_bytes().to_vec();
+        let name = "Pasted text.txt".to_string();
+        if bytes.len() as u64 > MAX_ATTACHMENT_BYTES {
+            let id = self.push(name, bytes.len() as u64, None);
+            self.fail(id, "larger than 256 MB".into(), false, cx);
+            return;
+        }
+        let id = self.push(name, bytes.len() as u64, Some("text/plain".into()));
         self.upload(id, Arc::new(bytes), cx);
     }
 
@@ -2724,12 +2881,17 @@ impl ComposerStore {
         self.forget_models();
         self.draft_round += 1;
         self.parked.clear();
-        self._searches = [None, None, None];
+        self._searches = [None, None, None, None, None];
         self.prompts = None;
+        self.hermes_commands.clear();
+        self.path_results.clear();
+        self.arg_results = None;
+        self.approval_mode = None;
+        self._approval = None;
         self.mention_results = MentionList::default();
         self.context_results.clear();
         self.skill_results.clear();
-        self.searched = [None, None, None];
+        self.searched = [None, None, None, None, None];
         self.attachments.clear();
         self.mention = None;
         self.compare_with = None;
@@ -2801,6 +2963,10 @@ pub enum TriggerKind {
     Knowledge,
     /// `$skill`: an Open WebUI skill.
     Skill,
+    /// A Hermes command's words (`/queue li`): the gateway's completions.
+    /// Never found by [`trigger_at`]; the composer opens it for a command
+    /// that takes options.
+    HermesArgs,
 }
 
 /// A `/`, `@`, `#` or `$` word being typed at the caret.
@@ -3158,6 +3324,40 @@ pub fn hermes_prompts(catalog: &conduit_protocol::HermesCatalog) -> Vec<PromptSu
             }
         })
         .collect()
+}
+
+/// The command of `commands` that `text` starts with (`/name` or an alias,
+/// any case), and the words after it, trimmed.
+pub fn hermes_command_in<'c, 't>(
+    commands: &'c [conduit_protocol::HermesCommandDto],
+    text: &'t str,
+) -> Option<(&'c conduit_protocol::HermesCommandDto, &'t str)> {
+    let rest = text.trim_start().strip_prefix('/')?;
+    let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+    let word = rest[..end].to_lowercase();
+    if word.is_empty() {
+        return None;
+    }
+    let command = commands.iter().find(|c| {
+        c.name.to_lowercase() == word || c.aliases.iter().any(|a| a.to_lowercase() == word)
+    })?;
+    Some((command, rest[end..].trim()))
+}
+
+/// `text` up to `utf16` (a UTF-16 offset, as the gateway counts), then
+/// `insert`: a `hermes.completeSlash` item put in place. Past the end, the
+/// item follows the text.
+pub fn replace_from_utf16(text: &str, utf16: usize, insert: &str) -> String {
+    let mut units = 0;
+    let mut at = text.len();
+    for (i, c) in text.char_indices() {
+        if units >= utf16 {
+            at = i;
+            break;
+        }
+        units += c.len_utf16();
+    }
+    format!("{}{insert}", &text[..at])
 }
 
 /// Prompts whose command starts with `query`, then those whose title
@@ -5589,5 +5789,148 @@ mod tests {
             1,
             "a server file is not uploaded"
         );
+    }
+
+    fn hermes(name: &str, aliases: &[&str]) -> conduit_protocol::HermesCommandDto {
+        conduit_protocol::HermesCommandDto {
+            name: name.into(),
+            description: None,
+            skill: false,
+            action: None,
+            argument_mode: None,
+            aliases: aliases.iter().map(|a| a.to_string()).collect(),
+        }
+    }
+
+    /// A message starting with a Hermes command is that command (by its
+    /// name or an alias, any case), with its words trimmed.
+    #[test]
+    fn a_hermes_command_is_found_by_its_name_or_an_alias() {
+        let commands = vec![hermes("bg", &["background"]), hermes("status", &[])];
+        let found = |text: &str| {
+            hermes_command_in(&commands, text).map(|(c, arg)| (c.name.clone(), arg.to_string()))
+        };
+        assert_eq!(
+            found("/bg  tidy the notes "),
+            Some(("bg".into(), "tidy the notes".into()))
+        );
+        assert_eq!(
+            found("/Background list beaches"),
+            Some(("bg".into(), "list beaches".into()))
+        );
+        assert_eq!(found("  /status"), Some(("status".into(), String::new())));
+        assert_eq!(
+            found("/statusbar"),
+            None,
+            "a word that only starts like one"
+        );
+        assert_eq!(found("bg tidy"), None, "no slash");
+        assert_eq!(found("/"), None);
+        assert_eq!(found("please /bg"), None, "not at the start");
+    }
+
+    /// A completion goes in at the gateway's UTF-16 offset.
+    #[test]
+    fn a_completion_goes_in_at_its_utf16_offset() {
+        assert_eq!(replace_from_utf16("/queue li", 7, "list"), "/queue list");
+        // "é" is one UTF-16 unit and two bytes; "😀" two units, four bytes.
+        assert_eq!(replace_from_utf16("/q é😀 x", 7, "y"), "/q é😀 y");
+        assert_eq!(replace_from_utf16("/q", 9, " rm"), "/q rm");
+    }
+
+    /// The `/` rows of a Hermes chat keep what the catalog says of them, and
+    /// a message is read against them once they are in.
+    #[gpui_kit::test]
+    fn a_hermes_chats_commands_say_what_the_window_does(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::DraftsGet>(Draft::default());
+        daemon.on::<methods::HermesCatalog>(|_| {
+            Ok(json!({"commands": [
+                {"name": "btw", "action": "btw", "argumentMode": "text"},
+                {"name": "packing-list", "skill": true},
+            ]}))
+        });
+        let store = store(&daemon, Arc::default(), cx);
+        store.update(cx, |s, cx| {
+            s.switch_draft(Some(key(Some("local:hermes_s1"))), "", cx);
+            s.prompts_hermes = true;
+        });
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.load_prompts(Some("0a1b2c3d:1".into()), cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            let (command, arg) = s.hermes_command("/btw Which day?").expect("a command");
+            assert_eq!(command.action.as_deref(), Some("btw"));
+            assert_eq!(arg, "Which day?");
+            assert!(
+                s.hermes_command("/packing-list")
+                    .is_some_and(|(c, _)| c.skill)
+            );
+        });
+    }
+
+    /// A Desktop Gateway composer reads the approval mode once; a change
+    /// shows at once and goes back if the gateway refuses it.
+    #[gpui_kit::test]
+    fn the_approval_mode_is_read_once_and_a_refused_change_goes_back(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::HermesApprovalModeGet>(conduit_protocol::HermesApprovalModeDto {
+            available: true,
+            mode: Some("smart".into()),
+        });
+        daemon.once::<methods::HermesApprovalModeSet>(Err(RpcError::new(
+            conduit_protocol::ErrorCode::InvalidParams,
+        )));
+        let store = store(&daemon, Arc::default(), cx);
+        let hermes = ComposerOptions {
+            steer: true,
+            hermes_paths: true,
+            ..Default::default()
+        };
+        store.update(cx, |s, cx| {
+            s.set_options(hermes.clone(), cx);
+            s.set_options(hermes.clone(), cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesApprovalModeGet>().len(), 1);
+        let mode = |cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| {
+                s.approval_mode.as_ref().and_then(|m| m.mode.clone())
+            })
+        };
+        assert_eq!(mode(cx).as_deref(), Some("smart"));
+        let task = store.update(cx, |s, cx| {
+            s.set_approval_mode("off", Some("0a1b2c3d:1".into()), cx)
+        });
+        assert_eq!(mode(cx).as_deref(), Some("off"), "shown at once");
+        cx.run_until_parked();
+        assert!(cx.foreground_executor().block_test(task).is_err());
+        assert_eq!(
+            mode(cx).as_deref(),
+            Some("smart"),
+            "refused: back as it was"
+        );
+        assert_eq!(
+            daemon.calls::<methods::HermesApprovalModeSet>(),
+            vec![json!({"mode": "off", "connection": "0a1b2c3d:1"})]
+        );
+        // Another model's composer has no approval mode.
+        store.update(cx, |s, cx| s.set_options(ComposerOptions::default(), cx));
+        assert!(mode(cx).is_none());
+    }
+
+    /// A long pasted text goes as a text file.
+    #[gpui_kit::test]
+    fn a_long_paste_goes_as_a_text_file(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let store = store(&daemon, Arc::new(Mutex::new(vec![uploaded("f1")])), cx);
+        let text = "Tide tables for the week.\n".repeat(200);
+        store.update(cx, |s, cx| s.add_pasted_text(&text, cx));
+        store.read_with(cx, |s, _| {
+            let a = s.attachments.last().expect("an attachment");
+            assert_eq!(a.name, "Pasted text.txt");
+            assert_eq!(a.size, text.len() as u64);
+            assert_eq!(a.content_type.as_deref(), Some("text/plain"));
+        });
     }
 }

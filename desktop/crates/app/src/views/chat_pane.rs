@@ -46,7 +46,7 @@ use crate::actions::{
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::chat::{
-    CHAT_EVENTS, ChatAction, ChatStore, ChatStoreEvent, PendingMessage, Subscribe,
+    BusyMode, CHAT_EVENTS, ChatAction, ChatStore, ChatStoreEvent, PendingMessage, Subscribe,
 };
 use crate::stores::composer::{
     ComposerEvent, ComposerPrefs, ComposerStore, DraftKey, UploadError, UploadFuture,
@@ -463,8 +463,8 @@ impl ChatPane {
                     ChatComposerEvent::Steer {
                         text,
                         mentions,
-                        steer,
-                    } => this.steer_text(text.clone(), mentions.clone(), *steer, window, cx),
+                        mode,
+                    } => this.steer_text(text.clone(), mentions.clone(), *mode, window, cx),
                     ChatComposerEvent::Stop => this.stop(cx),
                     ChatComposerEvent::Temporary(on) => {
                         let on = *on;
@@ -1262,13 +1262,23 @@ impl ChatPane {
                         .update(cx, |c, _| c.note_answered(&id));
                 }
                 let offer = store.read(cx).queue_offered();
-                this.composer.update(cx, |c, cx| {
+                let started = this.composer.update(cx, |c, cx| {
+                    let started = streaming && !c.streaming;
                     if c.streaming != streaming || c.queue_offer != offer {
                         c.streaming = streaming;
                         c.queue_offer = offer;
                         cx.notify();
                     }
+                    started
                 });
+                // A gateway says whether it can redirect once a chat is open
+                // on it, which may be after the options were read: asked
+                // again as a turn starts, while Redirect is not offered.
+                let options = &this.composer_store.read(cx).options;
+                if started && options.steer && !options.redirect {
+                    this.composer_store
+                        .update(cx, |c, cx| c.refresh_options(cx));
+                }
                 cx.notify();
             }),
             cx.subscribe(&store, |this, _, event: &ChatStoreEvent, cx| {
@@ -1443,6 +1453,9 @@ impl ChatPane {
         cx: &mut Context<Self>,
     ) {
         if text.trim().is_empty() && !self.composer_store.read(cx).has_attachments() {
+            return;
+        }
+        if self.run_hermes_command(&text, window, cx) {
             return;
         }
         // A new chat's first message is still on its way: keep this one in
@@ -1664,14 +1677,151 @@ impl ChatPane {
     /// Hands `text` to the running Hermes turn (`steer`), or as the next
     /// message. Hermes not saying whether the turn saw it keeps the text, and
     /// says so.
+    /// A Hermes command the window answers itself, as Hermes Desktop does
+    /// (the catalog names its action): `/btw` and `/bg` ask apart from the
+    /// turn, `/new`, `/stop`, `/undo`, `/retry`, `/agents` and `/compress` do
+    /// what their menu commands do, and `/steer` and `/queue` hand their
+    /// words to the running turn (or send them, when none runs). True when
+    /// it was one.
+    fn run_hermes_command(
+        &mut self,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some((action, arg)) = self
+            .composer_store
+            .read(cx)
+            .hermes_command(text)
+            .and_then(|(c, arg)| Some((c.action.clone()?, arg.to_string())))
+        else {
+            return false;
+        };
+        let streaming = self
+            .chat
+            .as_ref()
+            .is_some_and(|c| c.store.read(cx).is_streaming());
+        let chat_id = self
+            .chat
+            .as_ref()
+            .map(|c| c.store.read(cx).chat_id().to_string());
+        let give_back = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            this.composer
+                .update(cx, |c, cx| c.restore_with(text, &[], window, cx));
+        };
+        match action.as_str() {
+            "btw" | "background" => {
+                // Asked of the chat's session: a new chat has none yet.
+                let Some(chat) = &self.chat else {
+                    return false;
+                };
+                if arg.is_empty() {
+                    give_back(self, window, cx);
+                    return true;
+                }
+                let hermes = chat.store.read(cx).hermes.clone();
+                let task = hermes.update(cx, |h, cx| h.ask(&action, &arg, cx));
+                let text = text.to_string();
+                cx.spawn_in(window, async move |this, cx| {
+                    if let Err(e) = task.await {
+                        log::warn!("hermes.work.ask: {e}");
+                        let _ = this.update_in(cx, |this, window, cx| {
+                            this.composer
+                                .update(cx, |c, cx| c.restore_with(&text, &[], window, cx));
+                            let message = cx.l10n().desktop_action_failed();
+                            this.toast(NoticeLevel::Warning, message, cx);
+                        });
+                    }
+                })
+                .detach();
+            }
+            "newChat" => window.dispatch_action(Box::new(crate::actions::NewChat), cx),
+            "stop" => self.stop(cx),
+            "undo" => {
+                let Some(chat_id) = chat_id else {
+                    return false;
+                };
+                crate::views::hermes_sessions::undo(&self.stores, &chat_id, cx);
+            }
+            "retry" => self.regenerate_last(cx),
+            "agents" => {
+                let Some(chat) = &self.chat else {
+                    return false;
+                };
+                let hermes = chat.store.read(cx).hermes.clone();
+                crate::views::hermes_work_sheet::open(hermes, window, cx);
+            }
+            "compress" => {
+                let Some(chat_id) = chat_id else {
+                    return false;
+                };
+                let call = self
+                    .stores
+                    .connection
+                    .read(cx)
+                    .rpc()
+                    .call::<methods::HermesContextCompact>(&conduit_protocol::HermesCompact {
+                        chat_id,
+                        focus: (!arg.is_empty()).then(|| arg.clone()),
+                    });
+                cx.spawn_in(window, async move |this, cx| {
+                    let result = call.await;
+                    let _ = this.update(cx, |this, cx| {
+                        let l10n = cx.l10n().clone();
+                        let (lines, warn) = match result {
+                            Ok(r) => crate::views::hermes_context_sheet::outcome_words(&r, &l10n),
+                            Err(e) => {
+                                log::warn!("hermes.context.compact: {e}");
+                                (vec![l10n.hermes_context_compact_failed()], true)
+                            }
+                        };
+                        let level = if warn {
+                            NoticeLevel::Warning
+                        } else {
+                            NoticeLevel::Info
+                        };
+                        this.toast(level, lines.join(" "), cx);
+                    });
+                })
+                .detach();
+            }
+            "steer" | "queue" => {
+                if arg.is_empty() {
+                    give_back(self, window, cx);
+                    return true;
+                }
+                if streaming {
+                    let mode = if action == "steer" {
+                        BusyMode::Steer
+                    } else {
+                        BusyMode::Next
+                    };
+                    self.steer_text(arg, vec![], mode, window, cx);
+                } else {
+                    self.send_text(arg, vec![], window, cx);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
     fn steer_text(
         &mut self,
         text: String,
         mentions: Vec<ComposerMentionDto>,
-        steer: bool,
+        mode: BusyMode,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.chat.is_none() {
+            return;
+        }
+        // A side question or another command the window answers goes as
+        // that, not to the turn.
+        if mode != BusyMode::Redirect && self.run_hermes_command(&text, window, cx) {
+            return;
+        }
         let Some(chat) = &self.chat else {
             return;
         };
@@ -1684,7 +1834,7 @@ impl ChatPane {
             .with_recordings(held);
         let task = chat
             .store
-            .update(cx, |s, cx| s.steer(text.clone(), mentions, steer, cx));
+            .update(cx, |s, cx| s.steer(text.clone(), mentions, mode, cx));
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -3017,7 +3167,24 @@ impl ChatPane {
             };
             crate::views::chat::hermes_work::plan_card(&plan, folded, toggle, &l10n, &t, window, cx)
         });
-        chip.into_iter().chain(plan).collect()
+        // Side questions and background runs, newest nearest the composer.
+        let side_tasks: Vec<AnyElement> = hermes
+            .read(cx)
+            .side_tasks()
+            .iter()
+            .enumerate()
+            .map(|(i, task)| {
+                let dismiss: crate::views::chat::hermes_work::Action = {
+                    let hermes = hermes.clone();
+                    let id = task.id.clone();
+                    std::rc::Rc::new(move |_, cx| {
+                        hermes.update(cx, |h, cx| h.dismiss(&id, cx));
+                    })
+                };
+                crate::views::chat::hermes_work::side_task_card(task, i, dismiss, &l10n, &t)
+            })
+            .collect();
+        chip.into_iter().chain(plan).chain(side_tasks).collect()
     }
 
     /// What docks above the composer: the messages queued behind the
