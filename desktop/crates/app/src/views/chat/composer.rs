@@ -4615,6 +4615,7 @@ impl Render for ChatComposer {
             .map(|(d, n)| dictation_view::notice_banner(&me, &d, &n, cx));
 
         let paste_store = composer.clone();
+        let paste_field = self.input.clone();
         // No input while dictating, nor while the chat's draft is read:
         // what was typed then would be neither the draft nor kept apart
         // from it.
@@ -4644,9 +4645,10 @@ impl Render for ChatComposer {
                         }
                         ClipboardEntry::String(text) => {
                             let (text, name) = (text.text().to_string(), file_name.clone());
-                            if paste_store
-                                .update(cx, |c, cx| c.paste_text(&text, &interface, name, cx))
-                            {
+                            let beside_text = !paste_field.read(cx).value().trim().is_empty();
+                            if paste_store.update(cx, |c, cx| {
+                                c.paste_text(&text, &interface, name, beside_text, cx)
+                            }) {
                                 used = true;
                             }
                         }
