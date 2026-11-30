@@ -457,11 +457,6 @@ impl RenderOnce for CodeBlock {
         let t = cx.conduit().clone();
         let r = t.roles;
         let lang = self.lang.clone().unwrap_or_else(|| "text".into());
-        let styles = self
-            .lang
-            .as_deref()
-            .map(|l| highlights(l, &self.code, cx))
-            .unwrap_or_default();
         let code = self.code.clone();
         let header_fg = r.text_subtle;
         let preview = shows_preview(self.lang.as_deref(), self.on_preview.is_some());
@@ -501,6 +496,15 @@ impl RenderOnce for CodeBlock {
         let chosen =
             window.use_keyed_state(ElementId::Name(fold_id.into()), cx, |_, _| None::<bool>);
         let open = chosen.read(cx).unwrap_or(!self.collapsed);
+        // A folded block shows no code: nothing to highlight.
+        let styles = if open {
+            self.lang
+                .as_deref()
+                .map(|l| highlights(l, &self.code, cx))
+                .unwrap_or_default()
+        } else {
+            Default::default()
+        };
         let fold = {
             let label = if open {
                 strings.collapse.clone()

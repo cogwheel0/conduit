@@ -465,9 +465,17 @@ mod tests {
 
     #[test]
     fn a_moment_on_another_day_says_the_day() {
-        let now = Local::now();
-        let today = now.timestamp_millis();
-        let tomorrow = (now + chrono::Duration::days(1)).timestamp_millis();
+        // Fixed calendar days: a day with a clock change is not 24 hours,
+        // and a time read from the clock could fall in it.
+        let now = Local.with_ymd_and_hms(2026, 3, 10, 12, 0, 0).unwrap();
+        let today = Local
+            .with_ymd_and_hms(2026, 3, 10, 9, 30, 0)
+            .unwrap()
+            .timestamp_millis();
+        let tomorrow = Local
+            .with_ymd_and_hms(2026, 3, 11, 12, 0, 0)
+            .unwrap()
+            .timestamp_millis();
         assert_eq!(moment(today, &now, "en"), format(today, Form::Time, "en"));
         assert_eq!(
             moment(tomorrow, &now, "en"),

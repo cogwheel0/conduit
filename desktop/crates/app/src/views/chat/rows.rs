@@ -2370,15 +2370,23 @@ impl UserRow {
     }
 
     /// Find in Chat's matches in the text (byte ranges), painted behind it.
+    ///
+    /// Answers whether the row is now drawn another way, so its height may
+    /// have changed: with Render Markdown in Your Messages, a question with
+    /// matches shows as plain text, and as Markdown again without.
     pub fn set_find_highlights(
         &mut self,
         ranges: Vec<(std::ops::Range<usize>, gpui_kit::Hsla)>,
         cx: &mut Context<Self>,
-    ) {
-        if ranges != self.find {
-            self.find = ranges;
-            cx.notify();
+    ) -> bool {
+        if ranges == self.find {
+            return false;
         }
+        let redrawn = self.flags.interface.render_markdown_in_user_messages
+            && ranges.is_empty() != self.find.is_empty();
+        self.find = ranges;
+        cx.notify();
+        redrawn
     }
 
     pub fn editing(&self) -> bool {
