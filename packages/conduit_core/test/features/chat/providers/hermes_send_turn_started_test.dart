@@ -174,13 +174,9 @@ final class _DeclinedSwitchDesktopApi extends HermesApiService
 /// A Hermes over Responses that records what each turn asked and answers at
 /// once.
 final class _AnsweringResponsesHermesApi extends HermesApiService {
-  _AnsweringResponsesHermesApi()
+  _AnsweringResponsesHermesApi({String baseUrl = 'https://hermes.example'})
     : super(
-        config: const HermesConfig(
-          enabled: true,
-          baseUrl: 'https://hermes.example',
-          apiKey: 'key',
-        ),
+        config: HermesConfig(enabled: true, baseUrl: baseUrl, apiKey: 'key'),
         dio: Dio(),
       );
 
@@ -465,7 +461,11 @@ void main() {
   test('files held for another Hermes connection are not sent', () async {
     final image = 'data:image/png;base64,${base64Encode([1, 2, 3])}';
     final service = _AnsweringResponsesHermesApi();
-    final other = _AnsweringResponsesHermesApi();
+    final other = _AnsweringResponsesHermesApi(
+      baseUrl: 'https://other-hermes.example',
+    );
+    // The same connection's client, built again (a setting of it changed).
+    final rebuilt = _AnsweringResponsesHermesApi();
     final container = ProviderContainer(
       overrides: [
         openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
@@ -510,7 +510,7 @@ void main() {
         'What does the chart show?',
         [image],
         attachmentStates: states,
-        filesHermesService: other,
+        filesHermesConnection: hermesConnectionIdentity(other.config),
       ),
     ).throws<HermesChatInputException>();
     check(service.inputs).isEmpty();
@@ -521,7 +521,7 @@ void main() {
       'What does the chart show?',
       [image],
       attachmentStates: states,
-      filesHermesService: service,
+      filesHermesConnection: hermesConnectionIdentity(rebuilt.config),
     );
     check(service.inputs).length.equals(1);
   });

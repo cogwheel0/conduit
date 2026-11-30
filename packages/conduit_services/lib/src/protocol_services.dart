@@ -169,7 +169,7 @@ final class ProtocolServices {
       queued: queuedCompletions,
     );
     _files = FilesService(container);
-    _hermesFiles = HermesFilesService(container, connection: hermes.connection);
+    _hermesFiles = HermesFilesService(container);
     _uiRequests = UiRequestsService(events);
     // The core's own prompts, raised from any chat's turn, reach the windows
     // through the same broker.

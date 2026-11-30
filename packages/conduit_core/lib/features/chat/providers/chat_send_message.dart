@@ -13,7 +13,7 @@ Future<void> _sendMessageInternal(
   void Function()? onTurnStarted,
   List<FileUploadState>? attachmentStates,
   bool backendPrepared = false,
-  HermesBackendService? filesHermesService,
+  String? filesHermesConnection,
 ]) async {
   final libreChatSelected = ref.read(selectedModelProvider) as Model?;
   final libreChatActive = ref.read(activeConversationProvider) as Conversation?;
@@ -101,8 +101,10 @@ Future<void> _sendMessageInternal(
       : null;
   // Files held for one Hermes connection go to it alone. Every later wait
   // ends the send if the connection changes from this one.
-  if (filesHermesService != null &&
-      !identical(hermesServiceGeneration, filesHermesService)) {
+  if (filesHermesConnection != null &&
+      (hermesServiceGeneration == null ||
+          hermesConnectionIdentity(hermesServiceGeneration.config) !=
+              filesHermesConnection)) {
     throw const HermesChatInputException(
       'These files were attached for another Hermes connection.',
     );

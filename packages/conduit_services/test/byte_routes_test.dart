@@ -202,10 +202,8 @@ void main() {
       ),
     )!;
     expectProblem(answer, 400, ConduitErrorCodes.invalidParams);
-    expect(
-      pulled,
-      lessThanOrEqualTo(HermesFilesService.largestFile ~/ chunk.length + 1),
-    );
+    // Read through the first chunk past the limit, and no further.
+    expect(pulled, HermesFilesService.largestFile ~/ chunk.length + 1);
   });
 
   test('each route takes only its own method', () async {

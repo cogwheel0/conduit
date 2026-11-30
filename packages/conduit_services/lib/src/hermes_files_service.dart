@@ -16,7 +16,6 @@ import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart'
         kHermesMaxDecodedImageBytes;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
-import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart'
     show kHermesMaxAggregateLocalDocumentBytes;
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -25,12 +24,10 @@ import 'package:riverpod/riverpod.dart';
 import 'hermes_connection.dart';
 import 'settled.dart';
 
-/// The Hermes connection a file is held for: its name, and the service the
-/// core sends a turn through.
-typedef HermesFilesGateway = ({
-  String connection,
-  HermesBackendService service,
-});
+/// The Hermes connection a file is held for, by its identity
+/// ([hermesConnectionIdentity]): a client built again for the same
+/// connection keeps it.
+typedef HermesFilesGateway = ({String connection});
 
 /// Implements `POST /hermes-files`: a Hermes chat's files and images from
 /// this computer, held here until their message goes to the gateway.
@@ -42,11 +39,23 @@ typedef HermesFilesGateway = ({
 /// document (`file.attach`), a data URL for each image
 /// (`image.attach_bytes`). The core sends them with the message.
 final class HermesFilesService {
-  HermesFilesService(this._container, {required HermesConnectionKey connection})
-    : _connection = connection;
+  HermesFilesService(this._container);
 
   final ProviderContainer _container;
-  final HermesConnectionKey _connection;
+
+  /// The identity of the Hermes connection in use, or null with none.
+  String? get _current {
+    final service = _container.read(hermesApiServiceProvider);
+    return service == null ? null : hermesConnectionIdentity(service.config);
+  }
+
+  /// Refuses work for [connection] once another is in use.
+  void _stillCurrent(String connection) {
+    final now = _current;
+    if (now != connection) {
+      throw HermesConnectionKey.stale(connection, now ?? 'none');
+    }
+  }
 
   /// Ids this service gives out: the core's prefix for a document read from
   /// this device, so a turn sends them as the phone's.
@@ -66,8 +75,9 @@ final class HermesFilesService {
 
   final Map<String, _Held> _held = <String, _Held>{};
 
-  /// Files whose deletion failed, with their sizes: still on disk, so still
-  /// counted, and removed with the folder.
+  /// Files let go but not yet deleted, or whose deletion failed, with their
+  /// sizes: still on disk, so still counted, until they are gone (or go
+  /// with the folder).
   final Map<String, int> _undeleted = <String, int>{};
 
   /// Bytes of holds still being written.
@@ -93,7 +103,7 @@ final class HermesFilesService {
   /// The Hermes connection in use, once it says it takes files; refused
   /// while it takes none (the API server, an older gateway).
   Future<HermesFilesGateway> requireGateway() async {
-    final connection = _connection.current;
+    final connection = _current;
     HermesCapabilities? capabilities;
     if (_container.read(hermesConfigProvider).mode ==
         HermesBackendMode.desktopGateway) {
@@ -107,9 +117,8 @@ final class HermesFilesService {
         // Refused below.
       }
     }
-    _connection.stillCurrent(connection);
-    final service = _container.read(hermesApiServiceProvider);
-    if (service == null ||
+    if (connection != null) _stillCurrent(connection);
+    if (connection == null ||
         !hermesConnectionTakesFiles(
           _container.read(hermesConfigProvider),
           capabilities,
@@ -119,21 +128,31 @@ final class HermesFilesService {
         debugMessage: 'this Hermes connection takes no files',
       );
     }
-    return (connection: connection, service: service);
+    return (connection: connection);
   }
 
   /// Holds [bytes] for the next message to [gateway] (asked here when not
   /// given). Refused while the connection takes no files, once it is
-  /// another, and past the limits the core sends a Hermes turn with.
+  /// another, and past the limits the core sends a Hermes turn with. With
+  /// [replaces], the file holds that one again: it is let go once this one
+  /// is held.
   Future<UploadedFile> hold({
     required String name,
     required Uint8List bytes,
     String? contentType,
     HermesFilesGateway? gateway,
+    String? replaces,
   }) async {
     if (_disposed) throw _stopping;
     final held = gateway ?? await requireGateway();
-    _connection.stillCurrent(held.connection);
+    _stillCurrent(held.connection);
+    // Files held for another connection are never sent: they go, and stop
+    // counting, before this one is counted.
+    await Future.wait([
+      for (final entry in _held.entries.toList())
+        if (entry.value.gateway.connection != held.connection)
+          _letGo(entry.key),
+    ]);
     if (bytes.isEmpty) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
@@ -173,7 +192,7 @@ final class HermesFilesService {
       file = File('${folder.path}${Platform.pathSeparator}$key');
       await file.writeAsBytes(bytes, flush: true);
       if (_disposed) throw _stopping;
-      _connection.stillCurrent(held.connection);
+      _stillCurrent(held.connection);
       final id = '$_prefix$key';
       _held[id] = _Held(
         file: file,
@@ -183,6 +202,9 @@ final class HermesFilesService {
         gateway: held,
       );
       file = null;
+      if (replaces != null && replaces != id && holds(replaces)) {
+        unawaited(_letGo(replaces));
+      }
       return UploadedFile(
         id: id,
         name: name,
@@ -190,9 +212,10 @@ final class HermesFilesService {
         contentType: image ?? contentType,
       );
     } finally {
+      // Not held: a partly written or stale file goes, counted until it has.
+      if (file != null) _undeleted[file.path] = bytes.length;
       _reserved -= bytes.length;
-      // Not held: a partly written or stale file goes.
-      if (file != null) await _delete(file, bytes.length);
+      if (file != null) await _delete(file);
       _writing.remove(written.future);
       written.complete();
     }
@@ -227,13 +250,13 @@ final class HermesFilesService {
         ids.add(id);
         continue;
       }
-      _connection.stillCurrent(held.gateway.connection);
+      _stillCurrent(held.gateway.connection);
       gateway ??= held.gateway;
       final image = held.imageType;
       final String attachmentId;
       if (image != null) {
         final bytes = await held.file.readAsBytes();
-        _connection.stillCurrent(held.gateway.connection);
+        _stillCurrent(held.gateway.connection);
         attachmentId = 'data:$image;base64,${base64Encode(bytes)}';
       } else {
         attachmentId = id;
@@ -255,16 +278,23 @@ final class HermesFilesService {
     return HermesTurnFiles(
       attachmentIds: ids,
       states: states,
-      hermesService: gateway?.service,
+      hermesConnection: gateway?.connection,
     );
   }
 
   /// Lets go of [fileIds] once their message has gone.
   void release(Iterable<String> fileIds) {
     for (final id in fileIds) {
-      final held = _held.remove(id);
-      if (held != null) unawaited(_delete(held.file, held.size));
+      unawaited(_letGo(id));
     }
+  }
+
+  /// Stops holding [id]: its bytes count until its file is gone.
+  Future<void> _letGo(String id) async {
+    final held = _held.remove(id);
+    if (held == null) return;
+    _undeleted[held.file.path] = held.size;
+    await _delete(held.file);
   }
 
   /// Stops holding: waits for holds still being written (they are refused),
@@ -286,14 +316,17 @@ final class HermesFilesService {
     }
   }
 
-  Future<void> _delete(File file, int size) async {
+  /// Deletes [file], counted in [_undeleted] meanwhile: it stops counting
+  /// once it is gone, and stays counted (removed with the folder) when it
+  /// cannot be deleted.
+  Future<void> _delete(File file) async {
     try {
       await file.delete();
       _undeleted.remove(file.path);
     } on PathNotFoundException {
       _undeleted.remove(file.path);
     } on FileSystemException {
-      _undeleted[file.path] = size;
+      // Still on disk.
     }
   }
 
@@ -347,14 +380,15 @@ final class HermesTurnFiles {
   const HermesTurnFiles({
     required this.attachmentIds,
     required this.states,
-    this.hermesService,
+    this.hermesConnection,
   });
 
   final List<String> attachmentIds;
   final List<FileUploadState> states;
 
-  /// The Hermes connection the held files go through, when any are held.
-  final HermesBackendService? hermesService;
+  /// The identity of the Hermes connection the held files go through, when
+  /// any are held ([hermesConnectionIdentity]).
+  final String? hermesConnection;
 }
 
 final class _Held {

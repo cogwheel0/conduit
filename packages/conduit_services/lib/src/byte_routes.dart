@@ -349,6 +349,18 @@ final class ProtocolByteRoutes {
         'missing x-conduit-filename',
       );
     }
+    // A file held again: the copy it replaces is let go once it is held.
+    final String? replaces;
+    try {
+      final raw = request.headers['x-conduit-replaces'];
+      replaces = raw == null ? null : Uri.decodeComponent(raw);
+    } on Object {
+      return _problem(
+        400,
+        ConduitErrorCodes.invalidParams,
+        'x-conduit-replaces is not percent-encoded',
+      );
+    }
     ByteResponse tooLarge() => _problem(
       400,
       ConduitErrorCodes.invalidParams,
@@ -373,6 +385,7 @@ final class ProtocolByteRoutes {
         name: name,
         bytes: bytes,
         gateway: gateway,
+        replaces: replaces,
         contentType: request.headers['content-type'],
       );
       return ByteResponse(

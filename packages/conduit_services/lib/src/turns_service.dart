@@ -832,7 +832,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           contextAttachments: knowledge,
           attachmentStates: heldFiles?.states,
           // The core refuses the turn on any other Hermes connection.
-          filesHermesService: heldFiles?.hermesService,
+          filesHermesConnection: heldFiles?.hermesConnection,
           onAssistantPlaceholderCreated: onPlaceholder,
         ),
       );

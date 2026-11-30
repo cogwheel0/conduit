@@ -15,7 +15,6 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
-import 'package:conduit_services/src/hermes_connection.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -80,10 +79,7 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
-      files = HermesFilesService(
-        container,
-        connection: HermesConnectionKey(container),
-      );
+      files = HermesFilesService(container);
       addTearDown(files.dispose);
     }
 
@@ -279,11 +275,78 @@ void main() {
       await expectLater(turn, throwsA(isA<RpcError>()));
     });
 
+    test(
+      'a client built again for the same connection keeps its files',
+      () async {
+        start();
+        final note = await files.hold(name: 'a.txt', bytes: bytes('words'));
+        current = gateway('http://127.0.0.1:9');
+        container.invalidate(hermesApiServiceProvider);
+        final turn = await files.forTurn([note.id]);
+        expect(turn.states.single.fileName, 'a.txt');
+        expect(turn.hermesConnection, hermesConnectionIdentity(current.config));
+      },
+    );
+
+    test("another connection's held files go once a file is held on this "
+        'one', () async {
+      start();
+      final old = await files.hold(name: 'a.txt', bytes: bytes('words'));
+      final oldFile = (await files.forTurn([old.id])).states.single.file;
+      current = gateway2();
+      container.invalidate(hermesApiServiceProvider);
+      await files.hold(name: 'b.txt', bytes: bytes('more'));
+      expect(oldFile.existsSync(), isFalse);
+      await expectLater(
+        files.forTurn([old.id]),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.notFound,
+          ),
+        ),
+      );
+    });
+
+    test('a file held again lets the copy it replaces go', () async {
+      start();
+      final first = await files.hold(name: 'a.txt', bytes: bytes('words'));
+      final firstFile = (await files.forTurn([first.id])).states.single.file;
+      final again = await files.hold(
+        name: 'a.txt',
+        bytes: bytes('words'),
+        replaces: first.id,
+      );
+      await expectLater(files.forTurn([first.id]), throwsA(isA<RpcError>()));
+      expect((await files.forTurn([again.id])).states, hasLength(1));
+      await pumpEventQueue();
+      expect(firstFile.existsSync(), isFalse);
+    });
+
+    test('a file let go counts until it is deleted', () async {
+      start();
+      final gateway = await files.requireGateway();
+      final big = Uint8List(HermesFilesService.largestFile);
+      const room =
+          HermesFilesService.maxHeldBytes ~/ HermesFilesService.largestFile;
+      final held = [
+        for (var i = 0; i < room; i++)
+          await files.hold(name: 'chart-$i.bin', bytes: big, gateway: gateway),
+      ];
+      files.release([held.first.id]);
+      // Asked before the deletion has finished: the space is not free yet.
+      await expectLater(
+        files.hold(name: 'chart-x.bin', bytes: big, gateway: gateway),
+        throwsA(isA<RpcError>()),
+      );
+    });
+
     test('a turn is told the connection its held files go through', () async {
       start();
       final note = await files.hold(name: 'a.txt', bytes: bytes('words'));
       final turn = await files.forTurn([note.id]);
-      expect(turn.hermesService, same(current));
+      expect(turn.hermesConnection, hermesConnectionIdentity(current.config));
     });
 
     test('a file held for one connection is not sent over the next', () async {
