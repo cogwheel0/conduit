@@ -2368,7 +2368,7 @@ impl UserRow {
             .host
             .store
             .upgrade()
-            .is_some_and(|s| s.read(cx).question_edit().is_some_and(|(k, _)| k != key));
+            .is_some_and(|s| s.read(cx).edits_another_question(&key));
         if other {
             return;
         }

@@ -60,6 +60,29 @@ const _cases = <String, String>{
   'in a list item': '- item\n\n  $_plain\n\nDone.',
 };
 
+/// How many pieces of each case are sections: a cut that found none would
+/// pass every other check below.
+const _sections = <String, int>{
+  'a section on its own': 1,
+  'a section after running text': 1,
+  'a section right after text on its line': 0,
+  'text after the closing tag on its line': 1,
+  'a one-line section with words after it': 1,
+  'an unclosed section': 0,
+  'a nested section': 1,
+  'sections side by side': 3,
+  'sections split by text': 2,
+  'attributes and upper case': 1,
+  'in a backtick fence': 0,
+  'in a longer backtick fence': 0,
+  'in a tilde fence': 0,
+  'in indented code': 0,
+  'in code spans': 0,
+  'mid-line in running text': 0,
+  'escaped': 0,
+  'in a list item': 0,
+};
+
 void main() {
   group('assistantContentPieces cuts content as stored, as the renderer reads '
       'it', () {
@@ -68,6 +91,11 @@ void main() {
         final pieces = assistantContentPieces(content);
         // Lossless: the pieces are the content, byte for byte.
         expect(pieces.map((p) => p.source).join(), content);
+        expect(
+          pieces.where((p) => p.section).length,
+          _sections[name],
+          reason: 'sections cut',
+        );
         // Only what the renderer draws as a section is kept as one.
         for (final piece in pieces.where((p) => p.section)) {
           expect(

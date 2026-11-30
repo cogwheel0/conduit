@@ -2489,7 +2489,13 @@ impl ChatComposer {
         // Features.
         let code_shown = options.code_interpreter || code;
         let draft_note = notes_button && options.notes && has_text && !self.streaming;
-        let message_pair = self.message_pair && has_text && !self.streaming && !self.temporary;
+        // Not while dictating, as Send: the words still coming would be
+        // put back over the cleared field.
+        let message_pair = self.message_pair
+            && has_text
+            && !self.streaming
+            && !self.temporary
+            && !self.dictating(cx);
         // Not for a temporary chat, which the server never stores.
         let compare = options.compare_models && self.compare_ui && !self.temporary;
         if options.web_search
@@ -2810,7 +2816,7 @@ impl ChatComposer {
     /// it and clears the field once the daemon took it.
     fn message_pair(&mut self, cx: &mut Context<Self>) {
         let text = self.text(cx);
-        if !text.trim().is_empty() {
+        if !text.trim().is_empty() && !self.dictating(cx) {
             cx.emit(ChatComposerEvent::MessagePair(text));
         }
     }

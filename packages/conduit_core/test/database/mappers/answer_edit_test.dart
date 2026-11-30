@@ -133,6 +133,18 @@ void main() {
   });
 
   group('editableAnswerText', () {
+    test("keeps its first line's indentation, dropping blank lines around", () {
+      const reasoning =
+          '<details type="reasoning" done="true">\nWeighing it.\n</details>';
+      check(
+        editableAnswerText(<String, dynamic>{
+          'id': 'a1',
+          'role': 'assistant',
+          'content': '$reasoning\n\n    let x = 1;\n\nThen words.\n',
+        }),
+      ).equals('    let x = 1;\n\nThen words.');
+    });
+
     const stored =
         r'Total is $5, see [1]. Tags like <b>this</b> stay, and \* too.';
 

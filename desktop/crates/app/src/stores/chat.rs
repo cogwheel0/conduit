@@ -384,6 +384,19 @@ pub enum Role {
     Assistant,
 }
 
+/// `text` without the blank lines before it and the blank space after it,
+/// its first line's indentation kept.
+fn without_blank_edges(text: &str) -> &str {
+    let text = text.trim_end();
+    let start = text
+        .char_indices()
+        .take_while(|(_, c)| c.is_whitespace())
+        .filter(|(_, c)| *c == '\n')
+        .last()
+        .map_or(0, |(i, _)| i + 1);
+    &text[start..]
+}
+
 /// The edits open in each chat, by chat id, kept while another chat is
 /// shown: a chat opened again gets them back. Dropped when another account
 /// takes charge ([`forget_held_edits`]).
@@ -649,6 +662,10 @@ pub struct ChatStore {
     question_edit: Option<(String, String)>,
     /// A Save of the answer being edited is on its way: another waits.
     saving_answer: bool,
+    /// Bumped whenever the answer being edited is opened, asked for or
+    /// closed: a read of an answer's words that answers after another of
+    /// these opens nothing.
+    answer_edit_round: u64,
     /// A message pair is on its way: another waits.
     adding_pair: bool,
     /// Open WebUI's question or approval waiting in this chat.
@@ -731,6 +748,7 @@ impl ChatStore {
             held_epoch: 0,
             question_edit: None,
             saving_answer: false,
+            answer_edit_round: 0,
             adding_pair: false,
             prompt: None,
             prompt_busy: false,
@@ -2546,10 +2564,14 @@ impl ChatStore {
             message_id: target.to_string(),
         });
         let (asked, key, target) = (self.chat_id.clone(), key.to_string(), target.to_string());
+        self.answer_edit_round += 1;
+        let round = self.answer_edit_round;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
-                if s.chat_id != asked {
+                // Another answer was opened, asked for or closed since: its
+                // field and words are not taken over by this late read.
+                if s.chat_id != asked || s.answer_edit_round != round {
                     return;
                 }
                 match result {
@@ -2578,6 +2600,7 @@ impl ChatStore {
         cx: &mut Context<Self>,
     ) {
         if self.can_branch() && self.abilities().branch {
+            self.answer_edit_round += 1;
             self.editing_answer = Some(key.to_string());
             self.answer_target = Some(target.to_string());
             self.answer_draft = Some(stored.clone());
@@ -2589,6 +2612,7 @@ impl ChatStore {
 
     /// Closes the answer being edited, keeping it as it was.
     pub fn end_answer_edit(&mut self, cx: &mut Context<Self>) {
+        self.answer_edit_round += 1;
         self.answer_draft = None;
         self.answer_target = None;
         self.answer_original = None;
@@ -2596,6 +2620,18 @@ impl ChatStore {
             self.hold_edits(cx);
             self.rebuild(cx);
         }
+    }
+
+    /// Whether a message other than `key` is being edited: one message is
+    /// edited at a time. Not an edit left on a branch no longer shown (the
+    /// chat is read and none of its messages is that one), which does not
+    /// keep the messages shown now from being edited.
+    pub fn edits_another_question(&self, key: &str) -> bool {
+        self.question_edit.as_ref().is_some_and(|(held, _)| {
+            let left_behind =
+                self.detail.is_some() && !self.messages().iter().any(|m| m.id == *held);
+            held != key && !left_behind
+        })
     }
 
     /// The message being edited in place, and what its field holds.
@@ -2671,8 +2707,10 @@ impl ChatStore {
         else {
             return;
         };
-        let text = text.trim();
-        let stored = self.answer_original.as_deref().map(str::trim);
+        // Blank lines around the words go; the first line's indentation
+        // stays (an indented code block stays one).
+        let text = without_blank_edges(text);
+        let stored = self.answer_original.as_deref().map(without_blank_edges);
         if text.is_empty() || (Some(text) == stored && !as_copy) {
             self.end_answer_edit(cx);
         } else {
@@ -2728,6 +2766,9 @@ impl ChatStore {
                     // saved words: the answer, or the copy in its place.
                     if s.editing_answer == saved.0 {
                         s.answer_original = saved.1.clone();
+                        // Kept for when the chat is opened again, which
+                        // compares the field with these words.
+                        s.hold_edits(cx);
                     }
                     if as_copy {
                         s.follow_copy(saved.0.as_deref(), cx);
@@ -3694,10 +3735,21 @@ mod tests {
                 message("a1", "assistant", "hello"),
             ],
         ));
+        // The reply's chat is taken in, as the daemon's is: only then would
+        // the new answer open for editing.
         daemon.returns::<methods::MessagesAddPair>(conduit_protocol::MessagePairAdded {
             question_id: "u2".into(),
             answer_id: "a2".into(),
-            chat: None,
+            chat: branchable(
+                "c1",
+                vec![
+                    message("u1", "user", "hi"),
+                    message("a1", "assistant", "hello"),
+                    message("u2", "user", "And?"),
+                    message("a2", "assistant", ""),
+                ],
+            )
+            .chat,
         });
         let held = daemon.hold::<methods::MessagesAddPair>();
         let (store, _) = open(&daemon, "c1", cx);
@@ -3824,6 +3876,145 @@ mod tests {
     /// Edit opens with the answer's words as stored, not the blocks'
     /// display markdown (an escaped dollar, a citation linked), and Save
     /// with them untouched writes nothing.
+    /// An answer's words read late, after another answer was opened and
+    /// typed in, open nothing: the newer edit keeps its field and words.
+    #[gpui_kit::test]
+    fn a_late_read_of_an_answer_does_not_take_over_a_newer_edit(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello"),
+                message("u2", "user", "and?"),
+                message("a2", "assistant", "more"),
+            ],
+        ));
+        daemon.on::<methods::MessagesAnswerText>(|params| Ok(json!({"text": params["messageId"]})));
+        let held = daemon.hold_one::<methods::MessagesAnswerText>(0);
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| s.open_answer_edit("a1", "a1", cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.open_answer_edit("a2", "a2", cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.set_answer_draft("more, typed".into(), cx));
+        drop(held);
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.editing_answer(), Some("a2"));
+            assert_eq!(s.answer_draft(), Some("more, typed"));
+        });
+    }
+
+    /// A save that lands after more was typed leaves the field open on the
+    /// words saved; opened again, the chat still compares the field with
+    /// those, so putting the first words back is a change to save.
+    #[gpui_kit::test]
+    fn a_reopened_edit_compares_with_the_words_last_saved(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello"),
+            ],
+        ));
+        daemon.returns::<methods::MessagesAnswerText>(conduit_protocol::AnswerText {
+            text: Some("hello".into()),
+        });
+        daemon.returns::<methods::MessagesEditAnswer>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello there"),
+            ],
+        ));
+        let held = daemon.hold::<methods::MessagesEditAnswer>();
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| s.open_answer_edit("a1", "a1", cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            s.set_answer_draft("hello there".into(), cx);
+            s.save_answer_field("hello there", false, cx);
+        });
+        cx.run_until_parked();
+        // More is typed while the save is out.
+        store.update(cx, |s, cx| s.set_answer_draft("hello again".into(), cx));
+        held.release();
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert_eq!(s.editing_answer(), Some("a1")));
+        drop(store);
+
+        let (again, _) = open(&daemon, "c1", cx);
+        again.update(cx, |s, cx| {
+            s.set_answer_draft("hello".into(), cx);
+            s.save_answer_field("hello", false, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::MessagesEditAnswer>().len(),
+            2,
+            "the first words put back are a change from the saved ones"
+        );
+    }
+
+    /// Save keeps the first line's indentation (an answer that opens with
+    /// an indented code block keeps it), dropping only blank lines around.
+    #[gpui_kit::test]
+    fn a_saved_answer_keeps_its_first_lines_indentation(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "    let x = 1;"),
+            ],
+        ));
+        daemon.returns::<methods::MessagesAnswerText>(conduit_protocol::AnswerText {
+            text: Some("    let x = 1;".into()),
+        });
+        daemon.returns::<methods::MessagesEditAnswer>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "    let x = 2;"),
+            ],
+        ));
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| s.open_answer_edit("a1", "a1", cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            s.save_answer_field("\n    let x = 2;\n\n", false, cx)
+        });
+        cx.run_until_parked();
+        let saved = daemon.calls::<methods::MessagesEditAnswer>();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0]["text"], "    let x = 2;");
+    }
+
+    /// One message is edited at a time, among those shown: an edit left on
+    /// a branch no longer shown does not keep the others from being edited.
+    #[gpui_kit::test]
+    fn an_edit_left_on_another_branch_does_not_block_the_messages_shown(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello"),
+                message("u2", "user", "and?"),
+            ],
+        ));
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| s.set_question_edit("u1", "hi there".into(), cx));
+        store.read_with(cx, |s, _| {
+            assert!(s.edits_another_question("u2"));
+            assert!(!s.edits_another_question("u1"));
+        });
+        store.update(cx, |s, cx| s.set_question_edit("u9", "gone".into(), cx));
+        store.read_with(cx, |s, _| assert!(!s.edits_another_question("u2")));
+    }
+
     #[gpui_kit::test]
     fn edit_opens_with_the_stored_words_and_saves_nothing_untouched(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();

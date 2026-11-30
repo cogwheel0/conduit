@@ -281,11 +281,7 @@ pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut A
             let Ok(read) = store.update(cx, |s, cx| s.stored_answer_text(&ctx.target, cx)) else {
                 return;
             };
-            cx.spawn(async move |cx| {
-                let text = read.await.unwrap_or(shown);
-                let _ = pane.update(cx, |p, cx| p.save_answer_as_note(text, cx));
-            })
-            .detach();
+            let _ = pane.update(cx, |p, cx| p.save_stored_answer_as_note(read, shown, cx));
         }
         history @ (RowCommand::BranchFromHere | RowCommand::UndoLastTurn) => {
             let Some(chat_id) = store.upgrade().map(|s| s.read(cx).chat_id().to_string()) else {

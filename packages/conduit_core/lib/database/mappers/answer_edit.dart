@@ -29,10 +29,23 @@ String? editableAnswerText(Map<String, dynamic> message) {
   }
   final content = message['content'];
   if (content is! String) return '';
-  return [
-    for (final piece in assistantContentPieces(content))
-      if (!piece.section) piece.source,
-  ].join().trim();
+  return _withoutBlankEdges(
+    [
+      for (final piece in assistantContentPieces(content))
+        if (!piece.section) piece.source,
+    ].join(),
+  );
+}
+
+/// [text] without the blank lines before it and the blank space after it.
+/// Its first line's indentation stays: an indented code block stays one.
+String _withoutBlankEdges(String text) {
+  final lines = text.trimRight().split('\n');
+  var first = 0;
+  while (first < lines.length - 1 && lines[first].trim().isEmpty) {
+    first++;
+  }
+  return lines.sublist(first).join('\n');
 }
 
 /// [message] with its text replaced by [text], or null when its text cannot

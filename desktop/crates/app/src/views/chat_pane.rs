@@ -2042,6 +2042,28 @@ impl ChatPane {
         .detach();
     }
 
+    /// An answer's More › Save as Note, once its words as stored are read
+    /// (`read`; none keeps what the answer shows, `shown`). For the account
+    /// that asked only: another in charge by the time they are read gets no
+    /// note of them.
+    pub fn save_stored_answer_as_note(
+        &mut self,
+        read: gpui_kit::Task<Option<String>>,
+        shown: String,
+        cx: &mut Context<Self>,
+    ) {
+        let asked = self.stores.accounts.read(cx).scope_key();
+        cx.spawn(async move |this, cx| {
+            let text = read.await.unwrap_or(shown);
+            let _ = this.update(cx, |p, cx| {
+                if p.stores.accounts.read(cx).scope_key() == asked {
+                    p.save_answer_as_note(text, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     /// An answer's More › Save as Note: its text as a new note.
     pub fn save_answer_as_note(&mut self, text: String, cx: &mut Context<Self>) {
         if text.trim().is_empty() {
@@ -4727,6 +4749,41 @@ mod tests {
             }
         }
 
+        /// Save as Note reads the answer's words first: another account in
+        /// charge by the time they are read gets no note of them.
+        #[gpui_kit::test]
+        fn a_note_of_an_answer_is_saved_for_the_account_that_asked_only(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            stores.accounts.update(vcx, |a, cx| {
+                a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
+            });
+            vcx.run_until_parked();
+            let ask = |vcx: &mut VisualTestContext| {
+                let (words, read) = futures::channel::oneshot::channel::<Option<String>>();
+                let read = vcx
+                    .executor()
+                    .spawn(async move { read.await.ok().flatten() });
+                pane.update(vcx, |p, cx| {
+                    p.save_stored_answer_as_note(read, "As shown".into(), cx)
+                });
+                words
+            };
+            // Still Avery when the words are read: the note is saved.
+            let words = ask(vcx);
+            words.send(Some("Stored words".into())).unwrap();
+            vcx.run_until_parked();
+            assert_eq!(daemon.calls::<methods::NotesSave>().len(), 1);
+            // Blair is in charge by the time they are read: no note.
+            let words = ask(vcx);
+            stores.accounts.update(vcx, |a, cx| {
+                a.adopt(list(vec![account("b", "Blair", true, true)]), cx)
+            });
+            vcx.run_until_parked();
+            words.send(Some("Stored words".into())).unwrap();
+            vcx.run_until_parked();
+            assert_eq!(daemon.calls::<methods::NotesSave>().len(), 1);
+        }
+
         /// Another account takes over while the files are looked at: its
         /// composer gets nothing, whoever the request named.
         #[gpui_kit::test]
@@ -6613,6 +6670,25 @@ mod tests {
                 "And the peas?",
                 "another chat's words went"
             );
+
+            // The chat opened next has not heard its own models yet: no pair
+            // names the last chat's, and the words stay in the field.
+            let models = daemon.hold::<methods::ModelsList>();
+            stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+            vcx.run_until_parked();
+            set("And the leeks?", &pane, vcx);
+            let asked = daemon.calls::<methods::MessagesAddPair>().len();
+            pane.update_in(vcx, |p, window, cx| {
+                p.add_message_pair("And the leeks?".into(), window, cx)
+            });
+            vcx.run_until_parked();
+            assert_eq!(
+                daemon.calls::<methods::MessagesAddPair>().len(),
+                asked,
+                "a pair went out before the chat's own models answered"
+            );
+            assert_eq!(composer_text(&pane, vcx), "And the leeks?");
+            models.release();
         }
 
         /// `chat-a` holding `messages` (JSON), as the daemon answers it.
