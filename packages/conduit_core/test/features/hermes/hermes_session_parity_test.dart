@@ -84,9 +84,11 @@ final class _Gateway {
       sent.add((method, params));
       final result = handler?.call(method, params) ?? _answer(method, params);
       scheduleMicrotask(
-        () => socket.incoming.add(
-          jsonEncode({'jsonrpc': '2.0', 'id': id, 'result': result}),
-        ),
+        () => socket.incoming.isClosed
+            ? null
+            : socket.incoming.add(
+                jsonEncode({'jsonrpc': '2.0', 'id': id, 'result': result}),
+              ),
       );
     });
     sockets.add(socket);
@@ -443,11 +445,17 @@ void main() {
       check(dropped.transcriptChanges).isEmpty();
     });
 
+    /// Ordering: the socket drops after "Tide "; the replay of "tables
+    /// are " is out when the new socket's live "posted.", completion and
+    /// idle arrive. The live words are held and follow the replayed ones.
     test('live words that come before the missed ones follow them', () async {
       final gateway = _Gateway(epoch: 'ep-1');
       final dropped = await dropMidTurn(gateway);
-      final since = missed(gateway).take(2).toList();
+      final since = [
+        gateway.numbered('message.delta', {'text': 'tables are '}),
+      ];
       final live = [
+        gateway.numbered('message.delta', {'text': 'posted.'}),
         gateway.numbered('message.complete', {
           'text': 'Tide tables are posted.',
         }),
@@ -459,7 +467,7 @@ void main() {
         live.forEach(gateway.send);
         return {
           'events': since,
-          'latest_seq': 4,
+          'latest_seq': 3,
           'truncated': false,
           'count': since.length,
           'epoch': 'ep-1',
@@ -471,6 +479,92 @@ void main() {
 
       check(_text(events)).equals('Tide tables are posted.');
       check(events.whereType<HermesRunError>()).isEmpty();
+      check(dropped.transcriptChanges).isEmpty();
+    });
+
+    /// Ordering: the socket drops; on the new one, the replay request is
+    /// out when that socket drops too. The turn must be reconciled again
+    /// (here the second replay brings the rest), never left open.
+    test(
+      'a socket that drops again during the replay is reconciled again',
+      () async {
+        final gateway = _Gateway(epoch: 'ep-1')..running = true;
+        final dropped = await dropMidTurn(gateway);
+        final since = missed(gateway);
+        var asked = 0;
+        gateway.handler = (method, params) {
+          if (method != 'session.events.since') return null;
+          if (++asked == 1) {
+            unawaited(gateway.drop());
+            return const <String, Object?>{};
+          }
+          return {
+            'events': since,
+            'latest_seq': 6,
+            'truncated': false,
+            'count': since.length,
+            'epoch': 'ep-1',
+            'open_requests': <Object?>[],
+          };
+        };
+
+        final events = await dropped.events;
+
+        check(asked).equals(2);
+        check(_text(events)).equals('Tide tables are posted.');
+        // The first drop's gap was never filled: the history is read again.
+        check(dropped.transcriptChanges).deepEquals(['stored-1']);
+      },
+    );
+
+    /// Ordering: the replay request is out while more live events arrive
+    /// than the hold keeps; the oldest are dropped. The replay cannot bring
+    /// them back, so the history is read again when the turn ends.
+    test('held events past the bound have the history read again', () async {
+      final gateway = _Gateway(epoch: 'ep-1');
+      final dropped = await dropMidTurn(gateway);
+      gateway.handler = (method, params) {
+        if (method != 'session.events.since') return null;
+        for (var i = 0; i < 4100; i++) {
+          gateway.send(gateway.numbered('message.delta', {'text': '.'}));
+        }
+        gateway
+          ..send(gateway.numbered('message.complete', {'text': 'Done.'}))
+          ..send(gateway.numbered('session.info', {'running': false}));
+        return {
+          'events': <Object?>[],
+          'latest_seq': 2,
+          'truncated': false,
+          'count': 0,
+          'epoch': 'ep-1',
+          'open_requests': <Object?>[],
+        };
+      };
+
+      await dropped.events;
+
+      check(dropped.transcriptChanges).deepEquals(['stored-1']);
+    });
+
+    /// Ordering: a gateway without replay; on the new socket the turn's
+    /// completion and idle arrive before the resume's answer, so the turn
+    /// ends live. What the socket missed never came back: the history is
+    /// read again however the turn ended.
+    test('a turn that ends live after an unfilled gap has its history read '
+        'again', () async {
+      final gateway = _Gateway()..running = true;
+      final dropped = await dropMidTurn(gateway);
+      gateway.handler = (method, params) {
+        if (method != 'session.resume') return null;
+        gateway
+          ..send(gateway.numbered('message.complete', {'text': 'Done.'}))
+          ..send(gateway.numbered('session.info', {'running': false}));
+        return null;
+      };
+
+      await dropped.events;
+
+      check(dropped.transcriptChanges).deepEquals(['stored-1']);
     });
 
     test('reads the history again when the gateway restarted since', () async {
