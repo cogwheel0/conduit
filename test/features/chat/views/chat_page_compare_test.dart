@@ -480,6 +480,64 @@ void main() {
     expect(completions.single['toolIds'], ['kettle-tools']);
   });
 
+  // A sent prompt is pinned to the top with room below it. When its turn
+  // leaves the chat (an undo, a delete, a shorter branch), the turn before
+  // it comes back into view rather than leaving that room on screen.
+  testPage('removing the pinned turn shows the turn before it', (tester) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    await tester.runAsync(
+      () => db
+          .into(db.chats)
+          .insert(
+            ChatsCompanion.insert(
+              id: 'stored-chat',
+              title: 'A chat',
+              createdAt: 1,
+              updatedAt: 1,
+              bodySynced: const Value(true),
+            ),
+          ),
+    );
+    final firstTurn = [
+      ChatMessage(
+        id: 'user-1',
+        role: 'user',
+        content: 'Is the kettle on?',
+        timestamp: DateTime.utc(2026, 11, 3),
+      ),
+      ChatMessage(
+        id: 'assistant-1',
+        role: 'assistant',
+        content: 'It is.',
+        timestamp: DateTime.utc(2026, 11, 3),
+        model: 'alpha',
+      ),
+    ];
+    final container = await compareOnPage(
+      tester,
+      db: db,
+      ordinarySend: true,
+      transcript: firstTurn,
+    );
+    final messages = container.read(chatMessagesProvider.notifier);
+    expect(container.read(chatMessagesProvider), hasLength(4));
+    messages.finishStreaming();
+    await settle(tester);
+    final answer = find.text('It is.', findRichText: true);
+    expect(tester.getRect(answer).bottom, lessThan(0));
+
+    messages.setMessages(firstTurn);
+    await settle(tester);
+
+    final transcript = tester.getRect(
+      find.byKey(const ValueKey<String>('actual_messages')),
+    );
+    final composer = tester.getRect(find.byType(TextField));
+    final shown = tester.getRect(answer);
+    expect(shown.top, greaterThan(transcript.top + kToolbarHeight));
+    expect(shown.bottom, lessThan(composer.top));
+  });
+
   // An Open WebUI Direct turn goes through the server, which never says
   // when it reached its run: its draft is let go once the send is accepted,
   // as for any server model. Treated like a device Direct turn, it stayed
