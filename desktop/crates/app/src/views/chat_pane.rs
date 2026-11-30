@@ -1295,6 +1295,11 @@ impl ChatPane {
                             cx,
                         );
                     }
+                    ChatStoreEvent::Queued { state } => {
+                        let (text, priority) =
+                            crate::views::chat::rows::queued_announcement(*state, &l10n);
+                        conduit_components::announce::announce(text, priority, cx);
+                    }
                     ChatStoreEvent::InsertText { text } => {
                         // The composition the words were given to: written
                         // into it only while it is still the one shown.
@@ -1891,7 +1896,7 @@ impl ChatPane {
     /// The pane shows a composer: a new chat, or a chat that takes
     /// messages (a temporary or Hermes chat too). Another user's chat, or a
     /// Hermes session another Hermes app owns, shows a notice instead.
-    fn has_composer(&self, cx: &App) -> bool {
+    pub fn has_composer(&self, cx: &App) -> bool {
         !self.chat.as_ref().is_some_and(|c| {
             let s = c.store.read(cx);
             s.read_only() || s.hermes_read_only()
@@ -3303,20 +3308,30 @@ impl Render for ChatPane {
         if live_shown {
             let pane = cx.entity().downgrade();
             toolbar = toolbar.trailing(
-                IconButton::new(
-                    "live-connection",
-                    IconName::CloudOff,
-                    l10n.live_connection_details(),
-                )
-                .size(30., 16.)
-                .round()
-                .color(r.danger)
-                .tooltip(l10n.live_connection_details_title())
-                .active(self.live_anchor.is_some())
-                .on_click(Rc::new(move |e, _, cx| {
-                    let at = e.position();
-                    let _ = pane.update(cx, |p, cx| p.toggle_live(at, cx));
-                })),
+                div()
+                    .flex()
+                    .child(
+                        IconButton::new(
+                            "live-connection",
+                            IconName::CloudOff,
+                            l10n.live_connection_details(),
+                        )
+                        .size(30., 16.)
+                        .round()
+                        .color(r.danger)
+                        .tooltip(l10n.live_connection_details_title())
+                        .active(self.live_anchor.is_some())
+                        .on_click(Rc::new(move |e, _, cx| {
+                            let at = e.position();
+                            let _ = pane.update(cx, |p, cx| p.toggle_live(at, cx));
+                        })),
+                    )
+                    // Heard as it appears: the connection went down.
+                    .child(conduit_components::announce::live_text(
+                        "live-connection-down",
+                        Some(l10n.live_connection_details_message().into()),
+                        conduit_components::announce::Priority::Medium,
+                    )),
             );
         }
         let live_popover = self.live_popover(live_shown, health.as_ref(), cx);
@@ -6130,6 +6145,136 @@ mod tests {
             vcx.run_until_parked();
             assert!(attachment_names(&pane, vcx).is_empty());
             assert_eq!(composer_text(&pane, vcx), "");
+        }
+
+        /// `chat-a` holding `messages` (JSON), as the daemon answers it.
+        fn chat_a(messages: serde_json::Value) -> conduit_protocol::ChatResult {
+            serde_json::from_value(serde_json::json!({"chat": {
+                "summary": {"id": "chat-a", "title": "Seed order", "updatedAtMs": 1,
+                    "pinned": false, "archived": false, "tags": [], "shared": false,
+                    "readOnly": false},
+                "messages": messages,
+                "readOnly": false
+            }}))
+            .unwrap()
+        }
+
+        /// A question and its answer, waiting to go out as `queued` says.
+        fn queued_chat(queued: serde_json::Value) -> conduit_protocol::ChatResult {
+            chat_a(serde_json::json!([
+                {"id": "u1", "role": "user", "content": "Which beans first?", "timestampMs": 1},
+                {"id": "a1", "role": "assistant", "content": "", "timestampMs": 2,
+                    "model": "k", "streaming": true, "queued": queued}
+            ]))
+        }
+
+        /// How many announcements so far say `words`.
+        fn heard(words: &str, vcx: &mut VisualTestContext) -> usize {
+            vcx.update(|_, cx| conduit_components::announce::AnnouncementLog::texts(cx))
+                .iter()
+                .filter(|t| t.contains(words))
+                .count()
+        }
+
+        /// A send that waits for the network says so to a screen reader as
+        /// its answer's banner shows (A-B3: NVDA and Orca said nothing).
+        #[gpui_kit::test]
+        fn an_answer_queued_offline_is_announced(cx: &mut TestAppContext) {
+            let (daemon, stores, _pane, vcx) = bench(cx);
+            vcx.update(|_, cx| conduit_components::announce::AnnouncementLog::install(cx));
+            daemon.returns::<methods::ChatsGet>(queued_chat(serde_json::json!({"offline": true})));
+            stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+            vcx.run_until_parked();
+            let l10n = crate::l10n::L10n::new("en");
+            assert_eq!(heard(&l10n.chat_queued_offline_title(), vcx), 1);
+        }
+
+        /// A queued answer scrolled out of view and back is not heard again:
+        /// its banner comes back, but nothing about it changed.
+        #[gpui_kit::test]
+        fn a_queued_answer_scrolled_away_and_back_is_heard_once(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            vcx.simulate_resize(gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(600.)));
+            vcx.update(|_, cx| conduit_components::announce::AnnouncementLog::install(cx));
+            let long = "Beans need room to climb, so give each row a trellis. ".repeat(14);
+            let mut messages: Vec<serde_json::Value> = (0..30)
+                .flat_map(|i| {
+                    [
+                        serde_json::json!({"id": format!("u{i}"), "role": "user",
+                            "content": format!("Row {i}: {long}"), "timestampMs": 2 * i}),
+                        serde_json::json!({"id": format!("a{i}"), "role": "assistant",
+                            "content": "", "timestampMs": 2 * i + 1, "model": "k"}),
+                    ]
+                })
+                .collect();
+            messages.push(serde_json::json!({"id": "u99", "role": "user",
+                "content": "And the peas?", "timestampMs": 100}));
+            messages.push(
+                serde_json::json!({"id": "a99", "role": "assistant", "content": "",
+                "timestampMs": 101, "model": "k", "streaming": true,
+                "queued": {"offline": true}}),
+            );
+            daemon.returns::<methods::ChatsGet>(chat_a(serde_json::Value::Array(messages)));
+            stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+            vcx.run_until_parked();
+            let l10n = crate::l10n::L10n::new("en");
+            let words = l10n.chat_queued_offline_title();
+            assert_eq!(heard(&words, vcx), 1, "not heard as it showed");
+            let transcript =
+                pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().transcript.clone());
+            transcript.update(vcx, |t, cx| {
+                t.stop_following();
+                t.list_state().scroll_to(gpui_kit::ListOffset {
+                    item_ix: 0,
+                    offset_in_item: gpui_kit::px(0.),
+                });
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            transcript.update(vcx, |t, cx| t.scroll_to_end(cx));
+            vcx.run_until_parked();
+            assert_eq!(heard(&words, vcx), 1, "heard again after scrolling back");
+        }
+
+        /// A queued answer whose send fails, which a refresh of the stored
+        /// chat brings, is heard failing once, in its banner's words.
+        #[gpui_kit::test]
+        fn a_queued_answer_that_fails_on_a_refresh_is_heard_once(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            vcx.update(|_, cx| conduit_components::announce::AnnouncementLog::install(cx));
+            daemon.returns::<methods::ChatsGet>(queued_chat(serde_json::json!({})));
+            stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+            vcx.run_until_parked();
+            let l10n = crate::l10n::L10n::new("en");
+            assert_eq!(heard(&l10n.chat_queued_pending_title(), vcx), 1);
+            daemon.returns::<methods::ChatsGet>(queued_chat(
+                serde_json::json!({"failed": true, "error": "The provider is busy."}),
+            ));
+            let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
+            let refresh = |vcx: &mut VisualTestContext| {
+                store.update(vcx, |s, cx| {
+                    s.on_event(
+                        &conduit_protocol::Event::ChatsChanged(conduit_protocol::ChatsChanged {
+                            chat_id: Some("chat-a".into()),
+                        }),
+                        cx,
+                    )
+                });
+                vcx.run_until_parked();
+            };
+            refresh(vcx);
+            assert_eq!(
+                heard(&l10n.chat_queued_failed_title(), vcx),
+                1,
+                "the failure"
+            );
+            refresh(vcx);
+            assert_eq!(
+                heard(&l10n.chat_queued_failed_title(), vcx),
+                1,
+                "told twice"
+            );
+            assert_eq!(heard(&l10n.chat_queued_pending_title(), vcx), 1);
         }
 
         #[gpui_kit::test]

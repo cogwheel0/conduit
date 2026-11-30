@@ -372,7 +372,7 @@ impl RenderOnce for ApprovalCard {
                                 .id(ElementId::Name(format!("approval-option-{id}-{i}").into()))
                                 .role(Role::RadioButton)
                                 .aria_label(o.label.clone())
-                                .aria_selected(on)
+                                .aria_toggled(gpui_kit::Toggled::from(on))
                                 .aria_position_in_set(i + 1)
                                 .aria_size_of_set(count)
                                 .when(on && focused, |d| d.aria_active_descendant())
@@ -472,7 +472,7 @@ impl RenderOnce for ApprovalCard {
                             Some(d) => SharedString::from(format!("{label}. {d}")),
                             None => label.clone(),
                         })
-                        .aria_selected(on)
+                        .aria_toggled(gpui_kit::Toggled::from(on))
                         .aria_position_in_set(i + 1)
                         .aria_size_of_set(count)
                         .when(on && focused, |d| d.aria_active_descendant())

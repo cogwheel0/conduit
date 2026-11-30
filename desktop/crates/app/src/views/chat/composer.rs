@@ -5288,6 +5288,31 @@ mod tests {
         }
     }
 
+    /// The dictation notice (the microphone refused, say) is heard as it
+    /// appears, as the voice call's is (A-B2: it was a silent alert).
+    #[gpui_kit::test]
+    fn a_dictation_notice_is_announced(cx: &mut TestAppContext) {
+        use crate::stores::dictation::{DictationStore, Notice};
+        use conduit_components::announce::AnnouncementLog;
+        let (view, cx, _) = composer(cx);
+        cx.update(|_, cx| AnnouncementLog::install(cx));
+        let dictation = cx.new(|_| DictationStore::new(FakeDaemon::new().rpc(), None));
+        cx.update(|window, cx| {
+            view.update(cx, |c, cx| c.set_dictation(dictation.clone(), window, cx))
+        });
+        dictation.update(cx, |d, cx| {
+            d.notice = Some(Notice::MicrophoneDenied);
+            cx.notify()
+        });
+        cx.run_until_parked();
+        let said = dictation_view::notice_text(&Notice::MicrophoneDenied, &L10n::new("en"));
+        let heard = cx.update(|_, cx| AnnouncementLog::texts(cx));
+        assert!(
+            heard.iter().any(|t| t.as_ref() == said),
+            "not announced: {heard:?}"
+        );
+    }
+
     /// Dictation does not start while the draft is read.
     #[gpui_kit::test]
     fn dictation_cannot_start_while_the_draft_is_read(cx: &mut TestAppContext) {

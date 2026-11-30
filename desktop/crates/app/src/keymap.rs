@@ -318,6 +318,12 @@ pub fn describe(stroke: &KeyStroke, mac: bool) -> String {
     parts.join("+")
 }
 
+/// `stroke` as this OS writes it beside a control (`⌘S` on the Mac,
+/// `Ctrl+S` elsewhere).
+pub fn shown(stroke: &KeyStroke) -> String {
+    describe(stroke, KeyOs::CURRENT.is_mac())
+}
+
 fn describe_key(key: &str, mac: bool) -> String {
     if !mac && is_function_key(key) {
         return key.to_uppercase();

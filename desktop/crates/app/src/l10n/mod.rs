@@ -209,6 +209,12 @@ impl ActiveL10n for App {
     }
 }
 
+/// `mac` on the Mac; on Windows and Linux `pc`, the same words with "this
+/// computer" for "this Mac".
+pub fn mac_or_pc(mac: String, pc: String) -> String {
+    if cfg!(target_os = "macos") { mac } else { pc }
+}
+
 /// The index of `key` in the generated tables.
 pub fn key_index(key: &str) -> Option<usize> {
     KEYS.binary_search(&key).ok()

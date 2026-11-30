@@ -112,6 +112,7 @@ pub fn open_window_clear_root<V: Render>(
     if options.app_id.is_none() {
         options.app_id = cx.try_global::<WindowAppId>().map(|id| id.0.clone());
     }
+    let shown = options.show;
     let mut built = None;
     let window = cx.open_window(options, |window, cx| {
         // Keyboard focus moving into a scrolled list brings the control into
@@ -121,6 +122,12 @@ pub fn open_window_clear_root<V: Render>(
         built = Some(view.clone());
         cx.new(|cx| gpui_kit::base::Root::new(view, window, cx).bg(gpui_kit::transparent_black()))
     })?;
+    // Its content was centred in the work area: its frame stays inside it.
+    if shown {
+        let _ = window.update(cx, |_, window, cx| {
+            crate::frame::keep_inside_work_area(window, cx)
+        });
+    }
     Ok((
         window.into(),
         built.expect("open_window ran its build closure"),

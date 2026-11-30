@@ -102,6 +102,7 @@ pub fn sync(cx: &mut App) {
             log::info!("windows: a session; the main window takes over");
             crate::open_main(cx);
             crate::activate_main_window(cx);
+            take_over(cx);
             close_setup(cx);
         }
         Front::Setup if crate::main_window_alive(cx) => {
@@ -116,6 +117,20 @@ pub fn sync(cx: &mut App) {
         }
         _ => {}
     }
+}
+
+/// The main window, just opened for a session, has the keyboard where its
+/// chat is typed ([`crate::views::main_window::MainWindow::take_over`]).
+fn take_over(cx: &mut App) {
+    let Some(state) = cx.try_global::<AppState>() else {
+        return;
+    };
+    let (Some(handle), Some(view)) = (state.main_window, state.main_view.clone()) else {
+        return;
+    };
+    let _ = handle.update(cx, |_, window, cx| {
+        view.update(cx, |v, cx| v.take_over(window, cx))
+    });
 }
 
 /// Opens (or raises) the window the app fronts with now.

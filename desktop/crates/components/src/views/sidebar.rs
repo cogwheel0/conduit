@@ -44,6 +44,15 @@ pub struct RowState {
     pub keyboard: bool,
 }
 
+/// Whether a row tells screen readers it is selected. On Linux, only while
+/// its list has keyboard focus: Orca moves its own focus to a tree's newly
+/// selected row wherever the keyboard is (a new chat's first send selected
+/// it in the sidebar, and Orca left the composer), so there an unfocused
+/// list's selection (the open chat) is drawn but not said.
+pub fn spoken_selection(selected: bool, list_focused: bool) -> bool {
+    selected && (list_focused || !cfg!(target_os = "linux"))
+}
+
 /// A hover action on a chat row.
 #[derive(Clone)]
 pub struct RowAction {
@@ -349,7 +358,7 @@ pub fn chat_row(
         .role(Role::TreeItem)
         .aria_label(SharedString::from(label))
         .aria_description(chat.time_spoken.clone())
-        .aria_selected(state.selected)
+        .aria_selected(spoken_selection(state.selected, state.keyboard))
         .h(px(m.row_height))
         .pl(px(ROW_CONTENT_INSET + indent))
         .pr(px(ROW_CONTENT_INSET))
@@ -469,7 +478,7 @@ pub fn folder_row(
         .aria_label(label)
         .when(count.is_some(), |d| d.aria_description(count_label))
         .aria_expanded(expanded)
-        .aria_selected(state.selected)
+        .aria_selected(spoken_selection(state.selected, state.keyboard))
         .h(px(m.row_height))
         .pl(px(ROW_CONTENT_INSET + indent))
         .pr(px(ROW_CONTENT_INSET))
@@ -684,7 +693,7 @@ pub fn area_header(
         .aria_level(2)
         .aria_label(label.clone())
         .aria_expanded(expanded)
-        .aria_selected(state.selected)
+        .aria_selected(spoken_selection(state.selected, state.keyboard))
         .h(px(SECTION_HEADER_HEIGHT))
         .pl(px(ROW_CONTENT_INSET))
         .pr(px(ROW_CONTENT_INSET))
@@ -747,7 +756,7 @@ pub fn item_row(line: &ItemLine, state: RowState, t: &ConduitTheme) -> Stateful<
         .id(ElementId::Name(format!("item-{}", line.id).into()))
         .role(Role::TreeItem)
         .aria_label(SharedString::from(label))
-        .aria_selected(state.selected)
+        .aria_selected(spoken_selection(state.selected, state.keyboard))
         .h(px(m.row_height))
         .pl(px(ROW_CONTENT_INSET))
         .pr(px(ROW_CONTENT_INSET))
@@ -916,7 +925,7 @@ pub fn face_row(
         .id(ElementId::Name(format!("item-{}", line.id).into()))
         .role(Role::TreeItem)
         .aria_label(SharedString::from(label))
-        .aria_selected(state.selected)
+        .aria_selected(spoken_selection(state.selected, state.keyboard))
         .h(px(m.row_height))
         .pl(px(ROW_CONTENT_INSET))
         .pr(px(ROW_CONTENT_INSET))
@@ -966,7 +975,7 @@ pub fn more_row(
         .id(ElementId::Name(format!("more-{id}").into()))
         .role(Role::TreeItem)
         .aria_label(label.clone())
-        .aria_selected(state.selected)
+        .aria_selected(spoken_selection(state.selected, state.keyboard))
         .h(px(t.metrics.row_height))
         .pl(px(ROW_CONTENT_INSET + ROW_STATUS_GUTTER))
         .pr(px(ROW_CONTENT_INSET))
