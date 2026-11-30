@@ -139,6 +139,9 @@ impl InterfaceStore {
                     Ok(settings) => {
                         s.error = None;
                         s.confirmed = settings;
+                        // A read that started before this save answers with
+                        // the copy from before it: dropped.
+                        s.fetch_round += 1;
                     }
                     Err(e) => {
                         log::warn!("settings.setInterface: {e}");
@@ -207,25 +210,36 @@ pub fn wire(stores: &Stores, cx: &mut App) {
         .update(cx, |c, _| c.subscribe("interface", EVENTS, vec![]));
     let s = stores.interface.clone();
     cx.subscribe(&stores.connection, move |_, event, cx| {
-        use super::connection::ConnectionEvent;
-        match event {
-            ConnectionEvent::Connected { .. } | ConnectionEvent::Gap => {
-                s.update(cx, |s, cx| s.refresh(cx));
-            }
-            ConnectionEvent::Daemon(event) => match event.as_ref() {
-                conduit_protocol::Event::SettingsInterfaceChanged => {
-                    s.update(cx, |s, cx| s.refresh(cx));
-                }
-                conduit_protocol::Event::AccountsChanged(_)
-                | conduit_protocol::Event::AuthChanged => {
-                    s.update(cx, |s, cx| s.account_changed(cx));
-                }
-                _ => {}
-            },
-            ConnectionEvent::LocalDataReset { .. } => {}
-        }
+        s.update(cx, |s, cx| s.on_connection(event, cx));
     })
     .detach();
+}
+
+impl InterfaceStore {
+    /// What the connection says. Anything after which another account may
+    /// be in charge, or the daemon may have lost track of which (a new
+    /// daemon session, a reconnect, events lost, local data reset, an
+    /// account or sign-in change), drops the last account's settings
+    /// before they are read again: a failed read never leaves them in
+    /// force. Another window's change only reads them again.
+    pub fn on_connection(
+        &mut self,
+        event: &super::connection::ConnectionEvent,
+        cx: &mut Context<Self>,
+    ) {
+        use super::connection::ConnectionEvent;
+        match event {
+            ConnectionEvent::Connected { .. }
+            | ConnectionEvent::Gap
+            | ConnectionEvent::LocalDataReset { .. } => self.account_changed(cx),
+            ConnectionEvent::Daemon(event) => match event.as_ref() {
+                conduit_protocol::Event::SettingsInterfaceChanged => self.refresh(cx),
+                conduit_protocol::Event::AccountsChanged(_)
+                | conduit_protocol::Event::AuthChanged => self.account_changed(cx),
+                _ => {}
+            },
+        }
+    }
 }
 
 #[cfg(test)]
@@ -384,5 +398,65 @@ mod tests {
         save.release();
         cx.run_until_parked();
         assert!(store.read_with(cx, |s, _| s.settings().widescreen_mode));
+    }
+
+    /// A gap in the daemon's events (or a reconnect) may come with another
+    /// account: its settings never stay in force when the read after fails.
+    #[gpui_kit::test]
+    fn a_gap_never_keeps_the_last_settings_when_the_read_fails(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::SettingsInterface>(InterfaceSettingsDto {
+            available: true,
+            response_auto_playback: true,
+            ..Default::default()
+        });
+        let store = cx.new(|_| InterfaceStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        daemon.on::<methods::SettingsInterface>(|_| Err(refused()));
+        store.update(cx, |s, cx| {
+            s.on_connection(&crate::stores::connection::ConnectionEvent::Gap, cx)
+        });
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(!s.settings().available);
+            assert!(!s.settings().response_auto_playback);
+        });
+    }
+
+    /// A read that started before a change, answering after the change was
+    /// saved, never puts the old value back.
+    #[gpui_kit::test]
+    fn a_read_from_before_a_saved_change_is_dropped(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::SettingsInterface>(InterfaceSettingsDto {
+            available: true,
+            ..Default::default()
+        });
+        daemon.returns::<methods::SettingsSetInterface>(InterfaceSettingsDto {
+            available: true,
+            widescreen_mode: true,
+            ..Default::default()
+        });
+        let store = cx.new(|_| InterfaceStore::new(daemon.rpc()));
+        let read = daemon.hold::<methods::SettingsInterface>();
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            s.set(
+                InterfaceSettingsPatch {
+                    widescreen_mode: Some(true),
+                    ..Default::default()
+                },
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        read.release();
+        cx.run_until_parked();
+        assert!(
+            store.read_with(cx, |s, _| s.settings().widescreen_mode),
+            "the read from before the save put the old value back"
+        );
     }
 }

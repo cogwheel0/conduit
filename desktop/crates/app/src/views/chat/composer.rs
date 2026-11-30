@@ -4730,9 +4730,9 @@ impl Render for ChatComposer {
                         }
                         ClipboardEntry::String(text) => {
                             let (text, name) = (text.text().to_string(), file_name.clone());
-                            if paste_store.update(cx, |c, cx| {
-                                c.paste_text(&text, &interface, name, cx)
-                            }) {
+                            if paste_store
+                                .update(cx, |c, cx| c.paste_text(&text, &interface, name, cx))
+                            {
                                 used = true;
                             }
                         }
