@@ -2374,12 +2374,11 @@ impl UserRow {
         }
         // An edit the chat kept (this row was made again, the chat was
         // opened again, or its send was refused) comes back as it was.
-        let kept = self.host.store.upgrade().and_then(|s| {
-            s.read(cx)
-                .question_edit()
-                .filter(|(k, _)| *k == key)
-                .map(|(_, text)| text.to_string())
-        });
+        let kept = self
+            .host
+            .store
+            .upgrade()
+            .and_then(|s| s.read(cx).kept_question_edit(&key).map(str::to_string));
         let text = kept.unwrap_or_else(|| self.item.text.clone());
         let _ = self
             .host

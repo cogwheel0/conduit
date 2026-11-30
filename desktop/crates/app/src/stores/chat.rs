@@ -418,6 +418,7 @@ pub struct Edits {
     answer_original: Option<String>,
     answer_draft: Option<String>,
     question: Option<(String, String)>,
+    parked_questions: HashMap<String, String>,
 }
 
 /// Another account is in charge: no chat's open edits carry over, and no
@@ -660,6 +661,10 @@ pub struct ChatStore {
     held_epoch: u64,
     /// A message being edited in place, with what its field holds now.
     question_edit: Option<(String, String)>,
+    /// What was typed in the edits of messages on a branch no longer shown,
+    /// by message: kept until Edit opens that message again or its edit
+    /// ends. One message is edited at a time; these wait their turn.
+    parked_questions: HashMap<String, String>,
     /// A Save of the answer being edited is on its way: another waits.
     saving_answer: bool,
     /// Bumped whenever the answer being edited is opened, asked for or
@@ -747,6 +752,7 @@ impl ChatStore {
             answer_draft: None,
             held_epoch: 0,
             question_edit: None,
+            parked_questions: HashMap::new(),
             saving_answer: false,
             answer_edit_round: 0,
             adding_pair: false,
@@ -777,6 +783,7 @@ impl ChatStore {
             store.answer_original = held.answer_original;
             store.answer_draft = held.answer_draft;
             store.question_edit = held.question;
+            store.parked_questions = held.parked_questions;
         }
         store.resubscribe(cx);
         store.fetch(cx);
@@ -2643,14 +2650,35 @@ impl ChatStore {
 
     /// Message `key`'s field holds `text`.
     pub fn set_question_edit(&mut self, key: &str, text: String, cx: &mut Context<Self>) {
+        // Another message's edit (left on a branch no longer shown, or it
+        // would have kept this one from opening) keeps its words aside.
+        if let Some((held, words)) = self.question_edit.take()
+            && held != key
+        {
+            self.parked_questions.insert(held, words);
+        }
+        self.parked_questions.remove(key);
         self.question_edit = Some((key.to_string(), text));
         self.hold_edits(cx);
     }
 
+    /// What was typed in message `key`'s edit and kept: the edit open now,
+    /// or one set aside while its message was not shown.
+    pub fn kept_question_edit(&self, key: &str) -> Option<&str> {
+        match &self.question_edit {
+            Some((held, words)) if held == key => Some(words),
+            _ => self.parked_questions.get(key).map(String::as_str),
+        }
+    }
+
     /// Message `key` is no longer edited (sent, or cancelled).
     pub fn end_question_edit(&mut self, key: &str, cx: &mut Context<Self>) {
-        if self.question_edit.as_ref().is_some_and(|(k, _)| k == key) {
+        let parked = self.parked_questions.remove(key).is_some();
+        let open = self.question_edit.as_ref().is_some_and(|(k, _)| k == key);
+        if open {
             self.question_edit = None;
+        }
+        if open || parked {
             self.hold_edits(cx);
         }
     }
@@ -2664,6 +2692,7 @@ impl ChatStore {
             answer_original: self.answer_original.clone(),
             answer_draft: self.answer_draft.clone(),
             question: self.question_edit.clone(),
+            parked_questions: self.parked_questions.clone(),
         };
         let all = cx.default_global::<HeldEdits>();
         // Made under an account no longer in charge: nothing of it is kept.
@@ -4013,6 +4042,26 @@ mod tests {
         });
         store.update(cx, |s, cx| s.set_question_edit("u9", "gone".into(), cx));
         store.read_with(cx, |s, _| assert!(!s.edits_another_question("u2")));
+        // Its words are kept aside while a message shown is edited, and
+        // come back when Edit opens it again; ending an edit drops its own.
+        store.update(cx, |s, cx| {
+            s.set_question_edit("u2", "and then?".into(), cx)
+        });
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.kept_question_edit("u9"), Some("gone"));
+            assert_eq!(s.kept_question_edit("u2"), Some("and then?"));
+        });
+        store.update(cx, |s, cx| s.end_question_edit("u2", cx));
+        drop(store);
+        let (again, _) = open(&daemon, "c1", cx);
+        again.read_with(cx, |s, _| {
+            assert_eq!(
+                s.kept_question_edit("u9"),
+                Some("gone"),
+                "kept with the chat"
+            );
+            assert_eq!(s.kept_question_edit("u2"), None);
+        });
     }
 
     #[gpui_kit::test]
