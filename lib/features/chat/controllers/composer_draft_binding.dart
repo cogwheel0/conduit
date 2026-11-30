@@ -159,7 +159,7 @@ class ComposerDraftBinding {
         _queued = cached == null ? saved ?? '' : null;
       }
     } catch (_) {
-      if (_current(next, version)) {
+      if (_current(next, version) && revision == _revision) {
         _loadFailed = true;
         _report(next, loading: true);
       }
@@ -212,6 +212,34 @@ class ComposerDraftBinding {
         unawaited(_save());
       }
     });
+  }
+
+  /// Replaces [target]'s input with [text] once any pending switch to [target]
+  /// has saved the outgoing chat. Drops the prefill if the composer has moved
+  /// on to another chat.
+  Future<bool> applyPrefill(ComposerDraftContext target, String text) async {
+    // Let a pending provider bind finish its outgoing input snapshot first.
+    await Future<void>.value();
+    if (_disposed) return false;
+    final current = _context;
+    if (current == null ||
+        _requested != current ||
+        current.temporary != target.temporary ||
+        composerDraftKey(current) != composerDraftKey(target)) {
+      return false;
+    }
+    _restoring = true;
+    try {
+      _controller.replacePlainText(text);
+      _observed = _controller.snapshotDraft();
+    } finally {
+      _restoring = false;
+    }
+    _revision++;
+    _edited = true;
+    _loadFailed = false;
+    await _save();
+    return true;
   }
 
   /// A late dictation result belongs to the input that started it. Keep a

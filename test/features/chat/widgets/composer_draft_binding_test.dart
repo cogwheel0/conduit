@@ -6,6 +6,7 @@ import 'package:conduit/features/chat/widgets/mention_text_controller.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _Store extends ComposerDraftStore {
@@ -482,6 +483,78 @@ void main() {
       );
       expect(controller.text, isEmpty);
       expect(clearedAccount.values, isEmpty);
+    },
+  );
+
+  test(
+    'prefill during a pending chat switch keeps the source draft and fills the destination',
+    () async {
+      final source = context('chat-1');
+      final newChat = (
+        owner: source.owner,
+        scope: 'new:',
+        chatId: '',
+        store: store as ComposerDraftStore?,
+        temporary: false,
+      );
+      store.values[''] = snapshot('Older unsent new-chat draft');
+      await binding.bind(source);
+      controller.text = 'Existing source draft';
+      await binding.flush();
+
+      final switching = binding.bind(newChat);
+      final prefilling = binding.applyPrefill(newChat, 'Handoff prompt');
+      await Future.wait([switching, prefilling]);
+
+      expect(await prefilling, isTrue);
+      expect(controller.text, 'Handoff prompt');
+      expect(
+        controller.selection,
+        const TextSelection.collapsed(offset: 'Handoff prompt'.length),
+      );
+      expect(store.values['chat-1'], snapshot('Existing source draft'));
+      expect(store.values[''], snapshot('Handoff prompt'));
+
+      await binding.bind(source);
+      expect(controller.text, 'Existing source draft');
+      await binding.bind(newChat);
+      expect(controller.text, 'Handoff prompt');
+    },
+  );
+
+  test(
+    'prefill is dropped if the composer switches away before it applies',
+    () async {
+      final source = context('chat-1');
+      final other = context('chat-2');
+      final newChat = (
+        owner: source.owner,
+        scope: 'new:',
+        chatId: '',
+        store: store as ComposerDraftStore?,
+        temporary: false,
+      );
+      store.values['chat-2'] = snapshot('Other chat draft');
+      await binding.bind(source);
+      controller.text = 'Existing source draft';
+      await binding.flush();
+
+      final switchingToNew = binding.bind(newChat);
+      final prefilling = binding.applyPrefill(newChat, 'Stale handoff prompt');
+      final switchingToOther = binding.bind(other);
+      await Future.wait([switchingToNew, prefilling, switchingToOther]);
+
+      expect(await prefilling, isFalse);
+      expect(controller.text, 'Other chat draft');
+      expect(store.values['chat-1'], snapshot('Existing source draft'));
+      expect(store.values['chat-2'], snapshot('Other chat draft'));
+      expect(store.values[''], isNull);
+
+      expect(
+        await binding.applyPrefill(newChat, 'Late handoff prompt'),
+        isFalse,
+      );
+      expect(controller.text, 'Other chat draft');
     },
   );
 }

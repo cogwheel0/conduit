@@ -747,10 +747,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       if (!mounted || _isDeactivated) return;
       final text = ref.read(prefilledInputTextProvider);
       if (text != null && text.isNotEmpty) {
-        _controller.text = text;
-        _controller.selection = TextSelection.collapsed(offset: text.length);
+        final target = ref.read(composerDraftContextProvider);
         // Clear after applying so it doesn't re-apply on rebuilds
         ref.read(prefilledInputTextProvider.notifier).clear();
+        unawaited(_draftBinding?.applyPrefill(target, text));
       }
     });
 
@@ -3692,15 +3692,14 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     ref.listen<String?>(prefilledInputTextProvider, (previous, next) {
       final incoming = next?.trim();
       if (incoming == null || incoming.isEmpty) return;
+      final target = ref.read(composerDraftContextProvider);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || _isDeactivated) return;
-        _controller.text = incoming;
-        _controller.selection = TextSelection.collapsed(
-          offset: incoming.length,
-        );
+        if (ref.read(prefilledInputTextProvider) != next) return;
         try {
           ref.read(prefilledInputTextProvider.notifier).clear();
         } catch (_) {}
+        unawaited(_draftBinding?.applyPrefill(target, incoming));
       });
     });
     ref.listen<ComposerTextInsertion?>(composerTextInsertionProvider, (
