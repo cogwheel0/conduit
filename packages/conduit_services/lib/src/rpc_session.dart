@@ -631,6 +631,10 @@ class RpcSession {
       (_) => _need(_profile).removeImage(),
     );
     _on(
+      ConduitMethodSpecs.profileSetStatus,
+      (p) => _need(_profile).setStatus(p),
+    );
+    _on(
       ConduitMethodSpecs.profileChangePassword,
       (p) => _need(_profile).changePassword(p),
     );
@@ -836,6 +840,7 @@ class RpcSession {
       ConduitMethodSpecs.chatsUnshare,
       (ref) => _requireChats().unshare(ref.id),
     );
+    _on(ConduitMethodSpecs.chatsShared, (_) => _requireChats().sharedChats());
     _on(ConduitMethodSpecs.chatsBulk, (r) => _requireChats().bulk(r));
     _on(
       ConduitMethodSpecs.chatsSetSystemPrompt,

@@ -137,6 +137,7 @@ ChatMenuAbilities chatMenuAbilitiesOf(
       markUnread: offered.markUnread,
       generateTitle: offered.generateTitle,
       export: offered.export,
+      tags: offered.tags,
     );
   } on Object {
     return const ChatMenuAbilities();
@@ -1883,6 +1884,54 @@ final class ChatsService {
         permission: WorkspaceGrantPermission.read,
       ),
   ];
+
+  /// The chats the account has made a link for, newest first, each with
+  /// its link. Open WebUI answers a page at a time; they are read until a
+  /// page comes back short.
+  Future<SharedChatList> sharedChats() async {
+    // LibreChat's links are listed on its own site; this is Open WebUI's.
+    if (_container.read(primaryAccountKindProvider) ==
+        PrimaryAccountKind.libreChat) {
+      throw const RpcError(
+        code: ConduitErrorCodes.unsupported,
+        debugMessage: 'shared chats are listed for Open WebUI accounts',
+      );
+    }
+    final api = _api;
+    final chats = <SharedChatDto>[];
+    final seen = <String>{};
+    for (var page = 1; page <= _sharedPagesMax; page++) {
+      final rows = await api.getSharedChats(page: page);
+      if (!identical(_container.read(apiServiceProvider), api)) {
+        throw const RpcError(
+          code: ConduitErrorCodes.sessionExpired,
+          debugMessage: 'the account changed while its links were read',
+        );
+      }
+      for (final row in rows) {
+        final chatId = '${row['chat_id'] ?? row['id'] ?? ''}';
+        if (chatId.isEmpty || !seen.add(chatId)) continue;
+        final shareId = '${row['share_id'] ?? ''}';
+        chats.add(
+          SharedChatDto(
+            chatId: chatId,
+            title: '${row['title'] ?? ''}',
+            url: shareId.isEmpty ? null : _shareUrl(shareId),
+            // Epoch seconds from the server.
+            updatedAtMs: ((row['updated_at'] as num?) ?? 0).toInt() * 1000,
+          ),
+        );
+      }
+      if (rows.length < _sharedPageSize) break;
+    }
+    return SharedChatList(chats: chats);
+  }
+
+  /// Open WebUI's page of shared chats.
+  static const int _sharedPageSize = 60;
+
+  /// Pages read at most: 3,000 links.
+  static const int _sharedPagesMax = 50;
 
   Future<ChatShare> unshare(String id) async {
     if (_moved(id) case final moved?) id = await moved;
