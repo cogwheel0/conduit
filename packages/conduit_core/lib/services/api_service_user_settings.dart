@@ -34,6 +34,24 @@ mixin _UserSettingsApi on _ApiServiceBase {
     return <String, dynamic>{};
   }
 
+  /// The account's own settings, without the server's Interface defaults
+  /// that Open WebUI 0.13 merges into `ui` otherwise (`raw=true`, as its web
+  /// client reads them before a save; an older server, which merges
+  /// nothing, ignores it). What a save starts from, so those defaults are
+  /// never written back as the account's choices.
+  Future<Map<String, dynamic>> getRawUserSettings({
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    _traceApi('Fetching raw user settings');
+    final response = await _dio.get(
+      '/api/v1/users/user/settings',
+      queryParameters: const <String, dynamic>{'raw': 'true'},
+      options: _withAuthSnapshot(Options(), authSnapshot),
+    );
+    final data = response.data;
+    return data is Map<String, dynamic> ? data : <String, dynamic>{};
+  }
+
   Future<void> updateUserSettings(
     Map<String, dynamic> settings, {
     ApiAuthSnapshot? authSnapshot,
@@ -175,8 +193,11 @@ mixin _UserSettingsApi on _ApiServiceBase {
   }) {
     authSnapshot ??= captureAuthSnapshot();
     return serializeUserSettingsMutation(() async {
+      // The account's own values, as the web client reads them before a
+      // save: the server's defaults merged in would be written back as the
+      // account's choices.
       final settings = _deepCloneJsonMap(
-        await getUserSettings(authSnapshot: authSnapshot),
+        await getRawUserSettings(authSnapshot: authSnapshot),
       );
       final ui = _coerceJsonMap(settings['ui']) ?? <String, dynamic>{};
       settings['ui'] = change.applyTo(ui);
@@ -205,15 +226,14 @@ mixin _UserSettingsApi on _ApiServiceBase {
     final authSnapshot = captureAuthSnapshot();
     return serializeUserSettingsMutation(() async {
       final settings = _deepCloneJsonMap(
-        await getUserSettings(authSnapshot: authSnapshot),
+        await getRawUserSettings(authSnapshot: authSnapshot),
       );
       final ui = _coerceJsonMap(settings['ui']) ?? <String, dynamic>{};
-      // The defaults as they apply now: `ui.params` when present (an
-      // empty one included), else the legacy root `params` it replaces.
+      // The defaults as they apply now, as the reader resolves them
+      // (`openWebUiGlobalParamsFromSettings`): an object in `ui.params` (an
+      // empty one included), else the legacy root `params`, which stays.
       final params = <String, dynamic>{
-        ...?_coerceJsonMap(
-          ui.containsKey('params') ? ui['params'] : settings['params'],
-        ),
+        ...?(_coerceJsonMap(ui['params']) ?? _coerceJsonMap(settings['params'])),
         ...set,
       };
       for (final key in remove) {

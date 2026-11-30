@@ -112,4 +112,78 @@ void main() {
       (server.settings['ui'] as Map<String, dynamic>)['params'] as Map,
     ).deepEquals({'temperature': 0.9, 'seed': 11});
   });
+
+  test("the server's Interface defaults are never written back as the "
+      "account's own choices", () async {
+    final server = FakeUserSettingsServer(<String, dynamic>{
+      'ui': <String, dynamic>{'theme': 'dark'},
+    })..interfaceDefaults = <String, dynamic>{'chatBubble': false};
+    final api = _api(server);
+
+    final saved = await api.updateUserInterfaceSettings(
+      const InterfaceSettingsChange(
+        switches: <InterfaceSwitch, bool>{InterfaceSwitch.widescreenMode: true},
+      ),
+      serverDefaults: const <String, dynamic>{'chatBubble': false},
+    );
+    await api.updateUserDefaultParams(
+      set: const <String, dynamic>{'temperature': 0.5},
+    );
+
+    check(server.settings['ui'] as Map<String, dynamic>).deepEquals({
+      'theme': 'dark',
+      'widescreenMode': true,
+      'params': {'temperature': 0.5},
+    });
+    // What applies still shows the server's default.
+    check(saved[InterfaceSwitch.chatBubble]).isFalse();
+  });
+
+  group('a default changed keeps the legacy root params', () {
+    for (final (name, stored) in <(String, Object?)>[
+      ('when ui.params is absent', _absent),
+      ('when ui.params is null', null),
+      ('when ui.params is not an object', 'broken'),
+    ]) {
+      test(name, () async {
+        final server = FakeUserSettingsServer(<String, dynamic>{
+          'params': <String, dynamic>{'temperature': 0.3, 'seed': 11},
+          'ui': <String, dynamic>{
+            'theme': 'dark',
+            if (!identical(stored, _absent)) 'params': stored,
+          },
+        });
+
+        await _api(server).updateUserDefaultParams(
+          set: const <String, dynamic>{'temperature': 0.9},
+        );
+
+        check(
+          (server.settings['ui'] as Map<String, dynamic>)['params'] as Map,
+        ).deepEquals({'temperature': 0.9, 'seed': 11});
+        check(
+          server.settings['params'] as Map,
+        ).deepEquals({'temperature': 0.3, 'seed': 11});
+      });
+    }
+
+    test('but an object in ui.params is what applies', () async {
+      final server = FakeUserSettingsServer(<String, dynamic>{
+        'params': <String, dynamic>{'temperature': 0.3, 'seed': 11},
+        'ui': <String, dynamic>{
+          'params': <String, dynamic>{'top_p': 0.5},
+        },
+      });
+
+      await _api(server).updateUserDefaultParams(
+        set: const <String, dynamic>{'temperature': 0.9},
+      );
+
+      check(
+        (server.settings['ui'] as Map<String, dynamic>)['params'] as Map,
+      ).deepEquals({'top_p': 0.5, 'temperature': 0.9});
+    });
+  });
 }
+
+const Object _absent = Object();
