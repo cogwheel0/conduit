@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.81.0";
+pub const PROTOCOL_VERSION: &str = "1.82.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -5129,6 +5129,14 @@ pub struct ComposerOptions {
     /// while it answers goes to the running turn (`turns.steer`).
     #[serde(default)]
     pub steer: bool,
+    /// The gateway can also redirect a running turn (`turns.steer` with
+    /// `redirect`): a Desktop Gateway of contract 4 or later.
+    #[serde(default)]
+    pub redirect: bool,
+    /// `@` completes the gateway's paths and references
+    /// (`hermes.completePath`) instead of naming a model.
+    #[serde(default)]
+    pub hermes_paths: bool,
     /// Image extensions (with the dot, lower case) the composer turns into a
     /// JPEG before uploading, as mobile does: HEIC, RAW and BMP (the core's
     /// `alwaysConvertImageFormats`).
@@ -6974,6 +6982,33 @@ fn default_hermes_toolset_dto_enabled() -> bool {
     true
 }
 
+/// One row of a Hermes chat's `/` menu: a gateway command or a skill.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesCommandDto {
+    /// Without its `/`.
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// A skill (the menu's Skills group), not one of Hermes' commands.
+    #[serde(default)]
+    pub skill: bool,
+    /// What the window does for it instead of sending it as a message, as
+    /// Hermes Desktop does (the core's `HermesSlashAction`, by name: `btw`,
+    /// `background`, `newChat`, `stop`, `undo`, `retry`, `steer`, `queue`,
+    /// `agents`, `compress`). Null: it is sent, and Hermes runs it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+    /// How the words after it are read: `options` (one of the gateway's
+    /// completions), `text` (free text) or `mixed`. Null when Hermes did
+    /// not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub argument_mode: Option<String>,
+    /// Other names it answers to, without their `/`.
+    #[serde(default)]
+    pub aliases: Vec<String>,
+}
+
 /// Reply to `hermes.catalog`: the agent's skills and toolsets, and the
 /// `/` commands a Hermes chat's composer offers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -6983,11 +7018,77 @@ pub struct HermesCatalog {
     pub skills: Vec<HermesSkillDto>,
     #[serde(default)]
     pub toolsets: Vec<HermesToolsetDto>,
-    /// What `/` lists in a Hermes chat, as on a phone: each sent as
-    /// `/<name> ` (a Desktop Gateway's command catalog, an API server's
-    /// skills). Empty when the server offers none.
+    /// What `/` lists in a Hermes chat: a Desktop Gateway's commands that
+    /// it offers to remote clients and that the window can do, then its
+    /// skills (an API server's skills only). Empty when the server offers
+    /// none.
     #[serde(default)]
-    pub commands: Vec<HermesSkillDto>,
+    pub commands: Vec<HermesCommandDto>,
+}
+
+/// Params for `hermes.completeSlash` and `hermes.completePath`: what is
+/// typed, in the chat it is typed in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesCompleteRequest {
+    /// The open chat; null for a new one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
+    /// `hermes.completeSlash`: the message so far (`/rollback di`).
+    /// `hermes.completePath`: the `@` word at the caret (`@file:src/ma`).
+    pub text: String,
+}
+
+/// One completion a Desktop Gateway offers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesCompletionDto {
+    /// What replaces the typed word.
+    pub text: String,
+    /// What the menu shows.
+    pub display: String,
+    /// A short note beside it (`dir`, `attach file`); empty for none.
+    #[serde(default)]
+    pub meta: String,
+}
+
+/// Reply to `hermes.completeSlash` and `hermes.completePath`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesCompletions {
+    #[serde(default)]
+    pub items: Vec<HermesCompletionDto>,
+    /// `hermes.completeSlash`: where in the text (a UTF-16 offset) an
+    /// item's `HermesCompletionDto.text` goes, replacing the rest. Null
+    /// replaces the whole command word.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replace_from: Option<i64>,
+}
+
+/// Reply to `hermes.approvalMode.get` and `hermes.approvalMode.set`: when
+/// the agent asks before running something.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesApprovalModeDto {
+    /// The gateway lets the mode be read and set from here (a session
+    /// authority, and an API server, do not).
+    #[serde(default)]
+    pub available: bool,
+    /// `manual`, `smart` or `off`; null while unavailable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+}
+
+/// Params for `hermes.approvalMode.set`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesApprovalModeSet {
+    /// `manual`, `smart` or `off`.
+    pub mode: String,
+    /// The Hermes connection the request was made under
+    /// (`HermesChanged.connection`): refused once another is in use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
 }
 
 /// One place a scheduled agent's runs can go.
@@ -8171,6 +8272,10 @@ pub struct HermesWork {
     /// files inside it are listed by their path from there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub working_directory: Option<String>,
+    /// Side questions (`/btw`) and background runs (`/bg`) asked from this
+    /// chat on this connection, oldest first, until dismissed.
+    #[serde(default)]
+    pub side_tasks: Vec<HermesSideTaskDto>,
 }
 
 /// A child agent the chat's agent delegated a task to.
@@ -8296,6 +8401,51 @@ pub struct HermesSubagentOutputDto {
     /// Earlier output was cut off.
     #[serde(default)]
     pub truncated: bool,
+}
+
+/// A side question (`/btw`) or a background run (`/bg`): Hermes answers it
+/// apart from the chat's own turns, without adding to its history.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesSideTaskDto {
+    /// Hermes' task id.
+    pub id: String,
+    /// `btw` or `background`.
+    pub kind: String,
+    /// What was asked.
+    pub prompt: String,
+    /// Not answered yet.
+    #[serde(default = "default_hermes_side_task_dto_running")]
+    pub running: bool,
+    /// The answer, once there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Hermes answered with an error (`text` says which).
+    #[serde(default)]
+    pub failed: bool,
+}
+
+fn default_hermes_side_task_dto_running() -> bool {
+    true
+}
+
+/// Params for `hermes.work.ask`: a side question or a background run from
+/// `chatId`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesSideTaskStart {
+    pub chat_id: String,
+    /// `btw` or `background`.
+    pub kind: String,
+    pub text: String,
+}
+
+/// Params for `hermes.work.dismiss`: one of `chatId`'s side tasks.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesSideTaskRef {
+    pub chat_id: String,
+    pub task_id: String,
 }
 
 /// Params for `hermes.work.unwatch`.
@@ -13759,6 +13909,10 @@ pub struct SteerTurn {
     /// message, after it (the core's `HermesBusyTurnAction`).
     #[serde(default = "default_steer_turn_steer")]
     pub steer: bool,
+    /// Redirects the running turn instead: it changes course to the text,
+    /// keeping the work done so far (`ComposerOptions.redirect`).
+    #[serde(default)]
+    pub redirect: bool,
 }
 
 fn default_steer_turn_steer() -> bool {
@@ -19428,6 +19582,53 @@ pub mod methods {
         type Result = super::HermesCatalog;
     }
 
+    /// A Desktop Gateway's completions for a `/` command's words.
+    ///
+    /// `hermes.completeSlash`: HermesCompleteRequest -> HermesCompletions.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesCompleteSlash;
+
+    impl RpcMethod for HermesCompleteSlash {
+        const NAME: &'static str = "hermes.completeSlash";
+        type Params = super::HermesCompleteRequest;
+        type Result = super::HermesCompletions;
+    }
+
+    /// A Desktop Gateway's completions for an `@` word: paths and references
+    /// on its machine.
+    ///
+    /// `hermes.completePath`: HermesCompleteRequest -> HermesCompletions.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesCompletePath;
+
+    impl RpcMethod for HermesCompletePath {
+        const NAME: &'static str = "hermes.completePath";
+        type Params = super::HermesCompleteRequest;
+        type Result = super::HermesCompletions;
+    }
+
+    /// When the agent asks before running something (manual, smart, off).
+    ///
+    /// `hermes.approvalMode.get`: no params -> HermesApprovalModeDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesApprovalModeGet;
+
+    impl RpcMethod for HermesApprovalModeGet {
+        const NAME: &'static str = "hermes.approvalMode.get";
+        type Params = NoParams;
+        type Result = super::HermesApprovalModeDto;
+    }
+
+    /// `hermes.approvalMode.set`: HermesApprovalModeSet -> HermesApprovalModeDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesApprovalModeSet;
+
+    impl RpcMethod for HermesApprovalModeSet {
+        const NAME: &'static str = "hermes.approvalMode.set";
+        type Params = super::HermesApprovalModeSet;
+        type Result = super::HermesApprovalModeDto;
+    }
+
     /// The sessions a scheduled agent's runs wrote, newest first (a Desktop
     /// Gateway's).
     ///
@@ -19775,6 +19976,31 @@ pub mod methods {
         const NAME: &'static str = "hermes.work.kill";
         type Params = super::HermesProcessRef;
         type Result = super::HermesProcessKill;
+    }
+
+    /// A side question (`/btw`) or a background run (`/bg`) from a chat; its
+    /// answer comes with the chat's work.
+    ///
+    /// `hermes.work.ask`: HermesSideTaskStart -> HermesSideTaskDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesWorkAsk;
+
+    impl RpcMethod for HermesWorkAsk {
+        const NAME: &'static str = "hermes.work.ask";
+        type Params = super::HermesSideTaskStart;
+        type Result = super::HermesSideTaskDto;
+    }
+
+    /// Puts away a side question's or background run's card.
+    ///
+    /// `hermes.work.dismiss`: HermesSideTaskRef -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesWorkDismiss;
+
+    impl RpcMethod for HermesWorkDismiss {
+        const NAME: &'static str = "hermes.work.dismiss";
+        type Params = super::HermesSideTaskRef;
+        type Result = super::OkResult;
     }
 
     /// A Hermes chat's context window, token totals and plan usage.
@@ -22156,6 +22382,26 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("HermesCatalog"),
     },
     MethodSpec {
+        name: "hermes.completeSlash",
+        params: Some("HermesCompleteRequest"),
+        result: Some("HermesCompletions"),
+    },
+    MethodSpec {
+        name: "hermes.completePath",
+        params: Some("HermesCompleteRequest"),
+        result: Some("HermesCompletions"),
+    },
+    MethodSpec {
+        name: "hermes.approvalMode.get",
+        params: None,
+        result: Some("HermesApprovalModeDto"),
+    },
+    MethodSpec {
+        name: "hermes.approvalMode.set",
+        params: Some("HermesApprovalModeSet"),
+        result: Some("HermesApprovalModeDto"),
+    },
+    MethodSpec {
         name: "hermes.jobs.runs",
         params: Some("HermesJobRef"),
         result: Some("HermesSessions"),
@@ -22299,6 +22545,16 @@ pub const METHODS: &[MethodSpec] = &[
         name: "hermes.work.kill",
         params: Some("HermesProcessRef"),
         result: Some("HermesProcessKill"),
+    },
+    MethodSpec {
+        name: "hermes.work.ask",
+        params: Some("HermesSideTaskStart"),
+        result: Some("HermesSideTaskDto"),
+    },
+    MethodSpec {
+        name: "hermes.work.dismiss",
+        params: Some("HermesSideTaskRef"),
+        result: Some("OkResult"),
     },
     MethodSpec {
         name: "hermes.context.get",
@@ -23753,6 +24009,8 @@ pub mod conformance {
         "HandshakeRequest",
         "HandshakeResponse",
         "HermesAccessHeaderEdit",
+        "HermesApprovalModeDto",
+        "HermesApprovalModeSet",
         "HermesBotAvatar",
         "HermesBotDto",
         "HermesBotRef",
@@ -23764,8 +24022,12 @@ pub mod conformance {
         "HermesChanged",
         "HermesChatDto",
         "HermesClarifyAnswer",
+        "HermesCommandDto",
         "HermesCompact",
         "HermesCompactResultDto",
+        "HermesCompleteRequest",
+        "HermesCompletionDto",
+        "HermesCompletions",
         "HermesConnectionDto",
         "HermesConnectionEdit",
         "HermesConnectionRef",
@@ -23837,6 +24099,9 @@ pub mod conformance {
         "HermesSessions",
         "HermesSettings",
         "HermesSettingsEdit",
+        "HermesSideTaskDto",
+        "HermesSideTaskRef",
+        "HermesSideTaskStart",
         "HermesSignInRequest",
         "HermesSkillDto",
         "HermesStatus",
@@ -24430,6 +24695,8 @@ pub mod conformance {
             "HandshakeRequest" => roundtrip::<super::HandshakeRequest>(json),
             "HandshakeResponse" => roundtrip::<super::HandshakeResponse>(json),
             "HermesAccessHeaderEdit" => roundtrip::<super::HermesAccessHeaderEdit>(json),
+            "HermesApprovalModeDto" => roundtrip::<super::HermesApprovalModeDto>(json),
+            "HermesApprovalModeSet" => roundtrip::<super::HermesApprovalModeSet>(json),
             "HermesBotAvatar" => roundtrip::<super::HermesBotAvatar>(json),
             "HermesBotDto" => roundtrip::<super::HermesBotDto>(json),
             "HermesBotRef" => roundtrip::<super::HermesBotRef>(json),
@@ -24441,8 +24708,12 @@ pub mod conformance {
             "HermesChanged" => roundtrip::<super::HermesChanged>(json),
             "HermesChatDto" => roundtrip::<super::HermesChatDto>(json),
             "HermesClarifyAnswer" => roundtrip::<super::HermesClarifyAnswer>(json),
+            "HermesCommandDto" => roundtrip::<super::HermesCommandDto>(json),
             "HermesCompact" => roundtrip::<super::HermesCompact>(json),
             "HermesCompactResultDto" => roundtrip::<super::HermesCompactResultDto>(json),
+            "HermesCompleteRequest" => roundtrip::<super::HermesCompleteRequest>(json),
+            "HermesCompletionDto" => roundtrip::<super::HermesCompletionDto>(json),
+            "HermesCompletions" => roundtrip::<super::HermesCompletions>(json),
             "HermesConnectionDto" => roundtrip::<super::HermesConnectionDto>(json),
             "HermesConnectionEdit" => roundtrip::<super::HermesConnectionEdit>(json),
             "HermesConnectionRef" => roundtrip::<super::HermesConnectionRef>(json),
@@ -24516,6 +24787,9 @@ pub mod conformance {
             "HermesSessions" => roundtrip::<super::HermesSessions>(json),
             "HermesSettings" => roundtrip::<super::HermesSettings>(json),
             "HermesSettingsEdit" => roundtrip::<super::HermesSettingsEdit>(json),
+            "HermesSideTaskDto" => roundtrip::<super::HermesSideTaskDto>(json),
+            "HermesSideTaskRef" => roundtrip::<super::HermesSideTaskRef>(json),
+            "HermesSideTaskStart" => roundtrip::<super::HermesSideTaskStart>(json),
             "HermesSignInRequest" => roundtrip::<super::HermesSignInRequest>(json),
             "HermesSkillDto" => roundtrip::<super::HermesSkillDto>(json),
             "HermesStatus" => roundtrip::<super::HermesStatus>(json),

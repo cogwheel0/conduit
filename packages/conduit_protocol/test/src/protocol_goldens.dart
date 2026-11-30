@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.81.0",
+  "protocolVersion": "1.82.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -16,7 +16,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.81.0",
+  "protocolVersion": "1.82.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -940,7 +940,17 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatId": "local:hermes_7c1f",
   "text": "Use the smaller dataset",
   "mentions": [],
-  "steer": false
+  "steer": false,
+  "redirect": false
+}''',
+
+  'steerTurnRedirect': r'''
+{
+  "chatId": "local:hermes_7c1f",
+  "text": "Plan two days instead of three",
+  "mentions": [],
+  "steer": true,
+  "redirect": true
 }''',
 
   'steerResult': r'''
@@ -3668,10 +3678,85 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "commands": [
     {
+      "name": "bg",
+      "description": "Run a prompt in the background",
+      "skill": false,
+      "action": "background",
+      "argumentMode": "text",
+      "aliases": [
+        "background"
+      ]
+    },
+    {
       "name": "packing-list",
-      "description": "Packs a bag"
+      "description": "Packs a bag",
+      "skill": true,
+      "aliases": []
     }
   ]
+}''',
+
+  'hermesCommandDto': r'''
+{
+  "name": "status",
+  "skill": false,
+  "aliases": []
+}''',
+
+  'hermesCompleteRequest': r'''
+{
+  "chatId": "local:hermes_s-4f2a",
+  "text": "@file:src/ma"
+}''',
+
+  'hermesCompleteRequestNew': r'''
+{
+  "text": "/rollback "
+}''',
+
+  'hermesCompletions': r'''
+{
+  "items": [
+    {
+      "text": "@file:src/main.py",
+      "display": "main.py",
+      "meta": ""
+    },
+    {
+      "text": "@folder:src/models/",
+      "display": "models/",
+      "meta": "dir"
+    }
+  ]
+}''',
+
+  'hermesCompletionsSlash': r'''
+{
+  "items": [
+    {
+      "text": "list",
+      "display": "list",
+      "meta": "Checkpoints"
+    }
+  ],
+  "replaceFrom": 10
+}''',
+
+  'hermesApprovalMode': r'''
+{
+  "available": true,
+  "mode": "smart"
+}''',
+
+  'hermesApprovalModeUnavailable': r'''
+{
+  "available": false
+}''',
+
+  'hermesApprovalModeSet': r'''
+{
+  "mode": "manual",
+  "connection": "0a1b2c3d:2"
 }''',
 
   'hermesJobDtoScheduled': r'''
@@ -4949,6 +5034,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "notes": true,
   "mentions": true,
   "steer": false,
+  "redirect": false,
+  "hermesPaths": false,
   "imageConversions": [
     ".heic",
     ".bmp"
@@ -8505,7 +8592,24 @@ const Map<String, String> protocolGoldens = <String, String>{
     "text": "Notice drafted: the pier closes at six.",
     "truncated": true
   },
-  "workingDirectory": "/home/u/projects/harbour"
+  "workingDirectory": "/home/u/projects/harbour",
+  "sideTasks": [
+    {
+      "id": "btw_1a2b3c",
+      "kind": "btw",
+      "prompt": "Which day had the museum?",
+      "running": false,
+      "text": "Day one, in the afternoon.",
+      "failed": false
+    },
+    {
+      "id": "bg_4d5e6f",
+      "kind": "background",
+      "prompt": "List quiet beaches nearby",
+      "running": true,
+      "failed": false
+    }
+  ]
 }''',
 
   'hermesWorkEmpty': r'''
@@ -8513,7 +8617,31 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatId": "local:hermes_s-4f2a",
   "loaded": false,
   "subagents": [],
-  "processes": []
+  "processes": [],
+  "sideTasks": []
+}''',
+
+  'hermesSideTaskFailed': r'''
+{
+  "id": "bg_7a8b9c",
+  "kind": "background",
+  "prompt": "Summarize the notes",
+  "running": false,
+  "text": "error: the model is unavailable",
+  "failed": true
+}''',
+
+  'hermesSideTaskStart': r'''
+{
+  "chatId": "local:hermes_s-4f2a",
+  "kind": "btw",
+  "text": "Which day had the museum?"
+}''',
+
+  'hermesSideTaskRef': r'''
+{
+  "chatId": "local:hermes_s-4f2a",
+  "taskId": "btw_1a2b3c"
 }''',
 
   'hermesSubagent': r'''
@@ -9837,12 +9965,45 @@ const Map<String, String> protocolGoldens = <String, String>{
   "notes": false,
   "mentions": false,
   "steer": false,
+  "redirect": false,
+  "hermesPaths": false,
   "imageConversions": [],
   "compareModels": false,
   "quickPills": [],
   "voiceCall": false,
   "agentChat": true,
   "ownEffortControl": true
+}''',
+
+  'composerOptionsHermes': r'''
+{
+  "webSearch": false,
+  "imageGeneration": false,
+  "tools": [],
+  "mcpTools": [],
+  "filters": [],
+  "filterDefaults": [],
+  "codeInterpreter": false,
+  "attachments": {
+    "files": true,
+    "serverFiles": false,
+    "images": true,
+    "webPage": false,
+    "mcpContent": false
+  },
+  "skills": false,
+  "context": false,
+  "notes": false,
+  "mentions": false,
+  "steer": true,
+  "redirect": true,
+  "hermesPaths": true,
+  "imageConversions": [],
+  "compareModels": false,
+  "quickPills": [],
+  "voiceCall": false,
+  "agentChat": false,
+  "ownEffortControl": false
 }''',
 
   'automationSummaryAgent': r'''
