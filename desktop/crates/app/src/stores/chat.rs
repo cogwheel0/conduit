@@ -435,7 +435,7 @@ pub enum ChatStoreEvent {
 }
 
 /// What an answer waiting to go out waits for, as its banner says.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum QueuedState {
     /// The server can't be reached: it goes once it can.
     Offline,
@@ -457,13 +457,15 @@ impl QueuedState {
     }
 }
 
-/// The state each queued answer was last told in
-/// ([`ChatStoreEvent::Queued`]), for every chat store: its banner leaves
-/// and comes back as the transcript scrolls, a chat opened again gets a new
-/// store, and Quick Ask shows the chat with a store of its own, yet each
-/// change is heard once.
+/// The states each queued answer was told in ([`ChatStoreEvent::Queued`]),
+/// by chat and answer, for every chat store: its banner leaves and comes
+/// back as the transcript scrolls, and a chat opened again gets a new
+/// store. Each state is heard once: Quick Ask and the main window read the
+/// chat with stores of their own, which finish in any order, and nothing a
+/// read brings says which is newer, so a state heard before is never said
+/// again. Retry asks again: what follows it is heard anew.
 #[derive(Default)]
-struct ToldQueued(HashMap<(String, String), QueuedState>);
+struct ToldQueued(std::collections::HashSet<(String, String, QueuedState)>);
 
 impl gpui_kit::Global for ToldQueued {}
 
@@ -781,6 +783,10 @@ impl ChatStore {
         without_reasoning_effort: bool,
         cx: &mut Context<Self>,
     ) {
+        let chat_id = self.chat_id.clone();
+        cx.default_global::<ToldQueued>()
+            .0
+            .retain(|(chat, answer, _)| !(*chat == chat_id && answer == message_id));
         let call = self.rpc.call::<methods::TurnsRetryQueued>(&QueuedTurnRef {
             chat_id: self.chat_id.clone(),
             message_id: message_id.to_string(),
@@ -1574,10 +1580,10 @@ impl ChatStore {
         cx.notify();
     }
 
-    /// Tells the views each queued answer shown whose state changed since
-    /// it was last told ([`ToldQueued`]).
+    /// Tells the views each queued answer shown in a state not told yet
+    /// ([`ToldQueued`]).
     fn tell_queued(&mut self, cx: &mut Context<Self>) {
-        let shown: Vec<(String, Option<QueuedState>)> = {
+        let shown: Vec<(String, QueuedState)> = {
             let messages = self.messages();
             self.rows
                 .iter()
@@ -1585,19 +1591,14 @@ impl ChatStore {
                     Row::Stored(i) => messages
                         .get(*i)
                         .filter(|m| m.role == "assistant")
-                        .map(|m| (m.id.clone(), m.queued.as_ref().map(QueuedState::of))),
+                        .and_then(|m| Some((m.id.clone(), QueuedState::of(m.queued.as_ref()?)))),
                     _ => None,
                 })
                 .collect()
         };
         for (id, state) in shown {
-            let key = (self.chat_id.clone(), id);
             let told = &mut cx.default_global::<ToldQueued>().0;
-            let Some(state) = state else {
-                told.remove(&key);
-                continue;
-            };
-            if told.insert(key, state) != Some(state) {
+            if told.insert((self.chat_id.clone(), id, state)) {
                 cx.emit(ChatStoreEvent::Queued { state });
             }
         }
@@ -4211,6 +4212,102 @@ mod tests {
             ..Default::default()
         });
         assert!(stored_has_answer(&[queued], "a1", None));
+    }
+
+    /// `c1` with `a1`, the answer to "hi", queued in `queued`'s state.
+    fn queued_in(queued: QueuedCompletionDto) -> ChatResult {
+        let mut answer = message("a1", "assistant", "");
+        answer.queued = Some(queued);
+        chat("c1", vec![message("u1", "user", "hi"), answer])
+    }
+
+    /// Two stores show one chat (the main window and Quick Ask) and their
+    /// reads end in any order: an older read that arrives late says nothing
+    /// heard before again, and the newer state isn't said twice either.
+    #[gpui_kit::test]
+    fn a_late_older_read_repeats_no_queue_notice(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let offline = QueuedCompletionDto {
+            offline: true,
+            ..Default::default()
+        };
+        let told: Rc<RefCell<Vec<QueuedState>>> = Rc::default();
+        // A store for `c1`, heard from before its first read.
+        let open_heard = |cx: &mut TestAppContext| {
+            let subscribe: Subscribe = Rc::new(|_, _| {});
+            let rpc = daemon.rpc();
+            let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+            let told = told.clone();
+            cx.update(|cx| {
+                cx.subscribe(&store, move |_, e: &ChatStoreEvent, _| {
+                    if let ChatStoreEvent::Queued { state } = e {
+                        told.borrow_mut().push(*state);
+                    }
+                })
+                .detach()
+            });
+            cx.run_until_parked();
+            store
+        };
+        daemon.returns::<methods::ChatsGet>(queued_in(offline.clone()));
+        let main = open_heard(cx);
+        daemon.returns::<methods::ChatsGet>(queued_in(QueuedCompletionDto::default()));
+        let quick = open_heard(cx);
+        assert_eq!(*told.borrow(), [QueuedState::Offline, QueuedState::Pending]);
+        // The main window's read from before the connection came back.
+        daemon.returns::<methods::ChatsGet>(queued_in(offline));
+        main.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        daemon.returns::<methods::ChatsGet>(queued_in(QueuedCompletionDto::default()));
+        quick.update(cx, |s, cx| s.fetch(cx));
+        main.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        assert_eq!(
+            *told.borrow(),
+            [QueuedState::Offline, QueuedState::Pending],
+            "an older read said a state again"
+        );
+    }
+
+    /// Retry asks again: a queued answer that fails once more after it is
+    /// heard failing again, though that state was heard before.
+    #[gpui_kit::test]
+    fn after_retry_a_queued_answer_failing_again_is_heard(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let failed = QueuedCompletionDto {
+            failed: true,
+            ..Default::default()
+        };
+        daemon.returns::<methods::TurnsRetryQueued>(conduit_protocol::OkResult { ok: true });
+        daemon.returns::<methods::ChatsGet>(queued_in(failed.clone()));
+        let subscribe: Subscribe = Rc::new(|_, _| {});
+        let rpc = daemon.rpc();
+        let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+        let told: Rc<RefCell<Vec<QueuedState>>> = Rc::default();
+        let heard = told.clone();
+        cx.update(|cx| {
+            cx.subscribe(&store, move |_, e: &ChatStoreEvent, _| {
+                if let ChatStoreEvent::Queued { state } = e {
+                    heard.borrow_mut().push(*state);
+                }
+            })
+            .detach()
+        });
+        cx.run_until_parked();
+        daemon.returns::<methods::ChatsGet>(queued_in(QueuedCompletionDto::default()));
+        store.update(cx, |s, cx| s.retry_queued("a1", false, cx));
+        cx.run_until_parked();
+        daemon.returns::<methods::ChatsGet>(queued_in(failed));
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        assert_eq!(
+            *told.borrow(),
+            [
+                QueuedState::Failed,
+                QueuedState::Pending,
+                QueuedState::Failed
+            ]
+        );
     }
 
     /// The stored copy with `a9`, the answer to "again", queued: its
