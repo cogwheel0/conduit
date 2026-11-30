@@ -1247,7 +1247,14 @@ final class ChatsService {
       // The choice is made again only for the account that made it: under
       // another, the chat is not there to choose in.
       if (!account.isCurrent) return;
-      await select();
+      try {
+        await select();
+      } on Object {
+        // The choice landed before this. Under another account the core
+        // refuses to make it again, which is no failure of the choice.
+        if (!account.isCurrent) return;
+        rethrow;
+      }
       await _drain();
     }
   }

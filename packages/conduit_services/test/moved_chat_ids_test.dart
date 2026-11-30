@@ -1108,6 +1108,59 @@ void main() {
       expect(await choosing, isNull);
     });
 
+    step('while it looks up its chat to make the choice again: the choice '
+        'stands, and it is not made again under the account now in '
+        'charge', () async {
+      holdSyncCycles();
+      await signIn('ada@example.com', 'pw-ada');
+      // Made here and stored by the choice's own drain, so the id it was
+      // asked by is looked up again before the choice is made again.
+      final old = await localChat();
+      final messages = (await chats.get(old))!.messages;
+      final answer = messages.last;
+      final moved = remapOf(old);
+      reachServer();
+      // As above, the server shows another message as current; here the
+      // chat is read back, and the lookup that follows that read is held.
+      final pull = Completer<void>();
+      final pullAsked = Completer<void>();
+      addTearDown(() {
+        if (!pull.isCompleted) pull.complete();
+      });
+      var checks = 0;
+      beforeBranchCheck = () async {
+        if (checks++ > 0) return;
+        final stored = owui.chats.stored.values.single['chat'];
+        ((stored as Map<String, dynamic>)['history']
+                as Map<String, dynamic>)['currentId'] =
+            messages.first.id;
+        owui.chats
+          ..holdChatReads = pull
+          ..chatReadsToPass = 1
+          ..chatReadAsked = pullAsked;
+      };
+
+      final choosing = chats.setCurrent(
+        ChatCurrent(chatId: old, messageId: answer.id),
+      );
+      unawaited(choosing.then<void>((_) {}, onError: (Object _) {}));
+      await moved;
+      await pullAsked.future;
+      moves.asked = Completer<void>();
+      final lookup = moves.held = Completer<void>();
+      addTearDown(() {
+        if (!lookup.isCompleted) lookup.complete();
+      });
+      owui.chats.holdChatReads = null;
+      pull.complete();
+      await moves.asked.future;
+      await signIn('bob@example.com', 'pw-bob');
+      moves.held = null;
+      lookup.complete();
+
+      expect(await choosing, isNull);
+    });
+
     step('before it is made: it is refused as session expired', () async {
       holdSyncCycles();
       await signIn('ada@example.com', 'pw-ada');
