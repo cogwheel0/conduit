@@ -1,9 +1,12 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
+
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/automations/models/automation.dart';
 import 'package:conduit_core/features/automations/providers/automation_providers.dart';
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/folder_overview.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
@@ -59,6 +62,8 @@ void main() {
       overrides: [
         apiServiceProvider.overrideWith((ref) => api),
         currentUserProvider2.overrideWith((ref) => _ava),
+        backendConfigProvider.overrideWith(_NoConfig.new),
+        userPermissionsProvider.overrideWith((ref) async => const {}),
         automationsAvailableProvider.overrideWith((ref) => automationsOn),
       ],
     );
@@ -124,6 +129,28 @@ void main() {
     },
   );
 
+  test("automations are asked for once the account's permissions have "
+      'loaded, not left out while they load', () async {
+    final permissions = Completer<Map<String, dynamic>>();
+    final c = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWith((ref) => api),
+        currentUserProvider2.overrideWith((ref) => _ava),
+        backendConfigProvider.overrideWith(_NoConfig.new),
+        userPermissionsProvider.overrideWith((ref) => permissions.future),
+        automationsAvailableProvider.overrideWith(
+          (ref) => ref.watch(userPermissionsProvider).hasValue,
+        ),
+      ],
+    );
+    addTearDown(c.dispose);
+    api.automations = const [];
+    final asking = FolderSettingsService(c).overview('folder-1');
+    permissions.complete(const <String, dynamic>{});
+    final overview = await asking;
+    expect(overview.automationsAvailable, isTrue);
+  });
+
   test('a list the server does not offer, or automations the account may '
       'not use, are left out', () async {
     automationsOn = false;
@@ -140,4 +167,10 @@ void main() {
     expect(overview.tagsAvailable, isTrue);
     expect(overview.tags, isEmpty);
   });
+}
+
+/// A server whose config is read at once, and has nothing to say.
+final class _NoConfig extends BackendConfigNotifier {
+  @override
+  Future<BackendConfig?> build() async => null;
 }

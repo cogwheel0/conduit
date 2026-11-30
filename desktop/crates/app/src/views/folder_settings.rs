@@ -241,16 +241,18 @@ impl FolderSettingsSheet {
                             detail.push(l10n.scheduled_task_last_run_failed())
                         }
                         (_, Some(at)) => detail.push(l10n.scheduled_task_last_run(
-                            &crate::views::dates::stamp(at, &now, l10n).0,
+                            &crate::views::dates::moment(at, &now, l10n.locale()),
                         )),
                         _ => {}
                     }
                     let state = if !a.active {
                         l10n.scheduled_task_status_paused()
                     } else if let Some(next) = a.next_run_at {
-                        l10n.scheduled_task_next_run(
-                            &crate::views::dates::stamp(next, &now, l10n).0,
-                        )
+                        l10n.scheduled_task_next_run(&crate::views::dates::moment(
+                            next,
+                            &now,
+                            l10n.locale(),
+                        ))
                     } else {
                         l10n.scheduled_task_status_active()
                     };

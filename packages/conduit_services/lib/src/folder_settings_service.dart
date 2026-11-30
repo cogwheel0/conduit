@@ -92,6 +92,23 @@ final class FolderSettingsService {
         ));
     final session = _container.read(openWebUiAuthSessionEpochProvider);
     final me = _container.read(currentUserProvider2)?.id;
+    // The rule reads no while the account's permissions or the server's
+    // config are still loading: both settle first, as Scheduled Tasks
+    // waits for them.
+    if (!_container.read(automationsAvailableProvider)) {
+      try {
+        await readSettled(
+          _container,
+          backendConfigProvider.future,
+        ).timeout(const Duration(seconds: 10));
+        await readSettled(
+          _container,
+          userPermissionsProvider.future,
+        ).timeout(const Duration(seconds: 10));
+      } on Object {
+        // A read that failed leaves the rule at its answer: no.
+      }
+    }
     final automationsOn = _container.read(automationsAvailableProvider);
     final (automations, people, tags) = await (
       automationsOn

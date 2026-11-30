@@ -402,8 +402,9 @@ final class CoreSettingsService {
   Future<InterfaceSettingsDto> interface() async {
     final api = _container.read(apiServiceProvider);
     if (api == null) return const InterfaceSettingsDto();
+    final snapshot = api.captureAuthSnapshot();
     final server = await api.getServerInterfaceDefaults();
-    final settings = await api.getUserSettings();
+    final settings = await api.getUserSettings(authSnapshot: snapshot);
     return interfaceDto(
       InterfaceSettings.fromUserSettings(settings, serverDefaults: server.ui),
     );

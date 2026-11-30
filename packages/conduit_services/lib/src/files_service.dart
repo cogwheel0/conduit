@@ -138,17 +138,24 @@ final class FilesService {
   }) async {
     final type = contentType?.toLowerCase() ?? '';
     if (!type.startsWith('image/') || type.contains('svg')) return null;
-    final InterfaceSettings settings;
     final ServerInterfaceDefaults server;
     try {
       server = await api.getServerInterfaceDefaults();
-      settings = InterfaceSettings.fromUserSettings(
-        await api.getUserSettings(),
-        serverDefaults: server.ui,
-      );
     } on Object {
       return null;
     }
+    // The account's own settings unread: the server's defaults and its
+    // limit still apply.
+    Map<String, dynamic>? own;
+    try {
+      own = await api.getUserSettings();
+    } on Object {
+      own = null;
+    }
+    final settings = InterfaceSettings.fromUserSettings(
+      own,
+      serverDefaults: server.ui,
+    );
     final size = imageCompressionTarget(settings, server, channel: channel);
     if (size == null) return null;
     // Decoding a large photo in Dart takes a while: off the daemon's loop.

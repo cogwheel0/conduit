@@ -101,7 +101,7 @@ void main() {
       'bounded by the server\'s limit, before it goes up', () async {
     api.uiSettings = <String, dynamic>{
       'imageCompression': true,
-      'imageCompressionSize': <String, dynamic>{'width': 400, 'height': ''},
+      'imageCompressionSize': <String, dynamic>{'width': 200, 'height': ''},
       'imageCompressionInChannels': false,
     };
     api.serverDefaults = const ServerInterfaceDefaults(
@@ -119,7 +119,7 @@ void main() {
       contentType: 'image/png',
     );
     final sent = img.decodePng(Uint8List.fromList(api.bytes.last))!;
-    expect((sent.width, sent.height), (300, 150));
+    expect((sent.width, sent.height), (200, 100));
     expect(file.size, api.bytes.last.length);
 
     // In a channel, without Compress Images in Channels, only the server's
@@ -133,6 +133,19 @@ void main() {
     );
     final inChannel = img.decodePng(Uint8List.fromList(api.bytes.last))!;
     expect((inChannel.width, inChannel.height), (300, 150));
+
+    // The account's settings cannot be read: the server's limit still
+    // applies.
+    api.userSettingsFail = true;
+    await files.upload(
+      name: 'harbour.png',
+      bytes: photo,
+      session: files.session(),
+      contentType: 'image/png',
+    );
+    final unread = img.decodePng(Uint8List.fromList(api.bytes.last))!;
+    expect((unread.width, unread.height), (300, 150));
+    api.userSettingsFail = false;
 
     // Nothing asks for a smaller picture: it goes as it is.
     api.uiSettings = const <String, dynamic>{};
@@ -220,12 +233,16 @@ final class _Api extends ApiService {
   final uploaded = <String>[];
   final bytes = <List<int>>[];
   Map<String, dynamic> uiSettings = const <String, dynamic>{};
+  bool userSettingsFail = false;
   ServerInterfaceDefaults serverDefaults = const ServerInterfaceDefaults();
 
   @override
   Future<Map<String, dynamic>> getUserSettings({
     ApiAuthSnapshot? authSnapshot,
-  }) async => <String, dynamic>{'ui': uiSettings};
+  }) async {
+    if (userSettingsFail) throw StateError('settings unread');
+    return <String, dynamic>{'ui': uiSettings};
+  }
 
   @override
   Future<ServerInterfaceDefaults> getServerInterfaceDefaults() async =>
