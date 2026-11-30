@@ -19,13 +19,13 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::theme::{mono_font, with_alpha};
 use conduit_components::views::kit::{Button, grouped_section, heading};
 use conduit_protocol::{
-    ChatRef, HermesCheckpointDiffDto, HermesCheckpointList, HermesCheckpointRef,
-    HermesCheckpointRestored, NoticeLevel, methods,
+    HermesCheckpointDiffDto, HermesCheckpointList, HermesCheckpointRef, HermesCheckpointRestored,
+    HermesCheckpointsQuery, NoticeLevel, methods,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, AsyncApp, Context, ElementId, FontWeight, Role, SharedString, Task,
-    WeakEntity, Window, div, px,
+    AnyElement, App, AsyncApp, Context, ElementId, FocusHandle, FontWeight, Role, SharedString,
+    Task, WeakEntity, Window, div, px,
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -46,8 +46,8 @@ pub fn open(chat_id: String, window: &mut Window, cx: &mut App) {
     let Some(stores) = cx.try_global::<crate::AppState>().map(|s| s.stores.clone()) else {
         return;
     };
-    let _ = sheet::open(window, WIDTH, cx, move |_, cx| {
-        CheckpointsSheet::new(stores, chat_id, cx)
+    let _ = sheet::open(window, WIDTH, cx, move |window, cx| {
+        CheckpointsSheet::new(stores, chat_id, window, cx)
     });
 }
 
@@ -55,6 +55,12 @@ pub struct CheckpointsSheet {
     stores: Stores,
     rpc: Rpc,
     chat_id: String,
+    /// The Hermes connection the sheet was opened for: every request names
+    /// it, and the daemon refuses them once another is in use, so a restore
+    /// never reaches another connection's machine.
+    connection: Option<String>,
+    /// The list's, for the arrow keys.
+    focus: FocusHandle,
     pub list: Option<HermesCheckpointList>,
     pub failed: bool,
     /// The checkpoint chosen, by hash.
@@ -92,12 +98,17 @@ pub fn restore_words(result: &HermesCheckpointRestored, hash: &str, l: &L10n) ->
 }
 
 impl CheckpointsSheet {
-    fn new(stores: Stores, chat_id: String, cx: &mut Context<Self>) -> Self {
+    fn new(stores: Stores, chat_id: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let rpc = stores.connection.read(cx).rpc();
+        let connection = stores.hermes_admin.read(cx).connection();
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
         let mut sheet = Self {
             stores,
             rpc,
             chat_id,
+            connection,
+            focus,
             list: None,
             failed: false,
             chosen: None,
@@ -113,9 +124,12 @@ impl CheckpointsSheet {
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
-        let call = self.rpc.call::<methods::HermesRollbackList>(&ChatRef {
-            id: self.chat_id.clone(),
-        });
+        let call = self
+            .rpc
+            .call::<methods::HermesRollbackList>(&HermesCheckpointsQuery {
+                chat_id: self.chat_id.clone(),
+                connection: self.connection.clone(),
+            });
         self._load = Some(cx.spawn(async move |this, cx| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
@@ -154,6 +168,7 @@ impl CheckpointsSheet {
             .call::<methods::HermesRollbackDiff>(&HermesCheckpointRef {
                 chat_id: self.chat_id.clone(),
                 hash,
+                connection: self.connection.clone(),
             });
         self._diff = Some(cx.spawn(async move |this, cx| {
             let result = call.await;
@@ -179,7 +194,26 @@ impl CheckpointsSheet {
     pub fn restorable(&self) -> Option<(String, Vec<String>)> {
         let hash = self.chosen.clone()?;
         let files = self.diff.as_ref()?.files.clone();
-        (!files.is_empty() && !self.restoring).then_some((hash, files))
+        (!files.is_empty() && !self.restoring && self.connection.is_some()).then_some((hash, files))
+    }
+
+    /// The arrow keys: the checkpoint `delta` rows on, kept in the list.
+    pub fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let Some(list) = &self.list else {
+            return;
+        };
+        let count = list.checkpoints.len();
+        if count == 0 {
+            return;
+        }
+        let at = self
+            .chosen
+            .as_ref()
+            .and_then(|h| list.checkpoints.iter().position(|c| &c.hash == h))
+            .unwrap_or(0) as isize;
+        let next = at.saturating_add(delta).clamp(0, count as isize - 1) as usize;
+        let hash = list.checkpoints[next].hash.clone();
+        self.choose(hash, cx);
     }
 
     /// Restore…: asks first, naming the files that go back, then restores
@@ -200,6 +234,7 @@ impl CheckpointsSheet {
         let call = HermesCheckpointRef {
             chat_id: self.chat_id.clone(),
             hash: hash.clone(),
+            connection: self.connection.clone(),
         };
         let rpc = self.rpc.clone();
         let stores = self.stores.clone();
@@ -282,6 +317,7 @@ fn checkpoint_row(
         .role(Role::ListItem)
         .aria_label(SharedString::from(label))
         .aria_selected(chosen)
+        .when(chosen, |d| d.aria_active_descendant())
         .px(px(12.))
         .py(px(8.))
         .flex()
@@ -413,10 +449,24 @@ impl Render for CheckpointsSheet {
                         )
                     })
                     .collect();
+                let keys = view.clone();
                 body.push(
                     div()
                         .id("hermes-checkpoints-list")
                         .role(Role::List)
+                        .aria_label(SharedString::from(l.desktop_hermes_checkpoints()))
+                        .track_focus(&self.focus)
+                        .on_key_down(move |e: &gpui_kit::KeyDownEvent, _, cx| {
+                            let delta = match e.keystroke.key.as_str() {
+                                "up" => -1,
+                                "down" => 1,
+                                "home" => isize::MIN,
+                                "end" => isize::MAX,
+                                _ => return,
+                            };
+                            cx.stop_propagation();
+                            let _ = keys.update(cx, |s, cx| s.step(delta, cx));
+                        })
                         .max_h(px(220.))
                         .overflow_y_scroll()
                         .child(grouped_section(None, rows, None, cx))
@@ -544,6 +594,59 @@ mod tests {
         assert_eq!(
             text,
             "Couldn't restore the checkpoint: checkpoint not found"
+        );
+    }
+
+    /// The arrow keys choose the checkpoint above or below and read what
+    /// it would change; past the ends they stay put. Each request names the
+    /// connection the sheet was opened for.
+    #[gpui_kit::test]
+    fn the_arrow_keys_choose_a_checkpoint(cx: &mut gpui_kit::TestAppContext) {
+        use crate::stores::rpc::fake::FakeDaemon;
+        let daemon = FakeDaemon::new();
+        let scratch =
+            std::env::temp_dir().join(format!("conduit-checkpoints-{}", std::process::id()));
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        daemon.on::<methods::HermesRollbackList>(|_| {
+            Ok(serde_json::json!({
+                "enabled": true,
+                "checkpoints": [
+                    {"hash": "c3c3c3c3c3", "message": "newest"},
+                    {"hash": "b2b2b2b2b2", "message": "middle"},
+                    {"hash": "a1a1a1a1a1", "message": "oldest"},
+                ],
+            }))
+        });
+        daemon
+            .on::<methods::HermesRollbackDiff>(|_| Ok(serde_json::json!({"files": ["notes.md"]})));
+        let vcx = cx.add_empty_window();
+        let sheet = vcx.update(|window, cx| {
+            cx.new(|cx| CheckpointsSheet::new(stores.clone(), "local:hermes_s1".into(), window, cx))
+        });
+        vcx.run_until_parked();
+        let chosen = |vcx: &mut gpui_kit::VisualTestContext| {
+            sheet.read_with(vcx, |s, _| s.chosen.clone().unwrap_or_default())
+        };
+        assert_eq!(chosen(vcx), "c3c3c3c3c3");
+        sheet.update(vcx, |s, cx| s.step(1, cx));
+        sheet.update(vcx, |s, cx| s.step(1, cx));
+        vcx.run_until_parked();
+        assert_eq!(chosen(vcx), "a1a1a1a1a1");
+        sheet.update(vcx, |s, cx| s.step(1, cx));
+        assert_eq!(chosen(vcx), "a1a1a1a1a1");
+        sheet.update(vcx, |s, cx| s.step(isize::MIN, cx));
+        vcx.run_until_parked();
+        assert_eq!(chosen(vcx), "c3c3c3c3c3");
+        let asked = daemon.calls::<methods::HermesRollbackDiff>();
+        assert_eq!(asked.last().unwrap()["hash"], "c3c3c3c3c3");
+        assert!(
+            daemon
+                .calls::<methods::HermesRollbackList>()
+                .iter()
+                .all(|c| c.get("chatId").is_some()),
         );
     }
 

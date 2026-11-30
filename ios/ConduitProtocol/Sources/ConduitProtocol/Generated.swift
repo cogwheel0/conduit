@@ -16415,34 +16415,77 @@ public struct HermesCheckpointList: Codable, Equatable, Sendable {
   }
 }
 
+/// Params for `hermes.rollback.list`: Hermes chat [chatId]'s checkpoints,
+/// on the connection the window shows them for.
+public struct HermesCheckpointsQuery: Codable, Equatable, Sendable {
+  public var chatId: String
+  /// The Hermes connection the window asks under
+  /// (`HermesChanged.connection`): refused once it is another.
+  public var connection: String?
+
+  public init(
+    chatId: String,
+    connection: String? = nil
+  ) {
+    self.chatId = chatId
+    self.connection = connection
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case connection
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
+  }
+}
+
 /// Params for `hermes.rollback.diff` and `hermes.rollback.restore`.
 public struct HermesCheckpointRef: Codable, Equatable, Sendable {
   public var chatId: String
   public var hash: String
+  /// The Hermes connection the checkpoint was shown for. A restore
+  /// changes files on that connection's machine: it is refused without
+  /// one, and once the connection in use is another.
+  public var connection: String?
 
   public init(
     chatId: String,
-    hash: String
+    hash: String,
+    connection: String? = nil
   ) {
     self.chatId = chatId
     self.hash = hash
+    self.connection = connection
   }
 
   private enum CodingKeys: String, CodingKey {
     case chatId
     case hash
+    case connection
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.chatId = try container.decode(String.self, forKey: .chatId)
     self.hash = try container.decode(String.self, forKey: .hash)
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.chatId, forKey: .chatId)
     try container.encode(self.hash, forKey: .hash)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
   }
 }
 
@@ -41579,10 +41622,10 @@ public enum Methods {
   /// A Hermes chat's checkpoints; what restoring one would change; the
   /// restore, which changes files on the gateway's machine.
   ///
-  /// `hermes.rollback.list`: ChatRef -> HermesCheckpointList.
+  /// `hermes.rollback.list`: HermesCheckpointsQuery -> HermesCheckpointList.
   public enum HermesRollbackList: ConduitMethod {
     public static let name = "hermes.rollback.list"
-    public typealias Params = ConduitProtocol.ChatRef
+    public typealias Params = ConduitProtocol.HermesCheckpointsQuery
     public typealias Result = ConduitProtocol.HermesCheckpointList
   }
 
@@ -42860,7 +42903,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "hermes.hidden.list", params: nil, result: "HermesSessions"),
   MethodSpec(name: "hermes.history.branch", params: "HermesBranch", result: "HermesSessionDto"),
   MethodSpec(name: "hermes.sessions.search", params: "HermesSessionSearch", result: "HermesSessionSearchResults"),
-  MethodSpec(name: "hermes.rollback.list", params: "ChatRef", result: "HermesCheckpointList"),
+  MethodSpec(name: "hermes.rollback.list", params: "HermesCheckpointsQuery", result: "HermesCheckpointList"),
   MethodSpec(name: "hermes.rollback.diff", params: "HermesCheckpointRef", result: "HermesCheckpointDiffDto"),
   MethodSpec(name: "hermes.rollback.restore", params: "HermesCheckpointRef", result: "HermesCheckpointRestored"),
   MethodSpec(name: "hermes.history.undo", params: "ChatRef", result: "OkResult"),
@@ -43897,6 +43940,7 @@ public enum Conformance {
     "HermesCheckpointList",
     "HermesCheckpointRef",
     "HermesCheckpointRestored",
+    "HermesCheckpointsQuery",
     "HermesClarifyAnswer",
     "HermesCommandDto",
     "HermesCompact",
@@ -44589,6 +44633,7 @@ public enum Conformance {
     case "HermesCheckpointList": return try json.roundTrip(HermesCheckpointList.self)
     case "HermesCheckpointRef": return try json.roundTrip(HermesCheckpointRef.self)
     case "HermesCheckpointRestored": return try json.roundTrip(HermesCheckpointRestored.self)
+    case "HermesCheckpointsQuery": return try json.roundTrip(HermesCheckpointsQuery.self)
     case "HermesClarifyAnswer": return try json.roundTrip(HermesClarifyAnswer.self)
     case "HermesCommandDto": return try json.roundTrip(HermesCommandDto.self)
     case "HermesCompact": return try json.roundTrip(HermesCompact.self)

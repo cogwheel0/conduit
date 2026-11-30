@@ -24,6 +24,7 @@ void main() {
   late FakeHermesGateway gateway;
   late ProviderContainer container;
   late HermesService hermes;
+  late EventBus events;
 
   setUp(() async {
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
@@ -44,7 +45,8 @@ void main() {
       overrides: [hermesApiServiceProvider.overrideWith((ref) => service)],
     );
     addTearDown(container.dispose);
-    hermes = HermesService(container, events: EventBus());
+    events = EventBus();
+    hermes = HermesService(container, events: events);
     addTearDown(hermes.dispose);
   });
 
@@ -175,14 +177,56 @@ void main() {
       ]);
       await hermes.sessions();
 
+      final told = Completer<void>();
+      events.tap((event, _, _) {
+        if (event == ConduitEvents.hermesChanged && !told.isCompleted) {
+          told.complete();
+        }
+      });
       hermes.setShown('w1/main', _chat);
       await patched.future;
+      // The windows hear of it: their lists still say unread.
+      await told.future;
 
       expect(patches('stored-1').single['unread'], isFalse);
       // A turn lands while it is on screen: the gateway says unread, the
       // list does not.
       final listed = await hermes.sessions();
       expect(listed.sessions.single.unread, isFalse);
+    });
+
+    test('a Mark as Unread made while the automatic read is out is the '
+        'last word', () async {
+      // The gateway's read state, as each write lands.
+      bool? stored;
+      final readLanded = Completer<void>();
+      gateway.rest['PATCH /api/sessions/stored-1'] = (_, body) {
+        stored = (body as Map)['unread'] as bool;
+        if (stored == false) readLanded.complete();
+        return (200, {'ok': true});
+      };
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times', 'unread': true},
+      ]);
+      await hermes.sessions();
+      final held = gateway.holds['PATCH /api/sessions/stored-1'] = (
+        matches: (body) => body is Map && body['unread'] == false,
+        arrived: Completer<void>(),
+        release: Completer<void>(),
+      );
+
+      hermes.setShown('w1/main', _chat);
+      final marked = hermes.update(
+        const HermesSessionUpdate(id: 'stored-1', unread: true),
+      );
+      // The automatic read reaches the gateway, and waits there.
+      await held.arrived.future;
+      held.release.complete();
+      await marked;
+      await readLanded.future;
+
+      expect(stored, isTrue);
+      expect(patches('stored-1').map((p) => p['unread']), [false, true]);
     });
 
     test('a session marked unread on screen keeps its dot until it is '
@@ -273,7 +317,12 @@ void main() {
         'history_removed': 0,
       };
 
-      final list = await hermes.checkpoints(_chat);
+      final list = await hermes.checkpoints(
+        HermesCheckpointsQuery(
+          chatId: _chat,
+          connection: hermes.connection.current,
+        ),
+      );
       expect(list.enabled, isTrue);
       expect(list.checkpoints.single.hash, 'b2c3d4e5f6a7');
       expect(
@@ -281,7 +330,11 @@ void main() {
         DateTime.utc(2026, 11, 30, 10, 20).millisecondsSinceEpoch,
       );
 
-      const ref = HermesCheckpointRef(chatId: _chat, hash: 'b2c3d4e5f6a7');
+      final ref = HermesCheckpointRef(
+        chatId: _chat,
+        hash: 'b2c3d4e5f6a7',
+        connection: hermes.connection.current,
+      );
       final diff = await hermes.checkpointDiff(ref);
       expect(diff.files, ['notes.md']);
 
@@ -298,7 +351,11 @@ void main() {
     test('another chat is not a Hermes one to restore', () async {
       await expectLater(
         hermes.restoreCheckpoint(
-          const HermesCheckpointRef(chatId: 'chat-1', hash: 'b2c3d4e5'),
+          HermesCheckpointRef(
+            chatId: 'chat-1',
+            hash: 'b2c3d4e5',
+            connection: hermes.connection.current,
+          ),
         ),
         throwsA(
           isA<RpcError>().having(

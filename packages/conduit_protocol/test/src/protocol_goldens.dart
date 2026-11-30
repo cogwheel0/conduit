@@ -3199,7 +3199,14 @@ const Map<String, String> protocolGoldens = <String, String>{
   'hermesCheckpointRef': r'''
 {
   "chatId": "local:hermes_s6",
-  "hash": "b2c3d4e5f6a7"
+  "hash": "b2c3d4e5f6a7",
+  "connection": "0a1b2c3d:2"
+}''',
+
+  'hermesCheckpointsQuery': r'''
+{
+  "chatId": "local:hermes_s6",
+  "connection": "0a1b2c3d:2"
 }''',
 
   'hermesCheckpointDiff': r'''

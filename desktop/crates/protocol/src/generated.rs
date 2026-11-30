@@ -6812,12 +6812,29 @@ pub struct HermesCheckpointList {
     pub checkpoints: Vec<HermesCheckpointDto>,
 }
 
+/// Params for `hermes.rollback.list`: Hermes chat `chatId`'s checkpoints,
+/// on the connection the window shows them for.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesCheckpointsQuery {
+    pub chat_id: String,
+    /// The Hermes connection the window asks under
+    /// (`HermesChanged.connection`): refused once it is another.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+}
+
 /// Params for `hermes.rollback.diff` and `hermes.rollback.restore`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HermesCheckpointRef {
     pub chat_id: String,
     pub hash: String,
+    /// The Hermes connection the checkpoint was shown for. A restore
+    /// changes files on that connection's machine: it is refused without
+    /// one, and once the connection in use is another.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
 }
 
 /// Reply to `hermes.rollback.diff`: what a restore of the checkpoint would
@@ -19846,13 +19863,13 @@ pub mod methods {
     /// A Hermes chat's checkpoints; what restoring one would change; the
     /// restore, which changes files on the gateway's machine.
     ///
-    /// `hermes.rollback.list`: ChatRef -> HermesCheckpointList.
+    /// `hermes.rollback.list`: HermesCheckpointsQuery -> HermesCheckpointList.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct HermesRollbackList;
 
     impl RpcMethod for HermesRollbackList {
         const NAME: &'static str = "hermes.rollback.list";
-        type Params = super::ChatRef;
+        type Params = super::HermesCheckpointsQuery;
         type Result = super::HermesCheckpointList;
     }
 
@@ -22760,7 +22777,7 @@ pub const METHODS: &[MethodSpec] = &[
     },
     MethodSpec {
         name: "hermes.rollback.list",
-        params: Some("ChatRef"),
+        params: Some("HermesCheckpointsQuery"),
         result: Some("HermesCheckpointList"),
     },
     MethodSpec {
@@ -24457,6 +24474,7 @@ pub mod conformance {
         "HermesCheckpointList",
         "HermesCheckpointRef",
         "HermesCheckpointRestored",
+        "HermesCheckpointsQuery",
         "HermesClarifyAnswer",
         "HermesCommandDto",
         "HermesCompact",
@@ -25159,6 +25177,7 @@ pub mod conformance {
             "HermesCheckpointList" => roundtrip::<super::HermesCheckpointList>(json),
             "HermesCheckpointRef" => roundtrip::<super::HermesCheckpointRef>(json),
             "HermesCheckpointRestored" => roundtrip::<super::HermesCheckpointRestored>(json),
+            "HermesCheckpointsQuery" => roundtrip::<super::HermesCheckpointsQuery>(json),
             "HermesClarifyAnswer" => roundtrip::<super::HermesClarifyAnswer>(json),
             "HermesCommandDto" => roundtrip::<super::HermesCommandDto>(json),
             "HermesCompact" => roundtrip::<super::HermesCompact>(json),

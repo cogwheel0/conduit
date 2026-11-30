@@ -1658,7 +1658,7 @@
     },
     {
       "name": "hermes.rollback.list",
-      "params": "ChatRef",
+      "params": "HermesCheckpointsQuery",
       "result": "HermesCheckpointList"
     },
     {

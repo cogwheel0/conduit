@@ -1293,7 +1293,7 @@ class RpcSession {
     );
     _on(
       ConduitMethodSpecs.hermesRollbackList,
-      (p) => _requireHermes().checkpoints(p.id),
+      (p) => _requireHermes().checkpoints(p),
     );
     _on(
       ConduitMethodSpecs.hermesRollbackDiff,
@@ -1301,7 +1301,7 @@ class RpcSession {
     );
     _on(
       ConduitMethodSpecs.hermesRollbackRestore,
-      (p) => _requireHermes().restoreCheckpoint(p),
+      (p) => _requireTurns().restoreHermesCheckpoint(p),
     );
     _on(
       ConduitMethodSpecs.hermesHistoryBranch,

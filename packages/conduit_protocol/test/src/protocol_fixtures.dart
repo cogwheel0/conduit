@@ -1595,6 +1595,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'hermesCheckpointRef': const HermesCheckpointRef(
     chatId: 'local:hermes_s6',
     hash: 'b2c3d4e5f6a7',
+    connection: '0a1b2c3d:2',
+  ),
+  'hermesCheckpointsQuery': const HermesCheckpointsQuery(
+    chatId: 'local:hermes_s6',
+    connection: '0a1b2c3d:2',
   ),
   'hermesCheckpointDiff': const HermesCheckpointDiffDto(
     stat: ' notes.md | 2 +-',
@@ -5446,6 +5451,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'hermesCheckpointList': HermesCheckpointList.fromJson,
       'hermesCheckpointsOff': HermesCheckpointList.fromJson,
       'hermesCheckpointRef': HermesCheckpointRef.fromJson,
+      'hermesCheckpointsQuery': HermesCheckpointsQuery.fromJson,
       'hermesCheckpointDiff': HermesCheckpointDiffDto.fromJson,
       'hermesCheckpointRestored': HermesCheckpointRestored.fromJson,
       'hermesCheckpointRefused': HermesCheckpointRestored.fromJson,

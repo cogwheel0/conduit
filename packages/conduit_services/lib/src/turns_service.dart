@@ -1226,6 +1226,52 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
   }
 
+  /// Restores a checkpoint of Hermes chat [request.chatId] on the gateway's
+  /// machine (`HermesService.restoreCheckpoint`), with the chat idle: Hermes
+  /// refuses a whole restore mid-turn, and one that also took the last turn
+  /// off the chat would race the answer. When it did take turns off, the
+  /// chat shows the gateway's transcript from then on, also while a window
+  /// holds its scope.
+  Future<HermesCheckpointRestored> restoreHermesCheckpoint(
+    HermesCheckpointRef request,
+  ) async {
+    final account = AccountScope.capture(_container);
+    final hermes = _hermes;
+    final sessionId = hermesSessionOf(request.chatId);
+    if (hermes == null || sessionId == null) {
+      throw RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        args: <String, String>{'chatId': request.chatId},
+        debugMessage: 'not a Hermes chat',
+      );
+    }
+    hermes.connection.require(request.connection);
+    final session = await _sessionFor(request.chatId, account: account);
+    _Claim? claim;
+    try {
+      claim = await _requireIdle(session);
+      account.require('the checkpoint was restored');
+      final result = await hermes.restoreCheckpoint(request);
+      if (result.success && result.historyRemoved > 0) {
+        final began = hermes.connection.current;
+        hermes.forget(sessionId, latest: session.scope.messages);
+        final read = await hermes.transcript(sessionId, reload: true);
+        if (hermes.connection.current == began && !session.scope.isDisposed) {
+          session.ended = null;
+          session.scope.container
+              .read(chatMessagesProvider.notifier)
+              .setMessages(read);
+        }
+        hermes.announceSessions();
+        _announce(request.chatId);
+      }
+      return result;
+    } finally {
+      claim?.end();
+      _release(session);
+    }
+  }
+
   Future<int> deleteMessages(DeleteMessages request) async {
     final account = AccountScope.capture(_container);
     if (_moved(request.chatId) case final moved?) {

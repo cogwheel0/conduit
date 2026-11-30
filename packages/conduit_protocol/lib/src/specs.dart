@@ -1922,9 +1922,9 @@ abstract final class ConduitMethodSpecs {
         result: HermesSessionSearchResults.fromJson,
       );
   static const hermesRollbackList =
-      ConduitMethodSpec<ChatRef, HermesCheckpointList>(
+      ConduitMethodSpec<HermesCheckpointsQuery, HermesCheckpointList>(
         ConduitMethods.hermesRollbackList,
-        params: ChatRef.fromJson,
+        params: HermesCheckpointsQuery.fromJson,
         result: HermesCheckpointList.fromJson,
       );
   static const hermesRollbackDiff =

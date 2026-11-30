@@ -31,6 +31,19 @@ final class FakeHermesGateway {
 
   /// What each new socket's `gateway.ready` says.
   Map<String, Object?> ready = <String, Object?>{};
+
+  /// Holds by `METHOD /path`: the next such request whose body [matches]
+  /// completes `arrived` and is answered only once `release` completes
+  /// (each hold is taken once).
+  final Map<
+    String,
+    ({
+      bool Function(Object? body) matches,
+      Completer<void> arrived,
+      Completer<void> release,
+    })
+  >
+  holds = {};
   final List<WebSocket> _sockets = [];
 
   String get baseUrl => 'http://127.0.0.1:${_server.port}';
@@ -83,10 +96,16 @@ final class FakeHermesGateway {
     }
     final raw = await utf8.decodeStream(request);
     final sent = raw.isEmpty ? null : jsonDecode(raw);
-    final route = rest['${request.method} ${request.uri.path}'];
+    final key = '${request.method} ${request.uri.path}';
     if (request.uri.path != '/api/status') {
       restCalls.add((request.method, request.uri, sent));
     }
+    if (holds[key] case final hold? when hold.matches(sent)) {
+      holds.remove(key);
+      hold.arrived.complete();
+      await hold.release.future;
+    }
+    final route = rest[key];
     final (status, body) =
         route?.call(request.uri, sent) ??
         (

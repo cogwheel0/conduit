@@ -346,12 +346,33 @@ abstract class HermesCheckpointList with _$HermesCheckpointList {
       _$HermesCheckpointListFromJson(json);
 }
 
+/// Params for `hermes.rollback.list`: Hermes chat [chatId]'s checkpoints,
+/// on the connection the window shows them for.
+@freezed
+abstract class HermesCheckpointsQuery with _$HermesCheckpointsQuery {
+  const factory HermesCheckpointsQuery({
+    required String chatId,
+
+    /// The Hermes connection the window asks under
+    /// (`HermesChanged.connection`): refused once it is another.
+    String? connection,
+  }) = _HermesCheckpointsQuery;
+
+  factory HermesCheckpointsQuery.fromJson(Map<String, dynamic> json) =>
+      _$HermesCheckpointsQueryFromJson(json);
+}
+
 /// Params for `hermes.rollback.diff` and `hermes.rollback.restore`.
 @freezed
 abstract class HermesCheckpointRef with _$HermesCheckpointRef {
   const factory HermesCheckpointRef({
     required String chatId,
     required String hash,
+
+    /// The Hermes connection the checkpoint was shown for. A restore
+    /// changes files on that connection's machine: it is refused without
+    /// one, and once the connection in use is another.
+    String? connection,
   }) = _HermesCheckpointRef;
 
   factory HermesCheckpointRef.fromJson(Map<String, dynamic> json) =>

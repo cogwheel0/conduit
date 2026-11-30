@@ -460,8 +460,9 @@ final class HermesService {
   /// shown again.
   final Set<String> _unreadHere = <String>{};
 
-  /// Sessions whose read is on its way to the gateway.
-  final Set<String> _reading = <String>{};
+  /// Each session's automatic read on its way to the gateway: a mark made
+  /// meanwhile waits for it, so the mark is the last write.
+  final Map<String, Future<void>> _reading = <String, Future<void>>{};
 
   /// [chatId] is what view [view] shows now (null: no chat, or not a
   /// Hermes one). A session coming on screen is read, as Hermes Desktop
@@ -490,21 +491,26 @@ final class HermesService {
         !_shown.containsValue(session.id)) {
       return false;
     }
-    if (_reading.add(session.id)) {
+    if (!_reading.containsKey(session.id)) {
       final generation = _serverGeneration;
-      unawaited(() async {
+      final id = session.id;
+      final read = () async {
         try {
           await _sessions().setUnread(session, false);
           if (generation != _serverGeneration) return;
-          if (_known[session.id] case final known?) {
-            _known[session.id] = known.copyWith(unread: false);
+          if (_known[id] case final known?) {
+            _known[id] = known.copyWith(unread: false);
           }
+          // The windows' lists still say unread.
+          _announce();
         } on Object {
           // Read again when it next comes on screen or is listed.
         } finally {
-          _reading.remove(session.id);
+          _reading.remove(id);
         }
-      }());
+      }();
+      _reading[id] = read;
+      unawaited(read);
     }
     return true;
   }
@@ -571,6 +577,9 @@ final class HermesService {
           } else if (!unread) {
             _unreadHere.remove(session.id);
           }
+          // An automatic read still out lands first, or it would undo a
+          // Mark as Unread made after it.
+          await _reading[session.id];
           await controller.setUnread(session, unread);
           session = session.copyWith(unread: unread);
         }
@@ -855,30 +864,40 @@ final class HermesService {
         );
       });
 
-  /// Hermes chat [chatId]'s checkpoints, newest first.
-  Future<HermesCheckpointList> checkpoints(String chatId) => _guard(() async {
-    final service = _gateway();
-    final list = await service.listCheckpoints(_sessionOfChat(chatId));
-    return HermesCheckpointList(
-      enabled: list.enabled,
-      checkpoints: [
-        for (final checkpoint in list.checkpoints)
-          HermesCheckpointDto(
-            hash: checkpoint.hash,
-            takenAtMs: checkpoint.timestamp?.millisecondsSinceEpoch,
-            message: checkpoint.message,
-          ),
-      ],
-    );
-  });
+  /// Hermes chat [request.chatId]'s checkpoints, newest first, from the
+  /// connection the window asks under.
+  Future<HermesCheckpointList> checkpoints(HermesCheckpointsQuery request) =>
+      _guard(() async {
+        connection.require(request.connection);
+        final began = connection.current;
+        final service = _gateway();
+        final list = await service.listCheckpoints(
+          _sessionOfChat(request.chatId),
+        );
+        connection.stillCurrent(began);
+        return HermesCheckpointList(
+          enabled: list.enabled,
+          checkpoints: [
+            for (final checkpoint in list.checkpoints)
+              HermesCheckpointDto(
+                hash: checkpoint.hash,
+                takenAtMs: checkpoint.timestamp?.millisecondsSinceEpoch,
+                message: checkpoint.message,
+              ),
+          ],
+        );
+      });
 
   /// What restoring a checkpoint of [request.chatId] would change.
   Future<HermesCheckpointDiffDto> checkpointDiff(HermesCheckpointRef request) =>
       _guard(() async {
+        connection.require(request.connection);
+        final began = connection.current;
         final diff = await _gateway().checkpointDiff(
           _sessionOfChat(request.chatId),
           request.hash,
         );
+        connection.stillCurrent(began);
         return HermesCheckpointDiffDto(
           stat: diff.stat,
           diff: diff.diff,
@@ -887,11 +906,23 @@ final class HermesService {
       });
 
   /// Puts [request.chatId]'s working directory back to a checkpoint, on the
-  /// gateway's machine. Refused for another app's session.
+  /// machine of the connection [request.connection] names, or not at all:
+  /// refused without one, once the connection in use is another, and for
+  /// another app's session. `TurnsService.restoreHermesCheckpoint` calls it
+  /// with the chat idle, and refreshes the chat when the restore also took
+  /// turns off it.
   Future<HermesCheckpointRestored> restoreCheckpoint(
     HermesCheckpointRef request,
   ) => _guard(() async {
     final sessionId = _sessionOfChat(request.chatId);
+    final asked = request.connection;
+    if (asked == null) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'a restore names the connection it was confirmed for',
+      );
+    }
+    connection.require(asked);
     if (chatState(sessionId).readOnly) {
       throw const RpcError(
         code: ConduitErrorCodes.unsupported,
@@ -899,10 +930,6 @@ final class HermesService {
       );
     }
     final result = await _gateway().restoreCheckpoint(sessionId, request.hash);
-    if (result.historyRemoved > 0) {
-      _transcripts.remove(sessionId);
-      _announceChat(sessionId);
-    }
     return HermesCheckpointRestored(
       success: result.success,
       error: result.success ? null : result.error,
