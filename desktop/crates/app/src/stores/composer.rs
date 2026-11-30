@@ -526,6 +526,10 @@ pub struct ComposerStore {
     /// other agent-chat rules follow the options of the chat and model on
     /// screen, never another chat's or another model's.
     options_for: Option<(Option<String>, Option<String>)>,
+    /// An `@` Hermes agent asked the options again whether its gateway takes
+    /// files (another model's do not wait for the gateway): until they
+    /// answer, a Hermes destination is unknown.
+    hermes_files_asked: bool,
     /// Bumped when the daemon may no longer hold what it held (a reconnect,
     /// another Hermes connection): a gateway upload begun before answers
     /// with an id that is no longer good.
@@ -742,6 +746,7 @@ impl ComposerStore {
             options_for: None,
             options_failed: None,
             gateway_round: 0,
+            hermes_files_asked: false,
             options: ComposerOptions::default(),
             librechat: LibreChatComposer::default(),
             prompts: None,
@@ -1004,6 +1009,7 @@ impl ComposerStore {
         self.options = ComposerOptions::default();
         self.options_for = None;
         self.options_failed = None;
+        self.hermes_files_asked = false;
         self._options = None;
         self.librechat = LibreChatComposer::default();
         self.model_options = None;
@@ -1534,6 +1540,7 @@ impl ComposerStore {
                     {
                         return;
                     }
+                    s.hermes_files_asked = false;
                     match options {
                         Ok(options) => {
                             // A daemon without LibreChat answers as none.
@@ -1887,6 +1894,13 @@ impl ComposerStore {
     }
 
     pub fn set_mention(&mut self, model: Option<ModelSummary>, cx: &mut Context<Self>) {
+        if model.as_ref().is_some_and(is_hermes_agent)
+            && self.options_answered()
+            && !self.options.hermes_files
+        {
+            self.hermes_files_asked = true;
+            self.refresh_options(cx);
+        }
         self.mention = model;
         self.release_held(cx);
         cx.notify();
@@ -2205,6 +2219,9 @@ impl ComposerStore {
     /// chat and model on screen say it takes them; refused where they say
     /// it does not, or could not be read; held until then.
     fn hermes_files(&self) -> Files {
+        if self.hermes_files_asked {
+            return Files::Unknown;
+        }
         let shown = (self.chat_id(), self.selected_model().map(|m| m.id.clone()));
         if self.options_for.as_ref() == Some(&shown) {
             if self.options.hermes_files {
@@ -7637,6 +7654,43 @@ mod tests {
         store.read_with(cx, |s, _| {
             assert_eq!(s.file_ids(), ["hermes-local:held-new"]);
         });
+    }
+
+    /// Another model's options do not wait for the gateway, so they may
+    /// say "no files" before it has answered: an `@` Hermes agent asks again,
+    /// and a file waits for that answer instead of being refused.
+    #[gpui_kit::test]
+    fn an_agent_mentioned_asks_again_whether_its_gateway_takes_files(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        models_by_chat(&daemon, &[("", &["kestrel", "hermes:agent:default"])]);
+        hermes_files_options(&daemon, true);
+        daemon.once::<methods::ComposerOptions>(Ok(ComposerOptions::default()));
+        let asked: Arc<Mutex<Vec<(String, UploadTo)>>> = Arc::default();
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| ComposerStore::new(rpc, Some(routed_uploader(asked.clone()))));
+        let seen = events(&store, cx);
+        store.update(cx, |s, cx| s.refresh_models(cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert!(!s.options.hermes_files));
+        let agent = store.read_with(cx, |s, _| {
+            s.models
+                .as_ref()
+                .unwrap()
+                .models
+                .iter()
+                .find(|m| m.id == "hermes:agent:default")
+                .cloned()
+        });
+        let tides = a_file("hermes-ask-again", "Tide table.txt");
+        store.update(cx, |s, cx| {
+            s.set_mention(agent, cx);
+            assert_eq!(s.files(), Files::Unknown);
+            s.add_paths(std::slice::from_ref(&tides), cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(refused(&seen), 0);
+        assert_eq!(sent_to(&asked, UploadTo::HermesGateway), ["Tide table.txt"]);
+        assert_eq!(sent_to(&asked, UploadTo::OpenWebUi), Vec::<String>::new());
     }
 
     /// Past 3,000 characters, a paste goes as a file (Hermes Desktop's
