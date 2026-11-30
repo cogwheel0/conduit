@@ -6708,6 +6708,37 @@ mod tests {
             assert_eq!(sent[0]["text"], "/stop");
         }
 
+        /// The approval mode is the gateway's, and another window or Hermes
+        /// itself may change it: opening the model menu reads it again.
+        #[gpui_kit::test]
+        fn opening_the_model_menu_reads_the_approval_mode_again(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            let mode = |mode: &str| conduit_protocol::HermesApprovalModeDto {
+                available: true,
+                mode: Some(mode.into()),
+            };
+            daemon.returns::<methods::ComposerOptions>(
+                serde_json::from_value(serde_json::json!({"hermesPaths": true})).unwrap(),
+            );
+            daemon.returns::<methods::HermesApprovalModeGet>(mode("manual"));
+            stores
+                .navigation
+                .update(vcx, |n, cx| n.open("local:hermes_s1", cx));
+            vcx.run_until_parked();
+            let shown = |vcx: &mut VisualTestContext| {
+                pane.read_with(vcx, |p, cx| {
+                    let store = p.composer_store.read(cx);
+                    store.approval_mode.as_ref().and_then(|m| m.mode.clone())
+                })
+            };
+            assert_eq!(shown(vcx).as_deref(), Some("manual"));
+            // Changed elsewhere since.
+            daemon.returns::<methods::HermesApprovalModeGet>(mode("off"));
+            pane.update_in(vcx, |p, window, cx| p.open_model_picker(window, cx));
+            vcx.run_until_parked();
+            assert_eq!(shown(vcx).as_deref(), Some("off"));
+        }
+
         /// `/stop` stops the running answer even while another is read
         /// aloud (Esc stops the reading first; the command names the turn).
         #[gpui_kit::test]

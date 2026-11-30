@@ -1605,7 +1605,17 @@ impl ComposerStore {
         );
     }
 
-    /// `hermes.approvalMode.get`, once per Desktop Gateway composer.
+    /// Reads the gateway's approval mode again (the model menu opens): the
+    /// mode is the gateway's, and another window, or Hermes itself, may have
+    /// changed it since this composer read it.
+    pub fn refresh_approval_mode(&mut self, cx: &mut Context<Self>) {
+        if self.options.hermes_paths && self._approval.is_none() {
+            self.load_approval_mode(cx);
+        }
+    }
+
+    /// `hermes.approvalMode.get`: when a Desktop Gateway composer first
+    /// shows, and each time its model menu opens.
     fn load_approval_mode(&mut self, cx: &mut Context<Self>) {
         let call = self.rpc.call::<methods::HermesApprovalModeGet>(&NoParams);
         let scope = self.scope;

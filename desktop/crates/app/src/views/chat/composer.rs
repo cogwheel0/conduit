@@ -2244,6 +2244,7 @@ impl ChatComposer {
         self.composer.update(cx, |c, cx| {
             c.refresh_models(cx);
             c.refresh_model_options(cx);
+            c.refresh_approval_mode(cx);
         });
         cx.emit(ChatComposerEvent::PickerChanged);
         cx.notify();
