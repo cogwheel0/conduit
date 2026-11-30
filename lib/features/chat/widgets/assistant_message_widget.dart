@@ -3027,7 +3027,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
               ? CupertinoIcons.arrow_uturn_left
               : Icons.undo_rounded,
           label: l10n.hermesUndoLastTurn,
-          onTap: () => unawaited(undoLastHermesTurnInChat(context, ref)),
+          onTap: () => unawaited(undoLastHermesTurnInChat(context)),
           sfSymbol: 'arrow.uturn.backward',
         ),
       if (_hasShareableResponseText())

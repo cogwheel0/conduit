@@ -362,13 +362,7 @@ final Set<String> _hermesUndoing = <String>{};
 /// the chat does not show, is refused rather than dropping the wrong turn.
 /// Returns false when there is nothing to undo here, or an undo of this
 /// chat is already running.
-///
-/// [isStillCurrent] is checked once Hermes has undone the turn: a view no
-/// longer current is not touched, and the turn counts as undone.
-Future<bool> undoLastHermesTurn(
-  dynamic ref, {
-  bool Function()? isStillCurrent,
-}) async {
+Future<bool> undoLastHermesTurn(dynamic ref) async {
   final active = ref.read(activeConversationProvider) as Conversation?;
   final service = ref.read(hermesApiServiceProvider);
   final sessionId = active?.metadata['hermesSessionId'];
@@ -379,13 +373,7 @@ Future<bool> undoLastHermesTurn(
   }
   if (!_hermesUndoing.add(sessionId)) return false;
   try {
-    return await _undoLastHermesTurn(
-      ref,
-      active!,
-      service,
-      sessionId,
-      isStillCurrent,
-    );
+    return await _undoLastHermesTurn(ref, active!, service, sessionId);
   } finally {
     _hermesUndoing.remove(sessionId);
   }
@@ -410,7 +398,6 @@ Future<bool> _undoLastHermesTurn(
   Conversation active,
   HermesDesktopApiService service,
   String sessionId,
-  bool Function()? isStillCurrent,
 ) async {
   final scopedId = conversationScopedId(active);
   List<ChatMessage> shown() =>
@@ -457,8 +444,6 @@ Future<bool> _undoLastHermesTurn(
     // Hermes dropped nothing: the chat keeps the turn the session kept.
     throw StateError('Hermes did not undo the last turn.');
   }
-  if (isStillCurrent != null && !isStillCurrent()) return true;
-
   final current = ref.read(activeConversationProvider) as Conversation?;
   if (current == null || !conversationMatchesScopedId(current, scopedId)) {
     return true;
