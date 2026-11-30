@@ -53,20 +53,18 @@ use super::rpc::Rpc;
 
 /// Whether pasted `text` becomes a file (Paste Large Text as File, the
 /// Open WebUI account's Interface setting): longer than the web client's
-/// limit, only when the next message is known to go to Open WebUI
+/// limit, and only when the next message is known to go to Open WebUI
 /// (`to_open_webui`, [`ComposerStore::sends_to_open_webui`]), whose files
-/// the composer's one uploader sends, and only beside words already in the
-/// field (`beside_text`): a message that is only a file is not sent.
+/// the composer's one uploader sends. Into an empty field too: a message
+/// that is only files is sent, as Open WebUI's composer sends it.
 pub fn pastes_as_file(
     text: &str,
     settings: &conduit_protocol::InterfaceSettingsDto,
     to_open_webui: bool,
-    beside_text: bool,
 ) -> bool {
     settings.available
         && settings.large_text_as_file
         && to_open_webui
-        && beside_text
         && text.chars().count() as i64 > settings.pasted_text_character_limit
 }
 
@@ -2288,8 +2286,7 @@ impl ComposerStore {
                     .is_some_and(|m| !m.id.starts_with("direct:")))
     }
 
-    /// A paste of `text` into a field that holds words already
-    /// (`beside_text`) or not: attached as a file called `name` when
+    /// A paste of `text`: attached as a file called `name` when
     /// [`pastes_as_file`] says so (answering true), else left to the field
     /// to take as text.
     pub fn paste_text(
@@ -2297,10 +2294,9 @@ impl ComposerStore {
         text: &str,
         settings: &conduit_protocol::InterfaceSettingsDto,
         name: String,
-        beside_text: bool,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !pastes_as_file(text, settings, self.sends_to_open_webui(), beside_text) {
+        if !pastes_as_file(text, settings, self.sends_to_open_webui()) {
             return false;
         }
         self.add_text_file(name, text.to_string(), cx);
@@ -4043,22 +4039,20 @@ mod tests {
             ..Default::default()
         };
         let long = "a".repeat(1001);
-        assert!(pastes_as_file(&long, &on, true, true));
-        assert!(!pastes_as_file(&"a".repeat(1000), &on, true, true));
-        // Not known to go to Open WebUI, or nothing else in the field to
-        // send it with: the paste stays text.
-        assert!(!pastes_as_file(&long, &on, false, true));
-        assert!(!pastes_as_file(&long, &on, true, false));
+        assert!(pastes_as_file(&long, &on, true));
+        assert!(!pastes_as_file(&"a".repeat(1000), &on, true));
+        // Not known to go to Open WebUI: the paste stays text.
+        assert!(!pastes_as_file(&long, &on, false));
         let off = conduit_protocol::InterfaceSettingsDto {
             large_text_as_file: false,
             ..on.clone()
         };
-        assert!(!pastes_as_file(&long, &off, true, true));
+        assert!(!pastes_as_file(&long, &off, true));
         let no_account = conduit_protocol::InterfaceSettingsDto {
             available: false,
             ..on
         };
-        assert!(!pastes_as_file(&long, &no_account, true, true));
+        assert!(!pastes_as_file(&long, &no_account, true));
     }
     use crate::stores::rpc::fake::{FakeDaemon, Hold};
     use conduit_protocol::Draft;
@@ -4287,7 +4281,7 @@ mod tests {
         let long = "a".repeat(1500);
         let paste = |store: &Entity<ComposerStore>, cx: &mut TestAppContext| {
             let taken = store.update(cx, |s, cx| {
-                s.paste_text(&long, &on, "Pasted text.txt".into(), true, cx)
+                s.paste_text(&long, &on, "Pasted text.txt".into(), cx)
             });
             cx.run_until_parked();
             taken

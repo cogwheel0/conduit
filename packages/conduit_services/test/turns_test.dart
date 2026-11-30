@@ -335,6 +335,28 @@ void main() {
     },
   );
 
+  test('a message is refused only when it has neither words nor files',
+      () async {
+    await expectLater(
+      turns.send(SendTurn(model: model, text: '  ')),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.invalidParams,
+        ),
+      ),
+    );
+    // Only files (a long paste attached as one, a picture): taken, as
+    // Open WebUI's own composer sends it.
+    final accepted = await turns.send(
+      SendTurn(model: model, text: '', fileIds: const <String>['file-1']),
+    );
+    open('files-only');
+    subscribeWindow(events, turns, 'files-only', <String>[accepted.chatId]);
+    await until(() => ended('files-only', accepted.assistantMessageId));
+  });
+
   test('a second turn in a busy chat is refused', () async {
     final accepted = await turns.send(
       SendTurn(model: model, text: 'hold:busy still going'),
