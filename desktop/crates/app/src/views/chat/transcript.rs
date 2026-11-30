@@ -1197,14 +1197,19 @@ impl Transcript {
     fn prune(&mut self, cx: &App) {
         if self.rows.len() > ROW_CACHE {
             let drawn = std::mem::take(&mut self.drawn);
-            // The answer open for editing holds its draft in its row.
+            // A message or answer open for editing holds its field there.
             // By its row's key, which a regenerated answer keeps from the
             // answer it replaced.
             let store = self.store.read(cx);
-            let editing = store
-                .editing_answer()
-                .and_then(|id| store.row_for_key(id))
-                .map(|row| store.row_key(row));
+            let editing: Vec<String> = [
+                store.editing_answer(),
+                store.question_edit().map(|(key, _)| key),
+            ]
+            .into_iter()
+            .flatten()
+            .filter_map(|id| store.row_for_key(id))
+            .map(|row| store.row_key(row))
+            .collect();
             // Find holds the text states of the rows it searched: those rows
             // stay while it is open, or a match would light a state no row
             // draws.
@@ -1213,9 +1218,8 @@ impl Transcript {
                 .iter()
                 .flat_map(|f| f.searched_rows().cloned())
                 .collect();
-            self.rows.retain(|k, _| {
-                drawn.contains(k) || found.contains(k) || editing.as_deref() == Some(k.as_str())
-            });
+            self.rows
+                .retain(|k, _| drawn.contains(k) || found.contains(k) || editing.contains(k));
         }
     }
 
@@ -2177,6 +2181,30 @@ mod tests {
             view(cx),
             Some(before),
             "the edited answer's row was dropped"
+        );
+
+        // A message being edited keeps its row too.
+        store.update(cx, |s, cx| {
+            s.end_answer_edit(cx);
+            s.set_question_edit("u0", "Which clay?".into(), cx);
+        });
+        transcript.update(cx, |t, cx| {
+            for ix in 0..rows {
+                t.find_row_view(ix, cx);
+            }
+        });
+        let question = |cx: &mut VisualTestContext| {
+            transcript.read_with(cx, |t, _| match t.rows.get("u0") {
+                Some(RowView::User(e)) => Some(e.entity_id()),
+                _ => None,
+            })
+        };
+        let before = question(cx).expect("the edited message's view");
+        draw(&transcript, cx);
+        assert_eq!(
+            question(cx),
+            Some(before),
+            "the edited message's row was dropped"
         );
     }
 

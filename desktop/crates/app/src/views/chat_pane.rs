@@ -367,6 +367,7 @@ impl ChatPane {
                     // The chat shown is the last account's: it is not read,
                     // since the daemon now answers for the new one.
                     this.chat_on_screen = false;
+                    crate::stores::chat::forget_held_edits(cx);
                     this.account = active;
                     // A first send of the last account's no longer holds
                     // this one's composer back.
@@ -1766,7 +1767,8 @@ impl ChatPane {
         };
         let task = store.update(cx, |s, cx| s.add_message_pair(text.clone(), model, cx));
         let used = self.composer_store.read(cx).text_only();
-        self.composer.update(cx, |c, cx| c.clear_text(window, cx));
+        let (_, mentions) = self.composer.update(cx, |c, cx| c.take_text(window, cx));
+        let used = used.with_mentions(mentions);
         // Dictated words' recordings go with them, as a send's do.
         let held = self.composer.update(cx, |c, _| c.take_sent_recordings());
         let used = used.with_recordings(held);

@@ -1027,7 +1027,7 @@ impl ChatComposer {
 
     /// The text as it goes out, and its mentions (UTF-16 ranges into it),
     /// with the field cleared.
-    fn take_text(
+    pub fn take_text(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,

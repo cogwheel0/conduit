@@ -696,7 +696,7 @@ impl AssistantRow {
         self._answer_editor = Some(cx.subscribe(&editor, move |_, field, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
                 let text = field.read(cx).value().to_string();
-                let _ = store.update(cx, |s, _| s.set_answer_draft(text));
+                let _ = store.update(cx, |s, cx| s.set_answer_draft(text, cx));
             }
         }));
         self.answer_editor = Some(editor);
@@ -2364,8 +2364,20 @@ impl UserRow {
             editor.update(cx, |s, cx| s.focus(window, cx));
             return;
         }
-        let text = self.item.text.clone();
-        let label = cx.l10n().desktop_edit_message_label();
+        let key = self.item.key.clone();
+        // An edit the chat kept (this row was made again, the chat was
+        // opened again, or its send was refused) comes back as it was.
+        let kept = self.host.store.upgrade().and_then(|s| {
+            s.read(cx)
+                .question_edit()
+                .filter(|(k, _)| *k == key)
+                .map(|(_, text)| text.to_string())
+        });
+        let text = kept.unwrap_or_else(|| self.item.text.clone());
+        let _ = self
+            .host
+            .store
+            .update(cx, |s, cx| s.set_question_edit(&key, text.clone(), cx));
         let editor = cx.new(|cx| {
             let mut s = TextareaState::new(window, cx)
                 .auto_grow(1, 12)
@@ -2378,6 +2390,13 @@ impl UserRow {
             &editor,
             window,
             |this, state, e: &InputEvent, window, cx| {
+                if let InputEvent::Change = e {
+                    let (key, text) = (this.item.key.clone(), state.read(cx).value().to_string());
+                    let _ = this
+                        .host
+                        .store
+                        .update(cx, |s, cx| s.set_question_edit(&key, text, cx));
+                }
                 if let InputEvent::PressEnter {
                     shift: false,
                     secondary: false,
@@ -2391,13 +2410,22 @@ impl UserRow {
                 }
             },
         );
-        let _ = label;
         self.editor = Some(editor);
         self._editor = Some(sub);
         cx.notify();
     }
 
+    /// Cancel: the field closes and its words go.
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
+        let key = self.item.key.clone();
+        let _ = self
+            .host
+            .store
+            .update(cx, |s, cx| s.end_question_edit(&key, cx));
+        self.close_editor(cx);
+    }
+
+    fn close_editor(&mut self, cx: &mut Context<Self>) {
         self.editor = None;
         self._editor = None;
         cx.notify();
@@ -2414,16 +2442,28 @@ impl UserRow {
             return;
         }
         let key = self.item.key.clone();
+        // The chat keeps the edit until the send is taken: a refused one
+        // opens the field again with these words.
         let _ = self
             .host
             .store
             .update(cx, |s, cx| s.edit(&key, text.trim().to_string(), cx));
-        self.cancel(cx);
+        self.close_editor(cx);
     }
 }
 
 impl Render for UserRow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // An edit the chat kept for this message, with no field open here
+        // (the row was made again, or its send was refused): it opens.
+        let kept = self.editor.is_none()
+            && self.host.store.upgrade().is_some_and(|s| {
+                let s = s.read(cx);
+                !s.is_streaming() && s.question_edit().is_some_and(|(k, _)| k == self.item.key)
+            });
+        if kept {
+            self.start_editing(window, cx);
+        }
         let t = cx.conduit().clone();
         let l10n = cx.l10n().clone();
         let r = t.roles;
