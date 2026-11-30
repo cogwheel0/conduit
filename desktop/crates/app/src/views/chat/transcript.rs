@@ -469,7 +469,32 @@ impl Transcript {
             reading: self.reading.clone(),
             hermes: store.hermes().is_some(),
             agent_chat: self.host.agent_chat(cx),
+            notes: self.host.notes(cx),
         }
+    }
+
+    /// ↑ in an empty message box, as Open WebUI's: the last message sent
+    /// opens for editing in place, brought into view. False when there is
+    /// none the chat lets be edited.
+    pub fn edit_last_message(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let store = self.store.read(cx);
+        let Some(ix) = store.rows().iter().rposition(|row| {
+            store
+                .item(*row)
+                .is_some_and(|item| item.role == crate::stores::chat::Role::User && item.stored)
+        }) else {
+            return false;
+        };
+        let Some((_, RowView::User(row))) = self.find_row_view(ix, cx) else {
+            return false;
+        };
+        row.update(cx, |r, cx| r.start_editing(window, cx));
+        if !row.read(cx).editing() {
+            return false;
+        }
+        self.list.scroll_to_reveal_item(ix);
+        cx.notify();
+        true
     }
 
     /// Which row popover shows, if one does (the E2E pass checks it).
@@ -1169,9 +1194,22 @@ impl Transcript {
     }
 
     /// Drops cached rows that have not been drawn lately.
-    fn prune(&mut self) {
+    fn prune(&mut self, cx: &App) {
         if self.rows.len() > ROW_CACHE {
             let drawn = std::mem::take(&mut self.drawn);
+            // A message or answer open for editing holds its field there.
+            // By its row's key, which a regenerated answer keeps from the
+            // answer it replaced.
+            let store = self.store.read(cx);
+            let editing: Vec<String> = [
+                store.editing_answer(),
+                store.question_edit().map(|(key, _)| key),
+            ]
+            .into_iter()
+            .flatten()
+            .filter_map(|id| store.row_for_key(id))
+            .map(|row| store.row_key(row))
+            .collect();
             // Find holds the text states of the rows it searched: those rows
             // stay while it is open, or a match would light a state no row
             // draws.
@@ -1181,7 +1219,7 @@ impl Transcript {
                 .flat_map(|f| f.searched_rows().cloned())
                 .collect();
             self.rows
-                .retain(|k, _| drawn.contains(k) || found.contains(k));
+                .retain(|k, _| drawn.contains(k) || found.contains(k) || editing.contains(k));
         }
     }
 
@@ -1781,7 +1819,7 @@ fn newest_answer(store: &ChatStore) -> NewestAnswer {
 impl Render for Transcript {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         cx.set_global(CitationTarget(cx.entity().downgrade()));
-        self.prune();
+        self.prune(cx);
         self.refresh_find(cx);
         self.refresh_reading(cx);
         self.step_chase(window, cx);
@@ -2101,6 +2139,73 @@ mod tests {
     fn height(list: &ListState, ix: usize) -> f32 {
         let (top, bottom) = painted(list, ix).expect("the row is on screen");
         bottom - top
+    }
+
+    /// An answer open for editing keeps its row (and the draft in it) when
+    /// the row cache of a long chat is pruned with it off screen.
+    #[gpui_kit::test]
+    fn the_answer_being_edited_outlives_a_prune_of_the_row_cache(cx: &mut TestAppContext) {
+        let mut messages = vec![];
+        for i in 0..225 {
+            messages.push(message(&format!("u{i}"), "user", "Which glaze?"));
+            messages.push(answer(&format!("a{i}"), 1, &[]));
+        }
+        let (store, transcript, cx, _daemon) = open_with(messages, cx);
+        store.update(cx, |s, cx| {
+            if let Some(d) = s.detail.as_mut() {
+                d.abilities.branch = true;
+            }
+            for _ in 0..4 {
+                s.load_older(cx);
+            }
+            s.begin_answer_edit("a0", "a0", String::new(), cx);
+        });
+        let rows = store.read_with(cx, |s, _| s.rows().len());
+        assert!(rows > ROW_CACHE, "{rows} rows, not enough to prune");
+        transcript.update(cx, |t, cx| {
+            for ix in 0..rows {
+                t.find_row_view(ix, cx);
+            }
+        });
+        let view = |cx: &mut VisualTestContext| {
+            transcript.read_with(cx, |t, _| match t.rows.get("a0") {
+                Some(RowView::Assistant(e)) => Some(e.entity_id()),
+                _ => None,
+            })
+        };
+        let before = view(cx).expect("the edited answer's view");
+
+        draw(&transcript, cx);
+
+        assert_eq!(
+            view(cx),
+            Some(before),
+            "the edited answer's row was dropped"
+        );
+
+        // A message being edited keeps its row too.
+        store.update(cx, |s, cx| {
+            s.end_answer_edit(cx);
+            s.set_question_edit("u0", "Which clay?".into(), cx);
+        });
+        transcript.update(cx, |t, cx| {
+            for ix in 0..rows {
+                t.find_row_view(ix, cx);
+            }
+        });
+        let question = |cx: &mut VisualTestContext| {
+            transcript.read_with(cx, |t, _| match t.rows.get("u0") {
+                Some(RowView::User(e)) => Some(e.entity_id()),
+                _ => None,
+            })
+        };
+        let before = question(cx).expect("the edited message's view");
+        draw(&transcript, cx);
+        assert_eq!(
+            question(cx),
+            Some(before),
+            "the edited message's row was dropped"
+        );
     }
 
     #[gpui_kit::test]

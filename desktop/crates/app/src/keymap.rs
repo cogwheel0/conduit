@@ -1125,6 +1125,17 @@ impl Held {
     }
 }
 
+/// Generate Message Pair in the message box: ⇧⌘↩ on the Mac, as Open
+/// WebUI's. None off it, where Ctrl+Shift+Enter is Allow; the + menu offers
+/// it there.
+pub fn message_pair_held(h: Held) -> bool {
+    message_pair_held_on(h, KeyOs::CURRENT)
+}
+
+fn message_pair_held_on(h: Held, os: KeyOs) -> bool {
+    os.is_mac() && h.primary && h.shift && !h.ctrl && !h.alt
+}
+
 /// What `m` holds, on this build's platform.
 pub fn held(m: &gpui_kit::Modifiers) -> Held {
     held_on(m, KeyOs::CURRENT)
@@ -1300,6 +1311,21 @@ pub fn reserved_chords(os: KeyOs) -> Vec<&'static str> {
 mod tests {
     use super::*;
     use ShortcutAction as A;
+
+    #[test]
+    fn message_pair_is_shift_cmd_return_on_the_mac_only() {
+        let held = |primary, shift| Held {
+            primary,
+            ctrl: false,
+            alt: false,
+            shift,
+        };
+        assert!(message_pair_held_on(held(true, true), KeyOs::Mac));
+        assert!(!message_pair_held_on(held(true, false), KeyOs::Mac));
+        // Ctrl+Shift+Enter is Allow there.
+        assert!(!message_pair_held_on(held(true, true), KeyOs::Windows));
+        assert!(!message_pair_held_on(held(true, true), KeyOs::Linux));
+    }
 
     #[test]
     fn matches_a_chord_exactly() {

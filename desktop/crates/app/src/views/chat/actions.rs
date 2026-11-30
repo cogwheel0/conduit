@@ -4,7 +4,8 @@
 //! Usage, Fork Chat, Share and Delete, in that order. A Hermes chat's
 //! reply adds Branch from Here and Undo Last Turn after Fork Chat, always
 //! in More (core's `messageActionIsOverflowOnly`), and Settings never
-//! lists them.
+//! lists them. An Open WebUI answer adds Edit (Save, Save as Copy) and Save
+//! as Note in More the same way.
 //!
 //! Which show as buttons under the answer and which go in its More menu is
 //! Settings › Chat › Message Actions: Automatic (the first three that may
@@ -38,6 +39,10 @@ pub enum MessageAction {
     BranchFromHere,
     /// A Hermes chat's last reply, on a Desktop Gateway.
     UndoLastTurn,
+    /// Edit the answer in place (Open WebUI's): Save, or Save as Copy.
+    EditAnswer,
+    /// The answer as a new note.
+    SaveAsNote,
     Share,
     Delete,
 }
@@ -69,17 +74,25 @@ impl MessageAction {
             Self::Fork => "fork",
             Self::BranchFromHere => "hermes-branch",
             Self::UndoLastTurn => "hermes-undo",
+            Self::EditAnswer => "edit-answer",
+            Self::SaveAsNote => "save-as-note",
             Self::Share => "share",
             Self::Delete => "delete",
         }
     }
 
     /// Share and Delete stay in More unless the user put them inline;
-    /// Hermes's history actions, always.
+    /// Hermes's history actions, Edit and Save as Note, always (Settings
+    /// never lists them).
     fn more_only(self) -> bool {
         matches!(
             self,
-            Self::Share | Self::Delete | Self::BranchFromHere | Self::UndoLastTurn
+            Self::Share
+                | Self::Delete
+                | Self::BranchFromHere
+                | Self::UndoLastTurn
+                | Self::EditAnswer
+                | Self::SaveAsNote
         )
     }
 }
@@ -141,6 +154,10 @@ pub enum RowCommand {
     BranchFromHere,
     /// Undo Last Turn (a Hermes chat on a Desktop Gateway).
     UndoLastTurn,
+    /// Edit: the answer opens for editing in place.
+    EditAnswer,
+    /// Save as Note: the answer's text as a new note.
+    SaveAsNote(String),
     Share(String),
     Delete,
     /// Read Aloud, or Stop Speaking (resume, when paused) for this answer.
@@ -251,6 +268,21 @@ pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut A
             );
         }
         RowCommand::Delete => confirm_delete(ctx, window, cx),
+        RowCommand::EditAnswer => {
+            let _ = store.update(cx, |s, cx| s.open_answer_edit(&ctx.key, &ctx.target, cx));
+        }
+        RowCommand::SaveAsNote(shown) => {
+            // The answer's words as stored, not as drawn (escaped, its
+            // citations linked); an answer with none here (another backend's,
+            // or words split around tool calls) keeps what it shows.
+            let Some(pane) = ctx.pane.clone() else {
+                return;
+            };
+            let Ok(read) = store.update(cx, |s, cx| s.stored_answer_text(&ctx.target, cx)) else {
+                return;
+            };
+            let _ = pane.update(cx, |p, cx| p.save_stored_answer_as_note(read, shown, cx));
+        }
         history @ (RowCommand::BranchFromHere | RowCommand::UndoLastTurn) => {
             let Some(chat_id) = store.upgrade().map(|s| s.read(cx).chat_id().to_string()) else {
                 return;
@@ -375,6 +407,17 @@ mod tests {
         let (inline, more) = layout(&all, Some(&ids(&["copy", "usage"])));
         assert_eq!(inline, vec![Copy, Usage]);
         assert_eq!(more, vec![Regenerate, BranchFromHere, UndoLastTurn, Share]);
+    }
+
+    #[test]
+    fn edit_and_save_as_note_are_always_in_more() {
+        let all = [Copy, Regenerate, Usage, EditAnswer, SaveAsNote, Share];
+        let (inline, more) = layout(&all, None);
+        assert_eq!(inline, vec![Copy, Regenerate, Usage]);
+        assert_eq!(more, vec![EditAnswer, SaveAsNote, Share]);
+        // Settings never lists them, so a saved choice leaves them in More.
+        let (_, more) = layout(&all, Some(&ids(&["copy"])));
+        assert!(more.contains(&EditAnswer) && more.contains(&SaveAsNote));
     }
 
     #[test]

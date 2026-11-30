@@ -105,22 +105,10 @@ List<MessageBlock> segmentAssistantMessage(
     return <MessageBlock>[TextMessageBlock(_tidyText(prepared))];
   }
 
-  final tokenizer = MathTokenizer();
-  final tokenized = tokenizeMathOutsideDetailsTags(tokenizer, prepared);
-  final lines = LineSplitter.split(tokenized)
-      .map(md.Line.new)
-      .toList(growable: false);
-  final recorder = _RecordingDetailsSyntax(lines);
-  final document = md.Document(
-    extensionSet: conduitGitHubWebExtensionSet,
-    blockSyntaxes: <md.BlockSyntax>[recorder],
-    encodeHtml: false,
-  );
-  md.BlockParser(lines, document).parseLines();
-
+  final (:tokenizer, :lines, :records) = _parseSections(prepared);
   final builder = _BlockListBuilder(tokenizer);
   var cursor = 0;
-  for (final record in recorder.records) {
+  for (final record in records) {
     builder.addText(_joinLines(lines, cursor, record.start));
     cursor = record.end;
     final node = record.node;
@@ -167,6 +155,90 @@ List<MessageBlock> segmentAssistantMessage(
   }
   builder.addText(_joinLines(lines, cursor, lines.length));
   return builder.build();
+}
+
+/// Steps 2 and 3 of [segmentAssistantMessage] over [prepared] content: the
+/// math tokenizer, its lines, and which top-level lines each `<details>`
+/// block consumed.
+({MathTokenizer tokenizer, List<md.Line> lines, List<_DetailsRecord> records})
+_parseSections(String prepared) {
+  final tokenizer = MathTokenizer();
+  final tokenized = tokenizeMathOutsideDetailsTags(tokenizer, prepared);
+  final lines = LineSplitter.split(tokenized)
+      .map(md.Line.new)
+      .toList(growable: false);
+  final recorder = _RecordingDetailsSyntax(lines);
+  final document = md.Document(
+    extensionSet: conduitGitHubWebExtensionSet,
+    blockSyntaxes: <md.BlockSyntax>[recorder],
+    encodeHtml: false,
+  );
+  md.BlockParser(lines, document).parseLines();
+  return (tokenizer: tokenizer, lines: lines, records: recorder.records);
+}
+
+/// [content] as stored, cut into its top-level `<details>` sections and the
+/// text around them, in order; joined, the pieces are [content] exactly.
+///
+/// The sections are those the segmenter's block syntax finds in the stored
+/// text itself, never in [prepareAssistantMarkdown]'s output, whose
+/// normalizing changes the text. So a tag in code, in running text or never
+/// closed stays text, words after a closing tag on its line are text, and a
+/// section the renderer only finds after normalizing (one opened mid-line)
+/// stays in the text piece it is in, as written. For an edit that replaces
+/// an answer's words and keeps its sections as they are stored.
+List<({bool section, String source})> assistantContentPieces(String content) {
+  final whole = <({bool section, String source})>[
+    if (content.isNotEmpty) (section: false, source: content),
+  ];
+  if (!_detailsTagHint.hasMatch(content)) return whole;
+  final raw = content.split('\n');
+  final starts = <int>[];
+  var at = 0;
+  for (final line in raw) {
+    starts.add(at);
+    at += line.length + 1;
+  }
+  final lines = raw.map(md.Line.new).toList(growable: false);
+  final recorder = _RecordingDetailsSyntax(lines);
+  final document = md.Document(
+    extensionSet: conduitGitHubWebExtensionSet,
+    blockSyntaxes: <md.BlockSyntax>[recorder],
+    encodeHtml: false,
+  );
+  md.BlockParser(lines, document).parseLines();
+
+  final pieces = <({bool section, String source})>[];
+  var cursor = 0;
+  void text(int end) {
+    if (end > cursor) {
+      pieces.add((section: false, source: content.substring(cursor, end)));
+      cursor = end;
+    }
+  }
+
+  for (final record in recorder.records) {
+    final node = record.node;
+    if (node is! md.Element || (node.tag != 'details' && node.tag != 'div')) {
+      continue;
+    }
+    final start = starts[record.start];
+    final last = record.end - 1;
+    var end = starts[last] + raw[last].length;
+    if (node.tag == 'div') {
+      // Words after `</details>` on its line are the answer's text.
+      final closing = content
+          .substring(start, end)
+          .toLowerCase()
+          .lastIndexOf('</details>');
+      end = start + closing + '</details>'.length;
+    }
+    text(start);
+    pieces.add((section: true, source: content.substring(start, end)));
+    cursor = end;
+  }
+  text(content.length);
+  return pieces;
 }
 
 String _joinLines(List<md.Line> lines, int start, int end) =>

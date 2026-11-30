@@ -6855,6 +6855,18 @@
   "@desktopNoCommandsMatch": {
     "description": "Shown in the / menu of a Hermes chat when no command or skill matches what was typed."
   },
+  "desktopEditAnswerLabel": "Edit the answer",
+  "@desktopEditAnswerLabel": {
+    "description": "Accessibility label of the field that edits an answer in place (an answer's More › Edit)."
+  },
+  "desktopSaveAsCopy": "Save as Copy",
+  "@desktopSaveAsCopy": {
+    "description": "Button under an answer edited in place: keeps the edited text as another version of the answer and leaves the original as it was (Open WebUI's Save As Copy)."
+  },
+  "desktopGenerateMessagePair": "Generate Message Pair",
+  "@desktopGenerateMessagePair": {
+    "description": "Composer + menu item (Open WebUI's Generate Message Pair, ⌘⇧↩ on the Mac): adds the typed text as a message with an empty answer, without asking the model, and opens the answer for editing."
+  },
   "desktopTagsNone": "No tags",
   "@desktopTagsNone": {
     "description": "Tags sheet of an Open WebUI chat in the desktop app (chat menu › Tags…): shown in place of the chat's tags while it has none."
