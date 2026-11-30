@@ -458,4 +458,71 @@ void main() {
       container.read(activeConversationProvider)?.title,
     ).equals('chart.png');
   });
+
+  // Files a host held for one Hermes connection go to that connection's
+  // gateway only: a send that would reach another is refused before Hermes
+  // hears anything.
+  test('files held for another Hermes connection are not sent', () async {
+    final image = 'data:image/png;base64,${base64Encode([1, 2, 3])}';
+    final service = _AnsweringResponsesHermesApi();
+    final other = _AnsweringResponsesHermesApi();
+    final container = ProviderContainer(
+      overrides: [
+        openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
+        appDatabaseProvider.overrideWith((ref) {
+          final database = AppDatabase(NativeDatabase.memory());
+          ref.onDispose(() => unawaited(database.close()));
+          return database;
+        }),
+        apiServiceProvider.overrideWithValue(null),
+        socketServiceProvider.overrideWithValue(null),
+        hermesConfigProvider.overrideWith(_FixedHermesConfig.new),
+        hermesApiServiceProvider.overrideWithValue(service),
+        hermesCapabilitiesProvider.overrideWith(
+          (ref) async => const HermesCapabilities(inputImages: true),
+        ),
+        selectedModelProvider.overrideWith(_SelectedHermesModel.new),
+        reviewerModeProvider.overrideWithValue(false),
+        webSearchEnabledProvider.overrideWith(_NoWebSearch.new),
+        imageGenerationEnabledProvider.overrideWith(_NoImageGeneration.new),
+        codeInterpreterEnabledProvider.overrideWith(_NoCodeInterpreter.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(hermesConfigProvider);
+    await container.read(hermesCapabilitiesProvider.future);
+    final states = [
+      FileUploadState(
+        file: File('/synthetic/held/chart.png'),
+        fileName: 'chart.png',
+        fileSize: 3,
+        progress: 1,
+        status: FileUploadStatus.completed,
+        fileId: image,
+        isImage: true,
+        base64DataUrl: image,
+      ),
+    ];
+
+    await check(
+      durableSend(
+        container,
+        'What does the chart show?',
+        [image],
+        attachmentStates: states,
+        filesHermesService: other,
+      ),
+    ).throws<HermesChatInputException>();
+    check(service.inputs).isEmpty();
+    check(other.inputs).isEmpty();
+
+    await durableSend(
+      container,
+      'What does the chart show?',
+      [image],
+      attachmentStates: states,
+      filesHermesService: service,
+    );
+    check(service.inputs).length.equals(1);
+  });
 }
