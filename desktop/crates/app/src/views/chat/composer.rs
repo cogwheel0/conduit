@@ -4686,6 +4686,8 @@ impl Render for ChatComposer {
             .map(|(d, n)| dictation_view::notice_banner(&me, &d, &n, cx));
 
         let paste_store = composer.clone();
+        let paste_streaming = self.streaming;
+        let paste_field = self.text(cx);
         // No input while dictating, nor while the chat's draft is read:
         // what was typed then would be neither the draft nor kept apart
         // from it.
@@ -4711,7 +4713,16 @@ impl Render for ChatComposer {
                             paste_store.update(cx, |c, cx| c.add_paths(&paths, cx));
                             used = true;
                         }
-                        ClipboardEntry::String(_) => {}
+                        // A long paste in a Hermes chat goes as a text file
+                        // to its gateway, as Hermes Desktop sends it.
+                        ClipboardEntry::String(text) => {
+                            let text = text.text().to_string();
+                            if paste_store.update(cx, |c, cx| {
+                                c.paste_to_hermes(&text, &paste_field, paste_streaming, cx)
+                            }) {
+                                used = true;
+                            }
+                        }
                     }
                 }
                 used

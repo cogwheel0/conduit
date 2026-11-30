@@ -50,7 +50,7 @@ use crate::stores::chat::{
 };
 use crate::stores::composer::{
     ComposerEvent, ComposerPrefs, ComposerStore, DraftKey, UploadError, UploadFuture,
-    UploadRequest, Uploader,
+    UploadRequest, UploadTo, Uploader,
 };
 use crate::stores::connection::{ConnectionEvent, ConnectionStore};
 use crate::stores::layout::LayoutStore;
@@ -254,7 +254,9 @@ impl Handoff {
     }
 }
 
-/// `/upload` through the daemon's HTTP client, on its tokio runtime.
+/// `/upload` through the daemon's HTTP client, on its tokio runtime, or
+/// `/hermes-files` for a file a message takes to the Hermes gateway
+/// ([`UploadTo`]): never to Open WebUI.
 pub fn daemon_uploader() -> Uploader {
     Arc::new(|req: UploadRequest| -> UploadFuture {
         let (tx, rx) = futures::channel::oneshot::channel();
@@ -265,21 +267,35 @@ pub fn daemon_uploader() -> Uploader {
             };
             conduit_daemon::runtime::shared().spawn(async move {
                 let progress = req.progress.clone();
-                let result = http
-                    .upload_to(
-                        &req.name,
-                        req.content_type.as_deref(),
-                        bytes::Bytes::from(req.bytes),
-                        Some(Arc::new(move |sent, total| progress(sent, total))),
-                        req.attempt,
-                        req.channel_id.as_deref(),
-                    )
-                    .await
-                    .map_err(|e| UploadError::from_rpc(&e))
-                    .and_then(|v| {
-                        serde_json::from_value::<conduit_protocol::UploadedFile>(v)
-                            .map_err(|e| UploadError::manual(e.to_string()))
-                    });
+                let progress: conduit_daemon::http::Progress =
+                    Arc::new(move |sent, total| progress(sent, total));
+                let body = bytes::Bytes::from(req.bytes);
+                let sent = match req.to {
+                    UploadTo::OpenWebUi => {
+                        http.upload_to(
+                            &req.name,
+                            req.content_type.as_deref(),
+                            body,
+                            Some(progress),
+                            req.attempt,
+                            req.channel_id.as_deref(),
+                        )
+                        .await
+                    }
+                    UploadTo::HermesGateway => {
+                        http.hermes_file(
+                            &req.name,
+                            req.content_type.as_deref(),
+                            body,
+                            Some(progress),
+                        )
+                        .await
+                    }
+                };
+                let result = sent.map_err(|e| UploadError::from_rpc(&e)).and_then(|v| {
+                    serde_json::from_value::<conduit_protocol::UploadedFile>(v)
+                        .map_err(|e| UploadError::manual(e.to_string()))
+                });
                 let _ = tx.send(result);
             });
             rx.await

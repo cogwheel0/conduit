@@ -18,6 +18,7 @@ use serde_json::Value;
 
 use crate::protocol::{APP_ORIGIN, RpcError, RpcErrorExt as _, SUBPROTOCOL, codes, error};
 use crate::secrets::subprotocol_token;
+use conduit_protocol::routes;
 
 /// A message on a [`DaemonSocket`].
 pub use tokio_tungstenite::tungstenite::Message as SocketMessage;
@@ -149,6 +150,50 @@ impl HttpClient {
         attempt: u32,
         channel: Option<&str>,
     ) -> Result<Value, RpcError> {
+        self.post_file(
+            routes::UPLOAD,
+            name,
+            content_type,
+            body,
+            progress,
+            attempt,
+            channel,
+        )
+        .await
+    }
+
+    /// `POST /hermes-files`: a file for a message to the Hermes gateway in
+    /// use, held by the daemon on this computer, never sent to Open WebUI.
+    pub async fn hermes_file(
+        &self,
+        name: &str,
+        content_type: Option<&str>,
+        body: Bytes,
+        progress: Option<Progress>,
+    ) -> Result<Value, RpcError> {
+        self.post_file(
+            routes::HERMES_FILES,
+            name,
+            content_type,
+            body,
+            progress,
+            1,
+            None,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn post_file(
+        &self,
+        route: &str,
+        name: &str,
+        content_type: Option<&str>,
+        body: Bytes,
+        progress: Option<Progress>,
+        attempt: u32,
+        channel: Option<&str>,
+    ) -> Result<Value, RpcError> {
         let total = body.len() as u64;
         let sent = Arc::new(AtomicU64::new(0));
         let chunks: Vec<Bytes> = (0..body.len())
@@ -164,7 +209,7 @@ impl HttpClient {
         });
         let mut request = self
             .client
-            .post(format!("{}/upload", self.base))
+            .post(format!("{}{route}", self.base))
             .header("authorization", self.bearer())
             .header("x-conduit-filename", encode_component(name))
             .header("x-conduit-attempt", attempt.max(1))

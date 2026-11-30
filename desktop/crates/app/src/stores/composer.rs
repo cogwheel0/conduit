@@ -51,13 +51,47 @@ use gpui_kit::{
 use super::chat::{ReadSwitches, TurnOptions, TurnSwitches};
 use super::rpc::Rpc;
 
+/// Characters past which a paste goes as a file in a Hermes chat (Hermes
+/// Desktop's `LARGE_PASTE_ATTACHMENT_THRESHOLD`).
+pub const HERMES_LARGE_PASTE_CHARS: usize = 3_000;
+
+/// The name a long paste goes by, as Hermes Desktop names it.
+pub const PASTED_TEXT_NAME: &str = "Pasted text.txt";
+
+/// Whether a paste of `pasted` into a field holding `field` goes as a text
+/// file in a Hermes chat ([`ComposerStore::paste_to_hermes`]): past
+/// [`HERMES_LARGE_PASTE_CHARS`] characters, with a message. Not to a
+/// running turn (`streaming`: Steer, Send Next and Redirect take text),
+/// nor as a command's words, typed or pasted whole into an empty field.
+pub fn hermes_pastes_as_file(streaming: bool, field: &str, pasted: &str) -> bool {
+    if streaming || pasted.chars().nth(HERMES_LARGE_PASTE_CHARS).is_none() {
+        return false;
+    }
+    let draft = if field.trim().is_empty() {
+        pasted
+    } else {
+        field
+    };
+    !draft.trim_start().starts_with('/')
+}
+
 /// The largest file the composer uploads (as Open with Conduit does).
 pub const MAX_ATTACHMENT_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Bytes sent so far and the total, reported while a file uploads.
 pub type Progress = Arc<dyn Fn(u64, u64) + Send + Sync>;
 
-/// One file for `/upload`.
+/// Where a file's bytes go ([`UploadRequest::to`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UploadTo {
+    /// The signed-in Open WebUI server (`/upload`).
+    OpenWebUi,
+    /// The Hermes gateway in use (`/hermes-files`): held by the daemon on
+    /// this computer until the message goes, never sent to Open WebUI.
+    HermesGateway,
+}
+
+/// One file for `/upload`, or `/hermes-files` ([`Self::to`]).
 pub struct UploadRequest {
     pub name: String,
     pub content_type: Option<String>,
@@ -68,6 +102,7 @@ pub struct UploadRequest {
     /// A channel's attachment: filed under the channel on the server, so
     /// its members may read it.
     pub channel_id: Option<String>,
+    pub to: UploadTo,
 }
 
 /// What a failed upload says about trying again: the daemon answers with
@@ -331,6 +366,9 @@ pub struct Attachment {
     attempt: u32,
     /// Already on the server (picked from its files): never uploaded.
     pub server_file: bool,
+    /// Taken for a message to the Hermes gateway: its bytes go there or
+    /// nowhere, never to Open WebUI, whatever the message goes to later.
+    for_hermes: bool,
 }
 
 impl std::fmt::Debug for Attachment {
@@ -359,6 +397,7 @@ impl Attachment {
             bytes: None,
             attempt: 1,
             server_file: false,
+            for_hermes: false,
         }
     }
 
@@ -403,16 +442,22 @@ impl Attachment {
     }
 }
 
-/// Whether the next message's files may be uploaded. Every upload goes to
-/// Open WebUI (`/upload`), which must never see a Hermes agent's files;
-/// the gateway does not take them yet.
+/// Where the next message's files go. Open WebUI (`/upload`) must never
+/// see a Hermes agent's files: those go to the gateway in use, where it
+/// takes them (`/hermes-files`), or nowhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Files {
+    /// Uploaded to Open WebUI.
     Take,
-    /// The message goes to a Hermes agent: files are refused.
+    /// The message goes to a Hermes agent whose gateway takes files: held
+    /// for it on this computer.
+    Gateway,
+    /// The message goes to a Hermes agent whose connection takes no files
+    /// (the API server, an older gateway): files are refused.
     Hermes,
-    /// The open chat's own models have not answered (opening, a switch, a
-    /// reconnect, or a failed read): files are read and held.
+    /// Not known yet: the open chat's own models, or whether its Hermes
+    /// connection takes files, have not answered (opening, a switch, a
+    /// reconnect, or a failed read). Files are read and held.
     Unknown,
 }
 
@@ -479,6 +524,9 @@ pub struct ComposerStore {
     /// other agent-chat rules follow the options of the chat and model on
     /// screen, never another chat's or another model's.
     options_for: Option<(Option<String>, Option<String>)>,
+    /// The chat and model whose options read failed last, with none shown
+    /// for them: a Hermes chat's files are then refused, not held.
+    options_failed: Option<(Option<String>, Option<String>)>,
     pub options: ComposerOptions,
     /// LibreChat's tools for the model, when it is a LibreChat one
     /// (`librechat.composer`): chosen in `tool_ids`, as Open WebUI's are.
@@ -686,6 +734,7 @@ impl ComposerStore {
             models_for: None,
             list_failed: None,
             options_for: None,
+            options_failed: None,
             options: ComposerOptions::default(),
             librechat: LibreChatComposer::default(),
             prompts: None,
@@ -946,6 +995,7 @@ impl ComposerStore {
         self._select = None;
         self.options = ComposerOptions::default();
         self.options_for = None;
+        self.options_failed = None;
         self._options = None;
         self.librechat = LibreChatComposer::default();
         self.model_options = None;
@@ -1465,24 +1515,34 @@ impl ComposerStore {
         self._options = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let (options, librechat) = futures::join!(call, librechat);
-                if let Ok(options) = options {
-                    let _ = this.update(cx, |s, cx| {
-                        // Another account's answers, another chat's, or
-                        // another model's (picked away from while they were
-                        // out), or the last daemon session's, never fill
-                        // this one's nor clear anything.
-                        if s.scope != scope
-                            || s.session != session
-                            || (s.chat_id(), s.selected_model().map(|m| m.id.clone())) != answers
-                        {
-                            return;
+                let _ = this.update(cx, |s, cx| {
+                    // Another account's answers, another chat's, or
+                    // another model's (picked away from while they were
+                    // out), or the last daemon session's, never fill
+                    // this one's nor clear anything.
+                    if s.scope != scope
+                        || s.session != session
+                        || (s.chat_id(), s.selected_model().map(|m| m.id.clone())) != answers
+                    {
+                        return;
+                    }
+                    match options {
+                        Ok(options) => {
+                            // A daemon without LibreChat answers as none.
+                            s.librechat = librechat.unwrap_or_default();
+                            s.options_failed = None;
+                            s.options_for = Some(answers);
+                            s.set_options(options, cx);
                         }
-                        // A daemon without LibreChat answers as none.
-                        s.librechat = librechat.unwrap_or_default();
-                        s.options_for = Some(answers);
-                        s.set_options(options, cx)
-                    });
-                }
+                        Err(e) => {
+                            log::warn!("composer.options: {e}");
+                            s.options_failed = Some(answers);
+                        }
+                    }
+                    // Whether a Hermes chat's files go to its gateway is
+                    // known now (or, failed, they are refused).
+                    s.release_held(cx);
+                });
             }),
         );
     }
@@ -2118,16 +2178,34 @@ impl ComposerStore {
             .is_some_and(|id| id.starts_with("local:hermes_"))
             || self.mention.as_ref().is_some_and(is_hermes_agent)
         {
-            return Files::Hermes;
+            return self.hermes_files();
         }
         // A pick or a folder's model still out may change the model.
         if !self.list_answered() || self.selecting.is_some() || self.draft_model_out {
             return Files::Unknown;
         }
         if self.next_model().is_some_and(is_hermes_agent) {
-            Files::Hermes
+            self.hermes_files()
         } else {
             Files::Take
+        }
+    }
+
+    /// A Hermes agent's files: to its gateway where the options for the
+    /// chat and model on screen say it takes them; refused where they say
+    /// it does not, or could not be read; held until then.
+    fn hermes_files(&self) -> Files {
+        let shown = (self.chat_id(), self.selected_model().map(|m| m.id.clone()));
+        if self.options_for.as_ref() == Some(&shown) {
+            if self.options.hermes_files {
+                Files::Gateway
+            } else {
+                Files::Hermes
+            }
+        } else if self.options_failed.as_ref() == Some(&shown) {
+            Files::Hermes
+        } else {
+            Files::Unknown
         }
     }
 
@@ -2146,8 +2224,27 @@ impl ComposerStore {
     /// once the models say where the message goes. Only the files shown:
     /// a parked one is another chat's, decided when its draft is back.
     fn release_held(&mut self, cx: &mut Context<Self>) {
-        if self.files() == Files::Unknown {
+        let files = self.files();
+        if files == Files::Unknown {
             return;
+        }
+        // Files the gateway holds go with a message to Hermes only: one to
+        // another model leaves them out, to be held again with Try Again.
+        if files != Files::Gateway {
+            let mut left = vec![];
+            for a in &mut self.attachments {
+                if a.for_hermes && matches!(a.state, UploadState::Done { .. }) && a.bytes.is_some()
+                {
+                    a.state = UploadState::Failed {
+                        error: "added for Hermes: goes only to its gateway".into(),
+                        retry: true,
+                    };
+                    left.push(a.name.clone());
+                }
+            }
+            for name in left {
+                cx.emit(ComposerEvent::AttachmentFailed { name });
+            }
         }
         let held: Vec<_> = self
             .attachments
@@ -2256,6 +2353,31 @@ impl ComposerStore {
         self.upload(id, Arc::new(bytes), cx);
     }
 
+    /// A paste of `text` into a field holding `field`: attached as
+    /// "Pasted text.txt" when the next message goes to a Hermes gateway that
+    /// takes files and [`hermes_pastes_as_file`] says so (answering true),
+    /// else left to the field to take as text.
+    pub fn paste_to_hermes(
+        &mut self,
+        text: &str,
+        field: &str,
+        streaming: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.files() != Files::Gateway || !hermes_pastes_as_file(streaming, field, text) {
+            return false;
+        }
+        let bytes = text.as_bytes().to_vec();
+        let id = self.push(
+            PASTED_TEXT_NAME.into(),
+            bytes.len() as u64,
+            Some("text/plain".into()),
+        );
+        self.upload(id, Arc::new(bytes), cx);
+        cx.notify();
+        true
+    }
+
     /// A file already on the server: attached as it is.
     pub fn add_server_file(&mut self, file: &ServerFile, cx: &mut Context<Self>) {
         let already = self
@@ -2296,6 +2418,7 @@ impl ComposerStore {
             bytes: None,
             attempt: 1,
             server_file: false,
+            for_hermes: false,
         });
         id
     }
@@ -2329,24 +2452,43 @@ impl ComposerStore {
         // A parked file is another chat's: held until its draft is back.
         let shown = self.attachments.iter().any(|a| a.local_id == id);
         let files = if shown { self.files() } else { Files::Unknown };
-        if files != Files::Take {
+        let for_hermes = self.get(id).is_some_and(|a| a.for_hermes);
+        // Bytes taken for a Hermes gateway go there or nowhere.
+        if files == Files::Unknown || files == Files::Hermes || (files == Files::Take && for_hermes)
+        {
             let Some(a) = self.get(id) else {
                 return;
             };
             a.bytes = Some(bytes);
-            if files == Files::Hermes {
-                // Kept for Try Again once the message does not go to Hermes.
-                a.state = UploadState::Failed {
-                    error: "a Hermes chat takes no files yet".into(),
-                    retry: true,
-                };
-                cx.emit(ComposerEvent::HermesFilesRefused);
-            } else {
-                a.state = UploadState::Reading;
+            match files {
+                Files::Unknown => a.state = UploadState::Reading,
+                // Kept for Try Again once the message goes elsewhere, or
+                // the connection takes files.
+                Files::Hermes => {
+                    a.state = UploadState::Failed {
+                        error: "this Hermes connection takes no files".into(),
+                        retry: true,
+                    };
+                    cx.emit(ComposerEvent::HermesFilesRefused);
+                }
+                // Kept for Try Again once the message goes to Hermes again.
+                _ => {
+                    a.state = UploadState::Failed {
+                        error: "added for Hermes: goes only to its gateway".into(),
+                        retry: true,
+                    };
+                    let name = a.name.clone();
+                    cx.emit(ComposerEvent::AttachmentFailed { name });
+                }
             }
             cx.notify();
             return;
         }
+        let to = if files == Files::Gateway {
+            UploadTo::HermesGateway
+        } else {
+            UploadTo::OpenWebUi
+        };
         // The bytes read, not the size first seen: a file that grew since
         // is held to the same limit.
         if bytes.len() as u64 > MAX_ATTACHMENT_BYTES {
@@ -2365,6 +2507,9 @@ impl ComposerStore {
             a.image = Some(Arc::new(Image::from_bytes(format, bytes.to_vec())));
         }
         a.bytes = Some(bytes.clone());
+        if to == UploadTo::HermesGateway {
+            a.for_hermes = true;
+        }
         let attempt = a.attempt;
         let request_name = a.name.clone();
         let content_type = a.content_type.clone();
@@ -2378,7 +2523,8 @@ impl ComposerStore {
             bytes: bytes.to_vec(),
             progress,
             attempt,
-            channel_id: self.channel.clone(),
+            channel_id: self.channel.clone().filter(|_| to == UploadTo::OpenWebUi),
+            to,
         });
         // Progress, as it comes.
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -2403,7 +2549,12 @@ impl ComposerStore {
             let _ = this.update(cx, |s, cx| match result {
                 Ok(file) => {
                     if let Some(a) = s.get(id) {
-                        a.bytes = None;
+                        // A Hermes file's bytes stay on this computer, to
+                        // be held again if the message leaves Hermes and
+                        // comes back.
+                        if !a.for_hermes {
+                            a.bytes = None;
+                        }
                         a.state = UploadState::Done { file_id: file.id };
                     }
                     cx.notify();
@@ -4299,11 +4450,17 @@ mod tests {
     }
 
     /// Every way a file reaches the composer (the + panel and a drop, Open
-    /// With, a pasted image) is refused in a Hermes chat, once per gesture
-    /// and with nothing left in the composer: its uploads go to Open WebUI.
+    /// With, a pasted image) is refused in a Hermes chat whose connection
+    /// takes no files, once per gesture and with nothing left in the
+    /// composer: its uploads would go to Open WebUI.
     #[gpui_kit::test]
     fn a_hermes_chat_uploads_no_file(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
+        models_by_chat(
+            &daemon,
+            &[("local:hermes_tides", &["hermes:agent:default"])],
+        );
+        hermes_files_options(&daemon, false);
         let asked: Arc<Mutex<Vec<String>>> = Arc::default();
         let rpc = daemon.rpc();
         let store = cx.new(|_| {
@@ -4318,8 +4475,10 @@ mod tests {
             .detach()
         });
         store.update(cx, |s, cx| {
-            s.follow_chat(Some("local:hermes_tides".into()), cx)
+            s.follow_chat(Some("local:hermes_tides".into()), cx);
+            s.refresh_models(cx);
         });
+        cx.run_until_parked();
         let tides = a_file("hermes-files", "Tide table.txt");
         let chart = a_file("hermes-files", "Harbour chart.txt");
         let png = Image::from_bytes(ImageFormat::Png, b"\x89PNG\r\n\x1a\nxxxx".to_vec());
@@ -6890,5 +7049,287 @@ mod tests {
         store.read_with(cx, |s, _| {
             assert_eq!(s.hermes_paths("@")[0].text, "@file:local:hermes_s2");
         });
+    }
+
+    // ── A Hermes chat's files go to its gateway ─────────────────────────
+
+    /// Records where each file was sent, and answers as the daemon would:
+    /// a held id from `/hermes-files`, a file id from `/upload`.
+    fn routed_uploader(asked: Arc<Mutex<Vec<(String, UploadTo)>>>) -> Uploader {
+        Arc::new(move |req: UploadRequest| {
+            asked.lock().unwrap().push((req.name.clone(), req.to));
+            let id = match req.to {
+                UploadTo::HermesGateway => format!("hermes-local:held-{}", req.name),
+                UploadTo::OpenWebUi => format!("owui-{}", req.name),
+            };
+            Box::pin(async move { uploaded(&id) })
+        })
+    }
+
+    fn sent_to(asked: &Mutex<Vec<(String, UploadTo)>>, to: UploadTo) -> Vec<String> {
+        asked
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, t)| *t == to)
+            .map(|(n, _)| n.clone())
+            .collect()
+    }
+
+    /// `composer.options` saying whether the Hermes connection takes files.
+    fn hermes_files_options(daemon: &FakeDaemon, takes: bool) {
+        daemon.returns::<methods::ComposerOptions>(ComposerOptions {
+            hermes_files: takes,
+            ..ComposerOptions::default()
+        });
+    }
+
+    fn hermes_chat(
+        daemon: &FakeDaemon,
+        asked: Arc<Mutex<Vec<(String, UploadTo)>>>,
+        cx: &mut TestAppContext,
+    ) -> Entity<ComposerStore> {
+        models_by_chat(daemon, &[("local:hermes_tides", &["hermes:agent:default"])]);
+        let rpc = daemon.rpc();
+        let store =
+            cx.new(|_| ComposerStore::new(rpc, Some(routed_uploader(asked))).with_converter(None));
+        store.update(cx, |s, cx| {
+            s.follow_chat(Some("local:hermes_tides".into()), cx);
+            s.refresh_models(cx);
+        });
+        store
+    }
+
+    /// Every way a file reaches a Hermes chat (the + panel and a drop, Open
+    /// With, a pasted image, a long paste) sends it to the gateway, which
+    /// takes files: none to Open WebUI, no refusal, and the message names
+    /// what the gateway holds.
+    #[gpui_kit::test]
+    fn a_hermes_chat_sends_its_files_to_its_gateway(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        hermes_files_options(&daemon, true);
+        let asked: Arc<Mutex<Vec<(String, UploadTo)>>> = Arc::default();
+        let store = hermes_chat(&daemon, asked.clone(), cx);
+        let seen = events(&store, cx);
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert_eq!(s.files(), Files::Gateway));
+        let tides = a_file("hermes-gateway", "Tide table.txt");
+        let chart = a_file("hermes-gateway", "Harbour chart.txt");
+        let png = Image::from_bytes(ImageFormat::Png, b"\x89PNG\r\n\x1a\nxxxx".to_vec());
+        let long = "Buoy 7 reads calm. ".repeat(200);
+        store.update(cx, |s, cx| {
+            s.add_paths(&[tides.clone(), chart.clone()], cx);
+            s.add_checked_files(&[(tides.clone(), 17)], cx);
+            s.add_image(&png, cx);
+            assert!(s.paste_to_hermes(&long, "", false, cx));
+        });
+        cx.run_until_parked();
+        assert_eq!(sent_to(&asked, UploadTo::OpenWebUi), Vec::<String>::new());
+        let mut gateway = sent_to(&asked, UploadTo::HermesGateway);
+        gateway.sort();
+        assert_eq!(
+            gateway,
+            [
+                "Harbour chart.txt",
+                "Pasted image.png",
+                "Pasted text.txt",
+                "Tide table.txt",
+                "Tide table.txt"
+            ]
+        );
+        assert_eq!(refused(&seen), 0);
+        store.update(cx, |s, cx| {
+            let paste = s.attachments.iter().find(|a| a.name == "Pasted text.txt");
+            assert_eq!(paste.map(|a| a.size), Some(long.len() as u64));
+            let turn = s.take_turn(vec![], cx);
+            assert_eq!(turn.file_ids.len(), 5);
+            assert!(
+                turn.file_ids
+                    .iter()
+                    .all(|id| id.starts_with("hermes-local:held-"))
+            );
+        });
+    }
+
+    /// Until the chat's options say whether its gateway takes files, a file
+    /// is read and held: neither refused nor sent anywhere. Then it goes to
+    /// the gateway.
+    #[gpui_kit::test]
+    fn a_hermes_chats_files_wait_for_its_gateways_answer(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        hermes_files_options(&daemon, true);
+        let held = daemon.hold::<methods::ComposerOptions>();
+        let asked: Arc<Mutex<Vec<(String, UploadTo)>>> = Arc::default();
+        let store = hermes_chat(&daemon, asked.clone(), cx);
+        let seen = events(&store, cx);
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert_eq!(s.files(), Files::Unknown));
+        let tides = a_file("hermes-gateway-wait", "Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
+        cx.run_until_parked();
+        assert!(asked.lock().unwrap().is_empty());
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.attachments.len(), 1);
+            assert!(s.uploading(), "Send waits for it");
+        });
+        drop(held);
+        cx.run_until_parked();
+        assert_eq!(
+            *asked.lock().unwrap(),
+            [("Tide table.txt".to_string(), UploadTo::HermesGateway)]
+        );
+        assert_eq!(refused(&seen), 0);
+    }
+
+    /// An older gateway, or a connection that takes no files, keeps the
+    /// refusal and its notice; so does an options read that failed, rather
+    /// than hold the file with nothing to ask again.
+    #[gpui_kit::test]
+    fn a_gateway_that_takes_no_files_keeps_the_refusal(cx: &mut TestAppContext) {
+        for takes in [Some(false), None] {
+            let daemon = FakeDaemon::new();
+            if let Some(takes) = takes {
+                hermes_files_options(&daemon, takes);
+            }
+            let asked: Arc<Mutex<Vec<(String, UploadTo)>>> = Arc::default();
+            let store = hermes_chat(&daemon, asked.clone(), cx);
+            let seen = events(&store, cx);
+            cx.run_until_parked();
+            store.read_with(cx, |s, _| assert_eq!(s.files(), Files::Hermes));
+            let tides = a_file("hermes-old-gateway", "Tide table.txt");
+            let long = "Buoy 7 reads calm. ".repeat(200);
+            store.update(cx, |s, cx| {
+                s.add_paths(std::slice::from_ref(&tides), cx);
+                assert!(
+                    !s.paste_to_hermes(&long, "", false, cx),
+                    "a paste stays text"
+                );
+            });
+            cx.run_until_parked();
+            assert!(asked.lock().unwrap().is_empty());
+            assert_eq!(refused(&seen), 1);
+            store.read_with(cx, |s, _| assert!(s.attachments.is_empty()));
+        }
+    }
+
+    /// A file sent to the gateway for an `@` Hermes agent goes with a
+    /// message to Hermes only. Once the message goes elsewhere it is left
+    /// out (Try Again does not send it to Open WebUI either), and with the
+    /// agent chosen again Try Again holds it at the gateway again.
+    #[gpui_kit::test]
+    fn a_file_taken_for_the_gateway_never_goes_to_open_webui(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        models_by_chat(&daemon, &[("", &["kestrel", "hermes:agent:default"])]);
+        hermes_files_options(&daemon, true);
+        let asked: Arc<Mutex<Vec<(String, UploadTo)>>> = Arc::default();
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| ComposerStore::new(rpc, Some(routed_uploader(asked.clone()))));
+        let seen = events(&store, cx);
+        store.update(cx, |s, cx| s.refresh_models(cx));
+        cx.run_until_parked();
+        let agent = store.read_with(cx, |s, _| {
+            s.models
+                .as_ref()
+                .unwrap()
+                .models
+                .iter()
+                .find(|m| m.id == "hermes:agent:default")
+                .cloned()
+        });
+        store.update(cx, |s, cx| s.set_mention(agent.clone(), cx));
+        let tides = a_file("hermes-mention", "Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
+        cx.run_until_parked();
+        assert_eq!(sent_to(&asked, UploadTo::HermesGateway), ["Tide table.txt"]);
+
+        store.update(cx, |s, cx| s.set_mention(None, cx));
+        cx.run_until_parked();
+        let id = store.read_with(cx, |s, _| {
+            assert!(s.attachments[0].can_retry());
+            s.attachments[0].local_id
+        });
+        assert!(
+            seen.lock()
+                .unwrap()
+                .contains(&ComposerEvent::AttachmentFailed {
+                    name: "Tide table.txt".into()
+                })
+        );
+        store.update(cx, |s, cx| s.retry_attachment(id, cx));
+        cx.run_until_parked();
+        assert_eq!(sent_to(&asked, UploadTo::OpenWebUi), Vec::<String>::new());
+        store.read_with(cx, |s, _| {
+            assert!(s.file_ids().is_empty(), "a message to kestrel names none");
+            assert!(s.attachments[0].can_retry());
+        });
+
+        store.update(cx, |s, cx| {
+            s.set_mention(agent.clone(), cx);
+            s.retry_attachment(id, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            sent_to(&asked, UploadTo::HermesGateway),
+            ["Tide table.txt", "Tide table.txt"]
+        );
+        assert_eq!(sent_to(&asked, UploadTo::OpenWebUi), Vec::<String>::new());
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.file_ids(), ["hermes-local:held-Tide table.txt"]);
+        });
+    }
+
+    /// Past 3,000 characters, a paste goes as a file (Hermes Desktop's
+    /// threshold, in characters, not bytes).
+    #[test]
+    fn a_paste_is_large_past_three_thousand_characters() {
+        assert!(!hermes_pastes_as_file(false, "", &"a".repeat(3_000)));
+        assert!(hermes_pastes_as_file(false, "", &"a".repeat(3_001)));
+        assert!(
+            !hermes_pastes_as_file(false, "", &"é".repeat(3_000)),
+            "bytes do not count"
+        );
+    }
+
+    /// A long paste goes as a file with a message only: never to a running
+    /// turn, into a command being typed, or as a command pasted whole.
+    #[test]
+    fn a_long_paste_is_a_file_only_with_a_message() {
+        let long = "a".repeat(3_001);
+        assert!(hermes_pastes_as_file(false, "", &long));
+        assert!(hermes_pastes_as_file(false, "See the notes: ", &long));
+        assert!(!hermes_pastes_as_file(false, "", "short"));
+        assert!(
+            !hermes_pastes_as_file(true, "", &long),
+            "a running turn takes text"
+        );
+        assert!(
+            !hermes_pastes_as_file(false, "/btw ", &long),
+            "a command's words"
+        );
+        let command = format!("/btw {long}");
+        assert!(
+            !hermes_pastes_as_file(false, "", &command),
+            "a command pasted whole"
+        );
+        assert!(!hermes_pastes_as_file(false, "  ", &format!("  {command}")));
+    }
+
+    /// Outside Hermes a long paste stays text here (Open WebUI's own rule
+    /// is the account's Interface setting).
+    #[gpui_kit::test]
+    fn a_long_paste_outside_hermes_stays_text(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        hermes_files_options(&daemon, true);
+        let asked: Arc<Mutex<Vec<(String, UploadTo)>>> = Arc::default();
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| ComposerStore::new(rpc, Some(routed_uploader(asked.clone()))));
+        models_answered(&daemon, &store, cx);
+        let long = "Buoy 7 reads calm. ".repeat(200);
+        store.update(cx, |s, cx| {
+            assert!(!s.paste_to_hermes(&long, "", false, cx))
+        });
+        cx.run_until_parked();
+        assert!(asked.lock().unwrap().is_empty());
+        store.read_with(cx, |s, _| assert!(s.attachments.is_empty()));
     }
 }
