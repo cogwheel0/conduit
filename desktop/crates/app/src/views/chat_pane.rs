@@ -2467,6 +2467,7 @@ impl ChatPane {
             } else {
                 draft
             },
+            account_defaults: false,
         });
         let targets = rpc.call::<methods::ValvesTargets>(&conduit_protocol::ValveTargetsQuery {
             model_id: key.model_id.clone(),
@@ -2530,6 +2531,7 @@ impl ChatPane {
             } else {
                 composer.draft_params.clone()
             },
+            account_defaults: false,
         };
         let store = self.composer_store.downgrade();
         // Saved to the draft it was opened for only: once that draft's chat

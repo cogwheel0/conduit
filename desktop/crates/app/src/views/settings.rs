@@ -40,6 +40,7 @@ pub mod connections;
 pub mod controls;
 pub mod data_controls;
 pub mod hermes;
+pub mod interface;
 pub mod librechat_memories;
 pub mod notifications;
 pub mod personalization;
@@ -533,6 +534,7 @@ impl SettingsView {
             }),
             cx.observe(&stores.session, |_, _, cx| cx.notify()),
             cx.observe(&stores.app_settings, |_, _, cx| cx.notify()),
+            cx.observe(&stores.interface, |_, _, cx| cx.notify()),
             cx.observe(&stores.hermes_admin, |_, _, cx| cx.notify()),
         ];
         if let Some(shell) = cx.try_global::<Desktop>().map(|d| d.shell.clone()) {
@@ -1021,6 +1023,15 @@ impl SettingsView {
             )
             .into_any_element(),
         ]
+        .into_iter()
+        // The Open WebUI account's chat display (bubbles, widescreen, your
+        // name, text direction).
+        .chain(interface::appearance_section(
+            &self.stores.interface,
+            &l10n,
+            cx,
+        ))
+        .collect()
     }
 
     /// The phone's App Language page: the system's language, then each
