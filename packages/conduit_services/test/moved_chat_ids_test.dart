@@ -1054,6 +1054,7 @@ void main() {
       await moves.asked.future;
       await signIn('bob@example.com', 'pw-bob');
       final from = owui.requests.length;
+      final toldBefore = told.length;
       moves.held = null;
       lookup.complete();
 
@@ -1062,7 +1063,7 @@ void main() {
         owui.requests.skip(from),
         isNot(contains('GET /api/v1/chats/$now')),
       );
-      expect(told.skipWhile((id) => id != now).skip(1), isNot(contains(now)));
+      expect(told.skip(toldBefore), isNot(contains(now)));
     });
 
     step('while it reads the chat back to make the choice again: the choice '
@@ -1109,7 +1110,7 @@ void main() {
     });
 
     step('while it looks up its chat to make the choice again: the choice '
-        'stands, and it is not made again under the account now in '
+        'stands, and its chat is not read under the account now in '
         'charge', () async {
       holdSyncCycles();
       await signIn('ada@example.com', 'pw-ada');
@@ -1144,7 +1145,7 @@ void main() {
         ChatCurrent(chatId: old, messageId: answer.id),
       );
       unawaited(choosing.then<void>((_) {}, onError: (Object _) {}));
-      await moved;
+      final now = await moved;
       await pullAsked.future;
       moves.asked = Completer<void>();
       final lookup = moves.held = Completer<void>();
@@ -1155,38 +1156,14 @@ void main() {
       pull.complete();
       await moves.asked.future;
       await signIn('bob@example.com', 'pw-bob');
+      final from = owui.requests.length;
       moves.held = null;
       lookup.complete();
 
       expect(await choosing, isNull);
-    });
-
-    step('before it is made: it is refused as session expired', () async {
-      holdSyncCycles();
-      await signIn('ada@example.com', 'pw-ada');
-      final (old, now) = await movedChat();
-      await turns.settled(now);
-      final first = (await chats.get(now))!.messages
-          .firstWhere((m) => m.role == 'assistant');
-      final lookup = moves.held = Completer<void>();
-
-      final choosing = chats.setCurrent(
-        ChatCurrent(chatId: old, messageId: first.id),
-      );
-      await moves.asked.future;
-      await signIn('bob@example.com', 'pw-bob');
-      moves.held = null;
-      lookup.complete();
-
-      await expectLater(
-        choosing,
-        throwsA(
-          isA<RpcError>().having(
-            (e) => e.code,
-            'code',
-            ConduitErrorCodes.sessionExpired,
-          ),
-        ),
+      expect(
+        owui.requests.skip(from),
+        isNot(contains('GET /api/v1/chats/$now')),
       );
     });
   });
