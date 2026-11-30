@@ -1360,6 +1360,21 @@
     "description": "Closed label of a finished tool call in a desktop reply. Opening it shows the tool's input and output.",
     "placeholders": { "name": { "type": "String", "example": "Web Search" } }
   },
+  "desktopToolDenied": "Denied {name}",
+  "@desktopToolDenied": {
+    "description": "Closed label of a tool call in a desktop reply that the user refused to allow, so it never ran. Takes the place of \"Used {name}\".",
+    "placeholders": { "name": { "type": "String", "example": "Web Search" } }
+  },
+  "desktopToolFailed": "Failed {name}",
+  "@desktopToolFailed": {
+    "description": "Closed label of a tool call in a desktop reply that ran and failed, or whose result is an error. Takes the place of \"Used {name}\".",
+    "placeholders": { "name": { "type": "String", "example": "Web Search" } }
+  },
+  "desktopToolIncomplete": "Incomplete {name}",
+  "@desktopToolIncomplete": {
+    "description": "Closed label of a tool call in a desktop reply that was cut off before it finished, for example by Stop. Takes the place of \"Used {name}\".",
+    "placeholders": { "name": { "type": "String", "example": "Web Search" } }
+  },
   "desktopUnnamedTool": "Tool",
   "@desktopUnnamedTool": {
     "description": "An activity line's tool name when the tool has none (\"Used Tool\"), in the place of a tool's name in words."

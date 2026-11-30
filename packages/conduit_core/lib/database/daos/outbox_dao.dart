@@ -445,6 +445,26 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   Future<OutboxOp?> opBySeq(int seq) =>
       (select(outboxOps)..where((t) => t.seq.equals(seq))).getSingleOrNull();
 
+  /// [opBySeq], as it changes.
+  Stream<OutboxOp?> watchOpBySeq(int seq) =>
+      (select(outboxOps)..where((t) => t.seq.equals(seq))).watchSingleOrNull();
+
+  /// The `createChat` op of chat [chatId] still to be sent or under way, or
+  /// null when there is none.
+  Future<OutboxOp?> liveCreateForChat(String chatId) =>
+      (select(outboxOps)
+            ..where(
+              (t) =>
+                  t.chatId.equals(chatId) &
+                  t.kind.equals(OutboxKind.createChat.name) &
+                  t.status.isIn(const [
+                    OutboxStatus.pending,
+                    OutboxStatus.inFlight,
+                  ]),
+            )
+            ..limit(1))
+          .getSingleOrNull();
+
   /// Whether a Stop marked the `requestCompletion` op of
   /// [assistantMessageId] in [chatId] ([RequestCompletionPayload.stopped]).
   Future<bool> completionStopped(

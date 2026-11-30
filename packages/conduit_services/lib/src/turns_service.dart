@@ -709,6 +709,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // The account the words are for: every wait below (the model, the
     // rights, the chat) is followed by its check, last as the turn starts.
     final account = AccountScope.capture(_container);
+    if (_moved(request.chatId) case final moved?) {
+      request = request.copyWith(chatId: await moved);
+    }
     _refuseDeleted(request.chatId);
     // `@` users and channels and `$` skills, in Open WebUI's wire format.
     final text = composerWireText(request.text, request.mentions).trim();
@@ -928,6 +931,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
     Future<String?> Function()? selectedNow,
   }) async {
     final account = AccountScope.capture(_container);
+    if (_moved(request.chatId) case final moved?) {
+      request = request.copyWith(chatId: await moved);
+    }
     _refuseTemporary(request.chatId);
     final session = await _sessionFor(request.chatId, account: account);
     _Claim? claim;
@@ -960,7 +966,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           : comparisonColumnModelId(
               question: target.userMessage,
               answer: target.assistantMessage,
-              picked: pick?.chatId == request.chatId ? pick : null,
+              picked: pick?.chatId == session.chatId ? pick : null,
             );
       final model = await _resolveModel(
         request.model ?? column ?? await selectedNow?.call(),
@@ -1013,6 +1019,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// its answer and everything after it.
   Future<SendTurnAccepted> edit(EditTurn request) async {
     final account = AccountScope.capture(_container);
+    if (_moved(request.chatId) case final moved?) {
+      request = request.copyWith(chatId: await moved);
+    }
     _refuseTemporary(request.chatId);
     final text = request.text.trim();
     if (text.isEmpty) {
@@ -1206,13 +1215,17 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   Future<int> deleteMessages(DeleteMessages request) async {
     final account = AccountScope.capture(_container);
+    if (_moved(request.chatId) case final moved?) {
+      request = request.copyWith(chatId: await moved);
+    }
     final session = await _sessionFor(request.chatId, account: account);
+    // Read where it is used: the delete may move a chat made here to its
+    // server id (its own drain), and the waits below may see it moved.
+    String chatId() => session.chatId ?? request.chatId;
     var reserved = false;
     _Claim? claim;
     try {
-      if (isRunning(request.chatId) ||
-          session.merge != null ||
-          session.deleting) {
+      if (isRunning(chatId()) || session.merge != null || session.deleting) {
         throw const RpcError(
           code: ConduitErrorCodes.conflict,
           debugMessage: 'that chat is still answering',
@@ -1237,7 +1250,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
         );
       }
       if (request.dryRun) return count;
-      final outcome = await deleteChatMessageGroup(scope, request.messageIds);
+      final outcome = await deleteChatMessageGroup(
+        scope,
+        request.messageIds,
+        isStillCurrent: () => !session.scope.isDisposed,
+      );
       switch (outcome) {
         case ChatMessageDeleteOutcome.nothingToDelete:
           throw const RpcError(
@@ -1252,6 +1269,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
         case ChatMessageDeleteOutcome.deleted:
           break;
       }
+      // Deleted on the server; the chat was closed meanwhile (an account
+      // change closes it), so nothing of it is left to update.
+      if (session.scope.isDisposed) return count;
       // The turn that ended here last is replayed to a window that opens
       // the chat now ([catchUp]); an answer that is gone must not come back.
       // A held turn's answers are gone already, and it is replayed as held.
@@ -1260,13 +1280,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
           !session.scope.messages.any((m) => m.id == answer)) {
         session.ended = null;
       }
-      final chatId = session.chatId ?? request.chatId;
-      if (temporary.contains(chatId)) {
-        temporary.replace(chatId, session.scope.messages);
-        _announce(chatId);
-      } else {
-        await _pull(chatId);
-        _announce(chatId);
+      if (temporary.contains(chatId())) {
+        temporary.replace(chatId(), session.scope.messages);
+        _announce(chatId());
+      } else if (account.isCurrent) {
+        // Deleted; another account in charge since is told nothing of it.
+        await _pull(chatId());
+        if (account.isCurrent) _announce(chatId());
       }
       return count;
     } finally {
@@ -1283,6 +1303,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// once more as it ends. [MergeTurn.stop] stops the running merge.
   Future<MergeStarted> merge(MergeTurn request) async {
     final account = AccountScope.capture(_container);
+    if (_moved(request.chatId) case final moved?) {
+      request = request.copyWith(chatId: await moved);
+    }
     if (request.stop) {
       final session = _sessionOf(request.chatId);
       final running = session?.merge;
@@ -1309,7 +1332,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _Merge? run;
     _Claim? claim;
     try {
-      if (isRunning(request.chatId) || session.merge != null) {
+      if (isRunning(session.chatId ?? request.chatId) ||
+          session.merge != null) {
         throw const RpcError(
           code: ConduitErrorCodes.conflict,
           args: <String, String>{'reason': 'busy'},
@@ -1362,6 +1386,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
       final scope = session.scope.container;
       final model = target.model ?? displayed.model ?? '';
       account.require('the merge started');
+      // The account it runs under: its notice, when it ends, is that
+      // account's only.
+      final switches = _container.read(accountSwitchCountProvider);
       // The hold [_sessionFor] took is the merge's now; [_endMerge] lets it
       // go.
       final admitted = run;
@@ -1383,10 +1410,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
           );
       unawaited(
         merging.then<void>(
-          (_) => _endMerge(session, admitted),
+          (_) => _endMerge(session, admitted, switches: switches),
           onError: (Object error) => _endMerge(
             session,
             admitted,
+            switches: switches,
             error: error is ComparisonMergeException
                 ? error.reason.name
                 : ComparisonMergeFailure.failed.name,
@@ -1429,35 +1457,43 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _events.emit(
       ConduitEventSpecs.messagesMerge,
       MergeProgress(
-        chatId: run.chatId,
+        chatId: session.chatId ?? run.chatId,
         messageId: run.messageId,
         targetId: run.targetId,
         text: text,
       ),
-      scope: run.chatId,
+      scope: session.chatId ?? run.chatId,
     );
   }
 
-  void _endMerge(_ChatSession session, _Merge run, {String? error}) {
+  void _endMerge(
+    _ChatSession session,
+    _Merge run, {
+    String? error,
+    int? switches,
+  }) {
     run.ticker?.cancel();
     run.text = _mergeText(session, run);
     if (identical(session.merge, run)) session.merge = null;
     _events.emit(
       ConduitEventSpecs.messagesMerge,
       MergeProgress(
-        chatId: run.chatId,
+        chatId: session.chatId ?? run.chatId,
         messageId: run.messageId,
         targetId: run.targetId,
         text: run.text,
         running: false,
         error: error,
       ),
-      scope: run.chatId,
+      scope: session.chatId ?? run.chatId,
     );
     _release(session);
     // The merge's stored copy, as a turn's: a turn started before its pull
     // lands would have the transcript it reads replaced.
-    final synced = _announceWhenSynced(run.chatId);
+    final synced = _announceWhenSynced(
+      () => session.chatId ?? run.chatId,
+      switches: switches,
+    );
     session.settling = synced;
     unawaited(
       synced.whenComplete(() {
@@ -1548,6 +1584,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// only refuses what cannot be rated and tells the windows afterwards, so
   /// the thumb comes back from the stored copy like everything else does.
   Future<void> rate(RateTurn request) async {
+    final switches = _container.read(accountSwitchCountProvider);
+    if (_moved(request.chatId) case final moved?) {
+      request = request.copyWith(chatId: await moved);
+    }
     if (request.rating != 1 && request.rating != -1) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
@@ -1572,7 +1612,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
         debugMessage: error.message,
       );
     } finally {
-      unawaited(_announceWhenSynced(request.chatId));
+      // Rated only on the server's copy, so by its id, which never moves.
+      unawaited(_announceWhenSynced(() => request.chatId, switches: switches));
     }
   }
 
@@ -1584,6 +1625,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // The account the Stop was asked under: a stranded answer is read before
     // it is stopped, and nothing is stopped once another account is in charge.
     final account = AccountScope.capture(_container);
+    if (_moved(chatId) case final moved?) {
+      try {
+        chatId = await moved;
+      } on RpcError {
+        // Another account in charge: nothing of the asker's to stop.
+        return;
+      }
+    }
     final session = _sessionOf(chatId);
     final turn = session?.turn;
     if (session == null || turn == null || turn.finished) {
@@ -1608,6 +1657,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// then the turn is finished.
   Future<void> _stopTurn(_ChatSession session, _Turn turn) async {
     turn.stopped = true;
+    _withdrawLibreChatPause(session);
     if (turn.clientOwned) {
       await _stopClientRun(session, turn);
     } else {
@@ -1735,18 +1785,18 @@ final class TurnsService implements ChatTurns, AddressReplies {
         DebugLogger.info(
           'turn-stop-stranded-stale',
           scope: 'daemon/turns',
-          data: {'chatId': chatId},
+          data: {'chatId': session.chatId ?? chatId},
         );
         return;
       }
       DebugLogger.info(
         'turn-stop-stranded',
         scope: 'daemon/turns',
-        data: {'chatId': chatId},
+        data: {'chatId': session.chatId ?? chatId},
       );
       await session.scope.container.read(stopGenerationSettledProvider)();
       if (!session.scope.isDisposed) _project(session);
-      _announce(chatId);
+      _announce(session.chatId ?? chatId);
     } on Object catch (error, stackTrace) {
       DebugLogger.error(
         'turn-stop-stranded-failed',
@@ -2144,6 +2194,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     bool temporary = false,
   }) async {
     final account = AccountScope.capture(_container);
+    if (_moved(chatId) case final moved?) chatId = await moved;
     final chosen = await _resolveModel(model);
     account.require('the call\'s model was read');
     await _requireBackendFor(chosen);
@@ -2982,6 +3033,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// `turns.retryQueued`: sends a queued answer's request again now.
   Future<OkResult> retryQueued(QueuedTurnRef ref) async {
     final account = AccountScope.capture(_container);
+    if (_moved(ref.chatId) case final moved?) {
+      ref = ref.copyWith(chatId: await moved);
+    }
     final session = await _sessionFor(ref.chatId, account: account);
     try {
       final info = await _queuedInfo(session, ref.messageId);
@@ -2994,7 +3048,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       } else {
         await actions.retry(info);
       }
-      _announce(ref.chatId);
+      _announce(session.chatId ?? ref.chatId);
       return const OkResult(ok: true);
     } finally {
       _release(session);
@@ -3004,6 +3058,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// `turns.removeQueued`: removes a queued answer before it goes out.
   Future<OkResult> removeQueued(QueuedTurnRef ref) async {
     final account = AccountScope.capture(_container);
+    if (_moved(ref.chatId) case final moved?) {
+      ref = ref.copyWith(chatId: await moved);
+    }
     final session = await _sessionFor(ref.chatId, account: account);
     try {
       final info = await _queuedInfo(session, ref.messageId);
@@ -3011,7 +3068,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       final removed = await session.scope.container
           .read(queuedCompletionActionsProvider)
           .cancel(info);
-      _queuedCompletions?.followed(ref.chatId, ref.messageId);
+      _queuedCompletions?.followed(session.chatId ?? ref.chatId, ref.messageId);
       // Removed before its hand-off was seen: the send waiting for it ends.
       final pending = session.pending;
       if (pending != null &&
@@ -3019,7 +3076,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           pending.assistantMessageId == ref.messageId) {
         _endQueuedBeforeStart(session, pending, ref.messageId);
       }
-      _announce(ref.chatId);
+      _announce(session.chatId ?? ref.chatId);
       return OkResult(ok: removed > 0);
     } finally {
       _release(session);
@@ -3252,6 +3309,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _Turn turn, {
     required bool failed,
   }) async {
+    // The account the turn ran under, before the wait for its send.
+    final switches = _container.read(accountSwitchCountProvider);
     // A direct or Hermes send settles once its answer is stored. This
     // turn's own send: a queued message may already have put its own in
     // [session.pending], and it waits for this settle to start.
@@ -3284,8 +3343,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
       _announce(chatId);
     } else {
       await _announceWhenSynced(
-        chatId,
+        () => session.scope.isDisposed
+            ? turn.chatId
+            : (session.scope.conversation?.id ?? turn.chatId),
         answerId: failed ? null : turn.messageId,
+        switches: switches,
       );
     }
     // Only this turn's: a queued send installed meanwhile keeps its own,
@@ -3417,11 +3479,30 @@ final class TurnsService implements ChatTurns, AddressReplies {
         ? null
         : libreChatPendingActionFor(session.scope.container, answer.id);
     final actionId = libreChat?.actionId;
+    // The pause a card waits on was answered elsewhere (a resumed stream no
+    // longer has it) or gave way to another: its card is settled here, in
+    // this step, before the next is put.
+    final waiting = session.libreChatPause;
+    if (waiting != null &&
+        waiting.messageId == answer.id &&
+        waiting.actionId != actionId) {
+      session.libreChatPause = null;
+      waiting.withdraw();
+    }
     if (libreChat != null &&
         actionId != null &&
         session.asked.add('librechat:$actionId')) {
       unawaited(_answerLibreChatAction(session, answer.id, libreChat));
     }
+  }
+
+  /// Takes back, now, the card of the LibreChat pause [session]'s turn
+  /// waits on: Stop ends the pause at the press, though the server holds the
+  /// run until its aborted frame comes.
+  void _withdrawLibreChatPause(_ChatSession session) {
+    final waiting = session.libreChatPause;
+    session.libreChatPause = null;
+    waiting?.withdraw();
   }
 
   /// Puts what a LibreChat run paused on to the windows and resumes it
@@ -3434,33 +3515,68 @@ final class TurnsService implements ChatTurns, AddressReplies {
     final scope = session.scope;
     final turn = session.turn;
     if (turn == null) return;
+    // The pause is the account's that was in charge when it arrived: its
+    // card goes as soon as another account takes charge, and no answer to
+    // it is sent under that one.
+    final account = AccountScope.capture(_container);
+    final gone = Completer<void>();
+    void leave() {
+      if (!gone.isCompleted) gone.complete();
+    }
+
+    final switches = _container.listen<int>(
+      accountSwitchCountProvider,
+      (_, _) => leave(),
+    );
+    unawaited(turn.ended.future.then((_) => leave(), onError: (_) => leave()));
+    // Read where it is used: the chat the card is shown in, and taken back
+    // from, is the chat's id as it is then.
+    String chatId() => session.chatId ?? turn.chatId;
+    final pausedIn = chatId();
+    final pause = (
+      messageId: messageId,
+      actionId: action.actionId,
+      withdraw: () {
+        for (final id in {pausedIn, chatId()}) {
+          _uiRequests?.withdrawLibreChatCards(id);
+        }
+        leave();
+      },
+    );
+    session.libreChatPause = pause;
     // The turn that asked still runs, and still waits on this pause: a card
-    // answered or dismissed later touches no newer reply in the chat.
+    // answered later touches no newer reply in the chat.
     bool asking() =>
+        account.isCurrent &&
         !turn.finished &&
+        !turn.stopped &&
         identical(session.turn, turn) &&
         !scope.isDisposed &&
         libreChatPendingActionFor(scope.container, messageId)?.actionId ==
             action.actionId;
-    final outcome = await answerLibreChatPause(
-      action,
-      windows: _uiRequests,
-      chatId: session.chatId ?? turn.chatId,
-      asking: asking,
-      until: turn.ended.future,
-      resume: ({decisions, answers}) => resolveLibreChatPendingAction(
-        scope.container,
-        messageId,
-        decisions: decisions,
-        answers: answers,
-      ),
-      stop: () => stop(session.chatId ?? turn.chatId),
-    );
-    // Not sent, and nobody to ask (the pause waited for a window while its
-    // turn ran): not left marked as asked, so the answer's next projection
-    // offers it again.
-    if (outcome == LibreChatPauseOutcome.failed) {
-      session.asked.remove('librechat:${action.actionId}');
+    try {
+      await answerLibreChatPause(
+        action,
+        windows: _uiRequests,
+        chatId: chatId,
+        asking: asking,
+        until: gone.future,
+        resume: ({decisions, answers}) {
+          account.require('the LibreChat pause is answered');
+          return resolveLibreChatPendingAction(
+            scope.container,
+            messageId,
+            decisions: decisions,
+            answers: answers,
+          );
+        },
+      );
+    } finally {
+      switches.close();
+      leave();
+      if (session.libreChatPause?.actionId == pause.actionId) {
+        session.libreChatPause = null;
+      }
     }
   }
 
@@ -3560,6 +3676,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// chat opened later finds it: from its open scope, else its stored
   /// transcript. None for a chat this server does not store.
   Future<OpenWebUiPendingToolPrompt?> storedPrompt(String chatId) async {
+    if (_moved(chatId) case final moved?) chatId = await moved;
     if (temporary.contains(chatId) || hermesSessionOf(chatId) != null) {
       return null;
     }
@@ -3600,6 +3717,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     Map<String, dynamic>? answers,
   ) async {
     final account = AccountScope.capture(_container);
+    if (_moved(chatId) case final moved?) chatId = await moved;
     final session = await _sessionFor(chatId, account: account);
     _Claim? claim;
     try {
@@ -3612,7 +3730,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         // new is started and the busy check does not apply.
         await resolvePersistedOpenWebUiPrompt(
           session.scope.container,
-          ownerConversationId: chatId,
+          ownerConversationId: session.chatId ?? chatId,
           pending: pending,
           action: action,
           answers: answers,
@@ -3639,7 +3757,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         assistantMessageId: pending.messageId,
         start: (_) => resolvePersistedOpenWebUiPrompt(
           session.scope.container,
-          ownerConversationId: chatId,
+          ownerConversationId: session.chatId ?? chatId,
           pending: pending,
           action: action,
           answers: answers,
@@ -3709,6 +3827,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
   // Scopes
   // ---------------------------------------------------------------------------
 
+  /// The id a request's chat goes by now, when it names one by the `local:`
+  /// id it had before the server stored it ([movedChatId]): replaced as the
+  /// request comes in, so all it does is under the current id. Null for no
+  /// chat, a temporary one, or one that cannot have moved.
+  Future<String>? _moved(String? chatId) =>
+      chatId == null || temporary.contains(chatId)
+      ? null
+      : movedChatId(_container, chatId);
+
   _ChatSession? _sessionOf(String chatId) {
     for (final session in _sessions) {
       if (session.chatId == chatId) return session;
@@ -3729,9 +3856,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   /// [account]: the account the request began under, captured at its entry
   /// (now, when not given).
+  ///
+  /// A chat that moved to its server id while the request waited (for the
+  /// model, the backend) is the chat it became: settled here, after the
+  /// last wait, so the caller reads the chat's id from the session from
+  /// then on. Not for [follow] false: a hold released by the id it was
+  /// taken under.
   Future<_ChatSession> _sessionFor(
     String? chatId, {
     AccountScope? account,
+    bool follow = true,
   }) async {
     account ??= AccountScope.capture(_container);
     if (_disposed) {
@@ -3743,6 +3877,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // Whatever the caller waited for before this (a model, the backend),
     // an open chat too is handed only to the account that asked.
     account.require('the chat was asked for');
+    if (follow) {
+      if (_moved(chatId) case final moved?) chatId = await moved;
+    }
     _refuseDeleted(chatId);
     if (chatId != null) {
       final existing = _sessionOf(chatId);
@@ -4145,6 +4282,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   Future<void> _closeAfterStop(_ChatSession session, _Turn turn) async {
     await Future<void>.value();
     turn.stopped = true;
+    _withdrawLibreChatPause(session);
     await _stopClientRun(session, turn);
     if (!session.scope.isDisposed) _project(session);
     if (!turn.finished) {
@@ -4256,7 +4394,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// until [releaseScope]: a window showing a Hermes chat follows its
   /// agent's work there between turns.
   Future<ProviderContainer> holdScope(String chatId) async {
-    final session = await _sessionFor(chatId);
+    final session = await _sessionFor(chatId, follow: false);
     // Held: a turn's own hold comes and goes beside this one.
     session.linger?.cancel();
     return session.scope.container;
@@ -4574,22 +4712,76 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _events.emit(ConduitEventSpecs.chatsChanged, ChatsChanged(chatId: chatId));
   }
 
-  Future<void> _announceWhenSynced(String chatId, {String? answerId}) async {
-    // Nothing to pull for a chat the server never stored.
-    if (TemporaryChats.isTemporary(chatId)) {
-      _announce(chatId);
+  /// [chatId] is read at each use: a chat made here may move to its server
+  /// id while the pulls wait.
+  ///
+  /// [switches] is the count of account changes as the notice began, when
+  /// that was before the caller's own wait; otherwise read now. Once another
+  /// account is in charge, nothing more is pulled or told.
+  Future<void> _announceWhenSynced(
+    String Function() chatId, {
+    String? answerId,
+    int? switches,
+  }) async {
+    final asOf = switches ?? _container.read(accountSwitchCountProvider);
+    bool over() =>
+        _disposed || _container.read(accountSwitchCountProvider) != asOf;
+    // A drain that another caller started may be storing it: told under
+    // the id that gives it, once that drain has tried. The settle does not
+    // wait for it, so the chat's next turn starts at once, as it did; an
+    // account in charge since is told nothing.
+    if (TemporaryChats.isTemporary(chatId())) {
+      final made = chatId();
+      unawaited(() async {
+        try {
+          await _synced(
+            () => _container
+                .read(syncEngineProvider.notifier)
+                .untilCreateTried(made),
+          );
+        } on Object catch (error) {
+          DebugLogger.error(
+            'create-wait-failed',
+            scope: 'daemon/turns',
+            error: error,
+          );
+        }
+        if (over()) return;
+        // Where it went is read from the account's record of the move:
+        // its scope, which would say, may be gone by now (a version choice
+        // lets it go, as its own linger does).
+        var stored = made;
+        try {
+          if (_moved(made) case final moved?) stored = await moved;
+        } on Object {
+          // Another account's by now.
+          return;
+        }
+        if (over()) return;
+        String current() {
+          final live = chatId();
+          return TemporaryChats.isTemporary(live) ? stored : live;
+        }
+
+        // Nothing to pull for a chat the server never stored.
+        if (TemporaryChats.isTemporary(current())) {
+          _announce(current());
+          return;
+        }
+        await _announceWhenSynced(current, answerId: answerId, switches: asOf);
+      }());
       return;
     }
     for (final delay in <Duration>[Duration.zero, ...syncRetryDelays]) {
       if (delay > Duration.zero) await Future<void>.delayed(delay);
-      if (_disposed) return;
-      await _pull(chatId);
+      if (over()) return;
+      await _pull(chatId());
       // A disposal under way waits only for what was out as it began.
-      if (_disposed) return;
+      if (over()) return;
       // A failed turn has no answer to wait for; one pull is all it gets.
-      if (answerId == null || await _hasAnswer(chatId, answerId)) break;
+      if (answerId == null || await _hasAnswer(chatId(), answerId)) break;
     }
-    if (!_disposed) _announce(chatId);
+    if (!over()) _announce(chatId());
   }
 
   Future<void> _pull(String chatId) => _synced(() async {
@@ -4781,6 +4973,11 @@ final class _ChatSession {
 
   /// Approvals already put to the user, so each is asked once.
   final Set<String> asked = <String>{};
+
+  /// The LibreChat pause a card waits on: the answer it paused, and how to
+  /// take its card back, at once, once that answer no longer waits on it.
+  ({String messageId, String? actionId, void Function() withdraw})?
+  libreChatPause;
 
   /// The queue as `queue.changed` last published it.
   QueueState? lastQueue;

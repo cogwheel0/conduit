@@ -419,22 +419,27 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
     );
   }
 
+  String _toolName(AppLocalizations l10n) {
+    final name = _detailsData.name.trim();
+    return name.isEmpty ? l10n.markdownDetailsGroupUnnamedTool : name;
+  }
+
   String _headerTitle(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     if (_isToolCall) {
-      final name = _detailsData.name.trim();
-      final safeName = name.isEmpty ? 'tool' : name;
+      final safeName = _toolName(l10n);
       if (_toolCallData.hasEmbeds) {
         return safeName;
       }
       final label = _toolCallLabel;
       if (label != null) return label;
       final status = _detailsData.status;
-      if (status == 'pending') return 'Tool Approval Needed: $safeName';
-      if (status == 'rejected') return 'Denied $safeName';
-      if (!_isPending) return 'View Result from $safeName';
+      if (status == 'pending') return l10n.toolCallApprovalNeeded(safeName);
+      if (status == 'rejected') return l10n.toolCallDenied(safeName);
+      if (!_isPending) return l10n.toolCallViewResult(safeName);
       return status != null && status != 'completed'
-          ? 'Preparing $safeName…'
-          : 'Executing $safeName…';
+          ? l10n.toolCallPreparing(safeName)
+          : l10n.toolCallExecuting(safeName);
     }
 
     if (_isReasoning) {
@@ -442,7 +447,7 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
     }
 
     final summary = _detailsData.summaryText.trim();
-    return summary.isEmpty ? 'Details' : summary;
+    return summary.isEmpty ? l10n.markdownDetailsUntitled : summary;
   }
 
   /// Mirrors ToolCallDisplay.svelte's `displayLabel`: the model's label for
@@ -465,15 +470,20 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
 
   String _modalTitle(BuildContext context) {
     if (_isToolCall) {
-      final name = _detailsData.name.trim();
-      final safeName = name.isEmpty ? 'tool' : name;
       if (_isPending && _detailsData.status != null) {
         return _headerTitle(context);
       }
-      if (_detailsData.status == 'rejected') return 'Denied $safeName';
-      if (_detailsData.status == 'incomplete') return 'Incomplete $safeName';
-      if (!_isPending && _toolCallData.isError) return 'Failed $safeName';
-      return _isPending ? 'Running $safeName…' : 'Used $safeName';
+      final l10n = AppLocalizations.of(context)!;
+      final safeName = _toolName(l10n);
+      final status = _detailsData.status;
+      if (status == 'rejected') return l10n.toolCallDenied(safeName);
+      if (status == 'incomplete') return l10n.toolCallIncomplete(safeName);
+      if (!_isPending && _toolCallData.isError) {
+        return l10n.toolCallFailed(safeName);
+      }
+      return _isPending
+          ? l10n.toolCallRunning(safeName)
+          : l10n.toolCallUsed(safeName);
     }
 
     return _headerTitle(context);
@@ -510,6 +520,7 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
     }
 
     final theme = context.conduitTheme;
+    final l10n = AppLocalizations.of(context)!;
     final markdownStyle = ConduitMarkdownStyle.fromTheme(context);
     var expandedResult = false;
 
@@ -518,7 +529,7 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
         final children = <Widget>[];
 
         if (data.argumentEntries.isNotEmpty) {
-          children.add(_buildSectionTitle('Input', markdownStyle));
+          children.add(_buildSectionTitle(l10n.toolCallInput, markdownStyle));
           children.add(const SizedBox(height: 6));
           children.add(
             Column(
@@ -552,7 +563,7 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
             ),
           );
         } else if (data.argumentsCode.isNotEmpty) {
-          children.add(_buildSectionTitle('Input', markdownStyle));
+          children.add(_buildSectionTitle(l10n.toolCallInput, markdownStyle));
           children.add(const SizedBox(height: 6));
           children.add(
             ConduitMarkdown.buildCodeBlock(
@@ -568,7 +579,7 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
           if (children.isNotEmpty) {
             children.add(const SizedBox(height: Spacing.sm));
           }
-          children.add(_buildSectionTitle('Output', markdownStyle));
+          children.add(_buildSectionTitle(l10n.output, markdownStyle));
           children.add(const SizedBox(height: 6));
 
           if (data.resultCode.isNotEmpty) {
@@ -608,7 +619,7 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
                     alignment: Alignment.centerLeft,
                   ),
                   child: Text(
-                    'Show All (${resultText.length} characters)',
+                    l10n.toolCallShowAllResult(resultText.length),
                     style: markdownStyle.detailAction,
                   ),
                 ),
@@ -630,7 +641,7 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
           }
           children.add(
             Text(
-              'Preview will be available after streaming completes.',
+              l10n.toolCallPreviewAfterStreaming,
               style: markdownStyle.detailValue,
             ),
           );
@@ -702,6 +713,7 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
     if (!data.hasEmbeds) {
       return const [];
     }
+    final l10n = AppLocalizations.of(context)!;
 
     return [
       const SizedBox(height: Spacing.xs),
@@ -715,9 +727,8 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
               child: WebContentEmbed(
                 source: data.embedSources[index],
                 argsText: data.argumentsText,
-                previewTitle: 'Embedded Output',
-                previewDescription:
-                    'Load the embedded output preview on demand.',
+                previewTitle: l10n.toolCallEmbeddedOutput,
+                previewDescription: l10n.toolCallEmbeddedOutputDescription,
               ),
             ),
           ],

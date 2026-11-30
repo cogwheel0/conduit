@@ -506,8 +506,35 @@
       }
     }
   },
-  "desktopToolUsed": "Použito {name}",
+  "desktopToolUsed": "Použito: {name}",
   "@desktopToolUsed": {
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "web_search"
+      }
+    }
+  },
+  "desktopToolDenied": "Zamítnuto: {name}",
+  "@desktopToolDenied": {
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "web_search"
+      }
+    }
+  },
+  "desktopToolFailed": "Selhalo: {name}",
+  "@desktopToolFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "web_search"
+      }
+    }
+  },
+  "desktopToolIncomplete": "Nedokončeno: {name}",
+  "@desktopToolIncomplete": {
     "placeholders": {
       "name": {
         "type": "String",

@@ -515,6 +515,33 @@
       }
     }
   },
+  "desktopToolDenied": "{name} refusé",
+  "@desktopToolDenied": {
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "web_search"
+      }
+    }
+  },
+  "desktopToolFailed": "{name} a échoué",
+  "@desktopToolFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "web_search"
+      }
+    }
+  },
+  "desktopToolIncomplete": "{name} inachevé",
+  "@desktopToolIncomplete": {
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "web_search"
+      }
+    }
+  },
   "desktopUnnamedTool": "Outil",
   "desktopToolInput": "Entrée",
   "desktopDetails": "Détails",

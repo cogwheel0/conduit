@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:riverpod/riverpod.dart' show Provider;
+
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 
@@ -42,6 +44,18 @@ typedef TerminalErrorClassifier = int? Function(Object error);
 /// Drains the outbox in seq order per chat, independent chats concurrently
 /// (pool of 2) — CDT-RFC-001 §7.2, A7. Constructor injection only; NO Riverpod
 /// inside (mirrors `PullSync`/`PushSync`).
+/// For tests only: what every outbox drain waits for before it claims, locks
+/// or sends anything. Both outboxes take it: the Open WebUI account's
+/// (`SyncEngine`) and the LibreChat account's (`LibreChatSyncEngine`); the
+/// device's own store keeps no outbox. A test that must decide when this
+/// device's changes reach the server (a chat made here, and so the moment it
+/// moves to the server's id) overrides it with a gate it opens itself;
+/// otherwise the outbox drains whenever a sync cycle, a send or a pull asks
+/// it to. Null in the app and the daemon.
+final outboxDrainGateProvider = Provider<Future<void> Function()?>(
+  (ref) => null,
+);
+
 class OutboxDrainer {
   OutboxDrainer({
     required AppDatabase db,
@@ -51,7 +65,9 @@ class OutboxDrainer {
     required RequestCompletionRunner completion,
     required List<SyncEntityAdapter> adapters,
     TerminalErrorClassifier? terminalClassifier,
+    Future<void> Function()? testGate,
   }) : _db = db,
+       _testGate = testGate,
        _clock = clock,
        _backoff = backoff,
        _isOnline = isOnline,
@@ -87,6 +103,10 @@ class OutboxDrainer {
   final RequestCompletionRunner _completion;
   final TerminalErrorClassifier _isTerminal;
 
+  /// A test's hold on this drainer ([outboxDrainGateProvider]); null in the
+  /// app and the daemon, where nothing waits.
+  final Future<void> Function()? _testGate;
+
   /// Queue-domain keys currently held by a worker. Claims are serialized through
   /// [_claimTail] so a returned op is reserved in this set before any other
   /// worker can claim.
@@ -96,6 +116,15 @@ class OutboxDrainer {
   bool _draining = false;
   bool _rerun = false;
 
+  /// Completes as the running drain ends.
+  Completer<void>? _drained;
+
+  /// The ops whose attempt is under way, and those of them that were as the
+  /// connection came back ([onConnectivityRegained]): the backoff reset
+  /// passed them by, so one whose attempt fails goes again at once.
+  final Set<int> _underWay = <int>{};
+  final Set<int> _dueOnFailure = <int>{};
+
   /// Completed by a drain asked for while one waits on a re-arm.
   Completer<void>? _rerunAsked;
 
@@ -104,6 +133,9 @@ class OutboxDrainer {
   bool _drainAsked = false;
 
   bool get isDraining => _draining;
+
+  /// Completes as the running drain ends; null while none runs.
+  Future<void>? get whenDrained => _drained?.future;
 
   /// Stranded-`inFlight` recovery runs exactly once per process, before the
   /// first claim of the first drain (§7.2/§11 crash recovery). Guarded so a
@@ -134,12 +166,16 @@ class OutboxDrainer {
   /// `SyncEngine._startCycle`). A re-arm of parked ops runs beside the
   /// workers, and the drain lasts until it ends, so what it re-arms is sent.
   Future<void> drain() async {
+    // Before anything is claimed, locked or sent: a drain held here leaves
+    // the chats it would touch free for everything else.
+    if (_testGate case final gate?) await gate();
     _drainAsked = true;
     if (_draining) {
       _askRerun();
       return;
     }
     _draining = true;
+    final drained = _drained = Completer<void>();
     try {
       await _recoverStrandedOnce();
       while (true) {
@@ -168,8 +204,16 @@ class OutboxDrainer {
       rethrow;
     } finally {
       _draining = false;
+      _drained = null;
+      drained.complete();
     }
   }
+
+  /// When an attempt of [op] that did not go through is next due: [later],
+  /// or now, once, if the connection came back while it was under way, as
+  /// the reset made every op that was waiting.
+  int _retryAt(OutboxOp op, int later) =>
+      _dueOnFailure.remove(op.seq) ? _clock.nowEpochSeconds() : later;
 
   void _askRerun() {
     _rerun = true;
@@ -200,13 +244,23 @@ class OutboxDrainer {
   /// now) so they re-run immediately, re-arm the parked ops that can go
   /// again, then drain (A6/A7).
   Future<void> onConnectivityRegained() async {
-    final now = _clock.nowEpochSeconds();
-    await _db.outboxDao.resetBackoffForPending(nowEpochSeconds: now);
+    await resetBackoff();
     _parkedRechecks = 0;
     // A first drain re-arms them itself. A re-arm running now may have asked
     // before the connection returned, so another follows it.
     if (_recovered) _requestRearm(again: true);
     await drain();
+  }
+
+  /// The connection is back: every op waiting out a retry delay is due now,
+  /// and one whose attempt is under way goes again at once if that attempt
+  /// does not go through. For a host that drains this outbox its own way
+  /// once the reset is done.
+  Future<void> resetBackoff() async {
+    _dueOnFailure.addAll(_underWay);
+    await _db.outboxDao.resetBackoffForPending(
+      nowEpochSeconds: _clock.nowEpochSeconds(),
+    );
   }
 
   void _recheckParkedIfDue() {
@@ -306,9 +360,12 @@ class OutboxDrainer {
       if (op == null) return;
 
       final busyKey = OutboxDao.busyKeyFor(op);
+      _underWay.add(op.seq);
       try {
         await _process(op);
       } finally {
+        _underWay.remove(op.seq);
+        _dueOnFailure.remove(op.seq);
         _busy.remove(busyKey);
       }
     }
@@ -408,7 +465,7 @@ class OutboxDrainer {
       await _db.outboxDao.markDeferred(
         op.seq,
         error: error.toString(),
-        nextAttemptAt: _clock.nowEpochSeconds() + 1,
+        nextAttemptAt: _retryAt(op, _clock.nowEpochSeconds() + 1),
       );
       return true;
     }
@@ -477,7 +534,7 @@ class OutboxDrainer {
       await _db.outboxDao.markDeferred(
         op.seq,
         error: message,
-        nextAttemptAt: _clock.nowEpochSeconds() + 1,
+        nextAttemptAt: _retryAt(op, _clock.nowEpochSeconds() + 1),
       );
       return;
     }
@@ -515,8 +572,10 @@ class OutboxDrainer {
     // whole second forward guarantees forward progress out of this pass while
     // still honoring the schedule (the op waits until the clock advances).
     final delaySeconds = (delayMs / 1000).ceil();
-    final nextAttemptAt =
-        _clock.nowEpochSeconds() + (delaySeconds < 1 ? 1 : delaySeconds);
+    final nextAttemptAt = _retryAt(
+      op,
+      _clock.nowEpochSeconds() + (delaySeconds < 1 ? 1 : delaySeconds),
+    );
     await _db.outboxDao.markFailedRetryable(
       op.seq,
       error: message,
