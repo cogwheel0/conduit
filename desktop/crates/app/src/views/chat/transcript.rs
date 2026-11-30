@@ -1194,9 +1194,11 @@ impl Transcript {
     }
 
     /// Drops cached rows that have not been drawn lately.
-    fn prune(&mut self) {
+    fn prune(&mut self, cx: &App) {
         if self.rows.len() > ROW_CACHE {
             let drawn = std::mem::take(&mut self.drawn);
+            // The answer open for editing holds its draft in its row.
+            let editing = self.store.read(cx).editing_answer().map(str::to_string);
             // Find holds the text states of the rows it searched: those rows
             // stay while it is open, or a match would light a state no row
             // draws.
@@ -1205,8 +1207,9 @@ impl Transcript {
                 .iter()
                 .flat_map(|f| f.searched_rows().cloned())
                 .collect();
-            self.rows
-                .retain(|k, _| drawn.contains(k) || found.contains(k));
+            self.rows.retain(|k, _| {
+                drawn.contains(k) || found.contains(k) || editing.as_deref() == Some(k.as_str())
+            });
         }
     }
 
@@ -1806,7 +1809,7 @@ fn newest_answer(store: &ChatStore) -> NewestAnswer {
 impl Render for Transcript {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         cx.set_global(CitationTarget(cx.entity().downgrade()));
-        self.prune();
+        self.prune(cx);
         self.refresh_find(cx);
         self.refresh_reading(cx);
         self.step_chase(window, cx);
@@ -2126,6 +2129,49 @@ mod tests {
     fn height(list: &ListState, ix: usize) -> f32 {
         let (top, bottom) = painted(list, ix).expect("the row is on screen");
         bottom - top
+    }
+
+    /// An answer open for editing keeps its row (and the draft in it) when
+    /// the row cache of a long chat is pruned with it off screen.
+    #[gpui_kit::test]
+    fn the_answer_being_edited_outlives_a_prune_of_the_row_cache(cx: &mut TestAppContext) {
+        let mut messages = vec![];
+        for i in 0..225 {
+            messages.push(message(&format!("u{i}"), "user", "Which glaze?"));
+            messages.push(answer(&format!("a{i}"), 1, &[]));
+        }
+        let (store, transcript, cx, _daemon) = open_with(messages, cx);
+        store.update(cx, |s, cx| {
+            if let Some(d) = s.detail.as_mut() {
+                d.abilities.branch = true;
+            }
+            for _ in 0..4 {
+                s.load_older(cx);
+            }
+            s.begin_answer_edit("a0", cx);
+        });
+        let rows = store.read_with(cx, |s, _| s.rows().len());
+        assert!(rows > ROW_CACHE, "{rows} rows, not enough to prune");
+        transcript.update(cx, |t, cx| {
+            for ix in 0..rows {
+                t.find_row_view(ix, cx);
+            }
+        });
+        let view = |cx: &mut VisualTestContext| {
+            transcript.read_with(cx, |t, _| match t.rows.get("a0") {
+                Some(RowView::Assistant(e)) => Some(e.entity_id()),
+                _ => None,
+            })
+        };
+        let before = view(cx).expect("the edited answer's view");
+
+        draw(&transcript, cx);
+
+        assert_eq!(
+            view(cx),
+            Some(before),
+            "the edited answer's row was dropped"
+        );
     }
 
     #[gpui_kit::test]

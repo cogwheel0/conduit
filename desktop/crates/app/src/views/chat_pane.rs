@@ -1747,13 +1747,15 @@ impl ChatPane {
     }
 
     /// Generate Message Pair: the text as a message with an empty answer
-    /// from the composer's model, in the open chat; the field empties once
-    /// the daemon took it (unless something else was typed meanwhile), and
-    /// the answer opens for editing.
+    /// from the composer's model, in the open chat. The field gives the text
+    /// up at once, as a send does (so it is neither sent twice nor kept as a
+    /// draft), and gets it back if the daemon refuses, in the same draft
+    /// only. The new answer comes into view, open for editing.
     fn add_message_pair(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(store) = self.chat.as_ref().map(|c| c.store.clone()) else {
+        let Some(chat) = self.chat.as_ref() else {
             return;
         };
+        let (store, transcript) = (chat.store.clone(), chat.transcript.clone());
         let Some(model) = self
             .composer_store
             .read(cx)
@@ -1763,16 +1765,17 @@ impl ChatPane {
             return;
         };
         let task = store.update(cx, |s, cx| s.add_message_pair(text.clone(), model, cx));
+        let used = self.composer_store.read(cx).text_only();
+        self.composer.update(cx, |c, cx| c.clear_text(window, cx));
         cx.spawn_in(window, async move |this, cx| {
-            if !task.await {
-                return;
-            }
+            let added = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.composer.update(cx, |c, cx| {
-                    if c.text(cx) == text {
-                        c.clear_text(window, cx);
-                    }
-                })
+                if added {
+                    transcript.update(cx, |t, cx| t.scroll_to_end(cx));
+                } else {
+                    this.composer
+                        .update(cx, |c, cx| c.give_back(&text, used, window, cx));
+                }
             });
         })
         .detach();
@@ -6224,6 +6227,71 @@ mod tests {
             vcx.run_until_parked();
             assert!(attachment_names(&pane, vcx).is_empty());
             assert_eq!(composer_text(&pane, vcx), "");
+        }
+
+        /// Generate Message Pair takes the text at once: a chat opened
+        /// meanwhile keeps its own words, and a refused pair gives the text
+        /// back to the draft it came from.
+        #[gpui_kit::test]
+        fn a_message_pair_takes_its_text_at_once_and_gives_it_back_if_refused(
+            cx: &mut TestAppContext,
+        ) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            let mut chat = chat_a(serde_json::json!([
+                {"id": "u1", "role": "user", "content": "Which beans first?", "timestampMs": 1},
+                {"id": "a1", "role": "assistant", "content": "Runner beans.",
+                    "timestampMs": 2, "model": "k"}
+            ]));
+            if let Some(d) = chat.chat.as_mut() {
+                d.abilities.branch = true;
+            }
+            daemon.returns::<methods::ChatsGet>(chat);
+            daemon.once::<methods::MessagesAddPair>(Err(conduit_daemon::protocol::error(
+                "rpc.daemonUnavailable",
+                "away",
+            )));
+            stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+            vcx.run_until_parked();
+            let set = |text: &str, pane: &Entity<ChatPane>, vcx: &mut VisualTestContext| {
+                let text = text.to_string();
+                pane.update_in(vcx, |p, window, cx| {
+                    p.composer.update(cx, |c, cx| c.set_text(&text, window, cx))
+                });
+            };
+
+            // Refused: the words come back.
+            set("And the peas?", &pane, vcx);
+            pane.update_in(vcx, |p, window, cx| {
+                p.add_message_pair("And the peas?".into(), window, cx)
+            });
+            assert_eq!(
+                composer_text(&pane, vcx),
+                "",
+                "the text stayed in the field"
+            );
+            vcx.run_until_parked();
+            assert_eq!(composer_text(&pane, vcx), "And the peas?");
+
+            // Taken while another chat opens: that chat's words stay.
+            let held = daemon.hold::<methods::MessagesAddPair>();
+            daemon.returns::<methods::MessagesAddPair>(conduit_protocol::MessagePairAdded {
+                question_id: "u2".into(),
+                answer_id: "a2".into(),
+                chat: None,
+            });
+            pane.update_in(vcx, |p, window, cx| {
+                p.add_message_pair("And the peas?".into(), window, cx)
+            });
+            stores.navigation.update(vcx, |n, cx| n.open("chat-b", cx));
+            vcx.run_until_parked();
+            set("And the peas?", &pane, vcx);
+            held.release();
+            vcx.run_until_parked();
+            assert_eq!(
+                composer_text(&pane, vcx),
+                "And the peas?",
+                "another chat's words went"
+            );
         }
 
         /// `chat-a` holding `messages` (JSON), as the daemon answers it.

@@ -583,6 +583,10 @@ pub struct ChatStore {
     queued_version: Option<String>,
     /// The answer edited in place (its row's key), if one is.
     editing_answer: Option<String>,
+    /// A Save of the answer being edited is on its way: another waits.
+    saving_answer: bool,
+    /// A message pair is on its way: another waits.
+    adding_pair: bool,
     /// Open WebUI's question or approval waiting in this chat.
     pub prompt: Option<ChatPromptDto>,
     /// Its answer is on its way.
@@ -657,6 +661,8 @@ impl ChatStore {
             switching: false,
             queued_version: None,
             editing_answer: None,
+            saving_answer: false,
+            adding_pair: false,
             prompt: None,
             prompt_busy: false,
             prompt_failed: false,
@@ -2460,8 +2466,9 @@ impl ChatStore {
         as_copy: bool,
         cx: &mut Context<Self>,
     ) {
-        self.end_answer_edit(cx);
-        if !self.can_branch() || text.trim().is_empty() {
+        // The field and its text stay open until the save lands: a chat
+        // busy answering, or a refused save, loses nothing.
+        if self.saving_answer || !self.can_branch() || text.trim().is_empty() {
             return;
         }
         let call = self.rpc.call::<methods::MessagesEditAnswer>(&EditAnswer {
@@ -2470,7 +2477,18 @@ impl ChatStore {
             text,
             as_copy,
         });
-        self.adopt_changed(call, |r| r.chat, cx).detach();
+        self.saving_answer = true;
+        let asked = self.chat_id.clone();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await.map(|r| r.chat);
+            let _ = this.update(cx, |s, cx| {
+                s.saving_answer = false;
+                if s.adopt_result(&asked, result, cx) {
+                    s.end_answer_edit(cx);
+                }
+            });
+        })
+        .detach();
     }
 
     /// Generate Message Pair (`messages.addPair`): `text` as a message after
@@ -2482,7 +2500,11 @@ impl ChatStore {
         model: String,
         cx: &mut Context<Self>,
     ) -> Task<bool> {
-        if !self.can_branch() || !self.abilities().branch || text.trim().is_empty() {
+        if self.adding_pair
+            || !self.can_branch()
+            || !self.abilities().branch
+            || text.trim().is_empty()
+        {
             return Task::ready(false);
         }
         let call = self.rpc.call::<methods::MessagesAddPair>(&AddMessagePair {
@@ -2490,10 +2512,12 @@ impl ChatStore {
             text,
             model,
         });
+        self.adding_pair = true;
         let asked = self.chat_id.clone();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             this.update(cx, |s, cx| {
+                s.adding_pair = false;
                 let chat = result
                     .as_ref()
                     .map(|r| r.chat.clone())
@@ -2505,21 +2529,6 @@ impl ChatStore {
                 ok
             })
             .unwrap_or(false)
-        })
-    }
-
-    /// Shows the chat a change answers with, as a branch switch does.
-    fn adopt_changed<R: 'static>(
-        &mut self,
-        call: impl std::future::Future<Output = Result<R, RpcError>> + 'static,
-        chat: impl FnOnce(R) -> Option<ChatDetail> + 'static,
-        cx: &mut Context<Self>,
-    ) -> Task<bool> {
-        let asked = self.chat_id.clone();
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await.map(chat);
-            this.update(cx, |s, cx| s.adopt_result(&asked, result, cx))
-                .unwrap_or(false)
         })
     }
 
@@ -3212,8 +3221,8 @@ mod tests {
         store.update(cx, |s, cx| {
             s.edit_answer("a1", "By evening.".into(), true, cx)
         });
-        assert!(!editing(&store, cx), "the field stayed open after Save");
         cx.run_until_parked();
+        assert!(!editing(&store, cx), "the field stayed open after Save");
 
         assert_eq!(
             daemon.calls::<methods::MessagesEditAnswer>(),
@@ -3227,6 +3236,73 @@ mod tests {
         store.read_with(cx, |s, _| {
             assert_eq!(s.item(s.rows()[1]).unwrap().text, "By evening.");
         });
+    }
+
+    #[gpui_kit::test]
+    fn a_save_that_fails_or_cannot_go_keeps_the_answer_open_for_editing(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "When does the kiln cool?"),
+                message("a1", "assistant", "By noon."),
+            ],
+        ));
+        daemon.once::<methods::MessagesEditAnswer>(Err(conduit_daemon::protocol::error(
+            "rpc.daemonUnavailable",
+            "away",
+        )));
+        let (store, _) = open(&daemon, "c1", cx);
+        let editing = |store: &Entity<ChatStore>, cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| s.editing_answer().map(str::to_string))
+        };
+        store.update(cx, |s, cx| s.begin_answer_edit("a1", cx));
+
+        store.update(cx, |s, cx| {
+            s.edit_answer("a1", "By evening.".into(), false, cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            editing(&store, cx).as_deref(),
+            Some("a1"),
+            "a failed Save closed the field"
+        );
+
+        // A turn started meanwhile: the save cannot go, and nothing is lost.
+        store.update(cx, |s, cx| {
+            s.awaiting = true;
+            s.edit_answer("a1", "By evening.".into(), false, cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            editing(&store, cx).as_deref(),
+            Some("a1"),
+            "a refused Save closed the field"
+        );
+        assert_eq!(daemon.calls::<methods::MessagesEditAnswer>().len(), 1);
+    }
+
+    #[gpui_kit::test]
+    fn a_second_message_pair_waits_for_the_first(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello"),
+            ],
+        ));
+        let held = daemon.hold::<methods::MessagesAddPair>();
+        let (store, _) = open(&daemon, "c1", cx);
+
+        for _ in 0..2 {
+            let _ = store.update(cx, |s, cx| {
+                s.add_message_pair("Glaze or bisque first?".into(), "m".into(), cx)
+            });
+        }
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::MessagesAddPair>().len(), 1);
+        held.release();
     }
 
     #[gpui_kit::test]
