@@ -1071,11 +1071,24 @@ final class TurnsService implements ChatTurns, AddressReplies {
         modelId: model.id,
         userMessageId: null,
         start: (_) async {
-          final sent = await resendEditedUserMessage(
-            session.scope.container,
-            messageId: request.messageId,
-            newText: text,
-          );
+          final bool sent;
+          try {
+            sent = await resendEditedUserMessage(
+              session.scope.container,
+              messageId: request.messageId,
+              newText: text,
+              isStillCurrent: () => !session.scope.isDisposed,
+            );
+          } on ChatViewClosedException {
+            // Its chat closed while the backend got ready (an account change
+            // closes it): nothing was sent, for an account no longer in
+            // charge.
+            throw const RpcError(
+              code: ConduitErrorCodes.sessionExpired,
+              args: <String, String>{'reason': 'account'},
+              debugMessage: 'the chat closed before the edit was sent',
+            );
+          }
           if (!sent) {
             throw const RpcError(
               code: ConduitErrorCodes.notFound,
