@@ -13,8 +13,14 @@ import 'package:conduit_core/features/direct_connections/providers/direct_mcp_pr
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
     show isHermesModel;
+import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart'
+    show HermesBackendMode;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
-    show hermesSecretsLoadingProvider;
+    show
+        hermesCapabilitiesProvider,
+        hermesConfigProvider,
+        hermesSecretsLoadingProvider;
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart'
     show isTerminalAgentModel, isTerminalAgentModelId;
 import 'package:conduit_core/models/conversation.dart';
@@ -121,10 +127,11 @@ final class ComposerService {
     final offer = _container.read(codeInterpreterOfferProvider);
     final block = _container.read(codeInterpreterBlockProvider);
     final kinds = composerAttachmentKinds(read, model);
-    // Attachments here upload to Open WebUI (`FilesService.upload`), never
-    // to a Hermes gateway, so a Hermes model is offered none for now. The
-    // phone reads a Hermes chat's files on the device instead.
+    // A Hermes chat's files go to its gateway (`/hermes-files`), never
+    // through the uploads to Open WebUI: offered only where the gateway
+    // takes them. The phone reads a Hermes chat's files on the device.
     final hermes = model != null && isHermesModel(model);
+    final hermesFiles = await _hermesGatewayTakesFiles();
     final openWebUi = composerSkillsAvailable(read, model);
     final directModel = model != null && hasReservedDirectIdentity(model);
     final webSearch = _container.read(webSearchAvailableProvider);
@@ -174,9 +181,9 @@ final class ComposerService {
           ? null
           : block.name,
       attachments: AttachmentAvailability(
-        files: kinds.file && !hermes,
+        files: hermes ? hermesFiles : kinds.file,
         serverFiles: kinds.serverFile,
-        images: kinds.image && !hermes,
+        images: hermes ? hermesFiles : kinds.image,
         webPage: kinds.web,
         mcpContent: kinds.mcpContent,
       ),
@@ -191,6 +198,7 @@ final class ComposerService {
       steer: isHermesDesktopComposer(read, model),
       redirect: composerRedirectAvailable(read, model),
       hermesPaths: isHermesDesktopComposer(read, model),
+      hermesFiles: hermesFiles,
       imageConversions: alwaysConvertImageFormats.toList()..sort(),
       compareModels:
           !agentChat && _container.read(comparisonCommandAvailableProvider),
@@ -283,6 +291,22 @@ final class ComposerService {
       );
       return const <ToolSummary>[];
     }
+  }
+
+  /// Whether the Hermes connection in use takes files, once a Desktop
+  /// Gateway has said so (asked when it connects).
+  Future<bool> _hermesGatewayTakesFiles() async {
+    if (_container.read(hermesConfigProvider).mode !=
+        HermesBackendMode.desktopGateway) {
+      return false;
+    }
+    // The answer awaited, not the provider's state after it: a session
+    // reporting the contract asks the gateway again meanwhile.
+    final capabilities = await _settle(hermesCapabilitiesProvider.future);
+    return hermesConnectionTakesFiles(
+      _container.read(hermesConfigProvider),
+      capabilities is HermesCapabilities ? capabilities : null,
+    );
   }
 
   Future<bool> _voiceCallAdmitted(Model? model) async {

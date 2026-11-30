@@ -105,6 +105,7 @@ void main() {
       'core is starting', () async {
     for (final (method, path) in <(String, String)>[
       ('POST', ConduitHttpRoutes.upload),
+      ('POST', ConduitHttpRoutes.hermesFiles),
       ('POST', ConduitHttpRoutes.terminalUpload),
       ('GET', ConduitHttpRoutes.file('s1', 'f1')),
       ('POST', ConduitHttpRoutes.transcribe),
@@ -125,10 +126,41 @@ void main() {
     );
   });
 
+  test('a file for Hermes is refused, unread, where no gateway takes '
+      'files, and past the Hermes limit by its length alone', () async {
+    build();
+    Future<ByteResponse> hold(Map<String, String> headers) {
+      final answer = routes.handle(
+        ByteRequest(
+          method: 'POST',
+          url: Uri.parse(ConduitHttpRoutes.hermesFiles.substring(1)),
+          headers: headers,
+          read: () => throw StateError('the body was read'),
+        ),
+      );
+      return answer!;
+    }
+
+    expectProblem(
+      await hold(const {'x-conduit-filename': 'tides.txt'}),
+      400,
+      ConduitErrorCodes.invalidParams,
+    );
+    final big = await hold(<String, String>{
+      'x-conduit-filename': 'tides.txt',
+      'content-length': '${8 * 1024 * 1024 + 1}',
+    });
+    expectProblem(big, 400, ConduitErrorCodes.invalidParams);
+    expect(jsonDecode(big.body! as String)['args'], {
+      'limit': '${8 * 1024 * 1024}',
+    });
+  });
+
   test('each route takes only its own method', () async {
     build();
     for (final (method, path, allowed) in <(String, String, String)>[
       ('GET', ConduitHttpRoutes.upload, 'POST only'),
+      ('GET', ConduitHttpRoutes.hermesFiles, 'POST only'),
       ('GET', ConduitHttpRoutes.terminalUpload, 'POST only'),
       ('GET', ConduitHttpRoutes.transcribe, 'POST only'),
       ('POST', ConduitHttpRoutes.file('s1', 'f1'), 'GET only'),

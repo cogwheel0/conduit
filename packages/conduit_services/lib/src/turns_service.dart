@@ -85,6 +85,7 @@ import 'account_scope.dart';
 import 'event_bus.dart';
 import 'files_service.dart';
 import 'hermes_cards_service.dart';
+import 'hermes_files_service.dart';
 import 'hermes_service.dart';
 import 'librechat_pauses.dart';
 import 'message_blocks.dart';
@@ -135,6 +136,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     UiRequestsService? uiRequests,
     HermesService? hermes,
     FilesService? files,
+    HermesFilesService? hermesFiles,
     ChatPromptsService? chatPrompts,
     QueuedCompletionsService? queued,
     List<Override> Function()? scopeOverrides,
@@ -147,6 +149,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
        _uiRequests = uiRequests,
        _hermes = hermes,
        _files = files,
+       _hermesFiles = hermesFiles,
        _chatPrompts = chatPrompts,
        _queuedCompletions = queued,
        _scopeOverrides = scopeOverrides {
@@ -237,6 +240,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   /// What this daemon uploaded, to name a queued message's files.
   final FilesService? _files;
+
+  /// A Hermes chat's files held on this computer: read only for a turn to
+  /// a Hermes agent ([send]), never for any other.
+  final HermesFilesService? _hermesFiles;
 
   /// Where Open WebUI's prompts in a chat wait for an answer.
   final ChatPromptsService? _chatPrompts;
@@ -715,12 +722,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _refuseDeleted(request.chatId);
     // `@` users and channels and `$` skills, in Open WebUI's wire format.
     final text = composerWireText(request.text, request.mentions).trim();
-    if (text.isEmpty) {
-      throw const RpcError(
-        code: ConduitErrorCodes.invalidParams,
-        debugMessage: 'turns.send needs a non-empty text',
-      );
-    }
+    const noText = RpcError(
+      code: ConduitErrorCodes.invalidParams,
+      debugMessage: 'turns.send needs a non-empty text',
+    );
+    if (text.isEmpty && request.fileIds.isEmpty) throw noText;
     // A comparison runs on its own models: the first is the one chosen.
     final model = await _resolveModel(
       request.compareModels.isNotEmpty
@@ -728,6 +734,18 @@ final class TurnsService implements ChatTurns, AddressReplies {
           : request.model,
     );
     account.require('the model was read');
+    final hermes = isHermesModel(model);
+    // A message to Hermes may be files alone.
+    if (text.isEmpty && !hermes) throw noText;
+    // Files held for a Hermes gateway go to a Hermes agent's turn and
+    // nowhere else: not to Open WebUI or any other model, nor compared.
+    final held = request.fileIds.where(HermesFilesService.holds).toList();
+    if (held.isNotEmpty && (!hermes || request.compareModels.isNotEmpty)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'files held for Hermes go only to a Hermes agent',
+      );
+    }
     if (request.chatId == null) {
       await _requireChatParamsAccess(model, request, account);
     }
@@ -783,7 +801,24 @@ final class TurnsService implements ChatTurns, AddressReplies {
       if (request.compareModels.isNotEmpty) {
         return await _compare(session, request, text, knowledge, account);
       }
-      return await _run(
+      // Held files go as the phone's own: read on this computer, sent to
+      // the gateway with the message.
+      final HermesTurnFiles? heldFiles;
+      if (held.isEmpty) {
+        heldFiles = null;
+      } else {
+        final hermesFiles = _hermesFiles;
+        if (hermesFiles == null) {
+          throw const RpcError(
+            code: ConduitErrorCodes.notFound,
+            debugMessage: 'a file held for Hermes is no longer here',
+          );
+        }
+        heldFiles = await hermesFiles.forTurn(request.fileIds);
+        account.require('the held files were read');
+      }
+      final fileIds = heldFiles?.attachmentIds ?? request.fileIds;
+      final accepted = await _run(
         session,
         account: account,
         refuseIfBusy: true,
@@ -792,12 +827,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
         start: (onPlaceholder) => durableSend(
           scope,
           text,
-          request.fileIds.isEmpty ? null : request.fileIds,
+          fileIds.isEmpty ? null : fileIds,
           toolIds: request.toolIds.isEmpty ? null : request.toolIds,
           contextAttachments: knowledge,
+          attachmentStates: heldFiles?.states,
           onAssistantPlaceholderCreated: onPlaceholder,
         ),
       );
+      // The message has them now: a failed send keeps them to send again.
+      _hermesFiles?.release(held);
+      return accepted;
     } finally {
       claim?.end();
       _release(session);
@@ -1839,6 +1878,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// Queues what the composer holds behind [QueueAdd.chatId]'s running
   /// answer, as mobile's Queue does: its files and context go with it.
   QueueState queueAdd(QueueAdd request) {
+    // Open WebUI's queue: files held for Hermes never go to it.
+    if (request.fileIds.any(HermesFilesService.holds)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'files held for Hermes go only to a Hermes agent',
+      );
+    }
     final session = _queueSession(request.chatId);
     final scope = session.scope.container;
     if (!scope.read(chatDraftQueueOfferProvider)) {

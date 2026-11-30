@@ -1,0 +1,294 @@
+@TestOn('vm')
+library;
+
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:conduit_services/src/hermes_connection.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+import 'support/core.dart';
+import 'support/scripted_openai.dart';
+
+/// Ids a window could send for files it held for Hermes: the shape
+/// `/hermes-files` answers with.
+const _heldId = 'hermes-local:held-0011223344556677';
+
+final class _Hermes extends HermesConfigController {
+  _Hermes(this.mode);
+
+  final HermesBackendMode mode;
+
+  @override
+  HermesConfig build() => HermesConfig(enabled: true, mode: mode);
+}
+
+/// A Hermes chat's files from this computer: held here, never sent to Open
+/// WebUI or any model but a Hermes agent, and handed to a Hermes turn as
+/// the phone's own files are.
+void main() {
+  group('held for the gateway', () {
+    late HermesBackendService current;
+    late ProviderContainer container;
+    late HermesFilesService files;
+
+    HermesBackendService gateway(String address) {
+      final service = HermesDesktopApiService(
+        config: HermesConfig(
+          enabled: true,
+          baseUrl: address,
+          mode: HermesBackendMode.desktopGateway,
+          desktopAuthKind: HermesDesktopAuthKind.legacyToken,
+          desktopCredentials: HermesDesktopCredentials(legacyToken: 'token'),
+        ),
+      );
+      addTearDown(service.close);
+      return service;
+    }
+
+    void start({
+      HermesBackendMode mode = HermesBackendMode.desktopGateway,
+      bool uploads = true,
+    }) {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      current = gateway('http://127.0.0.1:9');
+      container = ProviderContainer(
+        overrides: [
+          hermesApiServiceProvider.overrideWith((ref) => current),
+          hermesConfigProvider.overrideWith(() => _Hermes(mode)),
+          hermesCapabilitiesProvider.overrideWith(
+            (ref) async => HermesCapabilities.fromJson({
+              'desktop_gateway': true,
+              'desktop_uploads': uploads,
+            }),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      files = HermesFilesService(
+        container,
+        connection: HermesConnectionKey(container),
+      );
+      addTearDown(files.dispose);
+    }
+
+    Uint8List bytes(String text) => Uint8List.fromList(utf8.encode(text));
+
+    test('a document and an image go to the turn as the phone sends them: '
+        'a file read here, and a data URL', () async {
+      start();
+      final note = await files.hold(
+        name: 'harbour-notes.txt',
+        bytes: bytes('Tides turn at six.'),
+        contentType: 'text/plain',
+      );
+      final picture = await files.hold(
+        name: 'Pasted image.png',
+        bytes: Uint8List.fromList(const [0x89, 0x50, 0x4e, 0x47, 1, 2]),
+        contentType: 'image/png',
+      );
+      expect(HermesFilesService.holds(note.id), isTrue);
+      expect(HermesFilesService.holds(picture.id), isTrue);
+      expect(note.size, 18);
+
+      final turn = await files.forTurn(<String>[note.id, picture.id]);
+      expect(turn.attachmentIds.first, note.id);
+      expect(
+        turn.attachmentIds.last,
+        'data:image/png;base64,${base64Encode(const [0x89, 0x50, 0x4e, 0x47, 1, 2])}',
+      );
+      final document = turn.states.first;
+      expect(document.fileId, note.id);
+      expect(document.fileName, 'harbour-notes.txt');
+      expect(document.isImage, isFalse);
+      expect(await document.file.readAsString(), 'Tides turn at six.');
+      expect(turn.states.last.fileName, 'Pasted image.png');
+      expect(turn.states.last.isImage, isTrue);
+
+      // Gone once the message has them.
+      files.release(<String>[note.id, picture.id]);
+      await expectLater(
+        files.forTurn(<String>[note.id]),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.notFound,
+          ),
+        ),
+      );
+    });
+
+    test('nothing is held where the connection takes no files', () async {
+      start(uploads: false);
+      await expectLater(
+        files.hold(name: 'a.txt', bytes: bytes('words')),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.invalidParams,
+          ),
+        ),
+      );
+    });
+
+    test('nothing is held for the API server', () async {
+      start(mode: HermesBackendMode.responsesApi);
+      await expectLater(
+        files.hold(name: 'a.txt', bytes: bytes('words')),
+        throwsA(isA<RpcError>()),
+      );
+    });
+
+    test('the Hermes limits refuse a file before it is held', () async {
+      start();
+      Matcher refused = throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.invalidParams,
+        ),
+      );
+      await expectLater(
+        files.hold(name: 'empty.txt', bytes: Uint8List(0)),
+        refused,
+      );
+      await expectLater(
+        files.hold(
+          name: 'big.png',
+          bytes: Uint8List(6 * 1024 * 1024 + 1),
+          contentType: 'image/png',
+        ),
+        refused,
+      );
+      await expectLater(
+        files.hold(name: 'big.txt', bytes: Uint8List(8 * 1024 * 1024 + 1)),
+        refused,
+      );
+      await expectLater(
+        files.hold(name: 'not-a.pdf', bytes: bytes('plain words')),
+        refused,
+      );
+    });
+
+    test('a file held for one connection is not sent over the next', () async {
+      start();
+      final note = await files.hold(name: 'a.txt', bytes: bytes('words'));
+      current = gateway('http://127.0.0.1:10');
+      container.invalidate(hermesApiServiceProvider);
+      await expectLater(
+        files.forTurn(<String>[note.id]),
+        throwsA(isA<RpcError>()),
+      );
+    });
+  });
+
+  group('never to another model', () {
+    late Directory temporary;
+    late CoreRuntime runtime;
+    late ScriptedOpenAi provider;
+    late TurnsService turns;
+    late String model;
+
+    setUpAll(() async {
+      temporary = Directory.systemTemp.createTempSync('hermes-files-test');
+      runtime = await startTestCore(temporary);
+      provider = await ScriptedOpenAi.start();
+      final direct = DirectService(runtime.container);
+      await direct.setPreferred(preferred: true);
+      await direct.setHistory(localOnly: true);
+      final saved = await direct.save(
+        DirectConnectionEdit(
+          name: 'Scripted',
+          kind: DirectKind.openai,
+          baseUrl: provider.baseUrl,
+          manualModelIds: const <String>['scripted-model'],
+        ),
+      );
+      model = DirectModelId.encode(
+        saved.connections.single.id,
+        'scripted-model',
+      );
+      turns = TurnsService(runtime.container, EventBus());
+    });
+
+    tearDownAll(() async {
+      await turns.dispose();
+      await provider.close();
+      await runtime.dispose();
+      temporary.deleteSync(recursive: true);
+    });
+
+    test('a turn to any model but a Hermes agent that names a file held for '
+        'Hermes is refused before anything is sent', () async {
+      await expectLater(
+        turns.send(
+          SendTurn(
+            model: model,
+            text: 'Summarise the notes',
+            fileIds: const <String>[_heldId],
+          ),
+        ),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.invalidParams,
+          ),
+        ),
+      );
+      expect(provider.requests, isEmpty);
+    });
+
+    test('words are still needed for any model but Hermes', () async {
+      await expectLater(
+        turns.send(
+          SendTurn(model: model, text: '  ', fileIds: const ['file-1']),
+        ),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.invalidParams,
+          ),
+        ),
+      );
+      expect(provider.requests, isEmpty);
+    });
+
+    test("Open WebUI's queue takes no file held for Hermes", () {
+      expect(
+        () => turns.queueAdd(
+          const QueueAdd(
+            chatId: 'chat-1',
+            text: 'Then this',
+            fileIds: <String>[_heldId],
+          ),
+        ),
+        throwsA(
+          isA<RpcError>()
+              .having((e) => e.code, 'code', ConduitErrorCodes.invalidParams)
+              .having(
+                (e) => e.debugMessage,
+                'debugMessage',
+                contains('Hermes'),
+              ),
+        ),
+      );
+    });
+  });
+}
