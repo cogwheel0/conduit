@@ -167,6 +167,13 @@ class VoiceInputService implements VoiceModeInput {
   bool get usesAutomaticNativeLanguage => Platform.isAndroid;
   @protected
   bool get supportsNativeResponseWaitCapture => Platform.isIOS;
+  // iOS CallKit calls must hold the server recorder open across assistant
+  // turns so background/lock-screen execution can resume capture on the next
+  // turn. Android keeps microphone eligibility via its foreground service, so
+  // releasing the recorder between turns turns off the mic indicator and lets
+  // the next turn start fresh.
+  @protected
+  bool get holdsServerRecorderForResponseWait => Platform.isIOS;
   @protected
   String get deviceLocaleTag =>
       WidgetsBinding.instance.platformDispatcher.locale.toLanguageTag();
@@ -919,7 +926,7 @@ class VoiceInputService implements VoiceModeInput {
     await beginListening(
       iosAudioSessionManagedExternally: iosAudioSessionManagedExternally,
       nativeAccumulateResults: false,
-      holdServerRecorderForResponseWait: true,
+      holdServerRecorderForResponseWait: holdsServerRecorderForResponseWait,
     );
     return transcriptEvents;
   }
