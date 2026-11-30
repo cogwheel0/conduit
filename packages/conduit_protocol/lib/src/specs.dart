@@ -644,6 +644,11 @@ abstract final class ConduitMethodSpecs {
     ConduitMethods.chatsTagsAll,
     result: TagList.fromJson,
   );
+  static const chatsTagsGet = ConduitMethodSpec<ChatRef, TagList>(
+    ConduitMethods.chatsTagsGet,
+    params: ChatRef.fromJson,
+    result: TagList.fromJson,
+  );
   static const chatsTagsAdd = ConduitMethodSpec<ChatTagEdit, TagList>(
     ConduitMethods.chatsTagsAdd,
     params: ChatTagEdit.fromJson,
@@ -2577,6 +2582,7 @@ abstract final class ConduitMethodSpecs {
         chatsSetSystemPrompt,
         chatsBulk,
         chatsTagsAll,
+        chatsTagsGet,
         chatsTagsAdd,
         chatsTagsRemove,
         chatsRename,

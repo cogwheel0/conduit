@@ -211,6 +211,12 @@ mixin _FoldersTagsApi on _ApiServiceBase {
     return _coerceRawMapList(response.data);
   }
 
+  /// GET `/api/v1/chats/{id}/tags`: the chat's tags, with their names.
+  Future<List<Map<String, dynamic>>> getChatTags(String chatId) async {
+    final response = await _dio.get('/api/v1/chats/$chatId/tags');
+    return _coerceRawMapList(response.data);
+  }
+
   /// POST `/api/v1/chats/{id}/tags`: tags a chat. Answers with the chat's
   /// tags afterwards.
   Future<List<Map<String, dynamic>>> addChatTag(

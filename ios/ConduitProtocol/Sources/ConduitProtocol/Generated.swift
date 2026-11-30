@@ -38538,6 +38538,15 @@ public enum Methods {
     public typealias Result = ConduitProtocol.TagList
   }
 
+  /// A chat's tags, by name, as its server keeps them.
+  ///
+  /// `chats.tags.get`: ChatRef -> TagList.
+  public enum ChatsTagsGet: ConduitMethod {
+    public static let name = "chats.tags.get"
+    public typealias Params = ConduitProtocol.ChatRef
+    public typealias Result = ConduitProtocol.TagList
+  }
+
   /// Tags a chat; answers with the chat's tags afterwards.
   ///
   /// `chats.tags.add`: ChatTagEdit -> TagList.
@@ -41542,6 +41551,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "chats.setSystemPrompt", params: "ChatSystemPrompt", result: "ChatResult"),
   MethodSpec(name: "chats.bulk", params: "BulkChats", result: "BulkChatsResult"),
   MethodSpec(name: "chats.tags.all", params: nil, result: "TagList"),
+  MethodSpec(name: "chats.tags.get", params: "ChatRef", result: "TagList"),
   MethodSpec(name: "chats.tags.add", params: "ChatTagEdit", result: "TagList"),
   MethodSpec(name: "chats.tags.remove", params: "ChatTagEdit", result: "TagList"),
   MethodSpec(name: "chats.rename", params: "RenameChat", result: "ChatList"),

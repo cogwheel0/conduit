@@ -881,6 +881,7 @@ class RpcSession {
       (r) => _need(_folderSettings).draftModel(r.folderId),
     );
     _on(ConduitMethodSpecs.chatsTagsAll, (_) => _requireChats().allTags());
+    _on(ConduitMethodSpecs.chatsTagsGet, (r) => _requireChats().chatTags(r.id));
     _on(ConduitMethodSpecs.chatsTagsAdd, (r) => _requireChats().addTag(r));
     _on(
       ConduitMethodSpecs.chatsTagsRemove,

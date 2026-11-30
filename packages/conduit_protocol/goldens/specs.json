@@ -512,6 +512,11 @@
       "result": "TagList"
     },
     {
+      "name": "chats.tags.get",
+      "params": "ChatRef",
+      "result": "TagList"
+    },
+    {
       "name": "chats.tags.add",
       "params": "ChatTagEdit",
       "result": "TagList"

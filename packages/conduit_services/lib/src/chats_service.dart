@@ -805,6 +805,32 @@ final class ChatsService {
   Future<TagList> allTags() async =>
       TagList(tags: _tagsFrom(await _api.getAllChatTags()));
 
+  /// The chat's tags as its server keeps them: the list's rows carry
+  /// none.
+  Future<TagList> chatTags(String chatId) async {
+    if (_moved(chatId) case final moved?) chatId = await moved;
+    final session = _container.read(openWebUiAuthSessionEpochProvider);
+    final api = _api;
+    final rows = await api.getChatTags(chatId);
+    _stillThe(session, api);
+    return TagList(tags: _tagsFrom(rows));
+  }
+
+  /// Still the account [session] and [api] were read under: one that
+  /// signed in since, even on the same client, gets nothing of it.
+  void _stillThe(Object session, ApiService api) {
+    if (!identical(_container.read(apiServiceProvider), api) ||
+        !identical(
+          _container.read(openWebUiAuthSessionEpochProvider),
+          session,
+        )) {
+      throw const RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        debugMessage: 'the account changed while it was read',
+      );
+    }
+  }
+
   Future<TagList> addTag(ChatTagEdit edit) async {
     if (_moved(edit.chatId) case final moved?) {
       edit = edit.copyWith(chatId: await moved);
@@ -1897,20 +1923,18 @@ final class ChatsService {
         debugMessage: 'shared chats are listed for Open WebUI accounts',
       );
     }
+    final session = _container.read(openWebUiAuthSessionEpochProvider);
     final api = _api;
     final chats = <SharedChatDto>[];
     final seen = <String>{};
-    for (var page = 1; page <= _sharedPagesMax; page++) {
+    for (var page = 1; ; page++) {
       final rows = await api.getSharedChats(page: page);
-      if (!identical(_container.read(apiServiceProvider), api)) {
-        throw const RpcError(
-          code: ConduitErrorCodes.sessionExpired,
-          debugMessage: 'the account changed while its links were read',
-        );
-      }
+      _stillThe(session, api);
+      var added = 0;
       for (final row in rows) {
         final chatId = '${row['chat_id'] ?? row['id'] ?? ''}';
         if (chatId.isEmpty || !seen.add(chatId)) continue;
+        added++;
         final shareId = '${row['share_id'] ?? ''}';
         chats.add(
           SharedChatDto(
@@ -1922,16 +1946,15 @@ final class ChatsService {
           ),
         );
       }
-      if (rows.length < _sharedPageSize) break;
+      // A short page is the last; a page of nothing new means the server
+      // ignored the page asked for.
+      if (rows.length < _sharedPageSize || added == 0) break;
     }
     return SharedChatList(chats: chats);
   }
 
   /// Open WebUI's page of shared chats.
   static const int _sharedPageSize = 60;
-
-  /// Pages read at most: 3,000 links.
-  static const int _sharedPagesMax = 50;
 
   Future<ChatShare> unshare(String id) async {
     if (_moved(id) case final moved?) id = await moved;

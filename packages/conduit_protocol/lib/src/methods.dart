@@ -215,6 +215,9 @@ abstract final class ConduitMethods {
   /// Every tag the account has, with its display name.
   static const String chatsTagsAll = 'chats.tags.all';
 
+  /// A chat's tags, by name, as its server keeps them.
+  static const String chatsTagsGet = 'chats.tags.get';
+
   /// Tags a chat; answers with the chat's tags afterwards.
   static const String chatsTagsAdd = 'chats.tags.add';
 

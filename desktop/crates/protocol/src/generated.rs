@@ -16725,6 +16725,18 @@ pub mod methods {
         type Result = super::TagList;
     }
 
+    /// A chat's tags, by name, as its server keeps them.
+    ///
+    /// `chats.tags.get`: ChatRef -> TagList.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ChatsTagsGet;
+
+    impl RpcMethod for ChatsTagsGet {
+        const NAME: &'static str = "chats.tags.get";
+        type Params = super::ChatRef;
+        type Result = super::TagList;
+    }
+
     /// Tags a chat; answers with the chat's tags afterwards.
     ///
     /// `chats.tags.add`: ChatTagEdit -> TagList.
@@ -21084,6 +21096,11 @@ pub const METHODS: &[MethodSpec] = &[
     MethodSpec {
         name: "chats.tags.all",
         params: None,
+        result: Some("TagList"),
+    },
+    MethodSpec {
+        name: "chats.tags.get",
+        params: Some("ChatRef"),
         result: Some("TagList"),
     },
     MethodSpec {
