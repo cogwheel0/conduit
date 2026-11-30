@@ -105,7 +105,12 @@ Future<void> undoLastHermesTurnInChat(
   // The reply this was chosen from leaves the chat with the turn.
   final report = Navigator.of(context, rootNavigator: true).context;
   try {
-    final undone = await undoLastHermesTurn(ref);
+    // The message this was chosen from may leave meanwhile: once Hermes has
+    // undone the turn, a widget gone is not touched, and it is undone.
+    final undone = await undoLastHermesTurn(
+      ref,
+      isStillCurrent: () => context.mounted,
+    );
     if (undone && report.mounted) {
       UiUtils.showMessage(report, l10n.hermesUndoLastTurnDone);
     }

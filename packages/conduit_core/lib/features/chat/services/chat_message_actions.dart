@@ -50,6 +50,15 @@ enum ChatMessageDeleteOutcome {
   persistFailed,
 }
 
+/// An edit asked of a view that closed before anything was sent (an account
+/// change closes its chat's): nothing was cut or sent.
+final class ChatViewClosedException implements Exception {
+  const ChatViewClosedException();
+
+  @override
+  String toString() => 'ChatViewClosedException: the chat was closed';
+}
+
 /// Deletes every row of one grouped response (or one user message) from the
 /// active chat, as the Flutter page's `_deleteMessageGroup` did after its
 /// confirmation.
@@ -252,10 +261,15 @@ List<String>? editedMessageAttachmentIds(ChatMessage message) {
 /// Returns false when there is nothing to do (blank or unchanged text, or
 /// the message is gone). A failed send recovers its optimistic assistant and
 /// rethrows, so the host can report it.
+///
+/// [isStillCurrent] is checked once the backend is ready, before the
+/// transcript is cut: a view no longer current is neither read nor written,
+/// and nothing is sent ([ChatViewClosedException]).
 Future<bool> resendEditedUserMessage(
   dynamic ref, {
   required String messageId,
   required String newText,
+  bool Function()? isStillCurrent,
 }) async {
   final text = newText.trim();
   bool nothingToDo(List<ChatMessage> messages) {
@@ -270,8 +284,18 @@ Future<bool> resendEditedUserMessage(
   // Before the transcript is cut: the send's own preparation (the mixed
   // chat's connection offer, then the answering backend), so a refusal
   // leaves the transcript as it was.
+  bool closed() => isStillCurrent != null && !isStillCurrent();
   final prepared = prepareChatTurnBackend(ref);
-  if (prepared != null) await prepared;
+  if (prepared != null) {
+    try {
+      await prepared;
+    } catch (_) {
+      // What the wait met is moot for a view that has gone.
+      if (closed()) throw const ChatViewClosedException();
+      rethrow;
+    }
+  }
+  if (closed()) throw const ChatViewClosedException();
   final messages = ref.read(chatMessagesProvider) as List<ChatMessage>;
   if (nothingToDo(messages)) return false;
   final index = indexOfMessageId(messages, messageId);
@@ -338,7 +362,13 @@ final Set<String> _hermesUndoing = <String>{};
 /// the chat does not show, is refused rather than dropping the wrong turn.
 /// Returns false when there is nothing to undo here, or an undo of this
 /// chat is already running.
-Future<bool> undoLastHermesTurn(dynamic ref) async {
+///
+/// [isStillCurrent] is checked once Hermes has undone the turn: a view no
+/// longer current is not touched, and the turn counts as undone.
+Future<bool> undoLastHermesTurn(
+  dynamic ref, {
+  bool Function()? isStillCurrent,
+}) async {
   final active = ref.read(activeConversationProvider) as Conversation?;
   final service = ref.read(hermesApiServiceProvider);
   final sessionId = active?.metadata['hermesSessionId'];
@@ -349,7 +379,13 @@ Future<bool> undoLastHermesTurn(dynamic ref) async {
   }
   if (!_hermesUndoing.add(sessionId)) return false;
   try {
-    return await _undoLastHermesTurn(ref, active!, service, sessionId);
+    return await _undoLastHermesTurn(
+      ref,
+      active!,
+      service,
+      sessionId,
+      isStillCurrent,
+    );
   } finally {
     _hermesUndoing.remove(sessionId);
   }
@@ -374,6 +410,7 @@ Future<bool> _undoLastHermesTurn(
   Conversation active,
   HermesDesktopApiService service,
   String sessionId,
+  bool Function()? isStillCurrent,
 ) async {
   final scopedId = conversationScopedId(active);
   List<ChatMessage> shown() =>
@@ -420,6 +457,7 @@ Future<bool> _undoLastHermesTurn(
     // Hermes dropped nothing: the chat keeps the turn the session kept.
     throw StateError('Hermes did not undo the last turn.');
   }
+  if (isStillCurrent != null && !isStillCurrent()) return true;
 
   final current = ref.read(activeConversationProvider) as Conversation?;
   if (current == null || !conversationMatchesScopedId(current, scopedId)) {

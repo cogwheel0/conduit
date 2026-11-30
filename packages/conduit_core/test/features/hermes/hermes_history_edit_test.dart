@@ -2090,6 +2090,24 @@ void main() {
       check(service.takeShortenedTranscript('stored-1')).isFalse();
     });
 
+    test('a turn undone as its view closes is undone, untouched', () async {
+      final gateway = _Gateway();
+      final service = _service(gateway, _Rest(_transcript));
+      final container = _chatContainer(service, _chat);
+      var open = true;
+      gateway.handler = (method, params) {
+        if (method != 'session.undo') return null;
+        // The chat's view goes while Hermes undoes the turn.
+        open = false;
+        container.dispose();
+        return null;
+      };
+
+      check(await undoLastHermesTurn(container, isStillCurrent: () => open))
+          .isTrue();
+      check(gateway.calls('session.undo')).length.equals(1);
+    });
+
     test('drops the turn from the chat and the session', () async {
       final gateway = _Gateway();
       final service = _service(gateway, _Rest(_transcript));
