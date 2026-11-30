@@ -2441,11 +2441,13 @@ impl ChatComposer {
             });
         };
         let a = &options.attachments;
+        // A Hermes chat takes no files for now.
+        let takes_files = store.files() != crate::stores::composer::Files::Hermes;
         let ellipsis = |s: String| format!("{s}\u{2026}");
         item(
             &mut rows,
             ellipsis(l10n.desktop_attach_files()),
-            !(a.files || a.images),
+            !(takes_files && (a.files || a.images)),
             None,
             ComposerMenu::AttachFiles,
         );
@@ -2456,7 +2458,7 @@ impl ChatComposer {
             .try_global::<crate::AppState>()
             .and_then(|s| s.main_window)
             == Some(window.window_handle());
-        if a.images && in_main {
+        if takes_files && a.images && in_main {
             rows.push(PlusRow::ImportFromDevice);
         }
         if a.server_files {

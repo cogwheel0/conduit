@@ -466,6 +466,7 @@
       }
     }
   },
+  "desktopHermesFilesUnavailable": "Do chatu Hermes zatím nelze přikládat soubory.",
   "desktopAttachmentsUploading": "Čeká se na dokončení nahrávání příloh",
   "desktopAlreadyGenerating": "Počkejte, až se aktuální odpověď dokončí, nebo ji zastavte.",
   "desktopPreviousAnswer": "Předchozí odpověď",

@@ -466,6 +466,7 @@
       }
     }
   },
+  "desktopHermesFilesUnavailable": "Hermes のチャットにはまだファイルを添付できません。",
   "desktopAttachmentsUploading": "添付ファイルのアップロード完了を待っています",
   "desktopAlreadyGenerating": "現在の回答が完了するまで待つか、停止してください。",
   "desktopPreviousAnswer": "前の回答",

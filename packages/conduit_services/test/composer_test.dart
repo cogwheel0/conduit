@@ -6,6 +6,8 @@ import 'dart:io';
 
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart'
+    show hermesSyntheticModel;
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -50,6 +52,19 @@ void main() {
       expect(video.attachment, isNull);
     },
   );
+
+  test('a Hermes model is offered no files or images to attach: the '
+      "composer's uploads go to Open WebUI", () async {
+    final container = ProviderContainer(
+      overrides: [apiServiceProvider.overrideWithValue(null)],
+    );
+    addTearDown(container.dispose);
+    container.read(selectedModelProvider.notifier).set(hermesSyntheticModel());
+    final options = await ComposerService(container).options();
+    expect(options.attachments.files, isFalse);
+    expect(options.attachments.images, isFalse);
+    expect(options.attachments.serverFiles, isFalse);
+  });
 
   test("the composer's options never read a chat once another account took "
       'charge', () async {

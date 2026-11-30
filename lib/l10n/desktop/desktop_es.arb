@@ -466,6 +466,7 @@
       }
     }
   },
+  "desktopHermesFilesUnavailable": "Todavía no se pueden adjuntar archivos en un chat de Hermes.",
   "desktopAttachmentsUploading": "Esperando a que terminen de subirse los adjuntos",
   "desktopAlreadyGenerating": "Espera a que termine la respuesta actual o detenla.",
   "desktopPreviousAnswer": "Respuesta anterior",

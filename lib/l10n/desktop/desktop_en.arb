@@ -1285,6 +1285,10 @@
       "name": { "type": "String" }
     }
   },
+  "desktopHermesFilesUnavailable": "Files can't be attached in a Hermes chat yet.",
+  "@desktopHermesFilesUnavailable": {
+    "description": "Notice when files are dropped, pasted or opened into a Hermes chat on the desktop, which cannot send them yet."
+  },
   "desktopAttachmentsUploading": "Waiting for attachments to finish",
   "@desktopAttachmentsUploading": {
     "description": "Shown when the desktop send button is pressed while an attachment is still uploading."
