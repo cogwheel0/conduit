@@ -466,7 +466,7 @@
       }
     }
   },
-  "desktopHermesFilesUnavailable": "Non è ancora possibile allegare file in una chat Hermes.",
+  "desktopHermesFilesUnavailable": "Questa connessione Hermes non accetta file.",
   "desktopAttachmentsUploading": "In attesa del completamento degli allegati",
   "desktopAlreadyGenerating": "Attendi la fine della risposta in corso, oppure interrompila.",
   "desktopPreviousAnswer": "Risposta precedente",

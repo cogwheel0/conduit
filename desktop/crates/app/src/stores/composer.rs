@@ -473,8 +473,8 @@ fn is_hermes_agent(model: &ModelSummary) -> bool {
 pub enum ComposerEvent {
     /// A file could not be added or uploaded.
     AttachmentFailed { name: String },
-    /// Files were offered in a Hermes chat, which takes none for now: the
-    /// composer's uploads go to Open WebUI.
+    /// Files were offered in a Hermes chat whose connection takes none (an
+    /// API server, an older gateway).
     HermesFilesRefused,
     /// `models.setControl` was refused: the pick was put back.
     ControlNotSaved(String),

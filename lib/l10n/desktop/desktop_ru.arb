@@ -466,7 +466,7 @@
       }
     }
   },
-  "desktopHermesFilesUnavailable": "В чат Hermes пока нельзя прикреплять файлы.",
+  "desktopHermesFilesUnavailable": "Это подключение Hermes не принимает файлы.",
   "desktopAttachmentsUploading": "Дождитесь окончания загрузки вложений",
   "desktopAlreadyGenerating": "Дождитесь окончания текущего ответа или остановите его.",
   "desktopPreviousAnswer": "Предыдущий ответ",

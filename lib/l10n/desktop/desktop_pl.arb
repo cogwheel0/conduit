@@ -466,7 +466,7 @@
       }
     }
   },
-  "desktopHermesFilesUnavailable": "W czacie Hermes nie można jeszcze dołączać plików.",
+  "desktopHermesFilesUnavailable": "To połączenie Hermes nie przyjmuje plików.",
   "desktopAttachmentsUploading": "Czekanie na zakończenie przesyłania załączników",
   "desktopAlreadyGenerating": "Poczekaj, aż bieżąca odpowiedź się zakończy, lub ją zatrzymaj.",
   "desktopPreviousAnswer": "Poprzednia odpowiedź",

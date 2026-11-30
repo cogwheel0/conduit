@@ -466,7 +466,7 @@
       }
     }
   },
-  "desktopHermesFilesUnavailable": "Impossible de joindre des fichiers dans une discussion Hermes pour le moment.",
+  "desktopHermesFilesUnavailable": "Cette connexion Hermes n'accepte pas de fichiers.",
   "desktopAttachmentsUploading": "En attente de la fin de l’envoi des pièces jointes",
   "desktopAlreadyGenerating": "Attendez la fin de la réponse en cours, ou arrêtez-la.",
   "desktopPreviousAnswer": "Réponse précédente",

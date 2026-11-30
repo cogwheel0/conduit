@@ -1285,9 +1285,9 @@
       "name": { "type": "String" }
     }
   },
-  "desktopHermesFilesUnavailable": "Files can't be attached in a Hermes chat yet.",
+  "desktopHermesFilesUnavailable": "This Hermes connection doesn't take files.",
   "@desktopHermesFilesUnavailable": {
-    "description": "Notice when files are dropped, pasted or opened into a Hermes chat on the desktop, which cannot send them yet."
+    "description": "Notice when files are added to a Hermes chat on the desktop (with +, a drop, a paste or Open With) while its Hermes connection takes no files: an API server, or a Desktop Gateway too old to stage uploads."
   },
   "desktopAttachmentsUploading": "Waiting for attachments to finish",
   "@desktopAttachmentsUploading": {

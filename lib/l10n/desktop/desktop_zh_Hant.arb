@@ -466,7 +466,7 @@
       }
     }
   },
-  "desktopHermesFilesUnavailable": "暫時無法在 Hermes 聊天中附加檔案。",
+  "desktopHermesFilesUnavailable": "此 Hermes 連線不接受檔案。",
   "desktopAttachmentsUploading": "正在等待附件上傳完成",
   "desktopAlreadyGenerating": "請等待目前的回答完成，或將其停止。",
   "desktopPreviousAnswer": "上一個回答",

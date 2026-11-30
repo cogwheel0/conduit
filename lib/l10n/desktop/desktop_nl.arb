@@ -466,7 +466,7 @@
       }
     }
   },
-  "desktopHermesFilesUnavailable": "In een Hermes-chat kunnen nog geen bestanden worden bijgevoegd.",
+  "desktopHermesFilesUnavailable": "Deze Hermes-verbinding neemt geen bestanden aan.",
   "desktopAttachmentsUploading": "Wachten tot de bijlagen klaar zijn",
   "desktopAlreadyGenerating": "Wacht tot het huidige antwoord klaar is, of stop het.",
   "desktopPreviousAnswer": "Vorig antwoord",
