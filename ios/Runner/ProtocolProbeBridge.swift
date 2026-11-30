@@ -1,4 +1,5 @@
 #if DEBUG
+import ConduitProtocol
 import Flutter
 import UIKit
 
@@ -6,85 +7,89 @@ import UIKit
 /// `--dart-define=CONDUIT_PROTOCOL_HOST=true` starts on the Dart side
 /// (`lib/platform/protocol_channel_host.dart`). No UI.
 ///
-/// Once the Dart side says it is ready and a window of the app is in front,
-/// it logs `[protocol-probe] open`, opens a session, handshakes, lists the
-/// chats and logs `[protocol-probe] ok N chats`, or
-/// `[protocol-probe] failed <reason>`. It opens once per start of the Dart
-/// side: again after a restart, not for a second `ready` of the same one. It
+/// Once a window of the app is in front, it starts a `HostConnection`. For
+/// each start of the Dart side it logs `[protocol-probe] open` as the first
+/// session opens, then lists the chats and logs `[protocol-probe] ok N chats`,
+/// or `[protocol-probe] failed <reason>`: again after a restart, not for a
+/// second `ready` of the same start or a session the connection replaces. It
 /// logs counts and error codes only, never a title, an id, an address or any
 /// other content. Without the define the Dart side never answers, and the
 /// probe logs nothing. The session stays open afterwards.
 ///
 /// A CarPlay-only launch has no window in front, so it never opens a
 /// session, and the host is never built.
+@MainActor
 final class ProtocolProbeBridge: ConduitBridge {
   static let shared = ProtocolProbeBridge()
 
   private weak var host: ConduitBridgeHost?
-  private var control: FlutterBasicMessageChannel?
-  private var rpc: FlutterBasicMessageChannel?
-  private var session: String?
-  /// The Dart side's start the probe opens for, from its `ready`.
-  private var start: String?
-  private var opening = false
-  private var nextId = 1
-  private var pending: [Int: ([String: Any]) -> Void] = [:]
+  private var connection: HostConnection?
+  /// The starts of the Dart side the probe last said it opens for, and
+  /// listed the chats of.
+  private var reported: String?
+  private var listed: String?
   private var activation: NSObjectProtocol?
 
-  @MainActor func attach(to host: ConduitBridgeHost) {
+  func attach(to host: ConduitBridgeHost) {
     self.host = host
-    forgetSession()
-    let control = FlutterBasicMessageChannel(
-      name: "conduit/protocol/control",
-      binaryMessenger: host.messenger,
-      codec: FlutterStandardMessageCodec.sharedInstance()
+    connection?.stop()
+    reported = nil
+    listed = nil
+    let connection = HostConnection(
+      control: FlutterHostChannel<JSONValue>.control(host.messenger),
+      rpc: FlutterHostChannel<String>.rpc(host.messenger),
+      identity: .init(
+        clientName: "protocol-probe",
+        clientVersion: "1",
+        locale: Locale.current.identifier
+      )
     )
-    let rpc = FlutterBasicMessageChannel(
-      name: "conduit/protocol/rpc",
-      binaryMessenger: host.messenger,
-      codec: FlutterStringCodec.sharedInstance()
-    )
-    // Handlers before the first message: one Dart sends to no handler is lost.
-    control.setMessageHandler { [weak self] message, reply in
-      reply(nil)
-      guard let self, let message = message as? [String: Any] else { return }
-      switch message["op"] as? String {
-      case "ready":
-        self.ready(message)
-      case "closed":
-        if message["session"] as? String == self.session {
-          self.forgetSession()
+    connection.onEvent = { [weak self, weak connection] event in
+      guard let self, let connection else { return }
+      self.handle(event, on: connection)
+    }
+    self.connection = connection
+    whenWindowInFront { connection.start() }
+  }
+
+  private func handle(_ event: HostConnectionEvent, on connection: HostConnection) {
+    let start = connection.hostStart
+    switch event {
+    case .opening:
+      guard start != reported else { return }
+      reported = start
+      log("open")
+    case .connected:
+      guard start != listed else { return }
+      listed = start
+      Task { @MainActor in
+        do {
+          let list = try await connection.call(Methods.ChatsList.self)
+          self.log("ok \(list.chats.count) chats")
+        } catch {
+          let code = (error as? RpcError)?.code
+          self.log(code == .daemonUnavailable ? "failed session gone" : "failed \(Self.name(code))")
         }
-      default:
-        break
       }
-    }
-    rpc.setMessageHandler { [weak self] message, reply in
-      // Taken: the host counts this answer as the acknowledgement.
-      reply("")
-      guard let self, let message = message as? String else { return }
-      self.received(message)
-    }
-    self.control = control
-    self.rpc = rpc
-    control.sendMessage(["op": "hello"]) { [weak self] reply in
-      guard let reply = reply as? [String: Any], reply["op"] as? String == "ready"
-      else { return }
-      self?.ready(reply)
+    case .disconnected(.refused(let refusal)):
+      log("failed open \(refusal.rawValue)")
+    case .disconnected(.handshakeFailed(let code)):
+      log("failed \(Self.name(code))")
+    case .incompatible:
+      guard start != reported else { return }
+      reported = start
+      log("failed version")
+    case .disconnected, .event:
+      break
     }
   }
 
-  /// The Dart side is up: told by Dart, and as the answer to `hello`, both
-  /// naming the same start. A new start is a restart, whose sessions are gone.
-  private func ready(_ message: [String: Any]) {
-    guard let protocolVersion = message["protocolVersion"] as? String,
-      let start = message["start"] as? String, start != self.start
-    else { return }
-    self.start = start
-    opening = false
-    forgetSession()
-    whenWindowInFront { [weak self] in
-      self?.open(protocolVersion: protocolVersion, start: start)
+  /// The code as the core names it, or `other` for one this build does not
+  /// know: an unknown code came from elsewhere and is not logged.
+  private static func name(_ code: ErrorCode?) -> String {
+    switch code {
+    case nil, .other?: return "other"
+    case let code?: return code.rawValue
     }
   }
 
@@ -100,92 +105,15 @@ final class ProtocolProbeBridge: ConduitBridge {
       object: nil,
       queue: .main
     ) { [weak self] note in
-      guard let self, note.object is UIWindowScene else { return }
-      if let activation = self.activation {
-        NotificationCenter.default.removeObserver(activation)
-      }
-      self.activation = nil
-      run()
-    }
-  }
-
-  private func open(protocolVersion: String, start: String) {
-    guard session == nil, !opening, start == self.start else { return }
-    opening = true
-    log("open")
-    let id = "probe-\(UUID().uuidString)"
-    control?.sendMessage(["op": "open", "session": id]) { [weak self] reply in
-      guard let self else { return }
-      // A reply from a start since replaced: its session went with it.
-      guard start == self.start else { return }
-      self.opening = false
-      guard let reply = reply as? [String: Any], reply["ok"] as? Bool == true else {
-        // The binding's codes only; anything else may carry an id.
-        let code = (reply as? [String: Any])?["error"] as? String
-        let codes: Set = ["unavailable", "closed", "open", "stopped"]
-        self.log("failed open \(code.flatMap { codes.contains($0) ? $0 : nil } ?? "other")")
-        return
-      }
-      self.session = id
-      let handshake: [String: Any] = [
-        "protocolVersion": protocolVersion,
-        "clientName": "protocol-probe",
-        "clientVersion": "1",
-        "windowKind": "main",
-        "locale": Locale.current.identifier,
-      ]
-      self.request("system.handshake", handshake) { _ in
-        self.request("chats.list", nil) { result in
-          let chats = (result["chats"] as? [Any])?.count ?? 0
-          self.log("ok \(chats) chats")
+      MainActor.assumeIsolated {
+        guard let self, note.object is UIWindowScene else { return }
+        if let activation = self.activation {
+          NotificationCenter.default.removeObserver(activation)
         }
+        self.activation = nil
+        run()
       }
     }
-  }
-
-  private func request(
-    _ method: String,
-    _ params: [String: Any]?,
-    then: @escaping ([String: Any]) -> Void
-  ) {
-    guard let session else { return }
-    let id = nextId
-    nextId += 1
-    var message: [String: Any] = ["jsonrpc": "2.0", "id": id, "method": method]
-    if let params { message["params"] = params }
-    guard let data = try? JSONSerialization.data(withJSONObject: message),
-      let json = String(data: data, encoding: .utf8)
-    else {
-      log("failed encoding")
-      return
-    }
-    pending[id] = then
-    rpc?.sendMessage("\(session)\n\(json)") { [weak self] reply in
-      if reply as? String == "closed" {
-        self?.log("failed session gone")
-      }
-    }
-  }
-
-  private func received(_ message: String) {
-    guard let newline = message.firstIndex(of: "\n"),
-      String(message[..<newline]) == session,
-      let data = String(message[message.index(after: newline)...]).data(using: .utf8),
-      let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-      let id = object["id"] as? Int,
-      let then = pending.removeValue(forKey: id)
-    else { return }
-    if let error = object["error"] as? [String: Any] {
-      // The JSON-RPC code only: the message may carry content.
-      log("failed \(error["code"] as? Int ?? 0)")
-      return
-    }
-    then(object["result"] as? [String: Any] ?? [:])
-  }
-
-  private func forgetSession() {
-    session = nil
-    pending = [:]
   }
 
   private func log(_ line: String) {
