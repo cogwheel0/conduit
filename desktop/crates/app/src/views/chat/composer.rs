@@ -96,6 +96,11 @@ pub enum ChatComposerEvent {
     PickerChanged,
     /// + › Save as Note: keep this text as a new note instead of sending it.
     SaveAsNote(String),
+    /// + › Generate Message Pair (⇧⌘↩ on the Mac): this text as a message
+    /// with an empty answer, without asking the model.
+    MessagePair(String),
+    /// ↑ in the empty field: the last message sent opens for editing.
+    EditLastMessage,
     /// + › Compare Models.
     CompareModels,
     /// The call button: a voice call in this chat.
@@ -117,6 +122,7 @@ pub enum ComposerMenu {
     CodeInterpreter,
     CompareModels,
     SaveAsNote,
+    MessagePair,
     Tool(String),
     Filter(String),
     /// A LibreChat MCP server to sign in to: its web app opens.
@@ -279,6 +285,12 @@ pub struct ChatComposer {
     /// The + menu offers Compare Models (where the daemon says it can run
     /// one); a window that cannot draw two answers turns it off.
     pub compare_ui: bool,
+    /// Generate Message Pair applies: the account's own stored Open WebUI
+    /// chat, which the chat pane says.
+    pub message_pair: bool,
+    /// ↑ in the empty field edits the last message sent (the main window's
+    /// chat; not a channel's or Quick Ask's).
+    pub edit_last: bool,
     /// Queue, Steer, Send Next and Save as Note: the main window's. Quick
     /// Ask, which only asks and answers, turns them off.
     pub follow_ups: bool,
@@ -460,6 +472,23 @@ impl ChatComposer {
                 let Some(this) = weak.upgrade() else {
                     return;
                 };
+                if key == "enter" && crate::keymap::message_pair_held(crate::keymap::held(&m)) {
+                    let handled = this.update(cx, |c, cx| {
+                        let focused = c.input.read(cx).focus_handle(cx).is_focused(window);
+                        let composing = focused
+                            && c.input
+                                .update(cx, |s, cx| s.marked_text_range(window, cx).is_some());
+                        let offered = c.message_pair && !c.streaming && !c.temporary;
+                        if focused && !composing && offered {
+                            c.message_pair(cx);
+                        }
+                        focused && !composing && offered
+                    });
+                    if handled {
+                        cx.stop_propagation();
+                    }
+                    return;
+                }
                 if key == "enter" && crate::keymap::held(&m).only_primary() {
                     let handled = this.update(cx, |c, cx| {
                         let focused = c.input.read(cx).focus_handle(cx).is_focused(window);
@@ -500,7 +529,25 @@ impl ChatComposer {
                     let composing = c
                         .input
                         .update(cx, |s, cx| s.marked_text_range(window, cx).is_some());
-                    !composing && c.menu_key(key, window, cx)
+                    if composing {
+                        return false;
+                    }
+                    if c.menu_key(key, window, cx) {
+                        return true;
+                    }
+                    // ↑ in the empty field edits the last message sent, as
+                    // Open WebUI's ↑ does.
+                    let focused = c.input.read(cx).focus_handle(cx).is_focused(window);
+                    if key == "up"
+                        && c.edit_last
+                        && focused
+                        && c.text(cx).is_empty()
+                        && !c.streaming
+                    {
+                        cx.emit(ChatComposerEvent::EditLastMessage);
+                        return true;
+                    }
+                    false
                 });
                 if handled {
                     cx.stop_propagation();
@@ -537,6 +584,8 @@ impl ChatComposer {
             expanded: false,
             send_on_enter,
             compare_ui: true,
+            message_pair: false,
+            edit_last: true,
             panel: None,
             dictation: None,
             sent_recordings: None,
@@ -2236,9 +2285,16 @@ impl ChatComposer {
         // Features.
         let code_shown = options.code_interpreter || code;
         let draft_note = notes_button && options.notes && has_text && !self.streaming;
+        let message_pair = self.message_pair && has_text && !self.streaming && !self.temporary;
         // Not for a temporary chat, which the server never stores.
         let compare = options.compare_models && self.compare_ui && !self.temporary;
-        if options.web_search || options.image_generation || code_shown || compare || draft_note {
+        if options.web_search
+            || options.image_generation
+            || code_shown
+            || compare
+            || draft_note
+            || message_pair
+        {
             rows.push(PlusRow::Separator);
         }
         if options.web_search {
@@ -2287,6 +2343,15 @@ impl ChatComposer {
                 false,
                 None,
                 ComposerMenu::SaveAsNote,
+            );
+        }
+        if message_pair {
+            item(
+                &mut rows,
+                l10n.desktop_generate_message_pair(),
+                false,
+                None,
+                ComposerMenu::MessagePair,
             );
         }
         // Only an Open WebUI turn gets a terminal.
@@ -2537,6 +2602,15 @@ impl ChatComposer {
         click
     }
 
+    /// Generate Message Pair: hands the text to the chat pane, which adds
+    /// it and clears the field once the daemon took it.
+    fn message_pair(&mut self, cx: &mut Context<Self>) {
+        let text = self.text(cx);
+        if !text.trim().is_empty() {
+            cx.emit(ChatComposerEvent::MessagePair(text));
+        }
+    }
+
     pub fn on_menu(&mut self, action: &ComposerMenu, window: &mut Window, cx: &mut Context<Self>) {
         let composer = self.composer.clone();
         match action {
@@ -2558,6 +2632,7 @@ impl ChatComposer {
                     cx.emit(ChatComposerEvent::SaveAsNote(text));
                 }
             }
+            ComposerMenu::MessagePair => self.message_pair(cx),
             ComposerMenu::Tool(id) => composer.update(cx, |c, cx| c.toggle_tool(id, cx)),
             ComposerMenu::ConnectInLibreChat => {
                 let url = composer.read(cx).librechat.web_url.clone();

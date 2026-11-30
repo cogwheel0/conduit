@@ -3878,14 +3878,14 @@ impl SidebarView {
         .detach();
     }
 
-    /// Duplicate Chat: LibreChat copies the chat whole, on its server
-    /// (`librechat.duplicate`); the copy opens, as on the phone.
+    /// Duplicate Chat: the server copies the chat whole (`chats.clone`:
+    /// Open WebUI's Clone, LibreChat's duplicate); the copy opens, as on the
+    /// phone.
     fn duplicate(&mut self, chat_id: &str, cx: &mut Context<Self>) {
         let rpc = self.stores.connection.read(cx).rpc();
-        let call =
-            rpc.call::<conduit_protocol::methods::LibrechatDuplicate>(&conduit_protocol::ChatRef {
-                id: chat_id.to_string(),
-            });
+        let call = rpc.call::<conduit_protocol::methods::ChatsClone>(&conduit_protocol::ChatRef {
+            id: chat_id.to_string(),
+        });
         let navigation = self.stores.navigation.clone();
         let list = self.stores.chat_list.clone();
         // The copy is the account's the command was given under: once
@@ -3901,7 +3901,7 @@ impl SidebarView {
                     navigation.update(cx, |n, cx| n.open(copy.chat_id, cx));
                 }
                 Err(e) => {
-                    log::warn!("librechat.duplicate: {e}");
+                    log::warn!("chats.clone: {e}");
                     let l = cx.l10n().clone();
                     s.toast(NoticeLevel::Error, l.libre_chat_copy_failed(), cx);
                 }
@@ -5162,16 +5162,16 @@ mod selection_tests {
         assert_eq!(label(vcx), "Tide tables", "the selected row drew a mark");
     }
 
-    /// A LibreChat copy made under one account, answered after another
-    /// signs in, is not opened in the new account's window.
+    /// A copy made under one account, answered after another signs in, is
+    /// not opened in the new account's window.
     #[gpui_kit::test]
     fn a_late_duplicate_does_not_open_in_another_account(cx: &mut TestAppContext) {
         use conduit_protocol::methods;
         let daemon = FakeDaemon::new();
-        daemon.returns::<methods::LibrechatDuplicate>(conduit_protocol::ChatForked {
+        daemon.returns::<methods::ChatsClone>(conduit_protocol::ChatForked {
             chat_id: "copy-1".into(),
         });
-        let held = daemon.hold::<methods::LibrechatDuplicate>();
+        let held = daemon.hold::<methods::ChatsClone>();
         let (stores, view, vcx) = bench_on(daemon, cx);
         view.update(vcx, |s, cx| s.duplicate("chat-a", cx));
         vcx.run_until_parked();

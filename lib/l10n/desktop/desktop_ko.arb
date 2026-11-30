@@ -2021,5 +2021,8 @@
     "description": "Heading in the message box's + menu above the tools and terminals the user's own computers offer through Tether (Open WebUI 0.13.4 and later), in Title Case as Mac menu headings are."
   },
   "desktopPickerHour": "시",
-  "desktopPickerMinute": "분"
+  "desktopPickerMinute": "분",
+  "desktopEditAnswerLabel": "답변 편집",
+  "desktopSaveAsCopy": "사본으로 저장",
+  "desktopGenerateMessagePair": "메시지 쌍 생성"
 }

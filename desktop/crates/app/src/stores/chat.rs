@@ -50,14 +50,14 @@ use std::rc::Rc;
 
 use conduit_daemon::RpcError;
 use conduit_protocol::{
-    AcceptedResult, ChatAbilities, ChatCurrent, ChatDetail, ChatFileDto, ChatForked,
-    ChatMessageDto, ChatPromptAnswer, ChatPromptAnswerItem, ChatPromptDecision, ChatPromptDto,
-    ChatPromptRef, ChatPromptState, ChatRef, ChatSourceDto, ChatTaskDto, ChatUsageDto,
-    ComposerMentionDto, ContextAttachmentDto, DeleteMessages, EditTurn, Event, ForkChat,
-    KnowledgeSummary, McpAppEvent, MergeProgress, MergeTurn, MessageBlockDto, MessageBlockKind,
-    QueueAdd, QueueDraftRef, QueueEdit, QueueSendNowResult, QueueState, QueuedCompletionDto,
-    QueuedTurnRef, RateTurn, RegenerateTurn, SendTurn, SendTurnAccepted, SteerResult, SteerTurn,
-    StopTurn, events, methods,
+    AcceptedResult, AddMessagePair, ChatAbilities, ChatCurrent, ChatDetail, ChatFileDto,
+    ChatForked, ChatMessageDto, ChatPromptAnswer, ChatPromptAnswerItem, ChatPromptDecision,
+    ChatPromptDto, ChatPromptRef, ChatPromptState, ChatRef, ChatSourceDto, ChatTaskDto,
+    ChatUsageDto, ComposerMentionDto, ContextAttachmentDto, DeleteMessages, EditAnswer, EditTurn,
+    Event, ForkChat, KnowledgeSummary, McpAppEvent, MergeProgress, MergeTurn, MessageBlockDto,
+    MessageBlockKind, QueueAdd, QueueDraftRef, QueueEdit, QueueSendNowResult, QueueState,
+    QueuedCompletionDto, QueuedTurnRef, RateTurn, RegenerateTurn, SendTurn, SendTurnAccepted,
+    SteerResult, SteerTurn, StopTurn, events, methods,
 };
 use gpui_kit::{
     App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Subscription, Task, WeakEntity,
@@ -361,6 +361,8 @@ pub struct RowItem {
     /// A question the server holds until a reply still running in the chat
     /// ends, and answers then.
     pub held: bool,
+    /// The answer is open for editing in place.
+    pub editing: bool,
 }
 
 /// One model's answer in a Compare Models row.
@@ -579,6 +581,8 @@ pub struct ChatStore {
     /// A version chosen while a switch was on its way: made the chat's once
     /// that one has landed (the last choice wins).
     queued_version: Option<String>,
+    /// The answer edited in place (its row's key), if one is.
+    editing_answer: Option<String>,
     /// Open WebUI's question or approval waiting in this chat.
     pub prompt: Option<ChatPromptDto>,
     /// Its answer is on its way.
@@ -652,6 +656,7 @@ impl ChatStore {
             merge: None,
             switching: false,
             queued_version: None,
+            editing_answer: None,
             prompt: None,
             prompt_busy: false,
             prompt_failed: false,
@@ -1701,6 +1706,14 @@ impl ChatStore {
 
     /// The row's view model.
     pub fn item(&self, row: Row) -> Option<RowItem> {
+        let mut item = self.item_as_stored(row)?;
+        item.editing = item.role == Role::Assistant
+            && item.stored
+            && self.editing_answer.as_deref() == Some(item.key.as_str());
+        Some(item)
+    }
+
+    fn item_as_stored(&self, row: Row) -> Option<RowItem> {
         let last_answer = self.last_answer_row() == Some(row);
         match row {
             Row::Stored(i) => {
@@ -1804,6 +1817,7 @@ impl ChatStore {
                     siblings: m.sibling_ids.clone(),
                     queued: if assistant { m.queued.clone() } else { None },
                     held: !assistant && m.held,
+                    editing: false,
                 })
             }
             Row::Pending => {
@@ -2413,6 +2427,129 @@ impl ChatStore {
             });
         })
         .detach();
+    }
+
+    /// The answer edited in place now, by its row's key.
+    pub fn editing_answer(&self) -> Option<&str> {
+        self.editing_answer.as_deref()
+    }
+
+    /// Opens answer `key` for editing in place (Edit, or a message pair's
+    /// new answer); another one being edited closes.
+    pub fn begin_answer_edit(&mut self, key: &str, cx: &mut Context<Self>) {
+        if self.can_branch() && self.abilities().branch {
+            self.editing_answer = Some(key.to_string());
+            self.rebuild(cx);
+        }
+    }
+
+    /// Closes the answer being edited, keeping it as it was.
+    pub fn end_answer_edit(&mut self, cx: &mut Context<Self>) {
+        if self.editing_answer.take().is_some() {
+            self.rebuild(cx);
+        }
+    }
+
+    /// Save, or (`as_copy`) Save as Copy, on answer `answer_id` edited to
+    /// `text` (`messages.editAnswer`): the chat the daemon answers with
+    /// shows, with the copy as the version shown.
+    pub fn edit_answer(
+        &mut self,
+        answer_id: &str,
+        text: String,
+        as_copy: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.end_answer_edit(cx);
+        if !self.can_branch() || text.trim().is_empty() {
+            return;
+        }
+        let call = self.rpc.call::<methods::MessagesEditAnswer>(&EditAnswer {
+            chat_id: self.chat_id.clone(),
+            message_id: answer_id.to_string(),
+            text,
+            as_copy,
+        });
+        self.adopt_changed(call, |r| r.chat, cx).detach();
+    }
+
+    /// Generate Message Pair (`messages.addPair`): `text` as a message after
+    /// the last one, with an empty answer from `model`, which then opens for
+    /// editing. Resolves true once the daemon took it.
+    pub fn add_message_pair(
+        &mut self,
+        text: String,
+        model: String,
+        cx: &mut Context<Self>,
+    ) -> Task<bool> {
+        if !self.can_branch() || !self.abilities().branch || text.trim().is_empty() {
+            return Task::ready(false);
+        }
+        let call = self.rpc.call::<methods::MessagesAddPair>(&AddMessagePair {
+            chat_id: self.chat_id.clone(),
+            text,
+            model,
+        });
+        let asked = self.chat_id.clone();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            this.update(cx, |s, cx| {
+                let chat = result
+                    .as_ref()
+                    .map(|r| r.chat.clone())
+                    .map_err(Clone::clone);
+                let ok = s.adopt_result(&asked, chat, cx);
+                if ok && let Ok(added) = &result {
+                    s.begin_answer_edit(&added.answer_id, cx);
+                }
+                ok
+            })
+            .unwrap_or(false)
+        })
+    }
+
+    /// Shows the chat a change answers with, as a branch switch does.
+    fn adopt_changed<R: 'static>(
+        &mut self,
+        call: impl std::future::Future<Output = Result<R, RpcError>> + 'static,
+        chat: impl FnOnce(R) -> Option<ChatDetail> + 'static,
+        cx: &mut Context<Self>,
+    ) -> Task<bool> {
+        let asked = self.chat_id.clone();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await.map(chat);
+            this.update(cx, |s, cx| s.adopt_result(&asked, result, cx))
+                .unwrap_or(false)
+        })
+    }
+
+    fn adopt_result(
+        &mut self,
+        asked: &str,
+        result: Result<Option<ChatDetail>, RpcError>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        // Saved under a new id meanwhile: its own fetch shows it.
+        if self.chat_id != asked {
+            return result.is_ok();
+        }
+        // A fetch already on its way would show the chat before the change.
+        self.generation += 1;
+        let ok = match result {
+            Ok(chat) => {
+                if let Some(chat) = chat {
+                    self.detail = Some(chat);
+                }
+                true
+            }
+            Err(e) => {
+                self.failed(ChatAction::Branch, &e, cx);
+                false
+            }
+        };
+        self.versions.clear();
+        self.rebuild(cx);
+        ok
     }
 
     /// Rates an answer: shown at once, taken back if the daemon refuses.
@@ -3034,6 +3171,120 @@ mod tests {
             assert_eq!(item.role, Role::Assistant);
             assert!(item.last_answer && item.stored);
             assert_eq!(s.title(), Some("A chat"));
+        });
+    }
+
+    /// A chat the account may branch: its own stored Open WebUI chat.
+    fn branchable(id: &str, messages: Vec<ChatMessageDto>) -> ChatResult {
+        let mut result = chat(id, messages);
+        if let Some(detail) = result.chat.as_mut() {
+            detail.abilities.branch = true;
+        }
+        result
+    }
+
+    #[gpui_kit::test]
+    fn edit_opens_the_answer_and_save_sends_it_then_shows_the_chat_answered(
+        cx: &mut TestAppContext,
+    ) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "When does the kiln cool?"),
+                message("a1", "assistant", "By noon."),
+            ],
+        ));
+        daemon.returns::<methods::MessagesEditAnswer>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "When does the kiln cool?"),
+                message("a1", "assistant", "By evening."),
+            ],
+        ));
+        let (store, _) = open(&daemon, "c1", cx);
+        let editing = |store: &Entity<ChatStore>, cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| s.item(s.rows()[1]).unwrap().editing)
+        };
+
+        store.update(cx, |s, cx| s.begin_answer_edit("a1", cx));
+        assert!(editing(&store, cx), "Edit did not open the answer");
+        store.update(cx, |s, cx| {
+            s.edit_answer("a1", "By evening.".into(), true, cx)
+        });
+        assert!(!editing(&store, cx), "the field stayed open after Save");
+        cx.run_until_parked();
+
+        assert_eq!(
+            daemon.calls::<methods::MessagesEditAnswer>(),
+            vec![json!({
+                "chatId": "c1",
+                "messageId": "a1",
+                "text": "By evening.",
+                "asCopy": true,
+            })]
+        );
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.item(s.rows()[1]).unwrap().text, "By evening.");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn an_answer_is_edited_only_where_the_chat_branches(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(chat(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello"),
+            ],
+        ));
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| s.begin_answer_edit("a1", cx));
+        store.read_with(cx, |s, _| {
+            assert!(!s.item(s.rows()[1]).unwrap().editing);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_message_pair_opens_its_empty_answer_for_editing(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello"),
+            ],
+        ));
+        let mut after = branchable(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                message("a1", "assistant", "hello"),
+                message("u2", "user", "Glaze or bisque first?"),
+                message("a2", "assistant", ""),
+            ],
+        );
+        daemon.returns::<methods::MessagesAddPair>(conduit_protocol::MessagePairAdded {
+            question_id: "u2".into(),
+            answer_id: "a2".into(),
+            chat: after.chat.take(),
+        });
+        let (store, _) = open(&daemon, "c1", cx);
+
+        let added = store.update(cx, |s, cx| {
+            s.add_message_pair("Glaze or bisque first?".into(), "m".into(), cx)
+        });
+        cx.run_until_parked();
+
+        assert!(added.now_or_never().unwrap_or(false));
+        assert_eq!(
+            daemon.calls::<methods::MessagesAddPair>(),
+            vec![json!({"chatId": "c1", "text": "Glaze or bisque first?", "model": "m"})]
+        );
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.editing_answer(), Some("a2"));
+            assert!(s.item(s.rows()[3]).unwrap().editing);
         });
     }
 

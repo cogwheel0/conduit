@@ -493,6 +493,15 @@ impl ChatPane {
                     ChatComposerEvent::SaveAsNote(text) => {
                         this.save_as_note(text.clone(), window, cx)
                     }
+                    ChatComposerEvent::MessagePair(text) => {
+                        this.add_message_pair(text.clone(), window, cx)
+                    }
+                    ChatComposerEvent::EditLastMessage => {
+                        if let Some(chat) = &this.chat {
+                            chat.transcript
+                                .update(cx, |t, cx| t.edit_last_message(window, cx));
+                        }
+                    }
                     // The composer runs Compare Models itself, from its +
                     // menu (`choose_compare_model`).
                     ChatComposerEvent::CompareModels => {}
@@ -930,6 +939,7 @@ impl ChatPane {
                     c.temporary = temporary;
                     c.streaming = false;
                     c.queue_offer = false;
+                    c.message_pair = false;
                     cx.notify();
                 });
             }
@@ -1262,10 +1272,13 @@ impl ChatPane {
                         .update(cx, |c, _| c.note_answered(&id));
                 }
                 let offer = store.read(cx).queue_offered();
+                let pair = store.read(cx).can_branch() && store.read(cx).abilities().branch;
                 this.composer.update(cx, |c, cx| {
-                    if c.streaming != streaming || c.queue_offer != offer {
+                    if c.streaming != streaming || c.queue_offer != offer || c.message_pair != pair
+                    {
                         c.streaming = streaming;
                         c.queue_offer = offer;
+                        c.message_pair = pair;
                         cx.notify();
                     }
                 });
@@ -1326,6 +1339,7 @@ impl ChatPane {
             c.new_chat = false;
             c.temporary = false;
             c.streaming = false;
+            c.message_pair = false;
             cx.notify();
         });
         // The model label follows what the daemon has selected now (a first
@@ -1713,11 +1727,12 @@ impl ChatPane {
 
     /// Save as Note (from the + menu): the text becomes a new note named for
     /// today, as on the phone, and leaves the composer.
-    fn save_as_note(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        let title = today_title();
-        let note = NoteSave {
+    /// A new note of `text`, titled with today's date, under the account in
+    /// charge now.
+    fn note_of(&self, text: &str, cx: &App) -> NoteSave {
+        NoteSave {
             id: None,
-            title,
+            title: today_title(),
             // The text as one plain run: the note keeps its markdown as
             // typed, as mobile's does.
             ops: Some(vec![
@@ -1728,7 +1743,71 @@ impl ChatPane {
             // Made under the account the words were written under, or
             // refused (a switch conduitd heard of first).
             account_id: self.stores.accounts.read(cx).active().map(|a| a.id.clone()),
+        }
+    }
+
+    /// Generate Message Pair: the text as a message with an empty answer
+    /// from the composer's model, in the open chat; the field empties once
+    /// the daemon took it (unless something else was typed meanwhile), and
+    /// the answer opens for editing.
+    fn add_message_pair(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(store) = self.chat.as_ref().map(|c| c.store.clone()) else {
+            return;
         };
+        let Some(model) = self
+            .composer_store
+            .read(cx)
+            .selected_model()
+            .map(|m| m.id.clone())
+        else {
+            return;
+        };
+        let task = store.update(cx, |s, cx| s.add_message_pair(text.clone(), model, cx));
+        cx.spawn_in(window, async move |this, cx| {
+            if !task.await {
+                return;
+            }
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.composer.update(cx, |c, cx| {
+                    if c.text(cx) == text {
+                        c.clear_text(window, cx);
+                    }
+                })
+            });
+        })
+        .detach();
+    }
+
+    /// An answer's More › Save as Note: its text as a new note.
+    pub fn save_answer_as_note(&mut self, text: String, cx: &mut Context<Self>) {
+        if text.trim().is_empty() {
+            return;
+        }
+        let note = self.note_of(&text, cx);
+        let call = self
+            .stores
+            .connection
+            .read(cx)
+            .rpc()
+            .call::<methods::NotesSave>(&note);
+        cx.spawn(async move |this, cx| {
+            let result = call.await;
+            let _ = this.update(cx, |this, cx| {
+                let l10n = cx.l10n().clone();
+                match result {
+                    Ok(_) => this.toast(NoticeLevel::Info, l10n.desktop_saved_as_note(), cx),
+                    Err(e) => {
+                        log::warn!("notes.save: {e}");
+                        this.toast(NoticeLevel::Warning, l10n.error_message(), cx);
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn save_as_note(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        let note = self.note_of(&text, cx);
         let call = self
             .stores
             .connection

@@ -130,6 +130,14 @@ impl RowHost {
         )
     }
 
+    /// The account has notes (the composer's `ComposerOptions.notes`).
+    pub fn notes(&self, cx: &App) -> bool {
+        self.composer
+            .as_ref()
+            .and_then(WeakEntity::upgrade)
+            .is_some_and(|c| c.read(cx).options.notes)
+    }
+
     /// The chat talks to a coding agent (the composer's
     /// `ComposerOptions.agentChat`).
     pub fn agent_chat(&self, cx: &App) -> bool {
@@ -163,6 +171,8 @@ pub struct RowFlags {
     /// WebUI takes only a new message at its end, so no answer is run
     /// again (Regenerate, Retry) and no message is edited.
     pub agent_chat: bool,
+    /// The account has notes (`ComposerOptions.notes`): Save as Note.
+    pub notes: bool,
 }
 
 impl RowFlags {
@@ -233,6 +243,21 @@ pub fn answer_markdown(item: &RowItem) -> String {
     } else {
         parts.join("\n\n")
     }
+}
+
+/// Whether an answer's text is one text, which Edit can rewrite: no tool
+/// calls, code runs or other sections between its words, which the web app
+/// edits block by block.
+pub fn answer_is_one_text(item: &RowItem) -> bool {
+    let mut texts = 0;
+    item.blocks.iter().all(|b| match b.kind {
+        MessageBlockKind::Text => {
+            texts += 1;
+            texts <= 1
+        }
+        MessageBlockKind::Reasoning | MessageBlockKind::Files | MessageBlockKind::Status => true,
+        _ => false,
+    })
 }
 
 fn small_action(
@@ -317,6 +342,24 @@ impl AnswerActions {
         if pane && ab.undo_last_turn && stored && flags.can_branch && item.last_answer {
             available.push(A::UndoLastTurn);
         }
+        // Open WebUI's answer editor: the account's own stored chat, an
+        // answer whose text is one text (not split around tool calls).
+        if pane
+            && ab.branch
+            && stored
+            && flags.can_edit()
+            && !flags.hermes
+            && error.is_none()
+            && item.columns.len() <= 1
+            && answer_is_one_text(item)
+        {
+            available.push(A::EditAnswer);
+        }
+        if pane && flags.notes && error.is_none() && !item.streaming {
+            if !answer_markdown(item).trim().is_empty() {
+                available.push(A::SaveAsNote);
+            }
+        }
         if error.is_none() && !answer_markdown(item).is_empty() && !item.streaming {
             available.push(A::Share);
         }
@@ -348,6 +391,8 @@ fn action_icon(a: MessageAction, merging: bool, reading: bool) -> IconName {
         MessageAction::Fork => IconName::GitBranch,
         MessageAction::BranchFromHere => IconName::Split,
         MessageAction::UndoLastTurn => IconName::Undo2,
+        MessageAction::EditAnswer => IconName::Pencil,
+        MessageAction::SaveAsNote => IconName::NotebookPen,
         MessageAction::Share => IconName::Share,
         MessageAction::Delete => IconName::Trash,
     }
@@ -373,6 +418,8 @@ fn action_label(
         MessageAction::Fork => l10n.chat_branch_fork_chat(),
         MessageAction::BranchFromHere => l10n.hermes_branch_from_here(),
         MessageAction::UndoLastTurn => l10n.hermes_undo_last_turn(),
+        MessageAction::EditAnswer => l10n.edit(),
+        MessageAction::SaveAsNote => l10n.composer_save_draft_as_note(),
         MessageAction::Share => l10n.share_system_sheet(),
         MessageAction::Delete if menu => l10n.desktop_delete_ellipsis(),
         MessageAction::Delete => l10n.delete(),
@@ -392,6 +439,8 @@ fn action_command(a: MessageAction, item: &RowItem) -> RowCommand {
         MessageAction::Fork => RowCommand::Fork,
         MessageAction::BranchFromHere => RowCommand::BranchFromHere,
         MessageAction::UndoLastTurn => RowCommand::UndoLastTurn,
+        MessageAction::EditAnswer => RowCommand::EditAnswer,
+        MessageAction::SaveAsNote => RowCommand::SaveAsNote(answer_markdown(item)),
         MessageAction::Share => RowCommand::Share(answer_markdown(item)),
         MessageAction::Delete => RowCommand::Delete,
     }
@@ -539,6 +588,8 @@ pub struct AssistantRow {
     /// Whether the answer has a selection, worked out once for the frame
     /// being drawn (its long text blocks all ask).
     pub(super) selection_now: Option<bool>,
+    /// The field the answer is edited in, while it is ([`RowItem::editing`]).
+    answer_editor: Option<Entity<TextareaState>>,
 }
 
 /// One column of a Compare Models answer.
@@ -601,7 +652,115 @@ impl AssistantRow {
             places: HashMap::new(),
             revealing_until: None,
             selection_now: None,
+            answer_editor: None,
         }
+    }
+
+    /// The field Edit opens, made the first time the row draws it editing
+    /// and dropped once it no longer is.
+    fn sync_answer_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let editing = self.item.editing && self.column_of.is_none();
+        if !editing {
+            self.answer_editor = None;
+            return;
+        }
+        if self.answer_editor.is_some() {
+            return;
+        }
+        let text = answer_markdown(&self.item);
+        let editor = cx.new(|cx| {
+            let mut s = TextareaState::new(window, cx).auto_grow(3, 20);
+            s.set_value(text, window, cx);
+            s
+        });
+        editor.update(cx, |s, cx| s.focus(window, cx));
+        self.answer_editor = Some(editor);
+    }
+
+    /// Save, or (`as_copy`) Save as Copy, on the edited answer; an unchanged
+    /// text just closes the field.
+    fn save_answer(&mut self, as_copy: bool, cx: &mut Context<Self>) {
+        let Some(editor) = &self.answer_editor else {
+            return;
+        };
+        let text = editor.read(cx).value().to_string();
+        let target = shown_answer_id(&self.item);
+        let unchanged = text.trim() == answer_markdown(&self.item).trim();
+        let _ = self.host.store.update(cx, |s, cx| {
+            if text.trim().is_empty() || (unchanged && !as_copy) {
+                s.end_answer_edit(cx);
+            } else {
+                s.edit_answer(&target, text.trim().to_string(), as_copy, cx);
+            }
+        });
+    }
+
+    fn cancel_answer_edit(&mut self, cx: &mut Context<Self>) {
+        let _ = self.host.store.update(cx, |s, cx| s.end_answer_edit(cx));
+    }
+
+    /// The edited answer: its text in a field, with Cancel, Save as Copy and
+    /// Save under it.
+    fn answer_editor_view(
+        &self,
+        editor: &Entity<TextareaState>,
+        key: &str,
+        t: &ConduitTheme,
+        l10n: &crate::l10n::L10n,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        use conduit_components::views::kit::Button;
+        let (r, m) = (t.roles, t.metrics);
+        let this = cx.entity().downgrade();
+        let button = |id: &str, label: String, run: fn(&mut Self, &mut Context<Self>)| {
+            let this = this.clone();
+            Button::new(ElementId::Name(format!("{id}-{key}").into()), label).on_click(
+                std::rc::Rc::new(move |_, _, cx| {
+                    let _ = this.update(cx, |row, cx| run(row, cx));
+                }),
+            )
+        };
+        div()
+            .w_full()
+            .p(px(8.))
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .rounded(px(12.))
+            .border_1()
+            .border_color(r.focus)
+            .bg(t.surfaces.panel)
+            .child(
+                div().px(px(6.)).text_size(px(m.body)).child(
+                    Textarea::new(editor)
+                        .appearance(false)
+                        .bordered(false)
+                        .text_size(px(m.body))
+                        .aria_label(l10n.desktop_edit_answer_label())
+                        .accessibility_id("edit-answer-input"),
+                ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(px(6.))
+                    .child(button("edit-answer-cancel", l10n.cancel(), |row, cx| {
+                        row.cancel_answer_edit(cx)
+                    }))
+                    .child(button(
+                        "edit-answer-copy",
+                        l10n.desktop_save_as_copy(),
+                        |row, cx| row.save_answer(true, cx),
+                    ))
+                    .child(
+                        button("edit-answer-save", l10n.save(), |row, cx| {
+                            row.save_answer(false, cx)
+                        })
+                        .primary(),
+                    ),
+            )
+            .into_any_element()
     }
 
     /// The row's new content; text states are reused (incremental
@@ -1865,6 +2024,12 @@ impl Render for AssistantRow {
             .into_any_element(),
         };
 
+        self.sync_answer_editor(window, cx);
+        let content = match self.answer_editor.clone() {
+            Some(editor) => self.answer_editor_view(&editor, &key, &t, &l10n, cx),
+            None => content,
+        };
+
         let spoken = self.spoken(cx);
         let compared = item.columns.len() > 1;
         // A Bot Chat's replies are its bot's: its name and face.
@@ -2748,7 +2913,57 @@ mod activity_tests {
             stale: false,
             queued: None,
             held: false,
+            editing: false,
         }
+    }
+
+    #[test]
+    fn edit_is_offered_for_an_answer_of_one_text_in_a_chat_that_branches() {
+        use crate::stores::chat::empty_block;
+        use MessageAction as A;
+        let l10n = crate::l10n::L10n::new("en");
+        let text = |md: &str| conduit_protocol::MessageBlockDto {
+            markdown: Some(md.into()),
+            ..empty_block(MessageBlockKind::Text)
+        };
+        let flags = RowFlags {
+            can_branch: true,
+            can_follow_up: true,
+            abilities: conduit_protocol::ChatAbilities {
+                branch: true,
+                ..Default::default()
+            },
+            notes: true,
+            ..Default::default()
+        };
+        let plain = answer(vec![text("Fire it at cone 6.")], "Fire it at cone 6.");
+        let offered = AnswerActions::of(&plain, &flags, true, &l10n).available;
+        assert!(offered.contains(&A::EditAnswer) && offered.contains(&A::SaveAsNote));
+        // Words around a tool call are edited block by block on the web.
+        let split = answer(
+            vec![
+                text("Looking it up."),
+                empty_block(MessageBlockKind::ToolCalls),
+                text("Cone 6."),
+            ],
+            "Looking it up. Cone 6.",
+        );
+        assert!(
+            !AnswerActions::of(&split, &flags, true, &l10n)
+                .available
+                .contains(&A::EditAnswer)
+        );
+        // Not where the chat cannot branch (LibreChat, another user's), nor
+        // in Quick Ask; no notes, no Save as Note.
+        let no_branch = RowFlags {
+            abilities: Default::default(),
+            notes: false,
+            ..flags.clone()
+        };
+        let offered = AnswerActions::of(&plain, &no_branch, true, &l10n).available;
+        assert!(!offered.contains(&A::EditAnswer) && !offered.contains(&A::SaveAsNote));
+        let quick = AnswerActions::of(&plain, &flags, false, &l10n).available;
+        assert!(!quick.contains(&A::EditAnswer) && !quick.contains(&A::SaveAsNote));
     }
 
     #[test]

@@ -469,7 +469,32 @@ impl Transcript {
             reading: self.reading.clone(),
             hermes: store.hermes().is_some(),
             agent_chat: self.host.agent_chat(cx),
+            notes: self.host.notes(cx),
         }
+    }
+
+    /// ↑ in an empty message box, as Open WebUI's: the last message sent
+    /// opens for editing in place, brought into view. False when there is
+    /// none the chat lets be edited.
+    pub fn edit_last_message(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let store = self.store.read(cx);
+        let Some(ix) = store.rows().iter().rposition(|row| {
+            store
+                .item(*row)
+                .is_some_and(|item| item.role == crate::stores::chat::Role::User && item.stored)
+        }) else {
+            return false;
+        };
+        let Some((_, RowView::User(row))) = self.find_row_view(ix, cx) else {
+            return false;
+        };
+        row.update(cx, |r, cx| r.start_editing(window, cx));
+        if !row.read(cx).editing() {
+            return false;
+        }
+        self.list.scroll_to_reveal_item(ix);
+        cx.notify();
+        true
     }
 
     /// Which row popover shows, if one does (the E2E pass checks it).

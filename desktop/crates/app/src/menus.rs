@@ -79,7 +79,8 @@ pub fn search_chats_stroke() -> KeyStroke {
 /// apply (Remove from Folder for a chat in none, Select in the menu bar).
 /// Fork and Hide are a Hermes session's (its chat menus fill the slots
 /// they share with every chat: Pin, Rename…, Archive and Delete…);
-/// Duplicate is a LibreChat chat's.
+/// Duplicate is a server's copy of the chat (Open WebUI's Clone,
+/// LibreChat's duplicate), offered as the core says.
 pub const CHAT_COMMAND_ORDER: [ChatCommandSlot; 14] = [
     ChatCommandSlot::Pin,
     ChatCommandSlot::MarkUnread,
@@ -2103,13 +2104,14 @@ mod tests {
     }
 
     #[test]
-    fn only_a_librechat_chat_offers_duplicate() {
+    fn duplicate_is_offered_only_as_the_core_says() {
         let l = L10n::new("en");
-        let owui = titles(menu(&build_menus(&l, &open_chat(None)), "Chat"));
-        assert!(!owui.iter().any(|t| t == "Duplicate Chat"));
+        let none = titles(menu(&build_menus(&l, &open_chat(None)), "Chat"));
+        assert!(!none.iter().any(|t| t == "Duplicate Chat"));
         let mut lc = open_chat(None);
         if let Some(chat) = lc.chat.as_mut() {
-            // A LibreChat chat's, as the core offers them.
+            // As the core offers them (a LibreChat chat, or an Open WebUI
+            // one the account may clone).
             chat.offered = conduit_protocol::ChatMenuAbilities {
                 share: true,
                 duplicate: true,
