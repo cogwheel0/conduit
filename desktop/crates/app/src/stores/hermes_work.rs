@@ -217,19 +217,30 @@ impl HermesWorkStore {
         })
     }
 
-    /// Puts a side task's card away.
-    pub fn dismiss(&mut self, task_id: &str, cx: &mut Context<Self>) {
-        drop(
-            self.rpc
-                .call::<methods::HermesWorkDismiss>(&HermesSideTaskRef {
-                    chat_id: self.chat_id.clone(),
-                    task_id: task_id.to_string(),
-                }),
-        );
-        if let Some(work) = &mut self.work {
-            work.side_tasks.retain(|t| t.id != task_id);
-            cx.notify();
-        }
+    /// Puts a side task's card away, once the daemon has: a refused one
+    /// stays (the next work would bring it back).
+    pub fn dismiss(&mut self, task_id: &str, cx: &mut Context<Self>) -> Task<Result<(), RpcError>> {
+        let call = self
+            .rpc
+            .call::<methods::HermesWorkDismiss>(&HermesSideTaskRef {
+                chat_id: self.chat_id.clone(),
+                task_id: task_id.to_string(),
+            });
+        let chat_id = self.chat_id.clone();
+        let task_id = task_id.to_string();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            call.await?;
+            let _ = this.update(cx, |s, cx| {
+                if s.chat_id != chat_id {
+                    return;
+                }
+                if let Some(work) = &mut s.work {
+                    work.side_tasks.retain(|t| t.id != task_id);
+                    cx.notify();
+                }
+            });
+            Ok(())
+        })
     }
 
     /// Kills a background process.
@@ -382,12 +393,21 @@ mod tests {
         store.read_with(cx, |s, _| {
             assert_eq!(s.side_tasks()[0].text.as_deref(), Some("Day one."));
         });
-        store.update(cx, |s, cx| s.dismiss("btw_1a2b3c", cx));
+        // A refused dismissal keeps the card.
+        daemon.once::<methods::HermesWorkDismiss>(Err(RpcError::new(
+            conduit_protocol::ErrorCode::InvalidParams,
+        )));
+        let refused = store.update(cx, |s, cx| s.dismiss("btw_1a2b3c", cx));
         cx.run_until_parked();
+        assert!(cx.foreground_executor().block_test(refused).is_err());
+        store.read_with(cx, |s, _| assert_eq!(s.side_tasks().len(), 1));
+        let done = store.update(cx, |s, cx| s.dismiss("btw_1a2b3c", cx));
+        cx.run_until_parked();
+        assert!(cx.foreground_executor().block_test(done).is_ok());
         store.read_with(cx, |s, _| assert!(s.side_tasks().is_empty()));
         assert_eq!(
-            daemon.calls::<methods::HermesWorkDismiss>(),
-            vec![json!({"chatId": "local:hermes_a", "taskId": "btw_1a2b3c"})]
+            daemon.calls::<methods::HermesWorkDismiss>()[1],
+            json!({"chatId": "local:hermes_a", "taskId": "btw_1a2b3c"})
         );
     }
 }

@@ -1332,7 +1332,11 @@ impl ChatComposer {
                 }
             }
             TriggerKind::Model if c.options.hermes_paths && !self.channel_mode => {
-                for item in c.path_results.iter().take(MENU_LIMIT * 4) {
+                // Only the paths answered for this word, in this chat.
+                let value = self.text(cx);
+                let cursor = self.input.read(cx).cursor().min(value.len());
+                let word = value.get(menu.trigger.start..cursor).unwrap_or_default();
+                for item in c.hermes_paths(word).iter().take(MENU_LIMIT * 4) {
                     let folder = item.meta == "dir" || item.text.ends_with('/');
                     entries.push(Entry {
                         group: None,
@@ -1354,9 +1358,7 @@ impl ChatComposer {
                 }
             }
             TriggerKind::HermesArgs => {
-                if let Some((asked, list)) = &c.arg_results
-                    && *asked == menu.trigger.query
-                {
+                if let Some(list) = c.hermes_args(&menu.trigger.query) {
                     for item in list.items.iter().take(MENU_LIMIT * 4) {
                         entries.push(Entry {
                             group: None,
@@ -4596,6 +4598,9 @@ impl Render for ChatComposer {
             .map(|(d, n)| dictation_view::notice_banner(&me, &d, &n, cx));
 
         let paste_store = composer.clone();
+        // A file goes only with a message: not to the running turn (Steer,
+        // Send Next, Redirect take text) nor with a command's words.
+        let paste_as_file = !self.streaming && !self.text(cx).trim_start().starts_with('/');
         // No input while dictating, nor while the chat's draft is read:
         // what was typed then would be neither the draft nor kept apart
         // from it.
@@ -4625,7 +4630,8 @@ impl Render for ChatComposer {
                         // text file, as Hermes Desktop sends it, not into
                         // the field.
                         ClipboardEntry::String(text)
-                            if paste_store.read(cx).options.hermes_paths
+                            if paste_as_file
+                                && paste_store.read(cx).options.hermes_paths
                                 && is_large_paste(text.text()) =>
                         {
                             let text = text.text().to_string();
