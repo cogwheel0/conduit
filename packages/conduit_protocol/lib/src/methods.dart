@@ -1229,6 +1229,17 @@ abstract final class ConduitMethods {
   /// The agent's skills and toolsets, and a Hermes chat's `/` commands.
   static const String hermesCatalog = 'hermes.catalog';
 
+  /// A Desktop Gateway's completions for a `/` command's words.
+  static const String hermesCompleteSlash = 'hermes.completeSlash';
+
+  /// A Desktop Gateway's completions for an `@` word: paths and references
+  /// on its machine.
+  static const String hermesCompletePath = 'hermes.completePath';
+
+  /// When the agent asks before running something (manual, smart, off).
+  static const String hermesApprovalModeGet = 'hermes.approvalMode.get';
+  static const String hermesApprovalModeSet = 'hermes.approvalMode.set';
+
   /// The sessions a scheduled agent's runs wrote, newest first (a Desktop
   /// Gateway's).
   static const String hermesJobsRuns = 'hermes.jobs.runs';
@@ -1331,6 +1342,13 @@ abstract final class ConduitMethods {
 
   /// Kills a background process.
   static const String hermesWorkKill = 'hermes.work.kill';
+
+  /// A side question (`/btw`) or a background run (`/bg`) from a chat; its
+  /// answer comes with the chat's work.
+  static const String hermesWorkAsk = 'hermes.work.ask';
+
+  /// Puts away a side question's or background run's card.
+  static const String hermesWorkDismiss = 'hermes.work.dismiss';
 
   /// A Hermes chat's context window, token totals and plan usage.
   static const String hermesContextGet = 'hermes.context.get';

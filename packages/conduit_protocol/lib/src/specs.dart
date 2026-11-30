@@ -1928,6 +1928,29 @@ abstract final class ConduitMethodSpecs {
     ConduitMethods.hermesCatalog,
     result: HermesCatalog.fromJson,
   );
+  static const hermesCompleteSlash =
+      ConduitMethodSpec<HermesCompleteRequest, HermesCompletions>(
+        ConduitMethods.hermesCompleteSlash,
+        params: HermesCompleteRequest.fromJson,
+        result: HermesCompletions.fromJson,
+      );
+  static const hermesCompletePath =
+      ConduitMethodSpec<HermesCompleteRequest, HermesCompletions>(
+        ConduitMethods.hermesCompletePath,
+        params: HermesCompleteRequest.fromJson,
+        result: HermesCompletions.fromJson,
+      );
+  static const hermesApprovalModeGet =
+      ConduitMethodSpec<void, HermesApprovalModeDto>(
+        ConduitMethods.hermesApprovalModeGet,
+        result: HermesApprovalModeDto.fromJson,
+      );
+  static const hermesApprovalModeSet =
+      ConduitMethodSpec<HermesApprovalModeSet, HermesApprovalModeDto>(
+        ConduitMethods.hermesApprovalModeSet,
+        params: HermesApprovalModeSet.fromJson,
+        result: HermesApprovalModeDto.fromJson,
+      );
   static const hermesJobsRuns = ConduitMethodSpec<HermesJobRef, HermesSessions>(
     ConduitMethods.hermesJobsRuns,
     params: HermesJobRef.fromJson,
@@ -2104,6 +2127,18 @@ abstract final class ConduitMethodSpecs {
         ConduitMethods.hermesWorkKill,
         params: HermesProcessRef.fromJson,
         result: HermesProcessKill.fromJson,
+      );
+  static const hermesWorkAsk =
+      ConduitMethodSpec<HermesSideTaskStart, HermesSideTaskDto>(
+        ConduitMethods.hermesWorkAsk,
+        params: HermesSideTaskStart.fromJson,
+        result: HermesSideTaskDto.fromJson,
+      );
+  static const hermesWorkDismiss =
+      ConduitMethodSpec<HermesSideTaskRef, OkResult>(
+        ConduitMethods.hermesWorkDismiss,
+        params: HermesSideTaskRef.fromJson,
+        result: OkResult.fromJson,
       );
   static const hermesContextGet =
       ConduitMethodSpec<HermesContextRef, HermesContextReportDto>(
@@ -2813,6 +2848,10 @@ abstract final class ConduitMethodSpecs {
         hermesRunJob,
         hermesDeleteJob,
         hermesCatalog,
+        hermesCompleteSlash,
+        hermesCompletePath,
+        hermesApprovalModeGet,
+        hermesApprovalModeSet,
         hermesJobsRuns,
         hermesJobsStop,
         hermesJobsDelivery,
@@ -2842,6 +2881,8 @@ abstract final class ConduitMethodSpecs {
         hermesWorkSteer,
         hermesWorkStop,
         hermesWorkKill,
+        hermesWorkAsk,
+        hermesWorkDismiss,
         hermesContextGet,
         hermesContextCompact,
         hermesDecisionsAnswer,
