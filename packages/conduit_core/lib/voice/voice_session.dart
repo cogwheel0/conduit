@@ -106,6 +106,7 @@ class ChatVoiceModeSnapshot {
     this.refusal,
     this.isCollapsed = false,
     this.isMuted = false,
+    this.isSpeaking = false,
     this.isSpeakerphoneEnabled = false,
     this.notice,
     this.noticeCount = 0,
@@ -132,6 +133,7 @@ class ChatVoiceModeSnapshot {
   final VoiceCallRefusal? refusal;
   final bool isCollapsed;
   final bool isMuted;
+  final bool isSpeaking;
   final bool isSpeakerphoneEnabled;
 
   /// The latest notice of the call; [noticeCount] grows with each, so the
@@ -159,6 +161,11 @@ class ChatVoiceModeSnapshot {
         phase == ChatVoiceModePhase.muted;
   }
 
+  /// Whether the assistant is currently speaking and can be interrupted.
+  bool get canStopSpeaking {
+    return phase == ChatVoiceModePhase.speaking || isSpeaking;
+  }
+
   ChatVoiceModeSnapshot copyWith({
     ChatVoiceModePhase? phase,
     String? transcript,
@@ -180,6 +187,7 @@ class ChatVoiceModeSnapshot {
     bool clearErrorMessage = false,
     bool? isCollapsed,
     bool? isMuted,
+    bool? isSpeaking,
     bool? isSpeakerphoneEnabled,
     ChatVoiceModeNotice? notice,
     int? noticeCount,
@@ -214,6 +222,7 @@ class ChatVoiceModeSnapshot {
           : refusal ?? this.refusal,
       isCollapsed: isCollapsed ?? this.isCollapsed,
       isMuted: isMuted ?? this.isMuted,
+      isSpeaking: isSpeaking ?? this.isSpeaking,
       isSpeakerphoneEnabled:
           isSpeakerphoneEnabled ?? this.isSpeakerphoneEnabled,
       notice: notice ?? this.notice,

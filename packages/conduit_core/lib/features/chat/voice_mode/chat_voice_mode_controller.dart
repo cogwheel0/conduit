@@ -843,6 +843,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       assistantPreview: realtime.assistantCaption,
       intensity: (level * 40).round().clamp(0, 10),
       isMuted: realtime.muted,
+      isSpeaking: realtime.assistantSpeaking,
     );
   }
 
@@ -922,7 +923,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       }
 
       final wasAwaitingAssistant = _awaitingAssistant;
-      _pausedDuringSpeech = state.phase == ChatVoiceModePhase.speaking;
+      _pausedDuringSpeech =
+          state.phase == ChatVoiceModePhase.speaking || state.isSpeaking;
       _pausedDuringAssistantTurn = wasAwaitingAssistant;
       await _cancelListening();
       await _audioSessionCoordinator?.endResponseWaitCapture();
@@ -933,7 +935,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
       if (_disposed) return;
 
-      state = state.copyWith(phase: ChatVoiceModePhase.paused);
+      state = state.copyWith(phase: ChatVoiceModePhase.paused, isSpeaking: false);
     });
   }
 
@@ -1037,10 +1039,12 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
           if (!_isCurrent(token)) return;
           _mutedDuringSpeech =
               phaseBeforeMute == ChatVoiceModePhase.speaking ||
-              state.phase == ChatVoiceModePhase.speaking;
+              state.phase == ChatVoiceModePhase.speaking ||
+              state.isSpeaking;
           state = state.copyWith(
             phase: ChatVoiceModePhase.muted,
             isMuted: true,
+            isSpeaking: keepAssistantAlive && _mutedDuringSpeech,
             intensity: 0,
           );
         } catch (error, stackTrace) {
@@ -1072,13 +1076,16 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       }
       if (_awaitingAssistant && !resumeBargeIn) {
         final resumeSpeaking =
-            _mutedDuringSpeech || state.phase == ChatVoiceModePhase.speaking;
+            _mutedDuringSpeech ||
+            state.phase == ChatVoiceModePhase.speaking ||
+            state.isSpeaking;
         _mutedDuringSpeech = false;
         state = state.copyWith(
           phase: resumeSpeaking
               ? ChatVoiceModePhase.speaking
               : ChatVoiceModePhase.sending,
           isMuted: false,
+          isSpeaking: resumeSpeaking,
           clearErrorMessage: true,
         );
         return;
@@ -1122,7 +1129,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       }
       final tts = _textToSpeech;
       if (tts == null || !state.isActive) return;
-      if (!_awaitingAssistant && state.phase != ChatVoiceModePhase.speaking) {
+      if (!_awaitingAssistant && !state.canStopSpeaking) {
         return;
       }
       final token = _token;
@@ -1137,14 +1144,23 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       _pendingPausedAssistantText = null;
       _pendingPausedAssistantFinalText = null;
       if (_awaitingAssistant) {
-        state = state.copyWith(clearSpokenResponse: true);
+        try {
+          ref.read(stopGenerationProvider)();
+        } catch (error, stackTrace) {
+          DebugLogger.warning(
+            'cancel-speaking-stop-generation-failed',
+            scope: 'chat/voice_mode',
+            data: {'error': error, 'stackTrace': stackTrace},
+          );
+        }
+        state = state.copyWith(isSpeaking: false, clearSpokenResponse: true);
         await _resumeAfterAssistantSpeech(token, playedOut: false);
         return;
       }
       _streamingTtsStarted = false;
-      if (state.phase == ChatVoiceModePhase.speaking) {
-        state = state.copyWith(clearSpokenResponse: true);
-        if (!state.isMuted) {
+      if (state.canStopSpeaking) {
+        state = state.copyWith(isSpeaking: false, clearSpokenResponse: true);
+        if (!state.isMuted && state.phase != ChatVoiceModePhase.paused) {
           await _startListening(token);
         }
       }
@@ -1246,7 +1262,15 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
                 _assistantSpeechChunks.isNotEmpty) {
               _handleTtsChunkStarted(0);
             }
-            state = state.copyWith(phase: ChatVoiceModePhase.speaking);
+            if (state.isMuted) {
+              _mutedDuringSpeech = true;
+              state = state.copyWith(isSpeaking: true);
+            } else {
+              state = state.copyWith(
+                phase: ChatVoiceModePhase.speaking,
+                isSpeaking: true,
+              );
+            }
           }
         case TtsCompleted():
           if (_assistantFinalized && _awaitingAssistant) {
@@ -1484,6 +1508,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       assistantPreview: '',
       clearSpokenResponse: true,
       intensity: 0,
+      isSpeaking: _awaitingAssistant ? state.isSpeaking : false,
       clearErrorMessage: true,
     );
 
@@ -1814,6 +1839,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         assistantPreview: '',
         clearSpokenResponse: true,
         intensity: 0,
+        isSpeaking: false,
         clearErrorMessage: true,
       );
 
@@ -1826,7 +1852,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         toolIds: selectedToolIds,
         isVoiceMode: true,
       );
-      if (!_isCurrent(token)) return;
+      if (!_isCurrent(token) || !_awaitingAssistant) return;
 
       _activeAssistantMessageId ??= _activeAssistantMessage()?.id;
       _handleAssistantContentChanged();
@@ -1870,7 +1896,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _assistantSpeechChunks = const <String>[];
     _activeAssistantSpeechChunkIndex = -1;
     _assistantMessageIdsBeforeTurn = <String>{};
-    state = state.copyWith(clearSpokenResponse: true);
+    state = state.copyWith(isSpeaking: false, clearSpokenResponse: true);
   }
 
   void _handleAssistantContentChanged([List<ChatMessage>? messages]) {
@@ -1991,6 +2017,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       phase: shouldResumePlayback
           ? ChatVoiceModePhase.speaking
           : ChatVoiceModePhase.sending,
+      isSpeaking: shouldResumePlayback,
       clearErrorMessage: true,
     );
 
@@ -2002,7 +2029,10 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     if (shouldResumePlayback) {
       await _textToSpeech!.resume();
       if (_isCurrent(token) && state.isActive) {
-        state = state.copyWith(phase: ChatVoiceModePhase.speaking);
+        state = state.copyWith(
+          phase: ChatVoiceModePhase.speaking,
+          isSpeaking: true,
+        );
       }
       return;
     }
@@ -2068,6 +2098,11 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     if (!state.isActive ||
         state.isMuted ||
         state.phase == ChatVoiceModePhase.paused) {
+      _mutedDuringSpeech = false;
+      if (state.isActive &&
+          (state.isSpeaking || state.spokenResponse.isNotEmpty)) {
+        state = state.copyWith(isSpeaking: false, clearSpokenResponse: true);
+      }
       return;
     }
 
