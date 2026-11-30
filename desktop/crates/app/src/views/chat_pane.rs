@@ -1263,15 +1263,8 @@ impl ChatPane {
         if self.find_open && !query.is_empty() {
             transcript.update(cx, |t, cx| t.set_find(Some(query), cx));
         }
-        // Whether this chat's answer was being written at the last change:
-        // the end of one is when Auto-Copy and Auto-Playback act.
-        let writing = Rc::new(std::cell::Cell::new(store.read(cx).is_streaming()));
         let subscriptions = vec![
             cx.observe(&store, move |this, store, cx| {
-                let streaming_now = store.read(cx).is_streaming();
-                if writing.replace(streaming_now) && !streaming_now {
-                    this.answer_finished(&store, cx);
-                }
                 // Chat › Context & Usage… comes with a Hermes chat.
                 let context = store
                     .read(cx)
@@ -1308,7 +1301,7 @@ impl ChatPane {
                 }
                 cx.notify();
             }),
-            cx.subscribe(&store, |this, _, event: &ChatStoreEvent, cx| {
+            cx.subscribe(&store, |this, store_for_finish, event: &ChatStoreEvent, cx| {
                 let l10n = cx.l10n().clone();
                 match event {
                     // The prompt card says so itself.
@@ -1324,6 +1317,14 @@ impl ChatPane {
                     // For the app's view in the transcript; the transcript
                     // scrolls for a version shown itself.
                     ChatStoreEvent::McpApp(_) | ChatStoreEvent::VersionShown => {}
+                    ChatStoreEvent::AnswerFinished {
+                        message_id,
+                        text,
+                        attempt,
+                    } => {
+                        let chat_id = store_for_finish.read(cx).chat_id().to_string();
+                        this.answer_finished(chat_id, message_id.clone(), text.clone(), *attempt, cx);
+                    }
                     // Heard as well as drawn: the row's error block is an
                     // alert, which screen readers don't speak by itself.
                     ChatStoreEvent::AnswerFailed { error } => {
@@ -2924,26 +2925,36 @@ impl ChatPane {
         }
     }
 
-    /// An answer in this chat was just written: Auto-Copy Response copies
-    /// it and Auto-Playback Response reads it aloud (the account's
-    /// Interface settings), as the web client does. Nothing for an answer
-    /// that failed or said nothing.
-    fn answer_finished(&mut self, store: &Entity<ChatStore>, cx: &mut Context<Self>) {
+    /// An answer this chat waited for just completed with `text`: Auto-Copy
+    /// Response copies it and Auto-Playback Response reads it aloud (the
+    /// account's Interface settings), as the web client does. Once per
+    /// answer and attempt, however many windows show the chat.
+    fn answer_finished(
+        &mut self,
+        chat_id: String,
+        message_id: String,
+        text: String,
+        attempt: u64,
+        cx: &mut Context<Self>,
+    ) {
         let interface = crate::stores::interface::InterfaceStore::applied(cx);
         if !interface.response_auto_copy && !interface.response_auto_playback {
             return;
         }
-        let Some((id, text)) = store.read(cx).finished_answer() else {
+        if !cx
+            .default_global::<ActedAnswers>()
+            .0
+            .insert((chat_id.clone(), message_id.clone(), attempt))
+        {
             return;
-        };
+        }
         if interface.response_auto_copy {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
         if interface.response_auto_playback && !self.stores.speech.read(cx).is_active() {
-            let chat_id = store.read(cx).chat_id().to_string();
             self.stores
                 .speech
-                .update(cx, |s, cx| s.toggle(chat_id, id, cx));
+                .update(cx, |s, cx| s.toggle(chat_id, message_id, cx));
         }
     }
 
@@ -4127,6 +4138,14 @@ impl ChatPane {
         }
     }
 }
+
+/// The finished answers Auto-Copy and Auto-Playback acted on, by chat,
+/// answer and attempt: a chat shown in two windows has two stores, and
+/// each tells the answer.
+#[derive(Default)]
+struct ActedAnswers(std::collections::HashSet<(String, String, u64)>);
+
+impl gpui_kit::Global for ActedAnswers {}
 
 /// The composer's place at the bottom of the chat column, with toasts and
 /// a card (an approval) docked above it.
@@ -6552,11 +6571,8 @@ mod tests {
             stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
             vcx.run_until_parked();
             assert!(daemon.calls::<methods::SpeechToggle>().is_empty());
-            daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([
-                {"id": "u1", "role": "user", "content": "Which beans first?", "timestampMs": 1},
-                {"id": "a1", "role": "assistant", "content": "Broad beans go in first.",
-                    "timestampMs": 2, "model": "k"}
-            ])));
+            // The stored copy is still behind when the turn completes: what
+            // is copied and read is the answer as the turn ended.
             let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
             store.update(vcx, |s, cx| {
                 s.on_event(
@@ -6583,16 +6599,15 @@ mod tests {
                     cx,
                 );
                 s.on_event(
-                    &conduit_protocol::Event::TurnFinished(conduit_protocol::TurnFinished {
+                    &conduit_protocol::Event::TurnCompleted(conduit_protocol::TurnCompleted {
                         chat_id: "chat-a".into(),
                         message_id: "a1".into(),
-                        ok: true,
-                        code: None,
-                        queued: false,
-                        held: false,
+                        text: "Broad beans go in first.".into(),
+                        reasoning: None,
+                        usage: None,
                     }),
                     cx,
-                )
+                );
             });
             vcx.run_until_parked();
             assert_eq!(
