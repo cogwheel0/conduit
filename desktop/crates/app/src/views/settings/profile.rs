@@ -200,10 +200,22 @@ impl ProfilePane {
             for (input, value) in values {
                 input.update(cx, |s, cx| s.set_value(value, window, cx));
             }
+        }
+        // The status has its own Set Status: only the first read fills it,
+        // never a details save over what is being typed there.
+        if self.profile.is_none() {
             self.fill_status(&profile, window, cx);
         }
         self.profile = Some(profile);
         cx.notify();
+    }
+
+    /// The status fields as typed.
+    fn typed_status(&self, cx: &App) -> (String, String) {
+        (
+            forms::raw(&self.status_emoji, cx),
+            forms::raw(&self.status_message, cx),
+        )
     }
 
     fn fill_status(&self, profile: &ProfileDto, window: &mut Window, cx: &mut Context<Self>) {
@@ -232,6 +244,7 @@ impl ProfilePane {
             }
         };
         let call = self.rpc(cx).call::<methods::ProfileSetStatus>(&edit);
+        let sent = self.typed_status(cx);
         self.busy = true;
         self.status_note = None;
         cx.notify();
@@ -243,7 +256,10 @@ impl ProfilePane {
                     s.busy = false;
                     match result {
                         Ok(profile) => {
-                            s.fill_status(&profile, window, cx);
+                            // Typed over while it was out: the typing stays.
+                            if s.typed_status(cx) == sent {
+                                s.fill_status(&profile, window, cx);
+                            }
                             s.profile = Some(profile);
                             s.status_note = Some(true);
                             s.stores.accounts.update(cx, |a, cx| a.refresh(cx));
@@ -994,7 +1010,7 @@ impl Render for ProfilePane {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::TestAppContext;
+    use gpui_kit::{TestAppContext, VisualTestContext};
 
     use super::*;
     use crate::stores::rpc::fake::FakeDaemon;
@@ -1039,6 +1055,56 @@ mod tests {
     /// Set Status sends the emoji and message typed, the fields show the
     /// answer, and Clear Status sends neither; nothing is offered or sent
     /// where the server lets no account set a status.
+    /// A status being typed is kept when the details are saved, and when a
+    /// Set Status answers after it was typed over.
+    #[gpui_kit::test]
+    fn a_status_being_typed_is_never_replaced(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let profile = |message: Option<&str>| {
+            serde_json::json!({"id": "u1", "name": "Avery", "statusEditable": true,
+                               "statusMessage": message})
+        };
+        let first = profile(Some("Planting"));
+        daemon.on::<methods::ProfileGet>(move |_| Ok(first.clone()));
+        let saved = profile(Some("Planting"));
+        daemon.on::<methods::ProfileUpdate>(move |_| Ok(saved.clone()));
+        let set = profile(Some("Watering"));
+        daemon.on::<methods::ProfileSetStatus>(move |_| Ok(set.clone()));
+        let scratch =
+            std::env::temp_dir().join(format!("conduit-status-draft-{}", std::process::id()));
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let (view, vcx) =
+            cx.add_window_view(move |window, cx| ProfilePane::new(stores, window, cx));
+        vcx.run_until_parked();
+        let message = |vcx: &mut VisualTestContext| {
+            view.read_with(vcx, |p, cx| p.status_message.read(cx).value().to_string())
+        };
+        assert_eq!(message(vcx), "Planting");
+        view.update_in(vcx, |p, window, cx| {
+            p.status_message
+                .update(cx, |i, cx| i.set_value("Weeding", window, cx));
+            p.save(window, cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(message(vcx), "Weeding", "the details save replaced it");
+
+        let held = daemon.hold::<methods::ProfileSetStatus>();
+        view.update_in(vcx, |p, window, cx| {
+            p.status_message
+                .update(cx, |i, cx| i.set_value("Watering", window, cx));
+            p.set_status(false, window, cx);
+            p.status_message
+                .update(cx, |i, cx| i.set_value("Watering the beans", window, cx));
+        });
+        vcx.run_until_parked();
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(message(vcx), "Watering the beans");
+    }
+
     #[gpui_kit::test]
     fn a_status_is_set_and_cleared_only_where_the_server_allows(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();

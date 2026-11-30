@@ -195,8 +195,7 @@ impl ChatListStore {
                     }
                     match result {
                         Ok(list) => {
-                            let pinned: Vec<ModelSummary> =
-                                list.models.into_iter().filter(|m| m.pinned).collect();
+                            let pinned = pinned_in_picker_order(list);
                             if pinned != s.pinned_models {
                                 s.pinned_models = pinned;
                                 s.changed(cx);
@@ -1135,6 +1134,14 @@ impl ChatListStore {
         cx.background_spawn(call)
     }
 
+    /// `chats.tags.get`: the chat's tags as its server keeps them.
+    pub fn chat_tags(&self, id: &str, cx: &App) -> Task<Result<TagList, RpcError>> {
+        let call = self
+            .rpc
+            .call::<methods::ChatsTagsGet>(&ChatRef { id: id.into() });
+        cx.background_spawn(call)
+    }
+
     /// Tags `id` with `name` (`add`), or takes that tag off. The answer is
     /// the chat's tags; the daemon says `chats.changed`, so the list
     /// follows. A failure is reported ([`ChatAction::Tag`]).
@@ -1184,6 +1191,26 @@ impl ChatListStore {
             .call::<methods::ChatsTree>(&ChatRef { id: chat_id.into() });
         cx.background_executor().spawn(call)
     }
+}
+
+/// The pinned models and coding agents of `list`, in the picker's order
+/// (its first list), then any it leaves out, in the list's.
+fn pinned_in_picker_order(list: conduit_protocol::ModelList) -> Vec<ModelSummary> {
+    let mut pinned: Vec<ModelSummary> = list
+        .models
+        .into_iter()
+        .chain(list.agents)
+        .filter(|m| m.pinned)
+        .collect();
+    let place = |m: &ModelSummary| {
+        list.featured_ids
+            .iter()
+            .position(|id| *id == m.id)
+            .unwrap_or(usize::MAX)
+    };
+    pinned.sort_by_key(place);
+    pinned.dedup_by(|a, b| a.id == b.id);
+    pinned
 }
 
 /// What the list is scoped to: the account in use, and whether the window
@@ -1486,15 +1513,17 @@ mod tests {
         let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
         let model =
             |id: &str, pinned: bool| serde_json::json!({"id": id, "name": id, "pinned": pinned});
+        // The picker lists heron's pin first; an agent is pinned too.
         let list = serde_json::json!({"models": [
             model("kestrel", true), model("wren", false), model("heron", true),
-        ]});
+        ], "agents": [model("agent:scout", true)],
+           "featuredIds": ["heron", "agent:scout", "kestrel"]});
         daemon.on::<methods::ModelsList>(move |_| Ok(list.clone()));
         store.update(cx, |s, cx| s.refresh_pinned_models(cx));
         cx.run_until_parked();
         store.read_with(cx, |s, _| {
             let ids: Vec<&str> = s.pinned_models.iter().map(|m| m.id.as_str()).collect();
-            assert_eq!(ids, ["kestrel", "heron"]);
+            assert_eq!(ids, ["heron", "agent:scout", "kestrel"]);
         });
         let held = daemon.hold::<methods::ModelsList>();
         store.update(cx, |s, cx| s.refresh_pinned_models(cx));

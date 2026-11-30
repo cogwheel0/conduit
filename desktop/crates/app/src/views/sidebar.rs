@@ -2769,7 +2769,12 @@ impl SidebarView {
                 .debug_selector(|| "sidebar-pinned-models".into())
                 .role(Role::Group)
                 .aria_label(SharedString::from(l.desktop_pinned_models()))
-                .flex_none()
+                // At most a few rows' height, scrolling past them, so the
+                // chats keep their room however many are pinned.
+                .flex_shrink(1.)
+                .min_h_0()
+                .max_h(px(m.row_height * PINNED_MODELS_SHOWN + 6.))
+                .overflow_y_scroll()
                 .pb(px(6.))
                 .flex()
                 .flex_col()
@@ -4338,6 +4343,9 @@ impl SidebarView {
     }
 }
 
+/// The pinned models shown above the chats before they scroll.
+pub const PINNED_MODELS_SHOWN: f32 = 5.;
+
 /// How long a closed folder stays under a dragged chat before it springs
 /// open (Finder waits about as long).
 pub const SPRING_LOAD_DELAY: Duration = Duration::from_millis(700);
@@ -5071,6 +5079,35 @@ mod selection_tests {
             .chat_list
             .update(vcx, |c, _| c.set_query_for_test("bread", "bread"));
         assert!(!shown(vcx));
+    }
+
+    /// However many models are pinned, they take a few rows' height and
+    /// scroll, so the chats keep their room.
+    #[gpui_kit::test]
+    fn many_pinned_models_leave_the_chats_their_room(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = two_chats_and_a_folder();
+        let models: Vec<_> = (0..30)
+            .map(|n| serde_json::json!({"id": format!("m{n}"), "name": format!("Model {n}"), "pinned": true}))
+            .collect();
+        daemon.returns::<methods::ModelsList>(
+            serde_json::from_value(serde_json::json!({"models": models})).unwrap(),
+        );
+        let (stores, _view, vcx) = bench_on(daemon, cx);
+        vcx.simulate_resize(gpui_kit::size(px(280.), px(600.)));
+        stores.chat_list.update(vcx, |c, cx| {
+            c.refresh(cx);
+            c.refresh_pinned_models(cx);
+        });
+        vcx.run_until_parked();
+        let row = vcx.update(|_, cx| cx.conduit().metrics.row_height);
+        let pinned = vcx
+            .debug_bounds("sidebar-pinned-models")
+            .expect("the pinned models");
+        assert!(
+            pinned.size.height <= px(row * PINNED_MODELS_SHOWN + 6.5),
+            "{pinned:?}"
+        );
     }
 
     /// Tags… is offered where the core says the chat keeps tags (an Open

@@ -356,7 +356,15 @@ impl MainWindow {
         self.new_chat(false, window, cx);
         let store = self.chat_pane.read(cx).composer.read(cx).composer.clone();
         let id = model_id.to_string();
-        cx.defer(move |cx| store.update(cx, |c, cx| c.select_model(&id, cx)));
+        // The pin is the model the message goes to: a one-message `@` model
+        // and a comparison chosen before go.
+        cx.defer(move |cx| {
+            store.update(cx, |c, cx| {
+                c.set_mention(None, cx);
+                c.set_compare_with(None, cx);
+                c.select_model(&id, cx)
+            })
+        });
     }
 
     /// The open chat's id, when the Chat menu can act on it (not another
@@ -1669,6 +1677,16 @@ mod chat_menu_tests {
         let (stores, main, vcx) = bench(&daemon, cx);
         stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
         vcx.run_until_parked();
+        let composer = main.read_with(vcx, |m, cx| {
+            m.chat_pane.read(cx).composer.read(cx).composer.clone()
+        });
+        // A one-message model and a comparison, chosen before.
+        let other: conduit_protocol::ModelSummary =
+            serde_json::from_value(serde_json::json!({"id": "wren", "name": "Wren"})).unwrap();
+        composer.update(vcx, |c, cx| {
+            c.set_mention(Some(other.clone()), cx);
+            c.set_compare_with(Some(other), cx);
+        });
         main.update_in(vcx, |m, window, cx| {
             window.dispatch_action(
                 Box::new(crate::actions::NewChatWithModel {
@@ -1693,6 +1711,10 @@ mod chat_menu_tests {
         let pick = picks.last().expect("the model was picked");
         assert_eq!(pick["id"], "kestrel");
         assert!(pick.get("chatId").is_none_or(|c| c.is_null()), "{pick}");
+        composer.read_with(vcx, |c, _| {
+            assert!(c.mention.is_none(), "the @ model would answer instead");
+            assert!(c.compare_with.is_none(), "a comparison would answer too");
+        });
     }
 
     fn composer_focused(main: &Entity<MainWindow>, vcx: &mut VisualTestContext) -> bool {
