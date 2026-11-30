@@ -572,9 +572,6 @@ pub struct ComposerStore {
     _draft_model: Option<Task<()>>,
     /// The folder's model is still being looked up ([`Files::Unknown`]).
     draft_model_out: bool,
-    /// A pick was refused, and the list shown still names it: where the
-    /// next message goes is not known until the models are read again.
-    pick_refused: bool,
     /// The picker's extras for the selected model: reasoning effort (an
     /// Ollama model's thinking level) and Hermes' Fast tier.
     pub model_options: Option<conduit_protocol::ModelOptionsDto>,
@@ -729,7 +726,6 @@ impl ComposerStore {
             draft_model: None,
             _draft_model: None,
             draft_model_out: false,
-            pick_refused: false,
             model_options: None,
             _model_options: None,
             model_controls: None,
@@ -1350,7 +1346,6 @@ impl ComposerStore {
         self.models = Some(list);
         self.models_for = Some(query);
         self.list_failed = None;
-        self.pick_refused = false;
         self.follow_model_options(cx);
         self.release_held(cx);
         cx.notify();
@@ -1430,8 +1425,11 @@ impl ComposerStore {
                             Err(e) => {
                                 cx.emit(ComposerEvent::ModelNotSelected(e.to_string()));
                                 // The list shown still names the refused
-                                // pick: files wait for it to be read again.
-                                s.pick_refused = true;
+                                // pick, so it is no longer this chat's
+                                // answer: files (and Send) wait for it to
+                                // be read again, and a read that fails is
+                                // asked again as any failed one is.
+                                s.models_for = None;
                                 s.refresh_models(cx);
                             }
                         }
@@ -2123,11 +2121,7 @@ impl ComposerStore {
             return Files::Hermes;
         }
         // A pick or a folder's model still out may change the model.
-        if !self.list_answered()
-            || self.selecting.is_some()
-            || self.draft_model_out
-            || self.pick_refused
-        {
+        if !self.list_answered() || self.selecting.is_some() || self.draft_model_out {
             return Files::Unknown;
         }
         if self.next_model().is_some_and(is_hermes_agent) {
@@ -4634,6 +4628,33 @@ mod tests {
         assert_eq!(refused(&seen), 0, "refused on the pick the daemon refused");
         store.read_with(cx, |s, _| assert_eq!(s.files(), Files::Unknown));
         drop(read_again);
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), vec!["Tide table.txt".to_string()]);
+    }
+
+    /// A refused pick whose models cannot be read again leaves nothing
+    /// stuck: the read is asked again (as Send does), and the file goes.
+    #[gpui_kit::test]
+    fn a_file_held_for_a_refused_pick_goes_up_once_the_models_are_read(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        kestrel_and_hermes(&daemon);
+        daemon.once::<methods::ModelsSelect>(Err(conduit_daemon::protocol::error(
+            "rpc.notFound",
+            "no such agent",
+        )));
+        let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+        let (store, list, pick) = pick_hermes_while_models_load(&daemon, &asked, cx);
+        drop(list);
+        cx.run_until_parked();
+        daemon.once::<methods::ModelsList>(Err(conduit_daemon::protocol::error(
+            "server.error",
+            "down",
+        )));
+        drop(pick);
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
+        store.read_with(cx, |s, _| assert_eq!(s.files(), Files::Unknown));
+        store.update(cx, |s, cx| s.ask_list_again(cx));
         cx.run_until_parked();
         assert_eq!(*asked.lock().unwrap(), vec!["Tide table.txt".to_string()]);
     }
