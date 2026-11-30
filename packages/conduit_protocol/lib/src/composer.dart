@@ -80,6 +80,14 @@ abstract class ComposerOptions with _$ComposerOptions {
     /// while it answers goes to the running turn (`turns.steer`).
     @Default(false) bool steer,
 
+    /// The gateway can also redirect a running turn (`turns.steer` with
+    /// `redirect`): a Desktop Gateway of contract 4 or later.
+    @Default(false) bool redirect,
+
+    /// `@` completes the gateway's paths and references
+    /// (`hermes.completePath`) instead of naming a model.
+    @Default(false) bool hermesPaths,
+
     /// Image extensions (with the dot, lower case) the composer turns into a
     /// JPEG before uploading, as mobile does: HEIC, RAW and BMP (the core's
     /// `alwaysConvertImageFormats`).

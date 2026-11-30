@@ -1315,6 +1315,22 @@ class RpcSession {
     );
     _on(ConduitMethodSpecs.hermesCatalog, (_) => _need(_hermesAdmin).catalog());
     _on(
+      ConduitMethodSpecs.hermesCompleteSlash,
+      (r) => _need(_hermesCards).completeSlash(r),
+    );
+    _on(
+      ConduitMethodSpecs.hermesCompletePath,
+      (r) => _need(_hermesCards).completePath(r),
+    );
+    _on(
+      ConduitMethodSpecs.hermesApprovalModeGet,
+      (_) => _need(_hermesAdmin).approvalMode(),
+    );
+    _on(
+      ConduitMethodSpecs.hermesApprovalModeSet,
+      (r) => _need(_hermesAdmin).setApprovalMode(r),
+    );
+    _on(
       ConduitMethodSpecs.hermesJobsRuns,
       (p) => _need(_hermesAdmin).jobRuns(p.id, connection: p.connection),
     );
@@ -1424,6 +1440,11 @@ class RpcSession {
     );
     _on(ConduitMethodSpecs.hermesWorkStop, (r) => _need(_hermesCards).stop(r));
     _on(ConduitMethodSpecs.hermesWorkKill, (r) => _need(_hermesCards).kill(r));
+    _on(ConduitMethodSpecs.hermesWorkAsk, (r) => _need(_hermesCards).ask(r));
+    _on(
+      ConduitMethodSpecs.hermesWorkDismiss,
+      (r) => _need(_hermesCards).dismiss(r),
+    );
     _on(
       ConduitMethodSpecs.hermesContextGet,
       (r) => _need(_hermesCards).context(r),

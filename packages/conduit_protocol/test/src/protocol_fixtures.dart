@@ -472,6 +472,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     text: 'Use the smaller dataset',
     steer: false,
   ),
+  'steerTurnRedirect': const SteerTurn(
+    chatId: 'local:hermes_7c1f',
+    text: 'Plan two days instead of three',
+    redirect: true,
+  ),
   'steerResult': const SteerResult(accepted: false, uncertain: true),
   'sendTurnAccepted': const SendTurnAccepted(
     chatId: 'chat-7c1f0b2a',
@@ -1831,9 +1836,56 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'hermesCatalog': const HermesCatalog(
     skills: <HermesSkillDto>[HermesSkillDto(name: 'review')],
     toolsets: <HermesToolsetDto>[HermesToolsetDto(name: 'web')],
-    commands: <HermesSkillDto>[
-      HermesSkillDto(name: 'packing-list', description: 'Packs a bag'),
+    commands: <HermesCommandDto>[
+      HermesCommandDto(
+        name: 'bg',
+        description: 'Run a prompt in the background',
+        action: 'background',
+        argumentMode: 'text',
+        aliases: <String>['background'],
+      ),
+      HermesCommandDto(
+        name: 'packing-list',
+        description: 'Packs a bag',
+        skill: true,
+      ),
     ],
+  ),
+  'hermesCommandDto': const HermesCommandDto(name: 'status'),
+  'hermesCompleteRequest': const HermesCompleteRequest(
+    chatId: 'local:hermes_s-4f2a',
+    text: '@file:src/ma',
+  ),
+  'hermesCompleteRequestNew': const HermesCompleteRequest(text: '/rollback '),
+  'hermesCompletions': const HermesCompletions(
+    items: <HermesCompletionDto>[
+      HermesCompletionDto(text: '@file:src/main.py', display: 'main.py'),
+      HermesCompletionDto(
+        text: '@folder:src/models/',
+        display: 'models/',
+        meta: 'dir',
+      ),
+    ],
+  ),
+  'hermesCompletionDto': const HermesCompletionDto(
+    text: '@diff',
+    display: '@diff',
+    meta: 'git diff',
+  ),
+  'hermesCompletionsSlash': const HermesCompletions(
+    items: <HermesCompletionDto>[
+      HermesCompletionDto(text: 'list', display: 'list', meta: 'Checkpoints'),
+    ],
+    replaceFrom: 10,
+  ),
+  'hermesApprovalMode': const HermesApprovalModeDto(
+    available: true,
+    mode: 'smart',
+  ),
+  'hermesApprovalModeUnavailable': const HermesApprovalModeDto(),
+  'hermesApprovalModeSet': const HermesApprovalModeSet(
+    mode: 'manual',
+    connection: '0a1b2c3d:2',
   ),
   'hermesJobDtoScheduled': const HermesJobDto(
     id: 'j3',
@@ -4333,8 +4385,39 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       truncated: true,
     ),
     workingDirectory: '/home/u/projects/harbour',
+    sideTasks: <HermesSideTaskDto>[
+      HermesSideTaskDto(
+        id: 'btw_1a2b3c',
+        kind: 'btw',
+        prompt: 'Which day had the museum?',
+        running: false,
+        text: 'Day one, in the afternoon.',
+      ),
+      HermesSideTaskDto(
+        id: 'bg_4d5e6f',
+        kind: 'background',
+        prompt: 'List quiet beaches nearby',
+      ),
+    ],
   ),
   'hermesWorkEmpty': const HermesWork(chatId: 'local:hermes_s-4f2a'),
+  'hermesSideTaskFailed': const HermesSideTaskDto(
+    id: 'bg_7a8b9c',
+    kind: 'background',
+    prompt: 'Summarize the notes',
+    running: false,
+    text: 'error: the model is unavailable',
+    failed: true,
+  ),
+  'hermesSideTaskStart': const HermesSideTaskStart(
+    chatId: 'local:hermes_s-4f2a',
+    kind: 'btw',
+    text: 'Which day had the museum?',
+  ),
+  'hermesSideTaskRef': const HermesSideTaskRef(
+    chatId: 'local:hermes_s-4f2a',
+    taskId: 'btw_1a2b3c',
+  ),
   'hermesSubagent': const HermesSubagentDto(id: 'sa-3'),
   'hermesProcess': const HermesProcessDto(
     id: 'proc-2',
@@ -4965,6 +5048,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     agentChat: true,
     ownEffortControl: true,
   ),
+  'composerOptionsHermes': const ComposerOptions(
+    steer: true,
+    redirect: true,
+    hermesPaths: true,
+  ),
   'automationSummaryAgent': const AutomationSummary(
     id: 'task-agent',
     name: 'Nightly tidy',
@@ -5104,6 +5192,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'sendTurn': SendTurn.fromJson,
       'sendTurnCompare': SendTurn.fromJson,
       'steerTurn': SteerTurn.fromJson,
+      'steerTurnRedirect': SteerTurn.fromJson,
       'steerResult': SteerResult.fromJson,
       'sendTurnAccepted': SendTurnAccepted.fromJson,
       'turnStarted': TurnStarted.fromJson,
@@ -5332,6 +5421,15 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'hermesSkillDto': HermesSkillDto.fromJson,
       'hermesToolsetDto': HermesToolsetDto.fromJson,
       'hermesCatalog': HermesCatalog.fromJson,
+      'hermesCommandDto': HermesCommandDto.fromJson,
+      'hermesCompleteRequest': HermesCompleteRequest.fromJson,
+      'hermesCompleteRequestNew': HermesCompleteRequest.fromJson,
+      'hermesCompletions': HermesCompletions.fromJson,
+      'hermesCompletionDto': HermesCompletionDto.fromJson,
+      'hermesCompletionsSlash': HermesCompletions.fromJson,
+      'hermesApprovalMode': HermesApprovalModeDto.fromJson,
+      'hermesApprovalModeUnavailable': HermesApprovalModeDto.fromJson,
+      'hermesApprovalModeSet': HermesApprovalModeSet.fromJson,
       'hermesJobDtoScheduled': HermesJobDto.fromJson,
       'hermesJobsScheduling': HermesJobs.fromJson,
       'hermesJobEditDelivery': HermesJobEdit.fromJson,
@@ -5756,6 +5854,9 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'appleReportToolCall': AppleReport.fromJson,
       'hermesWorkWatch': HermesWorkWatch.fromJson,
       'hermesWork': HermesWork.fromJson,
+      'hermesSideTaskFailed': HermesSideTaskDto.fromJson,
+      'hermesSideTaskStart': HermesSideTaskStart.fromJson,
+      'hermesSideTaskRef': HermesSideTaskRef.fromJson,
       'hermesWorkEmpty': HermesWork.fromJson,
       'hermesSubagent': HermesSubagentDto.fromJson,
       'hermesProcess': HermesProcessDto.fromJson,
@@ -5853,6 +5954,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'setModelControl': SetModelControl.fromJson,
       'composerOptionsQuery': ComposerOptionsQuery.fromJson,
       'composerOptionsAgent': ComposerOptions.fromJson,
+      'composerOptionsHermes': ComposerOptions.fromJson,
       'automationSummaryAgent': AutomationSummary.fromJson,
       'automationDetailTerminal': AutomationDetail.fromJson,
       'automationFieldsTerminal': AutomationFields.fromJson,

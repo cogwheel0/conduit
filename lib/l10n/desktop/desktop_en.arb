@@ -6815,6 +6815,42 @@
   "@desktopPickerMinute": {
     "description": "Accessible name of the time picker's minute field (Windows and Linux)."
   },
+  "desktopHermesRedirect": "Redirect",
+  "@desktopHermesRedirect": {
+    "description": "Button beside Steer and Stop while a Hermes turn runs (Desktop Gateway): the running turn changes course to the typed text, keeping the work it has done so far. Hermes Desktop's Redirect."
+  },
+  "desktopHermesRedirectTooltip": "Change the running turn's course now, keeping its work so far",
+  "@desktopHermesRedirectTooltip": {
+    "description": "Tooltip of Redirect beside Steer while Hermes works: the turn drops its current plan for the typed text but keeps what it has already done."
+  },
+  "desktopHermesApprovalMode": "Approval Mode",
+  "@desktopHermesApprovalMode": {
+    "description": "Row in the model menu of a Hermes Desktop Gateway chat: when the agent asks before running something (Manual, Smart or Off). Title Case."
+  },
+  "desktopHermesApprovalManual": "Manual",
+  "@desktopHermesApprovalManual": {
+    "description": "Approval mode: the Hermes agent asks before every action that needs an approval."
+  },
+  "desktopHermesApprovalSmart": "Smart",
+  "@desktopHermesApprovalSmart": {
+    "description": "Approval mode: the Hermes agent judges each action and asks only when needed."
+  },
+  "desktopHermesSideQuestion": "Side Question",
+  "@desktopHermesSideQuestion": {
+    "description": "Title of the card above the composer for a /btw question: asked of a snapshot of the chat without interrupting the running turn. Title Case."
+  },
+  "desktopHermesBackgroundTask": "Background Task",
+  "@desktopHermesBackgroundTask": {
+    "description": "Title of the card above the composer for a /bg run: a prompt Hermes runs in a separate background session, whose answer comes back to this chat. Title Case."
+  },
+  "desktopHermesSideAnswering": "Answering…",
+  "@desktopHermesSideAnswering": {
+    "description": "Shown on a side question's card until Hermes answers it."
+  },
+  "desktopNoCommandsMatch": "No commands match.",
+  "@desktopNoCommandsMatch": {
+    "description": "Shown in the / menu of a Hermes chat when no command or skill matches what was typed."
+  },
   "desktopEditAnswerLabel": "Edit the answer",
   "@desktopEditAnswerLabel": {
     "description": "Accessibility label of the field that edits an answer in place (an answer's More › Edit)."

@@ -567,6 +567,17 @@ impl VersionStep {
     }
 }
 
+/// What a message typed while a Hermes turn runs does with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BusyMode {
+    /// Goes as the next message, after the turn.
+    Next,
+    /// Steers the turn after its next tool call.
+    Steer,
+    /// Changes the turn's course to it, keeping its work so far.
+    Redirect,
+}
+
 pub struct ChatStore {
     rpc: Rpc,
     subscribe: Subscribe,
@@ -1053,20 +1064,21 @@ impl ChatStore {
 
     // ── Hermes busy turn ────────────────────────────────────────────────
 
-    /// A message typed while Hermes works: steers the running turn, or goes
-    /// as the next message (`turns.steer`).
+    /// A message typed while Hermes works: steers the running turn,
+    /// redirects it, or goes as the next message (`turns.steer`).
     pub fn steer(
         &mut self,
         text: String,
         mentions: Vec<ComposerMentionDto>,
-        steer: bool,
+        mode: BusyMode,
         cx: &mut Context<Self>,
     ) -> Task<Result<SteerResult, RpcError>> {
         let call = self.rpc.call::<methods::TurnsSteer>(&SteerTurn {
             chat_id: self.chat_id.clone(),
             text,
             mentions,
-            steer,
+            steer: mode == BusyMode::Steer,
+            redirect: mode == BusyMode::Redirect,
         });
         cx.background_spawn(call)
     }

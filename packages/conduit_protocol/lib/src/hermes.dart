@@ -517,6 +517,36 @@ abstract class HermesToolsetDto with _$HermesToolsetDto {
       _$HermesToolsetDtoFromJson(json);
 }
 
+/// One row of a Hermes chat's `/` menu: a gateway command or a skill.
+@freezed
+abstract class HermesCommandDto with _$HermesCommandDto {
+  const factory HermesCommandDto({
+    /// Without its `/`.
+    required String name,
+    String? description,
+
+    /// A skill (the menu's Skills group), not one of Hermes' commands.
+    @Default(false) bool skill,
+
+    /// What the window does for it instead of sending it as a message, as
+    /// Hermes Desktop does (the core's `HermesSlashAction`, by name: `btw`,
+    /// `background`, `newChat`, `stop`, `undo`, `retry`, `steer`, `queue`,
+    /// `agents`, `compress`). Null: it is sent, and Hermes runs it.
+    String? action,
+
+    /// How the words after it are read: `options` (one of the gateway's
+    /// completions), `text` (free text) or `mixed`. Null when Hermes did
+    /// not say.
+    String? argumentMode,
+
+    /// Other names it answers to, without their `/`.
+    @Default(<String>[]) List<String> aliases,
+  }) = _HermesCommandDto;
+
+  factory HermesCommandDto.fromJson(Map<String, dynamic> json) =>
+      _$HermesCommandDtoFromJson(json);
+}
+
 /// Reply to `hermes.catalog`: the agent's skills and toolsets, and the
 /// `/` commands a Hermes chat's composer offers.
 @freezed
@@ -525,12 +555,97 @@ abstract class HermesCatalog with _$HermesCatalog {
     @Default(<HermesSkillDto>[]) List<HermesSkillDto> skills,
     @Default(<HermesToolsetDto>[]) List<HermesToolsetDto> toolsets,
 
-    /// What `/` lists in a Hermes chat, as on a phone: each sent as
-    /// `/<name> ` (a Desktop Gateway's command catalog, an API server's
-    /// skills). Empty when the server offers none.
-    @Default(<HermesSkillDto>[]) List<HermesSkillDto> commands,
+    /// What `/` lists in a Hermes chat: a Desktop Gateway's commands that
+    /// it offers to remote clients and that the window can do, then its
+    /// skills (an API server's skills only). Empty when the server offers
+    /// none.
+    @Default(<HermesCommandDto>[]) List<HermesCommandDto> commands,
   }) = _HermesCatalog;
 
   factory HermesCatalog.fromJson(Map<String, dynamic> json) =>
       _$HermesCatalogFromJson(json);
+}
+
+/// Params for `hermes.completeSlash` and `hermes.completePath`: what is
+/// typed, in the chat it is typed in.
+@freezed
+abstract class HermesCompleteRequest with _$HermesCompleteRequest {
+  const factory HermesCompleteRequest({
+    /// The open chat; null for a new one.
+    String? chatId,
+
+    /// `hermes.completeSlash`: the message so far (`/rollback di`).
+    /// `hermes.completePath`: the `@` word at the caret (`@file:src/ma`).
+    required String text,
+  }) = _HermesCompleteRequest;
+
+  factory HermesCompleteRequest.fromJson(Map<String, dynamic> json) =>
+      _$HermesCompleteRequestFromJson(json);
+}
+
+/// One completion a Desktop Gateway offers.
+@freezed
+abstract class HermesCompletionDto with _$HermesCompletionDto {
+  const factory HermesCompletionDto({
+    /// What replaces the typed word.
+    required String text,
+
+    /// What the menu shows.
+    required String display,
+
+    /// A short note beside it (`dir`, `attach file`); empty for none.
+    @Default('') String meta,
+  }) = _HermesCompletionDto;
+
+  factory HermesCompletionDto.fromJson(Map<String, dynamic> json) =>
+      _$HermesCompletionDtoFromJson(json);
+}
+
+/// Reply to `hermes.completeSlash` and `hermes.completePath`.
+@freezed
+abstract class HermesCompletions with _$HermesCompletions {
+  const factory HermesCompletions({
+    @Default(<HermesCompletionDto>[]) List<HermesCompletionDto> items,
+
+    /// `hermes.completeSlash`: where in the text (a UTF-16 offset) an
+    /// item's [HermesCompletionDto.text] goes, replacing the rest. Null
+    /// replaces the whole command word.
+    int? replaceFrom,
+  }) = _HermesCompletions;
+
+  factory HermesCompletions.fromJson(Map<String, dynamic> json) =>
+      _$HermesCompletionsFromJson(json);
+}
+
+/// Reply to `hermes.approvalMode.get` and `hermes.approvalMode.set`: when
+/// the agent asks before running something.
+@freezed
+abstract class HermesApprovalModeDto with _$HermesApprovalModeDto {
+  const factory HermesApprovalModeDto({
+    /// The gateway lets the mode be read and set from here (a session
+    /// authority, and an API server, do not).
+    @Default(false) bool available,
+
+    /// `manual`, `smart` or `off`; null while unavailable.
+    String? mode,
+  }) = _HermesApprovalModeDto;
+
+  factory HermesApprovalModeDto.fromJson(Map<String, dynamic> json) =>
+      _$HermesApprovalModeDtoFromJson(json);
+}
+
+/// Params for `hermes.approvalMode.set`.
+@freezed
+abstract class HermesApprovalModeSet with _$HermesApprovalModeSet {
+  const factory HermesApprovalModeSet({
+    /// `manual`, `smart` or `off`.
+    required String mode,
+
+    /// The Hermes connection the request was made under
+    /// (`HermesChanged.connection`): refused once another is in use.
+    String? connection,
+  }) = _HermesApprovalModeSet;
+
+  factory HermesApprovalModeSet.fromJson(Map<String, dynamic> json) =>
+      _$HermesApprovalModeSetFromJson(json);
 }

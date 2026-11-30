@@ -11,7 +11,14 @@ import 'package:conduit_core/features/hermes/services/hermes_backend_service.dar
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 
-enum HermesBusyTurnAction { steer, sendNext }
+enum HermesBusyTurnAction {
+  steer,
+  sendNext,
+
+  /// Changes the running turn's course to the text, keeping its work so
+  /// far (`session.redirect`); sent as the next message once no turn runs.
+  redirect,
+}
 
 final hermesBusyTurnControllerProvider = Provider<HermesBusyTurnController>(
   HermesBusyTurnController.new,
@@ -102,13 +109,15 @@ final class HermesBusyTurnController {
           await service.steer(sessionId, trimmed);
         case HermesBusyTurnAction.sendNext:
           await service.queue(sessionId, trimmed);
+        case HermesBusyTurnAction.redirect:
+          await service.redirect(sessionId, trimmed);
       }
     } on HermesSteerUncertain {
       if (stillOwned()) rethrow;
       return false;
     } catch (_) {
       DebugLogger.warning(
-        action == HermesBusyTurnAction.steer ? 'steer-failed' : 'queue-failed',
+        '${action.name}-failed',
         scope: 'hermes/desktop/composer',
       );
       return false;
