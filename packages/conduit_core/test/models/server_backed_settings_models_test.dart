@@ -170,6 +170,16 @@ void main() {
       check(about.enableAudioOutput).equals(true);
       check(about.sttEngine).equals('openai');
       check(about.ttsEngine).equals('openai');
+      // Older than statuses: it does not say.
+      check(about.enableUserStatus).isNull();
+    });
+
+    test('reads whether accounts may set a status (Open WebUI 0.13)', () {
+      ServerAboutInfo about(Object? flag) => ServerAboutInfo.fromJson({
+        'features': {'enable_user_status': flag},
+      });
+      check(about(true).enableUserStatus).equals(true);
+      check(about(false).enableUserStatus).equals(false);
     });
   });
 

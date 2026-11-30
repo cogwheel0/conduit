@@ -239,6 +239,17 @@ mixin _FoldersTagsApi on _ApiServiceBase {
     return _coerceRawMapList(response.data);
   }
 
+  /// GET `/api/v1/chats/shared`: one page ([page] from 1) of the chats this
+  /// user has made a link for, newest first, as `{id, chat_id, title,
+  /// share_id, updated_at, created_at}`. Open WebUI answers 60 to a page.
+  Future<List<Map<String, dynamic>>> getSharedChats({int page = 1}) async {
+    final response = await _dio.get(
+      '/api/v1/chats/shared',
+      queryParameters: {'page': page},
+    );
+    return _coerceRawMapList(response.data);
+  }
+
   /// POST `/api/v1/chats/tags`: the chats carrying tag [name], newest first,
   /// as `{id, title, updated_at, created_at}`.
   Future<List<Map<String, dynamic>>> getChatsByTag(
