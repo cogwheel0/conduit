@@ -9,6 +9,7 @@ import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/models/hermes_toolset.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/hermes/services/hermes_stream_parser.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:test/test.dart';
 
 /// These fixtures are real responses captured from a live Hermes Agent server
@@ -246,5 +247,133 @@ void main() {
     check(events.whereType<HermesTokenDelta>().single.content).equals('hello');
     check(events.whereType<HermesFinalOutput>().single.text).equals('hello');
     check(events.last).isA<HermesRunDone>();
+  });
+
+  group('message ids across reads', () {
+    ChatMessage message(
+      String id,
+      String role,
+      String text, {
+      String? error,
+    }) => ChatMessage(
+          id: id,
+          role: role,
+          content: text,
+          timestamp: DateTime.utc(2026, 11, 11),
+          error: error == null ? null : ChatMessageError(content: error),
+        );
+
+    test('a chat read again keeps its names turn by turn, for Retry', () {
+      // The chat's scope: one answer a turn, the last one a live failure.
+      final scope = <ChatMessage>[
+        message('q1', 'user', 'Make a plan for the picnic'),
+        message('a1', 'assistant', 'The plan is drafted.'),
+        message('q2', 'user', 'Book the ferry'),
+        message('a2', 'assistant', '', error: 'Rate limit exceeded'),
+      ];
+      // Hermes' record: a row a tool step, and the row it closes a failed
+      // turn with (its own notice).
+      final read = <ChatMessage>[
+        message('r1', 'user', 'Make a plan for the picnic'),
+        message('r2', 'assistant', ''),
+        message('r3', 'assistant', ''),
+        message('r4', 'assistant', 'The plan is drafted.'),
+        message('r5', 'user', 'Book the ferry'),
+        message(
+          'r6',
+          'assistant',
+          'The provider is rate limiting requests.',
+          error: 'Rate limit exceeded',
+        ),
+      ];
+      // The questions and answers keep the scope's names; the steps, the
+      // last read's.
+      final earlier = <ChatMessage>[
+        message('q1', 'user', 'Make a plan for the picnic'),
+        message('s1', 'assistant', ''),
+        message('s2', 'assistant', ''),
+        message('a1', 'assistant', 'The plan is drafted.'),
+      ];
+      check(
+        keepHermesMessageIds(read, scope, earlier: earlier).map((m) => m.id),
+      ).deepEquals(['q1', 's1', 's2', 'a1', 'q2', 'a2']);
+      // Read again with nothing new: the same names.
+      final named = keepHermesMessageIds(read, scope, earlier: earlier);
+      check(
+        keepHermesMessageIds(read, named).map((m) => m.id),
+      ).deepEquals(named.map((m) => m.id));
+      // Where a question differs, the turns no longer line up.
+      final edited = <ChatMessage>[
+        ...read.take(4),
+        message('r5', 'user', 'Book the train'),
+        read[5],
+      ];
+      check(
+        keepHermesMessageIds(edited, scope).map((m) => m.id).skip(4),
+      ).deepEquals(['r5', 'r6']);
+    });
+
+    // The gateway's rows carry integer ids, which the mapper does not keep:
+    // each read names every message anew. A chat read again while it shows
+    // the same turns keeps the names on screen, so its pinned prompt, rows
+    // and scroll anchor are the same messages after the read.
+    test('a transcript read again keeps the ids the chat shows', () {
+      Map<String, dynamic> row(int id, String role, String text) => {
+        'id': id,
+        'session_id': 'session-1',
+        'role': role,
+        'content': text,
+        'message_uid': 'uid-$id',
+      };
+      final raw = [
+        row(41, 'user', 'Which knot ties a kite line?'),
+        row(42, 'assistant', 'A bowline holds well.'),
+        row(43, 'user', 'Which knot ties a kite line?'),
+        row(44, 'assistant', 'A bowline, tied twice.'),
+      ];
+      final first = hermesMessagesToChatMessages(raw);
+      final second = hermesMessagesToChatMessages(raw);
+      check(
+        second.map((m) => m.id),
+      ).not((ids) => ids.deepEquals(first.map((m) => m.id)));
+
+      // On screen: the turns sent here (two with the same question), the
+      // second answer as it streamed, and a decision card added after the
+      // read.
+      final shown = <ChatMessage>[
+        message('sent-q1', 'user', 'Which knot ties a kite line?'),
+        message('sent-a1', 'assistant', 'A bowline holds well.'),
+        message('sent-q2', 'user', 'Which knot ties a kite line?'),
+        message('sent-a2', 'assistant', 'A bowline, tied'),
+        message('card-1', 'assistant', '').copyWith(
+          metadata: const {'restoredDesktopDecision': true},
+        ),
+      ];
+      check(
+        keepShownHermesMessageIds(second, shown).map((m) => m.id),
+      ).deepEquals(['sent-q1', 'sent-a1', 'sent-q2', 'sent-a2']);
+
+      // A turn sent from elsewhere comes after them, under its own ids.
+      final longer = hermesMessagesToChatMessages([
+        ...raw,
+        row(45, 'user', 'And to join two lines?'),
+        row(46, 'assistant', 'A double fisherman.'),
+      ]);
+      final kept = keepShownHermesMessageIds(longer, shown);
+      check(
+        kept.take(4).map((m) => m.id),
+      ).deepEquals(['sent-q1', 'sent-a1', 'sent-q2', 'sent-a2']);
+      check(
+        kept.skip(4).map((m) => m.id),
+      ).deepEquals(longer.skip(4).map((m) => m.id));
+
+      // The last turn undone elsewhere: what remains keeps its ids, and the
+      // undone prompt is not given to anything.
+      final shorter = keepShownHermesMessageIds(
+        hermesMessagesToChatMessages(raw.take(2).toList()),
+        shown,
+      );
+      check(shorter.map((m) => m.id)).deepEquals(['sent-q1', 'sent-a1']);
+    });
   });
 }

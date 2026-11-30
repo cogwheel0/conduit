@@ -1018,3 +1018,106 @@ Map<String, dynamic> _imageFileDescriptor(String url) {
   }
   return descriptor;
 }
+
+/// [read], a chat's transcript read again while it shows [shown], with the
+/// ids [shown] gives the same messages: reading the same turns again
+/// changes nothing keyed on them (the rows, the pinned prompt, a scroll
+/// anchor). Decision cards and a running reply's placeholder are added to
+/// a read afterwards, not rows of it, so they name nothing here.
+List<ChatMessage> keepShownHermesMessageIds(
+  List<ChatMessage> read,
+  List<ChatMessage> shown,
+) => keepHermesMessageIds(read, [
+  for (final message in shown)
+    if (message.metadata?['restoredDesktopDecision'] != true &&
+        !isRestoredHermesDesktopRunningPlaceholder(message))
+      message,
+]);
+
+/// [read] with the names its messages already have: [known]'s (the
+/// chat scope's, or the last read), then [earlier]'s (the read before)
+/// for what [known] does not name. Each read of a transcript names its
+/// messages anew ([hermesMessagesToChatMessages] keeps no row id), and a
+/// turn that used tools is several rows in its record (a step each)
+/// but one answer in a chat scope, so names are kept turn by turn:
+///
+/// * turns line up by their question, until a question differs;
+/// * a turn's last row is its answer, the one a chat acts on (Retry,
+///   Branch from Here), and keeps the answer's name;
+/// * in turns of as many rows, the earlier rows keep theirs where they
+///   say the same (or both are failed answers: the scope's carries the
+///   live failure, Hermes's record its own notice).
+///
+/// A name the read already uses is never given to another message.
+List<ChatMessage> keepHermesMessageIds(
+  List<ChatMessage> read,
+  List<ChatMessage>? known, {
+  List<ChatMessage>? earlier,
+}) {
+  final out = List<ChatMessage>.of(read);
+  final named = <int>{};
+  void keep(List<ChatMessage>? source) {
+    if (source == null || source.isEmpty) return;
+    final taken = <String>{for (final m in out) m.id};
+    final ours = _hermesTurns(out);
+    final theirs = _hermesTurns(source);
+    for (var k = 0; k < ours.length && k < theirs.length; k++) {
+      final (askedHere, rowsHere) = ours[k];
+      final (askedThere, rowsThere) = theirs[k];
+      if ((askedHere == null) != (askedThere == null)) break;
+      if (askedHere != null &&
+          out[askedHere].content.trim() !=
+              source[askedThere!].content.trim()) {
+        break;
+      }
+      final pairs = <(int, int, bool)>[
+        if (askedHere != null) (askedHere, askedThere!, false),
+        if (rowsHere.length == rowsThere.length)
+          for (var i = 0; i < rowsHere.length - 1; i++)
+            (rowsHere[i], rowsThere[i], true),
+        if (rowsHere.isNotEmpty && rowsThere.isNotEmpty)
+          (rowsHere.last, rowsThere.last, false),
+      ];
+      for (final (here, there, strict) in pairs) {
+        if (named.contains(here)) continue;
+        final name = source[there].id;
+        if (out[here].id == name) {
+          named.add(here);
+          continue;
+        }
+        if (taken.contains(name) || out[here].role != source[there].role) {
+          continue;
+        }
+        if (strict && !_hermesSaysTheSame(out[here], source[there])) {
+          continue;
+        }
+        out[here] = out[here].copyWith(id: name);
+        taken.add(name);
+        named.add(here);
+      }
+    }
+  }
+
+  keep(known);
+  keep(earlier);
+  return out;
+}
+
+bool _hermesSaysTheSame(ChatMessage a, ChatMessage b) =>
+    a.content.trim() == b.content.trim() ||
+    (a.error != null && b.error != null);
+
+/// [messages] as turns: each question's index (null for replies before
+/// any) and its replies' indices.
+List<(int?, List<int>)> _hermesTurns(List<ChatMessage> messages) {
+  final turns = <(int?, List<int>)>[];
+  for (final (i, m) in messages.indexed) {
+    if (m.role == 'user') {
+      turns.add((i, <int>[]));
+    } else if (m.role == 'assistant') {
+      if (turns.isEmpty) turns.add((null, <int>[]));
+      turns.last.$2.add(i);
+    }
+  }
+  return turns;
+}
