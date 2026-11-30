@@ -477,6 +477,19 @@ impl MainWindow {
         self.sidebar.update(cx, |s, cx| s.focus_search(window, cx));
     }
 
+    /// The sidebar's search for `query` (Tags…'s Show conversations
+    /// tagged), the sidebar shown first.
+    pub fn search_chats(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.shows_main(cx) {
+            return;
+        }
+        if !self.layout.read(cx).state.sidebar_visible {
+            self.layout.update(cx, |l, cx| l.toggle_sidebar(cx));
+        }
+        self.sidebar
+            .update(cx, |s, cx| s.search_for(query, window, cx));
+    }
+
     /// File › New Folder: the sidebar shown first, then a new folder named
     /// in place at the top of its Folders.
     pub fn new_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {

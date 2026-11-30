@@ -11,7 +11,7 @@ use conduit_components::views::kit::{Button, setting_row};
 use conduit_components::views::settings::settings_section;
 use conduit_protocol::{
     ChatDataSummary, DataActionResult, DataDeleteAll, DataExportRequest, DataImportRequest,
-    NoParams, methods,
+    NoParams, NoticeLevel, SharedChatDto, methods,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -49,6 +49,12 @@ pub struct DataControlsPane {
     pub load_failed: bool,
     pub busy: bool,
     pub outcome: Option<Outcome>,
+    /// The chats the account has made a link for, with the account they
+    /// were read for; none where they cannot be listed (LibreChat, or no
+    /// account).
+    pub shared: Option<(Option<String>, Vec<SharedChatDto>)>,
+    /// Links being deleted.
+    pub unsharing: std::collections::HashSet<String>,
 }
 
 impl DataControlsPane {
@@ -59,6 +65,8 @@ impl DataControlsPane {
             load_failed: false,
             busy: false,
             outcome: None,
+            shared: None,
+            unsharing: Default::default(),
         };
         this.refresh(window, cx);
         this
@@ -92,6 +100,124 @@ impl DataControlsPane {
     pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let call = self.rpc(cx).call::<methods::DataSummary>(&NoParams);
         self.load(call, window, cx);
+        self.load_shared(cx);
+    }
+
+    /// `chats.shared`, for the account in use now.
+    fn load_shared(&mut self, cx: &mut Context<Self>) {
+        let account = self.account(cx);
+        let call = self.stores.chat_list.read(cx).shared(cx);
+        cx.spawn(async move |this: WeakEntity<Self>, cx| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                s.shared = match result {
+                    Ok(list) => Some((account, list.chats)),
+                    Err(e) => {
+                        log::warn!("chats.shared: {e}");
+                        None
+                    }
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The shared chats to show: those read for the account in use.
+    pub fn shared_now(&self, cx: &App) -> Option<&[SharedChatDto]> {
+        let (account, chats) = self.shared.as_ref()?;
+        (*account == self.account(cx)).then_some(chats.as_slice())
+    }
+
+    /// Copy Link on a shared chat's row.
+    pub fn copy_shared_link(&mut self, url: &str, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(url.to_string()));
+        let text = cx.l10n().desktop_share_link_copied();
+        self.stores
+            .toasts
+            .update(cx, |t, cx| t.show(NoticeLevel::Success, text, cx));
+    }
+
+    /// Delete on a shared chat's row: its link goes, and the row with it.
+    /// Only for the account the list was read for.
+    pub fn unshare(&mut self, chat_id: &str, cx: &mut Context<Self>) {
+        if self.shared_now(cx).is_none() || !self.unsharing.insert(chat_id.to_string()) {
+            return;
+        }
+        let id = chat_id.to_string();
+        let task = self.stores.chat_list.update(cx, |c, cx| c.unshare(&id, cx));
+        cx.notify();
+        let toasts = self.stores.toasts.clone();
+        cx.spawn(async move |this: WeakEntity<Self>, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |s, cx| {
+                s.unsharing.remove(&id);
+                // A failure is the list store's to say.
+                if result.is_ok() {
+                    if let Some((_, chats)) = &mut s.shared {
+                        chats.retain(|c| c.chat_id != id);
+                    }
+                    let text = cx.l10n().shared_link_deleted();
+                    toasts.update(cx, |t, cx| t.show(NoticeLevel::Success, text, cx));
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Shared Chats: each with Copy Link and Delete, or that there are
+    /// none.
+    fn shared_section(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let chats = self.shared_now(cx)?.to_vec();
+        let l10n = cx.l10n().clone();
+        let view = cx.entity().downgrade();
+        let rows: Vec<AnyElement> = if chats.is_empty() {
+            vec![setting_row(l10n.desktop_shared_chats_none(), None, div(), cx).into_any_element()]
+        } else {
+            chats
+                .iter()
+                .enumerate()
+                .map(|(ix, chat)| {
+                    let title = if chat.title.trim().is_empty() {
+                        l10n.new_chat()
+                    } else {
+                        chat.title.clone()
+                    };
+                    let busy = self.busy || self.unsharing.contains(&chat.chat_id);
+                    let copy = chat.url.clone().map(|url| {
+                        let view = view.clone();
+                        Button::new(("shared-copy", ix), l10n.copy_link())
+                            .disabled(busy)
+                            .on_click(Rc::new(move |_, _, cx| {
+                                let _ = view.update(cx, |v, cx| v.copy_shared_link(&url, cx));
+                            }))
+                    });
+                    let delete = {
+                        let view = view.clone();
+                        let id = chat.chat_id.clone();
+                        Button::new(("shared-delete", ix), l10n.delete())
+                            .disabled(busy)
+                            .on_click(Rc::new(move |_, _, cx| {
+                                let _ = view.update(cx, |v, cx| v.unshare(&id, cx));
+                            }))
+                    };
+                    let controls = div()
+                        .id(("shared-row", ix))
+                        .flex()
+                        .gap(px(8.))
+                        .role(gpui_kit::Role::Group)
+                        .aria_label(SharedString::from(title.clone()))
+                        .children(copy)
+                        .child(delete);
+                    setting_row(title, None, controls, cx).into_any_element()
+                })
+                .collect()
+        };
+        Some(
+            settings_section(l10n.desktop_shared_chats_section(), None, rows, cx)
+                .into_any_element(),
+        )
     }
 
     fn load(
@@ -665,6 +791,9 @@ impl Render for DataControlsPane {
             )
             .into_any_element(),
         );
+        if let Some(shared) = self.shared_section(cx) {
+            sections.push(shared);
+        }
         if let Some(outcome) = &self.outcome {
             sections
                 .push(forms::form_note(outcome.text.clone(), outcome.ok, cx).into_any_element());
@@ -687,6 +816,76 @@ mod tests {
             "available": true, "canExport": true, "canImport": true, "canDelete": true,
         }))
         .unwrap()
+    }
+
+    /// Shared Chats lists the account's links; Delete takes one off the
+    /// list once its link is gone, and a list read for another account is
+    /// never shown.
+    #[gpui_kit::test]
+    fn shared_chats_are_listed_and_unshared_for_their_account(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::DataSummary>(summary());
+        daemon.returns::<methods::ChatsShared>(conduit_protocol::SharedChatList {
+            chats: vec![
+                SharedChatDto {
+                    chat_id: "c1".into(),
+                    title: "Seed swap".into(),
+                    url: Some("https://chat.example.org/s/s1".into()),
+                    updated_at_ms: 1,
+                },
+                SharedChatDto {
+                    chat_id: "c2".into(),
+                    title: String::new(),
+                    url: None,
+                    updated_at_ms: 2,
+                },
+            ],
+        });
+        daemon.returns::<methods::ChatsUnshare>(conduit_protocol::ChatShare {
+            chat_id: "c1".into(),
+            share_id: None,
+            url: None,
+            audience: None,
+        });
+        let scratch = std::env::temp_dir().join(format!("conduit-shared-{}", std::process::id()));
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        stores.accounts.update(cx, |a, cx| {
+            a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
+        });
+        let s = stores.clone();
+        let (view, vcx) =
+            cx.add_window_view(move |window, cx| DataControlsPane::new(s, window, cx));
+        vcx.run_until_parked();
+        let listed = |vcx: &mut gpui_kit::VisualTestContext| {
+            view.read_with(vcx, |p, cx| {
+                p.shared_now(cx)
+                    .map(|c| c.iter().map(|c| c.chat_id.clone()).collect::<Vec<_>>())
+            })
+        };
+        assert_eq!(listed(vcx), Some(vec!["c1".to_string(), "c2".to_string()]));
+        view.update(vcx, |p, cx| p.unshare("c1", cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::ChatsUnshare>(),
+            [serde_json::json!({"id": "c1"})]
+        );
+        assert_eq!(listed(vcx), Some(vec!["c2".to_string()]));
+        stores.accounts.update(vcx, |a, cx| {
+            a.adopt(
+                list(vec![
+                    account("a", "Avery", false, true),
+                    account("b", "Blake", true, true),
+                ]),
+                cx,
+            )
+        });
+        assert_eq!(listed(vcx), None, "Avery's links shown to Blake");
+        view.update(vcx, |p, cx| p.unshare("c2", cx));
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::ChatsUnshare>().len(), 1);
     }
 
     #[gpui_kit::test]

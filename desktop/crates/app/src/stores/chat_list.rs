@@ -26,8 +26,8 @@ use conduit_daemon::{RpcError, RpcMethod};
 use conduit_protocol::{
     ArchivedVisibility, BulkChatAction, BulkChats, ChatList, ChatRef, ChatSearchQuery,
     ChatSearchResults, ChatShare, ChatSummary, ChatTree, ChatView, CreateFolder, Event, FolderRef,
-    FolderSummary, MoveChat, NoParams, RenameChat, RenameFolder, SetChatFlag, ShownChat, SyncState,
-    events, methods,
+    FolderSummary, MoveChat, NoParams, RenameChat, RenameFolder, SetChatFlag, SharedChatList,
+    ShownChat, SyncState, TagList, events, methods,
 };
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
@@ -69,6 +69,8 @@ pub enum ChatAction {
     MarkUnread(bool),
     GenerateTitle,
     Export,
+    /// Tagging a chat, or taking a tag off.
+    Tag,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1081,6 +1083,54 @@ impl ChatListStore {
                 chat_id: id.into(),
                 format,
             });
+        cx.background_spawn(call)
+    }
+
+    /// `chats.tags.all`: every tag the account has, by name.
+    pub fn all_tags(&self, cx: &App) -> Task<Result<TagList, RpcError>> {
+        let call = self.rpc.call::<methods::ChatsTagsAll>(&NoParams);
+        cx.background_spawn(call)
+    }
+
+    /// Tags `id` with `name` (`add`), or takes that tag off. The answer is
+    /// the chat's tags; the daemon says `chats.changed`, so the list
+    /// follows. A failure is reported ([`ChatAction::Tag`]).
+    pub fn tag(
+        &mut self,
+        id: &str,
+        name: &str,
+        add: bool,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<TagList, RpcError>> {
+        let edit = conduit_protocol::ChatTagEdit {
+            chat_id: id.into(),
+            name: name.into(),
+        };
+        let call: futures::future::BoxFuture<'static, Result<TagList, RpcError>> = if add {
+            Box::pin(self.rpc.call::<methods::ChatsTagsAdd>(&edit))
+        } else {
+            Box::pin(self.rpc.call::<methods::ChatsTagsRemove>(&edit))
+        };
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            if let Err(error) = &result {
+                log::warn!("chats.tags: {error}");
+                this.update(cx, |_, cx| {
+                    cx.emit(ChatListEvent::Failed {
+                        action: ChatAction::Tag,
+                        error: error.clone(),
+                        retry: None,
+                    })
+                })
+                .ok();
+            }
+            result
+        })
+    }
+
+    /// `chats.shared`: the chats the account has made a link for.
+    pub fn shared(&self, cx: &App) -> Task<Result<SharedChatList, RpcError>> {
+        let call = self.rpc.call::<methods::ChatsShared>(&NoParams);
         cx.background_spawn(call)
     }
 

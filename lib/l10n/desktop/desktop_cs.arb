@@ -2021,5 +2021,15 @@
     "description": "Heading in the message box's + menu above the tools and terminals the user's own computers offer through Tether (Open WebUI 0.13.4 and later), in Title Case as Mac menu headings are."
   },
   "desktopPickerHour": "Hodina",
-  "desktopPickerMinute": "Minuta"
+  "desktopPickerMinute": "Minuta",
+  "desktopTagsNone": "Žádné štítky",
+  "desktopTagsOther": "Další štítky",
+  "desktopSharedChatsSection": "Sdílené chaty",
+  "desktopSharedChatsNone": "Nemáte žádné sdílené chaty.",
+  "desktopStatusEmoji": "Emoji",
+  "desktopStatusMessage": "Zpráva",
+  "desktopStatusPlaceholder": "Co máte na mysli?",
+  "desktopSetStatus": "Nastavit stav",
+  "desktopClearStatus": "Vymazat stav",
+  "desktopStatusUpdated": "Stav byl aktualizován."
 }

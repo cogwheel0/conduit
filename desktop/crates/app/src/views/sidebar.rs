@@ -131,6 +131,8 @@ pub enum ChatCommand {
     MarkUnread,
     MarkRead,
     GenerateTitle,
+    /// Tags…: the chat's tags, to add and take off.
+    Tags,
     /// Export › Backup (JSON)… or Transcript (Markdown)….
     Export(conduit_protocol::ChatExportFormat),
     /// Duplicate Chat: a LibreChat chat copied whole, on its server.
@@ -2674,6 +2676,16 @@ impl SidebarView {
         }
     }
 
+    /// Searches for `query`, as if typed in the search field.
+    pub fn search_for(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.search
+            .update(cx, |s, cx| s.set_value(query.to_string(), window, cx));
+        let query = query.to_string();
+        self.stores
+            .chat_list
+            .update(cx, |c, cx| c.set_query(query, cx));
+    }
+
     /// The search field's ⓧ (or Esc): empties it, the list back.
     pub fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search.update(cx, |s, cx| s.set_value("", window, cx));
@@ -3227,6 +3239,12 @@ impl SidebarView {
         if offered.generate_title {
             items.push((l.generate_title(), ChatCommand::GenerateTitle));
         }
+        if offered.tags {
+            items.push((
+                format!("{}…", l.desktop_workspace_model_tags()),
+                ChatCommand::Tags,
+            ));
+        }
         if offered.share {
             items.push((l.desktop_share_chat_sheet(), ChatCommand::Share));
         }
@@ -3368,6 +3386,9 @@ impl SidebarView {
                 .detach();
             }
             ChatCommand::GenerateTitle => self.generate_title(&id, cx),
+            ChatCommand::Tags => {
+                crate::views::chat::tags_sheet::open(id, window, cx);
+            }
             ChatCommand::Duplicate => self.duplicate(&id, cx),
             ChatCommand::Export(format) => {
                 crate::views::chat::export::export(id, format, window, cx)
@@ -4911,6 +4932,44 @@ mod selection_tests {
         assert!(daemon.calls::<methods::ChatsRename>().is_empty());
     }
 
+    /// Tags… is offered where the core says the chat keeps tags (an Open
+    /// WebUI chat), after Generate Title and before Share Chat…, and never
+    /// on a chat without them.
+    #[gpui_kit::test]
+    fn tags_are_offered_only_on_a_chat_that_keeps_them(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let now = Local::now().timestamp_millis();
+        let list: conduit_protocol::ChatList = serde_json::from_value(serde_json::json!({
+            "chats": [
+                {"id": "owui", "title": "Tide tables", "updatedAtMs": now,
+                 "menu": {"share": true, "generateTitle": true, "tags": true}},
+                {"id": "direct", "title": "Bread starter", "updatedAtMs": now - 1},
+            ],
+        }))
+        .unwrap();
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsList>(list);
+        let (stores, view, vcx) = bench_on(daemon, cx);
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        let labels = |id: &str, vcx: &mut VisualTestContext| -> Vec<String> {
+            view.read_with(vcx, |s, cx| {
+                let chat = s.stores.chat_list.read(cx).find(id).cloned().unwrap();
+                s.menu_items(&chat, cx)
+                    .into_iter()
+                    .map(|(l, _)| l)
+                    .collect()
+            })
+        };
+        let owui = labels("owui", vcx);
+        let at = |t: &str| owui.iter().position(|l| l == t);
+        assert!(at("Tags…").is_some(), "{owui:?}");
+        assert!(at("Generate Title") < at("Tags…"), "{owui:?}");
+        assert!(at("Tags…") < at("Share Chat…"), "{owui:?}");
+        let direct = labels("direct", vcx);
+        assert!(!direct.iter().any(|l| l == "Tags…"), "{direct:?}");
+    }
+
     /// With chats chosen, the Chat menu greys what the selection would
     /// swallow (Rename… and the other commands for one chat: a selection
     /// never falls through to the open chat), and keeps what acts on all
@@ -4937,6 +4996,7 @@ mod selection_tests {
                     mark_unread: true,
                     generate_title: true,
                     export: true,
+                    tags: true,
                 },
                 branches: false,
             }),
