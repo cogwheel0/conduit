@@ -317,6 +317,8 @@ pub enum Hint {
     NoResults,
     /// The search index may still be missing chats.
     SearchIncomplete,
+    /// The Hermes sessions could not be searched.
+    HermesSearchFailed,
     /// The list or the search could not be had.
     Failed,
 }

@@ -181,18 +181,8 @@ pub fn run(stores: &Stores, id: &str, command: HermesCommand, window: &mut Windo
     match command {
         HermesCommand::Pin => set_flags(stores, update(Some(true), None, None), cx),
         HermesCommand::Unpin => set_flags(stores, update(Some(false), None, None), cx),
-        HermesCommand::MarkRead => {
-            stores
-                .areas
-                .update(cx, |a, _| a.hermes_marked_unread_here(id, false));
-            set_flags(stores, read(false), cx)
-        }
-        HermesCommand::MarkUnread => {
-            stores
-                .areas
-                .update(cx, |a, _| a.hermes_marked_unread_here(id, true));
-            set_flags(stores, read(true), cx)
-        }
+        HermesCommand::MarkRead => set_flags(stores, read(false), cx),
+        HermesCommand::MarkUnread => set_flags(stores, read(true), cx),
         HermesCommand::Export => crate::views::chat::export::export(
             hermes_chat_id(id),
             conduit_protocol::ChatExportFormat::Json,
@@ -210,10 +200,13 @@ pub fn run(stores: &Stores, id: &str, command: HermesCommand, window: &mut Windo
     }
 }
 
-/// Pins, archives or hides a session, or undoes one of them.
+/// Pins, archives, hides or marks a session, or undoes one of them. A mark
+/// counts here once the gateway kept it: a refused one leaves the session
+/// as it was.
 fn set_flags(stores: &Stores, update: HermesSessionUpdate, cx: &mut App) {
     let hid = update.hidden == Some(true);
     let unhid = update.hidden == Some(false);
+    let marked = update.unread.map(|unread| (update.id.clone(), unread));
     let call = stores
         .connection
         .read(cx)
@@ -225,6 +218,9 @@ fn set_flags(stores: &Stores, update: HermesSessionUpdate, cx: &mut App) {
         cx.update(|cx| match result {
             Ok(sessions) => {
                 stores.areas.update(cx, |a, cx| {
+                    if let Some((id, unread)) = &marked {
+                        a.hermes_marked_unread_here(id, *unread);
+                    }
                     a.adopt_hermes(sessions, cx);
                     if hid || unhid {
                         a.refresh_hermes_hidden(cx);
@@ -628,6 +624,16 @@ mod tests {
             daemon.calls::<methods::HermesSessionsUpdate>(),
             vec![serde_json::json!({"id": "s1", "unread": true})]
         );
+        stores
+            .areas
+            .read_with(vcx, |a, _| assert!(a.hermes_unread_while_open("s1")));
+        // A Mark as Read the gateway refuses leaves the dot.
+        daemon.once::<methods::HermesSessionsUpdate>(Err(conduit_daemon::protocol::error(
+            "rpc.serverError",
+            "refused",
+        )));
+        vcx.update(|window, cx| run(&stores, "s1", HermesCommand::MarkRead, window, cx));
+        vcx.run_until_parked();
         stores
             .areas
             .read_with(vcx, |a, _| assert!(a.hermes_unread_while_open("s1")));

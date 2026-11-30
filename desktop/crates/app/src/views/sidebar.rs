@@ -1517,7 +1517,7 @@ impl SidebarView {
             working: session.running,
             reduce_motion: cx.reduce_motion(),
             status: Some(l.desktop_chat_running().into()),
-            unread: self.hermes_shows_unread(session, &key, cx),
+            unread: self.hermes_shows_unread(session, cx),
             unread_spoken: Some(l.desktop_unread().into()),
             ..Default::default()
         };
@@ -1560,10 +1560,7 @@ impl SidebarView {
             .on_hover(self.hover_listener(id, cx))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.cursor = Some(KeyRow::Item(item.clone()));
-                let item = item.clone();
-                this.stores
-                    .navigation
-                    .update(cx, |n, cx| n.open_item(item, cx));
+                this.open_hermes_item(item.clone(), cx);
             }))
             .on_mouse_down(
                 MouseButton::Right,
@@ -1591,9 +1588,11 @@ impl SidebarView {
     /// A Hermes session's unread dot, kept on the gateway: not on the
     /// session that is open (it is read while on screen), unless it was
     /// marked unread here.
-    fn hermes_shows_unread(&self, session: &HermesSessionDto, key: &KeyRow, cx: &App) -> bool {
+    fn hermes_shows_unread(&self, session: &HermesSessionDto, cx: &App) -> bool {
+        let open = self.stores.navigation.read(cx).selected_item()
+            == Some(&AreaItem::HermesSession(session.id.clone()));
         session.unread == Some(true)
-            && (!self.is_selection(key)
+            && (!open
                 || self
                     .stores
                     .areas
@@ -2875,10 +2874,7 @@ impl SidebarView {
                     // only: passing over it makes nothing.
                     && !matches!(item, AreaItem::HermesBot(_))
                 {
-                    let item = item.clone();
-                    self.stores
-                        .navigation
-                        .update(cx, |n, cx| n.open_item(item, cx));
+                    self.open_hermes_item(item.clone(), cx);
                 }
                 self.cursor = Some(row);
             }
@@ -4587,6 +4583,7 @@ fn hint_text(hint: Hint, l: &L10n) -> String {
         Hint::Syncing => l.desktop_syncing(),
         Hint::NoResults => l.desktop_search_no_results(),
         Hint::SearchIncomplete => l.desktop_search_incomplete(),
+        Hint::HermesSearchFailed => l.desktop_hermes_sessions_failed(),
         Hint::Failed => l.desktop_action_failed(),
     }
 }
@@ -4716,11 +4713,19 @@ fn build_rows(store: &ChatListStore, has_account: bool, now: &DateTime<Local>) -
         match current {
             Some(results) => {
                 rows.extend(results.hits.iter().cloned().map(SidebarItem::SearchHit));
-                if results.hits.is_empty() && results.complete {
+                // "No results" waits for the Hermes sessions too.
+                if results.hits.is_empty()
+                    && results.complete
+                    && !store.searching
+                    && !store.hermes_search_failed
+                {
                     rows.push(SidebarItem::Hint(Hint::NoResults));
                 }
                 if !results.complete {
                     rows.push(SidebarItem::Hint(Hint::SearchIncomplete));
+                }
+                if store.hermes_search_failed {
+                    rows.push(SidebarItem::Hint(Hint::HermesSearchFailed));
                 }
             }
             None if !store.searching && store.search_error.is_some() => {
@@ -5423,11 +5428,13 @@ mod selection_tests {
             n.open_item(AreaItem::HermesSession("s1".into()), cx)
         });
         vcx.run_until_parked();
+        // The keyboard on another row: the open session is still read.
+        view.update(vcx, |s, _| {
+            s.list_focused = true;
+            s.cursor = Some(KeyRow::Item(AreaItem::HermesSession("s2".into())));
+        });
         view.read_with(vcx, |s, cx| {
-            let dot = |session: &HermesSessionDto| {
-                let key = KeyRow::Item(AreaItem::HermesSession(session.id.clone()));
-                s.hermes_shows_unread(session, &key, cx)
-            };
+            let dot = |session: &HermesSessionDto| s.hermes_shows_unread(session, cx);
             assert!(
                 !dot(&session("s1", Some(true))),
                 "the session on screen shows Unread"
@@ -5446,12 +5453,18 @@ mod selection_tests {
             .areas
             .update(vcx, |a, _| a.hermes_marked_unread_here("s1", true));
         view.read_with(vcx, |s, cx| {
-            let key = KeyRow::Item(AreaItem::HermesSession("s1".into()));
             assert!(
-                s.hermes_shows_unread(&session("s1", Some(true)), &key, cx),
+                s.hermes_shows_unread(&session("s1", Some(true)), cx),
                 "a session marked unread here lost its dot while on screen"
             );
         });
+        // Opened again (its row, or Return on it): read again.
+        view.update(vcx, |s, cx| {
+            s.open_hermes_item(AreaItem::HermesSession("s1".into()), cx)
+        });
+        stores
+            .areas
+            .read_with(vcx, |a, _| assert!(!a.hermes_unread_while_open("s1")));
     }
 
     /// A Hermes session a search found opens as its session, and is never
@@ -5672,6 +5685,21 @@ mod selection_tests {
             complete: true,
         });
         let hint = |store: &ChatListStore| build_rows(store, true, &now)[1..].to_vec();
+        // The Hermes sessions could not be searched: not "nothing matched".
+        store.set_query_for_test("bread", "bread");
+        let found = store.results.clone();
+        store.results = Some(conduit_protocol::ChatSearchResults {
+            hits: vec![],
+            complete: true,
+        });
+        store.hermes_search_failed = true;
+        assert_eq!(
+            hint(&store),
+            vec![SidebarItem::Hint(Hint::HermesSearchFailed)]
+        );
+        store.hermes_search_failed = false;
+        store.results = found;
+        store.set_query_for_test("bread", "bre");
         // Typed on: the old hits are not this query's.
         store.searching = true;
         assert_eq!(hint(&store), vec![SidebarItem::Hint(Hint::Loading)]);
