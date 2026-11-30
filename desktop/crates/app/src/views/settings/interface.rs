@@ -23,6 +23,9 @@ use gpui_kit::{AnyElement, App, Context, Entity, SharedString, Window, div, px};
 use crate::l10n::L10n;
 use crate::stores::interface::InterfaceStore;
 
+/// What Default Parameters… does (opens the sheet on the window it is in).
+pub type OpenDefaults = Rc<dyn Fn(&mut Window, &mut App)>;
+
 /// A switch row that writes `patch(!on)`.
 fn switch(
     store: &Entity<InterfaceStore>,
@@ -167,7 +170,7 @@ fn size_row(
 pub fn chat_sections(
     store: &Entity<InterfaceStore>,
     sizes: &SizeFields,
-    on_default_parameters: Rc<dyn Fn(&mut Window, &mut App)>,
+    on_default_parameters: OpenDefaults,
     l10n: &L10n,
     window: &Window,
     cx: &App,
