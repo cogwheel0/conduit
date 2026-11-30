@@ -7599,15 +7599,13 @@ mod tests {
         (store, agent)
     }
 
+    /// Uploads waiting for the test to answer them.
+    type Gates =
+        Arc<Mutex<Vec<futures::channel::oneshot::Sender<Result<UploadedFile, UploadError>>>>>;
+
     /// Answers each upload only once the test lets it, recording where each
     /// was sent.
-    #[allow(clippy::type_complexity)]
-    fn gated_uploader(
-        asked: Arc<Mutex<Vec<(String, UploadTo)>>>,
-        gates: Arc<
-            Mutex<Vec<futures::channel::oneshot::Sender<Result<UploadedFile, UploadError>>>>,
-        >,
-    ) -> Uploader {
+    fn gated_uploader(asked: Arc<Mutex<Vec<(String, UploadTo)>>>, gates: Gates) -> Uploader {
         Arc::new(move |req: UploadRequest| {
             asked.lock().unwrap().push((req.name.clone(), req.to));
             let (tx, rx) = futures::channel::oneshot::channel();
@@ -8072,9 +8070,7 @@ mod tests {
             &[("local:hermes_tides", &["hermes:agent:default"])],
         );
         let progress: Arc<Mutex<Vec<Progress>>> = Arc::default();
-        let gates: Arc<
-            Mutex<Vec<futures::channel::oneshot::Sender<Result<UploadedFile, UploadError>>>>,
-        > = Arc::default();
+        let gates: Gates = Arc::default();
         let (log, keep) = (progress.clone(), gates.clone());
         let upload: Uploader = Arc::new(move |req: UploadRequest| {
             log.lock().unwrap().push(req.progress.clone());
