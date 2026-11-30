@@ -323,7 +323,7 @@ Future<void> durableSend(
   // Named with the owner, before the first await: the account whose defaults
   // this turn may recall is the one that sent it, not whoever is signed in once
   // attachment preparation returns.
-  final settingsOwnerKey = _openWebUiSettingsOwnerKey(
+  final settingsOwnerKey = openWebUiSettingsOwnerKey(
     ref,
     sendMutationOwner.openWebUiApi,
   );

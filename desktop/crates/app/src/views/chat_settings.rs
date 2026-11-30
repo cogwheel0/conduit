@@ -361,7 +361,18 @@ impl ChatSettingsSheet {
             chat_id: self.target.chat_id.clone(),
             model_id: self.target.model_id.clone(),
             draft: self.target.draft.clone(),
-            fields: self.edits.clone(),
+            // The account's defaults are read anew for each save: only what
+            // changed here goes, so a value another window saved since the
+            // sheet opened stays.
+            fields: if self.target.account_defaults {
+                self.edits
+                    .iter()
+                    .filter(|e| !self.initial.contains(e))
+                    .cloned()
+                    .collect()
+            } else {
+                self.edits.clone()
+            },
             account_defaults: self.target.account_defaults,
         }
     }
@@ -1230,6 +1241,12 @@ mod tests {
         ) {
             let (daemon, stores, vcx) = bench(cx);
             let mut defaults = state("0.3");
+            defaults.parameters.push(
+                serde_json::from_value(serde_json::json!({
+                    "key": "seed", "kind": "integer", "mode": "custom", "text": "11"
+                }))
+                .unwrap(),
+            );
             defaults.chat_id = None;
             defaults.account_defaults = true;
             defaults.can_edit_system_prompt = false;
@@ -1254,6 +1271,17 @@ mod tests {
             assert!(asked[0]["chatId"].is_null());
             let saved = daemon.calls::<methods::ChatSettingsSave>();
             assert_eq!(saved[0]["accountDefaults"], true);
+            // Only what changed here: a seed another window saved meanwhile
+            // is not written back with this sheet's old value.
+            assert!(
+                !saved[0]["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|f| f["key"] == "seed"),
+                "{}",
+                saved[0]
+            );
             assert!(
                 saved[0]["fields"]
                     .as_array()

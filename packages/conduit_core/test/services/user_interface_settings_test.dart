@@ -73,7 +73,7 @@ void main() {
       },
     });
 
-    final params = await _api(server).updateUserDefaultParams(
+    final saved = await _api(server).updateUserDefaultParams(
       set: const <String, dynamic>{'temperature': 0.9, 'top_p': 0.5},
       remove: const <String>['seed'],
     );
@@ -88,7 +88,7 @@ void main() {
         },
       },
     });
-    check(params).deepEquals({
+    check((saved['ui'] as Map)['params'] as Map).deepEquals({
       'temperature': 0.9,
       'top_p': 0.5,
       'model_controls': {

@@ -196,7 +196,8 @@ mixin _UserSettingsApi on _ApiServiceBase {
   /// which the web client's Advanced Parameters edit and every turn sends
   /// under its chat's own): [set] keys are written, [remove] keys go back to
   /// the model's default. Keys neither names, the model controls among
-  /// them, stay as stored. Returns `ui.params` as the server then has it.
+  /// them, stay as stored. Returns the settings document as the server
+  /// then has it.
   Future<Map<String, dynamic>> updateUserDefaultParams({
     Map<String, dynamic> set = const <String, dynamic>{},
     List<String> remove = const <String>[],
@@ -221,9 +222,7 @@ mixin _UserSettingsApi on _ApiServiceBase {
         settings,
         authSnapshot: authSnapshot,
       );
-      final saved = _coerceResponseMap(response.data) ?? settings;
-      return _coerceJsonMap(_coerceJsonMap(saved['ui'])?['params']) ??
-          <String, dynamic>{};
+      return _coerceResponseMap(response.data) ?? settings;
     });
   }
 

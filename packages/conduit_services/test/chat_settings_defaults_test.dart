@@ -1,8 +1,14 @@
 @TestOn('vm')
 library;
 
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show openWebUiChatSettingsAccessProvider;
+    show
+        openWebUiChatSettingsAccessProvider,
+        openWebUiSettingsOwnerKey,
+        openWebUiUserSettingsCacheProvider;
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart'
     show OpenWebUiChatSettingsAccess;
 import 'package:conduit_core/models/server_config.dart';
@@ -20,6 +26,7 @@ import 'package:test/test.dart';
 void main() {
   late FakeUserSettingsServer server;
   late ProviderContainer container;
+  late ApiService api;
 
   setUp(() {
     server = FakeUserSettingsServer(<String, dynamic>{
@@ -34,7 +41,7 @@ void main() {
         },
       },
     });
-    final api = ApiService(
+    api = ApiService(
       serverConfig: const ServerConfig(
         id: 'defaults',
         name: 'Defaults',
@@ -49,6 +56,15 @@ void main() {
         apiServiceProvider.overrideWith((ref) => api),
         openWebUiChatSettingsAccessProvider.overrideWith(
           (ref) async => OpenWebUiChatSettingsAccess.all,
+        ),
+        currentUserProvider2.overrideWith(
+          (ref) => const User(
+            id: 'user-1',
+            username: 'ava',
+            email: 'ava@example.com',
+            name: 'Ava',
+            role: 'user',
+          ),
         ),
       ],
     );
@@ -96,6 +112,13 @@ void main() {
     );
 
     expect(state.saved, isTrue);
+    // A turn admitted while the server cannot be reached carries the
+    // defaults just saved, not the ones the account had before.
+    final cached = container
+        .read(openWebUiUserSettingsCacheProvider)
+        .recall(openWebUiSettingsOwnerKey(container, api)!);
+    expect(cached?.params['temperature'], 0.8);
+    expect(cached?.params.containsKey('seed'), isFalse);
     expect(server.settings['ui'], <String, dynamic>{
       'theme': 'dark',
       'params': <String, dynamic>{

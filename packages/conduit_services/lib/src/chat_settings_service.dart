@@ -11,6 +11,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         openWebUiChatSettingsAccessProvider,
         openWebUiChatSettingsMenuEntryFor,
         recordChatSettingsReasoningPick,
+        rememberSavedOpenWebUiUserSettings,
         saveOpenWebUiChatSettings;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -162,7 +163,7 @@ final class ChatSettingsService {
         if (!access.canEditParameters) {
           throw _failure(OpenWebUiChatSettingsFailure.permissionDenied);
         }
-        final params = await api.updateUserDefaultParams(
+        final document = await api.updateUserDefaultParams(
           set: <String, dynamic>{
             for (final MapEntry(:key, :value) in patch.set.entries) key: ?value,
           },
@@ -173,8 +174,13 @@ final class ChatSettingsService {
           ],
         );
         sameAccount();
-        saved = Map<String, dynamic>.of(openWebUiChatParamsFrom(params))
-          ..remove(kChatParamSystem);
+        // Turns admitted offline carry the account's last-seen defaults:
+        // these, from now on.
+        rememberSavedOpenWebUiUserSettings(_container, api, document);
+        saved = Map<String, dynamic>.of(
+          openWebUiGlobalParamsFromSettings(document) ??
+              const <String, dynamic>{},
+        )..remove(kChatParamSystem);
       }
       form = formFor(saved);
       wrote = true;

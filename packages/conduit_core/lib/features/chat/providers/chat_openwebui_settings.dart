@@ -195,7 +195,7 @@ const Duration _kAdmissionSettingsTimeout = Duration(seconds: 3);
 
 /// The cache key for the signed-in account on [api]'s server, or null when
 /// either is unknown (an account that cannot be named is never cached).
-String? _openWebUiSettingsOwnerKey(dynamic ref, Object? api) {
+String? openWebUiSettingsOwnerKey(dynamic ref, Object? api) {
   if (api is! ApiService) return null;
   String? userId;
   try {
@@ -205,6 +205,22 @@ String? _openWebUiSettingsOwnerKey(dynamic ref, Object? api) {
   }
   if (userId == null || userId.isEmpty) return null;
   return '${api.serverConfig.id}\u0000$userId';
+}
+
+/// Keeps [settings], just saved by the account [api] is signed in as, as
+/// that account's last-seen settings: a turn admitted while the server
+/// cannot be reached then carries them rather than the ones from before
+/// the save.
+void rememberSavedOpenWebUiUserSettings(
+  dynamic ref,
+  ApiService api,
+  Map<String, dynamic> settings,
+) {
+  _rememberOpenWebUiUserSettings(
+    ref,
+    openWebUiSettingsOwnerKey(ref, api),
+    settings,
+  );
 }
 
 void _rememberOpenWebUiUserSettings(
