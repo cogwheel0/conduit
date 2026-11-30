@@ -550,6 +550,12 @@ impl Transcript {
         let mut grows = false;
         // The answer being written grew (not rows added at the end).
         let mut written = false;
+        // The answer's own row came in or was drawn anew (its first
+        // snapshot, its end), not a message just sent: Response Auto-Scroll
+        // decides whether the view goes with it.
+        let sent = keys.iter().any(|k| k == "pending") && !self.keys.iter().any(|k| k == "pending");
+        let answer_moved =
+            live_ix.is_some() && !sent && (keys != self.keys || revisions.0 != self.seen.0);
         let newest = newest_answer(store);
         if (keys != self.keys || store.is_streaming())
             && let Some(pin) = self.answer_pin.take()
@@ -617,7 +623,7 @@ impl Transcript {
             ) if before == key => self.arm_pin(),
             _ => {}
         }
-        if written && !self.follows_answers(cx) {
+        if (written || answer_moved) && !self.follows_answers(cx) {
             // Response Auto-Scroll off: the answer is written below the
             // view, which stays where it is (a send still went to the end).
             self.let_go();
@@ -4468,6 +4474,54 @@ mod tests {
             "the view moved {} with the answer",
             question - after
         );
+    }
+
+    /// Response Auto-Scroll off holds from the answer's first snapshot,
+    /// however tall, and through its end.
+    #[gpui_kit::test]
+    fn with_response_auto_scroll_off_a_tall_first_snapshot_stays_on_the_question(
+        cx: &mut TestAppContext,
+    ) {
+        let (store, transcript, cx, daemon) =
+            open_with(vec![message("u1", "user", "How far is the moon?")], cx);
+        interface_settings(
+            &daemon,
+            conduit_protocol::InterfaceSettingsDto {
+                available: true,
+                scroll_on_response_generation: false,
+                ..Default::default()
+            },
+            cx,
+        );
+        let list = transcript.read_with(cx, |t, _| t.list_state().clone());
+        settle(&transcript, cx);
+        let (question, _) = painted(&list, 0).expect("the question is on screen");
+        // The answer's first event is its first snapshot (a fast model's
+        // turn caught up as the chat's events begin): it draws the answer
+        // row anew rather than growing it.
+        stream(&store, 60, cx);
+        settle(&transcript, cx);
+        let (after, _) = painted(&list, 0).expect("the question stayed on screen");
+        assert!(
+            (after - question).abs() < 0.5,
+            "the view moved {} with the first snapshot",
+            question - after
+        );
+        store.update(cx, |s, cx| {
+            s.on_event(
+                &Event::TurnCompleted(conduit_protocol::TurnCompleted {
+                    chat_id: "c1".into(),
+                    message_id: "a1".into(),
+                    text: String::new(),
+                    reasoning: None,
+                    usage: None,
+                }),
+                cx,
+            )
+        });
+        settle(&transcript, cx);
+        let (end, _) = painted(&list, 0).expect("the question stayed on screen as it ended");
+        assert!((end - question).abs() < 0.5);
     }
 
     /// Scroll on Version Change (on unless the account turns it off):
