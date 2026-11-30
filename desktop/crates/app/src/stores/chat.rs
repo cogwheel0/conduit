@@ -429,7 +429,43 @@ pub enum ChatStoreEvent {
     /// The answer being written failed: `error` is the error block its row
     /// shows, for screen readers to hear.
     AnswerFailed { error: Box<MessageBlockDto> },
+    /// An answer waiting to go out is now in `state`, as its banner shows,
+    /// for screen readers to hear ([`ToldQueued`]).
+    Queued { state: QueuedState },
 }
+
+/// What an answer waiting to go out waits for, as its banner says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QueuedState {
+    /// The server can't be reached: it goes once it can.
+    Offline,
+    /// Its turn behind the replies before it.
+    Pending,
+    /// Sending it failed: Retry or Remove.
+    Failed,
+}
+
+impl QueuedState {
+    pub fn of(queued: &QueuedCompletionDto) -> Self {
+        if queued.failed {
+            Self::Failed
+        } else if queued.offline {
+            Self::Offline
+        } else {
+            Self::Pending
+        }
+    }
+}
+
+/// The state each queued answer was last told in
+/// ([`ChatStoreEvent::Queued`]), for every chat store: its banner leaves
+/// and comes back as the transcript scrolls, a chat opened again gets a new
+/// store, and Quick Ask shows the chat with a store of its own, yet each
+/// change is heard once.
+#[derive(Default)]
+struct ToldQueued(HashMap<(String, String), QueuedState>);
+
+impl gpui_kit::Global for ToldQueued {}
 
 /// The failed answers already told ([`ChatStoreEvent::AnswerFailed`]), for
 /// every chat store: a chat opened again gets its last turn replayed, and
@@ -1534,7 +1570,37 @@ impl ChatStore {
         self.hidden = hidden;
         self.stored_rev += 1;
         self.live_rev += 1;
+        self.tell_queued(cx);
         cx.notify();
+    }
+
+    /// Tells the views each queued answer shown whose state changed since
+    /// it was last told ([`ToldQueued`]).
+    fn tell_queued(&mut self, cx: &mut Context<Self>) {
+        let shown: Vec<(String, Option<QueuedState>)> = {
+            let messages = self.messages();
+            self.rows
+                .iter()
+                .filter_map(|row| match row {
+                    Row::Stored(i) => messages
+                        .get(*i)
+                        .filter(|m| m.role == "assistant")
+                        .map(|m| (m.id.clone(), m.queued.as_ref().map(QueuedState::of))),
+                    _ => None,
+                })
+                .collect()
+        };
+        for (id, state) in shown {
+            let key = (self.chat_id.clone(), id);
+            let told = &mut cx.default_global::<ToldQueued>().0;
+            let Some(state) = state else {
+                told.remove(&key);
+                continue;
+            };
+            if told.insert(key, state) != Some(state) {
+                cx.emit(ChatStoreEvent::Queued { state });
+            }
+        }
     }
 
     /// `(stored, live)` change counters: the transcript remeasures every

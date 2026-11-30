@@ -568,6 +568,11 @@ impl QuickAskView {
                             cx,
                         );
                     }
+                    ChatStoreEvent::Queued { state } => {
+                        let (text, priority) =
+                            crate::views::chat::rows::queued_announcement(*state, cx.l10n());
+                        conduit_components::announce::announce(text, priority, cx);
+                    }
                     _ => {}
                 },
             ),

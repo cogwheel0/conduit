@@ -1647,24 +1647,12 @@ impl AssistantRow {
         let l10n = cx.l10n().clone();
         let r = t.roles;
         let m = t.metrics;
-        let (title, message, glyph) = if queued.failed {
-            (
-                l10n.chat_queued_failed_title(),
-                l10n.desktop_queued_failed_message(),
-                IconName::CircleAlert,
-            )
-        } else if queued.offline {
-            (
-                l10n.chat_queued_offline_title(),
-                l10n.chat_queued_offline_message(),
-                IconName::CloudOff,
-            )
-        } else {
-            (
-                l10n.chat_queued_pending_title(),
-                l10n.chat_queued_pending_message(),
-                IconName::Clock,
-            )
+        let state = crate::stores::chat::QueuedState::of(queued);
+        let (title, message) = queued_words(state, &l10n);
+        let glyph = match state {
+            crate::stores::chat::QueuedState::Failed => IconName::CircleAlert,
+            crate::stores::chat::QueuedState::Offline => IconName::CloudOff,
+            crate::stores::chat::QueuedState::Pending => IconName::Clock,
         };
         let accent = if queued.failed { r.danger } else { r.text };
         let busy = self
@@ -1716,14 +1704,10 @@ impl AssistantRow {
         div()
             .id(ElementId::Name(format!("queued-{key}").into()))
             .role(Role::Status)
-            .aria_label(said.clone())
-            // A send waiting (offline, or for its turn) is heard as its
-            // banner shows; a failed one is said as a failure elsewhere.
-            .child(conduit_components::announce::live_text(
-                "live",
-                (!queued.failed).then_some(said),
-                conduit_components::announce::Priority::Medium,
-            ))
+            // Heard through the chat's store, once per change of state
+            // (ChatStoreEvent::Queued): this row leaves and comes back as
+            // the transcript scrolls.
+            .aria_label(said)
             .max_w(px(560.))
             .p(px(12.))
             .flex()
@@ -2671,6 +2655,44 @@ fn spoken_keys(ordinal: usize, has: impl Fn(&str) -> bool) -> Vec<String> {
     }
     let whole = format!("text{ordinal}");
     if has(&whole) { vec![whole] } else { vec![] }
+}
+
+/// What an answer waiting to go out says, title and message, as its banner
+/// shows them and screen readers hear them.
+pub fn queued_words(
+    state: crate::stores::chat::QueuedState,
+    l10n: &crate::l10n::L10n,
+) -> (String, String) {
+    use crate::stores::chat::QueuedState as Q;
+    match state {
+        Q::Failed => (
+            l10n.chat_queued_failed_title(),
+            l10n.desktop_queued_failed_message(),
+        ),
+        Q::Offline => (
+            l10n.chat_queued_offline_title(),
+            l10n.chat_queued_offline_message(),
+        ),
+        Q::Pending => (
+            l10n.chat_queued_pending_title(),
+            l10n.chat_queued_pending_message(),
+        ),
+    }
+}
+
+/// [`queued_words`] as one announcement, and how urgently it is heard: a
+/// failure interrupts, as an answer's does.
+pub fn queued_announcement(
+    state: crate::stores::chat::QueuedState,
+    l10n: &crate::l10n::L10n,
+) -> (String, conduit_components::announce::Priority) {
+    use conduit_components::announce::Priority;
+    let (title, message) = queued_words(state, l10n);
+    let priority = match state {
+        crate::stores::chat::QueuedState::Failed => Priority::High,
+        _ => Priority::Medium,
+    };
+    (format!("{title}. {message}"), priority)
 }
 
 #[cfg(test)]
