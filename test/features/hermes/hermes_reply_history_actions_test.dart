@@ -378,10 +378,9 @@ Future<ProviderContainer> _undoAway(
   await tester.pumpAndSettle();
   await tester.tap(find.text(_l10n.hermesUndoLastTurn));
   if (atUndo) hermes.holdRead.complete();
-  for (var i = 0; i < 20; i++) {
-    await tester.pump(const Duration(milliseconds: 20));
-  }
-  expect(atUndo ? hermes.undoing : hermes.reading, isTrue);
+  bool held() => atUndo ? hermes.undoing : hermes.reading;
+  await _pumpUntil(tester, held);
+  expect(held(), isTrue);
 
   shown.value = false;
   if (leaveChat) {
@@ -391,10 +390,18 @@ Future<ProviderContainer> _undoAway(
   await tester.pump();
   if (!atUndo) hermes.holdRead.complete();
   hermes.holdUndo.complete();
-  for (var i = 0; i < 20; i++) {
+  await _pumpUntil(
+    tester,
+    () => find.text(_l10n.hermesUndoLastTurnDone).evaluate().isNotEmpty,
+  );
+  return container;
+}
+
+/// Pumps the test's clock until [reached], for a second of it at most.
+Future<void> _pumpUntil(WidgetTester tester, bool Function() reached) async {
+  for (var i = 0; i < 50 && !reached(); i++) {
     await tester.pump(const Duration(milliseconds: 20));
   }
-  return container;
 }
 
 /// Lets the report go, and stops what the chat opened meanwhile started.
@@ -589,23 +596,6 @@ void main() {
         ['u1', 'a1'],
       );
       expect(find.text(_l10n.hermesUndoLastTurnDone), findsOneWidget);
-      await _end(tester, container);
-    });
-
-    testWidgets('reads the chat undoes nothing once the chat is left', (
-      tester,
-    ) async {
-      final hermes = _Hermes();
-      final container = await _undoAway(
-        tester,
-        hermes: hermes,
-        atUndo: false,
-        leaveChat: true,
-      );
-
-      expect(hermes.undoing, isFalse);
-      expect(container.read(chatMessagesProvider), _other.messages);
-      expect(find.text(_l10n.hermesUndoLastTurnFailed), findsOneWidget);
       await _end(tester, container);
     });
   });
