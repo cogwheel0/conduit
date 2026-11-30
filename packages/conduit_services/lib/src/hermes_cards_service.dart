@@ -120,13 +120,30 @@ final class HermesCardsService {
           _changed(watch);
         }),
       ]);
-      final service = _container.read(hermesApiServiceProvider);
-      final sessionId = hermesSessionOf(chatId);
-      if (service is HermesDesktopApiService && sessionId != null) {
-        watch.sideTasks = service.sideTaskChanges.listen((changed) {
-          if (service.isSameChat(sessionId, changed)) _changed(watch);
-        });
+      // Side task changes come from the connection's service, which a
+      // connection change replaces.
+      void followSideTasks(HermesBackendService? service) {
+        unawaited(watch.sideTasks?.cancel());
+        watch.sideTasks = null;
+        final sessionId = hermesSessionOf(chatId);
+        if (service is HermesDesktopApiService && sessionId != null) {
+          watch.sideTasks = service.sideTaskChanges.listen((changed) {
+            if (service.isSameChat(sessionId, changed)) _changed(watch);
+          });
+        }
       }
+
+      followSideTasks(_container.read(hermesApiServiceProvider));
+      watch.subscriptions.add(
+        _container.listen<HermesBackendService?>(hermesApiServiceProvider, (
+          previous,
+          next,
+        ) {
+          if (identical(previous, next)) return;
+          followSideTasks(next);
+          _changed(watch);
+        }),
+      );
       _watches[chatId] = watch;
       return watch;
     }();

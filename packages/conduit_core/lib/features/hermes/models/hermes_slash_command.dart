@@ -207,10 +207,7 @@ List<HermesSlashCommand> hermesSlashCommandsFromCatalog(Object? catalog) {
       continue;
     }
     final canonical = canon is Map ? canon[raw] : null;
-    if (canonical is String && canonical != raw && canonical.startsWith('/')) {
-      aliases.putIfAbsent(canonical.substring(1), () => <String>[]).add(name);
-      continue;
-    }
+    if (canonical is String && canonical != raw) continue;
     if (meta is Map) {
       if (entry is! Map) continue;
       final desktop = entry['desktop'];
@@ -232,6 +229,17 @@ List<HermesSlashCommand> hermesSlashCommandsFromCatalog(Object? catalog) {
     );
   }
 
+  // Hermes lists an alias only in `canon` (alias -> canonical name).
+  if (canon is Map) {
+    for (final MapEntry(:key, :value) in canon.entries) {
+      if (key is! String || value is! String || key == value) continue;
+      if (!key.startsWith('/') || !value.startsWith('/')) continue;
+      final alias = validateHermesOpaqueIdentifier(key.substring(1));
+      if (alias == null) continue;
+      final list = aliases.putIfAbsent(value.substring(1), () => <String>[]);
+      if (!list.contains(alias)) list.add(alias);
+    }
+  }
   skillRows.sort((a, b) {
     final byUse = b.$2.compareTo(a.$2);
     return byUse != 0 ? byUse : a.$1.name.compareTo(b.$1.name);

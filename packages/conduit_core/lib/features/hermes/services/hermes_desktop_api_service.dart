@@ -439,6 +439,9 @@ final class HermesDesktopApiService
   /// Side questions and background runs asked from each chat, by stored id
   /// (`hermes_desktop_chat_commands.dart`).
   final _sideTasks = <String, List<HermesSideTask>>{};
+
+  /// Side task answers that came before their task's id, by task id.
+  final _earlySideAnswers = <String, String>{};
   final _sideTaskChanges = StreamController<String>.broadcast();
   final _desktopContractChanges = StreamController<int>.broadcast();
 

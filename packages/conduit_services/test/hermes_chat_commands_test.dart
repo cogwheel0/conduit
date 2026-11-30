@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -25,12 +26,9 @@ void main() {
   late EventBus events;
   late HermesCardsService cards;
   late HermesAdminService admin;
+  late HermesBackendService current;
 
-  setUp(() async {
-    PreferencesStore.debugOverride(InMemoryKeyValueStore());
-    addTearDown(PreferencesStore.debugReset);
-    gateway = await FakeHermesGateway.start();
-    addTearDown(gateway.close);
+  HermesDesktopApiService gatewayService() {
     final service = HermesDesktopApiService(
       config: HermesConfig(
         enabled: true,
@@ -41,8 +39,17 @@ void main() {
       ),
     );
     addTearDown(service.close);
+    return service;
+  }
+
+  setUp(() async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    gateway = await FakeHermesGateway.start();
+    addTearDown(gateway.close);
+    current = gatewayService();
     container = ProviderContainer(
-      overrides: [hermesApiServiceProvider.overrideWith((ref) => service)],
+      overrides: [hermesApiServiceProvider.overrideWith((ref) => current)],
     );
     addTearDown(container.dispose);
     events = EventBus();
@@ -153,6 +160,30 @@ void main() {
       await dismissed;
     },
   );
+
+  test('a watched chat hears side answers from the connection that '
+      'replaced its own', () async {
+    gateway.answers['prompt.btw'] = (_) => {'task_id': 'btw_4d5e6f'};
+    await cards.watch('w1', const HermesWorkWatch(chatId: _chat));
+    current = gatewayService();
+    container.invalidate(hermesApiServiceProvider);
+    container.read(hermesApiServiceProvider);
+    await cards.ask(
+      const HermesSideTaskStart(
+        chatId: _chat,
+        kind: 'btw',
+        text: 'Which day had the harbour tour?',
+      ),
+    );
+    final answered = workWhere(
+      (work) => work.sideTasks.any((task) => !task.running),
+    );
+    gateway.event('rt-stored-1', 'btw.complete', {
+      'task_id': 'btw_4d5e6f',
+      'text': 'Day two.',
+    });
+    expect((await answered).sideTasks.single.text, 'Day two.');
+  });
 
   test('an @ word is completed in the chat\'s session', () async {
     gateway.answers['complete.path'] = (_) => {

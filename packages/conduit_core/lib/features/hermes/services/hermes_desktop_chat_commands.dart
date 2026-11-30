@@ -3,6 +3,12 @@ part of 'hermes_desktop_api_service.dart';
 /// The most side tasks a chat keeps; the oldest answered ones go first.
 const int _kMaxHermesSideTasks = 20;
 
+/// The most characters of an answer kept; a longer one is cut.
+const int _kMaxHermesSideAnswerCharacters = 200000;
+
+/// The most answers kept that came before their task's id.
+const int _kMaxHermesEarlySideAnswers = 32;
+
 /// The most completions a menu is given.
 const int _kMaxHermesCompletions = 200;
 
@@ -17,21 +23,29 @@ extension _HermesDesktopSideTaskEvents on HermesDesktopApiService {
     final runtimeId = event.sessionId;
     if (kind == null || runtimeId == null || _closed) return;
     final storedId = _storedIdForRuntime(runtimeId) ?? runtimeId;
-    final tasks = _sideTasks[storedId];
     final taskId = validateHermesOpaqueIdentifier(event.payload['task_id']);
-    if (tasks == null || taskId == null) return;
-    final index = tasks.indexWhere(
-      (task) => task.id == taskId && task.kind == kind && task.running,
-    );
-    if (index < 0) return;
-    final text =
-        validateHermesBoundedString(
-          event.payload['text'],
-          maxCharacters: 200000,
-          allowEmpty: true,
+    if (taskId == null) return;
+    final raw = event.payload['text'];
+    var text = raw is String ? raw.trim() : '';
+    if (text.length > _kMaxHermesSideAnswerCharacters) {
+      text = '${text.substring(0, _kMaxHermesSideAnswerCharacters)}…';
+    }
+    final tasks = _sideTasks[storedId];
+    final index =
+        tasks?.indexWhere(
+          (task) => task.id == taskId && task.kind == kind && task.running,
         ) ??
-        '';
-    tasks[index] = tasks[index].answered(text);
+        -1;
+    if (index < 0) {
+      // Hermes starts the side agent before it answers with the task id:
+      // a quick answer can come first, and Hermes keeps no other copy.
+      _earlySideAnswers[taskId] = text;
+      while (_earlySideAnswers.length > _kMaxHermesEarlySideAnswers) {
+        _earlySideAnswers.remove(_earlySideAnswers.keys.first);
+      }
+      return;
+    }
+    tasks![index] = tasks[index].answered(text);
     _sideTaskChanges.add(storedId);
   }
 }
@@ -122,6 +136,13 @@ extension HermesDesktopChatCommands on HermesDesktopApiService {
     final prompt = text.trim();
     if (prompt.isEmpty) throw ArgumentError.value(text, 'text', 'is empty');
     final binding = await _resume(storedId);
+    // A running task is never dropped (its answer would be lost): past the
+    // limit, no more are asked until one is answered or dismissed.
+    final running =
+        _sideTasks[binding.storedId]?.where((task) => task.running).length ?? 0;
+    if (running >= _kMaxHermesSideTasks) {
+      throw StateError('Too many side questions are still being answered.');
+    }
     final result = _object(
       await _rpc.request<Object?>(
         kind == HermesSideTaskKind.btw ? 'prompt.btw' : 'prompt.background',
@@ -136,14 +157,17 @@ extension HermesDesktopChatCommands on HermesDesktopApiService {
     if (id == null) {
       throw const FormatException('Hermes returned no task id.');
     }
-    final task = HermesSideTask(id: id, kind: kind, prompt: prompt);
+    final asked = HermesSideTask(id: id, kind: kind, prompt: prompt);
+    final early = _earlySideAnswers.remove(id);
+    final task = early == null ? asked : asked.answered(early);
     final tasks = _sideTasks.putIfAbsent(
       binding.storedId,
       () => <HermesSideTask>[],
     )..add(task);
     while (tasks.length > _kMaxHermesSideTasks) {
       final answered = tasks.indexWhere((task) => !task.running);
-      tasks.removeAt(answered < 0 ? 0 : answered);
+      if (answered < 0) break;
+      tasks.removeAt(answered);
     }
     _sideTaskChanges.add(binding.storedId);
     return task;

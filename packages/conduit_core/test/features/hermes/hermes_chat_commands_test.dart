@@ -172,7 +172,6 @@ HermesDesktopApiService _service(_Gateway gateway) {
 const Map<String, Object?> _catalog = {
   'pairs': [
     ['/new', 'Start a new session (usage: /new [name])'],
-    ['/reset', 'Start a new session (alias for /new)'],
     ['/clear', 'Clear screen and start a new session'],
     ['/btw', 'Ask a side question'],
     ['/bg', 'Run a prompt in a separate background session'],
@@ -185,7 +184,8 @@ const Map<String, Object?> _catalog = {
     ['/harbour-notice', 'Drafts a harbour notice'],
     ['/packing-list', 'Packs a bag'],
   ],
-  'canon': {'/reset': '/new'},
+  // Aliases are only in `canon`, as Hermes 0.23.3 lists them.
+  'canon': {'/reset': '/new', '/new': '/new', '/q': '/queue'},
   'commands': {
     '/new': {'argument_mode': 'text', 'desktop': null},
     '/reset': {'argument_mode': 'text', 'desktop': null},
@@ -355,6 +355,74 @@ void main() {
   });
 
   group('side questions and background runs', () {
+    test('an answer that comes before the task id is kept', () async {
+      final gateway = _Gateway();
+      final service = _service(gateway);
+      gateway.handler = (method, _) {
+        if (method != 'prompt.btw') return null;
+        // Hermes starts the side agent before it answers with the id.
+        gateway.event('btw.complete', {
+          'task_id': 'btw_1a2b3c',
+          'text': 'Day one, in the afternoon.',
+        });
+        return {'task_id': 'btw_1a2b3c'};
+      };
+      final task = await service.askAside(
+        'stored-1',
+        HermesSideTaskKind.btw,
+        'Which day had the museum?',
+      );
+      await pumpEventQueue();
+      check(service.sideTasksFor('stored-1').single)
+          .equals(task.answered('Day one, in the afternoon.'));
+    });
+
+    test('a twenty-first running task is refused before it is asked, and '
+        'none running is dropped', () async {
+      var next = 0;
+      final gateway = _Gateway()
+        ..handler = (method, _) =>
+            method == 'prompt.btw' ? {'task_id': 'btw_${next++}'} : null;
+      final service = _service(gateway);
+      for (var i = 0; i < 20; i++) {
+        await service.askAside('stored-1', HermesSideTaskKind.btw, 'Q$i');
+      }
+      await check(service.askAside('stored-1', HermesSideTaskKind.btw, 'Q20'))
+          .throws<StateError>();
+      check(gateway.calls('prompt.btw')).length.equals(20);
+      check(service.sideTasksFor('stored-1')).length.equals(20);
+      // Once one is answered, the next goes, and the answered one makes room.
+      final answered = service.sideTaskChanges.first;
+      gateway.event('btw.complete', {'task_id': 'btw_0', 'text': 'A0'});
+      await answered;
+      await service.askAside('stored-1', HermesSideTaskKind.btw, 'Q20');
+      final tasks = service.sideTasksFor('stored-1');
+      check(tasks).length.equals(20);
+      check(tasks.every((t) => t.running)).isTrue();
+    });
+
+    test('an answer too long to keep whole is kept cut, not blank', () async {
+      final gateway = _Gateway()
+        ..handler = (method, _) =>
+            method == 'prompt.background' ? {'task_id': 'bg_1'} : null;
+      final service = _service(gateway);
+      await service.askAside(
+        'stored-1',
+        HermesSideTaskKind.background,
+        'Summarize the tide tables',
+      );
+      final answered = service.sideTaskChanges.first;
+      gateway.event('background.complete', {
+        'task_id': 'bg_1',
+        'text': 'tide ' * 50000,
+      });
+      await answered;
+      final task = service.sideTasksFor('stored-1').single;
+      check(task.running).isFalse();
+      check(task.text!).startsWith('tide tide');
+      check(task.text!.length).isLessOrEqual(200001);
+    });
+
     test('a side question is asked of the chat and its answer kept with '
         'it', () async {
       final gateway = _Gateway()
