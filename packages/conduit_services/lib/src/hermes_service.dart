@@ -73,6 +73,14 @@ final class HermesService {
         }
       },
     );
+    // A title Hermes gives a session (it names a chat during its turn):
+    // the windows read the list, and the chat's header, again.
+    _titleWatch = _container.listen<
+      AsyncValue<({String sessionId, String title})>
+    >(hermesSessionTitleChangesProvider, (_, next) {
+      final sessionId = next.value?.sessionId;
+      if (sessionId != null) unawaited(_announceRetitled(sessionId));
+    });
     // Show Scheduled Runs changes what the lists hold: the windows read
     // them again.
     _scheduledWatch = _container.listen<bool>(
@@ -113,6 +121,20 @@ final class HermesService {
   }
 
   ProviderSubscription<bool>? _scheduledWatch;
+  ProviderSubscription<AsyncValue<({String sessionId, String title})>>?
+  _titleWatch;
+
+  /// Tells the windows of [sessionId]'s new title once the list read again
+  /// for it has it: a chat's header reads its title from the list.
+  Future<void> _announceRetitled(String sessionId) async {
+    try {
+      await readSettled(_container, hermesSessionsProvider.future);
+    } on Object {
+      return;
+    }
+    _announce();
+    _announceChat(sessionId);
+  }
 
   /// The bots whose Bot Chats sessions are (`hermes.bots.*`).
   HermesBotChats? botChats;
@@ -123,6 +145,7 @@ final class HermesService {
     _serverWatch?.close();
     connection.dispose();
     _scheduledWatch?.close();
+    _titleWatch?.close();
   }
 
   void _announceChat(String sessionId) => _events?.emit(

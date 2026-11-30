@@ -8,6 +8,7 @@ import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -112,6 +113,7 @@ final class _Authority {
   List<Map<String, Object?>> prompts = const [];
   Map<String, Object?>? todoState;
   String? cwd;
+  String? title;
 
   Map<String, Object?> snapshot(String id) => {
     'session_id': id,
@@ -128,7 +130,11 @@ final class _Authority {
     'pending': const <Object?>[],
     'prompts': prompts,
     'todo_state': ?todoState,
-    'info': {'desktop_protocol': kHermesCanonicalGatewayProtocol, 'cwd': ?cwd},
+    'info': {
+      'desktop_protocol': kHermesCanonicalGatewayProtocol,
+      'cwd': ?cwd,
+      'title': ?title,
+    },
   };
 
   Object? defaults(String method, Map<String, dynamic> params) =>
@@ -256,6 +262,25 @@ final class _OpenHermesChat extends ActiveConversationNotifier {
     createdAt: DateTime.utc(2030),
     updatedAt: DateTime.utc(2030),
     metadata: const {'hermesSessionId': 'local-1'},
+  );
+}
+
+/// [_NativeHermesChat] as a bot's Bot Chat, which keeps the bot's name.
+final class _BotHermesChat extends ActiveConversationNotifier {
+  @override
+  Conversation? build() => markNativeHermesConversation(
+    Conversation(
+      id: 'local:hermes_local-1',
+      title: 'Bot Chat',
+      createdAt: DateTime.utc(2030),
+      updatedAt: DateTime.utc(2030),
+      metadata: {
+        'hermesSessionId': 'local-1',
+        ...hermesBotChatMetadata(
+          bot: const HermesBot(name: 'default', title: 'Synthetic bot'),
+        ),
+      },
+    ),
   );
 }
 
@@ -2117,6 +2142,104 @@ void main() {
       await _settle();
 
       check(service.todoStateFor('local-1')!.isEmpty).isTrue();
+    });
+  });
+
+  group('session title', () {
+    test('comes from the chat\'s resume, its live infos and its '
+        'auto-titling', () async {
+      final gateway = _Authority()..title = 'Is the tide out?';
+      final service = _service(gateway);
+      final seen = <(String, String)>[];
+      // Completed by the listener itself, as it takes its first and its
+      // third title.
+      final heard = {1: Completer<void>(), 3: Completer<void>()};
+      final sub = service.sessionTitleChanges.listen((change) {
+        seen.add((change.sessionId, change.title));
+        heard[seen.length]?.complete();
+      });
+      addTearDown(sub.cancel);
+
+      await service.pendingDecisionsForSession('local-1');
+      await heard[1]!.future;
+      // A repeat, an info without a title and an untitled one change
+      // nothing.
+      gateway.event('session.info', {'title': 'Is the tide out?'});
+      gateway.event('session.info', {'cwd': '/home/dev/sample-app'});
+      gateway.event('session.info', {'title': ''});
+      gateway.event('session.title', {
+        'session_id': 'local-1',
+        'title': 'Tide pool survey',
+      });
+      // Another chat's title stays with that chat.
+      gateway.event(
+        'session.info',
+        {'title': 'Rock pools'},
+        session: 'local-other',
+      );
+      await heard[3]!.future;
+
+      check(seen).deepEquals([
+        ('local-1', 'Is the tide out?'),
+        ('local-1', 'Tide pool survey'),
+        ('local-other', 'Rock pools'),
+      ]);
+    });
+
+    test('names the open chat, but not a Bot Chat or an Open WebUI '
+        'chat', () async {
+      final gateway = _Authority();
+      final service = _service(gateway);
+      await service.pendingDecisionsForSession('local-1');
+      final follow = Provider<void>(
+        (ref) => followHermesSessionTitles(ref, service),
+      );
+      ProviderContainer open(ActiveConversationNotifier Function() chat) {
+        final container = ProviderContainer(
+          overrides: [
+            hermesApiServiceProvider.overrideWithValue(service),
+            activeConversationProvider.overrideWith(chat),
+            chatMessagesProvider.overrideWith(_MixedMessages.new),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.listen(follow, (_, _) {});
+        return container;
+      }
+
+      final native = open(_NativeHermesChat.new);
+      final retitled = Completer<void>();
+      native.listen(activeConversationProvider, (_, chat) {
+        if (chat?.title == 'Tide pool survey' && !retitled.isCompleted) {
+          retitled.complete();
+        }
+      });
+      gateway.event('session.title', {
+        'session_id': 'local-1',
+        'title': 'Tide pool survey',
+      });
+      await retitled.future;
+      // A Bot Chat and an Open WebUI chat are offered the same title, as the
+      // listener offers it, and keep theirs.
+      final offer = Provider<void>(
+        (ref) => adoptHermesSessionTitle(ref, 'local-1', 'Tide pool survey'),
+      );
+      final bot = open(_BotHermesChat.new)..read(offer);
+      final mixed = open(_MixedChat.new)..read(offer);
+
+      final named = native.read(activeConversationProvider)!;
+      check(named.title).equals('Tide pool survey');
+      check(isNativeHermesConversation(named)).isTrue();
+      // The shown reply stays: the chat takes the messages on screen.
+      check(named.messages.map((m) => m.id)).deepEquals(['reply-1']);
+      check(
+        native.read(chatMessagesProvider).map((m) => m.id),
+      ).deepEquals(['reply-1']);
+      check(bot.read(activeConversationProvider)!.title).equals('Bot Chat');
+      check(
+        chatHermesBotPresentation(bot.read(activeConversationProvider))?.title,
+      ).equals('Synthetic bot');
+      check(mixed.read(activeConversationProvider)!.title).equals('Tides');
     });
   });
 
