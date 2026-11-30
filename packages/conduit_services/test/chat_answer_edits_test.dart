@@ -108,6 +108,10 @@ void main() {
     return chat;
   }
 
+  /// The next save of a chat on the server, once the edit's push lands.
+  Future<String> nextSave() =>
+      (owui.chats.chatSaved = Completer<String>()).future;
+
   Map<String, dynamic> serverMessages() =>
       ((owui.chats.stored[chatId]!['chat'] as Map)['history']
               as Map)['messages']
@@ -121,6 +125,7 @@ void main() {
     await signIn();
     await answeredChat();
 
+    final saved = nextSave();
     final chat = await chats.editAnswer(
       const EditAnswer(
         chatId: chatId,
@@ -129,6 +134,7 @@ void main() {
       ),
     );
 
+    await saved;
     expect(chat?.summary.id, chatId);
     final answer = serverMessages()['glaze-a'] as Map;
     expect(answer['content'], 'Two days, somewhere cool.');
@@ -142,6 +148,7 @@ void main() {
       await signIn();
       await answeredChat();
 
+      final saved = nextSave();
       await chats.editAnswer(
         const EditAnswer(
           chatId: chatId,
@@ -151,6 +158,7 @@ void main() {
         ),
       );
 
+      await saved;
       final messages = serverMessages();
       expect((messages['glaze-a'] as Map)['content'], 'A day.');
       final copyId = serverCurrentId()! as String;
@@ -168,6 +176,7 @@ void main() {
     await signIn();
     await answeredChat();
 
+    final saved = nextSave();
     final added = await chats.addPair(
       const AddMessagePair(
         chatId: chatId,
@@ -176,6 +185,7 @@ void main() {
       ),
     );
 
+    await saved;
     final messages = serverMessages();
     expect(
       (messages[added.questionId] as Map)['content'],
