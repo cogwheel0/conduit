@@ -1707,6 +1707,14 @@ abstract final class ConduitHttpRoutes {
   /// to Open WebUI. Same body as [upload].
   static const String terminalUpload = '/terminal-upload';
 
+  /// `POST`, the same body as [upload]: a file or image for a message to
+  /// the Hermes gateway in use, kept on this computer until that message is
+  /// sent (`turns.send` names it by the id this answers, as an
+  /// `UploadedFile`). Never sent to Open WebUI: a turn to any other model
+  /// that names it is refused. Refused (400) while the connection takes no
+  /// files (`ComposerOptions.hermesFiles`), and past the Hermes limits.
+  static const String hermesFiles = '/hermes-files';
+
   /// `GET /media/image?url=` and `GET /media/pdf?url=` -- a picture or a
   /// PDF an answer links to on another site, fetched for the window: no
   /// cookies or credentials, no `Referer`, never retried, and refused past

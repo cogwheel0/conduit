@@ -5052,6 +5052,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     steer: true,
     redirect: true,
     hermesPaths: true,
+    hermesFiles: true,
   ),
   'automationSummaryAgent': const AutomationSummary(
     id: 'task-agent',

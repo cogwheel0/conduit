@@ -42,6 +42,7 @@
   "steer": false,
   "redirect": false,
   "hermesPaths": false,
+  "hermesFiles": false,
   "imageConversions": [
     ".heic",
     ".bmp"
