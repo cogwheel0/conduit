@@ -96,8 +96,8 @@ pub enum ChatComposerEvent {
     PickerChanged,
     /// + › Save as Note: keep this text as a new note instead of sending it.
     SaveAsNote(String),
-    /// + › Generate Message Pair (⇧⌘↩ on the Mac): this text as a message
-    /// with an empty answer, without asking the model.
+    /// Generate Message Pair (the + menu, ⇧⌘↩ on the Mac): this text as
+    /// a message with an empty answer, without asking the model.
     MessagePair(String),
     /// ↑ in the empty field: the last message sent opens for editing.
     EditLastMessage,

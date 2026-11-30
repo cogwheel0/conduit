@@ -355,10 +355,13 @@ impl AnswerActions {
         {
             available.push(A::EditAnswer);
         }
-        if pane && flags.notes && error.is_none() && !item.streaming {
-            if !answer_markdown(item).trim().is_empty() {
-                available.push(A::SaveAsNote);
-            }
+        if pane
+            && flags.notes
+            && error.is_none()
+            && !item.streaming
+            && !answer_markdown(item).trim().is_empty()
+        {
+            available.push(A::SaveAsNote);
         }
         if error.is_none() && !answer_markdown(item).is_empty() && !item.streaming {
             available.push(A::Share);
@@ -716,7 +719,7 @@ impl AssistantRow {
             let this = this.clone();
             Button::new(ElementId::Name(format!("{id}-{key}").into()), label).on_click(
                 std::rc::Rc::new(move |_, _, cx| {
-                    let _ = this.update(cx, |row, cx| run(row, cx));
+                    let _ = this.update(cx, run);
                 }),
             )
         };
