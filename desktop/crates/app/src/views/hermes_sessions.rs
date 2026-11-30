@@ -200,6 +200,21 @@ pub fn run(stores: &Stores, id: &str, command: HermesCommand, window: &mut Windo
     }
 }
 
+/// Marks session `id` read on the gateway (an open session opened again).
+pub fn mark_read(stores: &Stores, id: &str, cx: &mut App) {
+    set_flags(
+        stores,
+        HermesSessionUpdate {
+            id: id.to_string(),
+            pinned: None,
+            archived: None,
+            hidden: None,
+            unread: Some(false),
+        },
+        cx,
+    );
+}
+
 /// Pins, archives, hides or marks a session, or undoes one of them. A mark
 /// counts here once the gateway kept it: a refused one leaves the session
 /// as it was.

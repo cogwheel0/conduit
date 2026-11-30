@@ -617,6 +617,8 @@ impl ChatListStore {
         if trimmed.is_empty() {
             return;
         }
+        // Out again: "No results" waits for its answer.
+        self.searching = true;
         self.search_generation += 1;
         self._search = Some(self.spawn_search(trimmed, None, cx));
     }
@@ -624,15 +626,16 @@ impl ChatListStore {
     /// `hermes.changed`: another Hermes connection in use searches again,
     /// so no hit names the last one's session.
     pub fn on_hermes_changed(&mut self, connection: Option<String>, cx: &mut Context<Self>) {
-        if connection == self.hermes_connection {
-            return;
+        if connection != self.hermes_connection {
+            self.hermes_connection = connection;
+            if let Some(results) = &mut self.results {
+                results
+                    .hits
+                    .retain(|hit| !crate::stores::areas::is_hermes_chat(&hit.chat_id));
+            }
         }
-        self.hermes_connection = connection;
-        if let Some(results) = &mut self.results {
-            results
-                .hits
-                .retain(|hit| !crate::stores::areas::is_hermes_chat(&hit.chat_id));
-        }
+        // Any change of the sessions (a title, a rename) shows in a search
+        // that is up.
         self.search_again(cx);
         self.changed(cx);
     }
@@ -1793,6 +1796,13 @@ mod tests {
             assert!(!s.searching);
             assert_eq!(s.results.as_ref().unwrap().hits.len(), 1);
         });
+
+        // A change on the same connection (a session renamed) searches
+        // again too, and "No results" waits for it.
+        store.update(cx, |s, cx| s.on_hermes_changed(None, cx));
+        store.read_with(cx, |s, _| assert!(s.searching));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesSessionsSearch>().len(), 2);
 
         // Another Hermes connection: its sessions are searched anew.
         store.update(cx, |s, cx| s.on_hermes_changed(Some("run:1".into()), cx));

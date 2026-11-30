@@ -678,6 +678,13 @@ impl SidebarView {
                 match selection {
                     Selection::Chat(id) => this.reveal(id.clone(), cx),
                     Selection::Area(item) => {
+                        // A Hermes session opened anyhow (its row, Return, a
+                        // search hit, the palette) is read again here.
+                        if let AreaItem::HermesSession(id) = item {
+                            this.stores
+                                .areas
+                                .update(cx, |a, _| a.hermes_marked_unread_here(id, false));
+                        }
                         // Chosen chats are no selection for a note or channel.
                         this.end_selection(cx);
                         this.reveal_item(item.clone(), cx)
@@ -1575,10 +1582,14 @@ impl SidebarView {
     /// Opens a Hermes session's item; one marked unread here shows as read
     /// again once it is opened.
     fn open_hermes_item(&mut self, item: AreaItem, cx: &mut Context<Self>) {
-        if let AreaItem::HermesSession(id) = &item {
-            self.stores
-                .areas
-                .update(cx, |a, _| a.hermes_marked_unread_here(id, false));
+        if let AreaItem::HermesSession(id) = &item
+            && self.stores.navigation.read(cx).selected_item() == Some(&item)
+            && self.stores.areas.read(cx).hermes_unread_while_open(id)
+        {
+            // Opened again where it is already open: no navigation change
+            // reaches the daemon, so it is marked read on the gateway here.
+            crate::views::hermes_sessions::mark_read(&self.stores, id, cx);
+            return;
         }
         self.stores
             .navigation
@@ -2867,8 +2878,15 @@ impl SidebarView {
                 };
                 self.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
                 if let Some(id) = row.chat_id() {
-                    let id = id.to_string();
-                    self.stores.navigation.update(cx, |n, cx| n.open(id, cx));
+                    match crate::stores::navigation::hermes_session_of(id) {
+                        Some(session) => {
+                            self.open_hermes_item(AreaItem::HermesSession(session.to_string()), cx)
+                        }
+                        None => {
+                            let id = id.to_string();
+                            self.stores.navigation.update(cx, |n, cx| n.open(id, cx));
+                        }
+                    }
                 } else if let KeyRow::Item(item) = &row
                     // A bot's row opens its chat on Return or a click
                     // only: passing over it makes nothing.
@@ -5458,10 +5476,48 @@ mod selection_tests {
                 "a session marked unread here lost its dot while on screen"
             );
         });
-        // Opened again (its row, or Return on it): read again.
+    }
+
+    /// Ordering: the open session is marked unread here; then it is opened
+    /// again. Opened again from its row, where navigation sees no change, it
+    /// is marked read on the gateway; opened anyhow else (its chat id, as
+    /// the palette and Return on a search hit do), the mark goes.
+    #[gpui_kit::test]
+    fn opening_a_session_marked_unread_here_reads_it(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<conduit_protocol::methods::HermesSessionsUpdate>(
+            conduit_protocol::HermesSessions::default(),
+        );
+        let (stores, view, vcx) = bench_on(daemon.clone(), cx);
+        stores.navigation.update(vcx, |n, cx| {
+            n.open_item(AreaItem::HermesSession("s1".into()), cx)
+        });
+        vcx.run_until_parked();
+        stores
+            .areas
+            .update(vcx, |a, _| a.hermes_marked_unread_here("s1", true));
+
         view.update(vcx, |s, cx| {
             s.open_hermes_item(AreaItem::HermesSession("s1".into()), cx)
         });
+        vcx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<conduit_protocol::methods::HermesSessionsUpdate>(),
+            vec![serde_json::json!({"id": "s1", "unread": false})]
+        );
+        stores
+            .areas
+            .read_with(vcx, |a, _| assert!(!a.hermes_unread_while_open("s1")));
+
+        // Away, marked again, then back by its chat id.
+        stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        stores
+            .areas
+            .update(vcx, |a, _| a.hermes_marked_unread_here("s1", true));
+        stores
+            .navigation
+            .update(vcx, |n, cx| n.open("local:hermes_s1", cx));
+        vcx.run_until_parked();
         stores
             .areas
             .read_with(vcx, |a, _| assert!(!a.hermes_unread_while_open("s1")));

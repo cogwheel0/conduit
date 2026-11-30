@@ -17,15 +17,15 @@ use std::rc::Rc;
 use chrono::Local;
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::theme::{mono_font, with_alpha};
-use conduit_components::views::kit::{Button, grouped_section, heading};
+use conduit_components::views::kit::{Button, heading};
 use conduit_protocol::{
     HermesCheckpointDiffDto, HermesCheckpointList, HermesCheckpointRef, HermesCheckpointRestored,
     HermesCheckpointsQuery, NoticeLevel, methods,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, AsyncApp, Context, ElementId, FocusHandle, FontWeight, Role, SharedString,
-    Task, WeakEntity, Window, div, px,
+    AnyElement, App, AsyncApp, Context, ElementId, FocusHandle, FontWeight, Role, ScrollHandle,
+    SharedString, Task, WeakEntity, Window, div, px,
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -61,6 +61,8 @@ pub struct CheckpointsSheet {
     connection: Option<String>,
     /// The list's, for the arrow keys.
     focus: FocusHandle,
+    /// The list's: the chosen row is kept in view.
+    pub scroll: ScrollHandle,
     pub list: Option<HermesCheckpointList>,
     pub failed: bool,
     /// The checkpoint chosen, by hash.
@@ -94,6 +96,10 @@ pub fn restore_words(result: &HermesCheckpointRestored, hash: &str, l: &L10n) ->
     if !result.skipped_user_edits.is_empty() {
         lines.push(l.desktop_hermes_checkpoint_kept_edits(&result.skipped_user_edits.join(", ")));
     }
+    // Restored on the gateway, but the chat could not be read again.
+    if !result.refreshed {
+        lines.push(l.desktop_chat_load_failed());
+    }
     (lines.join(" "), false)
 }
 
@@ -109,6 +115,7 @@ impl CheckpointsSheet {
             chat_id,
             connection,
             focus,
+            scroll: ScrollHandle::new(),
             list: None,
             failed: false,
             chosen: None,
@@ -213,6 +220,7 @@ impl CheckpointsSheet {
             .unwrap_or(0) as isize;
         let next = at.saturating_add(delta).clamp(0, count as isize - 1) as usize;
         let hash = list.checkpoints[next].hash.clone();
+        self.scroll.scroll_to_item(next);
         self.choose(hash, cx);
     }
 
@@ -435,7 +443,7 @@ impl Render for CheckpointsSheet {
                 cx,
             )),
             Some(list) => {
-                let rows = list
+                let rows: Vec<AnyElement> = list
                     .checkpoints
                     .iter()
                     .map(|c| {
@@ -468,8 +476,15 @@ impl Render for CheckpointsSheet {
                             let _ = keys.update(cx, |s, cx| s.step(delta, cx));
                         })
                         .max_h(px(220.))
+                        .track_scroll(&self.scroll)
                         .overflow_y_scroll()
-                        .child(grouped_section(None, rows, None, cx))
+                        .rounded(t.card_radius())
+                        .border_1()
+                        .border_color(r.border)
+                        .bg(r.content)
+                        .py(px(4.))
+                        // One child per checkpoint, for the scroll handle.
+                        .children(rows)
                         .into_any_element(),
                 );
                 // What changed since the chosen one.
@@ -569,6 +584,7 @@ mod tests {
                 restored_files: vec!["notes.md".into()],
                 skipped_user_edits: vec!["draft.txt".into()],
                 history_removed: 2,
+                refreshed: true,
             },
             "b2c3d4e5f6a7",
             &l,
@@ -586,6 +602,7 @@ mod tests {
                 restored_files: vec![],
                 skipped_user_edits: vec![],
                 history_removed: 0,
+                refreshed: true,
             },
             "ffff",
             &l,
@@ -594,6 +611,26 @@ mod tests {
         assert_eq!(
             text,
             "Couldn't restore the checkpoint: checkpoint not found"
+        );
+        // Restored, but the chat was not read again: it says so, and is no
+        // failure of the restore.
+        let (text, failed) = restore_words(
+            &HermesCheckpointRestored {
+                success: true,
+                error: None,
+                restored_files: vec![],
+                skipped_user_edits: vec![],
+                history_removed: 2,
+                refreshed: false,
+            },
+            "b2c3d4e5f6a7",
+            &l,
+        );
+        assert!(!failed);
+        assert_eq!(
+            text,
+            "Restored checkpoint b2c3d4e5. Took 2 messages off this chat. \
+             Couldn't load this chat."
         );
     }
 
@@ -648,6 +685,51 @@ mod tests {
                 .iter()
                 .all(|c| c.get("chatId").is_some()),
         );
+    }
+
+    /// Ordering: forty checkpoints, more than the list shows; End chooses
+    /// the oldest. The chosen row, the one a restore would put back, is
+    /// scrolled into view.
+    #[gpui_kit::test]
+    fn the_chosen_checkpoint_is_kept_in_view(cx: &mut gpui_kit::TestAppContext) {
+        use crate::stores::rpc::fake::FakeDaemon;
+        let daemon = FakeDaemon::new();
+        let scratch =
+            std::env::temp_dir().join(format!("conduit-checkpoints-view-{}", std::process::id()));
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        daemon.on::<methods::HermesRollbackList>(|_| {
+            let rows: Vec<_> = (0..40)
+                .map(|i| serde_json::json!({"hash": format!("{i:08x}aa"), "message": format!("step {i}")}))
+                .collect();
+            Ok(serde_json::json!({"enabled": true, "checkpoints": rows}))
+        });
+        daemon.on::<methods::HermesRollbackDiff>(|_| Ok(serde_json::json!({"files": []})));
+        let (sheet, vcx) = cx.add_window_view(|window, cx| {
+            CheckpointsSheet::new(stores.clone(), "local:hermes_s1".into(), window, cx)
+        });
+        vcx.run_until_parked();
+        // Drawn once, as the list is before any key reaches it.
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        sheet.update(vcx, |s, cx| s.step(isize::MAX, cx));
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        sheet.read_with(vcx, |s, _| {
+            let list = s.scroll.bounds();
+            let row = s
+                .scroll
+                .bounds_for_item(39)
+                .expect("the oldest row is drawn");
+            // Child bounds are laid out unscrolled; the offset moves them.
+            let shift = s.scroll.offset().y;
+            assert!(
+                row.top() + shift >= list.top() && row.bottom() + shift <= list.bottom(),
+                "the chosen row {row:?} (scrolled {shift:?}) is outside the list {list:?}"
+            );
+        });
     }
 
     #[test]
