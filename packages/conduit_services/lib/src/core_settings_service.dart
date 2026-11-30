@@ -6,6 +6,7 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
 import 'package:conduit_core/features/support/support_links.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/toggle_filter.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart' show ApiAuthSnapshot;
 import 'package:conduit_core/models/interface_settings.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/persistence/account_scoped_preferences.dart';
@@ -412,12 +413,36 @@ final class CoreSettingsService {
 
   /// `settings.setInterface`: writes what [patch] names into the account's
   /// `ui`, as the web client does, and tells every window.
-  Future<InterfaceSettingsDto> setInterface(
+  Future<InterfaceSettingsDto> setInterface(InterfaceSettingsPatch patch) {
+    // One change at a time, in the order asked: each reads the server's
+    // defaults before it writes, and a later change must not overtake an
+    // earlier one that is still reading.
+    // The account the change is for: the one in use as it is asked, even
+    // when it waits behind another change.
+    final ApiService api;
+    try {
+      api = _requireApi();
+    } on RpcError catch (error, stack) {
+      return Future<InterfaceSettingsDto>.error(error, stack);
+    }
+    final snapshot = api.captureAuthSnapshot();
+    final result = _interfaceChanges.then(
+      (_) => _setInterface(api, snapshot, patch),
+    );
+    _interfaceChanges = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return result;
+  }
+
+  Future<void> _interfaceChanges = Future<void>.value();
+
+  Future<InterfaceSettingsDto> _setInterface(
+    ApiService api,
+    ApiAuthSnapshot snapshot,
     InterfaceSettingsPatch patch,
   ) async {
-    final api = _requireApi();
-    // The account the change is for, before anything is awaited.
-    final snapshot = api.captureAuthSnapshot();
     final change = interfaceChange(patch);
     final server = await api.getServerInterfaceDefaults();
     final saved = change.isEmpty

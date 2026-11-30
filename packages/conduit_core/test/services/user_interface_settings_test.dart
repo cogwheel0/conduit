@@ -96,4 +96,20 @@ void main() {
       },
     });
   });
+
+  test('an account with only the legacy root params keeps its untouched '
+      'defaults when one is changed', () async {
+    final server = FakeUserSettingsServer(<String, dynamic>{
+      'params': <String, dynamic>{'temperature': 0.3, 'seed': 11},
+      'ui': <String, dynamic>{'theme': 'dark'},
+    });
+
+    await _api(server).updateUserDefaultParams(
+      set: const <String, dynamic>{'temperature': 0.9},
+    );
+
+    check(
+      (server.settings['ui'] as Map<String, dynamic>)['params'] as Map,
+    ).deepEquals({'temperature': 0.9, 'seed': 11});
+  });
 }

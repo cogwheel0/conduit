@@ -208,8 +208,12 @@ mixin _UserSettingsApi on _ApiServiceBase {
         await getUserSettings(authSnapshot: authSnapshot),
       );
       final ui = _coerceJsonMap(settings['ui']) ?? <String, dynamic>{};
+      // The defaults as they apply now: `ui.params` when present (an
+      // empty one included), else the legacy root `params` it replaces.
       final params = <String, dynamic>{
-        ...?_coerceJsonMap(ui['params']),
+        ...?_coerceJsonMap(
+          ui.containsKey('params') ? ui['params'] : settings['params'],
+        ),
         ...set,
       };
       for (final key in remove) {

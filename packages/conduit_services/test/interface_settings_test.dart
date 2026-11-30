@@ -121,6 +121,41 @@ void main() {
     expect(server.settings['ui'], <String, dynamic>{'chatBubble': true});
   });
 
+  test('two quick changes are saved in the order they were made', () async {
+    final server = FakeUserSettingsServer(<String, dynamic>{
+      'ui': <String, dynamic>{'chatBubble': true},
+    })..gateFirstGet();
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'interface',
+        name: 'Interface',
+        url: 'https://example.test',
+      ),
+      workerManager: WorkerManager(),
+      authToken: 'account-a',
+    );
+    api.dio.httpClientAdapter = server;
+    final container = ProviderContainer(
+      overrides: [apiServiceProvider.overrideWith((ref) => api)],
+    );
+    addTearDown(container.dispose);
+    final settings = CoreSettingsService(container);
+
+    final off = settings.setInterface(
+      const InterfaceSettingsPatch(chatBubble: false),
+    );
+    await server.firstGetEntered.future;
+    final on = settings.setInterface(
+      const InterfaceSettingsPatch(chatBubble: true),
+    );
+    // The second change goes as far as it can while the first waits.
+    await pumpEventQueue();
+    server.releaseFirstGet.complete();
+    await Future.wait<Object?>(<Future<Object?>>[off, on]);
+
+    expect((server.settings['ui'] as Map)['chatBubble'], isTrue);
+  });
+
   test('without an Open WebUI account they do not apply, and a change is '
       'refused', () async {
     final container = ProviderContainer(
