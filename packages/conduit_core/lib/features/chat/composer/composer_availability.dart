@@ -9,6 +9,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -85,6 +86,27 @@ ComposerAttachmentKinds composerAttachmentKinds(
     mcpContent: mcpContent,
   );
 }
+
+/// Whether the Hermes connection in use takes files that a host holds
+/// itself (the desktop's, which never go to Open WebUI): a Desktop Gateway
+/// that stages uploads, once it has said so, and while it is asked again
+/// (each session reports the gateway's contract). The API server, and an
+/// older gateway without `file.attach`, take none. The phone reads a Hermes
+/// chat's documents on the device instead ([composerAttachmentKinds]).
+bool hermesGatewayTakesFiles(ComposerAvailabilityRead read) =>
+    hermesConnectionTakesFiles(
+      read(hermesConfigProvider),
+      read(hermesCapabilitiesProvider).value,
+    );
+
+/// [hermesGatewayTakesFiles] for a [config] and the [capabilities] its
+/// gateway answered (null before it has).
+bool hermesConnectionTakesFiles(
+  HermesConfig config,
+  HermesCapabilities? capabilities,
+) =>
+    config.mode == HermesBackendMode.desktopGateway &&
+    capabilities?.desktopUploads == true;
 
 /// Whether `$` lists Open WebUI skills for [model]: an Open WebUI account,
 /// and a model that is not Hermes, LibreChat or minted on the device.

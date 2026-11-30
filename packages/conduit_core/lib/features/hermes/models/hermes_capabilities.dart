@@ -13,6 +13,7 @@ class HermesCapabilities {
     this.sessions = true,
     this.inputImages = false,
     this.inputFiles = false,
+    this.desktopUploads = false,
     this.apiOwnsSessions = false,
   });
 
@@ -46,6 +47,11 @@ class HermesCapabilities {
   /// `unsupported_content_type`. No server advertises file input, so
   /// discovery never sets this.
   final bool inputFiles;
+
+  /// Whether a Desktop Gateway stages uploads from this device
+  /// (`file.attach` and `image.attach_bytes`, contract 2 and later):
+  /// files and images sent with a message go to the gateway itself.
+  final bool desktopUploads;
 
   /// Whether the API server may only add turns to sessions it owns (Hermes
   /// v0.22.1+, advertised as `features.run_unknown_resolution`). Sessions
@@ -83,6 +89,7 @@ class HermesCapabilities {
         'session_key_header',
       ]),
       inputImages: json['desktop_uploads'] == true || responsesInput,
+      desktopUploads: json['desktop_uploads'] == true,
       apiOwnsSessions: _explicitTrue(json, 'run_unknown_resolution'),
     );
   }
