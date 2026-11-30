@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show modelForId;
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
@@ -131,7 +133,7 @@ final class ComposerService {
     // through the uploads to Open WebUI: offered only where the gateway
     // takes them. The phone reads a Hermes chat's files on the device.
     final hermes = model != null && isHermesModel(model);
-    final hermesFiles = await _hermesGatewayTakesFiles();
+    final hermesFiles = await _hermesGatewayTakesFiles(wait: hermes);
     final openWebUi = composerSkillsAvailable(read, model);
     final directModel = model != null && hasReservedDirectIdentity(model);
     final webSearch = _container.read(webSearchAvailableProvider);
@@ -294,11 +296,17 @@ final class ComposerService {
   }
 
   /// Whether the Hermes connection in use takes files, once a Desktop
-  /// Gateway has said so (asked when it connects).
-  Future<bool> _hermesGatewayTakesFiles() async {
+  /// Gateway has said so. Only a Hermes model's options [wait] for it: any
+  /// other chat answers with what the gateway said so far and asks it
+  /// meanwhile, for the next answer (an `@` Hermes agent asks again).
+  Future<bool> _hermesGatewayTakesFiles({required bool wait}) async {
     if (_container.read(hermesConfigProvider).mode !=
         HermesBackendMode.desktopGateway) {
       return false;
+    }
+    if (!wait) {
+      unawaited(_settle(hermesCapabilitiesProvider.future));
+      return hermesGatewayTakesFiles(_container.read);
     }
     // The answer awaited, not the provider's state after it: a session
     // reporting the contract asks the gateway again meanwhile.

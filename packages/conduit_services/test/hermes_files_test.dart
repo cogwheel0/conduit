@@ -58,6 +58,8 @@ void main() {
       return service;
     }
 
+    HermesBackendService gateway2() => gateway('http://127.0.0.1:10');
+
     void start({
       HermesBackendMode mode = HermesBackendMode.desktopGateway,
       bool uploads = true,
@@ -170,19 +172,118 @@ void main() {
       await expectLater(
         files.hold(
           name: 'big.png',
-          bytes: Uint8List(6 * 1024 * 1024 + 1),
+          bytes: Uint8List(HermesFilesService.largestFile + 1),
           contentType: 'image/png',
         ),
         refused,
       );
       await expectLater(
-        files.hold(name: 'big.txt', bytes: Uint8List(8 * 1024 * 1024 + 1)),
+        files.hold(
+          name: 'big.txt',
+          bytes: Uint8List(HermesFilesService.largestFile + 1),
+        ),
         refused,
       );
       await expectLater(
         files.hold(name: 'not-a.pdf', bytes: bytes('plain words')),
         refused,
       );
+    });
+
+    test(
+      'holds written together share one folder, which dispose removes',
+      () async {
+        start();
+        final both = await Future.wait([
+          files.hold(name: 'a.txt', bytes: bytes('one')),
+          files.hold(name: 'b.txt', bytes: bytes('two')),
+        ]);
+        final turn = await files.forTurn([for (final held in both) held.id]);
+        final folders = {for (final s in turn.states) s.file.parent.path};
+        expect(folders, hasLength(1));
+        await files.dispose();
+        expect(Directory(folders.single).existsSync(), isFalse);
+      },
+    );
+
+    test('holds written together keep to the cap', () async {
+      start();
+      final big = Uint8List(HermesFilesService.largestFile);
+      const room =
+          HermesFilesService.maxHeldBytes ~/ HermesFilesService.largestFile;
+      final held = await Future.wait([
+        for (var i = 0; i <= room; i++)
+          files
+              .hold(name: 'chart-$i.bin', bytes: big)
+              .then((_) => true, onError: (Object _) => false),
+      ]);
+      expect(held.where((ok) => ok), hasLength(room));
+    });
+
+    test('a hold still being written when the service stops is refused, '
+        'and its file goes', () async {
+      start();
+      final gateway = await files.requireGateway();
+      final pending = files.hold(
+        name: 'a.txt',
+        bytes: bytes('words'),
+        gateway: gateway,
+      );
+      final refused = expectLater(
+        pending,
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.daemonUnavailable,
+          ),
+        ),
+      );
+      await files.dispose();
+      await refused;
+    });
+
+    test(
+      'a hold begun on one connection is not kept once another is in use',
+      () async {
+        start();
+        final gateway = await files.requireGateway();
+        final pending = files.hold(
+          name: 'a.txt',
+          bytes: bytes('words'),
+          gateway: gateway,
+        );
+        current = gateway2();
+        container.invalidate(hermesApiServiceProvider);
+        await expectLater(pending, throwsA(isA<RpcError>()));
+        // Nothing was left behind for it.
+        final kept = await files.hold(name: 'b.txt', bytes: bytes('more'));
+        final turn = await files.forTurn([kept.id]);
+        expect(turn.states.single.file.parent.listSync().map((f) => f.path), [
+          turn.states.single.file.path,
+        ]);
+      },
+    );
+
+    test('an image read while another connection comes into use is not '
+        'handed to the turn', () async {
+      start();
+      final picture = await files.hold(
+        name: 'Pasted image.png',
+        bytes: Uint8List.fromList(const [0x89, 0x50, 0x4e, 0x47, 1, 2]),
+        contentType: 'image/png',
+      );
+      final turn = files.forTurn([picture.id]);
+      current = gateway2();
+      container.invalidate(hermesApiServiceProvider);
+      await expectLater(turn, throwsA(isA<RpcError>()));
+    });
+
+    test('a turn is told the connection its held files go through', () async {
+      start();
+      final note = await files.hold(name: 'a.txt', bytes: bytes('words'));
+      final turn = await files.forTurn([note.id]);
+      expect(turn.hermesService, same(current));
     });
 
     test('a file held for one connection is not sent over the next', () async {
@@ -206,8 +307,11 @@ void main() {
 
     setUpAll(() async {
       temporary = Directory.systemTemp.createTempSync('hermes-files-test');
+      addTearDown(() => temporary.deleteSync(recursive: true));
       runtime = await startTestCore(temporary);
+      addTearDown(runtime.dispose);
       provider = await ScriptedOpenAi.start();
+      addTearDown(provider.close);
       final direct = DirectService(runtime.container);
       await direct.setPreferred(preferred: true);
       await direct.setHistory(localOnly: true);
@@ -224,13 +328,7 @@ void main() {
         'scripted-model',
       );
       turns = TurnsService(runtime.container, EventBus());
-    });
-
-    tearDownAll(() async {
-      await turns.dispose();
-      await provider.close();
-      await runtime.dispose();
-      temporary.deleteSync(recursive: true);
+      addTearDown(turns.dispose);
     });
 
     test('a turn to any model but a Hermes agent that names a file held for '

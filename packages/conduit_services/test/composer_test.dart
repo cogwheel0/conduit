@@ -109,6 +109,29 @@ void main() {
       expect(options.hermesFiles, isTrue);
     });
 
+    test("another model's options do not wait for the gateway", () async {
+      final asked = Completer<HermesCapabilities>();
+      final container = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWithValue(null),
+          hermesConfigProvider.overrideWith(_DesktopGateway.new),
+          hermesCapabilitiesProvider.overrideWith((ref) => asked.future),
+        ],
+      );
+      addTearDown(container.dispose);
+      addTearDown(() {
+        if (!asked.isCompleted) {
+          asked.complete(HermesCapabilities.fromJson(const {}));
+        }
+      });
+      var answered = false;
+      unawaited(
+        ComposerService(container).options().then((_) => answered = true),
+      );
+      await pumpEventQueue();
+      expect(answered, isTrue);
+    });
+
     test('is offered none on an older gateway', () async {
       final options = await optionsWith(const {
         'desktop_gateway': true,

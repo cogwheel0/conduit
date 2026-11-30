@@ -333,7 +333,9 @@ final class ProtocolByteRoutes {
     final String name;
     try {
       name = Uri.decodeComponent(request.headers['x-conduit-filename'] ?? '');
-    } on FormatException {
+    } on Object {
+      // A malformed escape (a trailing `%`) is an ArgumentError, not a
+      // FormatException.
       return _problem(
         400,
         ConduitErrorCodes.invalidParams,
@@ -347,22 +349,30 @@ final class ProtocolByteRoutes {
         'missing x-conduit-filename',
       );
     }
+    ByteResponse tooLarge() => _problem(
+      400,
+      ConduitErrorCodes.invalidParams,
+      'larger than Hermes takes '
+      '(${HermesFilesService.largestFile ~/ (1024 * 1024)} MB)',
+      args: <String, String>{'limit': '${HermesFilesService.largestFile}'},
+    );
     final length = int.tryParse(request.headers['content-length'] ?? '');
     if (length != null && length > HermesFilesService.largestFile) {
-      return _problem(
-        400,
-        ConduitErrorCodes.invalidParams,
-        'larger than Hermes takes '
-        '(${HermesFilesService.largestFile ~/ (1024 * 1024)} MB)',
-        args: <String, String>{'limit': '${HermesFilesService.largestFile}'},
-      );
+      return tooLarge();
     }
     try {
-      // Nothing is read for a connection that takes no files.
-      await services.hermesFiles.requireGateway();
+      // Nothing is read for a connection that takes no files, and the file
+      // is held for the connection the request began on.
+      final gateway = await services.hermesFiles.requireGateway();
+      final bytes = await _collectUpTo(
+        request.read(),
+        limit: HermesFilesService.largestFile,
+      );
+      if (bytes == null) return tooLarge();
       final held = await services.hermesFiles.hold(
         name: name,
-        bytes: await _collect(request.read()),
+        bytes: bytes,
+        gateway: gateway,
         contentType: request.headers['content-type'],
       );
       return ByteResponse(
@@ -698,9 +708,17 @@ final class ProtocolByteRoutes {
     failure: failure,
   );
 
-  static Future<Uint8List> _collect(Stream<List<int>> body) async {
+  static Future<Uint8List> _collect(Stream<List<int>> body) async =>
+      (await _collectUpTo(body))!;
+
+  /// The body's bytes, or null once it passes [limit]: reading stops there.
+  static Future<Uint8List?> _collectUpTo(
+    Stream<List<int>> body, {
+    int? limit,
+  }) async {
     final builder = BytesBuilder(copy: false);
     await for (final chunk in body) {
+      if (limit != null && builder.length + chunk.length > limit) return null;
       builder.add(chunk);
     }
     return builder.takeBytes();
