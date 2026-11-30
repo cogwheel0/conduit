@@ -1896,7 +1896,7 @@ impl ChatPane {
     /// The pane shows a composer: a new chat, or a chat that takes
     /// messages (a temporary or Hermes chat too). Another user's chat, or a
     /// Hermes session another Hermes app owns, shows a notice instead.
-    fn has_composer(&self, cx: &App) -> bool {
+    pub fn has_composer(&self, cx: &App) -> bool {
         !self.chat.as_ref().is_some_and(|c| {
             let s = c.store.read(cx);
             s.read_only() || s.hermes_read_only()

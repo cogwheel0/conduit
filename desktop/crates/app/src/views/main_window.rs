@@ -319,10 +319,11 @@ impl MainWindow {
 
     /// The window has just taken over from the setup window (Try the Demo,
     /// a sign-in): the composer has the keyboard, so typing goes into it.
-    /// Over another area (a sign-in back to the note that was open) the
-    /// composer isn't drawn, so the window keeps its own focus.
+    /// Over another area (a sign-in back to the note that was open), or a
+    /// chat that draws a notice in its place (another user's), there is no
+    /// composer on screen, so the window keeps its own focus.
     pub fn take_over(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.shows_chat(cx) {
+        if self.shows_chat(cx) && self.chat_pane.read(cx).has_composer(cx) {
             self.chat_pane
                 .update(cx, |p, cx| p.focus_composer(window, cx));
         } else {
@@ -1591,6 +1592,26 @@ mod chat_menu_tests {
         stores.navigation.update(vcx, |n, cx| {
             n.open_item(crate::stores::navigation::AreaItem::AllNotes, cx)
         });
+        vcx.run_until_parked();
+        main.update_in(vcx, |m, window, cx| m.take_over(window, cx));
+        vcx.run_until_parked();
+        assert!(
+            !composer_focused(&main, vcx),
+            "the hidden composer took focus"
+        );
+        assert!(
+            main.update_in(vcx, |m, window, _| m.focus.is_focused(window)),
+            "the window lost its own focus"
+        );
+    }
+
+    /// Another user's chat draws a notice in place of the composer: taking
+    /// over there leaves the composer alone too.
+    #[gpui_kit::test]
+    fn taking_over_on_a_read_only_chat_leaves_the_hidden_composer_alone(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (stores, main, vcx) = bench(&daemon, cx);
+        stores.navigation.update(vcx, |n, cx| n.open("chat-e", cx));
         vcx.run_until_parked();
         main.update_in(vcx, |m, window, cx| m.take_over(window, cx));
         vcx.run_until_parked();
