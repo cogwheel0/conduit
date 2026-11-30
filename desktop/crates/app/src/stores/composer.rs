@@ -468,6 +468,9 @@ pub struct ComposerStore {
     /// The last read of them failed: they are read again when `/` is typed,
     /// not on every change.
     pub hermes_commands_failed: bool,
+    /// Bumped when another Hermes connection comes into use: a catalog
+    /// asked of the one before is not this one's, whenever it answers.
+    hermes_catalog_round: u64,
     /// `@` in a Desktop Gateway chat: the gateway's paths and references,
     /// with the chat and word they answer (`hermes.completePath`).
     path_results: Option<(String, Vec<conduit_protocol::HermesCompletionDto>)>,
@@ -660,6 +663,7 @@ impl ComposerStore {
             prompts_connection: None,
             hermes_commands: vec![],
             hermes_commands_failed: false,
+            hermes_catalog_round: 0,
             path_results: None,
             arg_results: None,
             approval_mode: None,
@@ -1532,6 +1536,7 @@ impl ComposerStore {
         self.forget_hermes_completions();
         self.forget_approval_mode();
         self.hermes_commands_failed = false;
+        self.hermes_catalog_round += 1;
         if self.prompts_hermes {
             self.prompts = None;
             self.hermes_commands.clear();
@@ -1835,14 +1840,17 @@ impl ComposerStore {
         let scope = self.scope;
         if hermes {
             let call = self.rpc.call::<methods::HermesCatalog>(&NoParams);
+            let round = self.hermes_catalog_round;
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
-                    // Another account's, the chat left Hermes since, or
-                    // another connection's commands were asked for since.
+                    // Another account's, the chat left Hermes since,
+                    // another connection's commands were asked for since,
+                    // or another connection came into use since.
                     if s.scope != scope
                         || !s.prompts_hermes
                         || s.prompts_connection != hermes_connection
+                        || s.hermes_catalog_round != round
                     {
                         return;
                     }
@@ -6259,6 +6267,37 @@ mod tests {
         store.update(cx, |s, cx| s.refresh_approval_mode(cx));
         cx.run_until_parked();
         assert_eq!(daemon.calls::<methods::HermesApprovalModeGet>().len(), 2);
+    }
+
+    /// A catalog asked of the connection in use before a switch is not the
+    /// new one's, whenever it answers: the commands are read anew.
+    #[gpui_kit::test]
+    fn a_catalog_answered_after_a_connection_switch_is_dropped(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::DraftsGet>(Draft::default());
+        daemon.on::<methods::HermesCatalog>(|_| {
+            Ok(json!({"commands": [{"name": "new", "action": "newChat"}]}))
+        });
+        let store = store(&daemon, Arc::default(), cx);
+        store.update(cx, |s, cx| {
+            s.switch_draft(Some(key(Some("local:hermes_s1"))), "", cx);
+            s.set_options(hermes_options(), cx);
+        });
+        cx.run_until_parked();
+        let held = daemon.hold::<methods::HermesCatalog>();
+        store.update(cx, |s, cx| s.load_prompts(Some("gateway".into()), cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.hermes_connection_changed(cx));
+        drop(held);
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(s.hermes_command("/new ").is_none(), "the last gateway's");
+        });
+        // Asked again, even of a connection by the same name.
+        store.update(cx, |s, cx| s.load_prompts(Some("gateway".into()), cx));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesCatalog>().len(), 2);
+        store.read_with(cx, |s, _| assert!(s.hermes_command("/new ").is_some()));
     }
 
     /// A Hermes chat's commands are no other chat's, and its completions
