@@ -486,6 +486,9 @@ pub struct ComposerStore {
     /// The latest change was refused: an earlier one confirmed after it is
     /// the mode the gateway kept, and is shown.
     approval_refused: bool,
+    /// Changes of the mode still out. No read starts meanwhile: its answer
+    /// could be of before the change, and come after the change's own.
+    approval_sets_out: std::rc::Rc<std::cell::Cell<u32>>,
     _approval: Option<Task<()>>,
     /// `@`: the server's users and channels for the query typed.
     pub mention_results: MentionList,
@@ -620,6 +623,23 @@ enum Search {
 
 impl EventEmitter<ComposerEvent> for ComposerStore {}
 
+/// One change of the approval mode still out: counted from when it is sent
+/// until it is answered, or dropped unanswered.
+struct ApprovalSetOut(std::rc::Rc<std::cell::Cell<u32>>);
+
+impl ApprovalSetOut {
+    fn begin(count: &std::rc::Rc<std::cell::Cell<u32>>) -> Self {
+        count.set(count.get() + 1);
+        Self(count.clone())
+    }
+}
+
+impl Drop for ApprovalSetOut {
+    fn drop(&mut self) {
+        self.0.set(self.0.get().saturating_sub(1));
+    }
+}
+
 impl ComposerStore {
     pub fn new(rpc: Rpc, uploader: Option<Uploader>) -> Self {
         Self {
@@ -647,6 +667,7 @@ impl ComposerStore {
             approval_change: 0,
             approval_confirmed_change: 0,
             approval_refused: false,
+            approval_sets_out: Default::default(),
             _approval: None,
             mention_results: MentionList::default(),
             channel: None,
@@ -1609,7 +1630,10 @@ impl ComposerStore {
     /// mode is the gateway's, and another window, or Hermes itself, may have
     /// changed it since this composer read it.
     pub fn refresh_approval_mode(&mut self, cx: &mut Context<Self>) {
-        if self.options.hermes_paths && self._approval.is_none() {
+        if self.options.hermes_paths
+            && self._approval.is_none()
+            && self.approval_sets_out.get() == 0
+        {
             self.load_approval_mode(cx);
         }
     }
@@ -1667,7 +1691,10 @@ impl ComposerStore {
             },
         );
         let scope = self.scope;
+        let out = ApprovalSetOut::begin(&self.approval_sets_out);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            // Counted until it is answered, or dropped unanswered.
+            let _out = out;
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
                 if s.scope != scope {
@@ -6226,6 +6253,40 @@ mod tests {
             assert!(s.hermes_command("/new ").is_none());
         });
         drop(held);
+    }
+
+    /// While a change of the mode is out, the menu's read waits: its answer
+    /// could be of before the change and come after the change's own.
+    #[gpui_kit::test]
+    fn the_approval_mode_is_not_read_while_a_change_is_out(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::HermesApprovalModeGet>(conduit_protocol::HermesApprovalModeDto {
+            available: true,
+            mode: Some("smart".into()),
+        });
+        daemon.on::<methods::HermesApprovalModeSet>(|params| {
+            Ok(json!({"available": true, "mode": params["mode"]}))
+        });
+        let store = store(&daemon, Arc::default(), cx);
+        store.update(cx, |s, cx| s.set_options(hermes_options(), cx));
+        cx.run_until_parked();
+        let held = daemon.hold::<methods::HermesApprovalModeSet>();
+        let off = store.update(cx, |s, cx| s.set_approval_mode("off", None, cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.refresh_approval_mode(cx));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesApprovalModeGet>().len(), 1);
+        drop(held);
+        cx.run_until_parked();
+        assert!(cx.foreground_executor().block_test(off).is_ok());
+        let mode = store.read_with(cx, |s, _| {
+            s.approval_mode.as_ref().and_then(|m| m.mode.clone())
+        });
+        assert_eq!(mode.as_deref(), Some("off"));
+        // Answered: the menu reads again.
+        store.update(cx, |s, cx| s.refresh_approval_mode(cx));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesApprovalModeGet>().len(), 2);
     }
 
     /// A Hermes chat's commands are no other chat's, and its completions
