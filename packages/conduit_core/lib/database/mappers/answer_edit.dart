@@ -3,7 +3,37 @@
 library;
 
 import 'package:conduit_markdown/conduit_markdown.dart'
-    show assistantDetailsSections;
+    show assistantContentPieces;
+
+/// The text an edit of answer [message] starts from: its words exactly as
+/// stored, never as a window draws them (which escapes and links them).
+/// With an `output`, its one message item's text; else its `content` without
+/// its `<details>` sections ([assistantContentPieces]). Null when its words
+/// are split around tool calls ([withEditedAnswerText] edits none of those).
+String? editableAnswerText(Map<String, dynamic> message) {
+  final output = message['output'];
+  if (output is List && output.isNotEmpty) {
+    final items = [
+      for (final item in output)
+        if (item is Map && item['type'] == 'message') item,
+    ];
+    if (items.length > 1) return null;
+    if (items.isEmpty) return '';
+    final parts = items.single['content'];
+    return parts is List
+        ? [
+            for (final part in parts)
+              if (part is Map && part['text'] is String) part['text'] as String,
+          ].join()
+        : '';
+  }
+  final content = message['content'];
+  if (content is! String) return '';
+  return [
+    for (final piece in assistantContentPieces(content))
+      if (!piece.section) piece.source,
+  ].join().trim();
+}
 
 /// [message] with its text replaced by [text], or null when its text cannot
 /// be edited as one text: an `output` with more than one message item (text
@@ -12,8 +42,7 @@ import 'package:conduit_markdown/conduit_markdown.dart'
 /// An answer with an `output` has its one message item rewritten (other
 /// items, such as reasoning, kept) and `content` set to the text, as the web
 /// app derives it. An answer without one keeps the `<details>` sections of
-/// its `content` (reasoning, tool calls), as the renderer finds them, before
-/// the new text.
+/// its `content` (reasoning, tool calls) as stored, before the new text.
 Map<String, dynamic>? withEditedAnswerText(
   Map<String, dynamic> message,
   String text,
@@ -47,7 +76,12 @@ Map<String, dynamic>? withEditedAnswerText(
     return next;
   }
   final old = message['content'];
-  final kept = old is String ? assistantDetailsSections(old) : const <String>[];
+  final kept = old is String
+      ? [
+          for (final piece in assistantContentPieces(old))
+            if (piece.section) piece.source,
+        ]
+      : const <String>[];
   next['content'] = [...kept, text].join('\n');
   return next;
 }

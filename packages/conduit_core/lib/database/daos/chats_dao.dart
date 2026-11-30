@@ -1837,6 +1837,21 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     return message;
   }
 
+  /// The text an edit of stored answer [messageId] starts from
+  /// ([editableAnswerText]): `found` false when there is no such stored
+  /// answer; `text` null when its words are split around tool calls.
+  Future<({bool found, String? text})> editableAnswerTextOf(
+    String chatId,
+    String messageId,
+  ) async {
+    final found = await _storedAnswer(chatId, messageId);
+    if (found == null) return (found: false, text: null);
+    return (
+      found: true,
+      text: editableAnswerText(_decodeJsonObject(found.message.payload)),
+    );
+  }
+
   /// Save as Copy on an edited answer: another answer to the same question
   /// with [text], under [copyId], made the chat's current message; the
   /// original stays as it was. Queued as a branch edit, so a pull keeps the

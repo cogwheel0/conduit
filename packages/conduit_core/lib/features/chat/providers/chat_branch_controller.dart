@@ -401,6 +401,36 @@ Future<String> cloneChatOnServer(
   return outcome.chatId;
 }
 
+/// The words of answer [messageId] of [conversation] as stored on this
+/// device (never as a window draws them): what an edit starts from, and what
+/// Save as Note keeps. Read against the database captured with [owner], for
+/// any stored Open WebUI chat the account reads, its own or not. Null when
+/// they are split around tool calls. Throws [ChatBranchException]:
+/// [ChatBranchFailure.unavailable] for a chat with no such stored copy.
+Future<String?> editableChatAnswerText(
+  dynamic ref, {
+  required Conversation conversation,
+  required String messageId,
+  ChatMutationOwnerToken? owner,
+}) {
+  final token = owner ?? captureChatMutationOwner(ref, conversation);
+  final database = token.openWebUiDatabase;
+  if (!token.usesOpenWebUiContext ||
+      database is! AppDatabase ||
+      isTemporaryChat(conversation.id)) {
+    throw const ChatBranchException(ChatBranchFailure.unavailable);
+  }
+  if (!_branchMutationContextIsCurrent(ref, token)) {
+    throw const ChatBranchException(ChatBranchFailure.ownerChanged);
+  }
+  return _chatBranchServiceFor(
+    ref,
+    token,
+    database,
+    loadBody: true,
+  ).editableText(chatId: conversation.id, messageId: messageId);
+}
+
 /// Save (or, with [asCopy], Save as Copy) on answer [messageId] of
 /// [conversation] edited to [text], as Open WebUI's response editor saves it:
 /// in place with the old text kept as `originalContent`, or as another answer

@@ -849,6 +849,10 @@ class RpcSession {
     );
     _on(ConduitMethodSpecs.chatsTree, (r) => _requireChats().tree(r.id));
     _on(
+      ConduitMethodSpecs.messagesAnswerText,
+      (r) => _requireChats().answerText(r),
+    );
+    _on(
       ConduitMethodSpecs.messagesEditAnswer,
       (r) async => ChatResult(chat: await _requireChats().editAnswer(r)),
     );

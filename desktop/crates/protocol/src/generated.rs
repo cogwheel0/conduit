@@ -10140,6 +10140,28 @@ pub struct EditAnswer {
     pub as_copy: bool,
 }
 
+/// Params for `messages.answerText`: which answer an edit opens on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnswerRef {
+    pub chat_id: String,
+    /// The answer edited: the one the window shows (a version's id while
+    /// another version is shown).
+    pub message_id: String,
+}
+
+/// Reply to `messages.answerText`: the words an edit of the answer starts
+/// from, exactly as stored (not `MessageBlockDto.markdown`, which is written
+/// for display). Saved unchanged, they change nothing.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AnswerText {
+    /// Null when the answer's words are split around tool calls, which are
+    /// edited on the web. Always on the wire.
+    #[serde(default)]
+    pub text: Option<String>,
+}
+
 /// Params for `messages.addPair`: Generate Message Pair, Open WebUI's
 /// ⌘⇧↩. `text` becomes a message after the one shown last, with an empty
 /// answer to it from `model`, and no model is asked; the answer is then
@@ -17093,6 +17115,18 @@ pub mod methods {
         type Result = super::MessagesDeleted;
     }
 
+    /// The words an edit of an answer starts from, as stored.
+    ///
+    /// `messages.answerText`: AnswerRef -> AnswerText.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct MessagesAnswerText;
+
+    impl RpcMethod for MessagesAnswerText {
+        const NAME: &'static str = "messages.answerText";
+        type Params = super::AnswerRef;
+        type Result = super::AnswerText;
+    }
+
     /// Saves an edited answer in place, or as another version of it.
     ///
     /// `messages.editAnswer`: EditAnswer -> ChatResult.
@@ -21311,6 +21345,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("MessagesDeleted"),
     },
     MethodSpec {
+        name: "messages.answerText",
+        params: Some("AnswerRef"),
+        result: Some("AnswerText"),
+    },
+    MethodSpec {
         name: "messages.editAnswer",
         params: Some("EditAnswer"),
         result: Some("ChatResult"),
@@ -23733,6 +23772,8 @@ pub mod conformance {
         "AddAccount",
         "AddMessagePair",
         "AnswerNotice",
+        "AnswerRef",
+        "AnswerText",
         "ApiKeyLogin",
         "AppPreferences",
         "AppPreferencesPatch",
@@ -24416,6 +24457,8 @@ pub mod conformance {
             "AddAccount" => roundtrip::<super::AddAccount>(json),
             "AddMessagePair" => roundtrip::<super::AddMessagePair>(json),
             "AnswerNotice" => roundtrip::<super::AnswerNotice>(json),
+            "AnswerRef" => roundtrip::<super::AnswerRef>(json),
+            "AnswerText" => roundtrip::<super::AnswerText>(json),
             "ApiKeyLogin" => roundtrip::<super::ApiKeyLogin>(json),
             "AppPreferences" => roundtrip::<super::AppPreferences>(json),
             "AppPreferencesPatch" => roundtrip::<super::AppPreferencesPatch>(json),

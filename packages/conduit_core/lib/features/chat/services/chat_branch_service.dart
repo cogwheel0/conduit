@@ -505,6 +505,23 @@ final class ChatBranchService {
     return ChatForkOutcome(chatId: forkId);
   }
 
+  /// The text an edit of answer [messageId] starts from: its words as
+  /// stored. Null when they are split around tool calls; a missing answer
+  /// is [ChatBranchFailure.messageNotFound].
+  Future<String?> editableText({
+    required String chatId,
+    required String messageId,
+  }) async {
+    _requireOwner();
+    if (await _needsBody(chatId)) await _materialize(chatId);
+    final read = await database.chatsDao.editableAnswerTextOf(chatId, messageId);
+    _requireOwner();
+    if (!read.found) {
+      throw const ChatBranchException(ChatBranchFailure.messageNotFound);
+    }
+    return read.text;
+  }
+
   /// Saves [text] as answer [messageId]'s text (Save), or as another answer
   /// to the same question under [copyId], made current (Save as Copy). One
   /// locked unit, refused while a response runs on the chat. Answers with

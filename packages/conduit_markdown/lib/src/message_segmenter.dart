@@ -177,35 +177,68 @@ _parseSections(String prepared) {
   return (tokenizer: tokenizer, lines: lines, records: recorder.records);
 }
 
-/// The sections [segmentAssistantMessage] finds in [content] (finished, not
-/// streaming), each as its own markdown: the same parse, so a tag in code,
-/// in running text or never closed is text, a nested section is kept whole,
-/// and words after a closing tag on its line are not part of it. Each comes
-/// as the renderer reads it (normalized, math restored), which segments to
-/// the same section. For an edit that keeps an answer's sections and
-/// replaces its words.
-List<String> assistantDetailsSections(String content) {
-  final prepared = prepareAssistantMarkdown(content, streaming: false);
-  if (prepared.trim().isEmpty || !_detailsTagHint.hasMatch(prepared)) {
-    return const <String>[];
+/// [content] as stored, cut into its top-level `<details>` sections and the
+/// text around them, in order; joined, the pieces are [content] exactly.
+///
+/// The sections are those the segmenter's block syntax finds in the stored
+/// text itself, never in [prepareAssistantMarkdown]'s output, whose
+/// normalizing changes the text. So a tag in code, in running text or never
+/// closed stays text, words after a closing tag on its line are text, and a
+/// section the renderer only finds after normalizing (one opened mid-line)
+/// stays in the text piece it is in, as written. For an edit that replaces
+/// an answer's words and keeps its sections as they are stored.
+List<({bool section, String source})> assistantContentPieces(String content) {
+  final whole = <({bool section, String source})>[
+    if (content.isNotEmpty) (section: false, source: content),
+  ];
+  if (!_detailsTagHint.hasMatch(content)) return whole;
+  final raw = content.split('\n');
+  final starts = <int>[];
+  var at = 0;
+  for (final line in raw) {
+    starts.add(at);
+    at += line.length + 1;
   }
-  final (:tokenizer, :lines, :records) = _parseSections(prepared);
-  final sections = <String>[];
-  for (final record in records) {
-    final node = record.node;
-    final raw = _joinLines(lines, record.start, record.end);
-    if (node is md.Element && node.tag == 'details') {
-      sections.add(tokenizer.restore(raw));
-    } else if (node is md.Element && node.tag == 'div') {
-      // The section, then words on its closing line: the section only.
-      final closing = raw.toLowerCase().lastIndexOf('</details>');
-      sections.add(
-        tokenizer.restore(raw.substring(0, closing + '</details>'.length)),
-      );
+  final lines = raw.map(md.Line.new).toList(growable: false);
+  final recorder = _RecordingDetailsSyntax(lines);
+  final document = md.Document(
+    extensionSet: conduitGitHubWebExtensionSet,
+    blockSyntaxes: <md.BlockSyntax>[recorder],
+    encodeHtml: false,
+  );
+  md.BlockParser(lines, document).parseLines();
+
+  final pieces = <({bool section, String source})>[];
+  var cursor = 0;
+  void text(int end) {
+    if (end > cursor) {
+      pieces.add((section: false, source: content.substring(cursor, end)));
+      cursor = end;
     }
-    // Anything else is a section never closed, which shows as text.
   }
-  return sections;
+
+  for (final record in recorder.records) {
+    final node = record.node;
+    if (node is! md.Element || (node.tag != 'details' && node.tag != 'div')) {
+      continue;
+    }
+    final start = starts[record.start];
+    final last = record.end - 1;
+    var end = starts[last] + raw[last].length;
+    if (node.tag == 'div') {
+      // Words after `</details>` on its line are the answer's text.
+      final closing = content
+          .substring(start, end)
+          .toLowerCase()
+          .lastIndexOf('</details>');
+      end = start + closing + '</details>'.length;
+    }
+    text(start);
+    pieces.add((section: true, source: content.substring(start, end)));
+    cursor = end;
+  }
+  text(content.length);
+  return pieces;
 }
 
 String _joinLines(List<md.Line> lines, int start, int end) =>

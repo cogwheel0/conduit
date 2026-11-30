@@ -204,6 +204,26 @@ void main() {
     expect(owui.chats.completions, isEmpty);
   });
 
+  test(
+    'an edit starts from the answer as stored, not as it is drawn',
+    () async {
+      await signIn();
+      final chat = await answeredChat(pull: false);
+      const stored = r'It costs $5, see [1]. Keep <b>this</b> as written.';
+      ((chat['history'] as Map)['messages'] as Map)['glaze-a']['content'] =
+          stored;
+      await runtime.container
+          .read(syncEngineProvider.notifier)
+          .pullChatNow(chatId);
+
+      final text = await chats.answerText(
+        const AnswerRef(chatId: chatId, messageId: 'glaze-a'),
+      );
+
+      expect(text.text, stored);
+    },
+  );
+
   test('an empty edit is refused before anything is written', () async {
     await signIn();
     await answeredChat();

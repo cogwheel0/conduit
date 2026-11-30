@@ -4019,6 +4019,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       ),
     ),
   ),
+  'answerRef': const AnswerRef(chatId: 'chat-9a2e4d1b', messageId: 'msg-a1'),
+  'answerText': const AnswerText(
+    text: r'A 3 m liner ($40) covers the 2 m pond, see [1].',
+  ),
+  'answerTextNone': const AnswerText(),
   'editAnswer': const EditAnswer(
     chatId: 'chat-9a2e4d1b',
     messageId: 'msg-a1',
@@ -5679,6 +5684,9 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'deleteMessages': DeleteMessages.fromJson,
       'messagesDeletedDryRun': MessagesDeleted.fromJson,
       'messagesDeleted': MessagesDeleted.fromJson,
+      'answerRef': AnswerRef.fromJson,
+      'answerText': AnswerText.fromJson,
+      'answerTextNone': AnswerText.fromJson,
       'editAnswer': EditAnswer.fromJson,
       'editAnswerAsCopy': EditAnswer.fromJson,
       'addMessagePair': AddMessagePair.fromJson,

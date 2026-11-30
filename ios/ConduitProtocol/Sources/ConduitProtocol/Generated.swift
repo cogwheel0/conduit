@@ -24768,6 +24768,72 @@ public struct EditAnswer: Codable, Equatable, Sendable {
   }
 }
 
+/// Params for `messages.answerText`: which answer an edit opens on.
+public struct AnswerRef: Codable, Equatable, Sendable {
+  public var chatId: String
+  /// The answer edited: the one the window shows (a version's id while
+  /// another version is shown).
+  public var messageId: String
+
+  public init(
+    chatId: String,
+    messageId: String
+  ) {
+    self.chatId = chatId
+    self.messageId = messageId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case messageId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.messageId = try container.decode(String.self, forKey: .messageId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.messageId, forKey: .messageId)
+  }
+}
+
+/// Reply to `messages.answerText`: the words an edit of the answer starts
+/// from, exactly as stored (not [MessageBlockDto.markdown], which is written
+/// for display). Saved unchanged, they change nothing.
+public struct AnswerText: Codable, Equatable, Sendable {
+  /// Null when the answer's words are split around tool calls, which are
+  /// edited on the web. Always on the wire.
+  public var text: String?
+
+  public init(
+    text: String? = nil
+  ) {
+    self.text = text
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case text
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.text = try container.decodeIfPresent(String.self, forKey: .text)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    if let value = self.text {
+      try container.encode(value, forKey: .text)
+    } else {
+      try container.encodeNil(forKey: .text)
+    }
+  }
+}
+
 /// Params for `messages.addPair`: Generate Message Pair, Open WebUI's
 /// ⌘⇧↩. [text] becomes a message after the one shown last, with an empty
 /// answer to it from [model], and no model is asked; the answer is then
@@ -38919,6 +38985,15 @@ public enum Methods {
     public typealias Result = ConduitProtocol.MessagesDeleted
   }
 
+  /// The words an edit of an answer starts from, as stored.
+  ///
+  /// `messages.answerText`: AnswerRef -> AnswerText.
+  public enum MessagesAnswerText: ConduitMethod {
+    public static let name = "messages.answerText"
+    public typealias Params = ConduitProtocol.AnswerRef
+    public typealias Result = ConduitProtocol.AnswerText
+  }
+
   /// Saves an edited answer in place, or as another version of it.
   ///
   /// `messages.editAnswer`: EditAnswer -> ChatResult.
@@ -41741,6 +41816,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "chats.setShown", params: "ShownChat", result: "OkResult"),
   MethodSpec(name: "chats.saveTemporary", params: "ChatRef", result: "ChatForked"),
   MethodSpec(name: "messages.delete", params: "DeleteMessages", result: "MessagesDeleted"),
+  MethodSpec(name: "messages.answerText", params: "AnswerRef", result: "AnswerText"),
   MethodSpec(name: "messages.editAnswer", params: "EditAnswer", result: "ChatResult"),
   MethodSpec(name: "messages.addPair", params: "AddMessagePair", result: "MessagePairAdded"),
   MethodSpec(name: "models.list", params: "ModelListQuery", result: "ModelList"),
@@ -42734,6 +42810,8 @@ public enum Conformance {
     "AddAccount",
     "AddMessagePair",
     "AnswerNotice",
+    "AnswerRef",
+    "AnswerText",
     "ApiKeyLogin",
     "AppPreferences",
     "AppPreferencesPatch",
@@ -43407,6 +43485,8 @@ public enum Conformance {
     case "AddAccount": return try json.roundTrip(AddAccount.self)
     case "AddMessagePair": return try json.roundTrip(AddMessagePair.self)
     case "AnswerNotice": return try json.roundTrip(AnswerNotice.self)
+    case "AnswerRef": return try json.roundTrip(AnswerRef.self)
+    case "AnswerText": return try json.roundTrip(AnswerText.self)
     case "ApiKeyLogin": return try json.roundTrip(ApiKeyLogin.self)
     case "AppPreferences": return try json.roundTrip(AppPreferences.self)
     case "AppPreferencesPatch": return try json.roundTrip(AppPreferencesPatch.self)

@@ -131,4 +131,71 @@ void main() {
       );
     });
   });
+
+  group('editableAnswerText', () {
+    const stored =
+        r'Total is $5, see [1]. Tags like <b>this</b> stay, and \* too.';
+
+    test("is the answer's words as stored, which save back unchanged", () {
+      const reasoning =
+          '<details type="reasoning" done="true">\n<summary>Thought</summary>\n'
+          'Weighing it.\n</details>';
+      final message = <String, dynamic>{
+        'role': 'assistant',
+        'content': '$reasoning\n$stored',
+        'sources': <Object?>[
+          <String, dynamic>{
+            'source': <String, dynamic>{'name': 'kiln.pdf'},
+          },
+        ],
+      };
+
+      final text = editableAnswerText(message);
+
+      check(text).equals(stored);
+      check(withEditedAnswerText(message, text!)!['content'])
+          .equals(message['content']);
+    });
+
+    test('of an answer with an output is its message item, as stored', () {
+      final message = <String, dynamic>{
+        'role': 'assistant',
+        'content': 'derived',
+        'output': <Object?>[
+          <String, dynamic>{'type': 'reasoning', 'content': <Object?>[]},
+          <String, dynamic>{
+            'type': 'message',
+            'content': <Object?>[
+              <String, dynamic>{'type': 'output_text', 'text': stored},
+            ],
+          },
+        ],
+      };
+
+      final text = editableAnswerText(message);
+
+      check(text).equals(stored);
+      final saved = withEditedAnswerText(message, text!)!;
+      check(saved['output']).isA<List>().deepEquals(message['output'] as List);
+    });
+
+    test('is none for words split around tool calls', () {
+      Map<String, dynamic> words(String t) => <String, dynamic>{
+        'type': 'message',
+        'content': <Object?>[
+          <String, dynamic>{'type': 'output_text', 'text': t},
+        ],
+      };
+      check(
+        editableAnswerText(<String, dynamic>{
+          'role': 'assistant',
+          'output': <Object?>[
+            words('Looking.'),
+            <String, dynamic>{'type': 'function_call'},
+            words('Found.'),
+          ],
+        }),
+      ).isNull();
+    });
+  });
 }

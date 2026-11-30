@@ -17,6 +17,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         forkChatAtMessage,
         cloneChatOnServer,
         editChatAnswer,
+        editableChatAnswerText,
         addChatMessagePair,
         isReasoningEffortRejection,
         markConversationUnread,
@@ -1462,7 +1463,11 @@ final class ChatsService {
     if (_isLibreChat(chatId)) {
       try {
         final copy = await copyLibreChatConversation(_container, chatId);
-        _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
+        // The copy is the asking account's: another in charge since hears
+        // nothing of it.
+        if (account.isCurrent) {
+          _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
+        }
         return ChatForked(chatId: copy.id);
       } on LibreChatApiException catch (error) {
         throw RpcError(
@@ -1487,6 +1492,27 @@ final class ChatsService {
       _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
     }
     return ChatForked(chatId: copyId);
+  }
+
+  /// The words an edit of an answer starts from, as stored on this device:
+  /// the core's [editableChatAnswerText], for the account that asked.
+  Future<AnswerText> answerText(AnswerRef request) async {
+    final account = AccountScope.capture(_container);
+    if (_moved(request.chatId) case final moved?) {
+      request = request.copyWith(chatId: await moved);
+    }
+    final conversation = await _loadFor(account, request.chatId);
+    try {
+      final text = await editableChatAnswerText(
+        _container,
+        conversation: conversation,
+        messageId: request.messageId,
+      );
+      account.require('reading the answer');
+      return AnswerText(text: text);
+    } on ChatBranchException catch (error) {
+      throw branchError(error);
+    }
   }
 
   /// Save, or Save as Copy, on an answer edited in place: the core's
@@ -1572,7 +1598,10 @@ final class ChatsService {
     turns?.forgetIdle(chatId);
     _container.invalidate(loadConversationProvider(chatId));
     _events?.emit(ConduitEventSpecs.chatsChanged, ChatsChanged(chatId: chatId));
-    return get(chatId);
+    final chat = await get(chatId);
+    // Read after a wait: another account in charge by then is not answered
+    // with its chat of that id. The change landed; no chat says so.
+    return account.isCurrent ? chat : null;
   }
 
   /// [ExportChat.chatId] as a file: the JSON backup Open WebUI imports, every

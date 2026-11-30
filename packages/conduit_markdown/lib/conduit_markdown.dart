@@ -18,7 +18,7 @@ export 'src/mention_inline_syntax.dart';
 export 'src/message_blocks.dart';
 export 'src/message_segmenter.dart'
     show
-        assistantDetailsSections,
+        assistantContentPieces,
         prepareAssistantMarkdown,
         segmentAssistantMessage,
         stripTrailingIncompleteToolCallDetails;

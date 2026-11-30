@@ -778,6 +778,11 @@ abstract final class ConduitMethodSpecs {
         params: DeleteMessages.fromJson,
         result: MessagesDeleted.fromJson,
       );
+  static const messagesAnswerText = ConduitMethodSpec<AnswerRef, AnswerText>(
+    ConduitMethods.messagesAnswerText,
+    params: AnswerRef.fromJson,
+    result: AnswerText.fromJson,
+  );
   static const messagesEditAnswer = ConduitMethodSpec<EditAnswer, ChatResult>(
     ConduitMethods.messagesEditAnswer,
     params: EditAnswer.fromJson,
@@ -2624,6 +2629,7 @@ abstract final class ConduitMethodSpecs {
         chatsSetShown,
         chatsSaveTemporary,
         messagesDelete,
+        messagesAnswerText,
         messagesEditAnswer,
         messagesAddPair,
         modelsList,

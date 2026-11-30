@@ -61,28 +61,31 @@ const _cases = <String, String>{
 };
 
 void main() {
-  group(
-    'assistantDetailsSections finds what segmentAssistantMessage finds',
-    () {
-      for (final MapEntry(key: name, value: content) in _cases.entries) {
-        test(name, () {
-          final sections = assistantDetailsSections(content);
-          final found = <Object>[
-            for (final section in sections)
-              ..._sectionsOf(segmentAssistantMessage(section)),
-          ];
-          expect(found, _sectionsOf(segmentAssistantMessage(content)));
-          // Each kept source is one section and nothing else: no words of
-          // the answer ride along with it.
-          for (final section in sections) {
-            expect(
-              segmentAssistantMessage(section).whereType<TextMessageBlock>(),
-              isEmpty,
-              reason: section,
-            );
-          }
-        });
-      }
-    },
-  );
+  group('assistantContentPieces cuts content as stored, as the renderer reads '
+      'it', () {
+    for (final MapEntry(key: name, value: content) in _cases.entries) {
+      test(name, () {
+        final pieces = assistantContentPieces(content);
+        // Lossless: the pieces are the content, byte for byte.
+        expect(pieces.map((p) => p.source).join(), content);
+        // Only what the renderer draws as a section is kept as one.
+        for (final piece in pieces.where((p) => p.section)) {
+          expect(
+            segmentAssistantMessage(piece.source).whereType<TextMessageBlock>(),
+            isEmpty,
+            reason: piece.source,
+          );
+          expect(
+            _sectionsOf(segmentAssistantMessage(piece.source)),
+            isNotEmpty,
+          );
+        }
+        // And cutting never changes which sections the renderer finds.
+        expect(<Object>[
+          for (final piece in pieces)
+            ..._sectionsOf(segmentAssistantMessage(piece.source)),
+        ], _sectionsOf(segmentAssistantMessage(content)));
+      });
+    }
+  });
 }

@@ -313,6 +313,9 @@ abstract final class ConduitMethods {
   /// Deletes messages (with the answers to them), or counts what would go.
   static const String messagesDelete = 'messages.delete';
 
+  /// The words an edit of an answer starts from, as stored.
+  static const String messagesAnswerText = 'messages.answerText';
+
   /// Saves an edited answer in place, or as another version of it.
   static const String messagesEditAnswer = 'messages.editAnswer';
 

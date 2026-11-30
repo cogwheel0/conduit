@@ -64,6 +64,36 @@ abstract class EditAnswer with _$EditAnswer {
       _$EditAnswerFromJson(json);
 }
 
+/// Params for `messages.answerText`: which answer an edit opens on.
+@freezed
+abstract class AnswerRef with _$AnswerRef {
+  const factory AnswerRef({
+    required String chatId,
+
+    /// The answer edited: the one the window shows (a version's id while
+    /// another version is shown).
+    required String messageId,
+  }) = _AnswerRef;
+
+  factory AnswerRef.fromJson(Map<String, dynamic> json) =>
+      _$AnswerRefFromJson(json);
+}
+
+/// Reply to `messages.answerText`: the words an edit of the answer starts
+/// from, exactly as stored (not [MessageBlockDto.markdown], which is written
+/// for display). Saved unchanged, they change nothing.
+@freezed
+abstract class AnswerText with _$AnswerText {
+  const factory AnswerText({
+    /// Null when the answer's words are split around tool calls, which are
+    /// edited on the web. Always on the wire.
+    @JsonKey(includeIfNull: true) String? text,
+  }) = _AnswerText;
+
+  factory AnswerText.fromJson(Map<String, dynamic> json) =>
+      _$AnswerTextFromJson(json);
+}
+
 /// Params for `messages.addPair`: Generate Message Pair, Open WebUI's
 /// ⌘⇧↩. [text] becomes a message after the one shown last, with an empty
 /// answer to it from [model], and no model is asked; the answer is then
