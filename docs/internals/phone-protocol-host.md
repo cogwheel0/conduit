@@ -156,7 +156,12 @@ out.
 
 Every send is answered: the reply is the acknowledgement the hold counts. A
 reply that never comes from a handler arrives as `null`, which the binding
-treats as a failed send, so the session ends and the client is told.
+treats as a failed send, so the session ends and the client is told. A
+client answers a message once it has handled it, not when it arrives: one
+that answers at once and queues the work never looks behind, so nothing is
+held and its queue grows instead. The Swift client,
+[`HostConnection`](../../ios/ConduitProtocol/Sources/ConduitProtocol/HostConnection.swift),
+answers after the message's events have been handed on on the main actor.
 
 **One engine.** The window scene and CarPlay share the app's one engine, and
 CarPlay may start it with no window. Nothing is built until a client opens a
