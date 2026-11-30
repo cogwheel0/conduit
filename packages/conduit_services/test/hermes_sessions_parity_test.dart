@@ -26,23 +26,31 @@ void main() {
   late HermesService hermes;
   late EventBus events;
 
-  setUp(() async {
-    PreferencesStore.debugOverride(InMemoryKeyValueStore());
-    addTearDown(PreferencesStore.debugReset);
-    gateway = await FakeHermesGateway.start();
-    addTearDown(gateway.close);
+  late HermesDesktopApiService current;
+
+  /// A connection to the gateway with [token].
+  HermesDesktopApiService connect(String token) {
     final service = HermesDesktopApiService(
       config: HermesConfig(
         enabled: true,
         baseUrl: gateway.baseUrl,
         mode: HermesBackendMode.desktopGateway,
         desktopAuthKind: HermesDesktopAuthKind.legacyToken,
-        desktopCredentials: HermesDesktopCredentials(legacyToken: 'token'),
+        desktopCredentials: HermesDesktopCredentials(legacyToken: token),
       ),
     );
     addTearDown(service.close);
+    return service;
+  }
+
+  setUp(() async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    gateway = await FakeHermesGateway.start();
+    addTearDown(gateway.close);
+    current = connect('token');
     container = ProviderContainer(
-      overrides: [hermesApiServiceProvider.overrideWith((ref) => service)],
+      overrides: [hermesApiServiceProvider.overrideWith((ref) => current)],
     );
     addTearDown(container.dispose);
     events = EventBus();
@@ -228,6 +236,76 @@ void main() {
       expect(stored, isTrue);
       expect(patches('stored-1').map((p) => p['unread']), [false, true]);
     });
+
+    /// Ordering: an automatic read is out (held at the gateway); Mark as
+    /// Unread waits for it; the connection in use changes meanwhile. The
+    /// mark must not reach the gateway now in use under the old session's
+    /// id.
+    test('a mark waiting on an automatic read is dropped when the '
+        'connection changes', () async {
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times', 'unread': true},
+      ]);
+      await hermes.sessions();
+      final held = gateway.holds['PATCH /api/sessions/stored-1'] = (
+        matches: (body) => body is Map && body['unread'] == false,
+        arrived: Completer<void>(),
+        release: Completer<void>(),
+      );
+      hermes.setShown('w1/main', _chat);
+      final marked = hermes.update(
+        const HermesSessionUpdate(id: 'stored-1', unread: true),
+      );
+      await held.arrived.future;
+
+      current = connect('another-token');
+      container.invalidate(hermesApiServiceProvider);
+      held.release.complete();
+
+      await expectLater(
+        marked,
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.sessionExpired,
+          ),
+        ),
+      );
+      expect(patches('stored-1').map((p) => p['unread']), [false]);
+    });
+
+    /// Ordering: the session is on screen and read; Mark as Unread is
+    /// refused by the gateway; news lands. A refused mark must not keep the
+    /// session out of the automatic read.
+    test(
+      'a refused Mark as Unread leaves the session read on screen',
+      () async {
+        listing([
+          {'id': 'stored-1', 'title': 'Ferry times', 'unread': false},
+        ]);
+        await hermes.sessions();
+        hermes.setShown('w1/main', _chat);
+        final read = Completer<void>();
+        gateway.rest['PATCH /api/sessions/stored-1'] = (_, body) {
+          if ((body as Map)['unread'] == true) return (500, {'detail': 'no'});
+          if (!read.isCompleted) read.complete();
+          return (200, {'ok': true});
+        };
+        await expectLater(
+          hermes.update(
+            const HermesSessionUpdate(id: 'stored-1', unread: true),
+          ),
+          throwsA(isA<RpcError>()),
+        );
+
+        listing([
+          {'id': 'stored-1', 'title': 'Ferry times', 'unread': true},
+        ]);
+        await hermes.sessions();
+        await read.future;
+      },
+    );
 
     test('a session marked unread on screen keeps its dot until it is '
         'shown again', () async {

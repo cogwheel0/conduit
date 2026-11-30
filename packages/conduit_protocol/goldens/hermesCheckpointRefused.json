@@ -3,5 +3,6 @@
   "error": "checkpoint not found",
   "restoredFiles": [],
   "skippedUserEdits": [],
-  "historyRemoved": 0
+  "historyRemoved": 0,
+  "refreshed": true
 }

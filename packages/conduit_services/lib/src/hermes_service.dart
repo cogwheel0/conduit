@@ -594,16 +594,34 @@ final class HermesService {
               debugMessage: 'this Hermes server keeps no read state',
             );
           }
-          // A mark made on screen holds until the session is shown again.
+          // Asked of the connection in use now: after each wait, another
+          // connection's gateway is never written to, nor its list filled.
+          final began = connection.current;
+          // A mark made on screen holds until the session is shown again;
+          // a refused one puts back what was there.
+          final markedBefore = _unreadHere.contains(session.id);
           if (unread && _shown.containsValue(session.id)) {
             _unreadHere.add(session.id);
           } else if (!unread) {
             _unreadHere.remove(session.id);
           }
-          // An automatic read still out lands first, or it would undo a
-          // Mark as Unread made after it.
-          await _reading[session.id];
-          await controller.setUnread(session, unread);
+          try {
+            // An automatic read still out lands first, or it would undo a
+            // Mark as Unread made after it.
+            await _reading[session.id];
+            connection.stillCurrent(began);
+            await controller.setUnread(session, unread);
+            connection.stillCurrent(began);
+          } on Object {
+            if (connection.current == began) {
+              if (markedBefore) {
+                _unreadHere.add(session.id);
+              } else {
+                _unreadHere.remove(session.id);
+              }
+            }
+            rethrow;
+          }
           session = session.copyWith(unread: unread);
         }
         _known[session.id] = session;

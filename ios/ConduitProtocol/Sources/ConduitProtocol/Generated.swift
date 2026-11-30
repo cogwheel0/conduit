@@ -16541,19 +16541,25 @@ public struct HermesCheckpointRestored: Codable, Equatable, Sendable {
   /// Messages the restore also took off the chat (the turn that made the
   /// changes).
   public var historyRemoved: Int
+  /// The chat shows the transcript the restore left. False when the
+  /// gateway restored and took turns off, but the chat could not be read
+  /// again: its earlier copy is no longer shown as current.
+  public var refreshed: Bool
 
   public init(
     success: Bool = false,
     error: String? = nil,
     restoredFiles: [String] = [],
     skippedUserEdits: [String] = [],
-    historyRemoved: Int = 0
+    historyRemoved: Int = 0,
+    refreshed: Bool = true
   ) {
     self.success = success
     self.error = error
     self.restoredFiles = restoredFiles
     self.skippedUserEdits = skippedUserEdits
     self.historyRemoved = historyRemoved
+    self.refreshed = refreshed
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -16562,6 +16568,7 @@ public struct HermesCheckpointRestored: Codable, Equatable, Sendable {
     case restoredFiles
     case skippedUserEdits
     case historyRemoved
+    case refreshed
   }
 
   public init(from decoder: Decoder) throws {
@@ -16571,6 +16578,7 @@ public struct HermesCheckpointRestored: Codable, Equatable, Sendable {
     self.restoredFiles = try container.decodeIfPresent([String].self, forKey: .restoredFiles) ?? []
     self.skippedUserEdits = try container.decodeIfPresent([String].self, forKey: .skippedUserEdits) ?? []
     self.historyRemoved = try container.decodeIfPresent(Int.self, forKey: .historyRemoved) ?? 0
+    self.refreshed = try container.decodeIfPresent(Bool.self, forKey: .refreshed) ?? true
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -16580,6 +16588,7 @@ public struct HermesCheckpointRestored: Codable, Equatable, Sendable {
     try container.encode(self.restoredFiles, forKey: .restoredFiles)
     try container.encode(self.skippedUserEdits, forKey: .skippedUserEdits)
     try container.encode(self.historyRemoved, forKey: .historyRemoved)
+    try container.encode(self.refreshed, forKey: .refreshed)
   }
 }
 

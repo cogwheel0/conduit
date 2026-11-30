@@ -1247,27 +1247,68 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     hermes.connection.require(request.connection);
     final session = await _sessionFor(request.chatId, account: account);
+    var reserved = false;
     _Claim? claim;
     try {
-      claim = await _requireIdle(session);
+      if (isRunning(request.chatId) ||
+          session.merge != null ||
+          session.deleting) {
+        throw const RpcError(
+          code: ConduitErrorCodes.conflict,
+          debugMessage: 'that chat is answering or changing',
+        );
+      }
+      // Reserved, as a delete is, from before the first wait until the
+      // chat shows the restored transcript: a send meanwhile is refused
+      // (and the core's own sends wait), so the reload never replaces a
+      // turn started after it.
+      session.deleting = reserved = true;
+      claim = await _requireIdle(session, deleting: true);
       account.require('the checkpoint was restored');
+      // The connection the restore went to: the chat is read again only
+      // from it.
+      final began = hermes.connection.current;
       final result = await hermes.restoreCheckpoint(request);
       if (result.success && result.historyRemoved > 0) {
-        final began = hermes.connection.current;
+        // The answer that ended here last is gone on the gateway: never
+        // replayed to a window that opens the chat now.
+        session.ended = null;
         hermes.forget(sessionId, latest: session.scope.messages);
-        final read = await hermes.transcript(sessionId, reload: true);
-        if (hermes.connection.current == began && !session.scope.isDisposed) {
-          session.ended = null;
+        var refreshed = false;
+        if (hermes.connection.current == began) {
+          try {
+            final read = await hermes.transcript(sessionId, reload: true);
+            if (hermes.connection.current == began &&
+                !session.scope.isDisposed) {
+              session.scope.container
+                  .read(chatMessagesProvider.notifier)
+                  .setMessages(read);
+              refreshed = true;
+            }
+          } on Object catch (error) {
+            DebugLogger.warning(
+              'restore-reload-failed',
+              scope: 'hermes/rollback',
+              data: {'errorType': error.runtimeType.toString()},
+            );
+          }
+        }
+        // The restore stands; only the reading failed. The copy held here
+        // shows turns the gateway took off, so it is not kept as current:
+        // the chat's next read is the gateway's.
+        if (!refreshed && !session.scope.isDisposed) {
           session.scope.container
               .read(chatMessagesProvider.notifier)
-              .setMessages(read);
+              .setMessages(const <ChatMessage>[]);
         }
         hermes.announceSessions();
         _announce(request.chatId);
+        return result.copyWith(refreshed: refreshed);
       }
       return result;
     } finally {
       claim?.end();
+      if (reserved) session.deleting = false;
       _release(session);
     }
   }

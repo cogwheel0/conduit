@@ -1612,6 +1612,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     skippedUserEdits: <String>['draft.txt'],
     historyRemoved: 2,
   ),
+  'hermesCheckpointRestoredStale': const HermesCheckpointRestored(
+    success: true,
+    historyRemoved: 2,
+    refreshed: false,
+  ),
   'hermesCheckpointRefused': const HermesCheckpointRestored(
     error: 'checkpoint not found',
   ),
@@ -5455,6 +5460,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'hermesCheckpointDiff': HermesCheckpointDiffDto.fromJson,
       'hermesCheckpointRestored': HermesCheckpointRestored.fromJson,
       'hermesCheckpointRefused': HermesCheckpointRestored.fromJson,
+      'hermesCheckpointRestoredStale': HermesCheckpointRestored.fromJson,
       'hermesContinue': HermesContinue.fromJson,
       'hermesContinueCopy': HermesContinue.fromJson,
       'hermesBranch': HermesBranch.fromJson,

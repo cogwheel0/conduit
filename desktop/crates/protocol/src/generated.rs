@@ -6854,7 +6854,7 @@ pub struct HermesCheckpointDiffDto {
 }
 
 /// Reply to `hermes.rollback.restore`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HermesCheckpointRestored {
     #[serde(default)]
@@ -6871,6 +6871,28 @@ pub struct HermesCheckpointRestored {
     /// changes).
     #[serde(default)]
     pub history_removed: i64,
+    /// The chat shows the transcript the restore left. False when the
+    /// gateway restored and took turns off, but the chat could not be read
+    /// again: its earlier copy is no longer shown as current.
+    #[serde(default = "default_hermes_checkpoint_restored_refreshed")]
+    pub refreshed: bool,
+}
+
+impl Default for HermesCheckpointRestored {
+    fn default() -> Self {
+        Self {
+            success: Default::default(),
+            error: None,
+            restored_files: Default::default(),
+            skipped_user_edits: Default::default(),
+            history_removed: Default::default(),
+            refreshed: default_hermes_checkpoint_restored_refreshed(),
+        }
+    }
+}
+
+fn default_hermes_checkpoint_restored_refreshed() -> bool {
+    true
 }
 
 /// Params for `hermes.sessions.continue`: a read-only session's chat

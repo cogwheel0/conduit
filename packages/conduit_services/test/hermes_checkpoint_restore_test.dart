@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -91,6 +92,86 @@ void main() {
       'Draft the harbour notice',
       'Drafted.',
     ]);
+  });
+
+  /// Ordering: the restore lands on the gateway and takes turns off, then
+  /// reading the chat again fails. The restore stands (the result says so,
+  /// not refreshed); the held copy, which still shows the removed turns, is
+  /// not kept as current, so the chat's next read is the gateway's.
+  test(
+    'a restore whose reload fails says so and keeps no stale copy',
+    () async {
+      rows = [
+        {'id': 11, 'role': 'user', 'content': 'Draft the harbour notice'},
+        {'id': 12, 'role': 'assistant', 'content': 'Drafted.'},
+        {'id': 13, 'role': 'user', 'content': 'Now add the tide times'},
+        {'id': 14, 'role': 'assistant', 'content': 'Added.'},
+      ];
+      final scope = await turns.holdScope(_chat);
+      addTearDown(() => turns.releaseScope(_chat));
+      // The scope an earlier test left shows the gateway's turns again.
+      scope
+          .read(chatMessagesProvider.notifier)
+          .setMessages(await hermes.transcript('stored-1', reload: true));
+      expect(scope.read(chatMessagesProvider), hasLength(4));
+      gateway.answers['rollback.restore'] = (_) {
+        rows = rows.take(2).toList();
+        return {'success': true, 'history_removed': 2};
+      };
+      final read = gateway.rest['GET /api/sessions/stored-1/messages']!;
+      gateway.rest['GET /api/sessions/stored-1/messages'] = (_, _) =>
+          (500, {'detail': 'Synthetic failure'});
+      addTearDown(
+        () => gateway.rest['GET /api/sessions/stored-1/messages'] = read,
+      );
+
+      final restored = await turns.restoreHermesCheckpoint(ref());
+
+      expect(restored.success, isTrue);
+      expect(restored.historyRemoved, 2);
+      expect(restored.refreshed, isFalse);
+      expect(scope.read(chatMessagesProvider), isEmpty);
+    },
+  );
+
+  /// Ordering: the restore lands on the gateway, then the chat's
+  /// transcript is read again (held here); a window's Undo or send arrives
+  /// while that read is out. It must be refused, or the reload would
+  /// replace the turn it starts with the older transcript.
+  test('nothing else changes the chat while a restore reloads it', () async {
+    rows = [
+      {'id': 11, 'role': 'user', 'content': 'Draft the harbour notice'},
+      {'id': 12, 'role': 'assistant', 'content': 'Drafted.'},
+      {'id': 13, 'role': 'user', 'content': 'Now add the tide times'},
+      {'id': 14, 'role': 'assistant', 'content': 'Added.'},
+    ];
+    await turns.holdScope(_chat);
+    addTearDown(() => turns.releaseScope(_chat));
+    gateway.answers['rollback.restore'] = (_) {
+      rows = rows.take(2).toList();
+      return {'success': true, 'history_removed': 2};
+    };
+    final reload = gateway.holds['GET /api/sessions/stored-1/messages'] = (
+      matches: (_) => true,
+      arrived: Completer<void>(),
+      release: Completer<void>(),
+    );
+
+    final restoring = turns.restoreHermesCheckpoint(ref());
+    await reload.arrived.future;
+    await expectLater(
+      turns.undoHermes(const ChatRef(id: _chat)),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.conflict,
+        ),
+      ),
+    );
+    reload.release.complete();
+    await restoring;
+    expect(gateway.paramsOf('session.undo'), isEmpty);
   });
 
   test('a restore is refused without the connection it was confirmed for, '

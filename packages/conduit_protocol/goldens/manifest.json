@@ -326,6 +326,7 @@
   "hermesCheckpointRef": "HermesCheckpointRef",
   "hermesCheckpointRefused": "HermesCheckpointRestored",
   "hermesCheckpointRestored": "HermesCheckpointRestored",
+  "hermesCheckpointRestoredStale": "HermesCheckpointRestored",
   "hermesCheckpointsOff": "HermesCheckpointList",
   "hermesCheckpointsQuery": "HermesCheckpointsQuery",
   "hermesClarifyAnswer": "HermesClarifyAnswer",

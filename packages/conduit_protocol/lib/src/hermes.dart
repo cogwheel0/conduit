@@ -414,6 +414,11 @@ abstract class HermesCheckpointRestored with _$HermesCheckpointRestored {
     /// Messages the restore also took off the chat (the turn that made the
     /// changes).
     @Default(0) int historyRemoved,
+
+    /// The chat shows the transcript the restore left. False when the
+    /// gateway restored and took turns off, but the chat could not be read
+    /// again: its earlier copy is no longer shown as current.
+    @Default(true) bool refreshed,
   }) = _HermesCheckpointRestored;
 
   factory HermesCheckpointRestored.fromJson(Map<String, dynamic> json) =>

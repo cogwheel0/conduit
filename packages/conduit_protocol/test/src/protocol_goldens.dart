@@ -3227,7 +3227,17 @@ const Map<String, String> protocolGoldens = <String, String>{
   "skippedUserEdits": [
     "draft.txt"
   ],
-  "historyRemoved": 2
+  "historyRemoved": 2,
+  "refreshed": true
+}''',
+
+  'hermesCheckpointRestoredStale': r'''
+{
+  "success": true,
+  "restoredFiles": [],
+  "skippedUserEdits": [],
+  "historyRemoved": 2,
+  "refreshed": false
 }''',
 
   'hermesCheckpointRefused': r'''
@@ -3236,7 +3246,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "error": "checkpoint not found",
   "restoredFiles": [],
   "skippedUserEdits": [],
-  "historyRemoved": 0
+  "historyRemoved": 0,
+  "refreshed": true
 }''',
 
   'hermesContinue': r'''
