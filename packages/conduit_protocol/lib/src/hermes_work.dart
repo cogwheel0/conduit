@@ -55,6 +55,10 @@ abstract class HermesWork with _$HermesWork {
     /// The directory the chat runs its tools in, when Hermes said: changed
     /// files inside it are listed by their path from there.
     String? workingDirectory,
+
+    /// Side questions (`/btw`) and background runs (`/bg`) asked from this
+    /// chat on this connection, oldest first, until dismissed.
+    @Default(<HermesSideTaskDto>[]) List<HermesSideTaskDto> sideTasks,
   }) = _HermesWork;
 
   factory HermesWork.fromJson(Map<String, dynamic> json) =>
@@ -183,6 +187,62 @@ abstract class HermesSubagentOutputDto with _$HermesSubagentOutputDto {
 
   factory HermesSubagentOutputDto.fromJson(Map<String, dynamic> json) =>
       _$HermesSubagentOutputDtoFromJson(json);
+}
+
+/// A side question (`/btw`) or a background run (`/bg`): Hermes answers it
+/// apart from the chat's own turns, without adding to its history.
+@freezed
+abstract class HermesSideTaskDto with _$HermesSideTaskDto {
+  const factory HermesSideTaskDto({
+    /// Hermes' task id.
+    required String id,
+
+    /// `btw` or `background`.
+    required String kind,
+
+    /// What was asked.
+    required String prompt,
+
+    /// Not answered yet.
+    @Default(true) bool running,
+
+    /// The answer, once there is one.
+    String? text,
+
+    /// Hermes answered with an error ([text] says which).
+    @Default(false) bool failed,
+  }) = _HermesSideTaskDto;
+
+  factory HermesSideTaskDto.fromJson(Map<String, dynamic> json) =>
+      _$HermesSideTaskDtoFromJson(json);
+}
+
+/// Params for `hermes.work.ask`: a side question or a background run from
+/// [chatId].
+@freezed
+abstract class HermesSideTaskStart with _$HermesSideTaskStart {
+  const factory HermesSideTaskStart({
+    required String chatId,
+
+    /// `btw` or `background`.
+    required String kind,
+    required String text,
+  }) = _HermesSideTaskStart;
+
+  factory HermesSideTaskStart.fromJson(Map<String, dynamic> json) =>
+      _$HermesSideTaskStartFromJson(json);
+}
+
+/// Params for `hermes.work.dismiss`: one of [chatId]'s side tasks.
+@freezed
+abstract class HermesSideTaskRef with _$HermesSideTaskRef {
+  const factory HermesSideTaskRef({
+    required String chatId,
+    required String taskId,
+  }) = _HermesSideTaskRef;
+
+  factory HermesSideTaskRef.fromJson(Map<String, dynamic> json) =>
+      _$HermesSideTaskRefFromJson(json);
 }
 
 /// Params for `hermes.work.unwatch`.

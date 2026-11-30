@@ -348,6 +348,10 @@ abstract class SteerTurn with _$SteerTurn {
     /// True steers the running turn; false sends the text as the next
     /// message, after it (the core's `HermesBusyTurnAction`).
     @Default(true) bool steer,
+
+    /// Redirects the running turn instead: it changes course to the text,
+    /// keeping the work done so far ([ComposerOptions.redirect]).
+    @Default(false) bool redirect,
   }) = _SteerTurn;
 
   factory SteerTurn.fromJson(Map<String, dynamic> json) =>

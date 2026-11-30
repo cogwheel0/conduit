@@ -31,6 +31,8 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
+import 'package:conduit_core/features/hermes/models/hermes_side_task.dart';
+import 'package:conduit_core/features/hermes/models/hermes_slash_command.dart';
 import 'package:conduit_core/features/hermes/models/hermes_todo.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_http_transport.dart';
@@ -49,6 +51,7 @@ part 'hermes_desktop_administration.dart';
 part 'hermes_desktop_audio.dart';
 part 'hermes_desktop_auth_rest.dart';
 part 'hermes_desktop_bots.dart';
+part 'hermes_desktop_chat_commands.dart';
 part 'hermes_desktop_background_work.dart';
 part 'hermes_desktop_canonical.dart';
 part 'hermes_desktop_context.dart';
@@ -432,6 +435,18 @@ final class HermesDesktopApiService
 
   /// Chats whose subagents or background processes may have changed.
   final _backgroundWorkHints = StreamController<String>.broadcast();
+
+  /// Side questions and background runs asked from each chat, by stored id
+  /// (`hermes_desktop_chat_commands.dart`).
+  final _sideTasks = <String, List<HermesSideTask>>{};
+
+  /// Side task answers that came before their task's id, by task id.
+  final _earlySideAnswers = <String, String>{};
+
+  /// Side tasks asked of each chat and not yet answered with an id, by
+  /// stored id: each holds a place among the chat's running ones.
+  final _sideTasksAsked = <String, int>{};
+  final _sideTaskChanges = StreamController<String>.broadcast();
   final _desktopContractChanges = StreamController<int>.broadcast();
 
   Map<String, dynamic>? _status;
@@ -946,6 +961,12 @@ final class HermesDesktopApiService
   Future<void> interrupt(String storedId) => _runtimeInterrupt(storedId);
   Future<bool> steer(String storedId, String text) =>
       _runtimeSteer(storedId, text);
+
+  /// Redirects [storedId]'s running turn to [text], keeping the work done
+  /// so far. False when no turn took it: it was sent as the next message.
+  /// Throws [HermesSteerUncertain] as [steer] does.
+  Future<bool> redirect(String storedId, String text) =>
+      _runtimeSteer(storedId, text, redirect: true);
   Future<void> queue(String storedId, String text) =>
       _runtimeQueue(storedId, text);
   @override
@@ -1022,6 +1043,7 @@ final class HermesDesktopApiService
     unawaited(_todoChanges.close());
     unawaited(_workingDirectoryChanges.close());
     unawaited(_backgroundWorkHints.close());
+    unawaited(_sideTaskChanges.close());
     unawaited(_desktopContractChanges.close());
     _eventBuffer.clear();
     _bindings.clear();

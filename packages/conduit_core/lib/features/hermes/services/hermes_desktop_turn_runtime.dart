@@ -1521,7 +1521,11 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     );
   }
 
-  Future<bool> _runtimeSteer(String storedId, String text) async {
+  Future<bool> _runtimeSteer(
+    String storedId,
+    String text, {
+    bool redirect = false,
+  }) async {
     final binding = await _resume(storedId);
     final canonical = _canonical;
     final baseline = await _matchingPromptMarkers(storedId, text);
@@ -1533,7 +1537,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     try {
       result = _object(
         await _rpc.request<Object?>(
-          'session.steer',
+          redirect ? 'session.redirect' : 'session.steer',
           params: {
             'session_id': binding.runtimeId,
             'text': text,
@@ -1571,7 +1575,9 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     // A typed stop phrase ended the session's voice chat: done as asked.
     if (result['voice_stopped'] == true) return true;
     final status = result['status'];
+    // A redirect in the turn's build window is queued as its next prompt.
     if (status == 'queued') return true;
+    if (redirect && status == 'redirected') return true;
     if (canonical) {
       if (status == 'redirected') return true;
       // A plain rejection may follow delivery (an acknowledgement that

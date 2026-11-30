@@ -1,0 +1,14 @@
+{
+  "items": [
+    {
+      "text": "@file:src/main.py",
+      "display": "main.py",
+      "meta": ""
+    },
+    {
+      "text": "@folder:src/models/",
+      "display": "models/",
+      "meta": "dir"
+    }
+  ]
+}

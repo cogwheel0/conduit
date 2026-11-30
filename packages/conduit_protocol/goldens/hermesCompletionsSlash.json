@@ -1,0 +1,10 @@
+{
+  "items": [
+    {
+      "text": "list",
+      "display": "list",
+      "meta": "Checkpoints"
+    }
+  ],
+  "replaceFrom": 10
+}

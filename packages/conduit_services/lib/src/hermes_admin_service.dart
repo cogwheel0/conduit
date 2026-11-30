@@ -6,6 +6,9 @@ import 'package:conduit_core/features/hermes/models/hermes_connection_form.dart'
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/models/hermes_mcp.dart';
+import 'package:conduit_core/features/hermes/models/hermes_side_task.dart'
+    show HermesApprovalMode;
+import 'package:conduit_core/features/hermes/models/hermes_slash_command.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart'
     hide HermesDeliveryOptions;
 import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart'
@@ -33,7 +36,6 @@ import 'package:conduit_core/features/push/services/hermes_push_backend.dart'
         hermesDeliverIncludesConduit,
         hermesDeliverWithConduit,
         kConduitHermesPluginName;
-import 'package:conduit_core/models/prompt.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -1494,20 +1496,23 @@ final class HermesAdminService {
       _container,
       hermesCapabilitiesProvider.future,
     ).catchError((Object _) => hermesCapabilitiesFallback(service));
-    final commands = <HermesSkillDto>[];
-    if (capabilities.skills) {
-      _container.invalidate(hermesSkillPromptsProvider);
-      final prompts = await readSettled(
+    final commands = <HermesCommandDto>[];
+    // A Desktop Gateway lists its commands whatever it says of its skills.
+    if (capabilities.skills || service is HermesDesktopApiService) {
+      _container.invalidate(hermesSlashCommandsProvider);
+      final rows = await readSettled(
         _container,
-        hermesSkillPromptsProvider.future,
-      ).catchError((Object _) => <Prompt>[]);
-      for (final prompt in prompts) {
-        final name = prompt.command.replaceFirst(RegExp(r'^/'), '');
-        if (name.isEmpty) continue;
+        hermesSlashCommandsProvider.future,
+      ).catchError((Object _) => <HermesSlashCommand>[]);
+      for (final row in rows) {
         commands.add(
-          HermesSkillDto(
-            name: name,
-            description: prompt.title.trim().isEmpty ? null : prompt.title,
+          HermesCommandDto(
+            name: row.name,
+            description: row.description,
+            skill: row.skill,
+            action: row.action?.name,
+            argumentMode: row.argumentMode,
+            aliases: row.aliases,
           ),
         );
       }
@@ -1534,6 +1539,42 @@ final class HermesAdminService {
       ],
       commands: commands,
     );
+  });
+
+  // ---------------------------------------------------------------------------
+  // hermes.approvalMode.*
+  // ---------------------------------------------------------------------------
+
+  /// When the connection in use's agent asks before acting. Unavailable on
+  /// an API server, a session authority, and a gateway that refuses it.
+  Future<HermesApprovalModeDto> approvalMode() => _bound(null, (scope) async {
+    final service = _container.read(hermesApiServiceProvider);
+    if (service is! HermesDesktopApiService) {
+      return const HermesApprovalModeDto();
+    }
+    final mode = await service.approvalMode();
+    _check(scope);
+    return mode == null
+        ? const HermesApprovalModeDto()
+        : HermesApprovalModeDto(available: true, mode: mode.name);
+  });
+
+  /// Sets when the connection [request] names asks before acting.
+  Future<HermesApprovalModeDto> setApprovalMode(
+    HermesApprovalModeSet request,
+  ) => _change(request.connection, (scope) async {
+    final mode = HermesApprovalMode.values
+        .where((mode) => mode.name == request.mode)
+        .firstOrNull;
+    if (mode == null) {
+      throw RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'unknown approval mode ${request.mode}',
+      );
+    }
+    final kept = await _gatewayService().setApprovalMode(mode);
+    _check(scope);
+    return HermesApprovalModeDto(available: true, mode: kept.name);
   });
 
   // ---------------------------------------------------------------------------
