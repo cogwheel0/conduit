@@ -1915,6 +1915,30 @@ abstract final class ConduitMethodSpecs {
         params: HermesBranch.fromJson,
         result: HermesSessionDto.fromJson,
       );
+  static const hermesSessionsSearch =
+      ConduitMethodSpec<HermesSessionSearch, HermesSessionSearchResults>(
+        ConduitMethods.hermesSessionsSearch,
+        params: HermesSessionSearch.fromJson,
+        result: HermesSessionSearchResults.fromJson,
+      );
+  static const hermesRollbackList =
+      ConduitMethodSpec<ChatRef, HermesCheckpointList>(
+        ConduitMethods.hermesRollbackList,
+        params: ChatRef.fromJson,
+        result: HermesCheckpointList.fromJson,
+      );
+  static const hermesRollbackDiff =
+      ConduitMethodSpec<HermesCheckpointRef, HermesCheckpointDiffDto>(
+        ConduitMethods.hermesRollbackDiff,
+        params: HermesCheckpointRef.fromJson,
+        result: HermesCheckpointDiffDto.fromJson,
+      );
+  static const hermesRollbackRestore =
+      ConduitMethodSpec<HermesCheckpointRef, HermesCheckpointRestored>(
+        ConduitMethods.hermesRollbackRestore,
+        params: HermesCheckpointRef.fromJson,
+        result: HermesCheckpointRestored.fromJson,
+      );
   static const hermesHistoryUndo = ConduitMethodSpec<ChatRef, OkResult>(
     ConduitMethods.hermesHistoryUndo,
     params: ChatRef.fromJson,
@@ -2866,6 +2890,10 @@ abstract final class ConduitMethodSpecs {
         hermesSessionsContinue,
         hermesHiddenList,
         hermesHistoryBranch,
+        hermesSessionsSearch,
+        hermesRollbackList,
+        hermesRollbackDiff,
+        hermesRollbackRestore,
         hermesHistoryUndo,
         hermesJobs,
         hermesSaveJob,

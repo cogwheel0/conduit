@@ -26,6 +26,8 @@
     "abilities": {
       "fork": false,
       "export": false,
+      "exportJsonOnly": false,
+      "rollback": false,
       "merge": false,
       "branch": false,
       "deleteMessages": false,

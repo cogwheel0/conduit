@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.84.0"
+public let protocolVersion = "1.85.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -10182,6 +10182,12 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
   public var fork: Bool
   /// Export: a JSON backup or a Markdown transcript (`chat.export`).
   public var export: Bool
+  /// Export offers the JSON backup only (a Hermes chat's file, as Hermes
+  /// Desktop exports it).
+  public var exportJsonOnly: Bool
+  /// Checkpoints: a Hermes chat's working-directory checkpoints, to look
+  /// at and restore (`hermes.rollback.*`).
+  public var rollback: Bool
   /// Merge Responses on a Compare Models answer (Advanced is on).
   public var merge: Bool
   /// Switching versions and branches on the server, and Continue from
@@ -10217,6 +10223,8 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
   public init(
     fork: Bool = false,
     export: Bool = false,
+    exportJsonOnly: Bool = false,
+    rollback: Bool = false,
     merge: Bool = false,
     branch: Bool = false,
     deleteMessages: Bool = false,
@@ -10232,6 +10240,8 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
   ) {
     self.fork = fork
     self.export = export
+    self.exportJsonOnly = exportJsonOnly
+    self.rollback = rollback
     self.merge = merge
     self.branch = branch
     self.deleteMessages = deleteMessages
@@ -10249,6 +10259,8 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case fork
     case export
+    case exportJsonOnly
+    case rollback
     case merge
     case branch
     case deleteMessages
@@ -10267,6 +10279,8 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.fork = try container.decodeIfPresent(Bool.self, forKey: .fork) ?? false
     self.export = try container.decodeIfPresent(Bool.self, forKey: .export) ?? false
+    self.exportJsonOnly = try container.decodeIfPresent(Bool.self, forKey: .exportJsonOnly) ?? false
+    self.rollback = try container.decodeIfPresent(Bool.self, forKey: .rollback) ?? false
     self.merge = try container.decodeIfPresent(Bool.self, forKey: .merge) ?? false
     self.branch = try container.decodeIfPresent(Bool.self, forKey: .branch) ?? false
     self.deleteMessages = try container.decodeIfPresent(Bool.self, forKey: .deleteMessages) ?? false
@@ -10285,6 +10299,8 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.fork, forKey: .fork)
     try container.encode(self.export, forKey: .export)
+    try container.encode(self.exportJsonOnly, forKey: .exportJsonOnly)
+    try container.encode(self.rollback, forKey: .rollback)
     try container.encode(self.merge, forKey: .merge)
     try container.encode(self.branch, forKey: .branch)
     try container.encode(self.deleteMessages, forKey: .deleteMessages)
@@ -15911,6 +15927,10 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
   public var source: String?
   /// A reply is being written in it now.
   public var running: Bool
+  /// Has news since it was last read, as the gateway keeps it for every
+  /// app. Null where the gateway keeps no read state: Mark as Read and
+  /// Mark as Unread are not offered.
+  public var unread: Bool?
 
   public init(
     id: String,
@@ -15922,7 +15942,8 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
     archived: Bool = false,
     hidden: Bool = false,
     source: String? = nil,
-    running: Bool = false
+    running: Bool = false,
+    unread: Bool? = nil
   ) {
     self.id = id
     self.chatId = chatId
@@ -15934,6 +15955,7 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
     self.hidden = hidden
     self.source = source
     self.running = running
+    self.unread = unread
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -15947,6 +15969,7 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
     case hidden
     case source
     case running
+    case unread
   }
 
   public init(from decoder: Decoder) throws {
@@ -15961,6 +15984,7 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
     self.hidden = try container.decodeIfPresent(Bool.self, forKey: .hidden) ?? false
     self.source = try container.decodeIfPresent(String.self, forKey: .source)
     self.running = try container.decodeIfPresent(Bool.self, forKey: .running) ?? false
+    self.unread = try container.decodeIfPresent(Bool.self, forKey: .unread)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -15975,6 +15999,7 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
     try container.encode(self.hidden, forKey: .hidden)
     try container.encodeIfPresent(self.source, forKey: .source)
     try container.encode(self.running, forKey: .running)
+    try container.encodeIfPresent(self.unread, forKey: .unread)
   }
 }
 
@@ -16157,17 +16182,21 @@ public struct HermesSessionUpdate: Codable, Equatable, Sendable {
   public var pinned: Bool?
   public var archived: Bool?
   public var hidden: Bool?
+  /// Mark as Unread (true) or Mark as Read (false), kept on the gateway.
+  public var unread: Bool?
 
   public init(
     id: String,
     pinned: Bool? = nil,
     archived: Bool? = nil,
-    hidden: Bool? = nil
+    hidden: Bool? = nil,
+    unread: Bool? = nil
   ) {
     self.id = id
     self.pinned = pinned
     self.archived = archived
     self.hidden = hidden
+    self.unread = unread
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -16175,6 +16204,7 @@ public struct HermesSessionUpdate: Codable, Equatable, Sendable {
     case pinned
     case archived
     case hidden
+    case unread
   }
 
   public init(from decoder: Decoder) throws {
@@ -16183,6 +16213,7 @@ public struct HermesSessionUpdate: Codable, Equatable, Sendable {
     self.pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned)
     self.archived = try container.decodeIfPresent(Bool.self, forKey: .archived)
     self.hidden = try container.decodeIfPresent(Bool.self, forKey: .hidden)
+    self.unread = try container.decodeIfPresent(Bool.self, forKey: .unread)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -16191,6 +16222,321 @@ public struct HermesSessionUpdate: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.pinned, forKey: .pinned)
     try container.encodeIfPresent(self.archived, forKey: .archived)
     try container.encodeIfPresent(self.hidden, forKey: .hidden)
+    try container.encodeIfPresent(self.unread, forKey: .unread)
+  }
+}
+
+/// Params for `hermes.sessions.search`: the gateway's full-text search of
+/// its sessions, by id first, then the messages' text.
+public struct HermesSessionSearch: Codable, Equatable, Sendable {
+  public var query: String
+  public var limit: Int
+
+  public init(
+    query: String,
+    limit: Int = 20
+  ) {
+    self.query = query
+    self.limit = limit
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case query
+    case limit
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.query = try container.decode(String.self, forKey: .query)
+    self.limit = try container.decodeIfPresent(Int.self, forKey: .limit) ?? 20
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.query, forKey: .query)
+    try container.encode(self.limit, forKey: .limit)
+  }
+}
+
+/// One conversation a Hermes session search found.
+public struct HermesSessionSearchHitDto: Codable, Equatable, Sendable {
+  /// The session to open: the conversation's latest, when Hermes carried
+  /// it on in another after compressing it.
+  public var sessionId: String
+  public var chatId: String
+  public var title: String
+  /// The words around the match, as the gateway's index produced them.
+  public var snippet: String?
+  public var updatedAtMs: Int?
+
+  public init(
+    sessionId: String,
+    chatId: String,
+    title: String = "",
+    snippet: String? = nil,
+    updatedAtMs: Int? = nil
+  ) {
+    self.sessionId = sessionId
+    self.chatId = chatId
+    self.title = title
+    self.snippet = snippet
+    self.updatedAtMs = updatedAtMs
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case sessionId
+    case chatId
+    case title
+    case snippet
+    case updatedAtMs
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.sessionId = try container.decode(String.self, forKey: .sessionId)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
+    self.snippet = try container.decodeIfPresent(String.self, forKey: .snippet)
+    self.updatedAtMs = try container.decodeIfPresent(Int.self, forKey: .updatedAtMs)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.sessionId, forKey: .sessionId)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.title, forKey: .title)
+    try container.encodeIfPresent(self.snippet, forKey: .snippet)
+    try container.encodeIfPresent(self.updatedAtMs, forKey: .updatedAtMs)
+  }
+}
+
+/// Reply to `hermes.sessions.search`.
+public struct HermesSessionSearchResults: Codable, Equatable, Sendable {
+  public var hits: [HermesSessionSearchHitDto]
+  /// False when no Hermes connection in use can search its sessions (none
+  /// is set up, or its gateway has no search): the hits say nothing.
+  public var offered: Bool
+
+  public init(
+    hits: [HermesSessionSearchHitDto] = [],
+    offered: Bool = false
+  ) {
+    self.hits = hits
+    self.offered = offered
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case hits
+    case offered
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.hits = try container.decodeIfPresent([HermesSessionSearchHitDto].self, forKey: .hits) ?? []
+    self.offered = try container.decodeIfPresent(Bool.self, forKey: .offered) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.hits, forKey: .hits)
+    try container.encode(self.offered, forKey: .offered)
+  }
+}
+
+/// One checkpoint of a Hermes chat's working directory, which the gateway
+/// takes before the agent changes files.
+public struct HermesCheckpointDto: Codable, Equatable, Sendable {
+  public var hash: String
+  public var takenAtMs: Int?
+  /// Why it was taken, as Hermes wrote it.
+  public var message: String
+
+  public init(
+    hash: String,
+    takenAtMs: Int? = nil,
+    message: String = ""
+  ) {
+    self.hash = hash
+    self.takenAtMs = takenAtMs
+    self.message = message
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case hash
+    case takenAtMs
+    case message
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.hash = try container.decode(String.self, forKey: .hash)
+    self.takenAtMs = try container.decodeIfPresent(Int.self, forKey: .takenAtMs)
+    self.message = try container.decodeIfPresent(String.self, forKey: .message) ?? ""
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.hash, forKey: .hash)
+    try container.encodeIfPresent(self.takenAtMs, forKey: .takenAtMs)
+    try container.encode(self.message, forKey: .message)
+  }
+}
+
+/// Reply to `hermes.rollback.list`: a Hermes chat's checkpoints, newest
+/// first.
+public struct HermesCheckpointList: Codable, Equatable, Sendable {
+  /// The gateway takes checkpoints (`checkpoints.enabled` in its config).
+  public var enabled: Bool
+  public var checkpoints: [HermesCheckpointDto]
+
+  public init(
+    enabled: Bool = false,
+    checkpoints: [HermesCheckpointDto] = []
+  ) {
+    self.enabled = enabled
+    self.checkpoints = checkpoints
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case enabled
+    case checkpoints
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+    self.checkpoints = try container.decodeIfPresent([HermesCheckpointDto].self, forKey: .checkpoints) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.enabled, forKey: .enabled)
+    try container.encode(self.checkpoints, forKey: .checkpoints)
+  }
+}
+
+/// Params for `hermes.rollback.diff` and `hermes.rollback.restore`.
+public struct HermesCheckpointRef: Codable, Equatable, Sendable {
+  public var chatId: String
+  public var hash: String
+
+  public init(
+    chatId: String,
+    hash: String
+  ) {
+    self.chatId = chatId
+    self.hash = hash
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case hash
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.hash = try container.decode(String.self, forKey: .hash)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.hash, forKey: .hash)
+  }
+}
+
+/// Reply to `hermes.rollback.diff`: what a restore of the checkpoint would
+/// change in the working directory on the gateway's machine.
+public struct HermesCheckpointDiffDto: Codable, Equatable, Sendable {
+  /// The summary of changed files (`git diff --stat`).
+  public var stat: String
+  /// The diff, as much of it as Hermes sends (4,000 characters).
+  public var diff: String
+  /// The files the summary names: what a restore puts back.
+  public var files: [String]
+
+  public init(
+    stat: String = "",
+    diff: String = "",
+    files: [String] = []
+  ) {
+    self.stat = stat
+    self.diff = diff
+    self.files = files
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case stat
+    case diff
+    case files
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.stat = try container.decodeIfPresent(String.self, forKey: .stat) ?? ""
+    self.diff = try container.decodeIfPresent(String.self, forKey: .diff) ?? ""
+    self.files = try container.decodeIfPresent([String].self, forKey: .files) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.stat, forKey: .stat)
+    try container.encode(self.diff, forKey: .diff)
+    try container.encode(self.files, forKey: .files)
+  }
+}
+
+/// Reply to `hermes.rollback.restore`.
+public struct HermesCheckpointRestored: Codable, Equatable, Sendable {
+  public var success: Bool
+  /// Why it failed, as Hermes said.
+  public var error: String?
+  public var restoredFiles: [String]
+  /// Files edited by hand since the checkpoint, left as they are.
+  public var skippedUserEdits: [String]
+  /// Messages the restore also took off the chat (the turn that made the
+  /// changes).
+  public var historyRemoved: Int
+
+  public init(
+    success: Bool = false,
+    error: String? = nil,
+    restoredFiles: [String] = [],
+    skippedUserEdits: [String] = [],
+    historyRemoved: Int = 0
+  ) {
+    self.success = success
+    self.error = error
+    self.restoredFiles = restoredFiles
+    self.skippedUserEdits = skippedUserEdits
+    self.historyRemoved = historyRemoved
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case success
+    case error
+    case restoredFiles
+    case skippedUserEdits
+    case historyRemoved
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.success = try container.decodeIfPresent(Bool.self, forKey: .success) ?? false
+    self.error = try container.decodeIfPresent(String.self, forKey: .error)
+    self.restoredFiles = try container.decodeIfPresent([String].self, forKey: .restoredFiles) ?? []
+    self.skippedUserEdits = try container.decodeIfPresent([String].self, forKey: .skippedUserEdits) ?? []
+    self.historyRemoved = try container.decodeIfPresent(Int.self, forKey: .historyRemoved) ?? 0
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.success, forKey: .success)
+    try container.encodeIfPresent(self.error, forKey: .error)
+    try container.encode(self.restoredFiles, forKey: .restoredFiles)
+    try container.encode(self.skippedUserEdits, forKey: .skippedUserEdits)
+    try container.encode(self.historyRemoved, forKey: .historyRemoved)
   }
 }
 
@@ -41221,6 +41567,39 @@ public enum Methods {
     public typealias Result = ConduitProtocol.HermesSessionDto
   }
 
+  /// The gateway's full-text search of its sessions.
+  ///
+  /// `hermes.sessions.search`: HermesSessionSearch -> HermesSessionSearchResults.
+  public enum HermesSessionsSearch: ConduitMethod {
+    public static let name = "hermes.sessions.search"
+    public typealias Params = ConduitProtocol.HermesSessionSearch
+    public typealias Result = ConduitProtocol.HermesSessionSearchResults
+  }
+
+  /// A Hermes chat's checkpoints; what restoring one would change; the
+  /// restore, which changes files on the gateway's machine.
+  ///
+  /// `hermes.rollback.list`: ChatRef -> HermesCheckpointList.
+  public enum HermesRollbackList: ConduitMethod {
+    public static let name = "hermes.rollback.list"
+    public typealias Params = ConduitProtocol.ChatRef
+    public typealias Result = ConduitProtocol.HermesCheckpointList
+  }
+
+  /// `hermes.rollback.diff`: HermesCheckpointRef -> HermesCheckpointDiffDto.
+  public enum HermesRollbackDiff: ConduitMethod {
+    public static let name = "hermes.rollback.diff"
+    public typealias Params = ConduitProtocol.HermesCheckpointRef
+    public typealias Result = ConduitProtocol.HermesCheckpointDiffDto
+  }
+
+  /// `hermes.rollback.restore`: HermesCheckpointRef -> HermesCheckpointRestored.
+  public enum HermesRollbackRestore: ConduitMethod {
+    public static let name = "hermes.rollback.restore"
+    public typealias Params = ConduitProtocol.HermesCheckpointRef
+    public typealias Result = ConduitProtocol.HermesCheckpointRestored
+  }
+
   /// Undo Last Turn of a Desktop Gateway chat, there and in the chat.
   ///
   /// `hermes.history.undo`: ChatRef -> OkResult.
@@ -42480,6 +42859,10 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "hermes.sessions.continue", params: "HermesContinue", result: "HermesSessionDto"),
   MethodSpec(name: "hermes.hidden.list", params: nil, result: "HermesSessions"),
   MethodSpec(name: "hermes.history.branch", params: "HermesBranch", result: "HermesSessionDto"),
+  MethodSpec(name: "hermes.sessions.search", params: "HermesSessionSearch", result: "HermesSessionSearchResults"),
+  MethodSpec(name: "hermes.rollback.list", params: "ChatRef", result: "HermesCheckpointList"),
+  MethodSpec(name: "hermes.rollback.diff", params: "HermesCheckpointRef", result: "HermesCheckpointDiffDto"),
+  MethodSpec(name: "hermes.rollback.restore", params: "HermesCheckpointRef", result: "HermesCheckpointRestored"),
   MethodSpec(name: "hermes.history.undo", params: "ChatRef", result: "OkResult"),
   MethodSpec(name: "hermes.jobs", params: nil, result: "HermesJobs"),
   MethodSpec(name: "hermes.saveJob", params: "HermesJobEdit", result: "HermesJobs"),
@@ -43509,6 +43892,11 @@ public enum Conformance {
     "HermesCatalog",
     "HermesChanged",
     "HermesChatDto",
+    "HermesCheckpointDiffDto",
+    "HermesCheckpointDto",
+    "HermesCheckpointList",
+    "HermesCheckpointRef",
+    "HermesCheckpointRestored",
     "HermesClarifyAnswer",
     "HermesCommandDto",
     "HermesCompact",
@@ -43583,6 +43971,9 @@ public enum Conformance {
     "HermesRoomView",
     "HermesRooms",
     "HermesSessionDto",
+    "HermesSessionSearch",
+    "HermesSessionSearchHitDto",
+    "HermesSessionSearchResults",
     "HermesSessionUpdate",
     "HermesSessions",
     "HermesSettings",
@@ -44193,6 +44584,11 @@ public enum Conformance {
     case "HermesCatalog": return try json.roundTrip(HermesCatalog.self)
     case "HermesChanged": return try json.roundTrip(HermesChanged.self)
     case "HermesChatDto": return try json.roundTrip(HermesChatDto.self)
+    case "HermesCheckpointDiffDto": return try json.roundTrip(HermesCheckpointDiffDto.self)
+    case "HermesCheckpointDto": return try json.roundTrip(HermesCheckpointDto.self)
+    case "HermesCheckpointList": return try json.roundTrip(HermesCheckpointList.self)
+    case "HermesCheckpointRef": return try json.roundTrip(HermesCheckpointRef.self)
+    case "HermesCheckpointRestored": return try json.roundTrip(HermesCheckpointRestored.self)
     case "HermesClarifyAnswer": return try json.roundTrip(HermesClarifyAnswer.self)
     case "HermesCommandDto": return try json.roundTrip(HermesCommandDto.self)
     case "HermesCompact": return try json.roundTrip(HermesCompact.self)
@@ -44267,6 +44663,9 @@ public enum Conformance {
     case "HermesRoomView": return try json.roundTrip(HermesRoomView.self)
     case "HermesRooms": return try json.roundTrip(HermesRooms.self)
     case "HermesSessionDto": return try json.roundTrip(HermesSessionDto.self)
+    case "HermesSessionSearch": return try json.roundTrip(HermesSessionSearch.self)
+    case "HermesSessionSearchHitDto": return try json.roundTrip(HermesSessionSearchHitDto.self)
+    case "HermesSessionSearchResults": return try json.roundTrip(HermesSessionSearchResults.self)
     case "HermesSessionUpdate": return try json.roundTrip(HermesSessionUpdate.self)
     case "HermesSessions": return try json.roundTrip(HermesSessions.self)
     case "HermesSettings": return try json.roundTrip(HermesSettings.self)

@@ -1221,6 +1221,15 @@ abstract final class ConduitMethods {
   /// open.
   static const String hermesSessionsContinue = 'hermes.sessions.continue';
 
+  /// The gateway's full-text search of its sessions.
+  static const String hermesSessionsSearch = 'hermes.sessions.search';
+
+  /// A Hermes chat's checkpoints; what restoring one would change; the
+  /// restore, which changes files on the gateway's machine.
+  static const String hermesRollbackList = 'hermes.rollback.list';
+  static const String hermesRollbackDiff = 'hermes.rollback.diff';
+  static const String hermesRollbackRestore = 'hermes.rollback.restore';
+
   /// The sessions hidden from every list (Hidden Chats).
   static const String hermesHiddenList = 'hermes.hidden.list';
 

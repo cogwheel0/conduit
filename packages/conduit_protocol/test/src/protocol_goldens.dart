@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.84.0",
+  "protocolVersion": "1.85.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -16,7 +16,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.84.0",
+  "protocolVersion": "1.85.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -3121,6 +3121,117 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hidden": true
 }''',
 
+  'hermesSessionUnread': r'''
+{
+  "id": "s6",
+  "chatId": "local:hermes_s6",
+  "title": "Ferry times",
+  "pinned": false,
+  "archived": false,
+  "hidden": false,
+  "running": false,
+  "unread": true
+}''',
+
+  'hermesSessionUpdateRead': r'''
+{
+  "id": "s6",
+  "unread": false
+}''',
+
+  'hermesSessionSearch': r'''
+{
+  "query": "ferry",
+  "limit": 20
+}''',
+
+  'hermesSessionSearchResults': r'''
+{
+  "hits": [
+    {
+      "sessionId": "s6",
+      "chatId": "local:hermes_s6",
+      "title": "Ferry times",
+      "snippet": "the >>>ferry<<< leaves at nine",
+      "updatedAtMs": 1767225600000
+    }
+  ],
+  "offered": true
+}''',
+
+  'hermesSessionSearchUnavailable': r'''
+{
+  "hits": [],
+  "offered": false
+}''',
+
+  'hermesSessionSearchHitDto': r'''
+{
+  "sessionId": "s7",
+  "chatId": "local:hermes_s7",
+  "title": ""
+}''',
+
+  'hermesCheckpointDto': r'''
+{
+  "hash": "a1b2c3d4e5f6",
+  "message": ""
+}''',
+
+  'hermesCheckpointList': r'''
+{
+  "enabled": true,
+  "checkpoints": [
+    {
+      "hash": "b2c3d4e5f6a7",
+      "takenAtMs": 1767225600000,
+      "message": "before patch notes.md"
+    }
+  ]
+}''',
+
+  'hermesCheckpointsOff': r'''
+{
+  "enabled": false,
+  "checkpoints": []
+}''',
+
+  'hermesCheckpointRef': r'''
+{
+  "chatId": "local:hermes_s6",
+  "hash": "b2c3d4e5f6a7"
+}''',
+
+  'hermesCheckpointDiff': r'''
+{
+  "stat": " notes.md | 2 +-",
+  "diff": "+++ b/notes.md",
+  "files": [
+    "notes.md"
+  ]
+}''',
+
+  'hermesCheckpointRestored': r'''
+{
+  "success": true,
+  "restoredFiles": [
+    "notes.md"
+  ],
+  "skippedUserEdits": [
+    "draft.txt"
+  ],
+  "historyRemoved": 2
+}''',
+
+  'hermesCheckpointRefused': r'''
+{
+  "success": false,
+  "error": "checkpoint not found",
+  "restoredFiles": [],
+  "skippedUserEdits": [],
+  "historyRemoved": 0
+}''',
+
   'hermesContinue': r'''
 {
   "chatId": "local:hermes_s4",
@@ -5998,6 +6109,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "abilities": {
     "fork": false,
     "export": false,
+    "exportJsonOnly": false,
+    "rollback": false,
     "merge": false,
     "branch": false,
     "deleteMessages": false,
@@ -6361,6 +6474,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "abilities": {
       "fork": false,
       "export": false,
+      "exportJsonOnly": false,
+      "rollback": false,
       "merge": false,
       "branch": false,
       "deleteMessages": false,
@@ -7941,6 +8056,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "fork": true,
   "export": true,
+  "exportJsonOnly": false,
+  "rollback": false,
   "merge": true,
   "branch": true,
   "deleteMessages": true,
@@ -7953,6 +8070,26 @@ const Map<String, String> protocolGoldens = <String, String>{
   "undoLastTurn": true,
   "hermesWork": false,
   "hermesContext": false
+}''',
+
+  'chatAbilitiesHermes': r'''
+{
+  "fork": false,
+  "export": true,
+  "exportJsonOnly": true,
+  "rollback": true,
+  "merge": false,
+  "branch": false,
+  "deleteMessages": false,
+  "markUnread": false,
+  "generateTitle": false,
+  "share": false,
+  "saveTemporary": false,
+  "compare": false,
+  "branchFromHere": true,
+  "undoLastTurn": true,
+  "hermesWork": true,
+  "hermesContext": true
 }''',
 
   'chatDetailHermes': r'''
@@ -7982,6 +8119,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "abilities": {
     "fork": false,
     "export": false,
+    "exportJsonOnly": false,
+    "rollback": false,
     "merge": false,
     "branch": false,
     "deleteMessages": false,
@@ -8031,6 +8170,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "abilities": {
     "fork": true,
     "export": true,
+    "exportJsonOnly": false,
+    "rollback": false,
     "merge": false,
     "branch": true,
     "deleteMessages": false,
@@ -8176,6 +8317,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "abilities": {
       "fork": false,
       "export": false,
+      "exportJsonOnly": false,
+      "rollback": false,
       "merge": false,
       "branch": false,
       "deleteMessages": false,
@@ -8263,6 +8406,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "abilities": {
       "fork": false,
       "export": false,
+      "exportJsonOnly": false,
+      "rollback": false,
       "merge": false,
       "branch": false,
       "deleteMessages": false,
