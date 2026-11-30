@@ -1208,7 +1208,7 @@ impl ComposerStore {
                 });
                 // The sidebar lists the pinned models; a pin publishes no
                 // `models.changed`.
-                let _ = cx.update(|cx| {
+                cx.update(|cx| {
                     if let Some(list) = cx
                         .try_global::<crate::AppState>()
                         .map(|a| a.stores.chat_list.clone())
