@@ -990,8 +990,18 @@ pub fn main_visible(cx: &mut App) -> bool {
 
 /// "Close to menu bar": whether closing the main window only hides it.
 pub fn closes_to_menu_bar(cx: &App) -> bool {
-    cx.try_global::<AppState>()
-        .is_some_and(|s| s.settings.read(cx).prefs.desktop.close_to_menu_bar)
+    close_only_hides(
+        cfg!(target_os = "macos"),
+        cx.try_global::<AppState>()
+            .is_some_and(|s| s.settings.read(cx).prefs.desktop.close_to_menu_bar),
+    )
+}
+
+/// Whether a close only hides the main window: only where a menu-bar item
+/// brings it back (the Mac). Elsewhere the setting's row is hidden, and a
+/// saved "on" would leave a window nothing can show again.
+fn close_only_hides(has_menu_bar_item: bool, close_to_menu_bar: bool) -> bool {
+    has_menu_bar_item && close_to_menu_bar
 }
 
 /// Hides the main window (closing it with "Close to menu bar" on). The
@@ -2576,6 +2586,23 @@ pub fn menu_bar_item_visible(cx: &App) -> bool {
     cx.try_global::<Desktop>()
         .and_then(|d| d.platform.tray.as_ref())
         .is_some_and(|t| t.is_visible())
+}
+
+#[cfg(test)]
+mod close_to_menu_bar_tests {
+    use super::*;
+
+    /// Off the Mac there is no menu-bar item, so a "Close to the Menu Bar"
+    /// saved on (its row is hidden there) never hides the main window.
+    #[test]
+    fn only_a_menu_bar_item_makes_a_close_hide_the_window() {
+        assert!(close_only_hides(true, true), "the Mac keeps the setting");
+        assert!(!close_only_hides(true, false));
+        assert!(
+            !close_only_hides(false, true),
+            "a saved on hid the window where nothing can show it again"
+        );
+    }
 }
 
 #[cfg(test)]
