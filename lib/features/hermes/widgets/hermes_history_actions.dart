@@ -97,15 +97,15 @@ Future<void> branchHermesChatFromMessage(
 }
 
 /// Undoes the active Hermes chat's last turn, in the chat and on the server.
-Future<void> undoLastHermesTurnInChat(
-  BuildContext context,
-  WidgetRef ref,
-) async {
+Future<void> undoLastHermesTurnInChat(BuildContext context) async {
   final l10n = AppLocalizations.of(context)!;
-  // The reply this was chosen from leaves the chat with the turn.
+  // The reply this was chosen from leaves the chat with the turn, and may
+  // scroll out of a lazy list while Hermes undoes it: the chat is read from
+  // the app's providers, not the reply's.
   final report = Navigator.of(context, rootNavigator: true).context;
+  final providers = ProviderScope.containerOf(context, listen: false);
   try {
-    final undone = await undoLastHermesTurn(ref);
+    final undone = await undoLastHermesTurn(providers);
     if (undone && report.mounted) {
       UiUtils.showMessage(report, l10n.hermesUndoLastTurnDone);
     }
