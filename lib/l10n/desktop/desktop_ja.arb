@@ -2021,5 +2021,17 @@
     "description": "Heading in the message box's + menu above the tools and terminals the user's own computers offer through Tether (Open WebUI 0.13.4 and later), in Title Case as Mac menu headings are."
   },
   "desktopPickerHour": "時",
-  "desktopPickerMinute": "分"
+  "desktopPickerMinute": "分",
+  "desktopTagsNone": "タグなし",
+  "desktopTagsOther": "その他のタグ",
+  "desktopSharedChatsSection": "共有したチャット",
+  "desktopSharedChatsNone": "共有したチャットはありません。",
+  "desktopStatusEmoji": "絵文字",
+  "desktopStatusMessage": "メッセージ",
+  "desktopStatusPlaceholder": "いまどうしてる？",
+  "desktopSetStatus": "ステータスを設定",
+  "desktopClearStatus": "ステータスを消去",
+  "desktopStatusUpdated": "ステータスを更新しました。",
+  "desktopPinnedModels": "固定したモデル",
+  "desktopNewChatWithModel": "{model} で新しいチャット"
 }

@@ -383,6 +383,12 @@ abstract final class ConduitMethodSpecs {
         params: ProfileImageEdit.fromJson,
         result: ProfileDto.fromJson,
       );
+  static const profileSetStatus =
+      ConduitMethodSpec<ProfileStatusEdit, ProfileDto>(
+        ConduitMethods.profileSetStatus,
+        params: ProfileStatusEdit.fromJson,
+        result: ProfileDto.fromJson,
+      );
   static const profileRemoveImage = ConduitMethodSpec<void, ProfileDto>(
     ConduitMethods.profileRemoveImage,
     result: ProfileDto.fromJson,
@@ -638,6 +644,11 @@ abstract final class ConduitMethodSpecs {
     ConduitMethods.chatsTagsAll,
     result: TagList.fromJson,
   );
+  static const chatsTagsGet = ConduitMethodSpec<ChatRef, TagList>(
+    ConduitMethods.chatsTagsGet,
+    params: ChatRef.fromJson,
+    result: TagList.fromJson,
+  );
   static const chatsTagsAdd = ConduitMethodSpec<ChatTagEdit, TagList>(
     ConduitMethods.chatsTagsAdd,
     params: ChatTagEdit.fromJson,
@@ -718,6 +729,10 @@ abstract final class ConduitMethodSpecs {
     ConduitMethods.chatsUnshare,
     params: ChatRef.fromJson,
     result: ChatShare.fromJson,
+  );
+  static const chatsShared = ConduitMethodSpec<void, SharedChatList>(
+    ConduitMethods.chatsShared,
+    result: SharedChatList.fromJson,
   );
   static const chatsFork = ConduitMethodSpec<ForkChat, ChatForked>(
     ConduitMethods.chatsFork,
@@ -2520,6 +2535,7 @@ abstract final class ConduitMethodSpecs {
         profileUpdate,
         profileSetImage,
         profileRemoveImage,
+        profileSetStatus,
         profileChangePassword,
         profileSignOutAll,
         memoriesList,
@@ -2566,6 +2582,7 @@ abstract final class ConduitMethodSpecs {
         chatsSetSystemPrompt,
         chatsBulk,
         chatsTagsAll,
+        chatsTagsGet,
         chatsTagsAdd,
         chatsTagsRemove,
         chatsRename,
@@ -2582,6 +2599,7 @@ abstract final class ConduitMethodSpecs {
         chatsSetArchivedVisible,
         chatsShare,
         chatsUnshare,
+        chatsShared,
         chatsFork,
         chatsExport,
         chatsGenerateTitle,

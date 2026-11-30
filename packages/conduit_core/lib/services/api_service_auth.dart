@@ -446,6 +446,19 @@ mixin _AuthApi on _ApiServiceBase {
     return getAccountMetadata();
   }
 
+  /// POST `/api/v1/users/user/status/update`: the account's status, an
+  /// emoji (Open WebUI's shortcode for it) and a message; empty clears
+  /// them. Open WebUI refuses it (403) unless its admin turned statuses on.
+  Future<void> updateUserStatus({
+    required String emoji,
+    required String message,
+  }) async {
+    await _dio.post(
+      '/api/v1/users/user/status/update',
+      data: {'status_emoji': emoji, 'status_message': message},
+    );
+  }
+
   Future<void> updateAccountPassword({
     required String password,
     required String newPassword,

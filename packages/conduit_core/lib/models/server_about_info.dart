@@ -16,6 +16,7 @@ class ServerAboutInfo {
     this.enableLoginForm,
     this.enablePasswordChangeForm,
     this.enableApiKeys,
+    this.enableUserStatus,
     this.enableAudioInput,
     this.enableAudioOutput,
     this.sttEngine,
@@ -34,6 +35,10 @@ class ServerAboutInfo {
   final bool? enableLoginForm;
   final bool? enablePasswordChangeForm;
   final bool? enableApiKeys;
+
+  /// Accounts may set a status (Open WebUI 0.13's `enable_user_status`);
+  /// null from a server that does not say.
+  final bool? enableUserStatus;
   final bool? enableAudioInput;
   final bool? enableAudioOutput;
   final String? sttEngine;
@@ -79,6 +84,7 @@ class ServerAboutInfo {
         features['enable_password_change_form'],
       ),
       enableApiKeys: _coerceBool(features['enable_api_keys']),
+      enableUserStatus: _coerceBool(features['enable_user_status']),
       enableAudioInput:
           _coerceBool(features['enable_audio_input']) ?? sttEngine != null,
       enableAudioOutput:

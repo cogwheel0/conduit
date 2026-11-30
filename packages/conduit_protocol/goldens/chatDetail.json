@@ -15,7 +15,8 @@
       "move": false,
       "markUnread": false,
       "generateTitle": false,
-      "export": false
+      "export": false,
+      "tags": false
     }
   },
   "messages": [

@@ -2021,5 +2021,17 @@
     "description": "Heading in the message box's + menu above the tools and terminals the user's own computers offer through Tether (Open WebUI 0.13.4 and later), in Title Case as Mac menu headings are."
   },
   "desktopPickerHour": "小时",
-  "desktopPickerMinute": "分钟"
+  "desktopPickerMinute": "分钟",
+  "desktopTagsNone": "无标签",
+  "desktopTagsOther": "其他标签",
+  "desktopSharedChatsSection": "已共享的聊天",
+  "desktopSharedChatsNone": "你没有已共享的聊天。",
+  "desktopStatusEmoji": "表情",
+  "desktopStatusMessage": "消息",
+  "desktopStatusPlaceholder": "在想什么？",
+  "desktopSetStatus": "设置状态",
+  "desktopClearStatus": "清除状态",
+  "desktopStatusUpdated": "状态已更新。",
+  "desktopPinnedModels": "已固定的模型",
+  "desktopNewChatWithModel": "使用 {model} 新建聊天"
 }
