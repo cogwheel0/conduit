@@ -1134,6 +1134,7 @@ final class ChatsService {
   /// answer to the same message in the same role (Continue from This
   /// Response). Refused while the chat is answering.
   Future<ChatDetail?> setCurrent(ChatCurrent request) async {
+    final account = AccountScope.capture(_container);
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
     }
@@ -1186,8 +1187,13 @@ final class ChatsService {
     // window reads the chat again.
     await _drain();
     // The drain stores a chat made here, which moves it to its server id.
-    await _confirmBranch(request.chatId, leaf, select);
+    await _confirmBranch(request.chatId, leaf, select, account);
+    // The choice stands. An account in charge since is told nothing of it,
+    // and the chat is not read under it.
+    if (!account.isCurrent) return null;
     final chatId = await _current(request.chatId);
+    // Again after that lookup, which can wait on a drain.
+    if (!account.isCurrent) return null;
     turns?.forgetIdle(chatId);
     _container.invalidate(loadConversationProvider(chatId));
     _events?.emit(ConduitEventSpecs.chatsChanged, ChatsChanged(chatId: chatId));
@@ -1201,14 +1207,22 @@ final class ChatsService {
   /// pull that read the server before the switch can do the same here. So
   /// the server is asked, and the switch made again from what it now has,
   /// a few times at most.
+  ///
+  /// Asked of the account that chose ([account]) only: once another is in
+  /// charge, the server is not asked through its client.
   Future<void> _confirmBranch(
     String chatId,
     String leaf,
     Future<String> Function() select,
+    AccountScope account,
   ) async {
     for (var attempt = 0; attempt < 3; attempt++) {
       await _pause(const Duration(milliseconds: 300));
+      if (!account.isCurrent) return;
       final current = await _current(chatId);
+      // Again after that lookup: the read below goes through whichever
+      // account's client is in charge by then.
+      if (!account.isCurrent) return;
       try {
         final raw = await _api.getChatRaw(current);
         final chat = raw?['chat'];
@@ -1222,6 +1236,7 @@ final class ChatsService {
         );
         return;
       }
+      if (!account.isCurrent) return;
       try {
         await _container
             .read(syncEngineProvider.notifier)
@@ -1229,7 +1244,17 @@ final class ChatsService {
       } on Object catch (error) {
         DebugLogger.error('pull-failed', scope: 'daemon/chats', error: error);
       }
-      await select();
+      // The choice is made again only for the account that made it: under
+      // another, the chat is not there to choose in.
+      if (!account.isCurrent) return;
+      try {
+        await select();
+      } on Object {
+        // The choice landed before this. Under another account the core
+        // refuses to make it again, which is no failure of the choice.
+        if (!account.isCurrent) return;
+        rethrow;
+      }
       await _drain();
     }
   }
