@@ -494,13 +494,9 @@ pub enum ChatStoreEvent {
     /// from the versions card).
     VersionShown,
     /// An answer this chat waited for completed, with its final text, as
-    /// the turn ended (not when its stored copy arrives): told once per
-    /// attempt (`attempt` counts runs under the same id).
-    AnswerFinished {
-        message_id: String,
-        text: String,
-        attempt: u64,
-    },
+    /// the turn ended (not when its stored copy arrives). A comparison
+    /// tells each of its answers as it completes.
+    AnswerFinished { message_id: String, text: String },
 }
 
 /// What an answer waiting to go out waits for, as its banner says.
@@ -1350,17 +1346,25 @@ impl ChatStore {
         if !self.expected.remove(message_id) || text.trim().is_empty() {
             return;
         }
-        let attempt = cx
-            .default_global::<ToldFailures>()
-            .attempts
-            .get(&(self.chat_id.clone(), message_id.to_string()))
-            .copied()
-            .unwrap_or(0);
         cx.emit(ChatStoreEvent::AnswerFinished {
             message_id: message_id.to_string(),
             text,
-            attempt,
         });
+    }
+
+    /// Whether answer `message_id` has settled into the stored copy: no
+    /// overlay of it is still shown over a copy that may be behind, and the
+    /// copy holds its words (what read aloud reads by its id).
+    pub fn answer_settled(&self, message_id: &str) -> bool {
+        !self
+            .live
+            .as_ref()
+            .is_some_and(|l| l.message_id == message_id)
+            && !self.companions.iter().any(|c| c.message_id == message_id)
+            && self
+                .messages()
+                .iter()
+                .any(|m| m.id == message_id && !m.streaming && !m.content.trim().is_empty())
     }
 
     /// A daemon event (the window forwards every one; the store picks its
@@ -1373,6 +1377,7 @@ impl ChatStore {
         match event {
             Event::TurnStarted(e) if e.chat_id == self.chat_id => {
                 self.expected.insert(e.message_id.clone());
+                self.expected.extend(e.companion_ids.iter().cloned());
                 let generation = self.generation;
                 let live = self.live_for(&e.message_id);
                 live.since = generation;
@@ -1555,8 +1560,13 @@ impl ChatStore {
                 c.text = e.text.clone();
                 c.phase = LivePhase::Completed;
                 self.fetch(cx);
+                // Each answer of a comparison is told as it completes, as
+                // Open WebUI acts on each reply it finishes.
+                let text = e.text.clone();
+                self.tell_finished(&e.message_id, text, cx);
             }
             Event::TurnFailed(e) => {
+                self.expected.remove(&e.message_id);
                 if c.text.is_empty() {
                     c.text = e.partial_text.clone();
                 }
@@ -4753,7 +4763,7 @@ mod tests {
     /// Never a turn that ended elsewhere and is replayed as the chat opens,
     /// a failure, or a second telling of the same answer.
     #[gpui_kit::test]
-    fn an_answer_waited_for_is_told_finished_once_with_its_final_text(cx: &mut TestAppContext) {
+    fn an_answer_waited_for_is_told_finished_with_its_final_text(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::ChatsGet>(chat(
             "c1",
@@ -4769,10 +4779,7 @@ mod tests {
             let told = told.clone();
             cx.update(|cx| {
                 cx.subscribe(&store, move |_, e: &ChatStoreEvent, _| {
-                    if let ChatStoreEvent::AnswerFinished {
-                        message_id, text, ..
-                    } = e
-                    {
+                    if let ChatStoreEvent::AnswerFinished { message_id, text } = e {
                         told.borrow_mut().push((message_id.clone(), text.clone()));
                     }
                 })
@@ -4815,6 +4822,30 @@ mod tests {
         });
         cx.run_until_parked();
         assert_eq!(told.borrow().len(), 1);
+        // An answer resumed under its id is a run of its own, told again
+        // with its new words.
+        store.update(cx, |s, cx| {
+            s.on_event(&turn_started("a1", &[]), cx);
+            s.on_event(&completed("a1", "Tide at six, then calm"), cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            told.borrow().last().cloned(),
+            Some(("a1".to_string(), "Tide at six, then calm".to_string()))
+        );
+        // A comparison: each answer is told as it completes, the second
+        // too when the first failed.
+        store.update(cx, |s, cx| {
+            s.on_event(&turn_started("a3", &["b3"]), cx);
+            s.on_event(&turn_failed("a3", "Synthetic model failure"), cx);
+            s.on_event(&completed("b3", "From the second model"), cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            told.borrow().last().cloned(),
+            Some(("b3".to_string(), "From the second model".to_string()))
+        );
+        assert_eq!(told.borrow().len(), 3);
     }
 
     #[gpui_kit::test]

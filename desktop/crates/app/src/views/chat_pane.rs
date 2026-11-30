@@ -110,6 +110,8 @@ pub struct NewChatContent {
 
 pub struct ChatPane {
     stores: Stores,
+    /// Answers Auto-Playback waits to read, in order (by chat and answer).
+    playback: std::collections::VecDeque<(String, String)>,
     layout: Entity<LayoutStore>,
     approvals: Entity<ApprovalsView>,
     /// Open WebUI's question or approval in the open chat.
@@ -409,6 +411,8 @@ impl ChatPane {
                     }
                     was_speaking = speaking;
                     this.sync_speech(cx);
+                    // A reading ended: the next answer waiting is read.
+                    this.play_next(cx);
                 }
             }),
             // The account's Interface settings: the transcript's look and
@@ -564,6 +568,7 @@ impl ChatPane {
         let prompt_card = cx.new(|cx| crate::views::chat::prompt::PromptCard::new(window, cx));
         let mut this = Self {
             stores,
+            playback: Default::default(),
             layout,
             approvals,
             prompt_card,
@@ -1277,6 +1282,10 @@ impl ChatPane {
         }
         let subscriptions = vec![
             cx.observe(&store, move |this, store, cx| {
+                // An answer waiting for Auto-Playback may have settled.
+                if !this.playback.is_empty() {
+                    this.play_next(cx);
+                }
                 // Chat › Context & Usage… comes with a Hermes chat.
                 let context = store
                     .read(cx)
@@ -1334,19 +1343,9 @@ impl ChatPane {
                         // For the app's view in the transcript; the transcript
                         // scrolls for a version shown itself.
                         ChatStoreEvent::McpApp(_) | ChatStoreEvent::VersionShown => {}
-                        ChatStoreEvent::AnswerFinished {
-                            message_id,
-                            text,
-                            attempt,
-                        } => {
+                        ChatStoreEvent::AnswerFinished { message_id, text } => {
                             let chat_id = store_for_finish.read(cx).chat_id().to_string();
-                            this.answer_finished(
-                                chat_id,
-                                message_id.clone(),
-                                text.clone(),
-                                *attempt,
-                                cx,
-                            );
+                            this.answer_finished(chat_id, message_id.clone(), text.clone(), cx);
                         }
                         // Heard as well as drawn: the row's error block is an
                         // alert, which screen readers don't speak by itself.
@@ -3062,28 +3061,52 @@ impl ChatPane {
         chat_id: String,
         message_id: String,
         text: String,
-        attempt: u64,
         cx: &mut Context<Self>,
     ) {
         let interface = crate::stores::interface::InterfaceStore::applied(cx);
         if !interface.response_auto_copy && !interface.response_auto_playback {
             return;
         }
+        // Once per answer and words: a second window's telling, or one
+        // replayed, has the same words; an answer resumed under its id has
+        // new ones.
         if !cx.default_global::<ActedAnswers>().0.insert((
             chat_id.clone(),
             message_id.clone(),
-            attempt,
+            text.clone(),
         )) {
             return;
         }
         if interface.response_auto_copy {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
-        if interface.response_auto_playback && !self.stores.speech.read(cx).is_active() {
-            self.stores
-                .speech
-                .update(cx, |s, cx| s.toggle(chat_id, message_id, cx));
+        if interface.response_auto_playback {
+            self.playback.push_back((chat_id, message_id));
+            self.play_next(cx);
         }
+    }
+
+    /// Reads the next answer Auto-Playback waits to read, once nothing is
+    /// read aloud and the answer has settled into the stored copy (read
+    /// aloud reads it by its id there). An answer of a chat no longer open
+    /// here is dropped.
+    fn play_next(&mut self, cx: &mut Context<Self>) {
+        let Some(store) = self.chat.as_ref().map(|c| c.store.clone()) else {
+            self.playback.clear();
+            return;
+        };
+        let chat_id = store.read(cx).chat_id().to_string();
+        self.playback.retain(|(chat, _)| *chat == chat_id);
+        let Some((_, message_id)) = self.playback.front().cloned() else {
+            return;
+        };
+        if self.stores.speech.read(cx).is_active() || !store.read(cx).answer_settled(&message_id) {
+            return;
+        }
+        self.playback.pop_front();
+        self.stores
+            .speech
+            .update(cx, |s, cx| s.toggle(chat_id, message_id, cx));
     }
 
     fn last_reply(&self, cx: &App) -> Option<String> {
@@ -4268,10 +4291,10 @@ impl ChatPane {
 }
 
 /// The finished answers Auto-Copy and Auto-Playback acted on, by chat,
-/// answer and attempt: a chat shown in two windows has two stores, and
-/// each tells the answer.
+/// answer and words: a chat shown in two windows has two stores, and each
+/// tells the answer.
 #[derive(Default)]
-struct ActedAnswers(std::collections::HashSet<(String, String, u64)>);
+struct ActedAnswers(std::collections::HashSet<(String, String, String)>);
 
 impl gpui_kit::Global for ActedAnswers {}
 
@@ -6861,6 +6884,19 @@ mod tests {
                 vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
                 Some("Broad beans go in first.")
             );
+            // Read aloud reads the answer by its id in the stored copy: it
+            // waits until that copy has it.
+            assert!(
+                daemon.calls::<methods::SpeechToggle>().is_empty(),
+                "read aloud before the stored copy had the answer"
+            );
+            daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([
+                {"id": "u1", "role": "user", "content": "Which beans first?", "timestampMs": 1},
+                {"id": "a1", "role": "assistant", "content": "Broad beans go in first.",
+                    "timestampMs": 2, "model": "k"}
+            ])));
+            store.update(vcx, |s, cx| s.fetch(cx));
+            vcx.run_until_parked();
             assert_eq!(
                 daemon.calls::<methods::SpeechToggle>(),
                 vec![serde_json::json!({"chatId": "chat-a", "messageId": "a1"})]
