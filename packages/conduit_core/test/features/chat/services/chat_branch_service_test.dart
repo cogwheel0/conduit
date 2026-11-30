@@ -928,26 +928,54 @@ void main() {
     check(calls).equals(0);
   });
 
+  test('a clone that waited for an account-wide change to end stores its '
+      'copy', () async {
+    await seed(_branchedBlob());
+    final ending = Completer<void>();
+    final started = Completer<void>();
+    final change = locks.runBarrier(() async {
+      started.complete();
+      await ending.future;
+    });
+    await started.future;
+
+    final cloning = service().cloneWhole(
+      chatId: 'c1',
+      request: (_) async => _envelope(_branchedBlob(), id: 'clone-1'),
+    );
+    ending.complete();
+    await change;
+
+    check((await cloning).chatId).equals('clone-1');
+    check(await db.chatsDao.getChat('clone-1')).isNotNull();
+  });
+
   test('an edit made while the clone is asked for waits for it', () async {
     await seed(_branchedBlob());
+    final watched = _WatchedLocks();
+    locks = watched;
+    final asked = Completer<void>();
     final answer = Completer<Map<String, dynamic>>();
     final cloning = service().cloneWhole(
       chatId: 'c1',
-      request: (_) => answer.future,
+      request: (_) {
+        asked.complete();
+        return answer.future;
+      },
     );
-    var edited = false;
-    final editing = service()
-        .editAnswer(chatId: 'c1', messageId: 'a3', text: 'Later.')
-        .then((_) => edited = true);
+    await asked.future;
 
-    await pumpEventQueue();
-    check(edited).isFalse();
-    check(await db.outboxDao.pendingForChat('c1')).isEmpty();
+    final editing = service().editAnswer(
+      chatId: 'c1',
+      messageId: 'a3',
+      text: 'Later.',
+    );
+    // The edit asks for the chat's lock while the clone holds it.
+    check(await watched.nextAttempt()).isFalse();
 
     answer.complete(_envelope(_branchedBlob(), id: 'clone-1'));
-    await cloning;
-    await editing;
-    check(edited).isTrue();
+    check((await cloning).chatId).equals('clone-1');
+    check(await editing).equals((messageId: 'a3', changed: true));
   });
 
   group('editAnswer', () {
@@ -1128,4 +1156,22 @@ void main() {
       check(await db.chatsDao.getChat('fork-1')).isNull();
     });
   });
+}
+
+/// [ChatLocks] that tells a test when the next exclusive run is asked for,
+/// and whether every lock was free then.
+final class _WatchedLocks extends ChatLocks {
+  Completer<bool>? _attempt;
+
+  /// Completes with whether the locks were idle when the next exclusive run
+  /// was asked for.
+  Future<bool> nextAttempt() => (_attempt = Completer<bool>()).future;
+
+  @override
+  Future<T> runExclusive<T>(String chatId, Future<T> Function() action) {
+    final attempt = _attempt;
+    _attempt = null;
+    attempt?.complete(isIdle);
+    return super.runExclusive(chatId, action);
+  }
 }

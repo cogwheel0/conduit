@@ -441,10 +441,13 @@ final class ChatBranchService {
     required ChatCloneRequest request,
   }) async {
     _requireOwner();
-    final readGeneration = locks.generation;
     // Under the chat's lock from the check through the server's answer, so
     // no edit here lands between them; the copy is stored under its own.
+    // The generation is read once admitted: an account-wide change waited
+    // for here ends before, and none starts while the lock is held.
+    late final int readGeneration;
     final envelope = await locks.runExclusive(chatId, () async {
+      readGeneration = locks.generation;
       _requireOwner();
       if (await database.outboxDao.hasUnconfirmedUpdate(chatId)) {
         throw const ChatBranchException(ChatBranchFailure.offline);

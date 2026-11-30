@@ -35,6 +35,8 @@ const _cases = <String, String>{
       'Let me check. $_toolCall\nIt is cool.',
   'text after the closing tag on its line':
       '<details>\n<summary>A</summary>\nB\n</details> and then words.\nMore.',
+  'a one-line section with words after it':
+      '<details type="reasoning">Thinking.</details>Old answer',
   'an unclosed section':
       'Before.\n<details>\n<summary>A</summary>\nNever closed.',
   'a nested section':
