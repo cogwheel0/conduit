@@ -288,6 +288,7 @@ pub fn daemon_uploader() -> Uploader {
                             req.content_type.as_deref(),
                             body,
                             Some(progress),
+                            req.replaces.as_deref(),
                         )
                         .await
                     }
