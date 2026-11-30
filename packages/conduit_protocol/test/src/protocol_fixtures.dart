@@ -1859,16 +1859,18 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'hermesCompleteRequestNew': const HermesCompleteRequest(text: '/rollback '),
   'hermesCompletions': const HermesCompletions(
     items: <HermesCompletionDto>[
-      HermesCompletionDto(
-        text: '@file:src/main.py',
-        display: 'main.py',
-      ),
+      HermesCompletionDto(text: '@file:src/main.py', display: 'main.py'),
       HermesCompletionDto(
         text: '@folder:src/models/',
         display: 'models/',
         meta: 'dir',
       ),
     ],
+  ),
+  'hermesCompletionDto': const HermesCompletionDto(
+    text: '@diff',
+    display: '@diff',
+    meta: 'git diff',
   ),
   'hermesCompletionsSlash': const HermesCompletions(
     items: <HermesCompletionDto>[
@@ -5368,6 +5370,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'hermesCompleteRequest': HermesCompleteRequest.fromJson,
       'hermesCompleteRequestNew': HermesCompleteRequest.fromJson,
       'hermesCompletions': HermesCompletions.fromJson,
+      'hermesCompletionDto': HermesCompletionDto.fromJson,
       'hermesCompletionsSlash': HermesCompletions.fromJson,
       'hermesApprovalMode': HermesApprovalModeDto.fromJson,
       'hermesApprovalModeUnavailable': HermesApprovalModeDto.fromJson,

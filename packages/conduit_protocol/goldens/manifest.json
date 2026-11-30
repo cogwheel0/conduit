@@ -319,6 +319,7 @@
   "hermesCompactResult": "HermesCompactResultDto",
   "hermesCompleteRequest": "HermesCompleteRequest",
   "hermesCompleteRequestNew": "HermesCompleteRequest",
+  "hermesCompletionDto": "HermesCompletionDto",
   "hermesCompletions": "HermesCompletions",
   "hermesCompletionsSlash": "HermesCompletions",
   "hermesConnectionDto": "HermesConnectionDto",

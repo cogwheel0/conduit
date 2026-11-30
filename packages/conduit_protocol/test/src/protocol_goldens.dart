@@ -3730,6 +3730,13 @@ const Map<String, String> protocolGoldens = <String, String>{
   ]
 }''',
 
+  'hermesCompletionDto': r'''
+{
+  "text": "@diff",
+  "display": "@diff",
+  "meta": "git diff"
+}''',
+
   'hermesCompletionsSlash': r'''
 {
   "items": [
