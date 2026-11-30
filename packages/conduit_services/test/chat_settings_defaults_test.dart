@@ -57,9 +57,8 @@ void main() {
 
   test('the form shows the defaults saved in ui.params, without a system '
       'prompt', () async {
-    final state = await ChatSettingsService(
-      container,
-    ).get(const ChatSettingsQuery(accountDefaults: true));
+    final state = await ChatSettingsService(container)
+        .get(const ChatSettingsQuery(accountDefaults: true));
 
     expect(state.accountDefaults, isTrue);
     expect(state.entry, ChatSettingsEntry.editor);

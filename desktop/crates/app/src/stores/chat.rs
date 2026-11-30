@@ -3550,7 +3550,8 @@ mod tests {
 
         let mut failed = message("a2", "assistant", "Partial words");
         failed.error_code = Some("server.error".into());
-        daemon.returns::<methods::ChatsGet>(chat("c1", vec![message("u2", "user", "again"), failed]));
+        daemon
+            .returns::<methods::ChatsGet>(chat("c1", vec![message("u2", "user", "again"), failed]));
         store.update(cx, |s, cx| s.fetch(cx));
         cx.run_until_parked();
         store.read_with(cx, |s, _| assert_eq!(s.finished_answer(), None));

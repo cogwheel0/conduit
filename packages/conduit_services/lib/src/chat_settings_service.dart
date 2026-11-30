@@ -164,8 +164,7 @@ final class ChatSettingsService {
         }
         final params = await api.updateUserDefaultParams(
           set: <String, dynamic>{
-            for (final MapEntry(:key, :value) in patch.set.entries)
-              key: ?value,
+            for (final MapEntry(:key, :value) in patch.set.entries) key: ?value,
           },
           remove: <String>[
             ...patch.remove,

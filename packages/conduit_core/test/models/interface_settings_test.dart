@@ -50,16 +50,14 @@ void main() {
     });
 
     test("the account's size, bounded by the server's limit", () {
-      check(
-        imageCompressionTarget(own, server),
-      ).equals((width: 1600, height: 900));
+      check(imageCompressionTarget(own, server))
+          .equals((width: 1600, height: 900));
     });
 
     test("in a channel without Compress in Channels only the server's "
         'limit applies', () {
-      check(
-        imageCompressionTarget(own, server, channel: true),
-      ).equals((width: 1600, height: null));
+      check(imageCompressionTarget(own, server, channel: true))
+          .equals((width: 1600, height: null));
     });
 
     test('nothing set anywhere uploads the picture as it is', () {
@@ -82,8 +80,6 @@ void main() {
       },
     });
     check(defaults.ui).deepEquals({'chatBubble': false});
-    check(
-      defaults.imageCompressionLimit,
-    ).equals((width: 1280, height: null));
+    check(defaults.imageCompressionLimit).equals((width: 1280, height: null));
   });
 }

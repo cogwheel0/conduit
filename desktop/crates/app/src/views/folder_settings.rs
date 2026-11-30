@@ -163,16 +163,18 @@ impl FolderSettingsSheet {
         let call = self.rpc.call::<methods::FoldersOverview>(&FolderRef {
             folder_id: self.folder_id.clone(),
         });
-        self._overview = Some(cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await;
-            let _ = this.update(cx, |s, cx| {
-                match result {
-                    Ok(overview) => s.overview = Some(overview),
-                    Err(e) => log::info!("folders.overview: {e}"),
-                }
-                cx.notify();
-            });
-        }));
+        self._overview = Some(
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let result = call.await;
+                let _ = this.update(cx, |s, cx| {
+                    match result {
+                        Ok(overview) => s.overview = Some(overview),
+                        Err(e) => log::info!("folders.overview: {e}"),
+                    }
+                    cx.notify();
+                });
+            }),
+        );
     }
 
     /// The folder's scheduled tasks, people and tags, each a section of
@@ -238,15 +240,17 @@ impl FolderSettingsSheet {
                         (Some("error" | "failed"), _) => {
                             detail.push(l10n.scheduled_task_last_run_failed())
                         }
-                        (_, Some(at)) => detail.push(
-                            l10n.scheduled_task_last_run(&crate::views::dates::stamp(at, &now, l10n).0),
-                        ),
+                        (_, Some(at)) => detail.push(l10n.scheduled_task_last_run(
+                            &crate::views::dates::stamp(at, &now, l10n).0,
+                        )),
                         _ => {}
                     }
                     let state = if !a.active {
                         l10n.scheduled_task_status_paused()
                     } else if let Some(next) = a.next_run_at {
-                        l10n.scheduled_task_next_run(&crate::views::dates::stamp(next, &now, l10n).0)
+                        l10n.scheduled_task_next_run(
+                            &crate::views::dates::stamp(next, &now, l10n).0,
+                        )
                     } else {
                         l10n.scheduled_task_status_active()
                     };
@@ -1276,9 +1280,7 @@ mod tests {
     /// scheduled tasks, people and tags, each a section when it has any;
     /// a list the server does not offer shows nothing.
     #[gpui_kit::test]
-    fn the_folders_tasks_people_and_tags_show_with_their_counts(
-        cx: &mut gpui_kit::TestAppContext,
-    ) {
+    fn the_folders_tasks_people_and_tags_show_with_their_counts(cx: &mut gpui_kit::TestAppContext) {
         let (daemon, stores, vcx) = bench(cx);
         daemon.returns::<methods::FoldersGet>(
             serde_json::from_value(serde_json::json!({

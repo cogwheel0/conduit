@@ -484,11 +484,10 @@ impl RenderOnce for CodeBlock {
         let strings = cx.strings().clone();
         // What the reader chose for this block, if anything: it stays
         // across redraws, and the default follows the setting until then.
-        let chosen = window.use_keyed_state(
-            ElementId::Name(format!("{id}-open").into()),
-            cx,
-            |_, _| None::<bool>,
-        );
+        let chosen =
+            window.use_keyed_state(ElementId::Name(format!("{id}-open").into()), cx, |_, _| {
+                None::<bool>
+            });
         let open = chosen.read(cx).unwrap_or(!self.collapsed);
         let fold = {
             let label = if open {
@@ -599,18 +598,20 @@ impl RenderOnce for CodeBlock {
                         .keyboard_control(Ring::Outset(5.), window, cx),
                     ),
             )
-            .when(open, |d| d.child(
-                div()
-                    .px(px(14.))
-                    .py(px(11.))
-                    .font_family(mono_font())
-                    .text_size(px(t.metrics.code))
-                    .line_height(relative(1.55))
-                    .text_color(r.text)
-                    .flex()
-                    .flex_col()
-                    .children(code_lines(&self.code, &styles)),
-            ))
+            .when(open, |d| {
+                d.child(
+                    div()
+                        .px(px(14.))
+                        .py(px(11.))
+                        .font_family(mono_font())
+                        .text_size(px(t.metrics.code))
+                        .line_height(relative(1.55))
+                        .text_color(r.text)
+                        .flex()
+                        .flex_col()
+                        .children(code_lines(&self.code, &styles)),
+                )
+            })
     }
 }
 

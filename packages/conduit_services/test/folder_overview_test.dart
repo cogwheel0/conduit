@@ -71,58 +71,58 @@ void main() {
     automationsOn = true;
   });
 
-  test("a folder's automations, people and tags, each with its counts",
-      () async {
-    api
-      ..automations = [
-        FolderAutomationEntry(
-          automation: Automation.fromJson(<String, dynamic>{
-            'id': 'auto-1',
-            'user_id': 'user-2',
-            'name': 'Weekly recap',
-            'data': <String, dynamic>{},
-            'is_active': false,
-            'last_run_at': 1767225600000000000,
-            'last_run': <String, dynamic>{
-              'id': 'run-1',
-              'automation_id': 'auto-1',
-              'status': 'error',
-              'created_at': 1767225600000000000,
-            },
-          }),
-          userName: 'Ben',
-          canEdit: false,
-        ),
-      ]
-      ..participants = [
-        (id: 'user-1', name: 'Ava', count: 4),
-        (id: 'user-2', name: 'Ben', count: 1),
-      ]
-      ..tags = [(id: 'travel', name: 'Travel', count: 3)];
+  test(
+    "a folder's automations, people and tags, each with its counts",
+    () async {
+      api
+        ..automations = [
+          FolderAutomationEntry(
+            automation: Automation.fromJson(<String, dynamic>{
+              'id': 'auto-1',
+              'user_id': 'user-2',
+              'name': 'Weekly recap',
+              'data': <String, dynamic>{},
+              'is_active': false,
+              'last_run_at': 1767225600000000000,
+              'last_run': <String, dynamic>{
+                'id': 'run-1',
+                'automation_id': 'auto-1',
+                'status': 'error',
+                'created_at': 1767225600000000000,
+              },
+            }),
+            userName: 'Ben',
+            canEdit: false,
+          ),
+        ]
+        ..participants = [
+          (id: 'user-1', name: 'Ava', count: 4),
+          (id: 'user-2', name: 'Ben', count: 1),
+        ]
+        ..tags = [(id: 'travel', name: 'Travel', count: 3)];
 
-    final overview = await FolderSettingsService(container()).overview(
-      'folder-1',
-    );
+      final overview = await FolderSettingsService(container())
+          .overview('folder-1');
 
-    expect(overview.folderId, 'folder-1');
-    expect(overview.automationsAvailable, isTrue);
-    final recap = overview.automations.single;
-    expect(recap.name, 'Weekly recap');
-    expect(recap.userName, 'Ben');
-    expect(recap.active, isFalse);
-    expect(recap.canEdit, isFalse);
-    expect(recap.lastRunStatus, 'error');
-    expect(recap.lastRunAt, 1767225600000);
-    expect(overview.participants.map((p) => (p.name, p.count, p.you)), [
-      ('Ava', 4, true),
-      ('Ben', 1, false),
-    ]);
-    expect(overview.tags.single, const FolderTagCountDto(
-      id: 'travel',
-      name: 'Travel',
-      count: 3,
-    ));
-  });
+      expect(overview.folderId, 'folder-1');
+      expect(overview.automationsAvailable, isTrue);
+      final recap = overview.automations.single;
+      expect(recap.name, 'Weekly recap');
+      expect(recap.userName, 'Ben');
+      expect(recap.active, isFalse);
+      expect(recap.canEdit, isFalse);
+      expect(recap.lastRunStatus, 'error');
+      expect(recap.lastRunAt, 1767225600000);
+      expect(overview.participants.map((p) => (p.name, p.count, p.you)), [
+        ('Ava', 4, true),
+        ('Ben', 1, false),
+      ]);
+      expect(
+        overview.tags.single,
+        const FolderTagCountDto(id: 'travel', name: 'Travel', count: 3),
+      );
+    },
+  );
 
   test('a list the server does not offer, or automations the account may '
       'not use, are left out', () async {
@@ -132,9 +132,8 @@ void main() {
       ..participants = null
       ..tags = const [];
 
-    final overview = await FolderSettingsService(container()).overview(
-      'folder-1',
-    );
+    final overview = await FolderSettingsService(container())
+        .overview('folder-1');
 
     expect(overview.automationsAvailable, isFalse);
     expect(overview.participantsAvailable, isFalse);

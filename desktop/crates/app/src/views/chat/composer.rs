@@ -4913,7 +4913,10 @@ fn content_with_mentions(text: &str, mentions: &[ComposerMentionDto]) -> InputCo
 /// was dictated into the field (`base` is what the field held before), it
 /// was not cancelled, and it added words.
 pub fn sends_dictation(base: Option<&str>, text: &str, restore: bool, auto_send: bool) -> bool {
-    auto_send && !restore && base.is_some_and(|b| text.trim() != b.trim()) && !text.trim().is_empty()
+    auto_send
+        && !restore
+        && base.is_some_and(|b| text.trim() != b.trim())
+        && !text.trim().is_empty()
 }
 
 #[cfg(test)]
@@ -4932,8 +4935,18 @@ mod tests {
 
     #[test]
     fn a_dictation_sends_itself_only_with_auto_send_and_new_words() {
-        assert!(sends_dictation(Some("Draft:"), "Draft: plant beans", false, true));
-        assert!(!sends_dictation(Some("Draft:"), "Draft: plant beans", false, false));
+        assert!(sends_dictation(
+            Some("Draft:"),
+            "Draft: plant beans",
+            false,
+            true
+        ));
+        assert!(!sends_dictation(
+            Some("Draft:"),
+            "Draft: plant beans",
+            false,
+            false
+        ));
         // Cancelled, nothing said, or not dictated into the field.
         assert!(!sends_dictation(Some("Draft:"), "Draft:", true, true));
         assert!(!sends_dictation(Some("Draft:"), "Draft: ", false, true));

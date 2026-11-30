@@ -147,8 +147,11 @@ fn size_row(
         .items_center()
         .gap(px(6.))
         .child(
-            field_frame(false, t.metrics.control_height, cx)
-                .child(bare_input(state, label.clone(), t.metrics.control)),
+            field_frame(false, t.metrics.control_height, cx).child(bare_input(
+                state,
+                label.clone(),
+                t.metrics.control,
+            )),
         )
         .child(
             div()
@@ -365,8 +368,9 @@ pub fn chat_sections(
         attachment_rows,
         cx,
     );
-    let edit = Button::new("default-parameters-edit", l10n.desktop_edit_ellipsis())
-        .on_click(Rc::new(move |_, window, cx| on_default_parameters(window, cx)));
+    let edit = Button::new("default-parameters-edit", l10n.desktop_edit_ellipsis()).on_click(
+        Rc::new(move |_, window, cx| on_default_parameters(window, cx)),
+    );
     let defaults = settings_section(
         SharedString::default(),
         None,
@@ -471,8 +475,7 @@ pub fn appearance_section(
                     },
                     cx,
                 ),
-                setting_row(l10n.desktop_text_direction(), None, direction, cx)
-                    .into_any_element(),
+                setting_row(l10n.desktop_text_direction(), None, direction, cx).into_any_element(),
             ],
             cx,
         )
