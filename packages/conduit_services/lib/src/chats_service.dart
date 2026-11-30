@@ -1192,6 +1192,8 @@ final class ChatsService {
     // and the chat is not read under it.
     if (!account.isCurrent) return null;
     final chatId = await _current(request.chatId);
+    // Again after that lookup, which can wait on a drain.
+    if (!account.isCurrent) return null;
     turns?.forgetIdle(chatId);
     _container.invalidate(loadConversationProvider(chatId));
     _events?.emit(ConduitEventSpecs.chatsChanged, ChatsChanged(chatId: chatId));
@@ -1242,6 +1244,9 @@ final class ChatsService {
       } on Object catch (error) {
         DebugLogger.error('pull-failed', scope: 'daemon/chats', error: error);
       }
+      // The choice is made again only for the account that made it: under
+      // another, the chat is not there to choose in.
+      if (!account.isCurrent) return;
       await select();
       await _drain();
     }
