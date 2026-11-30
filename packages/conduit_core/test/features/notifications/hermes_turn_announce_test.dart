@@ -56,6 +56,24 @@ final class _ScriptedHermesApi extends HermesApiService {
   final List<HermesRunEvent>? events;
   final Completer<void> started = Completer<void>();
 
+  /// The title Hermes lists for each session once its run streams, as it
+  /// titles a chat at the start of a turn.
+  String? titleOnceRun;
+  bool _titled = false;
+  int listed = 0;
+
+  @override
+  Future<List<Map<String, dynamic>>> listSessions({
+    bool excludeScheduledRuns = false,
+  }) async {
+    listed++;
+    final title = _titled ? titleOnceRun : null;
+    return [
+      for (final id in ['s-1', 'session-new'])
+        <String, dynamic>{'id': id, 'title': ?title},
+    ];
+  }
+
   @override
   Future<String> createSession({
     String? title,
@@ -87,6 +105,7 @@ final class _ScriptedHermesApi extends HermesApiService {
     void Function(int seq)? onSequence,
   }) {
     final scripted = events;
+    _titled = true;
     if (scripted != null) return Stream<HermesRunEvent>.fromIterable(scripted);
     final open = StreamController<HermesRunEvent>();
     addTearDown(open.close);
@@ -214,6 +233,28 @@ void main() {
     );
     // The push for this turn keys on the server's turn id.
     check(notification.sharesPushDedupKey).isFalse();
+  });
+
+  // Hermes titles a chat during its turn. A gateway that announces no title
+  // still lists it once the turn is over, and the open chat takes it.
+  test('a finished turn reads the session list again', () async {
+    final service = _ScriptedHermesApi(const <HermesRunEvent>[
+      HermesTokenDelta('Low tide is at noon.'),
+      HermesRunDone(),
+    ])..titleOnceRun = 'Tide pool survey';
+    final container = _container(service);
+    addTearDown(container.dispose);
+    container.listen(hermesSessionsProvider, (_, _) {});
+    await container.read(hermesSessionsProvider.future);
+    final before = service.listed;
+
+    await _runTurn(container);
+    await container.read(hermesSessionsProvider.future);
+
+    check(service.listed).isGreaterThan(before);
+    check(
+      container.read(activeConversationProvider)?.title,
+    ).equals('Tide pool survey');
   });
 
   test('a regenerated reply notifies as a new one', () async {
