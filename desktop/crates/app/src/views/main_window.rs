@@ -221,7 +221,9 @@ impl MainWindow {
         let focus = cx.focus_handle();
         let main_menu = ChromeStyle::native().map(|style| {
             let items: conduit_components::chrome::MenuItems =
-                std::rc::Rc::new(move |_, cx| crate::menus::chrome_menu_items(style, cx));
+                std::rc::Rc::new(move |window, cx| {
+                    crate::menus::chrome_menu_items(style, window, cx)
+                });
             let name = cx.l10n().desktop_main_menu();
             let home = focus.clone();
             cx.new(|cx| MainMenu::new(style, name, items, window, cx).home(home))
@@ -312,6 +314,20 @@ impl MainWindow {
                     p.secondary(cx);
                 }
             });
+        }
+    }
+
+    /// The window has just taken over from the setup window (Try the Demo,
+    /// a sign-in): the composer has the keyboard, so typing goes into it.
+    /// Over another area (a sign-in back to the note that was open), or a
+    /// chat that draws a notice in its place (another user's), there is no
+    /// composer on screen, so the window keeps its own focus.
+    pub fn take_over(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.shows_chat(cx) && self.chat_pane.read(cx).has_composer(cx) {
+            self.chat_pane
+                .update(cx, |p, cx| p.focus_composer(window, cx));
+        } else {
+            window.focus(&self.focus, cx);
         }
     }
 
@@ -1549,6 +1565,71 @@ mod chat_menu_tests {
             .update(|cx| crate::desktop::handle_urls(vec![link], cx));
         vcx.run_until_parked();
         assert!(has_files(vcx), "left alone, they land");
+    }
+
+    /// After Try the Demo or a sign-in, the main window takes over from
+    /// the setup window with the composer focused, so typing goes into the
+    /// chat (A1b: focus stayed on the window, and keys went nowhere).
+    #[gpui_kit::test]
+    fn taking_over_from_the_setup_window_focuses_the_composer(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (_, main, vcx) = bench(&daemon, cx);
+        main.update_in(vcx, |m, window, cx| m.take_over(window, cx));
+        vcx.run_until_parked();
+        assert!(
+            composer_focused(&main, vcx),
+            "focus stayed on the window, not in the composer"
+        );
+    }
+
+    /// A sign-in that comes back to another area (a note open as the
+    /// session expired) leaves the composer alone: it isn't drawn, and keys
+    /// sent to it would miss the area shown.
+    #[gpui_kit::test]
+    fn taking_over_on_another_area_leaves_the_hidden_composer_alone(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (stores, main, vcx) = bench(&daemon, cx);
+        stores.navigation.update(vcx, |n, cx| {
+            n.open_item(crate::stores::navigation::AreaItem::AllNotes, cx)
+        });
+        vcx.run_until_parked();
+        main.update_in(vcx, |m, window, cx| m.take_over(window, cx));
+        vcx.run_until_parked();
+        assert!(
+            !composer_focused(&main, vcx),
+            "the hidden composer took focus"
+        );
+        assert!(
+            main.update_in(vcx, |m, window, _| m.focus.is_focused(window)),
+            "the window lost its own focus"
+        );
+    }
+
+    /// Another user's chat draws a notice in place of the composer: taking
+    /// over there leaves the composer alone too.
+    #[gpui_kit::test]
+    fn taking_over_on_a_read_only_chat_leaves_the_hidden_composer_alone(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (stores, main, vcx) = bench(&daemon, cx);
+        stores.navigation.update(vcx, |n, cx| n.open("chat-e", cx));
+        vcx.run_until_parked();
+        main.update_in(vcx, |m, window, cx| m.take_over(window, cx));
+        vcx.run_until_parked();
+        assert!(
+            !composer_focused(&main, vcx),
+            "the hidden composer took focus"
+        );
+        assert!(
+            main.update_in(vcx, |m, window, _| m.focus.is_focused(window)),
+            "the window lost its own focus"
+        );
+    }
+
+    fn composer_focused(main: &Entity<MainWindow>, vcx: &mut VisualTestContext) -> bool {
+        main.update_in(vcx, |m, window, cx| {
+            let input = m.chat_pane.read(cx).composer.read(cx).input.clone();
+            gpui_kit::Focusable::focus_handle(input.read(cx), cx).is_focused(window)
+        })
     }
 
     fn bench<'a>(

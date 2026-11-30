@@ -1107,9 +1107,19 @@ pub fn primary_menu(
     tidy(items)
 }
 
-/// ☰'s items as they stand, each with the chord the app writes for the
-/// first binding of its action (as GPUI's Mac menus show the first).
-pub fn chrome_menu_items(style: ChromeStyle, cx: &mut App) -> Vec<ChromeMenuItem> {
+/// ☰'s items as they stand, with focus where it is in `window` (☰ hasn't
+/// taken it yet): each with the chord its action has there, and Edit ›
+/// Copy greyed where it would copy nothing.
+pub fn chrome_menu_items(
+    style: ChromeStyle,
+    window: &mut gpui_kit::Window,
+    cx: &mut App,
+) -> Vec<ChromeMenuItem> {
+    let contexts = window.context_stack();
+    let copies = copy_available(
+        &contexts,
+        gpui_kit::base::TextSelection::has_selection(window, cx),
+    );
     let l = cx.l10n().clone();
     let state = menu_state(cx);
     let percent = cx
@@ -1118,11 +1128,8 @@ pub fn chrome_menu_items(style: ChromeStyle, cx: &mut App) -> Vec<ChromeMenuItem
     let items = primary_menu(&l, &state, style, percent);
     let keymap = cx.key_bindings();
     let keymap = keymap.borrow();
-    conduit_components::chrome::menu::with_shortcuts(items, &mut |action| {
-        let binding = keymap
-            .bindings_for_action(action)
-            .find(|b| b.predicate().is_none())
-            .or_else(|| keymap.bindings_for_action(action).next())?;
+    let items = conduit_components::chrome::menu::with_shortcuts(items, &mut |action| {
+        let binding = shown_binding(&keymap, action, &contexts)?;
         let [stroke] = binding.keystrokes() else {
             return None;
         };
@@ -1134,7 +1141,49 @@ pub fn chrome_menu_items(style: ChromeStyle, cx: &mut App) -> Vec<ChromeMenuItem
             key_char: None,
         };
         from_gpui(&shown).map(|s| describe(&s, cfg!(target_os = "macos")).into())
-    })
+    });
+    conduit_components::chrome::menu::grey(items, &mut |action| copies || !action.partial_eq(&Copy))
+}
+
+/// The binding ☰ writes beside `action`, with focus where `contexts` say:
+/// its first chord (one bound everywhere first) that does `action` there,
+/// or does nothing else there (a key of one area, as the Format menu's,
+/// which the Mac's menu bar shows too). A chord another command answers
+/// there is that command's: ⌘N is New Chat outside Notes and New Note in
+/// it, as the Mac binds them.
+fn shown_binding(
+    keymap: &gpui_kit::Keymap,
+    action: &dyn gpui_kit::Action,
+    contexts: &[gpui_kit::KeyContext],
+) -> Option<KeyBinding> {
+    let mut bindings: Vec<&KeyBinding> = keymap.bindings_for_action(action).collect();
+    bindings.sort_by_key(|b| b.predicate().is_some());
+    bindings
+        .into_iter()
+        .find(|b| {
+            let [stroke] = b.keystrokes() else {
+                return false;
+            };
+            let (answers, _) = keymap.bindings_for_input(&[stroke.inner().clone()], contexts);
+            answers
+                .first()
+                .is_none_or(|first| first.action().partial_eq(action))
+        })
+        .cloned()
+}
+
+/// Whether Edit › Copy would copy anything with focus where `contexts`
+/// say, `selection` telling whether text is selected in the window: a text
+/// field, the terminal's console and a note copy their own selection, and
+/// GPUI Kit's root copies selected text. Elsewhere only the root answers
+/// Copy, on every window, and finds nothing to copy.
+fn copy_available(contexts: &[gpui_kit::KeyContext], selection: bool) -> bool {
+    use crate::views::notes::editor::EDITOR_CONTEXT;
+    use crate::views::terminal::console::CONSOLE_CONTEXT;
+    selection
+        || contexts.iter().any(|c| {
+            c.contains("Input") || c.contains(CONSOLE_CONTEXT) || c.contains(EDITOR_CONTEXT)
+        })
 }
 
 /// GNOME's zoom row's size: the message text size against the density's
@@ -2446,6 +2495,76 @@ mod tests {
             // Elsewhere the table's own.
             assert_eq!(winner("cmd-n", &["Window"]), NewChat.name());
         });
+    }
+
+    fn contexts(stack: &[&str]) -> Vec<gpui_kit::KeyContext> {
+        stack
+            .iter()
+            .map(|c| gpui_kit::KeyContext::parse(c).unwrap())
+            .collect()
+    }
+
+    /// ☰ writes a chord beside a command only where the chord does that
+    /// command: New Chat's outside Notes and New Note's in it, as the Mac
+    /// binds them (C-3: ☰ wrote Ctrl+N beside both).
+    #[gpui_kit::test]
+    fn the_main_menu_writes_a_chord_only_where_it_does_that_command(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use crate::views::notes::{NewNote, editor, list, pane};
+        cx.update(|cx| {
+            cx.set_global(L10n::new("en"));
+            bind_keys(&Keymap::default(), cx);
+            let keymap = cx.key_bindings();
+            let keymap = keymap.borrow();
+            let chord = |action: &dyn gpui_kit::Action, stack: &[&str]| {
+                shown_binding(&keymap, action, &contexts(stack))
+                    .and_then(|b| from_gpui(b.keystrokes().first()?.inner()))
+            };
+            let shows =
+                |action: &dyn gpui_kit::Action, stack: &[&str]| chord(action, stack).is_some();
+            let new_chat = Keymap::default().stroke(ShortcutAction::NewChat);
+            let chat = ["Window"];
+            let notes = ["Window", list::NOTES_LIST_CONTEXT];
+            let note = ["Window", pane::NOTE_PANE_CONTEXT, editor::EDITOR_CONTEXT];
+            assert_eq!(chord(&NewChat, &chat), Some(new_chat.clone()));
+            assert!(!shows(&NewNote, &chat), "New Note wrote New Chat's chord");
+            assert_eq!(chord(&NewNote, &notes), Some(new_chat));
+            // There ⌘N makes a note; New Chat's other chord still works.
+            assert_eq!(
+                chord(&NewChat, &notes),
+                Some(crate::keymap::new_chat_alias()),
+                "in Notes the chord makes a note"
+            );
+            // The palette's chord is the editor's Add Link in a note.
+            assert!(shows(&editor::AddLink, &note));
+            assert!(!shows(&editor::AddLink, &chat));
+            // A chord no other command takes stays beside its command.
+            assert!(shows(&editor::ToggleStrike, &chat));
+        });
+    }
+
+    /// ☰'s Edit › Copy is offered only where it would copy something: in a
+    /// text field, the terminal's console or a note, or with text selected
+    /// (C5: with nothing focused it was enabled and did nothing).
+    #[test]
+    fn copy_is_offered_only_where_it_would_copy_something() {
+        use crate::views::notes::editor::EDITOR_CONTEXT;
+        use crate::views::terminal::console::CONSOLE_CONTEXT;
+        assert!(!copy_available(&contexts(&["Window"]), false));
+        assert!(
+            copy_available(&contexts(&["Window"]), true),
+            "selected text"
+        );
+        assert!(copy_available(&contexts(&["Window", "Input"]), false));
+        assert!(copy_available(
+            &contexts(&["Window", CONSOLE_CONTEXT]),
+            false
+        ));
+        assert!(copy_available(
+            &contexts(&["Window", EDITOR_CONTEXT]),
+            false
+        ));
     }
 
     /// Settings › Keyboard's fixed chords are the ones bound (it shows

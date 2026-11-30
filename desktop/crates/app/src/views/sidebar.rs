@@ -70,6 +70,7 @@ use conduit_components::views::sidebar::{
     AREA_GAP, FaceLine, FolderLine, ItemLine, ROW_ACTION_SLOT, ROW_CONTENT_INSET,
     ROW_STATUS_GUTTER, RowAction, RowState, SECTION_HEADER_HEIGHT, SidebarFrame, area_header,
     chat_row, face_row, folder_row, item_row, more_row, quiet_section_header, section_header,
+    spoken_selection,
 };
 use conduit_protocol::{
     BulkChatAction, ChatSearchHit, ChatSummary, FolderSummary, HermesBotDto, HermesRoomDto,
@@ -1195,7 +1196,7 @@ impl SidebarView {
                     .id("hermes-scheduled-hidden")
                     .role(Role::Status)
                     .aria_label(SharedString::from(text.clone()))
-                    .aria_selected(selected)
+                    .aria_selected(spoken_selection(selected, self.list_focused))
                     .when(selected, |d| d.aria_active_descendant().bg(fill))
                     .rounded(t.row_radius())
                     .h(px(t.metrics.row_height))
@@ -2492,7 +2493,7 @@ impl SidebarView {
             .role(Role::TreeItem)
             .aria_label(SharedString::from(label))
             .aria_description(SharedString::from(spoken))
-            .aria_selected(selected)
+            .aria_selected(spoken_selection(selected, self.list_focused))
             .when(cursor && self.list_focused, |d| d.aria_active_descendant())
             .w_full()
             .h(px(height))
@@ -4250,7 +4251,7 @@ fn footer_button(
         .id(id)
         .role(Role::TreeItem)
         .aria_label(SharedString::from(label.clone()))
-        .aria_selected(selected)
+        .aria_selected(spoken_selection(selected, list_key))
         .when(selected, |d| d.aria_active_descendant())
         .when_some(expanded, |d, e| d.aria_expanded(e))
         .h(px(m.row_height))
@@ -4333,7 +4334,7 @@ fn hermes_connection_row(
         .when(switches, |d| {
             d.aria_description(SharedString::from(l.hermes_switch_connection_title()))
         })
-        .aria_selected(selected)
+        .aria_selected(spoken_selection(selected, list_key))
         .when(selected, |d| d.aria_active_descendant())
         .h(px(m.row_height + 4.))
         .px(px(conduit_components::views::sidebar::ROW_CONTENT_INSET))

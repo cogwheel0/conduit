@@ -63,6 +63,12 @@ pub fn open<V: Render + 'static>(
             return None;
         }
     };
+    // Windows opened the dialog `width` by `height` outside: its content
+    // takes that size.
+    #[cfg(not(target_os = "macos"))]
+    let _ = handle.update(cx, |_, window, cx| {
+        crate::views::sheet::size_content(window, width, height, cx)
+    });
     cx.set_global(ChatSheet(Some(handle)));
     crate::views::sheet::adopt(handle, view.clone().into_any(), cx);
     crate::views::sheet::begin(parent, handle, cx);

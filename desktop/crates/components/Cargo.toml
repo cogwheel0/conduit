@@ -28,10 +28,11 @@ objc2-foundation = { workspace = true, features = ["NSDictionary", "NSValue"] }
 objc2-app-kit = { workspace = true, features = ["NSAccessibilityConstants"] }
 
 # Restoring a maximized window from its caption button: GPUI's zoom only
-# maximizes on Windows.
+# maximizes on Windows. A dialog's content size and a window's place in the
+# work area (frame.rs): its display's work area.
 [target.'cfg(target_os = "windows")'.dependencies]
 raw-window-handle.workspace = true
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 # TestAppContext, for the focus-reveal tests (tests/focus_reveal.rs).
