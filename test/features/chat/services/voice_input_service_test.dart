@@ -788,6 +788,7 @@ void main() {
         final androidService = _SupportedVoiceInputService(
           nativeStt: _FakeNativeSttService(),
           serverSpeech: () => OpenWebUiServerSpeech(turnApi),
+          vadDisposeCooldown: Duration.zero,
           serverVadRecorderFactory: () {
             final created = _FakeServerVadRecorder();
             recorders.add(created);
@@ -881,6 +882,7 @@ void main() {
           nativeStt: _FakeNativeSttService(),
           serverSpeech: () => OpenWebUiServerSpeech(turnApi),
           holdsServerRecorderForResponseWait: true,
+          vadDisposeCooldown: Duration.zero,
           serverVadRecorderFactory: () {
             final created = _FakeServerVadRecorder();
             recorders.add(created);
@@ -1578,8 +1580,12 @@ class _FakeServerVadRecorder implements AudioCapturePort {
   final Object? startError;
   final Object? disposeError;
   final List<String> calls = <String>[];
-  final StreamController<Uint8List> audio =
-      StreamController<Uint8List>.broadcast();
+  late final StreamController<Uint8List> audio =
+      StreamController<Uint8List>.broadcast(
+        onListen: () {
+          if (!started.isCompleted) started.complete();
+        },
+      );
   final Completer<void> started = Completer<void>();
 
   /// Holds [stop] open until it completes, like a slow platform recorder.
@@ -1602,7 +1608,6 @@ class _FakeServerVadRecorder implements AudioCapturePort {
   Future<Stream<Uint8List>> startStream(AudioCaptureConfig config) async {
     calls.add('start-stream');
     if (startError case final error?) throw error;
-    if (!started.isCompleted) started.complete();
     return audio.stream;
   }
 
@@ -1712,6 +1717,7 @@ class _SupportedVoiceInputService extends VoiceInputService {
     super.vadHandlerFactory,
     super.serverNoSpeechTimeout,
     super.serverRecordingMaxDuration,
+    super.vadDisposeCooldown,
     this.deviceLocaleTag = 'en-US',
     this.usesAutomaticNativeLanguage = true,
     this.supportsNativeResponseWaitCapture = false,
