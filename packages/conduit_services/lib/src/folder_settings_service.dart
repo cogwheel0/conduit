@@ -97,10 +97,12 @@ final class FolderSettingsService {
     // waits for them.
     if (!_container.read(automationsAvailableProvider)) {
       try {
-        await readSettled(
-          _container,
-          backendConfigProvider.future,
-        ).timeout(const Duration(seconds: 10));
+        // The config answers with its cached copy first and refreshes
+        // behind it: the server's own, as Scheduled Tasks asks for it.
+        await _container
+            .read(backendConfigProvider.notifier)
+            .refresh()
+            .timeout(const Duration(seconds: 10));
         await readSettled(
           _container,
           userPermissionsProvider.future,

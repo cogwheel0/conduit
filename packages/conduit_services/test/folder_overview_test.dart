@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/automations/models/automation.dart';
 import 'package:conduit_core/features/automations/providers/automation_providers.dart';
@@ -109,23 +110,20 @@ void main() {
       final overview = await FolderSettingsService(container())
           .overview('folder-1');
 
-      expect(overview.folderId, 'folder-1');
-      expect(overview.automationsAvailable, isTrue);
+      check(overview.folderId).equals('folder-1');
+      check(overview.automationsAvailable).isTrue();
       final recap = overview.automations.single;
-      expect(recap.name, 'Weekly recap');
-      expect(recap.userName, 'Ben');
-      expect(recap.active, isFalse);
-      expect(recap.canEdit, isFalse);
-      expect(recap.lastRunStatus, 'error');
-      expect(recap.lastRunAt, 1767225600000);
-      expect(overview.participants.map((p) => (p.name, p.count, p.you)), [
-        ('Ava', 4, true),
-        ('Ben', 1, false),
-      ]);
-      expect(
+      check(recap.name).equals('Weekly recap');
+      check(recap.userName).equals('Ben');
+      check(recap.active).isFalse();
+      check(recap.canEdit).isFalse();
+      check(recap.lastRunStatus).equals('error');
+      check(recap.lastRunAt).equals(1767225600000);
+      check(overview.participants.map((p) => (p.name, p.count, p.you)).toList())
+          .deepEquals([('Ava', 4, true), ('Ben', 1, false)]);
+      check(
         overview.tags.single,
-        const FolderTagCountDto(id: 'travel', name: 'Travel', count: 3),
-      );
+      ).equals(const FolderTagCountDto(id: 'travel', name: 'Travel', count: 3));
     },
   );
 
@@ -148,7 +146,30 @@ void main() {
     final asking = FolderSettingsService(c).overview('folder-1');
     permissions.complete(const <String, dynamic>{});
     final overview = await asking;
-    expect(overview.automationsAvailable, isTrue);
+    check(overview.automationsAvailable).isTrue();
+  });
+
+  test("automations follow the server's config as it is now, not the copy "
+      'cached from before', () async {
+    final c = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWith((ref) => api),
+        currentUserProvider2.overrideWith((ref) => _ava),
+        backendConfigProvider.overrideWith(_CachedThenFresh.new),
+        userPermissionsProvider.overrideWith((ref) async => const {}),
+        automationsAvailableProvider.overrideWith(
+          (ref) =>
+              ref.watch(backendConfigProvider).value?.enableAutomations == true,
+        ),
+      ],
+    );
+    addTearDown(c.dispose);
+    api.automations = const [];
+    await c.read(backendConfigProvider.future);
+
+    final overview = await FolderSettingsService(c).overview('folder-1');
+
+    check(overview.automationsAvailable).isTrue();
   });
 
   test('a list the server does not offer, or automations the account may '
@@ -162,10 +183,10 @@ void main() {
     final overview = await FolderSettingsService(container())
         .overview('folder-1');
 
-    expect(overview.automationsAvailable, isFalse);
-    expect(overview.participantsAvailable, isFalse);
-    expect(overview.tagsAvailable, isTrue);
-    expect(overview.tags, isEmpty);
+    check(overview.automationsAvailable).isFalse();
+    check(overview.participantsAvailable).isFalse();
+    check(overview.tagsAvailable).isTrue();
+    check(overview.tags).isEmpty();
   });
 }
 
@@ -173,4 +194,20 @@ void main() {
 final class _NoConfig extends BackendConfigNotifier {
   @override
   Future<BackendConfig?> build() async => null;
+
+  @override
+  Future<void> refresh() async {}
+}
+
+/// A cached config from before the server turned automations on; its
+/// refresh brings the server's own.
+final class _CachedThenFresh extends BackendConfigNotifier {
+  @override
+  Future<BackendConfig?> build() async =>
+      const BackendConfig(enableAutomations: false);
+
+  @override
+  Future<void> refresh() async {
+    state = const AsyncData(BackendConfig(enableAutomations: true));
+  }
 }

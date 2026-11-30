@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -76,18 +77,16 @@ void main() {
     final state = await ChatSettingsService(container)
         .get(const ChatSettingsQuery(accountDefaults: true));
 
-    expect(state.accountDefaults, isTrue);
-    expect(state.entry, ChatSettingsEntry.editor);
-    expect(state.canEditSystemPrompt, isFalse);
+    check(state.accountDefaults).isTrue();
+    check(state.entry).equals(ChatSettingsEntry.editor);
+    check(state.canEditSystemPrompt).isFalse();
     final temperature = state.parameters.firstWhere(
       (f) => f.key == 'temperature',
     );
-    expect(temperature.mode, ChatSettingMode.custom);
-    expect(temperature.text, '0.3');
-    expect(
-      state.parameters.firstWhere((f) => f.key == 'top_p').mode,
-      ChatSettingMode.inherit,
-    );
+    check(temperature.mode).equals(ChatSettingMode.custom);
+    check(temperature.text).equals('0.3');
+    check(state.parameters.firstWhere((f) => f.key == 'top_p').mode)
+        .equals(ChatSettingMode.inherit);
   });
 
   test('a save writes only what changed into ui.params, keeping the model '
@@ -111,22 +110,23 @@ void main() {
       ),
     );
 
-    expect(state.saved, isTrue);
+    check(state.saved).isTrue();
     // A turn admitted while the server cannot be reached carries the
     // defaults just saved, not the ones the account had before.
     final cached = container
         .read(openWebUiUserSettingsCacheProvider)
         .recall(openWebUiSettingsOwnerKey(container, api)!);
-    expect(cached?.params['temperature'], 0.8);
-    expect(cached?.params.containsKey('seed'), isFalse);
-    expect(server.settings['ui'], <String, dynamic>{
-      'theme': 'dark',
-      'params': <String, dynamic>{
-        'temperature': 0.8,
-        'model_controls': <String, dynamic>{
-          'model-a': <String, dynamic>{'effort': 'low'},
-        },
-      },
-    });
+    check(cached?.params['temperature']).equals(0.8);
+    check(cached?.params.containsKey('seed')).equals(false);
+    check(server.settings['ui'] as Map<String, dynamic>)
+        .deepEquals(<String, dynamic>{
+          'theme': 'dark',
+          'params': <String, dynamic>{
+            'temperature': 0.8,
+            'model_controls': <String, dynamic>{
+              'model-a': <String, dynamic>{'effort': 'low'},
+            },
+          },
+        });
   });
 }

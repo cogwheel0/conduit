@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -51,11 +52,11 @@ void main() {
     addTearDown(settings.dispose);
 
     final read = await settings.interface();
-    expect(read.available, isTrue);
-    expect(read.chatBubble, isFalse);
-    expect(read.titleAutoGenerate, isFalse);
-    expect(read.autoTags, isTrue);
-    expect(read.chatDirection, ChatTextDirectionDto.auto);
+    check(read.available).isTrue();
+    check(read.chatBubble).isFalse();
+    check(read.titleAutoGenerate).isFalse();
+    check(read.autoTags).isTrue();
+    check(read.chatDirection).equals(ChatTextDirectionDto.auto);
 
     final saved = await settings.setInterface(
       const InterfaceSettingsPatch(
@@ -69,57 +70,62 @@ void main() {
     );
     await told.future;
 
-    expect(server.settings['ui'], <String, dynamic>{
-      'theme': 'dark',
-      'chatBubble': false,
-      'title': <String, dynamic>{'auto': false},
-      'autoTags': false,
-      'widescreenMode': true,
-      'chatDirection': 'RTL',
-      'responseAutoPlayback': true,
-      'imageCompressionSize': <String, dynamic>{'width': 1024, 'height': ''},
-    });
-    expect(saved.autoTags, isFalse);
-    expect(saved.widescreenMode, isTrue);
-    expect(saved.chatDirection, ChatTextDirectionDto.rightToLeft);
-    expect(saved.imageCompressionWidth, 1024);
-    expect(saved.imageCompressionHeight, isNull);
-    expect(await settings.interface(), saved);
+    check(server.settings['ui'] as Map<String, dynamic>).deepEquals(
+      <String, dynamic>{
+        'theme': 'dark',
+        'chatBubble': false,
+        'title': <String, dynamic>{'auto': false},
+        'autoTags': false,
+        'widescreenMode': true,
+        'chatDirection': 'RTL',
+        'responseAutoPlayback': true,
+        'imageCompressionSize': <String, dynamic>{'width': 1024, 'height': ''},
+      },
+    );
+    check(saved.autoTags).isFalse();
+    check(saved.widescreenMode).isTrue();
+    check(saved.chatDirection).equals(ChatTextDirectionDto.rightToLeft);
+    check(saved.imageCompressionWidth).equals(1024);
+    check(saved.imageCompressionHeight).isNull();
+    check(await settings.interface()).equals(saved);
   });
 
-  test('a change asked under one account is never written under the next '
-      'one, even when it signs in while the server defaults are read',
-      () async {
-    final server = FakeUserSettingsServer(<String, dynamic>{
-      'ui': <String, dynamic>{'chatBubble': true},
-    })..gateFirstGet();
-    final api = ApiService(
-      serverConfig: const ServerConfig(
-        id: 'interface',
-        name: 'Interface',
-        url: 'https://example.test',
-      ),
-      workerManager: WorkerManager(),
-      authToken: 'account-a',
-    );
-    api.dio.httpClientAdapter = server;
-    final container = ProviderContainer(
-      overrides: [apiServiceProvider.overrideWith((ref) => api)],
-    );
-    addTearDown(container.dispose);
-    final settings = CoreSettingsService(container);
+  test(
+    'a change asked under one account is never written under the next '
+    'one, even when it signs in while the server defaults are read',
+    () async {
+      final server = FakeUserSettingsServer(<String, dynamic>{
+        'ui': <String, dynamic>{'chatBubble': true},
+      })..gateFirstGet();
+      final api = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'interface',
+          name: 'Interface',
+          url: 'https://example.test',
+        ),
+        workerManager: WorkerManager(),
+        authToken: 'account-a',
+      );
+      api.dio.httpClientAdapter = server;
+      final container = ProviderContainer(
+        overrides: [apiServiceProvider.overrideWith((ref) => api)],
+      );
+      addTearDown(container.dispose);
+      final settings = CoreSettingsService(container);
 
-    final change = settings.setInterface(
-      const InterfaceSettingsPatch(chatBubble: false),
-    );
-    await server.firstGetEntered.future;
-    api.updateAuthToken('account-b');
-    server.releaseFirstGet.complete();
+      final change = settings.setInterface(
+        const InterfaceSettingsPatch(chatBubble: false),
+      );
+      await server.firstGetEntered.future;
+      api.updateAuthToken('account-b');
+      server.releaseFirstGet.complete();
 
-    await expectLater(change, throwsA(anything));
-    expect(server.log.where((r) => r.method == 'POST'), isEmpty);
-    expect(server.settings['ui'], <String, dynamic>{'chatBubble': true});
-  });
+      await check(change).throws<Object>();
+      check(server.log.where((r) => r.method == 'POST')).isEmpty();
+      check(server.settings['ui'] as Map<String, dynamic>)
+          .deepEquals(<String, dynamic>{'chatBubble': true});
+    },
+  );
 
   test('two quick changes are saved in the order they were made', () async {
     final server = FakeUserSettingsServer(<String, dynamic>{
@@ -153,7 +159,7 @@ void main() {
     server.releaseFirstGet.complete();
     await Future.wait<Object?>(<Future<Object?>>[off, on]);
 
-    expect((server.settings['ui'] as Map)['chatBubble'], isTrue);
+    check((server.settings['ui'] as Map)['chatBubble']).equals(true);
   });
 
   test('without an Open WebUI account they do not apply, and a change is '
@@ -164,16 +170,13 @@ void main() {
     addTearDown(container.dispose);
     final settings = CoreSettingsService(container);
 
-    expect((await settings.interface()).available, isFalse);
-    await expectLater(
+    check((await settings.interface()).available).isFalse();
+    await check(
       settings.setInterface(const InterfaceSettingsPatch(autoTags: false)),
-      throwsA(
-        isA<RpcError>().having(
-          (e) => e.code,
-          'code',
-          ConduitErrorCodes.unauthenticated,
-        ),
-      ),
+    ).throws<RpcError>(
+      (e) => e
+          .has((e) => e.code, 'code')
+          .equals(ConduitErrorCodes.unauthenticated),
     );
   });
 }
