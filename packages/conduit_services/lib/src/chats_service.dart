@@ -15,6 +15,9 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         exportOpenWebUiChat,
         exportOpenWebUiChatTranscript,
         forkChatAtMessage,
+        cloneChatOnServer,
+        editChatAnswer,
+        addChatMessagePair,
         isReasoningEffortRejection,
         markConversationUnread,
         openWebUiChatActionAllowedProvider,
@@ -22,6 +25,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         shareConversationLink;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatCapabilitiesProvider;
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
+    show LibreChatApiException;
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
 import 'package:conduit_core/features/chat/providers/conversation_title_generation.dart';
@@ -1378,6 +1383,117 @@ final class ChatsService {
     }
     _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
     return ChatForked(chatId: outcome.chatId);
+  }
+
+  /// Duplicate Chat: a copy of the whole of chat [chatId] on its server,
+  /// stored here as the server made it -- Open WebUI's Clone ("Clone of …")
+  /// through the core, or LibreChat's duplicate. Every window's sidebar
+  /// lists it.
+  Future<ChatForked> clone(String chatId) async {
+    if (_moved(chatId) case final moved?) chatId = await moved;
+    _refuseWhileAnswering(chatId);
+    if (_isLibreChat(chatId)) {
+      try {
+        final copy = await copyLibreChatConversation(_container, chatId);
+        _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
+        return ChatForked(chatId: copy.id);
+      } on LibreChatApiException catch (error) {
+        throw RpcError(
+          code: ConduitErrorCodes.serverError,
+          args: <String, String>{'detail': error.message},
+          debugMessage: 'the chat could not be duplicated: ${error.message}',
+        );
+      }
+    }
+    final conversation = await _load(chatId);
+    final String copyId;
+    try {
+      copyId = await cloneChatOnServer(_container, conversation: conversation);
+    } on ChatBranchException catch (error) {
+      throw branchError(error);
+    }
+    _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
+    return ChatForked(chatId: copyId);
+  }
+
+  /// Save, or Save as Copy, on an answer edited in place: the core's
+  /// [editChatAnswer], stored and queued under the chat's lock, then sent.
+  /// Refused while the chat is answering. Answers with the chat afterwards.
+  Future<ChatDetail?> editAnswer(EditAnswer request) async {
+    if (_moved(request.chatId) case final moved?) {
+      request = request.copyWith(chatId: await moved);
+    }
+    if (request.text.trim().isEmpty) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'messages.editAnswer needs a non-empty text',
+      );
+    }
+    return _changeStoredTurns(
+      request.chatId,
+      (conversation) async {
+        await editChatAnswer(
+          _container,
+          conversation: conversation,
+          messageId: request.messageId,
+          text: request.text,
+          asCopy: request.asCopy,
+        );
+      },
+    );
+  }
+
+  /// Generate Message Pair: the core's [addChatMessagePair], stored and
+  /// queued like [editAnswer]. Answers with the new ids and the chat.
+  Future<MessagePairAdded> addPair(AddMessagePair request) async {
+    if (_moved(request.chatId) case final moved?) {
+      request = request.copyWith(chatId: await moved);
+    }
+    if (request.text.trim().isEmpty || request.model.isEmpty) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'messages.addPair needs a text and a model',
+      );
+    }
+    late final ({String questionId, String answerId}) ids;
+    final chat = await _changeStoredTurns(request.chatId, (conversation) async {
+      ids = await addChatMessagePair(
+        _container,
+        conversation: conversation,
+        text: request.text,
+        model: request.model,
+      );
+    });
+    return MessagePairAdded(
+      questionId: ids.questionId,
+      answerId: ids.answerId,
+      chat: chat,
+    );
+  }
+
+  /// Runs [change] on the stored copy of [chatId] once no answer runs in it,
+  /// sends what it queued, and answers with the chat afterwards.
+  Future<ChatDetail?> _changeStoredTurns(
+    String chatId,
+    Future<void> Function(Conversation conversation) change,
+  ) async {
+    _refuseWhileAnswering(chatId);
+    // The last answer's own pulls first: one that read the server before
+    // this change and lands after it would put the old text back.
+    await turns?.settled(chatId);
+    turns?.forgetIdle(chatId);
+    _refuseWhileAnswering(chatId);
+    final conversation = await _load(chatId);
+    try {
+      await change(conversation);
+    } on ChatBranchException catch (error) {
+      throw branchError(error);
+    }
+    await _drain();
+    turns?.forgetIdle(chatId);
+    _container.invalidate(loadConversationProvider(chatId));
+    _events?.emit(ConduitEventSpecs.chatsChanged, ChatsChanged(chatId: chatId));
+    return get(chatId);
   }
 
   /// [ExportChat.chatId] as a file: the JSON backup Open WebUI imports, every

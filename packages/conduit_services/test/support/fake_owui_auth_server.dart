@@ -1074,6 +1074,29 @@ final class FakeOwuiChats {
       await request.drain<void>();
       return json(stored.values.where((row) => row['archived'] == true).length);
     }
+    // A copy of the whole chat, as Open WebUI's `/{id}/clone` makes it:
+    // "Clone of …", its own id, the copy as stored.
+    final cloned = RegExp(r'^/api/v1/chats/([^/]+)/clone$').firstMatch(path);
+    if (post && cloned != null && stored.containsKey(cloned[1])) {
+      await request.drain<void>();
+      final source = stored[cloned[1]]!;
+      if (source['user_id'] != userId) {
+        return json(<String, dynamic>{'detail': 'not yours'}, 401);
+      }
+      final id = 'chat-${++_made}';
+      final title = 'Clone of ${source['title']}';
+      final copy = jsonDecode(jsonEncode(source)) as Map<String, dynamic>;
+      copy
+        ..['id'] = id
+        ..['title'] = title
+        ..['share_id'] = null;
+      (copy['chat'] as Map<String, dynamic>)
+        ..['id'] = id
+        ..['title'] = title
+        ..['originalChatId'] = cloned[1];
+      stored[id] = copy;
+      return json(copy);
+    }
     // A chat's archive toggled, as Open WebUI's `/{id}/archive` does: the
     // chat as it is now.
     final archive = RegExp(r'^/api/v1/chats/([^/]+)/archive$').firstMatch(path);

@@ -1,0 +1,221 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:conduit_core/database/database_provider.dart'
+    show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:test/test.dart';
+
+import 'support/core.dart';
+import 'support/fake_owui_auth_server.dart';
+
+/// Duplicate (Open WebUI's clone), an edited answer saved in place or as a
+/// copy, and a message pair added by hand: each reaches the server's copy of
+/// the chat, and the window is answered with the chat as it is afterwards.
+void main() {
+  late Directory temporary;
+  late CoreRuntime runtime;
+  late FakeOwuiAuthServer owui;
+  late TurnsService turns;
+  late AccountsService accounts;
+  late AuthService auth;
+  late ChatsService chats;
+
+  const chatId = 'chat-glaze';
+
+  setUp(() async {
+    temporary = Directory.systemTemp.createTempSync('chat-answer-edits');
+    addTearDown(() => temporary.deleteSync(recursive: true));
+    runtime = await startTestCore(temporary);
+    addTearDown(runtime.dispose);
+    owui = await FakeOwuiAuthServer.start(
+      users: const {
+        'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
+      },
+    );
+    addTearDown(owui.close);
+    owui.models = const <String>['kiln-model'];
+    final events = EventBus();
+    turns = TurnsService(runtime.container, events);
+    addTearDown(turns.dispose);
+    accounts = AccountsService(runtime.container, events: events, turns: turns);
+    addTearDown(accounts.dispose);
+    auth = AuthService(runtime.container);
+    addTearDown(auth.dispose);
+    chats = ChatsService(runtime.container, events: events, pause: (_) async {})
+      ..turns = turns;
+    addTearDown(chats.dispose);
+  });
+
+  Future<void> signIn() async {
+    await accounts.add(
+      AddAccount(
+        server: ServerDraft(name: 'Studio', url: owui.url),
+        force: true,
+      ),
+    );
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    final id = (await accounts.list()).activeAccountId!;
+    final done = Completer<void>();
+    final watch = runtime.container.listen<String?>(
+      openWebUiCertifiedDatabaseServerProvider,
+      (_, next) {
+        if (next == id && !done.isCompleted) done.complete();
+      },
+      fireImmediately: true,
+    );
+    await done.future;
+    watch.close();
+  }
+
+  /// A chat on the server with one question and its answer, pulled here.
+  Future<Map<String, dynamic>> answeredChat() async {
+    owui.chats.seed(chatId, userId: 'user-ada', title: 'Glaze test');
+    final chat = owui.chats.stored[chatId]!['chat'] as Map<String, dynamic>;
+    chat['history'] = <String, dynamic>{
+      'currentId': 'glaze-a',
+      'messages': <String, dynamic>{
+        'glaze-q': <String, dynamic>{
+          'id': 'glaze-q',
+          'parentId': null,
+          'childrenIds': <String>['glaze-a'],
+          'role': 'user',
+          'content': 'How long should the glaze dry?',
+          'timestamp': 1764000000,
+        },
+        'glaze-a': <String, dynamic>{
+          'id': 'glaze-a',
+          'parentId': 'glaze-q',
+          'childrenIds': <String>[],
+          'role': 'assistant',
+          'content': 'A day.',
+          'model': 'kiln-model',
+          'done': true,
+          'timestamp': 1764000001,
+        },
+      },
+    };
+    await runtime.container
+        .read(syncEngineProvider.notifier)
+        .pullChatNow(chatId);
+    return chat;
+  }
+
+  Map<String, dynamic> serverMessages() =>
+      ((owui.chats.stored[chatId]!['chat'] as Map)['history']
+              as Map)['messages']
+          as Map<String, dynamic>;
+
+  Object? serverCurrentId() =>
+      ((owui.chats.stored[chatId]!['chat'] as Map)['history']
+          as Map)['currentId'];
+
+  test('Save puts the edited text on the server, the old text kept', () async {
+    await signIn();
+    await answeredChat();
+
+    final chat = await chats.editAnswer(
+      const EditAnswer(
+        chatId: chatId,
+        messageId: 'glaze-a',
+        text: 'Two days, somewhere cool.',
+      ),
+    );
+
+    expect(chat?.summary.id, chatId);
+    final answer = serverMessages()['glaze-a'] as Map;
+    expect(answer['content'], 'Two days, somewhere cool.');
+    expect(answer['originalContent'], 'A day.');
+    expect(serverCurrentId(), 'glaze-a');
+  });
+
+  test(
+    'Save as Copy adds another version the server shows, the answer kept',
+    () async {
+      await signIn();
+      await answeredChat();
+
+      await chats.editAnswer(
+        const EditAnswer(
+          chatId: chatId,
+          messageId: 'glaze-a',
+          text: 'Overnight is enough.',
+          asCopy: true,
+        ),
+      );
+
+      final messages = serverMessages();
+      expect((messages['glaze-a'] as Map)['content'], 'A day.');
+      final copyId = serverCurrentId()! as String;
+      expect(copyId, isNot('glaze-a'));
+      expect((messages[copyId] as Map)['content'], 'Overnight is enough.');
+      expect((messages[copyId] as Map)['parentId'], 'glaze-q');
+      expect((messages['glaze-q'] as Map)['childrenIds'], <Object?>[
+        'glaze-a',
+        copyId,
+      ]);
+    },
+  );
+
+  test('a message pair reaches the server with no completion asked', () async {
+    await signIn();
+    await answeredChat();
+
+    final added = await chats.addPair(
+      const AddMessagePair(
+        chatId: chatId,
+        text: 'And for a thick coat?',
+        model: 'kiln-model',
+      ),
+    );
+
+    final messages = serverMessages();
+    expect(
+      (messages[added.questionId] as Map)['content'],
+      'And for a thick coat?',
+    );
+    expect((messages[added.questionId] as Map)['parentId'], 'glaze-a');
+    expect((messages[added.answerId] as Map)['parentId'], added.questionId);
+    expect((messages[added.answerId] as Map)['content'], '');
+    expect(serverCurrentId(), added.answerId);
+    expect(owui.chats.completions, isEmpty);
+  });
+
+  test('an empty edit is refused before anything is written', () async {
+    await signIn();
+    await answeredChat();
+
+    await expectLater(
+      chats.editAnswer(
+        const EditAnswer(chatId: chatId, messageId: 'glaze-a', text: '  '),
+      ),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.invalidParams,
+        ),
+      ),
+    );
+    expect((serverMessages()['glaze-a'] as Map)['content'], 'A day.');
+  });
+
+  test('Duplicate stores the server\'s clone of the chat here', () async {
+    await signIn();
+    await answeredChat();
+
+    final copy = await chats.clone(chatId);
+
+    expect(copy.chatId, isNot(chatId));
+    expect(owui.chats.stored[copy.chatId]?['title'], 'Clone of Glaze test');
+    final detail = await chats.get(copy.chatId);
+    expect(detail?.summary.title, 'Clone of Glaze test');
+  });
+}
