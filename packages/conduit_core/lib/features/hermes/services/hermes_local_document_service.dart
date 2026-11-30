@@ -1,11 +1,33 @@
 import 'dart:convert';
 
+import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart'
+    show kHermesMaxAttachmentBytes, kHermesMaxInlineImages;
 import 'package:conduit_core/services/local_document_extraction_service.dart';
 
-const int kHermesMaxLocalDocuments = kLocalDocumentDefaultMaxFiles;
-const int kHermesMaxLocalDocumentBytes = kLocalDocumentDefaultMaxSourceBytes;
+/// Documents in one message: the gateway's count for a prompt's
+/// attachments, as for images ([kHermesMaxInlineImages]).
+const int kHermesMaxLocalDocuments = kHermesMaxInlineImages;
+
+/// Hermes Desktop's cap on one file ([kHermesMaxAttachmentBytes]).
+const int kHermesMaxLocalDocumentBytes = kHermesMaxAttachmentBytes;
+
+/// Document bytes in one message: no total of Hermes Desktop's own, each
+/// file at its cap.
 const int kHermesMaxAggregateLocalDocumentBytes =
-    kLocalDocumentDefaultMaxAggregateSourceBytes;
+    kHermesMaxLocalDocuments * kHermesMaxLocalDocumentBytes;
+const String kHermesFilesTooLargeMessage =
+    'Hermes takes files of up to '
+    '${kHermesMaxLocalDocumentBytes ~/ (1024 * 1024)} MB.';
+const String kHermesTooManyFilesMessage =
+    'Hermes takes up to $kHermesMaxLocalDocuments files in a message.';
+
+/// The local reader's limits for a Hermes message's documents.
+const HermesLocalDocumentLimits kHermesLocalDocumentLimits =
+    HermesLocalDocumentLimits(
+      maxFiles: kHermesMaxLocalDocuments,
+      maxSourceBytes: kHermesMaxLocalDocumentBytes,
+      maxAggregateSourceBytes: kHermesMaxAggregateLocalDocumentBytes,
+    );
 const int kHermesMaxLocalDocumentPdfPages = kLocalDocumentDefaultMaxPdfPages;
 const int kHermesMaxLocalDocumentCharacters =
     kLocalDocumentDefaultMaxCharacters;
@@ -129,7 +151,7 @@ final class HermesPreparedDocumentBatch {
 /// so existing persisted messages and trust records remain compatible.
 final class HermesLocalDocumentService {
   HermesLocalDocumentService({
-    this.limits = const HermesLocalDocumentLimits(),
+    this.limits = kHermesLocalDocumentLimits,
     HermesPdfExtractor? pdfExtractor,
   }) : _delegate = LocalDocumentExtractionService(
          limits: limits,

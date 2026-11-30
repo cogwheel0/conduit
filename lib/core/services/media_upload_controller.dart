@@ -2274,17 +2274,13 @@ class MediaUploadController {
         filePath,
       };
       if (documentPaths.length > kHermesMaxLocalDocuments) {
-        throw const HermesChatInputException(
-          'Hermes supports up to 4 local documents per message.',
-        );
+        throw const HermesChatInputException(kHermesTooManyFilesMessage);
       }
       final file = File(filePath);
       final stat = await file.stat();
       _throwIfOperationNotActive(filePath, inflight);
       if (stat.size > kHermesMaxLocalDocumentBytes) {
-        throw const HermesChatInputException(
-          'This document exceeds the Hermes local-document size limit.',
-        );
+        throw const HermesChatInputException(kHermesFilesTooLargeMessage);
       }
       final opaqueId = _localDocumentOpaqueId(file, stat);
       _updatePreparedHermesState(
@@ -2311,61 +2307,22 @@ class MediaUploadController {
     };
     final imagePaths = <String>{...imagesByPath.keys, filePath};
     if (imagePaths.length > kHermesMaxInlineImages) {
-      throw const HermesChatInputException(
-        'Hermes supports up to 4 images per message.',
-      );
+      throw const HermesChatInputException(kHermesTooManyImagesMessage);
     }
 
-    var settledImageBytes = 0;
-    final shrinkable = <({String path, int bytes})>[];
-    for (final path in imagePaths) {
-      if (path == filePath) continue;
-      final attachment = imagesByPath[path];
-      final preparedDataUrl =
-          attachment?.base64DataUrl ??
-          ((attachment?.fileId?.startsWith('data:image/') ?? false)
-              ? attachment!.fileId
-              : null);
-      final int bytes;
-      try {
-        bytes = preparedDataUrl != null
-            ? decodedImageByteLength(
-                preparedDataUrl,
-                maxDecodedBytes:
-                    kHermesMaxDecodedImageBytes - settledImageBytes,
-              )
-            : await File(path).length();
-      } on DirectChatInputException catch (error) {
-        throw HermesChatInputException(error.message);
-      }
-      _throwIfOperationNotActive(filePath, inflight);
-      if (preparedDataUrl == null &&
-          attachment != null &&
-          convertsImageToFit(attachment.fileName)) {
-        shrinkable.add((path: path, bytes: bytes));
-        continue;
-      }
-      settledImageBytes += bytes;
-      if (settledImageBytes > kHermesMaxDecodedImageBytes) {
-        throw const HermesChatInputException(
-          'Hermes images must be 6 MB or less in total.',
-        );
-      }
-    }
+    // Each image is held to Hermes' cap on its own; there is no total.
     final inline = await _inlineImageSource(
       filePath,
       fileName: fileName,
-      limit: kHermesMaxDecodedImageBytes,
-      settledBytes: settledImageBytes,
-      shrinkable: shrinkable,
+      limit: kHermesMaxAttachmentBytes,
+      settledBytes: 0,
+      shrinkable: const [],
       inflight: inflight,
     );
     if (inline == null) {
-      throw const HermesChatInputException(
-        'Hermes images must be 6 MB or less in total.',
-      );
+      throw const HermesChatInputException(kHermesImageTooLargeMessage);
     }
-    final (path: source, otherBytes: otherImageBytes) = inline;
+    final (path: source, otherBytes: _) = inline;
 
     final String? dataUrl;
     try {
@@ -2385,15 +2342,11 @@ class MediaUploadController {
     try {
       decodedBytes = decodedImageByteLength(
         dataUrl,
-        maxDecodedBytes: kHermesMaxDecodedImageBytes - otherImageBytes,
+        maxDecodedBytes: kHermesMaxAttachmentBytes,
+        tooLargeMessage: kHermesImageTooLargeMessage,
       );
     } on DirectChatInputException catch (error) {
       throw HermesChatInputException(error.message);
-    }
-    if (otherImageBytes + decodedBytes > kHermesMaxDecodedImageBytes) {
-      throw const HermesChatInputException(
-        'Hermes images must be 6 MB or less in total.',
-      );
     }
     _updatePreparedHermesState(
       filePath: filePath,

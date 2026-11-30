@@ -2,8 +2,31 @@ import 'dart:convert';
 
 import 'package:openai_dart/openai_dart.dart' as openai;
 
-const int kHermesMaxInlineImages = 4;
-const int kHermesMaxDecodedImageBytes = 6 * 1024 * 1024;
+/// The largest file or image one message carries to Hermes: Hermes
+/// Desktop's cap on an attachment for a remote gateway
+/// (`WEBAPP_ATTACHMENT_MAX_BYTES`).
+const int kHermesMaxAttachmentBytes = 16 * 1024 * 1024;
+
+/// Images in one message: the gateway's count for a prompt's attachments
+/// (`session_ingress_media._ATTACHMENT_LIMIT`).
+const int kHermesMaxInlineImages = 10;
+
+/// Image bytes in one message. Hermes Desktop sets no total of its own:
+/// each image is held to [kHermesMaxAttachmentBytes].
+const int kHermesMaxDecodedImageBytes =
+    kHermesMaxInlineImages * kHermesMaxAttachmentBytes;
+
+/// What a replay of earlier messages carries to the API server, which
+/// resends them with each turn: older pictures past these are left out.
+const int kHermesMaxReplayImages = 4;
+const int kHermesMaxReplayDecodedImageBytes = 6 * 1024 * 1024;
+const int kHermesMaxReplayDocuments = 4;
+
+const String kHermesImageTooLargeMessage =
+    'Hermes takes images of up to '
+    '${kHermesMaxAttachmentBytes ~/ (1024 * 1024)} MB.';
+const String kHermesTooManyImagesMessage =
+    'Hermes takes up to $kHermesMaxInlineImages images in a message.';
 const String kHermesLocalDocumentIdPrefix = 'hermes-local:';
 
 final class HermesChatInputException implements Exception {

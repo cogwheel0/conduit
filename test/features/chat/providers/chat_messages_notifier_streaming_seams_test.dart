@@ -2959,23 +2959,20 @@ void main() {
       check(user.files!.last.containsKey('hermes_extracted_text')).isFalse();
     });
 
-    test('Hermes mixed files share one aggregate byte budget', () async {
+    test('Hermes takes no more files in a message than its gateway', () async {
       final directory = await Directory.systemTemp.createTemp(
         'conduit_hermes_mixed_budget_',
       );
       addTearDown(() => directory.delete(recursive: true));
       final attachments = <FileUploadState>[];
-      for (var index = 0; index < 2; index++) {
+      for (var index = 0; index <= kHermesMaxLocalDocuments; index++) {
         final pdf = File('${directory.path}/schedule-$index.pdf');
-        final handle = await pdf.open(mode: FileMode.write);
-        await handle.writeString('%PDF-1.4\n');
-        await handle.truncate(kHermesMaxLocalDocumentBytes);
-        await handle.close();
+        await pdf.writeAsString('%PDF-1.4\n');
         attachments.add(
           FileUploadState(
             file: pdf,
             fileName: 'schedule-$index.pdf',
-            fileSize: kHermesMaxLocalDocumentBytes,
+            fileSize: 9,
             progress: 1,
             status: FileUploadStatus.completed,
             fileId: 'hermes-local:composer-pdf-$index',
@@ -3033,7 +3030,7 @@ void main() {
           isA<HermesChatInputException>().having(
             (error) => error.message,
             'message',
-            contains('16 MB aggregate limit'),
+            kHermesTooManyFilesMessage,
           ),
         ),
       );

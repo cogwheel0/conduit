@@ -46,7 +46,6 @@ Future<_PreparedHermesTurn> _prepareHermesTurn(
       );
     }
   }
-  var decodedImageBytes = 0;
   var inputFileBytes = 0;
 
   for (final attachmentId in requestedAttachmentIds) {
@@ -58,25 +57,17 @@ Future<_PreparedHermesTurn> _prepareHermesTurn(
         );
       }
       if (!seenImages.add(attachmentId)) continue;
-      final int bytes;
+      if (images.length + 1 > kHermesMaxInlineImages) {
+        throw const HermesChatInputException(kHermesTooManyImagesMessage);
+      }
       try {
-        bytes = decodedImageByteLength(
+        decodedImageByteLength(
           attachmentId,
-          maxDecodedBytes: kHermesMaxDecodedImageBytes - decodedImageBytes,
+          maxDecodedBytes: kHermesMaxAttachmentBytes,
+          tooLargeMessage: kHermesImageTooLargeMessage,
         );
       } on DirectChatInputException catch (error) {
         throw HermesChatInputException(error.message);
-      }
-      decodedImageBytes += bytes;
-      if (images.length + 1 > kHermesMaxInlineImages) {
-        throw const HermesChatInputException(
-          'Hermes supports up to 4 images per message.',
-        );
-      }
-      if (decodedImageBytes > kHermesMaxDecodedImageBytes) {
-        throw const HermesChatInputException(
-          'Hermes images must be 6 MB or less in total.',
-        );
       }
       images.add(attachmentId);
       continue;
@@ -95,6 +86,9 @@ Future<_PreparedHermesTurn> _prepareHermesTurn(
       );
     }
     if (desktop || responsesPdf) {
+      if (inputFiles.length + 1 > kHermesMaxLocalDocuments) {
+        throw const HermesChatInputException(kHermesTooManyFilesMessage);
+      }
       final remaining = kHermesMaxAggregateLocalDocumentBytes - inputFileBytes;
       final bytes = await _readBoundedHermesFile(
         state.file,
@@ -147,9 +141,7 @@ Future<_PreparedHermesTurn> _prepareHermesTurn(
       : await documentService.prepareAll(documentSources);
   if (documents.totalSourceBytes + inputFileBytes >
       kHermesMaxAggregateLocalDocumentBytes) {
-    throw const HermesChatInputException(
-      'Hermes files exceed the 16 MB aggregate limit.',
-    );
+    throw const HermesChatInputException(kHermesTooManyFilesMessage);
   }
   final promptText = documents.documents.isEmpty
       ? text
@@ -199,18 +191,14 @@ Future<Uint8List> _readBoundedHermesFile(
   required int maxBytes,
 }) async {
   if (maxBytes <= 0) {
-    throw const HermesChatInputException(
-      'Hermes files exceed the 16 MB aggregate limit.',
-    );
+    throw const HermesChatInputException(kHermesTooManyFilesMessage);
   }
   final builder = BytesBuilder(copy: false);
   var length = 0;
   await for (final chunk in file.openRead()) {
     length += chunk.length;
     if (length > maxBytes) {
-      throw const HermesChatInputException(
-        'This file exceeds the Hermes attachment size limit.',
-      );
+      throw const HermesChatInputException(kHermesFilesTooLargeMessage);
     }
     builder.add(chunk);
   }
@@ -330,8 +318,8 @@ _trustedHermesReplayDocumentPrompt(ChatMessage? message) {
 
 final class _HermesReplayImageBudget {
   _HermesReplayImageBudget({
-    this.maxImages = kHermesMaxInlineImages,
-    this.maxDecodedBytes = kHermesMaxDecodedImageBytes,
+    this.maxImages = kHermesMaxReplayImages,
+    this.maxDecodedBytes = kHermesMaxReplayDecodedImageBytes,
   });
 
   final int maxImages;
@@ -365,7 +353,7 @@ final class _HermesReplayImageBudget {
 
 final class _HermesReplayDocumentBudget {
   _HermesReplayDocumentBudget({
-    this.maxDocuments = kHermesMaxLocalDocuments,
+    this.maxDocuments = kHermesMaxReplayDocuments,
     this.maxCharacters = kHermesMaxLocalDocumentCharacters,
   });
 
@@ -560,9 +548,9 @@ bool isHermesUserHistoryRoleForTest(Object? value) =>
 List<Map<String, dynamic>> _hermesVisibleHistory(
   Iterable<ChatMessage> messages, {
   required bool inputImagesSupported,
-  int maxReplayImages = kHermesMaxInlineImages,
-  int maxReplayDecodedImageBytes = kHermesMaxDecodedImageBytes,
-  int maxReplayDocuments = kHermesMaxLocalDocuments,
+  int maxReplayImages = kHermesMaxReplayImages,
+  int maxReplayDecodedImageBytes = kHermesMaxReplayDecodedImageBytes,
+  int maxReplayDocuments = kHermesMaxReplayDocuments,
   int maxReplayDocumentCharacters = kHermesMaxLocalDocumentCharacters,
   int maxReplayCharacters = _maxHermesReplayHistoryCharacters,
 }) {
@@ -629,9 +617,9 @@ List<Map<String, dynamic>> _hermesVisibleHistory(
 List<Map<String, dynamic>> buildHermesVisibleHistoryForTest(
   Iterable<ChatMessage> messages, {
   bool inputImagesSupported = true,
-  int maxReplayImages = kHermesMaxInlineImages,
-  int maxReplayDecodedImageBytes = kHermesMaxDecodedImageBytes,
-  int maxReplayDocuments = kHermesMaxLocalDocuments,
+  int maxReplayImages = kHermesMaxReplayImages,
+  int maxReplayDecodedImageBytes = kHermesMaxReplayDecodedImageBytes,
+  int maxReplayDocuments = kHermesMaxReplayDocuments,
   int maxReplayDocumentCharacters = kHermesMaxLocalDocumentCharacters,
   int maxReplayCharacters = _maxHermesReplayHistoryCharacters,
 }) => _hermesVisibleHistory(

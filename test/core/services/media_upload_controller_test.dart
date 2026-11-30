@@ -3979,7 +3979,7 @@ void main() {
         );
         addTearDown(() => directory.delete(recursive: true));
         final image = File('${directory.path}/$name');
-        await _truncate(image, kHermesMaxDecodedImageBytes + 1);
+        await _truncate(image, kHermesMaxAttachmentBytes + 1);
         var conversions = 0;
         var encodeCalls = 0;
         final container = await _hermesContainer(
@@ -4004,7 +4004,7 @@ void main() {
             isA<HermesChatInputException>().having(
               (error) => error.message,
               'message',
-              'Hermes images must be 6 MB or less in total.',
+              kHermesImageTooLargeMessage,
             ),
           ),
         );
@@ -4014,22 +4014,17 @@ void main() {
       });
     }
 
-    test('aggregate image size uses local file stats', () async {
+    test('an image is held to the cap by its file size', () async {
       final directory = await Directory.systemTemp.createTemp(
         'conduit_hermes_media_',
       );
       addTearDown(() => directory.delete(recursive: true));
       final first = File('${directory.path}/first.png');
-      final second = File('${directory.path}/second.png');
-      await _truncate(first, 3 * 1024 * 1024 + 1);
-      await _truncate(second, 3 * 1024 * 1024);
+      await _truncate(first, kHermesMaxAttachmentBytes + 1);
       var encodeCalls = 0;
       final container = await _hermesContainer(
         capabilities: const HermesCapabilities(inputImages: true),
-        attachments: [
-          _pendingImage(first, reportedBytes: 1),
-          _pendingImage(second, reportedBytes: 1),
-        ],
+        attachments: [_pendingImage(first, reportedBytes: 1)],
         encoder: (file) async {
           encodeCalls++;
           return 'data:image/png;base64,AQ==';

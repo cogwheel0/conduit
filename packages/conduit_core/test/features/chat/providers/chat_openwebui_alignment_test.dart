@@ -490,11 +490,11 @@ void main() {
 
     test('Hermes replay bounds aggregate images and keeps the newest', () {
       final images = <String>[
-        for (var index = 0; index < kHermesMaxInlineImages + 2; index++)
+        for (var index = 0; index < kHermesMaxReplayImages + 2; index++)
           'data:image/png;base64,${base64Encode(<int>[index])}',
       ];
       final messages = buildHermesVisibleHistoryForTest([
-        for (var index = 0; index < kHermesMaxInlineImages + 2; index++)
+        for (var index = 0; index < kHermesMaxReplayImages + 2; index++)
           ChatMessage(
             id: 'image-user-$index',
             role: 'user',
@@ -511,7 +511,7 @@ void main() {
           .map((part) => part['image_url'])
           .whereType<String>()
           .toList(growable: false);
-      check(imageUrls).length.equals(kHermesMaxInlineImages);
+      check(imageUrls).length.equals(kHermesMaxReplayImages);
       check(imageUrls).deepEquals(images.sublist(2));
     });
 
@@ -628,7 +628,7 @@ void main() {
 
     test('Hermes replay keeps at most four trusted local documents', () {
       final descriptors = <Map<String, dynamic>>[
-        for (var index = 0; index < kHermesMaxLocalDocuments + 2; index++)
+        for (var index = 0; index < kHermesMaxReplayDocuments + 2; index++)
           <String, dynamic>{
             'id': 'hdoc_${index.toRadixString(16).padLeft(24, '0')}',
             'name': 'document-$index.txt',
@@ -653,12 +653,12 @@ void main() {
       ]);
       final content = messages.single['content'].toString();
 
-      for (var index = 0; index < kHermesMaxLocalDocuments; index++) {
+      for (var index = 0; index < kHermesMaxReplayDocuments; index++) {
         check(content).contains('trusted-document-$index');
       }
       for (
-        var index = kHermesMaxLocalDocuments;
-        index < kHermesMaxLocalDocuments + 2;
+        var index = kHermesMaxReplayDocuments;
+        index < kHermesMaxReplayDocuments + 2;
         index++
       ) {
         check(content)
