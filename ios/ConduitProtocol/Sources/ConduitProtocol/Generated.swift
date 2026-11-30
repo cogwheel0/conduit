@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.82.0"
+public let protocolVersion = "1.83.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -8861,21 +8861,29 @@ public struct ChatSettingsQuery: Codable, Equatable, Sendable {
   public var modelId: String?
   /// A new chat's settings so far, as the last answer returned them.
   public var draft: [String: JSONValue]
+  /// The account's default parameters for every chat (Open WebUI's
+  /// `ui.params`, Settings › Chats › Default Parameters) instead of a
+  /// chat's: [chatId] and [draft] are ignored, there is no system prompt
+  /// field, and a field is either the default (inherit) or a value.
+  public var accountDefaults: Bool
 
   public init(
     chatId: String? = nil,
     modelId: String? = nil,
-    draft: [String: JSONValue] = [:]
+    draft: [String: JSONValue] = [:],
+    accountDefaults: Bool = false
   ) {
     self.chatId = chatId
     self.modelId = modelId
     self.draft = draft
+    self.accountDefaults = accountDefaults
   }
 
   private enum CodingKeys: String, CodingKey {
     case chatId
     case modelId
     case draft
+    case accountDefaults
   }
 
   public init(from decoder: Decoder) throws {
@@ -8883,6 +8891,7 @@ public struct ChatSettingsQuery: Codable, Equatable, Sendable {
     self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
     self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
     self.draft = try container.decodeIfPresent([String: JSONValue].self, forKey: .draft) ?? [:]
+    self.accountDefaults = try container.decodeIfPresent(Bool.self, forKey: .accountDefaults) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -8890,6 +8899,7 @@ public struct ChatSettingsQuery: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.chatId, forKey: .chatId)
     try container.encodeIfPresent(self.modelId, forKey: .modelId)
     try container.encode(self.draft, forKey: .draft)
+    try container.encode(self.accountDefaults, forKey: .accountDefaults)
   }
 }
 
@@ -9031,6 +9041,9 @@ public struct ChatSettingsState: Codable, Equatable, Sendable {
   public var hasErrors: Bool
   /// `chatSettings.save` wrote the edit.
   public var saved: Bool
+  /// The form edits the account's defaults ([ChatSettingsQuery
+  /// .accountDefaults]).
+  public var accountDefaults: Bool
 
   public init(
     chatId: String? = nil,
@@ -9045,7 +9058,8 @@ public struct ChatSettingsState: Codable, Equatable, Sendable {
     params: [String: JSONValue] = [:],
     dirty: Bool = false,
     hasErrors: Bool = false,
-    saved: Bool = false
+    saved: Bool = false,
+    accountDefaults: Bool = false
   ) {
     self.chatId = chatId
     self.entry = entry
@@ -9060,6 +9074,7 @@ public struct ChatSettingsState: Codable, Equatable, Sendable {
     self.dirty = dirty
     self.hasErrors = hasErrors
     self.saved = saved
+    self.accountDefaults = accountDefaults
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -9076,6 +9091,7 @@ public struct ChatSettingsState: Codable, Equatable, Sendable {
     case dirty
     case hasErrors
     case saved
+    case accountDefaults
   }
 
   public init(from decoder: Decoder) throws {
@@ -9093,6 +9109,7 @@ public struct ChatSettingsState: Codable, Equatable, Sendable {
     self.dirty = try container.decodeIfPresent(Bool.self, forKey: .dirty) ?? false
     self.hasErrors = try container.decodeIfPresent(Bool.self, forKey: .hasErrors) ?? false
     self.saved = try container.decodeIfPresent(Bool.self, forKey: .saved) ?? false
+    self.accountDefaults = try container.decodeIfPresent(Bool.self, forKey: .accountDefaults) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -9110,6 +9127,7 @@ public struct ChatSettingsState: Codable, Equatable, Sendable {
     try container.encode(self.dirty, forKey: .dirty)
     try container.encode(self.hasErrors, forKey: .hasErrors)
     try container.encode(self.saved, forKey: .saved)
+    try container.encode(self.accountDefaults, forKey: .accountDefaults)
   }
 }
 
@@ -9158,17 +9176,21 @@ public struct ChatSettingsEdit: Codable, Equatable, Sendable {
   public var modelId: String?
   public var draft: [String: JSONValue]
   public var fields: [ChatSettingFieldEdit]
+  /// As [ChatSettingsQuery.accountDefaults].
+  public var accountDefaults: Bool
 
   public init(
     chatId: String? = nil,
     modelId: String? = nil,
     draft: [String: JSONValue] = [:],
-    fields: [ChatSettingFieldEdit] = []
+    fields: [ChatSettingFieldEdit] = [],
+    accountDefaults: Bool = false
   ) {
     self.chatId = chatId
     self.modelId = modelId
     self.draft = draft
     self.fields = fields
+    self.accountDefaults = accountDefaults
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -9176,6 +9198,7 @@ public struct ChatSettingsEdit: Codable, Equatable, Sendable {
     case modelId
     case draft
     case fields
+    case accountDefaults
   }
 
   public init(from decoder: Decoder) throws {
@@ -9184,6 +9207,7 @@ public struct ChatSettingsEdit: Codable, Equatable, Sendable {
     self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
     self.draft = try container.decodeIfPresent([String: JSONValue].self, forKey: .draft) ?? [:]
     self.fields = try container.decodeIfPresent([ChatSettingFieldEdit].self, forKey: .fields) ?? []
+    self.accountDefaults = try container.decodeIfPresent(Bool.self, forKey: .accountDefaults) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -9192,6 +9216,7 @@ public struct ChatSettingsEdit: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.modelId, forKey: .modelId)
     try container.encode(self.draft, forKey: .draft)
     try container.encode(self.fields, forKey: .fields)
+    try container.encode(self.accountDefaults, forKey: .accountDefaults)
   }
 }
 
@@ -10546,6 +10571,224 @@ public struct FolderRef: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.folderId, forKey: .folderId)
+  }
+}
+
+/// An automation that files its chats in a folder (Open WebUI's folder
+/// page), whoever made it.
+public struct FolderAutomationDto: Codable, Equatable, Sendable {
+  public var id: String
+  public var name: String
+  /// Who made it.
+  public var userName: String
+  /// It runs on its schedule (not paused).
+  public var active: Bool
+  /// When it last ran, in epoch milliseconds, and how that run ended
+  /// (`success`, `error`, ...).
+  public var lastRunAt: Int?
+  public var lastRunStatus: String?
+  /// When it runs next, in epoch milliseconds.
+  public var nextRunAt: Int?
+  /// This account made it, so may edit it.
+  public var canEdit: Bool
+
+  public init(
+    id: String,
+    name: String,
+    userName: String = "",
+    active: Bool = true,
+    lastRunAt: Int? = nil,
+    lastRunStatus: String? = nil,
+    nextRunAt: Int? = nil,
+    canEdit: Bool = false
+  ) {
+    self.id = id
+    self.name = name
+    self.userName = userName
+    self.active = active
+    self.lastRunAt = lastRunAt
+    self.lastRunStatus = lastRunStatus
+    self.nextRunAt = nextRunAt
+    self.canEdit = canEdit
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case name
+    case userName
+    case active
+    case lastRunAt
+    case lastRunStatus
+    case nextRunAt
+    case canEdit
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.name = try container.decode(String.self, forKey: .name)
+    self.userName = try container.decodeIfPresent(String.self, forKey: .userName) ?? ""
+    self.active = try container.decodeIfPresent(Bool.self, forKey: .active) ?? true
+    self.lastRunAt = try container.decodeIfPresent(Int.self, forKey: .lastRunAt)
+    self.lastRunStatus = try container.decodeIfPresent(String.self, forKey: .lastRunStatus)
+    self.nextRunAt = try container.decodeIfPresent(Int.self, forKey: .nextRunAt)
+    self.canEdit = try container.decodeIfPresent(Bool.self, forKey: .canEdit) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.userName, forKey: .userName)
+    try container.encode(self.active, forKey: .active)
+    try container.encodeIfPresent(self.lastRunAt, forKey: .lastRunAt)
+    try container.encodeIfPresent(self.lastRunStatus, forKey: .lastRunStatus)
+    try container.encodeIfPresent(self.nextRunAt, forKey: .nextRunAt)
+    try container.encode(self.canEdit, forKey: .canEdit)
+  }
+}
+
+/// Someone who owns or wrote in a folder's chats, and in how many.
+public struct FolderParticipantDto: Codable, Equatable, Sendable {
+  public var id: String
+  public var name: String
+  public var count: Int
+  /// The signed-in account.
+  public var you: Bool
+
+  public init(
+    id: String,
+    name: String,
+    count: Int = 0,
+    you: Bool = false
+  ) {
+    self.id = id
+    self.name = name
+    self.count = count
+    self.you = you
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case name
+    case count
+    case you
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.name = try container.decode(String.self, forKey: .name)
+    self.count = try container.decodeIfPresent(Int.self, forKey: .count) ?? 0
+    self.you = try container.decodeIfPresent(Bool.self, forKey: .you) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.count, forKey: .count)
+    try container.encode(self.you, forKey: .you)
+  }
+}
+
+/// A tag on a folder's chats, and on how many.
+public struct FolderTagCountDto: Codable, Equatable, Sendable {
+  public var id: String
+  public var name: String
+  public var count: Int
+
+  public init(
+    id: String,
+    name: String,
+    count: Int = 0
+  ) {
+    self.id = id
+    self.name = name
+    self.count = count
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case name
+    case count
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.name = try container.decode(String.self, forKey: .name)
+    self.count = try container.decodeIfPresent(Int.self, forKey: .count) ?? 0
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.count, forKey: .count)
+  }
+}
+
+/// Reply to `folders.overview`: what a folder's page shows beside its
+/// settings. A list the server does not offer (an older server, automations
+/// turned off or not allowed) is empty and its flag false.
+public struct FolderOverview: Codable, Equatable, Sendable {
+  public var folderId: String
+  public var automationsAvailable: Bool
+  public var automations: [FolderAutomationDto]
+  public var participantsAvailable: Bool
+  public var participants: [FolderParticipantDto]
+  public var tagsAvailable: Bool
+  public var tags: [FolderTagCountDto]
+
+  public init(
+    folderId: String,
+    automationsAvailable: Bool = false,
+    automations: [FolderAutomationDto] = [],
+    participantsAvailable: Bool = false,
+    participants: [FolderParticipantDto] = [],
+    tagsAvailable: Bool = false,
+    tags: [FolderTagCountDto] = []
+  ) {
+    self.folderId = folderId
+    self.automationsAvailable = automationsAvailable
+    self.automations = automations
+    self.participantsAvailable = participantsAvailable
+    self.participants = participants
+    self.tagsAvailable = tagsAvailable
+    self.tags = tags
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case folderId
+    case automationsAvailable
+    case automations
+    case participantsAvailable
+    case participants
+    case tagsAvailable
+    case tags
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.folderId = try container.decode(String.self, forKey: .folderId)
+    self.automationsAvailable = try container.decodeIfPresent(Bool.self, forKey: .automationsAvailable) ?? false
+    self.automations = try container.decodeIfPresent([FolderAutomationDto].self, forKey: .automations) ?? []
+    self.participantsAvailable = try container.decodeIfPresent(Bool.self, forKey: .participantsAvailable) ?? false
+    self.participants = try container.decodeIfPresent([FolderParticipantDto].self, forKey: .participants) ?? []
+    self.tagsAvailable = try container.decodeIfPresent(Bool.self, forKey: .tagsAvailable) ?? false
+    self.tags = try container.decodeIfPresent([FolderTagCountDto].self, forKey: .tags) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.folderId, forKey: .folderId)
+    try container.encode(self.automationsAvailable, forKey: .automationsAvailable)
+    try container.encode(self.automations, forKey: .automations)
+    try container.encode(self.participantsAvailable, forKey: .participantsAvailable)
+    try container.encode(self.participants, forKey: .participants)
+    try container.encode(self.tagsAvailable, forKey: .tagsAvailable)
+    try container.encode(self.tags, forKey: .tags)
   }
 }
 
@@ -30604,6 +30847,378 @@ public struct AboutInfo: Codable, Equatable, Sendable {
   }
 }
 
+/// Which way chat messages read (Open WebUI's `chatDirection`).
+public enum ChatTextDirectionDto: Codable, Hashable, Sendable {
+  /// Each message as its own text reads.
+  case auto
+  case leftToRight
+  case rightToLeft
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "auto": self = .auto
+    case "leftToRight": self = .leftToRight
+    case "rightToLeft": self = .rightToLeft
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .auto: return "auto"
+    case .leftToRight: return "leftToRight"
+    case .rightToLeft: return "rightToLeft"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// The signed-in Open WebUI account's Interface settings that Conduit acts
+/// on, kept in its settings on the server (`ui`), so they follow the account
+/// to the web and the phone. Each is the account's own value, else the
+/// server's default for every user, else Open WebUI's. Reply to
+/// `settings.interface` and `settings.setInterface`;
+/// `settings.interfaceChanged` follows a change from any window.
+public struct InterfaceSettingsDto: Codable, Equatable, Sendable {
+  /// An Open WebUI account is signed in, so these apply.
+  public var available: Bool
+  public var titleAutoGenerate: Bool
+  public var autoFollowUps: Bool
+  public var autoTags: Bool
+  /// The transcript follows an answer as it is written.
+  public var scrollOnResponseGeneration: Bool
+  /// Showing another version of a message goes to the chat's end.
+  public var scrollOnBranchChange: Bool
+  /// Your messages sit in bubbles; off, every message runs the column's
+  /// width under its author's name.
+  public var chatBubble: Bool
+  /// The transcript and composer use the window's width.
+  public var widescreenMode: Bool
+  /// Your messages are signed with your name rather than "You".
+  public var showUsername: Bool
+  public var chatDirection: ChatTextDirectionDto
+  public var renderMarkdownInUserMessages: Bool
+  public var collapseCodeBlocks: Bool
+  /// Collapsible sections (reasoning, tool calls, `<details>`) start
+  /// open.
+  public var expandDetails: Bool
+  /// Copy puts the formatted answer on the clipboard (HTML beside the
+  /// text where the system keeps both); off, plain text.
+  public var copyFormatted: Bool
+  /// A finished answer is copied to the clipboard.
+  public var responseAutoCopy: Bool
+  /// Pasting more than [pastedTextCharacterLimit] characters attaches
+  /// them as a file.
+  public var largeTextAsFile: Bool
+  public var pastedTextCharacterLimit: Int
+  /// Attached pictures are scaled down to fit the size below before they
+  /// upload (the server may set a limit of its own as well).
+  public var imageCompression: Bool
+  public var imageCompressionWidth: Int?
+  public var imageCompressionHeight: Int?
+  public var imageCompressionInChannels: Bool
+  /// A finished answer is read aloud.
+  public var responseAutoPlayback: Bool
+  /// Dictation sends the message once it ends.
+  public var speechAutoSend: Bool
+
+  public init(
+    available: Bool = false,
+    titleAutoGenerate: Bool = true,
+    autoFollowUps: Bool = true,
+    autoTags: Bool = true,
+    scrollOnResponseGeneration: Bool = true,
+    scrollOnBranchChange: Bool = true,
+    chatBubble: Bool = true,
+    widescreenMode: Bool = false,
+    showUsername: Bool = false,
+    chatDirection: ChatTextDirectionDto = .auto,
+    renderMarkdownInUserMessages: Bool = true,
+    collapseCodeBlocks: Bool = false,
+    expandDetails: Bool = false,
+    copyFormatted: Bool = false,
+    responseAutoCopy: Bool = false,
+    largeTextAsFile: Bool = false,
+    pastedTextCharacterLimit: Int = 1000,
+    imageCompression: Bool = false,
+    imageCompressionWidth: Int? = nil,
+    imageCompressionHeight: Int? = nil,
+    imageCompressionInChannels: Bool = true,
+    responseAutoPlayback: Bool = false,
+    speechAutoSend: Bool = false
+  ) {
+    self.available = available
+    self.titleAutoGenerate = titleAutoGenerate
+    self.autoFollowUps = autoFollowUps
+    self.autoTags = autoTags
+    self.scrollOnResponseGeneration = scrollOnResponseGeneration
+    self.scrollOnBranchChange = scrollOnBranchChange
+    self.chatBubble = chatBubble
+    self.widescreenMode = widescreenMode
+    self.showUsername = showUsername
+    self.chatDirection = chatDirection
+    self.renderMarkdownInUserMessages = renderMarkdownInUserMessages
+    self.collapseCodeBlocks = collapseCodeBlocks
+    self.expandDetails = expandDetails
+    self.copyFormatted = copyFormatted
+    self.responseAutoCopy = responseAutoCopy
+    self.largeTextAsFile = largeTextAsFile
+    self.pastedTextCharacterLimit = pastedTextCharacterLimit
+    self.imageCompression = imageCompression
+    self.imageCompressionWidth = imageCompressionWidth
+    self.imageCompressionHeight = imageCompressionHeight
+    self.imageCompressionInChannels = imageCompressionInChannels
+    self.responseAutoPlayback = responseAutoPlayback
+    self.speechAutoSend = speechAutoSend
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case available
+    case titleAutoGenerate
+    case autoFollowUps
+    case autoTags
+    case scrollOnResponseGeneration
+    case scrollOnBranchChange
+    case chatBubble
+    case widescreenMode
+    case showUsername
+    case chatDirection
+    case renderMarkdownInUserMessages
+    case collapseCodeBlocks
+    case expandDetails
+    case copyFormatted
+    case responseAutoCopy
+    case largeTextAsFile
+    case pastedTextCharacterLimit
+    case imageCompression
+    case imageCompressionWidth
+    case imageCompressionHeight
+    case imageCompressionInChannels
+    case responseAutoPlayback
+    case speechAutoSend
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.available = try container.decodeIfPresent(Bool.self, forKey: .available) ?? false
+    self.titleAutoGenerate = try container.decodeIfPresent(Bool.self, forKey: .titleAutoGenerate) ?? true
+    self.autoFollowUps = try container.decodeIfPresent(Bool.self, forKey: .autoFollowUps) ?? true
+    self.autoTags = try container.decodeIfPresent(Bool.self, forKey: .autoTags) ?? true
+    self.scrollOnResponseGeneration = try container.decodeIfPresent(Bool.self, forKey: .scrollOnResponseGeneration) ?? true
+    self.scrollOnBranchChange = try container.decodeIfPresent(Bool.self, forKey: .scrollOnBranchChange) ?? true
+    self.chatBubble = try container.decodeIfPresent(Bool.self, forKey: .chatBubble) ?? true
+    self.widescreenMode = try container.decodeIfPresent(Bool.self, forKey: .widescreenMode) ?? false
+    self.showUsername = try container.decodeIfPresent(Bool.self, forKey: .showUsername) ?? false
+    self.chatDirection = try container.decodeIfPresent(ChatTextDirectionDto.self, forKey: .chatDirection) ?? .auto
+    self.renderMarkdownInUserMessages = try container.decodeIfPresent(Bool.self, forKey: .renderMarkdownInUserMessages) ?? true
+    self.collapseCodeBlocks = try container.decodeIfPresent(Bool.self, forKey: .collapseCodeBlocks) ?? false
+    self.expandDetails = try container.decodeIfPresent(Bool.self, forKey: .expandDetails) ?? false
+    self.copyFormatted = try container.decodeIfPresent(Bool.self, forKey: .copyFormatted) ?? false
+    self.responseAutoCopy = try container.decodeIfPresent(Bool.self, forKey: .responseAutoCopy) ?? false
+    self.largeTextAsFile = try container.decodeIfPresent(Bool.self, forKey: .largeTextAsFile) ?? false
+    self.pastedTextCharacterLimit = try container.decodeIfPresent(Int.self, forKey: .pastedTextCharacterLimit) ?? 1000
+    self.imageCompression = try container.decodeIfPresent(Bool.self, forKey: .imageCompression) ?? false
+    self.imageCompressionWidth = try container.decodeIfPresent(Int.self, forKey: .imageCompressionWidth)
+    self.imageCompressionHeight = try container.decodeIfPresent(Int.self, forKey: .imageCompressionHeight)
+    self.imageCompressionInChannels = try container.decodeIfPresent(Bool.self, forKey: .imageCompressionInChannels) ?? true
+    self.responseAutoPlayback = try container.decodeIfPresent(Bool.self, forKey: .responseAutoPlayback) ?? false
+    self.speechAutoSend = try container.decodeIfPresent(Bool.self, forKey: .speechAutoSend) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.available, forKey: .available)
+    try container.encode(self.titleAutoGenerate, forKey: .titleAutoGenerate)
+    try container.encode(self.autoFollowUps, forKey: .autoFollowUps)
+    try container.encode(self.autoTags, forKey: .autoTags)
+    try container.encode(self.scrollOnResponseGeneration, forKey: .scrollOnResponseGeneration)
+    try container.encode(self.scrollOnBranchChange, forKey: .scrollOnBranchChange)
+    try container.encode(self.chatBubble, forKey: .chatBubble)
+    try container.encode(self.widescreenMode, forKey: .widescreenMode)
+    try container.encode(self.showUsername, forKey: .showUsername)
+    try container.encode(self.chatDirection, forKey: .chatDirection)
+    try container.encode(self.renderMarkdownInUserMessages, forKey: .renderMarkdownInUserMessages)
+    try container.encode(self.collapseCodeBlocks, forKey: .collapseCodeBlocks)
+    try container.encode(self.expandDetails, forKey: .expandDetails)
+    try container.encode(self.copyFormatted, forKey: .copyFormatted)
+    try container.encode(self.responseAutoCopy, forKey: .responseAutoCopy)
+    try container.encode(self.largeTextAsFile, forKey: .largeTextAsFile)
+    try container.encode(self.pastedTextCharacterLimit, forKey: .pastedTextCharacterLimit)
+    try container.encode(self.imageCompression, forKey: .imageCompression)
+    try container.encodeIfPresent(self.imageCompressionWidth, forKey: .imageCompressionWidth)
+    try container.encodeIfPresent(self.imageCompressionHeight, forKey: .imageCompressionHeight)
+    try container.encode(self.imageCompressionInChannels, forKey: .imageCompressionInChannels)
+    try container.encode(self.responseAutoPlayback, forKey: .responseAutoPlayback)
+    try container.encode(self.speechAutoSend, forKey: .speechAutoSend)
+  }
+}
+
+/// Params for `settings.setInterface`: a null field is left alone. A size
+/// is written as a pair: [imageCompressionWidth] and
+/// [imageCompressionHeight] go together when [setImageCompressionSize], a
+/// null side being no limit.
+public struct InterfaceSettingsPatch: Codable, Equatable, Sendable {
+  public var titleAutoGenerate: Bool?
+  public var autoFollowUps: Bool?
+  public var autoTags: Bool?
+  public var scrollOnResponseGeneration: Bool?
+  public var scrollOnBranchChange: Bool?
+  public var chatBubble: Bool?
+  public var widescreenMode: Bool?
+  public var showUsername: Bool?
+  public var chatDirection: ChatTextDirectionDto?
+  public var renderMarkdownInUserMessages: Bool?
+  public var collapseCodeBlocks: Bool?
+  public var expandDetails: Bool?
+  public var copyFormatted: Bool?
+  public var responseAutoCopy: Bool?
+  public var largeTextAsFile: Bool?
+  public var imageCompression: Bool?
+  public var setImageCompressionSize: Bool
+  public var imageCompressionWidth: Int?
+  public var imageCompressionHeight: Int?
+  public var imageCompressionInChannels: Bool?
+  public var responseAutoPlayback: Bool?
+  public var speechAutoSend: Bool?
+
+  public init(
+    titleAutoGenerate: Bool? = nil,
+    autoFollowUps: Bool? = nil,
+    autoTags: Bool? = nil,
+    scrollOnResponseGeneration: Bool? = nil,
+    scrollOnBranchChange: Bool? = nil,
+    chatBubble: Bool? = nil,
+    widescreenMode: Bool? = nil,
+    showUsername: Bool? = nil,
+    chatDirection: ChatTextDirectionDto? = nil,
+    renderMarkdownInUserMessages: Bool? = nil,
+    collapseCodeBlocks: Bool? = nil,
+    expandDetails: Bool? = nil,
+    copyFormatted: Bool? = nil,
+    responseAutoCopy: Bool? = nil,
+    largeTextAsFile: Bool? = nil,
+    imageCompression: Bool? = nil,
+    setImageCompressionSize: Bool = false,
+    imageCompressionWidth: Int? = nil,
+    imageCompressionHeight: Int? = nil,
+    imageCompressionInChannels: Bool? = nil,
+    responseAutoPlayback: Bool? = nil,
+    speechAutoSend: Bool? = nil
+  ) {
+    self.titleAutoGenerate = titleAutoGenerate
+    self.autoFollowUps = autoFollowUps
+    self.autoTags = autoTags
+    self.scrollOnResponseGeneration = scrollOnResponseGeneration
+    self.scrollOnBranchChange = scrollOnBranchChange
+    self.chatBubble = chatBubble
+    self.widescreenMode = widescreenMode
+    self.showUsername = showUsername
+    self.chatDirection = chatDirection
+    self.renderMarkdownInUserMessages = renderMarkdownInUserMessages
+    self.collapseCodeBlocks = collapseCodeBlocks
+    self.expandDetails = expandDetails
+    self.copyFormatted = copyFormatted
+    self.responseAutoCopy = responseAutoCopy
+    self.largeTextAsFile = largeTextAsFile
+    self.imageCompression = imageCompression
+    self.setImageCompressionSize = setImageCompressionSize
+    self.imageCompressionWidth = imageCompressionWidth
+    self.imageCompressionHeight = imageCompressionHeight
+    self.imageCompressionInChannels = imageCompressionInChannels
+    self.responseAutoPlayback = responseAutoPlayback
+    self.speechAutoSend = speechAutoSend
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case titleAutoGenerate
+    case autoFollowUps
+    case autoTags
+    case scrollOnResponseGeneration
+    case scrollOnBranchChange
+    case chatBubble
+    case widescreenMode
+    case showUsername
+    case chatDirection
+    case renderMarkdownInUserMessages
+    case collapseCodeBlocks
+    case expandDetails
+    case copyFormatted
+    case responseAutoCopy
+    case largeTextAsFile
+    case imageCompression
+    case setImageCompressionSize
+    case imageCompressionWidth
+    case imageCompressionHeight
+    case imageCompressionInChannels
+    case responseAutoPlayback
+    case speechAutoSend
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.titleAutoGenerate = try container.decodeIfPresent(Bool.self, forKey: .titleAutoGenerate)
+    self.autoFollowUps = try container.decodeIfPresent(Bool.self, forKey: .autoFollowUps)
+    self.autoTags = try container.decodeIfPresent(Bool.self, forKey: .autoTags)
+    self.scrollOnResponseGeneration = try container.decodeIfPresent(Bool.self, forKey: .scrollOnResponseGeneration)
+    self.scrollOnBranchChange = try container.decodeIfPresent(Bool.self, forKey: .scrollOnBranchChange)
+    self.chatBubble = try container.decodeIfPresent(Bool.self, forKey: .chatBubble)
+    self.widescreenMode = try container.decodeIfPresent(Bool.self, forKey: .widescreenMode)
+    self.showUsername = try container.decodeIfPresent(Bool.self, forKey: .showUsername)
+    self.chatDirection = try container.decodeIfPresent(ChatTextDirectionDto.self, forKey: .chatDirection)
+    self.renderMarkdownInUserMessages = try container.decodeIfPresent(Bool.self, forKey: .renderMarkdownInUserMessages)
+    self.collapseCodeBlocks = try container.decodeIfPresent(Bool.self, forKey: .collapseCodeBlocks)
+    self.expandDetails = try container.decodeIfPresent(Bool.self, forKey: .expandDetails)
+    self.copyFormatted = try container.decodeIfPresent(Bool.self, forKey: .copyFormatted)
+    self.responseAutoCopy = try container.decodeIfPresent(Bool.self, forKey: .responseAutoCopy)
+    self.largeTextAsFile = try container.decodeIfPresent(Bool.self, forKey: .largeTextAsFile)
+    self.imageCompression = try container.decodeIfPresent(Bool.self, forKey: .imageCompression)
+    self.setImageCompressionSize = try container.decodeIfPresent(Bool.self, forKey: .setImageCompressionSize) ?? false
+    self.imageCompressionWidth = try container.decodeIfPresent(Int.self, forKey: .imageCompressionWidth)
+    self.imageCompressionHeight = try container.decodeIfPresent(Int.self, forKey: .imageCompressionHeight)
+    self.imageCompressionInChannels = try container.decodeIfPresent(Bool.self, forKey: .imageCompressionInChannels)
+    self.responseAutoPlayback = try container.decodeIfPresent(Bool.self, forKey: .responseAutoPlayback)
+    self.speechAutoSend = try container.decodeIfPresent(Bool.self, forKey: .speechAutoSend)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.titleAutoGenerate, forKey: .titleAutoGenerate)
+    try container.encodeIfPresent(self.autoFollowUps, forKey: .autoFollowUps)
+    try container.encodeIfPresent(self.autoTags, forKey: .autoTags)
+    try container.encodeIfPresent(self.scrollOnResponseGeneration, forKey: .scrollOnResponseGeneration)
+    try container.encodeIfPresent(self.scrollOnBranchChange, forKey: .scrollOnBranchChange)
+    try container.encodeIfPresent(self.chatBubble, forKey: .chatBubble)
+    try container.encodeIfPresent(self.widescreenMode, forKey: .widescreenMode)
+    try container.encodeIfPresent(self.showUsername, forKey: .showUsername)
+    try container.encodeIfPresent(self.chatDirection, forKey: .chatDirection)
+    try container.encodeIfPresent(self.renderMarkdownInUserMessages, forKey: .renderMarkdownInUserMessages)
+    try container.encodeIfPresent(self.collapseCodeBlocks, forKey: .collapseCodeBlocks)
+    try container.encodeIfPresent(self.expandDetails, forKey: .expandDetails)
+    try container.encodeIfPresent(self.copyFormatted, forKey: .copyFormatted)
+    try container.encodeIfPresent(self.responseAutoCopy, forKey: .responseAutoCopy)
+    try container.encodeIfPresent(self.largeTextAsFile, forKey: .largeTextAsFile)
+    try container.encodeIfPresent(self.imageCompression, forKey: .imageCompression)
+    try container.encode(self.setImageCompressionSize, forKey: .setImageCompressionSize)
+    try container.encodeIfPresent(self.imageCompressionWidth, forKey: .imageCompressionWidth)
+    try container.encodeIfPresent(self.imageCompressionHeight, forKey: .imageCompressionHeight)
+    try container.encodeIfPresent(self.imageCompressionInChannels, forKey: .imageCompressionInChannels)
+    try container.encodeIfPresent(self.responseAutoPlayback, forKey: .responseAutoPlayback)
+    try container.encodeIfPresent(self.speechAutoSend, forKey: .speechAutoSend)
+  }
+}
+
 /// Where a reading is: the phone's `TtsPlaybackStatus`.
 public enum SpeechStatus: Codable, Hashable, Sendable {
   case idle
@@ -38053,6 +38668,24 @@ public enum Methods {
     public typealias Result = ConduitProtocol.AccountSettingsDto
   }
 
+  /// The Open WebUI account's Interface settings kept on its server (auto-
+  /// generation, display, rendering, copying, input and voice switches);
+  /// `settings.interfaceChanged` follows a change.
+  ///
+  /// `settings.interface`: no params -> InterfaceSettingsDto.
+  public enum SettingsInterface: ConduitMethod {
+    public static let name = "settings.interface"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.InterfaceSettingsDto
+  }
+
+  /// `settings.setInterface`: InterfaceSettingsPatch -> InterfaceSettingsDto.
+  public enum SettingsSetInterface: ConduitMethod {
+    public static let name = "settings.setInterface"
+    public typealias Params = ConduitProtocol.InterfaceSettingsPatch
+    public typealias Result = ConduitProtocol.InterfaceSettingsDto
+  }
+
   /// A model's own system prompt on the server (Prompt Overrides).
   ///
   /// `settings.modelPrompt`: ModelPromptRef -> ModelPrompt.
@@ -38630,6 +39263,16 @@ public enum Methods {
     public static let name = "folders.draftModel"
     public typealias Params = ConduitProtocol.FolderRef
     public typealias Result = ConduitProtocol.FolderDraftModel
+  }
+
+  /// What a folder's page shows beside its settings: its automations, the
+  /// people in its chats and its tags, each with counts.
+  ///
+  /// `folders.overview`: FolderRef -> FolderOverview.
+  public enum FoldersOverview: ConduitMethod {
+    public static let name = "folders.overview"
+    public typealias Params = ConduitProtocol.FolderRef
+    public typealias Result = ConduitProtocol.FolderOverview
   }
 
   /// Pins or unpins it.
@@ -41495,6 +42138,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "settings.set", params: "AppSettingsPatch", result: "AppSettingsDto"),
   MethodSpec(name: "settings.getAccount", params: nil, result: "AccountSettingsDto"),
   MethodSpec(name: "settings.setAccount", params: "AccountSettingsPatch", result: "AccountSettingsDto"),
+  MethodSpec(name: "settings.interface", params: nil, result: "InterfaceSettingsDto"),
+  MethodSpec(name: "settings.setInterface", params: "InterfaceSettingsPatch", result: "InterfaceSettingsDto"),
   MethodSpec(name: "settings.modelPrompt", params: "ModelPromptRef", result: "ModelPrompt"),
   MethodSpec(name: "settings.setModelPrompt", params: "ModelPromptEdit", result: "ModelPrompt"),
   MethodSpec(name: "settings.quickPills", params: nil, result: "QuickPillOptions"),
@@ -41561,6 +42206,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "folders.get", params: "FolderRef", result: "FolderSettings"),
   MethodSpec(name: "folders.update", params: "FolderUpdate", result: "FolderSettings"),
   MethodSpec(name: "folders.draftModel", params: "FolderRef", result: "FolderDraftModel"),
+  MethodSpec(name: "folders.overview", params: "FolderRef", result: "FolderOverview"),
   MethodSpec(name: "chats.setPinned", params: "SetChatFlag", result: "ChatList"),
   MethodSpec(name: "chats.setArchived", params: "SetChatFlag", result: "ChatList"),
   MethodSpec(name: "chats.delete", params: "ChatRef", result: "ChatList"),
@@ -41967,6 +42613,9 @@ public enum EventNames {
   /// Core's `AppSettings` changed, from any window or the daemon itself.
   /// No payload; `settings.get` says what they are now.
   public static let settingsChanged = "settings.changed"
+  /// The account's Interface settings changed from a window. No payload;
+  /// `settings.interface` says what they are now.
+  public static let settingsInterfaceChanged = "settings.interfaceChanged"
   /// The notification settings changed (`notifications.get` says how), from
   /// any window, the server's mirror or the daemon itself. No payload.
   public static let notificationsChanged = "notifications.changed"
@@ -42068,6 +42717,7 @@ public let eventSpecs: [EventSpec] = [
   EventSpec(name: "terminal.displayFile", payload: "TerminalDisplayFile", scoped: true),
   EventSpec(name: "terminal.changed", payload: "TerminalChanged", scoped: false),
   EventSpec(name: "settings.changed", payload: nil, scoped: false),
+  EventSpec(name: "settings.interfaceChanged", payload: nil, scoped: false),
   EventSpec(name: "notifications.changed", payload: nil, scoped: false),
   EventSpec(name: "notifications.answered", payload: "AnswerNotice", scoped: false),
   EventSpec(name: "queue.changed", payload: "QueueState", scoped: true),
@@ -42239,6 +42889,11 @@ public enum ConduitEvent: Equatable, Sendable {
   ///
   /// `settings.changed`.
   case settingsChanged
+  /// The account's Interface settings changed from a window. No payload;
+  /// `settings.interface` says what they are now.
+  ///
+  /// `settings.interfaceChanged`.
+  case settingsInterfaceChanged
   /// The notification settings changed (`notifications.get` says how), from
   /// any window, the server's mirror or the daemon itself. No payload.
   ///
@@ -42388,6 +43043,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case EventNames.terminalDisplayFile: return .terminalDisplayFile(try payload.decode(TerminalDisplayFile.self))
     case EventNames.terminalChanged: return .terminalChanged(try payload.decode(TerminalChanged.self))
     case EventNames.settingsChanged: return .settingsChanged
+    case EventNames.settingsInterfaceChanged: return .settingsInterfaceChanged
     case EventNames.notificationsChanged: return .notificationsChanged
     case EventNames.notificationsAnswered: return .notificationsAnswered(try payload.decode(AnswerNotice.self))
     case EventNames.queueChanged: return .queueChanged(try payload.decode(QueueState.self))
@@ -42447,6 +43103,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case .terminalDisplayFile: return EventNames.terminalDisplayFile
     case .terminalChanged: return EventNames.terminalChanged
     case .settingsChanged: return EventNames.settingsChanged
+    case .settingsInterfaceChanged: return EventNames.settingsInterfaceChanged
     case .notificationsChanged: return EventNames.notificationsChanged
     case .notificationsAnswered: return EventNames.notificationsAnswered
     case .queueChanged: return EventNames.queueChanged
@@ -42516,6 +43173,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case .terminalDisplayFile(let payload): return try JSONValue(encoding: payload)
     case .terminalChanged(let payload): return try JSONValue(encoding: payload)
     case .settingsChanged: return .object([:])
+    case .settingsInterfaceChanged: return .object([:])
     case .notificationsChanged: return .object([:])
     case .notificationsAnswered(let payload): return try JSONValue(encoding: payload)
     case .queueChanged(let payload): return try JSONValue(encoding: payload)
@@ -42763,15 +43421,19 @@ public enum Conformance {
     "ExternalAuthCompletion",
     "FetchUrl",
     "FetchedUrl",
+    "FolderAutomationDto",
     "FolderContents",
     "FolderCreated",
     "FolderDraftModel",
     "FolderIconChoice",
     "FolderKnowledgeItem",
     "FolderModelChoice",
+    "FolderOverview",
+    "FolderParticipantDto",
     "FolderRef",
     "FolderSettings",
     "FolderSummary",
+    "FolderTagCountDto",
     "FolderUpdate",
     "ForkChat",
     "GeneratedTitle",
@@ -42890,6 +43552,8 @@ public enum Conformance {
     "IntentChatsQuery",
     "IntentLink",
     "IntentLinkResult",
+    "InterfaceSettingsDto",
+    "InterfaceSettingsPatch",
     "KnowledgeList",
     "KnowledgeQuery",
     "KnowledgeSummary",
@@ -43433,15 +44097,19 @@ public enum Conformance {
     case "ExternalAuthCompletion": return try json.roundTrip(ExternalAuthCompletion.self)
     case "FetchUrl": return try json.roundTrip(FetchUrl.self)
     case "FetchedUrl": return try json.roundTrip(FetchedUrl.self)
+    case "FolderAutomationDto": return try json.roundTrip(FolderAutomationDto.self)
     case "FolderContents": return try json.roundTrip(FolderContents.self)
     case "FolderCreated": return try json.roundTrip(FolderCreated.self)
     case "FolderDraftModel": return try json.roundTrip(FolderDraftModel.self)
     case "FolderIconChoice": return try json.roundTrip(FolderIconChoice.self)
     case "FolderKnowledgeItem": return try json.roundTrip(FolderKnowledgeItem.self)
     case "FolderModelChoice": return try json.roundTrip(FolderModelChoice.self)
+    case "FolderOverview": return try json.roundTrip(FolderOverview.self)
+    case "FolderParticipantDto": return try json.roundTrip(FolderParticipantDto.self)
     case "FolderRef": return try json.roundTrip(FolderRef.self)
     case "FolderSettings": return try json.roundTrip(FolderSettings.self)
     case "FolderSummary": return try json.roundTrip(FolderSummary.self)
+    case "FolderTagCountDto": return try json.roundTrip(FolderTagCountDto.self)
     case "FolderUpdate": return try json.roundTrip(FolderUpdate.self)
     case "ForkChat": return try json.roundTrip(ForkChat.self)
     case "GeneratedTitle": return try json.roundTrip(GeneratedTitle.self)
@@ -43560,6 +44228,8 @@ public enum Conformance {
     case "IntentChatsQuery": return try json.roundTrip(IntentChatsQuery.self)
     case "IntentLink": return try json.roundTrip(IntentLink.self)
     case "IntentLinkResult": return try json.roundTrip(IntentLinkResult.self)
+    case "InterfaceSettingsDto": return try json.roundTrip(InterfaceSettingsDto.self)
+    case "InterfaceSettingsPatch": return try json.roundTrip(InterfaceSettingsPatch.self)
     case "KnowledgeList": return try json.roundTrip(KnowledgeList.self)
     case "KnowledgeQuery": return try json.roundTrip(KnowledgeQuery.self)
     case "KnowledgeSummary": return try json.roundTrip(KnowledgeSummary.self)

@@ -1,0 +1,99 @@
+import 'package:checks/checks.dart';
+import 'package:conduit_core/models/interface_settings.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/testing.dart';
+import 'package:test/test.dart';
+
+ApiService _api(FakeUserSettingsServer server) {
+  final api = ApiService(
+    serverConfig: const ServerConfig(
+      id: 'interface-settings',
+      name: 'Interface settings',
+      url: 'https://example.test',
+    ),
+    workerManager: WorkerManager(),
+    authToken: 'account-a',
+  );
+  api.dio.httpClientAdapter = server;
+  return api;
+}
+
+void main() {
+  test('Interface switches are saved under ui where the web client keeps '
+      'them, nested title.auto keeping the rest of title and ui', () async {
+    final server = FakeUserSettingsServer(<String, dynamic>{
+      'ui': <String, dynamic>{
+        'theme': 'dark',
+        'title': <String, dynamic>{'prompt': 'Name it'},
+        'chatBubble': true,
+      },
+    });
+
+    final saved = await _api(server).updateUserInterfaceSettings(
+      const InterfaceSettingsChange(
+        switches: <InterfaceSwitch, bool>{
+          InterfaceSwitch.titleAutoGenerate: false,
+          InterfaceSwitch.autoTags: false,
+          InterfaceSwitch.chatBubble: false,
+        },
+        chatDirection: ChatTextDirection.rightToLeft,
+        imageCompressionSize: (width: 1024, height: null),
+      ),
+    );
+
+    check(server.settings['ui'] as Map<String, dynamic>).deepEquals({
+      'theme': 'dark',
+      'title': {'prompt': 'Name it', 'auto': false},
+      'chatBubble': false,
+      'autoTags': false,
+      'chatDirection': 'RTL',
+      'imageCompressionSize': {'width': 1024, 'height': ''},
+    });
+    check(saved[InterfaceSwitch.titleAutoGenerate]).isFalse();
+    check(saved[InterfaceSwitch.autoTags]).isFalse();
+    check(saved[InterfaceSwitch.autoFollowUps]).isTrue();
+    check(saved.chatDirection).equals(ChatTextDirection.rightToLeft);
+    check(saved.imageCompressionSize).equals((width: 1024, height: null));
+  });
+
+  test('the account default parameters are edited in ui.params, keeping '
+      'the model controls and the rest of the settings', () async {
+    final server = FakeUserSettingsServer(<String, dynamic>{
+      'ui': <String, dynamic>{
+        'theme': 'dark',
+        'params': <String, dynamic>{
+          'temperature': 0.2,
+          'seed': 7,
+          'model_controls': <String, dynamic>{
+            'model-a': <String, dynamic>{'effort': 'high'},
+          },
+        },
+      },
+    });
+
+    final params = await _api(server).updateUserDefaultParams(
+      set: const <String, dynamic>{'temperature': 0.9, 'top_p': 0.5},
+      remove: const <String>['seed'],
+    );
+
+    check(server.settings['ui'] as Map<String, dynamic>).deepEquals({
+      'theme': 'dark',
+      'params': {
+        'temperature': 0.9,
+        'top_p': 0.5,
+        'model_controls': {
+          'model-a': {'effort': 'high'},
+        },
+      },
+    });
+    check(params).deepEquals({
+      'temperature': 0.9,
+      'top_p': 0.5,
+      'model_controls': {
+        'model-a': {'effort': 'high'},
+      },
+    });
+  });
+}

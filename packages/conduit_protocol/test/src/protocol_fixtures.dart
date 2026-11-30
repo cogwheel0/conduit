@@ -3181,6 +3181,22 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'accountSettingsPatch': const AccountSettingsPatch(
     systemPrompt: 'Answer in plain words.',
   ),
+  'interfaceSettingsDto': const InterfaceSettingsDto(
+    available: true,
+    autoTags: false,
+    chatBubble: false,
+    widescreenMode: true,
+    chatDirection: ChatTextDirectionDto.rightToLeft,
+    imageCompression: true,
+    imageCompressionWidth: 1024,
+    responseAutoPlayback: true,
+  ),
+  'interfaceSettingsPatch': const InterfaceSettingsPatch(
+    autoTags: false,
+    chatDirection: ChatTextDirectionDto.leftToRight,
+    setImageCompressionSize: true,
+    imageCompressionWidth: 800,
+  ),
   'modelPromptRef': const ModelPromptRef(modelId: 'fake-model'),
   'modelPrompt': const ModelPrompt(
     modelId: 'fake-model',
@@ -3660,6 +3676,59 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     chatId: 'chat-1',
     fields: <ChatSettingFieldEdit>[
       ChatSettingFieldEdit(key: 'system', mode: ChatSettingMode.inherit),
+    ],
+  ),
+  'chatSettingsQueryDefaults': const ChatSettingsQuery(
+    modelId: 'fake-model',
+    accountDefaults: true,
+  ),
+  'chatSettingsEditDefaults': const ChatSettingsEdit(
+    accountDefaults: true,
+    fields: <ChatSettingFieldEdit>[
+      ChatSettingFieldEdit(
+        key: 'temperature',
+        mode: ChatSettingMode.custom,
+        text: '0.7',
+      ),
+    ],
+  ),
+  'folderAutomationDto': const FolderAutomationDto(
+    id: 'automation-1',
+    name: 'Morning digest',
+    userName: 'Sam Example',
+    lastRunAt: 1767225600000,
+    lastRunStatus: 'success',
+    nextRunAt: 1767312000000,
+    canEdit: true,
+  ),
+  'folderParticipantDto': const FolderParticipantDto(
+    id: 'user-1',
+    name: 'Sam Example',
+    count: 3,
+    you: true,
+  ),
+  'folderTagCountDto': const FolderTagCountDto(
+    id: 'travel',
+    name: 'Travel',
+    count: 2,
+  ),
+  'folderOverview': const FolderOverview(
+    folderId: 'folder-1',
+    automationsAvailable: true,
+    automations: <FolderAutomationDto>[
+      FolderAutomationDto(
+        id: 'automation-1',
+        name: 'Morning digest',
+        active: false,
+      ),
+    ],
+    participantsAvailable: true,
+    participants: <FolderParticipantDto>[
+      FolderParticipantDto(id: 'user-1', name: 'Sam Example', count: 3),
+    ],
+    tagsAvailable: true,
+    tags: <FolderTagCountDto>[
+      FolderTagCountDto(id: 'travel', name: 'Travel', count: 2),
     ],
   ),
   'valveTarget': const ValveTarget(
@@ -5538,6 +5607,8 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'appSettingsPatch': AppSettingsPatch.fromJson,
       'accountSettingsDto': AccountSettingsDto.fromJson,
       'accountSettingsPatch': AccountSettingsPatch.fromJson,
+      'interfaceSettingsDto': InterfaceSettingsDto.fromJson,
+      'interfaceSettingsPatch': InterfaceSettingsPatch.fromJson,
       'modelPromptRef': ModelPromptRef.fromJson,
       'modelPrompt': ModelPrompt.fromJson,
       'modelPromptEdit': ModelPromptEdit.fromJson,
@@ -5595,6 +5666,12 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'chatSettingsState': ChatSettingsState.fromJson,
       'chatSettingFieldEdit': ChatSettingFieldEdit.fromJson,
       'chatSettingsEdit': ChatSettingsEdit.fromJson,
+      'chatSettingsQueryDefaults': ChatSettingsQuery.fromJson,
+      'chatSettingsEditDefaults': ChatSettingsEdit.fromJson,
+      'folderAutomationDto': FolderAutomationDto.fromJson,
+      'folderParticipantDto': FolderParticipantDto.fromJson,
+      'folderTagCountDto': FolderTagCountDto.fromJson,
+      'folderOverview': FolderOverview.fromJson,
       'valveTarget': ValveTarget.fromJson,
       'valveTargetsQuery': ValveTargetsQuery.fromJson,
       'valveTargets': ValveTargets.fromJson,

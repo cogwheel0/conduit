@@ -1,0 +1,110 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/testing.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+/// `settings.interface` and `settings.setInterface` over an Open WebUI
+/// account whose settings document lives in memory.
+void main() {
+  test('the Interface settings are read from and written to the '
+      "account's ui, and every window is told", () async {
+    final server = FakeUserSettingsServer(<String, dynamic>{
+      'ui': <String, dynamic>{
+        'theme': 'dark',
+        'chatBubble': false,
+        'title': <String, dynamic>{'auto': false},
+      },
+    });
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'interface',
+        name: 'Interface',
+        url: 'https://example.test',
+      ),
+      workerManager: WorkerManager(),
+      authToken: 'account-a',
+    );
+    api.dio.httpClientAdapter = server;
+    final container = ProviderContainer(
+      overrides: [apiServiceProvider.overrideWith((ref) => api)],
+    );
+    addTearDown(container.dispose);
+    final events = EventBus();
+    final told = Completer<void>();
+    events.attach('window', (envelope) {
+      if (envelope.event == ConduitEvents.settingsInterfaceChanged &&
+          !told.isCompleted) {
+        told.complete();
+      }
+    });
+    final settings = CoreSettingsService(container, events: events);
+    addTearDown(settings.dispose);
+
+    final read = await settings.interface();
+    expect(read.available, isTrue);
+    expect(read.chatBubble, isFalse);
+    expect(read.titleAutoGenerate, isFalse);
+    expect(read.autoTags, isTrue);
+    expect(read.chatDirection, ChatTextDirectionDto.auto);
+
+    final saved = await settings.setInterface(
+      const InterfaceSettingsPatch(
+        autoTags: false,
+        widescreenMode: true,
+        chatDirection: ChatTextDirectionDto.rightToLeft,
+        responseAutoPlayback: true,
+        setImageCompressionSize: true,
+        imageCompressionWidth: 1024,
+      ),
+    );
+    await told.future;
+
+    expect(server.settings['ui'], <String, dynamic>{
+      'theme': 'dark',
+      'chatBubble': false,
+      'title': <String, dynamic>{'auto': false},
+      'autoTags': false,
+      'widescreenMode': true,
+      'chatDirection': 'RTL',
+      'responseAutoPlayback': true,
+      'imageCompressionSize': <String, dynamic>{'width': 1024, 'height': ''},
+    });
+    expect(saved.autoTags, isFalse);
+    expect(saved.widescreenMode, isTrue);
+    expect(saved.chatDirection, ChatTextDirectionDto.rightToLeft);
+    expect(saved.imageCompressionWidth, 1024);
+    expect(saved.imageCompressionHeight, isNull);
+    expect(await settings.interface(), saved);
+  });
+
+  test('without an Open WebUI account they do not apply, and a change is '
+      'refused', () async {
+    final container = ProviderContainer(
+      overrides: [apiServiceProvider.overrideWith((ref) => null)],
+    );
+    addTearDown(container.dispose);
+    final settings = CoreSettingsService(container);
+
+    expect((await settings.interface()).available, isFalse);
+    await expectLater(
+      settings.setInterface(const InterfaceSettingsPatch(autoTags: false)),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.unauthenticated,
+        ),
+      ),
+    );
+  });
+}

@@ -161,6 +161,72 @@ mixin _UserSettingsApi on _ApiServiceBase {
     });
   }
 
+  /// Writes [change] into the account's Interface settings, under `ui` where
+  /// the web client keeps them, and returns them as the server then has
+  /// them, with [serverDefaults] filling what the account has not set.
+  Future<InterfaceSettings> updateUserInterfaceSettings(
+    InterfaceSettingsChange change, {
+    Map<String, dynamic>? serverDefaults,
+  }) {
+    final authSnapshot = captureAuthSnapshot();
+    return serializeUserSettingsMutation(() async {
+      final settings = _deepCloneJsonMap(
+        await getUserSettings(authSnapshot: authSnapshot),
+      );
+      final ui = _coerceJsonMap(settings['ui']) ?? <String, dynamic>{};
+      settings['ui'] = change.applyTo(ui);
+      _traceApi('Updating user interface settings');
+      final response = await _postUserSettings(
+        settings,
+        authSnapshot: authSnapshot,
+      );
+      return InterfaceSettings.fromUserSettings(
+        _coerceResponseMap(response.data) ?? settings,
+        serverDefaults: serverDefaults,
+      );
+    });
+  }
+
+  /// Edits the account's default parameters for every chat (`ui.params`,
+  /// which the web client's Advanced Parameters edit and every turn sends
+  /// under its chat's own): [set] keys are written, [remove] keys go back to
+  /// the model's default. Keys neither names, the model controls among
+  /// them, stay as stored. Returns `ui.params` as the server then has it.
+  Future<Map<String, dynamic>> updateUserDefaultParams({
+    Map<String, dynamic> set = const <String, dynamic>{},
+    List<String> remove = const <String>[],
+  }) {
+    final authSnapshot = captureAuthSnapshot();
+    return serializeUserSettingsMutation(() async {
+      final settings = _deepCloneJsonMap(
+        await getUserSettings(authSnapshot: authSnapshot),
+      );
+      final ui = _coerceJsonMap(settings['ui']) ?? <String, dynamic>{};
+      final params = <String, dynamic>{
+        ...?_coerceJsonMap(ui['params']),
+        ...set,
+      };
+      for (final key in remove) {
+        params.remove(key);
+      }
+      ui['params'] = params;
+      settings['ui'] = ui;
+      _traceApi('Updating user default params');
+      final response = await _postUserSettings(
+        settings,
+        authSnapshot: authSnapshot,
+      );
+      final saved = _coerceResponseMap(response.data) ?? settings;
+      return _coerceJsonMap(_coerceJsonMap(saved['ui'])?['params']) ??
+          <String, dynamic>{};
+    });
+  }
+
+  /// The server's Interface defaults for every user and its limit on
+  /// attached pictures, from `/api/config`; none when it cannot be read.
+  Future<ServerInterfaceDefaults> getServerInterfaceDefaults() async =>
+      ServerInterfaceDefaults.fromConfig(await _loadPromptSuggestionConfig());
+
   /// Applies [edit] to the personal connection list [kind] and saves it under
   /// `ui`, where Open WebUI's own settings screen keeps it.
   ///
