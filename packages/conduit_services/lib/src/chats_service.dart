@@ -1218,6 +1218,9 @@ final class ChatsService {
       await _pause(const Duration(milliseconds: 300));
       if (!account.isCurrent) return;
       final current = await _current(chatId);
+      // Again after that lookup: the read below goes through whichever
+      // account's client is in charge by then.
+      if (!account.isCurrent) return;
       try {
         final raw = await _api.getChatRaw(current);
         final chat = raw?['chat'];
