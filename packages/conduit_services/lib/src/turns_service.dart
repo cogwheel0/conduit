@@ -532,7 +532,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         stale == null ||
         stale.revision != revision ||
         stale.connection != connection ||
-        _hermes?.connection.current != connection ||
+        _hermes?.connection.gateway != connection ||
         session.scope.isDisposed ||
         session.claims > 0 ||
         session.deleting ||
@@ -552,11 +552,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
     final stale = session.staleHermes;
     final hermes = _hermes;
     if (stale == null || hermes == null) return;
-    if (hermes.connection.current != stale.connection) {
-      throw HermesConnectionKey.stale(
-        stale.connection,
-        hermes.connection.current,
-      );
+    if (hermes.connection.gateway != stale.connection) {
+      throw HermesConnectionKey.otherGateway();
     }
     final List<ChatMessage> read;
     try {
@@ -569,11 +566,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
       );
     }
     if (session.staleHermes != stale) return;
-    if (hermes.connection.current != stale.connection) {
-      throw HermesConnectionKey.stale(
-        stale.connection,
-        hermes.connection.current,
-      );
+    if (hermes.connection.gateway != stale.connection) {
+      throw HermesConnectionKey.otherGateway();
     }
     if (!session.scope.isDisposed) {
       session.scope.container
@@ -1336,7 +1330,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       _refuseReadOnlyHermes(_hermes, sessionId);
       claim = await _requireIdle(session);
       account.require('the last turn was undone');
-      final began = _hermes.connection.current;
+      final began = _hermes.connection.gateway;
       final bool undone;
       try {
         undone = await undoLastHermesTurn(session.scope.container);
@@ -1348,6 +1342,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             sessionId: sessionId,
             began: began,
           );
+          throw _hermesOutcomeUnknownError(error);
         }
         rethrow;
       }
@@ -1379,6 +1374,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
   static bool _hermesOutcomeUnknown(Object error) =>
       error is HermesDesktopRpcException && error.deliveryAmbiguous;
 
+  /// What the window is told of [error], an outcome not known
+  /// ([_hermesOutcomeUnknown]): marked so (`reason: outcomeUnknown`), so it
+  /// says the change may have been made rather than that it failed.
+  static RpcError _hermesOutcomeUnknownError(Object error) => RpcError(
+    code: ConduitErrorCodes.connectionFailed,
+    args: const <String, String>{'reason': 'outcomeUnknown'},
+    debugMessage: error is HermesDesktopRpcException ? error.message : '$error',
+  );
+
   /// A change to the history of Hermes chat [chatId] (session [sessionId]),
   /// asked of connection [began], that the gateway may have made: what the
   /// chat holds is no longer current. The scope is stale, as after a
@@ -1394,7 +1398,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }) {
     final hermes = _hermes;
     if (hermes == null) return;
-    final current = hermes.connection.current == began;
+    final current = hermes.connection.gateway == began;
     if (current) {
       session.ended = null;
       hermes.forget(
@@ -1468,7 +1472,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       account.require('the checkpoint was restored');
       // The connection the restore went to: the chat is read again only
       // from it.
-      final began = hermes.connection.current;
+      final began = hermes.connection.gateway;
       final HermesCheckpointRestored result;
       try {
         result = await hermes.restoreCheckpoint(request);
@@ -1480,12 +1484,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
             sessionId: sessionId,
             began: began,
           );
+          throw _hermesOutcomeUnknownError(error);
         }
         rethrow;
       }
       if (result.success &&
           result.historyRemoved > 0 &&
-          hermes.connection.current != began) {
+          hermes.connection.gateway != began) {
         // Another connection since: nothing of its is forgotten or
         // announced. This scope's copy is its own connection's, and stale.
         if (!session.scope.isDisposed) {
@@ -1506,10 +1511,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
         session.ended = null;
         hermes.forget(sessionId, latest: session.scope.messages);
         var refreshed = false;
-        if (hermes.connection.current == began) {
+        if (hermes.connection.gateway == began) {
           try {
             final read = await hermes.transcript(sessionId, reload: true);
-            if (hermes.connection.current == began &&
+            if (hermes.connection.gateway == began &&
                 !session.scope.isDisposed) {
               session.scope.container
                   .read(chatMessagesProvider.notifier)
@@ -4249,10 +4254,23 @@ final class TurnsService implements ChatTurns, AddressReplies {
       existing.holds++;
       return existing;
     }
-    // Another request is opening this chat: one scope, held by both, so a
-    // window and a change to the chat (a restore) act on the same copy.
-    if (_opening[chatId] case final opening?) {
-      final session = await opening;
+    // Another request is opening this chat, for the account still in
+    // charge: one scope, held by both, so a window and a change to the chat
+    // (a restore) act on the same copy. One opened for an account no longer
+    // in charge is never joined: its outcome is that account's.
+    if (_opening[chatId] case final opening? when opening.account.isCurrent) {
+      final _ChatSession session;
+      try {
+        session = await opening.open;
+      } on Object {
+        // Refused for the opener's account, gone since: this request, of
+        // the account in charge now, opens the chat itself. Any other
+        // failure (the chat could not be read) is this request's too.
+        if (!opening.account.isCurrent && account.isCurrent) {
+          return _sessionFor(chatId, account: account, follow: false);
+        }
+        rethrow;
+      }
       account.require('the chat opened');
       if (session.scope.isDisposed) {
         return _sessionFor(chatId, account: account, follow: false);
@@ -4262,17 +4280,19 @@ final class TurnsService implements ChatTurns, AddressReplies {
       return session;
     }
     final open = _openSession(chatId, account);
-    _opening[chatId] = open;
+    final opening = (open: open, account: account);
+    _opening[chatId] = opening;
     try {
       return await open;
     } finally {
-      if (identical(_opening[chatId], open)) _opening.remove(chatId);
+      if (identical(_opening[chatId], opening)) _opening.remove(chatId);
     }
   }
 
-  /// Chats a scope is being opened for now, by the id they were asked by.
-  final Map<String, Future<_ChatSession>> _opening =
-      <String, Future<_ChatSession>>{};
+  /// Chats a scope is being opened for now, by the id they were asked by,
+  /// with the account each is opened for.
+  final Map<String, ({Future<_ChatSession> open, AccountScope account})>
+  _opening = <String, ({Future<_ChatSession> open, AccountScope account})>{};
 
   /// Opens [chatId]'s scope ([_sessionFor]), held once by the caller.
   Future<_ChatSession> _openSession(

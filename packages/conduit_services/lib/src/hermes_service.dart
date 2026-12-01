@@ -586,6 +586,7 @@ final class HermesService {
     final service = _container.read(hermesApiServiceProvider);
     if (service == null) return;
     final generation = _serverGeneration;
+    final changes = _rowChanges[sessionId] ?? 0;
     final Map<String, dynamic>? row;
     try {
       row = await service.getSession(sessionId);
@@ -600,7 +601,10 @@ final class HermesService {
     if (generation != _serverGeneration ||
         !identical(_container.read(hermesApiServiceProvider), service) ||
         // Listed by the page meanwhile: that row is the gateway's.
-        (_known.containsKey(sessionId) && !_opened.contains(sessionId))) {
+        (_known.containsKey(sessionId) && !_opened.contains(sessionId)) ||
+        // Deleted, hidden, archived or renamed meanwhile: what was read is
+        // older than that, and never kept.
+        (_rowChanges[sessionId] ?? 0) != changes) {
       return;
     }
     if (row == null) {
@@ -618,6 +622,13 @@ final class HermesService {
     _readOnScreen(summary);
     _announce();
   }
+
+  /// How often each session was changed here (deleted, hidden, archived,
+  /// pinned, marked, renamed), counted as each change begins and as it
+  /// lands: a row read meanwhile is older than the change.
+  final Map<String, int> _rowChanges = <String, int>{};
+
+  void _rowChanged(String id) => _rowChanges[id] = (_rowChanges[id] ?? 0) + 1;
 
   /// Whether [session] is read because it is on screen; reads it on the
   /// gateway when the gateway says otherwise.
@@ -683,74 +694,87 @@ final class HermesService {
   /// through the phone's own list controller (which keeps this device's
   /// way back to a session no Hermes list shows).
   Future<HermesSessions> update(HermesSessionUpdate request) =>
-      _guard(() async {
-        final generation = _serverGeneration;
-        var session = await _summary(request.id);
-        _stillServer(generation);
-        final controller = _sessions();
-        if (request.hidden case final hidden?) {
-          await controller.setHidden(session, hidden);
-          _stillServer(generation);
-          session = session.copyWith(
-            hidden: hidden,
-            pinned: hidden && session.pinned ? false : null,
-          );
-        }
-        if (request.archived case final archived?) {
-          await controller.setArchived(session, archived);
-          _stillServer(generation);
-          session = session.copyWith(
-            archived: archived,
-            pinned: archived && session.pinned ? false : null,
-          );
-        }
-        if (request.pinned case final pinned?) {
-          await controller.setPinned(session, pinned);
-          _stillServer(generation);
-          session = session.copyWith(pinned: pinned);
-        }
-        if (request.unread case final unread?) {
-          if (session.unread == null) {
-            throw const RpcError(
-              code: ConduitErrorCodes.unsupported,
-              debugMessage: 'this Hermes server keeps no read state',
-            );
-          }
-          // Asked of the connection in use now: after each wait, another
-          // connection's gateway is never written to, nor its list filled.
-          final began = connection.current;
-          // A mark made on screen holds until the session is shown again;
-          // a refused one puts back what was there.
-          final markedBefore = _unreadHere.contains(session.id);
-          if (unread && _shown.containsValue(session.id)) {
+      _guard(() => _changingRow(request.id, () => _update(request)));
+
+  /// Runs [change] to session [id]'s row, counted in [_rowChanges] as it
+  /// begins and as it ends.
+  Future<T> _changingRow<T>(String id, Future<T> Function() change) async {
+    _rowChanged(id);
+    try {
+      return await change();
+    } finally {
+      _rowChanged(id);
+    }
+  }
+
+  Future<HermesSessions> _update(HermesSessionUpdate request) async {
+    final generation = _serverGeneration;
+    var session = await _summary(request.id);
+    _stillServer(generation);
+    final controller = _sessions();
+    if (request.hidden case final hidden?) {
+      await controller.setHidden(session, hidden);
+      _stillServer(generation);
+      session = session.copyWith(
+        hidden: hidden,
+        pinned: hidden && session.pinned ? false : null,
+      );
+    }
+    if (request.archived case final archived?) {
+      await controller.setArchived(session, archived);
+      _stillServer(generation);
+      session = session.copyWith(
+        archived: archived,
+        pinned: archived && session.pinned ? false : null,
+      );
+    }
+    if (request.pinned case final pinned?) {
+      await controller.setPinned(session, pinned);
+      _stillServer(generation);
+      session = session.copyWith(pinned: pinned);
+    }
+    if (request.unread case final unread?) {
+      if (session.unread == null) {
+        throw const RpcError(
+          code: ConduitErrorCodes.unsupported,
+          debugMessage: 'this Hermes server keeps no read state',
+        );
+      }
+      // Asked of the connection in use now: after each wait, another
+      // connection's gateway is never written to, nor its list filled.
+      final began = connection.current;
+      // A mark made on screen holds until the session is shown again;
+      // a refused one puts back what was there.
+      final markedBefore = _unreadHere.contains(session.id);
+      if (unread && _shown.containsValue(session.id)) {
+        _unreadHere.add(session.id);
+      } else if (!unread) {
+        _unreadHere.remove(session.id);
+      }
+      try {
+        // An automatic read still out lands first, or it would undo a
+        // Mark as Unread made after it.
+        await _reading[session.id];
+        connection.stillCurrent(began);
+        await controller.setUnread(session, unread);
+        connection.stillCurrent(began);
+      } on Object {
+        if (connection.current == began) {
+          if (markedBefore) {
             _unreadHere.add(session.id);
-          } else if (!unread) {
+          } else {
             _unreadHere.remove(session.id);
           }
-          try {
-            // An automatic read still out lands first, or it would undo a
-            // Mark as Unread made after it.
-            await _reading[session.id];
-            connection.stillCurrent(began);
-            await controller.setUnread(session, unread);
-            connection.stillCurrent(began);
-          } on Object {
-            if (connection.current == began) {
-              if (markedBefore) {
-                _unreadHere.add(session.id);
-              } else {
-                _unreadHere.remove(session.id);
-              }
-            }
-            rethrow;
-          }
-          session = session.copyWith(unread: unread);
         }
-        _stillServer(generation);
-        _known[session.id] = session;
-        _announce();
-        return sessions();
-      });
+        rethrow;
+      }
+      session = session.copyWith(unread: unread);
+    }
+    _stillServer(generation);
+    _known[session.id] = session;
+    _announce();
+    return sessions();
+  }
 
   /// The sessions hidden from every list, newest first: Hidden Chats.
   Future<HermesSessions> hidden() => _guard(() async {
@@ -796,7 +820,10 @@ final class HermesService {
         ));
   }
 
-  Future<HermesSessions> rename(HermesRename request) => _guard(() async {
+  Future<HermesSessions> rename(HermesRename request) =>
+      _guard(() => _changingRow(request.id, () => _rename(request)));
+
+  Future<HermesSessions> _rename(HermesRename request) async {
     final generation = _serverGeneration;
     final title = request.title.trim();
     await _sessions().rename(request.id, title);
@@ -807,9 +834,12 @@ final class HermesService {
     }
     _announce();
     return sessions();
-  });
+  }
 
-  Future<HermesSessions> delete(String id) => _guard(() async {
+  Future<HermesSessions> delete(String id) =>
+      _guard(() => _changingRow(id, () => _delete(id)));
+
+  Future<HermesSessions> _delete(String id) async {
     final generation = _serverGeneration;
     final deleted = await _sessions().delete(id);
     // Refused because another connection came into use: nothing of the
@@ -830,7 +860,7 @@ final class HermesService {
     _running.remove(id);
     _announce();
     return sessions();
-  });
+  }
 
   /// A read-only session's chat [request.chatId], continued in a session
   /// this app owns; answers with it, to open. Continue Here is Hermes's

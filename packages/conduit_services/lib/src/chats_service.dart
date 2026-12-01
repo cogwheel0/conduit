@@ -571,7 +571,7 @@ final class ChatsService {
       if (open != null && open.isNotEmpty) {
         messages = open;
       } else {
-        final connection = hermes.connection.current;
+        final connection = hermes.connection.gateway;
         final revision = turns?.staleHermesRevision(id);
         messages = await hermes.transcript(sessionId);
         if (revision != null) {
