@@ -326,7 +326,7 @@ void main() {
         find.byKey(const ValueKey('assistant-response-overflow-button')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Share...'));
+      await tester.tap(find.text('Share…'));
       await tester.pumpAndSettle();
     }
 
@@ -439,7 +439,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         check(find.text('Delete').evaluate()).isNotEmpty();
-        check(find.text('Share...').evaluate()).isEmpty();
+        check(find.text('Share…').evaluate()).isEmpty();
       });
     }
 
@@ -1373,7 +1373,7 @@ void main() {
         name: 'puts the everyday actions in a row of icons',
         inline: ['copy'],
         sections: [
-          'palette: Listen, Regenerate, Share...',
+          'palette: Listen, Regenerate, Share…',
           'inline: Info',
           'inline: Delete',
         ],
@@ -1381,7 +1381,7 @@ void main() {
       (
         name: 'lists a lone everyday action with its group',
         inline: null,
-        sections: ['inline: Info, Share...', 'inline: Delete'],
+        sections: ['inline: Info, Share…', 'inline: Delete'],
       ),
       (
         name: 'puts what makes another answer before what reads this one',

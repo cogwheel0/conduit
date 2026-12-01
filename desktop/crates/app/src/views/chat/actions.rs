@@ -437,6 +437,17 @@ mod tests {
         assert_eq!(copied.as_deref(), Some("Speckled glaze"));
     }
 
+    /// Delete…'s question counts one message as one.
+    #[test]
+    fn the_delete_question_says_one_message_or_several() {
+        let l10n = crate::l10n::L10n::new("en");
+        assert_eq!(l10n.delete_messages_message(1), "Delete 1 message?");
+        assert_eq!(l10n.delete_messages_message(3), "Delete 3 messages?");
+        let de = crate::l10n::L10n::new("de");
+        assert_eq!(de.delete_messages_message(1), "1 Nachricht löschen?");
+        assert_eq!(de.delete_messages_message(2), "2 Nachrichten löschen?");
+    }
+
     fn ids(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
     }

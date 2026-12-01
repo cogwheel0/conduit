@@ -244,7 +244,7 @@
   "slovak": "Slovenčina",
   "polish": "Polonais",
   "deleteMessagesTitle": "Supprimer les messages",
-  "deleteMessagesMessage": "Supprimer {count} messages ?",
+  "deleteMessagesMessage": "{count, plural, =1{Supprimer 1 message ?} other{Supprimer {count} messages ?}}",
   "@deleteMessagesMessage": {
     "placeholders": {
       "count": {
@@ -1445,7 +1445,7 @@
   "@sharedChatCopied": {
     "description": "Snackbar shown after copying a shared chat URL."
   },
-  "shareSystemSheet": "Partager...",
+  "shareSystemSheet": "Partager…",
   "@shareSystemSheet": {
     "description": "Button label to open the platform share sheet."
   },
