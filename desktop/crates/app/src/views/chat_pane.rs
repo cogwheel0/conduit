@@ -1249,7 +1249,8 @@ impl ChatPane {
         }
         let rpc = self.stores.connection.read(cx).rpc();
         let subscribe = self.subscribe_hook();
-        let store = cx.new(|cx| ChatStore::new(rpc, subscribe, id, cx));
+        let store = cx.new(|cx| ChatStore::new(rpc, subscribe, id.clone(), cx));
+        ActedAnswers::track(id, &store, cx);
         let switches = ComposerStore::switches_reader(self.composer_store.downgrade());
         store.update(cx, |s, _| s.set_switches(switches));
         let host = RowHost {
@@ -3074,11 +3075,10 @@ impl ChatPane {
         // Once per answer and words: a second window's telling, or one
         // replayed, has the same words; an answer resumed under its id has
         // new ones.
-        if !cx.default_global::<ActedAnswers>().0.insert((
-            chat_id.clone(),
-            message_id.clone(),
-            text.clone(),
-        )) {
+        if !cx
+            .default_global::<ActedAnswers>()
+            .insert(&chat_id, &message_id, &text)
+        {
             return;
         }
         if interface.response_auto_copy {
@@ -4343,12 +4343,56 @@ struct Waiting {
 }
 
 /// The finished answers Auto-Copy and Auto-Playback acted on, by chat,
-/// answer and words: a chat shown in two windows has two stores, and each
-/// tells the answer.
+/// answer and a hash of the words: a chat shown in two windows has two
+/// stores, and each tells the answer. A chat's are let go once no window
+/// has it open (its last store is released), as nothing tells its answers
+/// again until one opens it.
 #[derive(Default)]
-struct ActedAnswers(std::collections::HashSet<(String, String, String)>);
+struct ActedAnswers(std::collections::HashMap<String, ActedInChat>);
+
+#[derive(Default)]
+struct ActedInChat {
+    /// The chat's stores, one per window that has it open.
+    stores: usize,
+    answers: std::collections::HashSet<(String, u64)>,
+}
 
 impl gpui_kit::Global for ActedAnswers {}
+
+impl ActedAnswers {
+    /// Counts `store`, of chat `chat_id`, until it is released.
+    fn track(chat_id: String, store: &Entity<ChatStore>, cx: &mut App) {
+        cx.default_global::<ActedAnswers>()
+            .0
+            .entry(chat_id.clone())
+            .or_default()
+            .stores += 1;
+        store.update(cx, |_, cx| {
+            cx.on_release(move |_, cx| {
+                let acted = &mut cx.default_global::<ActedAnswers>().0;
+                if let Some(chat) = acted.get_mut(&chat_id) {
+                    chat.stores = chat.stores.saturating_sub(1);
+                    if chat.stores == 0 {
+                        acted.remove(&chat_id);
+                    }
+                }
+            })
+            .detach();
+        });
+    }
+
+    /// Whether this answer and words are new (and now acted on).
+    fn insert(&mut self, chat_id: &str, message_id: &str, text: &str) -> bool {
+        use std::hash::{Hash, Hasher};
+        let mut words = std::collections::hash_map::DefaultHasher::new();
+        text.hash(&mut words);
+        self.0
+            .entry(chat_id.to_string())
+            .or_default()
+            .answers
+            .insert((message_id.to_string(), words.finish()))
+    }
+}
 
 /// The composer's place at the bottom of the chat column, with toasts and
 /// a card (an approval) docked above it.
@@ -7207,6 +7251,77 @@ mod tests {
                 "the overlay is still shown"
             );
             assert!(read_aloud(&daemon).is_empty(), "{:?}", read_aloud(&daemon));
+        }
+
+        /// What Auto-Copy acted on in a chat is let go once no window has
+        /// the chat open: told again after that, an answer is copied again.
+        #[gpui_kit::test]
+        fn a_chat_no_window_shows_lets_go_of_what_was_acted_on(cx: &mut TestAppContext) {
+            let (daemon, stores, _pane, vcx) = bench(cx);
+            daemon.returns::<methods::SettingsInterface>(conduit_protocol::InterfaceSettingsDto {
+                available: true,
+                response_auto_copy: true,
+                ..Default::default()
+            });
+            stores.interface.update(vcx, |s, cx| s.refresh(cx));
+            vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+            daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([
+                asked("u1", 1),
+                answered("a1", "Broad beans.", 2)
+            ])));
+            let open = |vcx: &mut VisualTestContext, id: &str| {
+                stores.navigation.update(vcx, |n, cx| n.open(id, cx));
+                vcx.run_until_parked();
+                _pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone())
+            };
+            let store = open(vcx, "chat-a");
+            turn_ends(&store, "a1", &[], "Broad beans.", vcx);
+            vcx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("Something else".into()));
+            drop(store);
+
+            open(vcx, "chat-b");
+            let store = open(vcx, "chat-a");
+            turn_ends(&store, "a1", &[], "Broad beans.", vcx);
+            assert_eq!(
+                vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+                Some("Broad beans.")
+            );
+        }
+
+        /// An answer that finished waits for the read that follows its end,
+        /// even when the next turn starts first and takes its overlay: the
+        /// stored copy until then is the one saved mid-stream.
+        #[gpui_kit::test]
+        fn a_finished_answer_waits_for_its_read_past_the_next_turn(cx: &mut TestAppContext) {
+            let (daemon, _stores, _pane, vcx, store) = auto_playback(
+                cx,
+                serde_json::json!([asked("u1", 1), answered("a1", "Broad", 2)]),
+            );
+            daemon.returns::<methods::SpeechToggle>(reading(1, Some("a1")));
+            // The read after a1's end finds all of it, but answers only
+            // once a2 has started.
+            daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([
+                asked("u1", 1),
+                answered("a1", "Broad beans go in first.", 2),
+                asked("u2", 3)
+            ])));
+            let read = daemon.hold::<methods::ChatsGet>();
+            turn_ends(&store, "a1", &[], "Broad beans go in first.", vcx);
+            store.update(vcx, |s, cx| {
+                s.on_event(
+                    &conduit_protocol::Event::TurnStarted(conduit_protocol::TurnStarted {
+                        companion_ids: vec![],
+                        chat_id: "chat-a".into(),
+                        message_id: "a2".into(),
+                        model: "k".into(),
+                    }),
+                    cx,
+                );
+            });
+            vcx.run_until_parked();
+            read.release();
+            vcx.run_until_parked();
+            assert_eq!(read_aloud(&daemon), ["a1"]);
         }
 
         /// A send that waits for the network says so to a screen reader as

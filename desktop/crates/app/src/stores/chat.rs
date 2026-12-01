@@ -651,6 +651,10 @@ pub struct ChatStore {
     generation: u64,
     /// The read (its [`Self::generation`]) whose stored copy is shown.
     shown_read: u64,
+    /// Answers that finished here, with the read asked for as each ended:
+    /// until that read has answered, the stored copy can still be the one
+    /// saved mid-stream, whatever overlay now stands.
+    ended_at: HashMap<String, u64>,
     /// Bumped when anything but the live answer changes (rows, the stored
     /// copy, versions, ratings), and when the live answer does.
     stored_rev: u64,
@@ -760,6 +764,7 @@ impl ChatStore {
             hidden: 0,
             generation: 0,
             shown_read: 0,
+            ended_at: HashMap::new(),
             stored_rev: 0,
             live_rev: 0,
             queue: empty_queue(String::new()),
@@ -1200,6 +1205,7 @@ impl ChatStore {
         if generation != self.generation {
             return;
         }
+        self.read_answered();
         self.loading = false;
         match result {
             Ok(result) => match result.chat {
@@ -1361,11 +1367,20 @@ impl ChatStore {
         });
     }
 
+    /// The read asked for last has answered, an error included, or a copy
+    /// was taken in its place: the answers that ended before it have their
+    /// stored copy.
+    fn read_answered(&mut self) {
+        let answered = self.generation;
+        self.ended_at.retain(|_, at| *at > answered);
+    }
+
     /// Whether answer `message_id`, which finished with `finished`, can be
     /// read aloud from the stored copy (read aloud reads it there, by its
     /// id, as an answer or as a version of one, as a comparison's other
     /// answers are kept): `Ready` once that copy holds all of it; `Waiting`
-    /// while an overlay of it still stands over a copy that may be behind;
+    /// while an overlay of it still stands over a copy that may be behind,
+    /// or the read asked for as it ended has not answered;
     /// `Gone` when the answer is no longer in the chat, or the overlay was
     /// let go with the copy still short of it (all of it can't be known).
     pub fn answer_readiness(&self, message_id: &str, finished: &str) -> AnswerReadiness {
@@ -1374,7 +1389,7 @@ impl ChatStore {
             .as_ref()
             .is_some_and(|l| l.message_id == message_id)
             || self.companions.iter().any(|c| c.message_id == message_id);
-        if overlay {
+        if overlay || self.ended_at.contains_key(message_id) {
             return AnswerReadiness::Waiting;
         }
         let stored = self.messages().iter().find_map(|m| {
@@ -1478,6 +1493,7 @@ impl ChatStore {
                 live.text = e.text.clone();
                 live.phase = LivePhase::Completed;
                 self.fetch(cx);
+                self.ended_at.insert(e.message_id.clone(), self.generation);
                 self.rebuild(cx);
                 let text = e.text.clone();
                 self.tell_finished(&e.message_id, text, cx);
@@ -1541,6 +1557,7 @@ impl ChatStore {
                     self.rebuild(cx);
                     self.tell_failed(&e.message_id, error, cx);
                     if e.ok && !e.queued {
+                        self.ended_at.insert(e.message_id.clone(), self.generation);
                         self.tell_finished(&e.message_id, text, cx);
                     } else {
                         self.expected.remove(&e.message_id);
@@ -2293,6 +2310,7 @@ impl ChatStore {
                 }
                 // A fetch already on its way would put the old branch back.
                 s.generation += 1;
+                s.read_answered();
                 let ok = match result {
                     Ok(result) => {
                         if let Some(chat) = result.chat {
@@ -2985,6 +3003,7 @@ impl ChatStore {
         }
         // A fetch already on its way would show the chat before the change.
         self.generation += 1;
+        self.read_answered();
         let adoption = match result {
             Ok(Some(chat)) => {
                 self.detail = Some(chat);
@@ -3072,6 +3091,7 @@ impl ChatStore {
                     Ok(_) if s.chat_id != asked => {}
                     Ok(done) => {
                         s.generation += 1;
+                        s.read_answered();
                         if let Some(chat) = done.chat {
                             s.detail = Some(chat);
                         }
