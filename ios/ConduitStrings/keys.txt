@@ -1,0 +1,48 @@
+# The app_en.arb keys native iPhone screens use. After changing this list or
+# a listed string, run `dart run tool/generate_ios_strings.dart` and commit
+# what it writes. Renaming or removing a listed key in the ARB files fails
+# that run, and CI.
+
+# Archived chats: the sidebar's Archived section
+# (lib/features/navigation/widgets/chats_drawer.dart).
+archived
+workspaceLoadMore
+failedToLoadChats
+hermesArchivedLoadError
+onDevice
+chatWaitingForApproval
+
+# Archived chats: search (lib/features/navigation/widgets/sidebar_page.dart).
+searchConversations
+close
+noResults
+
+# Archived chats: a row's menu
+# (lib/shared/utils/conversation_context_menu.dart).
+unarchive
+pin
+unpin
+shareChat
+rename
+generateTitle
+markAsUnread
+libreChatDuplicateChat
+move
+delete
+
+# Archived chats: the menu's dialogs and the errors they show.
+deleteChatTitle
+deleteChatMessage
+renameChat
+enterChatName
+save
+cancel
+errorMessage
+ok
+failedToUpdateArchive
+failedToUpdatePin
+failedToDeleteChat
+failedToRenameChat
+failedToMarkChatUnread
+generateTitleNone
+generateTitleFailed
