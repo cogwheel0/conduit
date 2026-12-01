@@ -48,7 +48,6 @@
 		C07FFD404BC56A760606B800 /* PlatformEnvironmentBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C07D6E81F9707D1BBEDB9BB5 /* PlatformEnvironmentBridge.swift */; };
 		C7E3A1F12F6B4D5E8A9B0C11 /* ProtocolProbeBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E3A1F02F6B4D5E8A9B0C11 /* ProtocolProbeBridge.swift */; };
 		C7E3A1F32F6B4D5E8A9B0C11 /* FlutterHostChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E3A1F22F6B4D5E8A9B0C11 /* FlutterHostChannel.swift */; };
-		C7E3A1F42F6B4D5E8A9B0C11 /* ConduitProtocol in Frameworks */ = {isa = PBXBuildFile; productRef = C7E3A1F62F6B4D5E8A9B0C11 /* ConduitProtocol */; };
 		C862768ACA28888E71623A15 /* PushLedger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D57D5B0E1798A4A8E62B0CF /* PushLedger.swift */; };
 		CA4A256DAFB6E4374BC67B91 /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E952EFF81F1FEABA348FE2CC /* Pods_Runner.framework */; };
 		D2A0B1C42F5E4D6C7B8A9012 /* NativePasteBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A0B1C32F5E4D6C7B8A9012 /* NativePasteBridge.swift */; };
@@ -346,7 +345,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */,
-				C7E3A1F42F6B4D5E8A9B0C11 /* ConduitProtocol in Frameworks */,
 				D2A0B2262F5E4D6C7B8A9012 /* CarPlay.framework in Frameworks */,
 				CA4A256DAFB6E4374BC67B91 /* Pods_Runner.framework in Frameworks */,
 			);
@@ -1334,6 +1332,7 @@
 					"$(inherited)",
 					"-ObjC",
 					"-lc++",
+					"$(BUILT_PRODUCTS_DIR)/ConduitProtocol.o",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.cogwheel.conduit.debug;
 				PRODUCT_NAME = "$(TARGET_NAME)";

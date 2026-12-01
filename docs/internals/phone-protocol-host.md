@@ -163,6 +163,16 @@ held and its queue grows instead. The Swift client,
 [`HostConnection`](../../ios/ConduitProtocol/Sources/ConduitProtocol/HostConnection.swift),
 answers after the message's events have been handed on on the main actor.
 
+**Debug builds only, for now.** No release configuration may contain the
+Swift package until a native screen has passed on a real device. So the
+Runner links the package's object only in its Debug configuration
+(`OTHER_LDFLAGS`), and is not linked from the Frameworks phase: the
+Runner links with `-ObjC` and Xcode hands the linker the package as one
+object, so even an unreferenced package would land whole in the binary. Its
+Swift users are `#if DEBUG`. Building a screen into TestFlight builds means
+choosing how Release links the package, together with the per-screen
+switch, not only removing an `#if DEBUG`.
+
 **One engine.** The window scene and CarPlay share the app's one engine, and
 CarPlay may start it with no window. Nothing is built until a client opens a
 session or a byte stream, and the debug probe opens one only once a window of

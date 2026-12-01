@@ -1,3 +1,6 @@
+// Debug builds only, as its one user, the protocol probe: no release build
+// may reference ConduitProtocol yet (docs/internals/phone-protocol-host.md).
+#if DEBUG
 import ConduitProtocol
 import Flutter
 
@@ -118,3 +121,4 @@ extension JSONValue {
     }
   }
 }
+#endif
