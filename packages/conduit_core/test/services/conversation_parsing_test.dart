@@ -1,4 +1,5 @@
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -216,22 +217,117 @@ void main() {
         check(messages.first['content']).equals('Hello');
       });
 
-      test('none when the history has none, whatever list it kept', () {
-        // What Open WebUI stores once its first question is deleted.
-        final result = parseFullConversation({
-          'id': 'conv-1',
-          'chat': {
-            'history': {'messages': <String, dynamic>{}, 'currentId': null},
-            'messages': [
-              {'id': 'msg-1', 'role': 'user', 'content': 'Gone'},
-            ],
-          },
-          'messages': [
-            {'id': 'msg-1', 'role': 'user', 'content': 'Gone'},
-          ],
-        });
-
-        check(result['messages'] as List).isEmpty();
+      group('as Open WebUI\'s web client reads each stored shape', () {
+        // Its `loadChat`: `chatContent.history ??=
+        // convertMessagesToHistory(chatContent.messages)`, then
+        // `sanitizeHistory`, which recovers a missing current id as the
+        // newest message nothing answers.
+        Map<String, dynamic> message(
+          String id,
+          String role,
+          String? parent,
+          List<String> children,
+          int at,
+        ) => {
+          'id': id,
+          'role': role,
+          'content': 'text of $id',
+          'parentId': parent,
+          'childrenIds': children,
+          'timestamp': at,
+        };
+        final tree = <String, dynamic>{
+          'q1': message('q1', 'user', null, ['a1'], 100),
+          'a1': message('a1', 'assistant', 'q1', ['q2'], 101),
+          'q2': message('q2', 'user', 'a1', ['a2'], 102),
+          'a2': message('a2', 'assistant', 'q2', [], 103),
+        };
+        final list = [
+          {'id': 'old-q', 'role': 'user', 'content': 'kept list question'},
+          {'id': 'old-a', 'role': 'assistant', 'content': 'kept list answer'},
+        ];
+        final shapes = <String, (Map<String, dynamic>, List<String>)>{
+          '1. no history: the list is the chat': (
+            {'messages': list},
+            ['old-q', 'old-a'],
+          ),
+          '1b. a null history: the list is the chat': (
+            {'history': null, 'messages': list},
+            ['old-q', 'old-a'],
+          ),
+          '2. a history without messages: nothing': (
+            {
+              'history': {'currentId': 'old-a'},
+              'messages': list,
+            },
+            [],
+          ),
+          '2b. a history with null messages: nothing': (
+            {
+              'history': {'messages': null, 'currentId': null},
+              'messages': list,
+            },
+            [],
+          ),
+          '3. an emptied history: nothing': (
+            {
+              'history': {'messages': <String, dynamic>{}, 'currentId': null},
+              'messages': list,
+            },
+            [],
+          ),
+          '4. no current id: the newest unanswered message': (
+            {
+              'history': {'messages': tree},
+              'messages': list,
+            },
+            ['q1', 'a1', 'q2', 'a2'],
+          ),
+          '4b. a current id naming no message: the same': (
+            {
+              'history': {'messages': tree, 'currentId': 'gone'},
+              'messages': list,
+            },
+            ['q1', 'a1', 'q2', 'a2'],
+          ),
+          '5. a history and a stale list: the history': (
+            {
+              'history': {'messages': tree, 'currentId': 'a1'},
+              'messages': list,
+            },
+            ['q1', 'a1'],
+          ),
+          '5b. a history and no list: the history': (
+            {
+              'history': {'messages': tree, 'currentId': 'a2'},
+            },
+            ['q1', 'a1', 'q2', 'a2'],
+          ),
+        };
+        for (final MapEntry(key: name, value: (blob, shown))
+            in shapes.entries) {
+          test(name, () {
+            final response = {'id': 'conv-1', 'title': 'Herbs', 'chat': blob};
+            final read = parseFullConversation(response);
+            check([for (final m in read['messages'] as List) (m as Map)['id']])
+                .deepEquals(shown);
+            // The copy this device stores reads the same.
+            final rows = ChatBlobMapper.blobToRows(
+              chatId: 'conv-1',
+              blob: blob,
+              title: 'Herbs',
+              createdAt: 1,
+              updatedAt: 2,
+            );
+            final stored = parseFullConversation({
+              ...response,
+              'chat': ChatBlobMapper.rowsToBlob(rows),
+            });
+            check([
+              for (final m in stored['messages'] as List) (m as Map)['id'],
+            ]).deepEquals(shown);
+          });
+        }
       });
 
       test('from top-level messages list', () {

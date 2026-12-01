@@ -120,23 +120,23 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
   Map<String, dynamic>? historyMessagesMap;
   List<Map<String, dynamic>>? messagesList;
 
-  // A history holding no message at all is an empty chat. Open WebUI's
-  // message delete empties it and leaves the top-level `messages` list as
-  // the last write left it, so that list says nothing then.
-  var historyEmpty = false;
+  // As Open WebUI's web client reads a chat (`chatContent.history ??=
+  // convertMessagesToHistory(chatContent.messages)`), the top-level
+  // `messages` list is the chat only when it has no history: its message
+  // delete empties the history and leaves that list as the last write left
+  // it.
+  var hasHistory = false;
   if (chatObject is Map<String, dynamic>) {
     final history = chatObject['history'];
+    hasHistory = history != null;
     if (history is Map<String, dynamic>) {
       if (history['messages'] is Map<String, dynamic>) {
         historyMessagesMap = history['messages'] as Map<String, dynamic>;
-        historyEmpty = historyMessagesMap.isEmpty;
         messagesList = _buildMessagesListFromHistory(history);
       }
     }
 
-    if (!historyEmpty &&
-        (messagesList == null || messagesList.isEmpty) &&
-        chatObject['messages'] is List) {
+    if (!hasHistory && chatObject['messages'] is List) {
       messagesList = (chatObject['messages'] as List)
           .whereType<Map<String, dynamic>>()
           .toList();
@@ -149,7 +149,7 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
     savedModels = _coerceStringList(models);
   }
 
-  if (!historyEmpty &&
+  if (!hasHistory &&
       (messagesList == null || messagesList.isEmpty) &&
       chatData['messages'] is List) {
     messagesList = (chatData['messages'] as List)
@@ -1003,8 +1003,7 @@ List<Map<String, dynamic>> _buildMessagesListFromHistory(
   Map<String, dynamic> history,
 ) {
   final rawMessagesMap = history['messages'];
-  final currentId = history['currentId']?.toString();
-  if (rawMessagesMap is! Map || currentId == null) {
+  if (rawMessagesMap is! Map) {
     return const [];
   }
 
@@ -1016,6 +1015,13 @@ List<Map<String, dynamic>> _buildMessagesListFromHistory(
     }
     messagesMap[id] = _coerceJsonMap(value)..['id'] = id;
   });
+  var currentId = history['currentId']?.toString();
+  if (messagesMap[currentId]?['role'] == null) {
+    currentId = _newestLeafId(messagesMap);
+  }
+  if (currentId == null) {
+    return const [];
+  }
 
   final chain = message_tree.chainToRoot<Map<String, dynamic>>(
     currentId,
@@ -1043,6 +1049,24 @@ List<Map<String, dynamic>> _buildMessagesListFromHistory(
   }
 
   return chain;
+}
+
+/// The message a history without a usable `currentId` shows, as Open
+/// WebUI's web client recovers one (`sanitizeHistory`): the newest message
+/// nothing answers, else the first.
+String? _newestLeafId(Map<String, Map<String, dynamic>> messagesById) {
+  String? newest;
+  num newestAt = -1;
+  for (final MapEntry(key: id, value: message) in messagesById.entries) {
+    final children = message['childrenIds'];
+    if (children is List && children.isNotEmpty) continue;
+    final at = message['timestamp'] is num ? message['timestamp'] as num : 0;
+    if (at > newestAt) {
+      newest = id;
+      newestAt = at;
+    }
+  }
+  return newest ?? messagesById.keys.firstOrNull;
 }
 
 DateTime _parseTimestamp(dynamic timestamp) {
