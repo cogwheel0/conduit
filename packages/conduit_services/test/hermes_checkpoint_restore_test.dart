@@ -62,11 +62,43 @@ void main() {
     temporary.deleteSync(recursive: true);
   });
 
-  HermesCheckpointRef ref({String? connection}) => HermesCheckpointRef(
-    chatId: _chat,
-    hash: 'b2c3d4e5f6a7',
-    connection: connection ?? hermes.connection.current,
-  );
+  HermesCheckpointRef ref({String? connection, String chatId = _chat}) =>
+      HermesCheckpointRef(
+        chatId: chatId,
+        hash: 'b2c3d4e5f6a7',
+        connection: connection ?? hermes.connection.current,
+      );
+
+  /// Holds the next request for the session's messages; released in
+  /// teardown too, so a failed check never leaves a request hanging.
+  ({
+    bool Function(Object? body) matches,
+    Completer<void> arrived,
+    Completer<void> release,
+  })
+  holdMessages() {
+    final hold = gateway.holds['GET /api/sessions/stored-1/messages'] = (
+      matches: (_) => true,
+      arrived: Completer<void>(),
+      release: Completer<void>(),
+    );
+    addTearDown(() {
+      gateway.holds.remove('GET /api/sessions/stored-1/messages');
+      if (!hold.release.isCompleted) hold.release.complete();
+    });
+    return hold;
+  }
+
+  /// Makes reading the session's messages fail until [serve] is put back;
+  /// put back in teardown too.
+  void failMessages() {
+    final serve = gateway.rest['GET /api/sessions/stored-1/messages']!;
+    addTearDown(
+      () => gateway.rest['GET /api/sessions/stored-1/messages'] = serve,
+    );
+    gateway.rest['GET /api/sessions/stored-1/messages'] = (_, _) =>
+        (500, {'detail': 'Synthetic failure'});
+  }
 
   /// The chat's held scope after a restore that took two turns off and
   /// could not read the chat again: stale.
@@ -87,8 +119,7 @@ void main() {
       return {'success': true, 'history_removed': 2};
     };
     final serve = gateway.rest['GET /api/sessions/stored-1/messages']!;
-    gateway.rest['GET /api/sessions/stored-1/messages'] = (_, _) =>
-        (500, {'detail': 'Synthetic failure'});
+    failMessages();
     final restored = await turns.restoreHermesCheckpoint(ref());
     gateway.rest['GET /api/sessions/stored-1/messages'] = serve;
     expect(restored.refreshed, isFalse);
@@ -133,34 +164,44 @@ void main() {
     expect(ids(await hermes.sessions()), isNot(contains('stored-9')));
   });
 
+  /// A chat of its own, which no other test here has held: its scope
+  /// starts from the gateway's transcript.
   test('a restore that took turns off shows the chat without them', () async {
-    rows = [
-      {'id': 11, 'role': 'user', 'content': 'Draft the harbour notice'},
-      {'id': 12, 'role': 'assistant', 'content': 'Drafted.'},
-      {'id': 13, 'role': 'user', 'content': 'Now add the tide times'},
-      {'id': 14, 'role': 'assistant', 'content': 'Added.'},
+    const chat = 'local:hermes_stored-2';
+    var held = <Map<String, Object?>>[
+      {'id': 21, 'role': 'user', 'content': 'Draft the harbour notice'},
+      {'id': 22, 'role': 'assistant', 'content': 'Drafted.'},
+      {'id': 23, 'role': 'user', 'content': 'Now add the tide times'},
+      {'id': 24, 'role': 'assistant', 'content': 'Added.'},
     ];
+    gateway.rest['GET /api/sessions/stored-2/messages'] = (uri, _) => (
+      200,
+      {'messages': uri.queryParameters['offset'] == '0' ? held : <Object?>[]},
+    );
+    addTearDown(
+      () => gateway.rest.remove('GET /api/sessions/stored-2/messages'),
+    );
     // A window follows the chat's work: its scope stays open.
-    final scope = await turns.holdScope(_chat);
-    addTearDown(() => turns.releaseScope(_chat));
+    final scope = await turns.holdScope(chat);
+    addTearDown(() => turns.releaseScope(chat));
     expect(scope.read(chatMessagesProvider), hasLength(4));
 
     gateway.answers['rollback.restore'] = (_) {
-      rows = rows.take(2).toList();
+      held = held.take(2).toList();
       return {
         'success': true,
         'restored_files': ['notice.md'],
         'history_removed': 2,
       };
     };
-    final restored = await turns.restoreHermesCheckpoint(ref());
+    final restored = await turns.restoreHermesCheckpoint(ref(chatId: chat));
 
     expect(restored.historyRemoved, 2);
     expect(scope.read(chatMessagesProvider).map((m) => m.content), [
       'Draft the harbour notice',
       'Drafted.',
     ]);
-    expect(turns.openMessages(_chat)!.map((m) => m.content), [
+    expect(turns.openMessages(chat)!.map((m) => m.content), [
       'Draft the harbour notice',
       'Drafted.',
     ]);
@@ -191,11 +232,7 @@ void main() {
         return {'success': true, 'history_removed': 2};
       };
       final read = gateway.rest['GET /api/sessions/stored-1/messages']!;
-      gateway.rest['GET /api/sessions/stored-1/messages'] = (_, _) =>
-          (500, {'detail': 'Synthetic failure'});
-      addTearDown(
-        () => gateway.rest['GET /api/sessions/stored-1/messages'] = read,
-      );
+      failMessages();
 
       final restored = await turns.restoreHermesCheckpoint(ref());
 
@@ -268,11 +305,7 @@ void main() {
   /// the chat is not quiet for the core's own sends until the read is in.
   test('nothing is admitted while a stale chat is read again', () async {
     final scope = await staleAfterRestore();
-    final read = gateway.holds['GET /api/sessions/stored-1/messages'] = (
-      matches: (_) => true,
-      arrived: Completer<void>(),
-      release: Completer<void>(),
-    );
+    final read = holdMessages();
     gateway.answers['config.get'] = (_) => {'value': 'medium'};
     final editing = turns.edit(
       const EditTurn(chatId: _chat, messageId: 'gone', text: 'Ferry notice'),
@@ -343,11 +376,7 @@ void main() {
   /// writes.
   test('a restore is refused while another request holds the chat', () async {
     await staleAfterRestore();
-    final read = gateway.holds['GET /api/sessions/stored-1/messages'] = (
-      matches: (_) => true,
-      arrived: Completer<void>(),
-      release: Completer<void>(),
-    );
+    final read = holdMessages();
     final editing = turns.edit(
       const EditTurn(chatId: _chat, messageId: 'gone', text: 'Ferry notice'),
     );
@@ -387,11 +416,7 @@ void main() {
     )..turns = turns;
     addTearDown(chats.dispose);
     final beforeSecond = List.of(rows);
-    final read = gateway.holds['GET /api/sessions/stored-1/messages'] = (
-      matches: (_) => true,
-      arrived: Completer<void>(),
-      release: Completer<void>(),
-    );
+    final read = holdMessages();
     final opening = chats.get(_chat);
     await read.arrived.future;
 
@@ -399,17 +424,12 @@ void main() {
       rows = rows.take(1).toList();
       return {'success': true, 'history_removed': 1};
     };
-    final serve = gateway.rest['GET /api/sessions/stored-1/messages']!;
-    gateway.rest['GET /api/sessions/stored-1/messages'] = (_, _) =>
-        (500, {'detail': 'Synthetic failure'});
+    failMessages();
     final second = await turns.restoreHermesCheckpoint(ref());
     expect(second.refreshed, isFalse);
     // The first read answers with what the gateway held before.
     gateway.rest['GET /api/sessions/stored-1/messages'] = (_, _) =>
         (200, {'messages': beforeSecond});
-    addTearDown(
-      () => gateway.rest['GET /api/sessions/stored-1/messages'] = serve,
-    );
     read.release.complete();
     await opening;
 
@@ -434,11 +454,7 @@ void main() {
       rows = rows.take(2).toList();
       return {'success': true, 'history_removed': 2};
     };
-    final reload = gateway.holds['GET /api/sessions/stored-1/messages'] = (
-      matches: (_) => true,
-      arrived: Completer<void>(),
-      release: Completer<void>(),
-    );
+    final reload = holdMessages();
 
     final restoring = turns.restoreHermesCheckpoint(ref());
     await reload.arrived.future;
@@ -520,9 +536,25 @@ void main() {
       return {'success': true, 'history_removed': 2};
     };
     final before = gateway.restCalls.length;
+    final connection = hermes.connection.current;
+    final asked = gateway.paramsOf('rollback.restore').length;
 
-    await expectLater(turns.restoreHermesCheckpoint(ref()), throwsA(anything));
+    // The switch closes the old connection: the restore's request is cut
+    // off as disconnected.
+    await expectLater(
+      turns.restoreHermesCheckpoint(ref()),
+      throwsA(
+        isA<HermesDesktopRpcException>().having(
+          (e) => e.disconnected,
+          'disconnected',
+          isTrue,
+        ),
+      ),
+    );
 
+    // It reached the gateway, and the switch was made while it was out.
+    expect(gateway.paramsOf('rollback.restore'), hasLength(asked + 1));
+    expect(hermes.connection.current, isNot(connection));
     expect([
       for (final (_, uri, _) in gateway.restCalls.skip(before))
         if (uri.path.endsWith('/messages')) uri.path,
