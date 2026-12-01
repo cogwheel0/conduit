@@ -1332,7 +1332,6 @@
 					"$(inherited)",
 					"-ObjC",
 					"-lc++",
-					"$(BUILT_PRODUCTS_DIR)/ConduitProtocol.o",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.cogwheel.conduit.debug;
 				PRODUCT_NAME = "$(TARGET_NAME)";
