@@ -8,6 +8,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider;
 import 'package:conduit_core/features/chat/services/chat_turn_gate.dart'
     show chatQuietForTurnNow;
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
+    show chatDraftQueueSendProvider;
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart'
     show chatVoiceSendProvider;
 import 'package:conduit_core/providers/app_providers.dart'
@@ -241,12 +243,23 @@ void main() {
     addTearDown(() => hermes.setShown('w1/main', null));
     await read.arrived.future;
 
-    await hermes.delete('stored-19');
+    // The delete begins while the row is being read; its own list read
+    // waits for that read, so the late answer has been dealt with by the
+    // time the delete answers.
+    final deleted = Completer<void>();
+    addTearDown(
+      events.tap((event, _, _) {
+        if (event == ConduitEvents.hermesChanged && !deleted.isCompleted) {
+          deleted.complete();
+        }
+      }),
+    );
+    final deleting = hermes.delete('stored-19');
+    // Released once the delete has taken the row off: the late answer lands
+    // after it.
+    await deleted.future;
     read.release.complete();
-    // Read after the held answer went out, and again: the late answer has
-    // landed by then.
-    await hermes.sessions();
-    final listed = await hermes.sessions();
+    final listed = await deleting;
 
     expect([
       for (final session in [...listed.sessions, ...listed.archived])
@@ -410,9 +423,10 @@ void main() {
 
   /// [method]'s answer: the gateway takes [held]'s turns after the first
   /// two off, then its connection drops before it answers.
-  void applyThenDrop(String method, _Held held) {
+  void applyThenDrop(String method, _Held held, {void Function()? then}) {
     gateway.answers[method] = (_) {
       held.rows = held.rows.take(2).toList();
+      then?.call();
       unawaited(gateway.dropSockets());
       return Completer<Object?>().future;
     };
@@ -605,17 +619,54 @@ void main() {
 
   /// Refused as an outcome not known: the window says it may have been
   /// made, not that it failed.
-  Matcher cutOff() => throwsA(
-    isA<RpcError>().having((e) => e.args['reason'], 'reason', 'outcomeUnknown'),
+  Matcher cutOff({bool refreshed = true}) => throwsA(
+    isA<RpcError>()
+        .having((e) => e.args['reason'], 'reason', 'outcomeUnknown')
+        .having((e) => e.args['refreshed'], 'refreshed', '$refreshed'),
   );
+
+  /// What makes [held]'s transcript unreadable ([fail]) and readable again
+  /// ([back], in teardown too).
+  ({void Function() fail, void Function() back}) readsOf(_Held held) {
+    final key = 'GET /api/sessions/${held.id}/messages';
+    final serve = gateway.rest[key]!;
+    void back() => gateway.rest[key] = serve;
+    addTearDown(back);
+    return (
+      fail: () =>
+          gateway.rest[key] = (_, _) => (500, {'detail': 'Synthetic failure'}),
+      back: back,
+    );
+  }
+
+  /// [held]'s chat as a window asks for it: refused while it cannot be
+  /// read, showing nothing of what it held before.
+  Future<void> expectNotShown(_Held held) async {
+    final chats = ChatsService(
+      runtime.container,
+      events: events,
+      hermes: hermes,
+    )..turns = turns;
+    addTearDown(chats.dispose);
+    await expectLater(
+      chats.get(held.chat),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.args['reason'],
+          'reason',
+          'staleNotRead',
+        ),
+      ),
+    );
+  }
 
   /// Ordering: the gateway applies the restore, taking two turns off, and
   /// its connection drops before it answers. Here it is not known whether
   /// the restore was made: the failure is reported, the held copy is no
   /// longer current, the chat's next read is the gateway's, and an Edit
   /// acts on the messages that read shows.
-  test('a restore cut off after the gateway applied it leaves the chat '
-      'stale', () async {
+  test('a restore cut off after the gateway applied it shows the chat as '
+      'the gateway has it', () async {
     final held = await heldWithFourTurns('stored-31');
     applyThenDrop('rollback.restore', held);
 
@@ -624,8 +675,31 @@ void main() {
       cutOff(),
     );
 
+    expect(held.scope.read(chatMessagesProvider).map((m) => m.content), [
+      'Draft the harbour notice',
+      'Drafted.',
+    ]);
+    await openThenEdit(held);
+  });
+
+  /// As above, and the chat cannot be read again then: the window is told
+  /// it was not refreshed, the chat shows nothing it held before, and its
+  /// next read once the gateway answers is the gateway's.
+  test('a restore cut off whose chat cannot be read again is shown as not '
+      'refreshed', () async {
+    final held = await heldWithFourTurns('stored-37');
+    final reads = readsOf(held);
+    applyThenDrop('rollback.restore', held, then: reads.fail);
+
+    await expectLater(
+      turns.restoreHermesCheckpoint(ref(chatId: held.chat)),
+      cutOff(refreshed: false),
+    );
+
     expect(held.scope.read(chatMessagesProvider), isEmpty);
     expect(turns.openMessages(held.chat), isNull);
+    await expectNotShown(held);
+    reads.back();
     await openThenEdit(held);
   });
 
@@ -659,16 +733,133 @@ void main() {
 
   /// As for a restore: an Undo cut off after the gateway made it leaves
   /// the chat to be read again, not showing the turn it took off.
-  test('an undo cut off after the gateway made it leaves the chat '
-      'stale', () async {
+  test('an undo cut off after the gateway made it shows the chat as the '
+      'gateway has it', () async {
     final held = await heldWithFourTurns('stored-33');
     applyThenDrop('session.undo', held);
 
     await expectLater(turns.undoHermes(ChatRef(id: held.chat)), cutOff());
 
+    expect(held.scope.read(chatMessagesProvider), hasLength(2));
+    await openThenEdit(held);
+  });
+
+  test('an undo cut off whose chat cannot be read again is shown as not '
+      'refreshed', () async {
+    final held = await heldWithFourTurns('stored-38');
+    final reads = readsOf(held);
+    // Unreadable once the undo went out (it reads the chat first itself).
+    applyThenDrop('session.undo', held, then: reads.fail);
+
+    await expectLater(
+      turns.undoHermes(ChatRef(id: held.chat)),
+      cutOff(refreshed: false),
+    );
+
     expect(held.scope.read(chatMessagesProvider), isEmpty);
     expect(turns.openMessages(held.chat), isNull);
+    await expectNotShown(held);
+    reads.back();
     await openThenEdit(held);
+  });
+
+  /// A stale chat read while Hermes is off is no read. It stays
+  /// stale, shows nothing it held, and once Hermes is on again its next
+  /// read is the gateway's, and an Edit goes out on it.
+  test('a stale chat stays stale while Hermes is off', () async {
+    await staleAfterRestore();
+    addTearDown(
+      () => hermes.saveSettings(
+        HermesSettingsEdit(
+          baseUrl: gateway.baseUrl,
+          mode: 'desktop',
+          legacyToken: 'token',
+        ),
+      ),
+    );
+    await hermes.saveSettings(
+      HermesSettingsEdit(
+        enabled: false,
+        baseUrl: gateway.baseUrl,
+        mode: 'desktop',
+        legacyToken: 'token',
+      ),
+    );
+    final chats = ChatsService(
+      runtime.container,
+      events: events,
+      hermes: hermes,
+    )..turns = turns;
+    addTearDown(chats.dispose);
+
+    await expectLater(
+      chats.get(_chat),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.args['reason'],
+          'reason',
+          'staleNotRead',
+        ),
+      ),
+    );
+    expect(turns.openMessages(_chat), isNull);
+
+    await hermes.saveSettings(
+      HermesSettingsEdit(
+        baseUrl: gateway.baseUrl,
+        mode: 'desktop',
+        legacyToken: 'token',
+      ),
+    );
+    final shown = await chats.get(_chat);
+    expect(shown!.messages.map((m) => m.content), [
+      'Draft the harbour notice',
+      'Drafted.',
+    ]);
+    expect(turns.openMessages(_chat), hasLength(2));
+  });
+
+  /// A queued batch that goes out on a stale chat reads it again first, as
+  /// typed words and words said in a call do: it lands after the gateway's
+  /// turns, not in an empty chat.
+  test('a queued batch reads a stale chat again first', () async {
+    final scope = await staleAfterRestore();
+    gateway.answers['config.get'] = (_) => {'value': 'medium'};
+    final submitted = Completer<void>();
+    gateway.answers['prompt.submit'] = (_) {
+      if (!submitted.isCompleted) submitted.complete();
+      return {'status': 'streaming'};
+    };
+    final finished = Completer<void>();
+    addTearDown(
+      events.tap((event, _, _) {
+        if (event == ConduitEvents.turnFinished && !finished.isCompleted) {
+          finished.complete();
+        }
+      }),
+    );
+
+    final batch = scope.read(chatDraftQueueSendProvider)(
+      null,
+      'Add the ferry times',
+      const <String>[],
+    );
+    await submitted.future;
+
+    expect(scope.read(chatMessagesProvider).map((m) => m.content).take(3), [
+      'Draft the harbour notice',
+      'Drafted.',
+      'Add the ferry times',
+    ]);
+    for (final (type, payload) in <(String, Map<String, Object?>)>[
+      ('message.start', {}),
+      ('message.complete', {'text': 'Added them.'}),
+      ('session.info', {'running': false}),
+    ]) {
+      gateway.event('rt-stored-1', type, payload);
+    }
+    await batch;
+    await finished.future;
   });
 
   /// A client rebuilt for the same gateway (other credentials): a chat a
@@ -1025,8 +1216,12 @@ void main() {
     final asked = gateway.paramsOf('rollback.restore').length;
 
     // The switch closes the old connection: the restore's request is cut
-    // off, its outcome not known.
-    await expectLater(turns.restoreHermesCheckpoint(ref()), cutOff());
+    // off, its outcome not known, and the chat is not read from another
+    // gateway.
+    await expectLater(
+      turns.restoreHermesCheckpoint(ref()),
+      cutOff(refreshed: false),
+    );
 
     // It reached the gateway, and the switch was made while it was out.
     expect(gateway.paramsOf('rollback.restore'), hasLength(asked + 1));

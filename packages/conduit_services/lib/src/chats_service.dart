@@ -573,8 +573,20 @@ final class ChatsService {
       } else {
         final connection = hermes.connection.gateway;
         final revision = turns?.staleHermesRevision(id);
-        messages = await hermes.transcript(sessionId);
-        if (revision != null) {
+        if (revision == null) {
+          messages = await hermes.transcript(sessionId);
+        } else {
+          // A chat a restore or undo left stale is shown only as the
+          // gateway has it: a read that failed, or one no client was there
+          // to make, shows nothing of what it held before.
+          final List<core.ChatMessage>? read;
+          try {
+            read = await hermes.gatewayTranscript(sessionId);
+          } on Object catch (error) {
+            throw _staleNotRead(error);
+          }
+          if (read == null) throw _staleNotRead(null);
+          messages = read;
           turns?.adoptHermesRead(
             id,
             messages,
@@ -1333,6 +1345,16 @@ final class ChatsService {
       DebugLogger.error('drain-failed', scope: 'daemon/chats', error: error);
     }
   }
+
+  /// A stale Hermes chat whose gateway read failed (or found no client):
+  /// the window clears what it showed of it (`reason: staleNotRead`).
+  static RpcError _staleNotRead(Object? error) => RpcError(
+    code: ConduitErrorCodes.connectionFailed,
+    args: const <String, String>{'reason': 'staleNotRead'},
+    debugMessage: error == null
+        ? 'Hermes is off; this chat could not be read again'
+        : 'this chat could not be read again: $error',
+  );
 
   /// The text of answer [messageId] in [chatId] (or of the version with
   /// that id), with the model that wrote it: what Read Aloud reads. Read

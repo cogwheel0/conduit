@@ -469,6 +469,44 @@ void main() {
       expect(ids(await hermes.sessions()), contains('stored-9'));
     });
 
+    /// Ordering: a kept session is renamed; while the rename is still out
+    /// (its list read held), the session is opened again and its row read
+    /// answers with the title from before. That row is not kept over the
+    /// new title.
+    test(
+      'a row read while it is renamed is not kept over the new title',
+      () async {
+        await openPastTheList({'unread': false});
+        gateway.answers['session.title'] = (_) => <String, Object?>{};
+        final list = gateway.holds['GET /api/sessions'] = (
+          matches: (_) => true,
+          arrived: Completer<void>(),
+          release: Completer<void>(),
+        );
+        addTearDown(() {
+          gateway.holds.remove('GET /api/sessions');
+          if (!list.release.isCompleted) list.release.complete();
+        });
+        final renamed = hermes.rename(
+          const HermesRename(id: 'stored-9', title: 'Harbour notes'),
+        );
+        await list.arrived.future;
+
+        hermes.setShown('w1/main', null);
+        hermes.setShown('w1/main', 'local:hermes_stored-9');
+        // Waits for that row read, then lists.
+        await hermes.sessions();
+        list.release.complete();
+        await renamed;
+
+        final listed = await hermes.sessions();
+        expect(
+          listed.sessions.singleWhere((s) => s.id == 'stored-9').title,
+          'Harbour notes',
+        );
+      },
+    );
+
     test('leaves the lists when hidden, and comes back when shown', () async {
       await openPastTheList({'unread': false});
       gateway.rest['PATCH /api/sessions/stored-9'] = (_, _) =>

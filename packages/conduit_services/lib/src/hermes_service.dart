@@ -395,6 +395,13 @@ final class HermesService {
       if (_container.read(hermesApiServiceProvider) == null) {
         return const HermesSessions();
       }
+      // Sessions just opened are listed as their rows say.
+      if (_adopting.isNotEmpty) {
+        await Future.wait([
+          for (final reading in _adopting.values)
+            reading.catchError((Object _) {}),
+        ]);
+      }
       // Both lists are read from one connection: rows read before another
       // came into use are never kept, shown or read on for it.
       final generation = _serverGeneration;
@@ -577,7 +584,15 @@ final class HermesService {
       // Not on the gateway's page (never listed, kept past it, or pushed
       // off it since), where no list read refreshes it: its row is read
       // from the gateway now, and it is listed from then on.
-      unawaited(_adoptOpened(sessionId));
+      final reading = _adoptOpened(sessionId);
+      _adopting[sessionId] = reading;
+      unawaited(
+        reading.whenComplete(() {
+          if (identical(_adopting[sessionId], reading)) {
+            _adopting.remove(sessionId);
+          }
+        }),
+      );
     }
   }
 
@@ -586,6 +601,10 @@ final class HermesService {
   /// [_known], which every action keeps, so their menu and read state work
   /// as any other's. An id goes once the page holds it or its row is gone.
   final Set<String> _opened = <String>{};
+
+  /// The rows of opened sessions being read now ([_adoptOpened]): a list
+  /// read waits for them, so it lists (or leaves out) what they found.
+  final Map<String, Future<void>> _adopting = <String, Future<void>>{};
 
   /// The sessions the gateway's last page listed (both lists): kept apart
   /// from [_known], whose rows outlive the page.
@@ -613,9 +632,10 @@ final class HermesService {
         !identical(_container.read(hermesApiServiceProvider), service) ||
         // On the page meanwhile: that row is the gateway's.
         _onPage.contains(sessionId) ||
-        // Deleted, hidden, archived or renamed meanwhile: what was read is
-        // older than that, and never kept.
-        (_rowChanges[sessionId] ?? 0) != changes) {
+        // Deleted, hidden, archived or renamed meanwhile, or still being:
+        // what was read may be older than that, and is never kept.
+        (_rowChanges[sessionId] ?? 0) != changes ||
+        _rowsChanging.containsKey(sessionId)) {
       return;
     }
     if (row == null) {
@@ -640,6 +660,10 @@ final class HermesService {
   final Map<String, int> _rowChanges = <String, int>{};
 
   void _rowChanged(String id) => _rowChanges[id] = (_rowChanges[id] ?? 0) + 1;
+
+  /// The changes to each session's row still out: a row read while one is
+  /// may predate it, whatever the count says at either end.
+  final Map<String, int> _rowsChanging = <String, int>{};
 
   /// Whether [session] is read because it is on screen; reads it on the
   /// gateway when the gateway says otherwise.
@@ -711,9 +735,16 @@ final class HermesService {
   /// begins and as it ends.
   Future<T> _changingRow<T>(String id, Future<T> Function() change) async {
     _rowChanged(id);
+    _rowsChanging[id] = (_rowsChanging[id] ?? 0) + 1;
     try {
       return await change();
     } finally {
+      final left = (_rowsChanging[id] ?? 1) - 1;
+      if (left > 0) {
+        _rowsChanging[id] = left;
+      } else {
+        _rowsChanging.remove(id);
+      }
       _rowChanged(id);
     }
   }
@@ -1205,6 +1236,17 @@ final class HermesService {
   /// window is shown between reads.
   final Map<String, List<ChatMessage>> _transcripts =
       <String, List<ChatMessage>>{};
+
+  /// [transcript] as the gateway answered it, or null when no Hermes
+  /// client is there to ask (Hermes off): never read as an empty chat by
+  /// what only a real read may settle (a chat a restore left stale).
+  Future<List<ChatMessage>?> gatewayTranscript(
+    String sessionId, {
+    bool reload = false,
+  }) async {
+    if (_container.read(hermesApiServiceProvider) == null) return null;
+    return transcript(sessionId, reload: reload);
+  }
 
   Future<List<ChatMessage>> transcript(
     String sessionId, {

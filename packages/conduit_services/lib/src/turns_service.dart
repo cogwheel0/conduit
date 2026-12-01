@@ -557,7 +557,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     final List<ChatMessage> read;
     try {
-      read = await hermes.transcript(stale.sessionId, reload: true);
+      // No client (Hermes off) is no read: the chat stays stale.
+      read =
+          await hermes.gatewayTranscript(stale.sessionId, reload: true) ??
+          (throw StateError('no Hermes client to read the chat from'));
     } on Object {
       throw const RpcError(
         code: ConduitErrorCodes.conflict,
@@ -1336,13 +1339,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
         undone = await undoLastHermesTurn(session.scope.container);
       } on Object catch (error) {
         if (_hermesOutcomeUnknown(error)) {
-          _hermesHistoryMayHaveChanged(
+          final refreshed = await _hermesHistoryMayHaveChanged(
             session,
             chatId: request.id,
             sessionId: sessionId,
             began: began,
           );
-          throw _hermesOutcomeUnknownError(error);
+          throw _hermesOutcomeUnknownError(error, refreshed: refreshed);
         }
         rethrow;
       }
@@ -1377,9 +1380,17 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// What the window is told of [error], an outcome not known
   /// ([_hermesOutcomeUnknown]): marked so (`reason: outcomeUnknown`), so it
   /// says the change may have been made rather than that it failed.
-  static RpcError _hermesOutcomeUnknownError(Object error) => RpcError(
+  /// [refreshed]: whether the chat was then read again from the gateway,
+  /// so the window says what it shows now.
+  static RpcError _hermesOutcomeUnknownError(
+    Object error, {
+    required bool refreshed,
+  }) => RpcError(
     code: ConduitErrorCodes.connectionFailed,
-    args: const <String, String>{'reason': 'outcomeUnknown'},
+    args: <String, String>{
+      'reason': 'outcomeUnknown',
+      'refreshed': '$refreshed',
+    },
     debugMessage: error is HermesDesktopRpcException ? error.message : '$error',
   );
 
@@ -1388,16 +1399,18 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// chat holds is no longer current. The scope is stale, as after a
   /// restore whose reload failed: its next read from [began] installs the
   /// gateway's transcript, and a turn reads it first. Of that connection
-  /// still, what was read of the session is forgotten and the windows are
-  /// told; another connection's is left alone.
-  void _hermesHistoryMayHaveChanged(
+  /// still, what was read of the session is forgotten and the chat is read
+  /// again from it (the chat still held, so nothing is admitted meanwhile):
+  /// whether that read succeeded, so the window can say so. Either way the
+  /// windows are told; another connection's is left alone.
+  Future<bool> _hermesHistoryMayHaveChanged(
     _ChatSession session, {
     required String chatId,
     required String sessionId,
     required String began,
-  }) {
+  }) async {
     final hermes = _hermes;
-    if (hermes == null) return;
+    if (hermes == null) return false;
     final current = hermes.connection.gateway == began;
     if (current) {
       session.ended = null;
@@ -1405,6 +1418,27 @@ final class TurnsService implements ChatTurns, AddressReplies {
         sessionId,
         latest: session.scope.isDisposed ? null : session.scope.messages,
       );
+      List<ChatMessage>? read;
+      try {
+        read = await hermes.gatewayTranscript(sessionId, reload: true);
+      } on Object catch (error) {
+        DebugLogger.warning(
+          'outcome-unknown-reload-failed',
+          scope: 'hermes/history',
+          data: {'errorType': error.runtimeType.toString()},
+        );
+      }
+      if (read != null &&
+          hermes.connection.gateway == began &&
+          !session.scope.isDisposed) {
+        session.scope.container
+            .read(chatMessagesProvider.notifier)
+            .setMessages(read);
+        session.staleHermes = null;
+        hermes.announceSessions();
+        _announce(chatId);
+        return true;
+      }
     }
     if (!session.scope.isDisposed) {
       session.scope.container
@@ -1420,6 +1454,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       hermes.announceSessions();
       _announce(chatId);
     }
+    return false;
   }
 
   /// Restores a checkpoint of Hermes chat [request.chatId] on the gateway's
@@ -1478,13 +1513,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
         result = await hermes.restoreCheckpoint(request);
       } on Object catch (error) {
         if (_hermesOutcomeUnknown(error)) {
-          _hermesHistoryMayHaveChanged(
+          final refreshed = await _hermesHistoryMayHaveChanged(
             session,
             chatId: request.chatId,
             sessionId: sessionId,
             began: began,
           );
-          throw _hermesOutcomeUnknownError(error);
+          throw _hermesOutcomeUnknownError(error, refreshed: refreshed);
         }
         rethrow;
       }
@@ -1513,8 +1548,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
         var refreshed = false;
         if (hermes.connection.gateway == began) {
           try {
-            final read = await hermes.transcript(sessionId, reload: true);
-            if (hermes.connection.gateway == began &&
+            final read = await hermes.gatewayTranscript(
+              sessionId,
+              reload: true,
+            );
+            if (read != null &&
+                hermes.connection.gateway == began &&
                 !session.scope.isDisposed) {
               session.scope.container
                   .read(chatMessagesProvider.notifier)
@@ -2647,13 +2686,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
           await _untilQuiet(session, ownPending: true);
           refuseIfStopped();
-          // A Hermes chat a restore left stale is read again first, as for
-          // a typed turn ([_requireIdle]); admitted, these words hold the
-          // chat meanwhile, and a Stop during the read still holds them back.
-          if (session.staleHermes != null) {
-            await _refreshStaleHermes(session);
-            refuseIfStopped();
-          }
           // The call's first turn makes its chat: temporary or not, and in
           // the folder, as the window chose, whatever the call's start reset.
           if (choice != null && !session.scope.isDisposed) {
@@ -2884,9 +2916,35 @@ final class TurnsService implements ChatTurns, AddressReplies {
     pending.assistantMessageId = assistantMessageId;
     session.pending = pending;
 
+    // A Hermes chat a restore or undo left stale is read again before any
+    // turn starts on it, however it came (typed, said in a call, a queued
+    // batch): the pending turn holds the chat meanwhile, and a Stop then
+    // still drops it.
+    Future<void> begin(
+      void Function(ChatSendPlaceholderHandle handle) onPlaceholder,
+    ) async {
+      if (session.staleHermes != null) {
+        await _refreshStaleHermes(session);
+        pending.baseline
+          ..clear()
+          ..addAll(<String, ChatMessage>{
+            for (final message in session.scope.messages)
+              if (message.role == 'assistant') message.id: message,
+          });
+        if (pending.dropped) {
+          throw const RpcError(
+            code: ConduitErrorCodes.conflict,
+            args: <String, String>{'reason': 'stopped'},
+            debugMessage: 'the words were stopped before they went out',
+          );
+        }
+      }
+      return start(onPlaceholder);
+    }
+
     Future<void> sending;
     try {
-      sending = start((handle) {
+      sending = begin((handle) {
         pending.assistantMessageId = handle.assistantMessageId;
         pending.userMessageId ??= handle.userMessageId;
         _project(session);
