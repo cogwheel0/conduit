@@ -99,7 +99,21 @@ class ModelControlChoicesNotifier extends AsyncNotifier<ModelControlChoices> {
         state = AsyncData(stored);
       }
     } catch (_) {
-      if (ref.mounted) state = AsyncData(previous);
+      // Only this pick is taken back, and only while it still shows: a pick
+      // made after it may have been saved.
+      final shown = state.value;
+      if (ref.mounted &&
+          shown != null &&
+          shown[model.id]?[controlKey] == value) {
+        state = AsyncData(
+          _withChoice(
+            shown,
+            model.id,
+            controlKey,
+            previous[model.id]?[controlKey],
+          ),
+        );
+      }
       rethrow;
     }
   }
@@ -143,8 +157,10 @@ ModelControlChoices _withChoice(
     forModel[controlKey] = value;
   }
   return Map.unmodifiable({
-    ...choices,
-    modelId: Map<String, String>.unmodifiable(forModel),
+    for (final entry in choices.entries)
+      if (entry.key != modelId) entry.key: entry.value,
+    if (forModel.isNotEmpty)
+      modelId: Map<String, String>.unmodifiable(forModel),
   });
 }
 

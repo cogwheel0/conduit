@@ -176,7 +176,7 @@ void main() {
       ),
       workerManager: WorkerManager(),
     );
-    api.dio.httpClientAdapter = _FailSecondReadBack(server);
+    api.dio.httpClientAdapter = _Failing(server, readsAfterPost: {2});
     api.dio.interceptors.clear();
     final container = ProviderContainer(
       overrides: [
@@ -209,6 +209,59 @@ void main() {
             'service_tier': 'flex',
           },
         });
+  });
+
+  test('a pick whose save fails is taken back without taking back a later '
+      'one', () async {
+    // The first pick's save fails while the second is out; then the second's
+    // read back fails (only the second is saved), or its save fails too.
+    for (final (failing, shown) in <(Set<int>, Map<String, String>)>[
+      ({1}, {'service_tier': 'flex'}),
+      ({1, 2}, <String, String>{}),
+    ]) {
+      final api = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'test',
+          name: 'Test Server',
+          url: 'http://localhost:9999',
+        ),
+        workerManager: WorkerManager(),
+      );
+      api.dio.httpClientAdapter = _Failing(
+        FakeUserSettingsServer(<String, dynamic>{}),
+        posts: failing,
+        readsAfterPost: {2},
+      );
+      api.dio.interceptors.clear();
+      final container = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWithValue(api),
+          openWebUiAccountAvailableProvider.overrideWithValue(true),
+          openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+        ],
+      );
+      addTearDown(container.dispose);
+      final subscription = container.listen(
+        modelControlChoicesProvider,
+        (_, _) {},
+      );
+      addTearDown(subscription.close);
+      await container.read(modelControlChoicesProvider.future);
+      final picks = container.read(modelControlChoicesProvider.notifier);
+
+      final first = picks.choose(_codex(), 'reasoning_effort', 'high');
+      final second = picks.choose(_codex(), 'service_tier', 'flex');
+      await check(first).throws<Object>();
+      if (failing.contains(2)) {
+        await check(second).throws<Object>();
+      } else {
+        await second;
+      }
+
+      check(container.read(modelControlChoicesProvider).value)
+          .isNotNull()
+          .deepEquals({if (shown.isNotEmpty) 'agent:t1:codex:gpt-5.1': shown});
+    }
   });
 
   test('a pick applies, a stale one falls back to the default', () {
@@ -310,14 +363,20 @@ void main() {
   });
 }
 
-/// [inner], with the read right after the second write failing, as a read
-/// after a saved write can.
-class _FailSecondReadBack implements HttpClientAdapter {
-  _FailSecondReadBack(this.inner);
+/// [inner], with the writes numbered in [posts] failing, and the read right
+/// after each write numbered in [readsAfterPost] failing, as they can.
+class _Failing implements HttpClientAdapter {
+  _Failing(
+    this.inner, {
+    this.posts = const <int>{},
+    this.readsAfterPost = const <int>{},
+  });
 
   final HttpClientAdapter inner;
+  final Set<int> posts;
+  final Set<int> readsAfterPost;
   var _posts = 0;
-  var _failed = false;
+  var _readAfter = -1;
 
   @override
   Future<ResponseBody> fetch(
@@ -325,10 +384,18 @@ class _FailSecondReadBack implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) {
-    if (options.method == 'POST') _posts++;
-    if (options.method == 'GET' && _posts == 2 && !_failed) {
-      _failed = true;
-      return Future.value(ResponseBody.fromString('', 500));
+    if (options.method == 'POST') {
+      _posts++;
+      _readAfter = _posts;
+      if (posts.contains(_posts)) {
+        return Future.value(ResponseBody.fromString('', 500));
+      }
+    } else if (options.method == 'GET' && _readAfter > 0) {
+      final after = _readAfter;
+      _readAfter = -1;
+      if (readsAfterPost.contains(after)) {
+        return Future.value(ResponseBody.fromString('', 500));
+      }
     }
     return inner.fetch(options, requestStream, cancelFuture);
   }
