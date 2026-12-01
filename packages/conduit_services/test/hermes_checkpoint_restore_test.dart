@@ -293,6 +293,42 @@ void main() {
     expect(scope.read(chatMessagesProvider), hasLength(2));
   });
 
+  /// Ordering: an edit is admitted and holds the chat (here while it reads
+  /// the stale chat again); a restore asked meanwhile is refused, and never
+  /// reaches the gateway, so its reload cannot replace what the edit
+  /// writes.
+  test('a restore is refused while another request holds the chat', () async {
+    await staleAfterRestore();
+    final read = gateway.holds['GET /api/sessions/stored-1/messages'] = (
+      matches: (_) => true,
+      arrived: Completer<void>(),
+      release: Completer<void>(),
+    );
+    final editing = turns.edit(
+      const EditTurn(chatId: _chat, messageId: 'gone', text: 'Ferry notice'),
+    );
+    await read.arrived.future;
+    final asked = gateway.calls.where((c) => c.$1 == 'rollback.restore').length;
+
+    await expectLater(
+      turns.restoreHermesCheckpoint(ref()),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.conflict,
+        ),
+      ),
+    );
+    expect(
+      gateway.calls.where((c) => c.$1 == 'rollback.restore'),
+      hasLength(asked),
+    );
+
+    read.release.complete();
+    await expectLater(editing, throwsA(isA<RpcError>()));
+  });
+
   /// Ordering: the chat is stale; a read starts (held here); a second
   /// restore takes more turns off and cannot read the chat again; then the
   /// first read ends, with the transcript from before the second restore.

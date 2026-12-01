@@ -1329,18 +1329,26 @@ final class TurnsService implements ChatTurns, AddressReplies {
     var reserved = false;
     _Claim? claim;
     try {
+      // Another request holding the chat (an edit, a regenerate, a send
+      // or queued batch still on its way to its turn) would write a
+      // transcript the restore's reload then replaces: the restore is
+      // refused instead.
       if (isRunning(request.chatId) ||
+          _busy(session) ||
+          session.claims > 0 ||
+          session.admitting != null ||
           session.merge != null ||
+          session.saving ||
           session.deleting) {
         throw const RpcError(
           code: ConduitErrorCodes.conflict,
           debugMessage: 'that chat is answering or changing',
         );
       }
-      // Reserved, as a delete is, from before the first wait until the
-      // chat shows the restored transcript: a send meanwhile is refused
-      // (and the core's own sends wait), so the reload never replaces a
-      // turn started after it.
+      // Reserved, as a delete is, in the same moment, until the chat shows
+      // the restored transcript: a send meanwhile is refused (and the
+      // core's own sends wait), so the reload never replaces a turn started
+      // after it.
       session.deleting = reserved = true;
       // Its own reload replaces a stale copy: not read again first.
       claim = await _requireIdle(session, deleting: true, refreshStale: false);
