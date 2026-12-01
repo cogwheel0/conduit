@@ -1622,9 +1622,11 @@ fn hermes_chat_title(
             return Some(title.to_string());
         }
     }
+    // Its own title only: a row falls back to the chat's first words, and
+    // a notification carries nothing said in a chat.
     areas
         .hermes_session(session)
-        .and_then(crate::views::sidebar::hermes_session_name)
+        .and_then(crate::views::sidebar::hermes_session_own_title)
 }
 
 /// A chat's title, from the sidebar's list or an open chat.
@@ -2944,6 +2946,15 @@ mod hermes_title_tests {
         let rooms = HermesRoomsStore::default();
         let areas = listed(vec![session("s3", "Untitled session")]);
         assert_eq!(notified("local:hermes_s3", &areas, &rooms), "New Chat");
+        // Its row shows its first words; its notification does not.
+        let mut said = session("s4", "Untitled session");
+        said.preview = Some("Is the tide out?".into());
+        assert_eq!(
+            crate::views::sidebar::hermes_session_name(&said).as_deref(),
+            Some("Is the tide out?")
+        );
+        let areas = listed(vec![said]);
+        assert_eq!(notified("local:hermes_s4", &areas, &rooms), "New Chat");
         assert_eq!(
             notified("local:hermes_s3", &AreasStore::default(), &rooms),
             "New Chat"
