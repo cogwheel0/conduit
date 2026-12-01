@@ -3180,6 +3180,7 @@ impl SidebarView {
         // A Hermes session a search found opens as its own; it is never
         // one of the chats chosen together.
         if let Some(session) = crate::stores::navigation::hermes_session_of(chat_id) {
+            self.end_selection(cx);
             self.cursor = Some(KeyRow::Chat(chat_id.to_string()));
             self.open_hermes_item(AreaItem::HermesSession(session.to_string()), cx);
             return;
@@ -5577,6 +5578,35 @@ mod selection_tests {
         });
         view.update(vcx, |s, cx| s.pick_chat("local:hermes_s2", Pick::Only, cx));
         vcx.run_until_parked();
+        assert_eq!(
+            stores
+                .navigation
+                .read_with(vcx, |n, _| n.selected_item().cloned()),
+            Some(AreaItem::HermesSession("s2".into()))
+        );
+
+        // Chats chosen with the session still open, then a click on it: the
+        // Chat menu's commands are that session's again, never the chosen
+        // chats'.
+        view.update_in(vcx, |s, window, cx| {
+            s.run("c1", ChatCommand::Select, window, cx)
+        });
+        view.update(vcx, |s, cx| s.toggle_selected("c2", cx));
+        assert_eq!(
+            stores
+                .navigation
+                .read_with(vcx, |n, _| n.selected_item().cloned()),
+            Some(AreaItem::HermesSession("s2".into()))
+        );
+        assert!(view.read_with(vcx, |s, _| s.on_selection(&ChatCommand::Delete).is_some()));
+        view.update_in(vcx, |s, window, cx| {
+            s.click("local:hermes_s2", &ClickEvent::default(), window, cx)
+        });
+        vcx.run_until_parked();
+        view.read_with(vcx, |s, _| {
+            assert_eq!(s.on_selection(&ChatCommand::Delete), None);
+            assert_eq!(s.on_selection(&ChatCommand::Archive), None);
+        });
         assert_eq!(
             stores
                 .navigation

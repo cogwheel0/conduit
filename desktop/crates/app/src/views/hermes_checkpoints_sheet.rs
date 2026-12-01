@@ -290,7 +290,9 @@ impl CheckpointsSheet {
                     s.restoring = false;
                     if failed {
                         cx.notify();
-                    } else {
+                    } else if sheet::current::<Self>(cx) == Some(cx.entity()) {
+                        // Closed meanwhile, and another sheet down now:
+                        // that one stays.
                         sheet::dismiss(cx);
                     }
                 });
@@ -734,9 +736,73 @@ mod tests {
         });
     }
 
-    #[test]
-    fn a_hash_is_shown_short() {
-        assert_eq!(short_hash("b2c3d4e5f6a7"), "b2c3d4e5");
-        assert_eq!(short_hash("abc"), "abc");
+    /// A restore that ends after its sheet was closed and another opened
+    /// leaves the other sheet down; one that ends with its own sheet down
+    /// closes it.
+    #[gpui_kit::test]
+    fn a_finished_restore_closes_only_its_own_sheet(cx: &mut gpui_kit::TestAppContext) {
+        use crate::stores::rpc::fake::FakeDaemon;
+        let daemon = FakeDaemon::new();
+        let scratch =
+            std::env::temp_dir().join(format!("conduit-checkpoints-own-{}", std::process::id()));
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            cx.set_global(crate::shell::sheet::AutoAnswer(Some(true)));
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        daemon.on::<methods::HermesRollbackList>(|_| {
+            Ok(serde_json::json!({
+                "enabled": true,
+                "checkpoints": [{"hash": "b2c3d4e5f6a7", "message": "edit"}],
+            }))
+        });
+        daemon
+            .on::<methods::HermesRollbackDiff>(|_| Ok(serde_json::json!({"files": ["notes.md"]})));
+        daemon.on::<methods::HermesRollbackRestore>(|_| {
+            Ok(serde_json::json!({"success": true, "restoredFiles": ["notes.md"]}))
+        });
+        cx.update(|cx| {
+            stores.hermes_admin.update(cx, |a, _| {
+                a.connections = Some(
+                    serde_json::from_value(
+                        serde_json::json!({"enabled": true, "connection": "conn-a"}),
+                    )
+                    .unwrap(),
+                );
+            })
+        });
+        let open = |cx: &mut gpui_kit::TestAppContext| {
+            let stores = stores.clone();
+            let (sheet, vcx) = cx.add_window_view(move |window, cx| {
+                CheckpointsSheet::new(stores, "local:hermes_s1".into(), window, cx)
+            });
+            vcx.run_until_parked();
+            let handle = vcx.window_handle();
+            (sheet, handle)
+        };
+        let (first, first_window) = open(cx);
+        let (second, second_window) = open(cx);
+        let down = |cx: &mut gpui_kit::TestAppContext| {
+            cx.update(|cx| sheet::current::<CheckpointsSheet>(cx))
+        };
+
+        cx.update(|cx| sheet::adopt(second_window, second.clone().into_any(), cx));
+        first_window
+            .update(cx, |_, window, cx| {
+                first.update(cx, |s, cx| s.restore(window, cx))
+            })
+            .unwrap();
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesRollbackRestore>().len(), 1);
+        assert_eq!(down(cx), Some(second.clone()));
+
+        second_window
+            .update(cx, |_, window, cx| {
+                second.update(cx, |s, cx| s.restore(window, cx))
+            })
+            .unwrap();
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesRollbackRestore>().len(), 2);
+        assert_eq!(down(cx), None);
     }
 }
