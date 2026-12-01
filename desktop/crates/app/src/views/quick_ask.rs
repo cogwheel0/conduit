@@ -239,6 +239,9 @@ impl QuickAskView {
                         l10n.desktop_attachment_failed(name)
                     }
                     ComposerEvent::HermesFilesRefused => l10n.desktop_hermes_files_unavailable(),
+                    ComposerEvent::HermesFilesOnlyInHermesChats => {
+                        l10n.desktop_hermes_files_only_in_hermes_chats()
+                    }
                     ComposerEvent::ModelNotSelected(_) => l10n.desktop_model_not_selected(),
                     ComposerEvent::ControlNotSaved(_) => l10n.desktop_model_control_not_saved(),
                     // Quick Ask keeps no drafts.

@@ -467,6 +467,7 @@
     }
   },
   "desktopHermesFilesUnavailable": "此 Hermes 连接不接受文件。",
+  "desktopHermesFilesOnlyInHermesChats": "Hermes 只在它自己的聊天中接受文件。",
   "desktopAttachmentsUploading": "正在等待附件上传完成",
   "desktopAlreadyGenerating": "请等待当前回答完成，或将其停止。",
   "desktopPreviousAnswer": "上一个回答",

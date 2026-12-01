@@ -467,6 +467,7 @@
     }
   },
   "desktopHermesFilesUnavailable": "Это подключение Hermes не принимает файлы.",
+  "desktopHermesFilesOnlyInHermesChats": "Hermes принимает файлы только в своих собственных чатах.",
   "desktopAttachmentsUploading": "Дождитесь окончания загрузки вложений",
   "desktopAlreadyGenerating": "Дождитесь окончания текущего ответа или остановите его.",
   "desktopPreviousAnswer": "Предыдущий ответ",

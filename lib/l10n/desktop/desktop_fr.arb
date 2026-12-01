@@ -467,6 +467,7 @@
     }
   },
   "desktopHermesFilesUnavailable": "Cette connexion Hermes n'accepte pas de fichiers.",
+  "desktopHermesFilesOnlyInHermesChats": "Hermes n’accepte des fichiers que dans ses propres chats.",
   "desktopAttachmentsUploading": "En attente de la fin de l’envoi des pièces jointes",
   "desktopAlreadyGenerating": "Attendez la fin de la réponse en cours, ou arrêtez-la.",
   "desktopPreviousAnswer": "Réponse précédente",

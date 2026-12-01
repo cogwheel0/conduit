@@ -4736,10 +4736,17 @@ impl Render for ChatComposer {
                         // as File.
                         ClipboardEntry::String(text) => {
                             let (text, name) = (text.text().to_string(), file_name.clone());
-                            let field = text_after_paste(paste_input.read(cx), &text);
+                            let input = paste_input.read(cx);
+                            let field = input.value().to_string();
+                            let after = text_after_paste(input, &text);
                             if paste_store.update(cx, |c, cx| {
-                                c.paste_to_hermes(&text, &field, paste_streaming, name.clone(), cx)
-                                    || c.paste_text(&text, &interface, name, cx)
+                                c.paste_to_hermes(
+                                    &text,
+                                    (&field, &after),
+                                    paste_streaming,
+                                    name.clone(),
+                                    cx,
+                                ) || c.paste_text(&text, &interface, name, cx)
                             }) {
                                 used = true;
                             }
@@ -7137,16 +7144,26 @@ mod tests {
     /// A long `/` command pasted over the whole draft is a command: the rule
     /// reads what the field will hold, not the draft being replaced.
     #[test]
+    fn a_long_paste_before_a_command_stays_text() {
+        let long = "a".repeat(3_001);
+        let field = "/btw explain tides";
+        let after = replace_selection(field, 0..0, &long);
+        assert!(!crate::stores::composer::hermes_pastes_as_file(
+            false, field, &after, &long
+        ));
+    }
+
+    #[test]
     fn a_long_command_pasted_over_a_draft_stays_text() {
         let command = format!("/btw {}", "a".repeat(3_001));
         let draft = "Low tide at 06:12";
         let after = replace_selection(draft, 0..draft.len(), &command);
         assert!(!crate::stores::composer::hermes_pastes_as_file(
-            false, &after, &command
+            false, draft, &after, &command
         ));
         let typed = replace_selection(draft, draft.len()..draft.len(), &command);
         assert!(crate::stores::composer::hermes_pastes_as_file(
-            false, &typed, &command
+            false, draft, &typed, &command
         ));
     }
 }

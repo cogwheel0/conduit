@@ -467,6 +467,7 @@
     }
   },
   "desktopHermesFilesUnavailable": "To połączenie Hermes nie przyjmuje plików.",
+  "desktopHermesFilesOnlyInHermesChats": "Hermes przyjmuje pliki tylko we własnych czatach.",
   "desktopAttachmentsUploading": "Czekanie na zakończenie przesyłania załączników",
   "desktopAlreadyGenerating": "Poczekaj, aż bieżąca odpowiedź się zakończy, lub ją zatrzymaj.",
   "desktopPreviousAnswer": "Poprzednia odpowiedź",

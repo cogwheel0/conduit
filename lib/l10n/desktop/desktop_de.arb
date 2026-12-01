@@ -467,6 +467,7 @@
     }
   },
   "desktopHermesFilesUnavailable": "Diese Hermes-Verbindung nimmt keine Dateien an.",
+  "desktopHermesFilesOnlyInHermesChats": "Hermes nimmt Dateien nur in seinen eigenen Chats an.",
   "desktopAttachmentsUploading": "Warte, bis die Anhänge hochgeladen sind",
   "desktopAlreadyGenerating": "Warte, bis die aktuelle Antwort fertig ist, oder stoppe sie.",
   "desktopPreviousAnswer": "Vorherige Antwort",

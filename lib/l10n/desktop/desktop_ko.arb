@@ -467,6 +467,7 @@
     }
   },
   "desktopHermesFilesUnavailable": "이 Hermes 연결은 파일을 받지 않습니다.",
+  "desktopHermesFilesOnlyInHermesChats": "Hermes는 자체 채팅에서만 파일을 받습니다.",
   "desktopAttachmentsUploading": "첨부 파일 업로드가 끝나기를 기다리는 중",
   "desktopAlreadyGenerating": "현재 답변이 끝날 때까지 기다리거나 중지하세요.",
   "desktopPreviousAnswer": "이전 답변",
