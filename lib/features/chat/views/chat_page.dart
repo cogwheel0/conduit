@@ -1274,11 +1274,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               sessionId: storedId,
             );
       var messages =
-          hermesMessagesToChatMessages(
-            raw,
-            modelId: model.id,
-            trustedLocalDocumentKeys: trustedKeys,
-            sensitiveValues: service.config.sensitiveValues,
+          keepShownHermesMessageIds(
+            hermesMessagesToChatMessages(
+              raw,
+              modelId: model.id,
+              trustedLocalDocumentKeys: trustedKeys,
+              sensitiveValues: service.config.sensitiveValues,
+            ),
+            shownBefore,
           )..addAll(
             hermesPendingDesktopDecisionMessages(pending, modelId: model.id),
           );

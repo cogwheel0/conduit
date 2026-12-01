@@ -115,6 +115,8 @@ impl AudioPane {
         )
         .detach();
         cx.observe(&stores.speech, |_, _, cx| cx.notify()).detach();
+        cx.observe(&stores.interface, |_, _, cx| cx.notify())
+            .detach();
         // A Whisper download's progress, and the model it leaves ready.
         stores.connection.update(cx, |c, _| {
             c.subscribe("audio-pane", &[events::VOICE_CHANGED], vec![])
@@ -1054,6 +1056,11 @@ impl Render for AudioPane {
             })
             .child(self.tts_group(&s, &l10n, window, cx))
             .child(self.provider_group(&l10n, window, cx))
+            .children(super::interface::voice_section(
+                &self.stores.interface,
+                &l10n,
+                cx,
+            ))
     }
 }
 

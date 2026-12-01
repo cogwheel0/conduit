@@ -733,11 +733,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     // `@` users and channels and `$` skills, in Open WebUI's wire format.
     final text = composerWireText(request.text, request.mentions).trim();
-    const noText = RpcError(
-      code: ConduitErrorCodes.invalidParams,
-      debugMessage: 'turns.send needs a non-empty text',
-    );
-    if (text.isEmpty && request.fileIds.isEmpty) throw noText;
+    // Files alone are a message, as Open WebUI's composer, the phone and
+    // Hermes Desktop send them.
+    if (text.isEmpty && request.fileIds.isEmpty) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'turns.send needs a text or files',
+      );
+    }
     // A comparison runs on its own models: the first is the one chosen.
     final model = await _resolveModel(
       request.compareModels.isNotEmpty
@@ -746,8 +749,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
     );
     account.require('the model was read');
     final hermes = isHermesModel(model);
-    // A message to Hermes may be files alone.
-    if (text.isEmpty && !hermes) throw noText;
     // Files held for a Hermes gateway go to a Hermes agent's turn and
     // nowhere else: not to Open WebUI or any other model, nor compared.
     final held = request.fileIds.where(HermesFilesService.holds).toList();

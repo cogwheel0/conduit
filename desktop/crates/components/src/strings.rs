@@ -53,6 +53,10 @@ pub struct Strings {
     pub code_copied: SharedString,
     /// A code block's accessible name; `{name}` is its language.
     pub code_block: SharedString,
+    /// A folded code block's button that shows its code, and the one that
+    /// folds it again.
+    pub expand: SharedString,
+    pub collapse: SharedString,
     pub edit: SharedString,
     pub regenerate: SharedString,
     pub good_response: SharedString,
@@ -188,6 +192,8 @@ impl Default for Strings {
             copy: s("Copy"),
             code_copied: s("Code copied to the clipboard."),
             code_block: s("{name} code"),
+            expand: s("Expand"),
+            collapse: s("Collapse"),
             edit: s("Edit"),
             regenerate: s("Regenerate"),
             good_response: s("Good Answer"),

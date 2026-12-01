@@ -8,6 +8,8 @@ import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
 import 'package:conduit_core/features/hermes/utils/hermes_time_parsing.dart';
+import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
+    show hermesUserTurnNeverSent, isHermesAttachmentLine;
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
@@ -1018,4 +1020,168 @@ Map<String, dynamic> _imageFileDescriptor(String url) {
     }
   }
   return descriptor;
+}
+
+/// [read], a chat's transcript read again while it shows [shown], with the
+/// ids [shown] gives the same messages: reading the same turns again
+/// changes nothing keyed on them (the rows, the pinned prompt, a scroll
+/// anchor). Decision cards and a running reply's placeholder are added to
+/// a read afterwards, not rows of it, and a prompt kept off a declined
+/// model switch (with its note) never reached Hermes, so they name nothing
+/// here.
+List<ChatMessage> keepShownHermesMessageIds(
+  List<ChatMessage> read,
+  List<ChatMessage> shown,
+) {
+  final stored = <ChatMessage>[];
+  var neverSent = false;
+  for (final (index, message) in shown.indexed) {
+    if (message.role == 'user') {
+      neverSent = hermesUserTurnNeverSent(shown, index);
+    }
+    if (neverSent ||
+        message.metadata?['restoredDesktopDecision'] == true ||
+        isRestoredHermesDesktopRunningPlaceholder(message)) {
+      continue;
+    }
+    stored.add(message);
+  }
+  return keepHermesMessageIds(read, stored);
+}
+
+/// [read] with the names its messages already have: [known]'s (the
+/// chat scope's, or the last read), then [earlier]'s (the read before)
+/// for what [known] does not name. Each read of a transcript names its
+/// messages anew ([hermesMessagesToChatMessages] keeps no row id), and a
+/// turn that used tools is several rows in its record (a step each)
+/// but one answer in a chat scope, so names are kept turn by turn:
+///
+/// * turns line up by their question, until a question differs;
+/// * a turn's last row is its answer, the one a chat acts on (Retry,
+///   Branch from Here), and keeps the answer's name;
+/// * in turns of as many rows, the earlier rows keep theirs where they
+///   say the same (or both are failed answers: the scope's carries the
+///   live failure, Hermes's record its own notice).
+///
+/// A name the read already uses is never given to another message.
+List<ChatMessage> keepHermesMessageIds(
+  List<ChatMessage> read,
+  List<ChatMessage>? known, {
+  List<ChatMessage>? earlier,
+}) {
+  final out = List<ChatMessage>.of(read);
+  final named = <int>{};
+  void keep(List<ChatMessage>? source) {
+    if (source == null || source.isEmpty) return;
+    final taken = <String>{for (final m in out) m.id};
+    final ours = _hermesTurns(out);
+    final theirs = _hermesTurns(source);
+    for (var k = 0; k < ours.length && k < theirs.length; k++) {
+      final (askedHere, rowsHere) = ours[k];
+      final (askedThere, rowsThere) = theirs[k];
+      if ((askedHere == null) != (askedThere == null)) break;
+      if (askedHere != null &&
+          !_hermesSameQuestion(out[askedHere], source[askedThere!])) {
+        break;
+      }
+      final pairs = <(int, int, bool)>[
+        if (askedHere != null) (askedHere, askedThere!, false),
+        if (rowsHere.length == rowsThere.length)
+          for (var i = 0; i < rowsHere.length - 1; i++)
+            (rowsHere[i], rowsThere[i], true),
+        if (rowsHere.isNotEmpty && rowsThere.isNotEmpty)
+          (rowsHere.last, rowsThere.last, false),
+      ];
+      for (final (here, there, strict) in pairs) {
+        if (named.contains(here)) continue;
+        final name = source[there].id;
+        if (out[here].id == name) {
+          named.add(here);
+          continue;
+        }
+        if (taken.contains(name) || out[here].role != source[there].role) {
+          continue;
+        }
+        if (strict && !_hermesSaysTheSame(out[here], source[there])) {
+          continue;
+        }
+        out[here] = out[here].copyWith(id: name);
+        taken.add(name);
+        named.add(here);
+      }
+    }
+  }
+
+  keep(known);
+  keep(earlier);
+  return out;
+}
+
+/// What a Desktop Gateway turn sent with files and no words is submitted
+/// as.
+const String kHermesFilesOnlyPrompt = '[User attached a file]';
+
+/// Whether [read], a question as Hermes stores it, is [known]. A question
+/// sent with files is stored as its words (or [kHermesFilesOnlyPrompt] for
+/// none) with what the files add after them. A PDF whose pages Hermes
+/// renders adds its own text, then its pages' `@image:` lines; every other
+/// file adds a line of its own first: a file's `@file:` reference
+/// (`file.attach`'s `ref_text`), an image's `@image:` line, or a
+/// `[User attached …]` line.
+bool _hermesSameQuestion(ChatMessage read, ChatMessage known) {
+  final stored = read.content.trim();
+  final typed = known.content.trim();
+  if (stored == typed) return true;
+  final files = known.files ?? const <Map<String, dynamic>>[];
+  final withFiles =
+      files.isNotEmpty || (known.attachmentIds?.isNotEmpty ?? false);
+  if (!withFiles) return false;
+  final withPdf = files.any(_isHermesPdfFile);
+  final String added;
+  if (typed.isEmpty) {
+    added = stored;
+  } else if (stored.startsWith('$typed\n')) {
+    if (withPdf) return true;
+    added = stored.substring(typed.length + 1);
+  } else {
+    return false;
+  }
+  final lines = added.trimLeft().split('\n');
+  final first = lines.first.trim();
+  if (first == kHermesFilesOnlyPrompt ||
+      first.startsWith('@file:') ||
+      first.startsWith('@image:') ||
+      isHermesAttachmentLine(first)) {
+    return true;
+  }
+  // A PDF sent without words: its text, then its pages.
+  return withPdf &&
+      typed.isEmpty &&
+      lines.any((line) => line.trim().startsWith('@image:'));
+}
+
+bool _isHermesPdfFile(Map<String, dynamic> file) {
+  final type = file['content_type'];
+  final name = file['name'];
+  return (type is String && type.toLowerCase() == 'application/pdf') ||
+      (name is String && name.toLowerCase().endsWith('.pdf'));
+}
+
+bool _hermesSaysTheSame(ChatMessage a, ChatMessage b) =>
+    a.content.trim() == b.content.trim() ||
+    (a.error != null && b.error != null);
+
+/// [messages] as turns: each question's index (null for replies before
+/// any) and its replies' indices.
+List<(int?, List<int>)> _hermesTurns(List<ChatMessage> messages) {
+  final turns = <(int?, List<int>)>[];
+  for (final (i, m) in messages.indexed) {
+    if (m.role == 'user') {
+      turns.add((i, <int>[]));
+    } else if (m.role == 'assistant') {
+      if (turns.isEmpty) turns.add((null, <int>[]));
+      turns.last.$2.add(i);
+    }
+  }
+  return turns;
 }

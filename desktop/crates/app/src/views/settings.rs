@@ -40,6 +40,7 @@ pub mod connections;
 pub mod controls;
 pub mod data_controls;
 pub mod hermes;
+pub mod interface;
 pub mod librechat_memories;
 pub mod notifications;
 pub mod personalization;
@@ -533,8 +534,11 @@ impl SettingsView {
             }),
             cx.observe(&stores.session, |_, _, cx| cx.notify()),
             cx.observe(&stores.app_settings, |_, _, cx| cx.notify()),
+            cx.observe(&stores.interface, |_, _, cx| cx.notify()),
             cx.observe(&stores.hermes_admin, |_, _, cx| cx.notify()),
         ];
+        // Opening Settings reads them too, whichever pane it opens on.
+        stores.interface.update(cx, |s, cx| s.refresh(cx));
         if let Some(shell) = cx.try_global::<Desktop>().map(|d| d.shell.clone()) {
             subscriptions.push(cx.observe(&shell, |_, _, cx| cx.notify()));
         }
@@ -625,6 +629,12 @@ impl SettingsView {
             }
             self.tab = tab;
             self.switched = Some(cx.background_executor().now());
+            // The account's Interface settings, as the web or the phone
+            // may have changed them since: read each time a pane showing
+            // them is shown.
+            if matches!(tab, Tab::Appearance | Tab::Chats | Tab::Audio) {
+                self.stores.interface.update(cx, |s, cx| s.refresh(cx));
+            }
             // Direct Connections reads the account's connections again
             // each time it is shown, as mobile's page does.
             if tab == Tab::Direct
@@ -1021,6 +1031,15 @@ impl SettingsView {
             )
             .into_any_element(),
         ]
+        .into_iter()
+        // The Open WebUI account's chat display (bubbles, widescreen, your
+        // name, text direction).
+        .chain(interface::appearance_section(
+            &self.stores.interface,
+            &l10n,
+            cx,
+        ))
+        .collect()
     }
 
     /// The phone's App Language page: the system's language, then each
@@ -2682,6 +2701,43 @@ mod language_tests {
 
     use super::*;
     use crate::stores::rpc::fake::FakeDaemon;
+
+    /// The account's Interface settings are read again when Settings opens
+    /// and each time a pane showing them is shown: a change made on the
+    /// web or the phone shows without opening Chat first.
+    #[gpui_kit::test]
+    fn the_interface_settings_are_read_when_a_pane_showing_them_is_shown(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::SettingsInterface>(conduit_protocol::InterfaceSettingsDto {
+            available: true,
+            ..Default::default()
+        });
+        let scratch =
+            std::env::temp_dir().join(format!("conduit-iface-read-{}", std::process::id()));
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let settings =
+            cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let s = stores.clone();
+        let (view, vcx) = cx.add_window_view(move |window, cx| {
+            SettingsView::new(settings, s, Tab::Language, window, cx)
+        });
+        vcx.run_until_parked();
+        let reads = || daemon.calls::<methods::SettingsInterface>().len();
+        assert_eq!(reads(), 1, "not read as Settings opened");
+        view.update(vcx, |v, cx| v.show_tab(Tab::Appearance, cx));
+        vcx.run_until_parked();
+        assert_eq!(reads(), 2, "not read as Appearance showed");
+        view.update(vcx, |v, cx| v.show_tab(Tab::Audio, cx));
+        vcx.run_until_parked();
+        assert_eq!(reads(), 3, "not read as Audio showed");
+        view.update(vcx, |v, cx| v.show_tab(Tab::Language, cx));
+        vcx.run_until_parked();
+        assert_eq!(reads(), 3);
+    }
 
     #[gpui_kit::test]
     fn another_account_starts_the_account_panes_over(cx: &mut TestAppContext) {
