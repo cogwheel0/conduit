@@ -63,6 +63,10 @@ abstract final class ConduitEvents {
   /// No payload; `settings.get` says what they are now.
   static const String settingsChanged = 'settings.changed';
 
+  /// The account's Interface settings changed from a window. No payload;
+  /// `settings.interface` says what they are now.
+  static const String settingsInterfaceChanged = 'settings.interfaceChanged';
+
   /// The notification settings changed (`notifications.get` says how), from
   /// any window, the server's mirror or the daemon itself. No payload.
   static const String notificationsChanged = 'notifications.changed';
@@ -237,6 +241,7 @@ abstract final class ConduitEvents {
     terminalDisplayFile,
     terminalChanged,
     settingsChanged,
+    settingsInterfaceChanged,
     notificationsChanged,
     notificationsAnswered,
     queueChanged,

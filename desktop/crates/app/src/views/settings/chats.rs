@@ -46,6 +46,8 @@ pub struct ChatsPane {
     pub models: Option<ModelList>,
     pub editor: Option<PromptEditor>,
     pub prompt_input: Entity<TextareaState>,
+    /// Image Compression's size fields (Open WebUI accounts).
+    sizes: super::interface::SizeFields,
 }
 
 impl ChatsPane {
@@ -58,12 +60,18 @@ impl ChatsPane {
         });
         cx.observe(&stores.app_settings, |_, _, cx| cx.notify())
             .detach();
+        cx.observe(&stores.interface, |_, _, cx| cx.notify())
+            .detach();
+        // A change made on the web or the phone since the last fetch.
+        stores.interface.update(cx, |s, cx| s.refresh(cx));
+        let sizes = super::interface::SizeFields::new(stores.interface.clone(), &l10n, window, cx);
         let mut this = Self {
             stores,
             pills: None,
             models: None,
             editor: None,
             prompt_input,
+            sizes,
         };
         this.refresh(window, cx);
         this
@@ -763,6 +771,19 @@ impl Render for ChatsPane {
             )
             .into_any_element(),
         );
+        let interface = self.stores.interface.read(cx).settings().clone();
+        self.sizes.sync(&interface, window, cx);
+        let stores = self.stores.clone();
+        sections.extend(super::interface::chat_sections(
+            &self.stores.interface,
+            &self.sizes,
+            Rc::new(move |window, cx| {
+                crate::views::chat_settings::open_defaults(stores.clone(), window, cx)
+            }),
+            &l10n,
+            window,
+            cx,
+        ));
         sections.push(remote_content_section(&l10n, cx));
         if signed_in && let Some(prompts) = self.prompts_group(&l10n, window, cx) {
             sections.push(prompts);

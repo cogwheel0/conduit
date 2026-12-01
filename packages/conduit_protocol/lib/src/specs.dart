@@ -339,6 +339,17 @@ abstract final class ConduitMethodSpecs {
         params: AccountSettingsPatch.fromJson,
         result: AccountSettingsDto.fromJson,
       );
+  static const settingsInterface =
+      ConduitMethodSpec<void, InterfaceSettingsDto>(
+        ConduitMethods.settingsInterface,
+        result: InterfaceSettingsDto.fromJson,
+      );
+  static const settingsSetInterface =
+      ConduitMethodSpec<InterfaceSettingsPatch, InterfaceSettingsDto>(
+        ConduitMethods.settingsSetInterface,
+        params: InterfaceSettingsPatch.fromJson,
+        result: InterfaceSettingsDto.fromJson,
+      );
   static const settingsModelPrompt =
       ConduitMethodSpec<ModelPromptRef, ModelPrompt>(
         ConduitMethods.settingsModelPrompt,
@@ -695,6 +706,11 @@ abstract final class ConduitMethodSpecs {
         params: FolderRef.fromJson,
         result: FolderDraftModel.fromJson,
       );
+  static const foldersOverview = ConduitMethodSpec<FolderRef, FolderOverview>(
+    ConduitMethods.foldersOverview,
+    params: FolderRef.fromJson,
+    result: FolderOverview.fromJson,
+  );
   static const chatsSetPinned = ConduitMethodSpec<SetChatFlag, ChatList>(
     ConduitMethods.chatsSetPinned,
     params: SetChatFlag.fromJson,
@@ -2582,6 +2598,8 @@ abstract final class ConduitMethodSpecs {
         settingsSet,
         settingsGetAccount,
         settingsSetAccount,
+        settingsInterface,
+        settingsSetInterface,
         settingsModelPrompt,
         settingsSetModelPrompt,
         settingsQuickPills,
@@ -2648,6 +2666,7 @@ abstract final class ConduitMethodSpecs {
         foldersGet,
         foldersUpdate,
         foldersDraftModel,
+        foldersOverview,
         chatsSetPinned,
         chatsSetArchived,
         chatsDelete,
@@ -3144,6 +3163,10 @@ abstract final class ConduitEventSpecs {
     ConduitEvents.settingsChanged,
     scoped: false,
   );
+  static const settingsInterfaceChanged = ConduitEventSpec<void>(
+    ConduitEvents.settingsInterfaceChanged,
+    scoped: false,
+  );
   static const notificationsChanged = ConduitEventSpec<void>(
     ConduitEvents.notificationsChanged,
     scoped: false,
@@ -3288,6 +3311,7 @@ abstract final class ConduitEventSpecs {
         terminalDisplayFile,
         terminalChanged,
         settingsChanged,
+        settingsInterfaceChanged,
         notificationsChanged,
         notificationsAnswered,
         queueChanged,

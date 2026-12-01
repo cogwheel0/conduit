@@ -310,6 +310,9 @@ pub struct ChatComposer {
     sent_recordings: Option<u64>,
     /// The text before the dictation under way; its words follow it.
     dictation_base: Option<String>,
+    /// The dictation under way ended with its final words (not a failure
+    /// that left the words heard so far): what Auto-Send may send.
+    dictation_done: bool,
     /// The prompt being rendered: its request, where its text goes, and the
     /// draft it was asked over ([`Self::render_prompt`]).
     rendering: Option<(u64, usize, String)>,
@@ -602,6 +605,7 @@ impl ChatComposer {
             dictation: None,
             sent_recordings: None,
             dictation_base: None,
+            dictation_done: false,
             rendering: None,
             transcribing: None,
             waiting: Vec::new(),
@@ -761,9 +765,10 @@ impl ChatComposer {
         cx: &mut Context<Self>,
     ) {
         match event {
-            DictationEvent::Text { text, .. } => {
+            DictationEvent::Text { text, done } => {
                 if let Some(base) = self.dictation_base.clone() {
                     self.set_text(&join_dictated(&base, text), window, cx);
+                    self.dictation_done = *done;
                 }
             }
             DictationEvent::Transcribed(text) => {
@@ -781,16 +786,26 @@ impl ChatComposer {
                     .update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
             }
             DictationEvent::Ended { restore } => {
-                if let Some(base) = self.dictation_base.take()
+                let base = self.dictation_base.take();
+                let finished = std::mem::take(&mut self.dictation_done);
+                if let Some(base) = &base
                     && *restore
                 {
-                    self.set_text(&base, window, cx);
+                    self.set_text(base, window, cx);
                 }
                 let placeholder = self.placeholder_now(cx);
                 self.shown_placeholder = placeholder.clone();
                 self.input
                     .update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
                 self.focus_input(window, cx);
+                // Auto-Send (the account's Interface setting): what was
+                // just said goes out as the dictation ends.
+                let auto_send =
+                    crate::stores::interface::InterfaceStore::applied(cx).speech_auto_send;
+                if finished && sends_dictation(base.as_deref(), &self.text(cx), *restore, auto_send)
+                {
+                    self.submit(window, cx);
+                }
                 cx.notify();
             }
         }
@@ -4698,6 +4713,8 @@ impl Render for ChatComposer {
             .aria_label(l10n.desktop_message_field())
             .accessibility_id("composer-input")
             .on_paste(move |item, _, cx| {
+                let interface = crate::stores::interface::InterfaceStore::applied(cx);
+                let file_name = cx.l10n().desktop_pasted_text_file_name();
                 let mut used = false;
                 for entry in item.entries() {
                     match entry {
@@ -4711,7 +4728,14 @@ impl Render for ChatComposer {
                             paste_store.update(cx, |c, cx| c.add_paths(&paths, cx));
                             used = true;
                         }
-                        ClipboardEntry::String(_) => {}
+                        ClipboardEntry::String(text) => {
+                            let (text, name) = (text.text().to_string(), file_name.clone());
+                            if paste_store
+                                .update(cx, |c, cx| c.paste_text(&text, &interface, name, cx))
+                            {
+                                used = true;
+                            }
+                        }
                     }
                 }
                 used
@@ -5240,6 +5264,16 @@ fn content_with_mentions(text: &str, mentions: &[ComposerMentionDto]) -> InputCo
     out
 }
 
+/// Whether a dictation that just ended sends its message (Auto-Send): it
+/// was dictated into the field (`base` is what the field held before), it
+/// was not cancelled, and it added words.
+pub fn sends_dictation(base: Option<&str>, text: &str, restore: bool, auto_send: bool) -> bool {
+    auto_send
+        && !restore
+        && base.is_some_and(|b| text.trim() != b.trim())
+        && !text.trim().is_empty()
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -5253,6 +5287,82 @@ mod tests {
     use conduit_protocol::ComposerOptions;
 
     type Seen = Rc<RefCell<Vec<ChatComposerEvent>>>;
+
+    /// Auto-Send (the account's Interface setting) sends what was said once
+    /// a dictation ends with its final words, and never what a recognizer
+    /// that failed mid-way left in the field, nor a dictation cancelled or
+    /// with nothing new said.
+    #[gpui_kit::test]
+    fn a_dictation_sends_itself_only_when_it_finished_with_new_words(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<conduit_protocol::methods::SettingsInterface>(
+            conduit_protocol::InterfaceSettingsDto {
+                available: true,
+                speech_auto_send: true,
+                ..Default::default()
+            },
+        );
+        let rpc = daemon.rpc();
+        let (view, cx, seen) = composer_on(daemon.clone(), cx);
+        let scratch = std::env::temp_dir().join(format!("conduit-autosend-{}", std::process::id()));
+        cx.update(|_, cx| {
+            let stores = crate::stores::Stores::for_test(rpc.clone(), &scratch, cx);
+            stores.interface.update(cx, |s, cx| s.refresh(cx));
+            crate::install_state_for_test(stores, cx);
+        });
+        cx.run_until_parked();
+        let dictation = cx.new(|_| DictationStore::new(rpc.clone(), None));
+        cx.update(|window, cx| {
+            view.update(cx, |c, cx| c.set_dictation(dictation.clone(), window, cx))
+        });
+        let start = |cx: &mut VisualTestContext| {
+            cx.update(|_, cx| view.update(cx, |c, cx| c.dictation_base = Some(c.text(cx))));
+        };
+        let emit = |e: DictationEvent, cx: &mut VisualTestContext| {
+            dictation.update(cx, |_, cx| cx.emit(e));
+            cx.run_until_parked();
+        };
+        let submitted = |seen: &Seen| {
+            seen.borrow()
+                .iter()
+                .filter(|e| matches!(e, ChatComposerEvent::Submit { .. }))
+                .count()
+        };
+        // The recognizer fails after some words: they stay, unsent.
+        start(cx);
+        emit(
+            DictationEvent::Text {
+                text: "plant the".into(),
+                done: false,
+            },
+            cx,
+        );
+        emit(DictationEvent::Ended { restore: false }, cx);
+        assert_eq!(submitted(&seen), 0, "a failed dictation was sent");
+        assert_eq!(value(&view, cx), "plant the");
+        // Cancelled: nothing sent either.
+        start(cx);
+        emit(
+            DictationEvent::Text {
+                text: "beans".into(),
+                done: false,
+            },
+            cx,
+        );
+        emit(DictationEvent::Ended { restore: true }, cx);
+        assert_eq!(submitted(&seen), 0);
+        // Finished with its final words: sent.
+        start(cx);
+        emit(
+            DictationEvent::Text {
+                text: "and water them".into(),
+                done: true,
+            },
+            cx,
+        );
+        emit(DictationEvent::Ended { restore: false }, cx);
+        assert_eq!(submitted(&seen), 1);
+    }
 
     /// A fresh request, as the chat pane runs one: a new composition as it
     /// comes in, then its content.
