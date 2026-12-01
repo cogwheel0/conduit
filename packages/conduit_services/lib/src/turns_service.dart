@@ -503,18 +503,30 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }
 
   @override
+  int? staleHermesRevision(String chatId) =>
+      _sessionOf(chatId)?.staleHermes?.revision;
+
+  /// Bumped by each restore that leaves a scope stale: a read is installed
+  /// only under the mark it started under.
+  var _staleRevision = 0;
+
+  @override
   void adoptHermesRead(
     String chatId,
     List<ChatMessage> messages, {
     required String connection,
+    required int revision,
   }) {
     final session = _sessionOf(chatId);
     final stale = session?.staleHermes;
     if (session == null ||
         stale == null ||
+        stale.revision != revision ||
         stale.connection != connection ||
         _hermes?.connection.current != connection ||
         session.scope.isDisposed ||
+        session.claims > 0 ||
+        session.deleting ||
         _busy(session)) {
       return;
     }
@@ -525,7 +537,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }
 
   /// Reads a stale Hermes scope's transcript again before a turn acts on
-  /// it; refused when it cannot be read, or the connection is another.
+  /// it, under the turn's claim (no queued send is admitted meanwhile);
+  /// refused when it cannot be read, or the connection is another.
   Future<void> _refreshStaleHermes(_ChatSession session) async {
     final stale = session.staleHermes;
     final hermes = _hermes;
@@ -1329,7 +1342,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // (and the core's own sends wait), so the reload never replaces a
       // turn started after it.
       session.deleting = reserved = true;
-      claim = await _requireIdle(session, deleting: true);
+      // Its own reload replaces a stale copy: not read again first.
+      claim = await _requireIdle(session, deleting: true, refreshStale: false);
       account.require('the checkpoint was restored');
       // The connection the restore went to: the chat is read again only
       // from it.
@@ -1344,7 +1358,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
           session.scope.container
               .read(chatMessagesProvider.notifier)
               .setMessages(const <ChatMessage>[]);
-          session.staleHermes = (sessionId: sessionId, connection: began);
+          session.staleHermes = (
+            sessionId: sessionId,
+            connection: began,
+            revision: ++_staleRevision,
+          );
         }
         return result.copyWith(refreshed: false);
       }
@@ -1362,6 +1380,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
               session.scope.container
                   .read(chatMessagesProvider.notifier)
                   .setMessages(read);
+              // Current again: a read that began before this restore is
+              // never installed (only a stale scope adopts a read).
+              session.staleHermes = null;
               refreshed = true;
             }
           } on Object catch (error) {
@@ -1380,7 +1401,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
           session.scope.container
               .read(chatMessagesProvider.notifier)
               .setMessages(const <ChatMessage>[]);
-          session.staleHermes = (sessionId: sessionId, connection: began);
+          session.staleHermes = (
+            sessionId: sessionId,
+            connection: began,
+            revision: ++_staleRevision,
+          );
         }
         hermes.announceSessions();
         _announce(request.chatId);
@@ -4780,6 +4805,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _Merge? admitting,
     bool saving = false,
     bool deleting = false,
+    bool refreshStale = true,
   }) async {
     void refuse() => throw const RpcError(
       code: ConduitErrorCodes.conflict,
@@ -4804,16 +4830,20 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
 
     refuseWhileReserved();
-    // A Hermes chat whose restore could not be read again: read it now, so
-    // a turn acts on the messages the window shows.
-    if (session.staleHermes != null) await _refreshStaleHermes(session);
-    refuseWhileReserved();
     // A merge writes into the transcript too: nothing else starts meanwhile.
     bool merging() =>
         session.merge != null && !identical(session.merge, admitting);
     if (_busy(session) || merging()) refuse();
     final claim = _Claim(session);
     try {
+      // A Hermes chat whose restore could not be read again: read it now,
+      // with the claim held so nothing is admitted over the read, and a
+      // turn acts on the messages the window shows.
+      if (refreshStale && session.staleHermes != null) {
+        await _refreshStaleHermes(session);
+        refuseWhileReserved();
+        if (_busy(session) || merging()) refuse();
+      }
       // The last turn's stored copy first: until it has the answer, the
       // pulls that bring it keep replacing the transcript a new turn reads.
       final settling = session.settling;
@@ -5141,7 +5171,7 @@ final class _ChatSession {
   /// not be read again: the scope's messages are not current until a read
   /// from the same connection ([TurnsService.adoptHermesRead]) installs
   /// the gateway's.
-  ({String sessionId, String connection})? staleHermes;
+  ({String sessionId, String connection, int revision})? staleHermes;
 
   /// Requests preparing a turn in this chat; it is not let go meanwhile.
   int holds = 0;

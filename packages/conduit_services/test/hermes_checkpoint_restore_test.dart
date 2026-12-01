@@ -6,6 +6,9 @@ import 'dart:io';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider;
+import 'package:conduit_core/features/chat/services/chat_turn_gate.dart'
+    show chatQuietForTurnNow;
+import 'package:riverpod/riverpod.dart' show ProviderContainer;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -60,6 +63,33 @@ void main() {
     hash: 'b2c3d4e5f6a7',
     connection: connection ?? hermes.connection.current,
   );
+
+  /// The chat's held scope after a restore that took two turns off and
+  /// could not read the chat again: stale.
+  Future<ProviderContainer> staleAfterRestore() async {
+    rows = [
+      {'id': 11, 'role': 'user', 'content': 'Draft the harbour notice'},
+      {'id': 12, 'role': 'assistant', 'content': 'Drafted.'},
+      {'id': 13, 'role': 'user', 'content': 'Now add the tide times'},
+      {'id': 14, 'role': 'assistant', 'content': 'Added.'},
+    ];
+    final scope = await turns.holdScope(_chat);
+    addTearDown(() => turns.releaseScope(_chat));
+    scope
+        .read(chatMessagesProvider.notifier)
+        .setMessages(await hermes.transcript('stored-1', reload: true));
+    gateway.answers['rollback.restore'] = (_) {
+      rows = rows.take(2).toList();
+      return {'success': true, 'history_removed': 2};
+    };
+    final serve = gateway.rest['GET /api/sessions/stored-1/messages']!;
+    gateway.rest['GET /api/sessions/stored-1/messages'] = (_, _) =>
+        (500, {'detail': 'Synthetic failure'});
+    final restored = await turns.restoreHermesCheckpoint(ref());
+    gateway.rest['GET /api/sessions/stored-1/messages'] = serve;
+    expect(restored.refreshed, isFalse);
+    return scope;
+  }
 
   test('a restore that took turns off shows the chat without them', () async {
     rows = [
@@ -189,6 +219,85 @@ void main() {
       await finished.future;
     },
   );
+
+  /// Ordering: a restore leaves the chat stale; an Edit reads it again
+  /// first (the read held here). While that read is out, a queued send
+  /// must not be admitted, or the installed read would drop its message:
+  /// the chat is not quiet for the core's own sends until the read is in.
+  test('nothing is admitted while a stale chat is read again', () async {
+    final scope = await staleAfterRestore();
+    final read = gateway.holds['GET /api/sessions/stored-1/messages'] = (
+      matches: (_) => true,
+      arrived: Completer<void>(),
+      release: Completer<void>(),
+    );
+    gateway.answers['config.get'] = (_) => {'value': 'medium'};
+    final editing = turns.edit(
+      const EditTurn(chatId: _chat, messageId: 'gone', text: 'Ferry notice'),
+    );
+    await read.arrived.future;
+
+    expect(chatQuietForTurnNow(scope), isFalse);
+
+    read.release.complete();
+    // The message named is not in the read: refused, as any edit of a
+    // message the chat does not hold.
+    await expectLater(
+      editing,
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.notFound,
+        ),
+      ),
+    );
+    expect(scope.read(chatMessagesProvider), hasLength(2));
+  });
+
+  /// Ordering: the chat is stale; a read starts (held here); a second
+  /// restore takes more turns off and cannot read the chat again; then the
+  /// first read ends, with the transcript from before the second restore.
+  /// It must not be installed: the chat stays stale and shows nothing the
+  /// gateway took off.
+  test('a read that began before a later restore is not installed', () async {
+    final scope = await staleAfterRestore();
+    final chats = ChatsService(
+      runtime.container,
+      events: events,
+      hermes: hermes,
+    )..turns = turns;
+    addTearDown(chats.dispose);
+    final beforeSecond = List.of(rows);
+    final read = gateway.holds['GET /api/sessions/stored-1/messages'] = (
+      matches: (_) => true,
+      arrived: Completer<void>(),
+      release: Completer<void>(),
+    );
+    final opening = chats.get(_chat);
+    await read.arrived.future;
+
+    gateway.answers['rollback.restore'] = (_) {
+      rows = rows.take(1).toList();
+      return {'success': true, 'history_removed': 1};
+    };
+    final serve = gateway.rest['GET /api/sessions/stored-1/messages']!;
+    gateway.rest['GET /api/sessions/stored-1/messages'] = (_, _) =>
+        (500, {'detail': 'Synthetic failure'});
+    final second = await turns.restoreHermesCheckpoint(ref());
+    expect(second.refreshed, isFalse);
+    // The first read answers with what the gateway held before.
+    gateway.rest['GET /api/sessions/stored-1/messages'] = (_, _) =>
+        (200, {'messages': beforeSecond});
+    addTearDown(
+      () => gateway.rest['GET /api/sessions/stored-1/messages'] = serve,
+    );
+    read.release.complete();
+    await opening;
+
+    expect(scope.read(chatMessagesProvider), isEmpty);
+    expect(turns.openMessages(_chat), isNull);
+  });
 
   /// Ordering: the restore lands on the gateway, then the chat's
   /// transcript is read again (held here); a window's Undo or send arrives

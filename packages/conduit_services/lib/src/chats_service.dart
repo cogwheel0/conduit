@@ -168,12 +168,18 @@ abstract interface class ChatTurns {
   /// when it has none.
   List<core.ChatMessage>? openMessages(String chatId);
 
+  /// The mark a restore left on Hermes chat [chatId]'s stale scope (null
+  /// when it is current): a read is adopted only under the mark it began
+  /// under.
+  int? staleHermesRevision(String chatId);
+
   /// [messages], Hermes chat [chatId]'s transcript as read from
   /// [connection], for a scope whose copy a restore left stale.
   void adoptHermesRead(
     String chatId,
     List<core.ChatMessage> messages, {
     required String connection,
+    required int revision,
   });
 }
 
@@ -566,8 +572,16 @@ final class ChatsService {
         messages = open;
       } else {
         final connection = hermes.connection.current;
+        final revision = turns?.staleHermesRevision(id);
         messages = await hermes.transcript(sessionId);
-        turns?.adoptHermesRead(id, messages, connection: connection);
+        if (revision != null) {
+          turns?.adoptHermesRead(
+            id,
+            messages,
+            connection: connection,
+            revision: revision,
+          );
+        }
       }
       return ChatDetail(
         summary: ChatSummary(

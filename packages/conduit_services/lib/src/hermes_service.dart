@@ -1025,6 +1025,7 @@ final class HermesService {
     final cached = _transcripts[sessionId];
     if (cached != null && !reload) return List<ChatMessage>.of(cached);
     final generation = _serverGeneration;
+    final forgotten = _forgets[sessionId] ?? 0;
     final service = _container.read(hermesApiServiceProvider);
     if (service == null) return const <ChatMessage>[];
     final identity = hermesSessionConnectionIdentity(
@@ -1086,10 +1087,17 @@ final class HermesService {
           .read(hermesReadOnlySessionsProvider.notifier)
           .mark(sessionId, source: summary.source);
     }
-    _transcripts[sessionId] = messages;
-    _lastRead[sessionId] = messages;
+    // A read that a forget overtook (a restore took turns off meanwhile)
+    // holds what is gone: returned to its caller, never kept for the next.
+    if ((_forgets[sessionId] ?? 0) == forgotten) {
+      _transcripts[sessionId] = messages;
+      _lastRead[sessionId] = messages;
+    }
     return List<ChatMessage>.of(messages);
   }
+
+  /// How often each session's transcript was forgotten ([forget]).
+  final Map<String, int> _forgets = <String, int>{};
 
   /// Each session's last read, whose ids a tool step's rows keep.
   final Map<String, List<ChatMessage>> _lastRead =
@@ -1100,6 +1108,7 @@ final class HermesService {
   /// ids -- [latest]'s, the chat scope's, when given -- name the same
   /// messages in that read.
   void forget(String sessionId, {List<ChatMessage>? latest}) {
+    _forgets[sessionId] = (_forgets[sessionId] ?? 0) + 1;
     final kept = latest ?? _transcripts[sessionId];
     _transcripts.remove(sessionId);
     if (kept != null) _previous[sessionId] = List<ChatMessage>.of(kept);
