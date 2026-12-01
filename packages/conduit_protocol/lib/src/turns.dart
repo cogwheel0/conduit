@@ -31,7 +31,9 @@ abstract class SendTurn with _$SendTurn {
     @Default(false) bool imageGeneration,
     @Default(false) bool codeInterpreter,
 
-    /// Ids of files already uploaded through `/upload`.
+    /// Ids of files already uploaded through `/upload`, or, for a turn to
+    /// a Hermes gateway, held through `/hermes-files`. A Hermes turn may be
+    /// files alone, with an empty [text].
     @Default(<String>[]) List<String> fileIds,
 
     /// Web pages, YouTube transcripts, notes and knowledge files (`#`, the

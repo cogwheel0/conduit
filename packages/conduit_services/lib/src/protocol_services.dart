@@ -25,6 +25,7 @@ import 'direct_service.dart';
 import 'drafts_service.dart';
 import 'event_bus.dart';
 import 'files_service.dart';
+import 'hermes_files_service.dart';
 import 'folder_settings_service.dart';
 import 'handoff_service.dart';
 import 'hermes_admin_service.dart';
@@ -168,6 +169,7 @@ final class ProtocolServices {
       queued: queuedCompletions,
     );
     _files = FilesService(container);
+    _hermesFiles = HermesFilesService(container);
     _uiRequests = UiRequestsService(events);
     // The core's own prompts, raised from any chat's turn, reach the windows
     // through the same broker.
@@ -180,6 +182,7 @@ final class ProtocolServices {
       uiRequests: uiRequests,
       hermes: hermes,
       files: files,
+      hermesFiles: hermesFiles,
       chatPrompts: chatPrompts,
       queued: queuedCompletions,
       scopeOverrides: ports.chatScopeOverrides,
@@ -334,6 +337,11 @@ final class ProtocolServices {
   ChatsService get chats => _chats!;
   FilesService? _files;
   FilesService get files => _files!;
+
+  /// A Hermes chat's files, held until their message goes to the gateway
+  /// (`POST /hermes-files`).
+  HermesFilesService? _hermesFiles;
+  HermesFilesService get hermesFiles => _hermesFiles!;
   UiRequestsService? _uiRequests;
   UiRequestsService get uiRequests => _uiRequests!;
   ChatPromptsService? _chatPrompts;
@@ -545,6 +553,7 @@ final class ProtocolServices {
     _auth?.dispose();
     _notifications?.dispose();
     await _turns?.dispose();
+    await _hermesFiles?.dispose();
     _queuedCompletions?.dispose();
     _mcpApps?.dispose();
     _hermesCards?.dispose();

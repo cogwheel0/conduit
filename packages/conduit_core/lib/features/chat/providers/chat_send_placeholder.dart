@@ -296,6 +296,11 @@ Future<void> durableSend(
 
   /// The caller has run [prepareChatTurnBackend] for this turn already.
   bool backendPrepared = false,
+
+  /// The Hermes connection [attachmentStates] were held for, by a host that
+  /// holds files itself ([hermesConnectionIdentity]): the turn is refused on
+  /// any other.
+  String? filesHermesConnection,
 }) async {
   Future<void> inlineSend() {
     if (onAdmissionCommitted != null) {
@@ -313,6 +318,7 @@ Future<void> durableSend(
       onTurnStarted,
       attachmentStates,
       true,
+      filesHermesConnection,
     );
   }
 

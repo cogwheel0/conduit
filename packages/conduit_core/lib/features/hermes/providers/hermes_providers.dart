@@ -3783,6 +3783,13 @@ final hermesDesktopContractProvider = StreamProvider<int>((ref) {
       : const Stream<int>.empty();
 });
 
+/// Whether the Hermes server said it reads images: what it said last, also
+/// while it is asked again (each Desktop Gateway session that reports its
+/// contract asks it again, and the capabilities are loading meanwhile).
+bool hermesInputImagesAdvertised(
+  AsyncValue<HermesCapabilities>? capabilities,
+) => capabilities?.value?.inputImages == true;
+
 /// Synchronous best-effort view of capabilities for gating UI (optimistic
 /// default while loading / on error).
 HermesCapabilities hermesCapabilitiesNow(Ref ref) =>

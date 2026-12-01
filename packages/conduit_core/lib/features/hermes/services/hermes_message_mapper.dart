@@ -25,10 +25,11 @@ const int _hermesMaxImageDataUrlMetadataCharacters = 256;
 const int kHermesMaxHistoryInlineImageDataUrlCharacters =
     _hermesMaxImageDataUrlMetadataCharacters +
     1 +
-    (((kHermesMaxDecodedImageBytes + 2) ~/ 3) * 4);
+    (((kHermesMaxAttachmentBytes + 2) ~/ 3) * 4);
 const int kHermesMaxHistoryImageUrlCharacters =
-    kHermesMaxHistoryInlineImageDataUrlCharacters +
-    (kHermesMaxHistoryImages * kHermesMaxHistoryRemoteImageUrlCharacters);
+    kHermesMaxHistoryImages *
+    (kHermesMaxHistoryInlineImageDataUrlCharacters +
+        kHermesMaxHistoryRemoteImageUrlCharacters);
 const String kHermesRestoredDesktopRunningMetadataKey =
     'restoredDesktopRunning';
 const String _hermesRestoredDesktopPlaceholder = 'placeholder';
