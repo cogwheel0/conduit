@@ -401,6 +401,44 @@ void main() {
         session.id,
     ];
 
+    /// Opened again, a session kept past the list has its row read again:
+    /// news since (marked unread elsewhere) is read on the gateway, and a
+    /// session deleted elsewhere leaves the list.
+    test('is read again each time it is opened', () async {
+      await openPastTheList({'unread': false});
+      final read = Completer<void>();
+      gateway.rest['GET /api/sessions/stored-9'] = (_, _) => (
+        200,
+        {'id': 'stored-9', 'title': 'Old harbour notes', 'unread': true},
+      );
+      gateway.rest['PATCH /api/sessions/stored-9'] = (_, body) {
+        if ((body as Map)['unread'] == false && !read.isCompleted) {
+          read.complete();
+        }
+        return (200, {'ok': true});
+      };
+      hermes.setShown('w1/main', null);
+      hermes.setShown('w1/main', 'local:hermes_stored-9');
+      await read.future;
+
+      final gone = Completer<void>();
+      gateway.rest['GET /api/sessions/stored-9'] = (_, _) {
+        if (!gone.isCompleted) gone.complete();
+        return (404, {'detail': 'Not Found'});
+      };
+      hermes.setShown('w1/main', null);
+      final told = Completer<void>();
+      events.tap((event, _, _) {
+        if (event == ConduitEvents.hermesChanged && !told.isCompleted) {
+          told.complete();
+        }
+      });
+      hermes.setShown('w1/main', 'local:hermes_stored-9');
+      await gone.future;
+      await told.future;
+      expect(ids(await hermes.sessions()), isNot(contains('stored-9')));
+    });
+
     test('leaves the lists when hidden, and comes back when shown', () async {
       await openPastTheList({'unread': false});
       gateway.rest['PATCH /api/sessions/stored-9'] = (_, _) =>

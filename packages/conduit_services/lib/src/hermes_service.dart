@@ -565,9 +565,11 @@ final class HermesService {
     // Shown again: a mark of unread made while it was on screen is spent.
     _unreadHere.remove(sessionId);
     final known = _known[sessionId];
-    if (known != null) {
+    if (known != null && !_opened.contains(sessionId)) {
       _readOnScreen(known);
     } else {
+      // Never listed, or kept past the list (where no list read refreshes
+      // it): its row is read from the gateway now.
       unawaited(_adoptOpened(sessionId));
     }
   }
@@ -597,10 +599,19 @@ final class HermesService {
     }
     if (generation != _serverGeneration ||
         !identical(_container.read(hermesApiServiceProvider), service) ||
-        _known.containsKey(sessionId)) {
+        // Listed by the page meanwhile: that row is the gateway's.
+        (_known.containsKey(sessionId) && !_opened.contains(sessionId))) {
       return;
     }
-    final summary = row == null ? null : HermesSessionSummary.fromJson(row);
+    if (row == null) {
+      // Gone from the gateway (deleted elsewhere): no longer listed.
+      if (_opened.remove(sessionId)) {
+        _known.remove(sessionId);
+        _announce();
+      }
+      return;
+    }
+    final summary = HermesSessionSummary.fromJson(row);
     if (summary == null || summary.id != sessionId) return;
     _known[sessionId] = summary;
     _opened.add(sessionId);
