@@ -171,6 +171,9 @@ pub struct RowFlags {
     /// WebUI takes only a new message at its end, so no answer is run
     /// again (Regenerate, Retry) and no message is edited.
     pub agent_chat: bool,
+    /// The Open WebUI account's Interface settings (bubbles, your name,
+    /// text direction, Markdown in your messages, code blocks, details).
+    pub interface: conduit_protocol::InterfaceSettingsDto,
     /// The account has notes (`ComposerOptions.notes`): Save as Note.
     pub notes: bool,
 }
@@ -882,8 +885,9 @@ impl AssistantRow {
     /// over 180 ms, turning back from where they are if clicked again
     /// (instant under Reduce Motion).
     pub(super) fn toggle(&mut self, key: &str, cx: &mut Context<Self>) {
-        let open = !self.expanded.remove(key);
-        if open {
+        let open = !self.is_open(key);
+        // `expanded` holds the disclosures turned away from the default.
+        if !self.expanded.remove(key) {
             self.expanded.insert(key.to_string());
         }
         let now = cx.background_executor().now();
@@ -903,15 +907,21 @@ impl AssistantRow {
     pub(super) fn open_progress(&self, key: &str, now: Instant) -> f32 {
         match self.opening.get(key) {
             Some(tween) => tween.value(now),
-            None if self.expanded.contains(key) => 1.,
+            None if self.is_open(key) => 1.,
             None => 0.,
         }
     }
 
+    /// Whether disclosure `key` is open: as Always Expand Details says
+    /// (the Open WebUI account's Interface setting), unless turned the
+    /// other way.
+    pub(super) fn is_open(&self, key: &str) -> bool {
+        self.expanded.contains(key) != self.flags.interface.expand_details
+    }
+
     /// Whether disclosure `key`'s body is drawn: open, or still closing.
     pub(super) fn shows(&self, key: &str, cx: &App) -> bool {
-        self.expanded.contains(key)
-            || self.open_progress(key, cx.background_executor().now()) > 0.001
+        self.is_open(key) || self.open_progress(key, cx.background_executor().now()) > 0.001
     }
 
     /// The disclosure's chevron, turned a quarter as it opens.
@@ -2167,7 +2177,14 @@ impl Render for AssistantRow {
                         )
                     }),
             )
-            .child(content)
+            .child(
+                div()
+                    .when(
+                        reads_right_to_left(self.flags.interface.chat_direction, &item.text),
+                        |d| d.text_right(),
+                    )
+                    .child(content),
+            )
     }
 }
 
@@ -2303,6 +2320,9 @@ pub struct UserRow {
     row_focus: Option<gpui_kit::FocusHandle>,
     /// Find in Chat's matches in the text, with their fills.
     find: Vec<(std::ops::Range<usize>, gpui_kit::Hsla)>,
+    /// The text as Markdown (Render Markdown in Your Messages), with the
+    /// text it was made from.
+    markdown: Option<(String, Entity<TextViewState>)>,
 }
 
 impl UserRow {
@@ -2317,6 +2337,20 @@ impl UserRow {
             actions_focus: None,
             row_focus: None,
             find: vec![],
+            markdown: None,
+        }
+    }
+
+    /// The text's Markdown view, made again when the text changed.
+    fn markdown_state(&mut self, text: &str, cx: &mut Context<Self>) -> Entity<TextViewState> {
+        match &self.markdown {
+            Some((made_from, state)) if made_from == text => state.clone(),
+            _ => {
+                let source = text.to_string();
+                let state = cx.new(|cx| TextViewState::markdown(&source, cx).selectable(true));
+                self.markdown = Some((source, state.clone()));
+                state
+            }
         }
     }
 
@@ -2336,15 +2370,23 @@ impl UserRow {
     }
 
     /// Find in Chat's matches in the text (byte ranges), painted behind it.
+    ///
+    /// Answers whether the row is now drawn another way, so its height may
+    /// have changed: with Render Markdown in Your Messages, a question with
+    /// matches shows as plain text, and as Markdown again without.
     pub fn set_find_highlights(
         &mut self,
         ranges: Vec<(std::ops::Range<usize>, gpui_kit::Hsla)>,
         cx: &mut Context<Self>,
-    ) {
-        if ranges != self.find {
-            self.find = ranges;
-            cx.notify();
+    ) -> bool {
+        if ranges == self.find {
+            return false;
         }
+        let redrawn = self.flags.interface.render_markdown_in_user_messages
+            && ranges.is_empty() != self.find.is_empty();
+        self.find = ranges;
+        cx.notify();
+        redrawn
     }
 
     pub fn editing(&self) -> bool {
@@ -2476,10 +2518,14 @@ impl Render for UserRow {
         let m = t.metrics;
         let item = self.item.clone();
         let key = item.key.clone();
+        let interface = self.flags.interface.clone();
+        let you = your_name(&interface, &l10n, cx);
+        let rtl = reads_right_to_left(interface.chat_direction, &item.text);
+        let bubbles = interface.chat_bubble;
         let held = item.held.then(|| l10n.desktop_held_message_waiting());
         let label = match &held {
-            Some(waiting) => format!("{}: {}. {waiting}", l10n.you(), shown_mentions(&item.text)),
-            None => format!("{}: {}", l10n.you(), shown_mentions(&item.text)),
+            Some(waiting) => format!("{you}: {}. {waiting}", shown_mentions(&item.text)),
+            None => format!("{you}: {}", shown_mentions(&item.text)),
         };
         let files = (!item.files.is_empty()).then(|| {
             file_list(
@@ -2491,7 +2537,7 @@ impl Render for UserRow {
                 window,
                 cx,
             )
-            .justify_end()
+            .when(bubbles != rtl, |d| d.justify_end())
         });
 
         let row_focus = self
@@ -2506,7 +2552,15 @@ impl Render for UserRow {
             .w_full()
             .flex()
             .flex_col()
-            .items_end()
+            .map(|d| {
+                // Bubbles sit at the trailing edge; flat messages, as the
+                // answers, at the leading one (mirrored right to left).
+                if bubbles != rtl {
+                    d.items_end()
+                } else {
+                    d.items_start()
+                }
+            })
             .gap(px(6.))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 if this.hovered != *hovered {
@@ -2661,44 +2715,88 @@ impl Render for UserRow {
             .version
             .filter(|_| item.stored)
             .map(|(shown, total)| version_pager(&key, shown, total, &self.host, &item, &t, &l10n));
-        let bubble = (!item.text.is_empty()).then(|| {
+        let shown = shown_mentions(&item.text);
+        // Markdown (Render Markdown in Your Messages) except while Find
+        // paints its matches on the text as drawn.
+        let text: Option<AnyElement> = (!item.text.is_empty()).then(|| {
+            if interface.render_markdown_in_user_messages && self.find.is_empty() {
+                let state = self.markdown_state(&shown, cx);
+                super::markdown::chat_text(&state, SharedString::from(format!("user-{key}")))
+                    .into_any_element()
+            } else {
+                gpui_kit::StyledText::new(SharedString::from(shown.clone()))
+                    .with_highlights(self.find.iter().map(|(range, fill)| {
+                        (
+                            range.clone(),
+                            gpui_kit::HighlightStyle {
+                                background_color: Some(*fill),
+                                ..Default::default()
+                            },
+                        )
+                    }))
+                    .into_any_element()
+            }
+        });
+        let body = text.map(|text| {
             div()
                 .min_w_0()
-                .max_w(relative(0.78))
-                .px(px(14.))
-                .py(px(9.))
-                .rounded(px(18.))
-                .bg(r.bubble)
                 .text_size(px(m.body))
                 .line_height(relative(m.leading - 0.05))
                 .text_color(r.text)
-                .child(
-                    gpui_kit::StyledText::new(SharedString::from(shown_mentions(&item.text)))
-                        .with_highlights(self.find.iter().map(|(range, fill)| {
-                            (
-                                range.clone(),
-                                gpui_kit::HighlightStyle {
-                                    background_color: Some(*fill),
-                                    ..Default::default()
-                                },
-                            )
-                        })),
-                )
+                .when(rtl, |d| d.text_right())
+                .map(|d| {
+                    if bubbles {
+                        d.max_w(relative(0.78))
+                            .px(px(14.))
+                            .py(px(9.))
+                            .rounded(px(18.))
+                            .bg(r.bubble)
+                    } else {
+                        d.w_full()
+                    }
+                })
+                .child(text)
         });
-        article
-            .children(files)
-            .child(
+        let article = article.children(files);
+        let article = if bubbles {
+            article.child(
                 div()
                     .w_full()
                     .flex()
+                    // Right to left, the bubble and its actions mirror.
+                    .when(rtl, |d| d.flex_row_reverse())
                     .justify_end()
                     .items_end()
                     .gap(px(4.))
                     // Level with a one-line bubble; by its last line on a longer
                     // one.
                     .child(div().mb(px(5.)).child(actions))
-                    .children(bubble),
+                    .children(body),
             )
+        } else {
+            // Flat, as the answers: the author's name over the text, the
+            // actions beside the name.
+            article
+                .child(
+                    div()
+                        .h(px(16.))
+                        .flex()
+                        .when(rtl, |d| d.flex_row_reverse())
+                        .items_center()
+                        .gap(px(6.))
+                        .child(
+                            div()
+                                .id(ElementId::Name(format!("question-author-{key}").into()))
+                                .text_size(px(m.small))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(r.text_subtle)
+                                .child(SharedString::from(you.clone())),
+                        )
+                        .child(actions),
+                )
+                .children(body)
+        };
+        article
             .children(held.map(|waiting| {
                 div()
                     .text_size(px(m.caption))
@@ -2706,6 +2804,48 @@ impl Render for UserRow {
                     .child(waiting)
             }))
             .children(versions.map(|v| div().opacity(if visible { 1. } else { 0.6 }).child(v)))
+    }
+}
+
+/// How your messages are signed: your account's name with Show Your Name
+/// Instead of "You", else "You".
+fn your_name(
+    interface: &conduit_protocol::InterfaceSettingsDto,
+    l10n: &crate::l10n::L10n,
+    cx: &App,
+) -> String {
+    interface
+        .show_username
+        .then(|| {
+            cx.try_global::<crate::AppState>()
+                .and_then(|s| {
+                    s.stores
+                        .accounts
+                        .read(cx)
+                        .active()
+                        .map(crate::stores::accounts::display_name)
+                })
+                .filter(|n| !n.trim().is_empty())
+        })
+        .flatten()
+        .unwrap_or_else(|| l10n.you())
+}
+
+/// Whether a message reads right to left: as Text Direction says, or with
+/// Automatic as its first letter does (Hebrew, Arabic, Syriac, Thaana, NKo
+/// and the other right-to-left scripts).
+pub fn reads_right_to_left(direction: conduit_protocol::ChatTextDirectionDto, text: &str) -> bool {
+    use conduit_protocol::ChatTextDirectionDto as D;
+    match direction {
+        D::LeftToRight => false,
+        D::RightToLeft => true,
+        D::Auto | D::Unknown => text
+            .chars()
+            .find(|c| c.is_alphabetic())
+            .is_some_and(|c| {
+                matches!(c as u32,
+                    0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF | 0x10800..=0x10FFF | 0x1E800..=0x1EFFF)
+            }),
     }
 }
 
@@ -2939,6 +3079,17 @@ pub fn queued_announcement(
 #[cfg(test)]
 mod activity_tests {
     use super::*;
+
+    #[test]
+    fn text_direction_reads_the_setting_or_the_first_letter() {
+        use conduit_protocol::ChatTextDirectionDto as D;
+        assert!(reads_right_to_left(D::Auto, "  שלום עולם"));
+        assert!(reads_right_to_left(D::Auto, "1. مرحبا"));
+        assert!(!reads_right_to_left(D::Auto, "Hello שלום"));
+        assert!(!reads_right_to_left(D::Auto, "123"));
+        assert!(reads_right_to_left(D::RightToLeft, "Hello"));
+        assert!(!reads_right_to_left(D::LeftToRight, "שלום"));
+    }
 
     #[test]
     fn a_long_answer_is_spoken_from_its_chunks_not_its_first_state() {

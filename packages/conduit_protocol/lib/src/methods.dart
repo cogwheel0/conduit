@@ -253,6 +253,10 @@ abstract final class ConduitMethods {
   /// server offers. Selects nothing.
   static const String foldersDraftModel = 'folders.draftModel';
 
+  /// What a folder's page shows beside its settings: its automations, the
+  /// people in its chats and its tags, each with counts.
+  static const String foldersOverview = 'folders.overview';
+
   /// Pins or unpins it.
   static const String chatsSetPinned = 'chats.setPinned';
 
@@ -721,6 +725,12 @@ abstract final class ConduitMethods {
   /// prompt").
   static const String settingsGetAccount = 'settings.getAccount';
   static const String settingsSetAccount = 'settings.setAccount';
+
+  /// The Open WebUI account's Interface settings kept on its server (auto-
+  /// generation, display, rendering, copying, input and voice switches);
+  /// `settings.interfaceChanged` follows a change.
+  static const String settingsInterface = 'settings.interface';
+  static const String settingsSetInterface = 'settings.setInterface';
 
   /// A model's own system prompt on the server (Prompt Overrides).
   static const String settingsModelPrompt = 'settings.modelPrompt';

@@ -593,6 +593,84 @@ abstract class FolderRef with _$FolderRef {
       _$FolderRefFromJson(json);
 }
 
+/// An automation that files its chats in a folder (Open WebUI's folder
+/// page), whoever made it.
+@freezed
+abstract class FolderAutomationDto with _$FolderAutomationDto {
+  const factory FolderAutomationDto({
+    required String id,
+    required String name,
+
+    /// Who made it.
+    @Default('') String userName,
+
+    /// It runs on its schedule (not paused).
+    @Default(true) bool active,
+
+    /// When it last ran, in epoch milliseconds, and how that run ended
+    /// (`success`, `error`, ...).
+    int? lastRunAt,
+    String? lastRunStatus,
+
+    /// When it runs next, in epoch milliseconds.
+    int? nextRunAt,
+
+    /// This account made it, so may edit it.
+    @Default(false) bool canEdit,
+  }) = _FolderAutomationDto;
+
+  factory FolderAutomationDto.fromJson(Map<String, dynamic> json) =>
+      _$FolderAutomationDtoFromJson(json);
+}
+
+/// Someone who owns or wrote in a folder's chats, and in how many.
+@freezed
+abstract class FolderParticipantDto with _$FolderParticipantDto {
+  const factory FolderParticipantDto({
+    required String id,
+    required String name,
+    @Default(0) int count,
+
+    /// The signed-in account.
+    @Default(false) bool you,
+  }) = _FolderParticipantDto;
+
+  factory FolderParticipantDto.fromJson(Map<String, dynamic> json) =>
+      _$FolderParticipantDtoFromJson(json);
+}
+
+/// A tag on a folder's chats, and on how many.
+@freezed
+abstract class FolderTagCountDto with _$FolderTagCountDto {
+  const factory FolderTagCountDto({
+    required String id,
+    required String name,
+    @Default(0) int count,
+  }) = _FolderTagCountDto;
+
+  factory FolderTagCountDto.fromJson(Map<String, dynamic> json) =>
+      _$FolderTagCountDtoFromJson(json);
+}
+
+/// Reply to `folders.overview`: what a folder's page shows beside its
+/// settings. A list the server does not offer (an older server, automations
+/// turned off or not allowed) is empty and its flag false.
+@freezed
+abstract class FolderOverview with _$FolderOverview {
+  const factory FolderOverview({
+    required String folderId,
+    @Default(false) bool automationsAvailable,
+    @Default(<FolderAutomationDto>[]) List<FolderAutomationDto> automations,
+    @Default(false) bool participantsAvailable,
+    @Default(<FolderParticipantDto>[]) List<FolderParticipantDto> participants,
+    @Default(false) bool tagsAvailable,
+    @Default(<FolderTagCountDto>[]) List<FolderTagCountDto> tags,
+  }) = _FolderOverview;
+
+  factory FolderOverview.fromJson(Map<String, dynamic> json) =>
+      _$FolderOverviewFromJson(json);
+}
+
 /// One of the icons a folder may take.
 @freezed
 abstract class FolderIconChoice with _$FolderIconChoice {
