@@ -1677,14 +1677,16 @@ Future<void> _deleteLateHermesSessionWithinDeadline(
 
 /// What a finished turn's notification calls the chat of [sessionId]: a Bot
 /// Chat its bot, as its header does; otherwise the title Hermes has given the
-/// session by now, as the open chat or the session list [listed] has it, else
-/// the title the chat had as the turn began ([began]). A title Hermes gives a
-/// moment later does not reach this notification.
+/// session by now, as the open chat or the service's [remembered] title has
+/// it, else the title the chat had as the turn began ([began]). Only what is
+/// in memory: the session list is not read, as reading it fetches it again
+/// after an invalidation. A title Hermes gives a moment later does not reach
+/// this notification.
 String? _hermesChatTitleAtFinish(
   dynamic ref,
   Conversation? began,
   String sessionId,
-  List<HermesSessionSummary>? listed,
+  String? remembered,
 ) {
   final bot = chatHermesBotPresentation(began);
   if (bot != null) return bot.title;
@@ -1693,10 +1695,7 @@ String? _hermesChatTitleAtFinish(
       active!.metadata['hermesSessionId'] == sessionId) {
     return active.title;
   }
-  final title = listed?.where((s) => s.id == sessionId).firstOrNull?.title;
-  return title == null || title == kHermesUntitledSessionTitle
-      ? began?.title
-      : title;
+  return remembered ?? began?.title;
 }
 
 /// Tells the Hermes push plugin that Conduit started a reply in [sessionId],
@@ -1919,14 +1918,12 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   var announcedFinish = false;
   // Its own id: a regeneration runs into the same assistant message.
   final turnRunId = const Uuid().v4();
+  // Remembers the titles Hermes gives its sessions; set once the turn has
+  // its service.
+  HermesDesktopApiService? titlesHeardBy;
   void announceFinished() {
     if (announcedFinish || owner.usesOpenWebUiBackend) return;
     announcedFinish = true;
-    final listed = ref.exists(hermesSessionsProvider)
-        ? (ref.read(hermesSessionsProvider)
-                  as AsyncValue<List<HermesSessionSummary>>)
-              .value
-        : null;
     // Hermes titles a chat during its turn; a gateway that announces no
     // title lists it by now.
     ref.invalidate(hermesSessionsProvider);
@@ -1949,7 +1946,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
             ref,
             owner._conversationSnapshot,
             sessionId,
-            listed,
+            titlesHeardBy?.sessionTitleOf(sessionId),
           ),
         ),
       );
@@ -2014,6 +2011,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   }
   if (cancelled()) return;
   final HermesBackendService? service = ref.read(hermesApiServiceProvider);
+  if (service is HermesDesktopApiService) titlesHeardBy = service;
   if (service == null) {
     if (!registry.complete(currentRunKey(), cancelToken: cancelToken)) return;
     ChatMessage updater(ChatMessage message) => message.copyWith(

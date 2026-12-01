@@ -576,6 +576,12 @@ final class HermesDesktopApiService
   /// better), and a rename.
   Stream<({String sessionId, String title})> get sessionTitleChanges =>
       _sessionTitleChanges.stream;
+
+  /// The title Hermes last gave session [sessionId] (a stored or runtime
+  /// id) on this connection, or a rename here gave it; null when none was
+  /// heard. Read from memory only.
+  String? sessionTitleOf(String sessionId) =>
+      _sessionTitles[_storedIdForRuntime(sessionId) ?? sessionId];
   Stream<int> get desktopContractChanges => _desktopContractChanges.stream;
   Stream<int> desktopContracts() => Stream<int>.multi((controller) {
     final subscription = _desktopContractChanges.stream.listen(

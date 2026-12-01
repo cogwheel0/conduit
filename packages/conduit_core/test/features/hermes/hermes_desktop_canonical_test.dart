@@ -2184,6 +2184,14 @@ void main() {
         ('local-1', 'Tide pool survey'),
         ('local-other', 'Rock pools'),
       ]);
+      // Each session's last title is kept, for a chat that is not open.
+      check(service.sessionTitleOf('local-1')).equals('Tide pool survey');
+      check(service.sessionTitleOf('local-other')).equals('Rock pools');
+      check(service.sessionTitleOf('local-unheard')).isNull();
+
+      // A rename made here is kept too, whatever the gateway says after.
+      await service.renameSession('local-1', 'Harbour notes');
+      check(service.sessionTitleOf('local-1')).equals('Harbour notes');
     });
 
     test('names the open chat, but not a Bot Chat or an Open WebUI '

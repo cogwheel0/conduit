@@ -157,8 +157,6 @@ import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
-import 'package:conduit_core/features/hermes/models/hermes_session.dart'
-    show HermesSessionSummary, kHermesUntitledSessionTitle;
 
 import 'package:conduit_core/features/hermes/controllers/hermes_busy_turn_controller.dart';
 

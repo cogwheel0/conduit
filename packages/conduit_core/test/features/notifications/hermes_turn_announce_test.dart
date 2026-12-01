@@ -306,22 +306,25 @@ void main() {
       ).equals('Tide pool survey');
     });
 
-    test('a chat no longer open, by its title in the session list', () async {
-      final service = _ScriptedHermesApi(null)
-        ..titleOnceRun = 'Tide pool survey';
+    // The session list is not read for the title: reading a list nobody
+    // shows fetches it again once a turn's end has invalidated it.
+    test('a turn\'s end reads no session list nobody shows', () async {
+      final service = _ScriptedHermesApi(const <HermesRunEvent>[
+        HermesTokenDelta('Low tide is at noon.'),
+        HermesRunDone(),
+      ]);
       final container = _container(service);
       addTearDown(container.dispose);
+      // Listed once, as a sidebar shown earlier did, then invalidated by an
+      // earlier turn's end with nobody listening.
+      await container.read(hermesSessionsProvider.future);
+      container.invalidate(hermesSessionsProvider);
+      final before = service.listed;
 
-      final turn = await titledTurn(
-        container,
-        service,
-        during: () =>
-            container.read(activeConversationProvider.notifier).set(null),
-      );
+      final announced = await _runTurn(container);
 
-      check(
-        appNotificationForHermesTurn(turn)!.title,
-      ).equals('Tide pool survey');
+      check(announced).length.equals(1);
+      check(service.listed).equals(before);
     });
 
     test('a Bot Chat, by its bot', () async {

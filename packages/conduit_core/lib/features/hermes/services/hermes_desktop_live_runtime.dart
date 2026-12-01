@@ -659,16 +659,17 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       await _canonicalMutate(binding, 'rename', {
         'title': title,
       }, fenceGeneration: false);
-      return;
+    } else {
+      await _rpc.request<Object?>(
+        'session.title',
+        params: {
+          'session_id': binding.runtimeId,
+          'title': title,
+          ..._sessionScope(binding.storedId),
+        },
+      );
     }
-    await _rpc.request<Object?>(
-      'session.title',
-      params: {
-        'session_id': binding.runtimeId,
-        'title': title,
-        ..._sessionScope(binding.storedId),
-      },
-    );
+    _adoptSessionTitle(binding.storedId, title);
   }
 
   Future<void> _runtimeDeleteSession(
