@@ -2066,6 +2066,7 @@
   "desktopHermesCheckpointRestoreFailed": "无法恢复检查点：{error}",
   "desktopHermesCheckpointRestoredNotRefreshed": "已恢复检查点 {hash}，但无法刷新此聊天。请重新打开以查看恢复后的对话。",
   "desktopHermesCheckpointRestoreUnknown": "Hermes 没有响应，检查点可能已恢复。聊天现在显示的是网关上的内容。",
+  "desktopHermesUndoUnknown": "Hermes 没有响应，最近一轮可能已被撤销。聊天现在显示的是网关上的内容。",
   "desktopHermesCheckpointDiffMore": "{count, plural, other{还有 {count} 行未显示}}",
   "desktopInterfaceFooter": "保存在你的 Open WebUI 账户中，因此在网页和手机上同样生效。",
   "desktopAutoGenerationSection": "自动生成",

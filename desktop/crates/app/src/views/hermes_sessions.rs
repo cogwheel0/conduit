@@ -458,7 +458,14 @@ pub fn undo(stores: &Stores, chat_id: &str, cx: &mut App) {
             Ok(_) => {}
             Err(e) => {
                 log::warn!("hermes.history.undo: {e}");
-                let text = cx.l10n().hermes_undo_last_turn_failed();
+                // Hermes did not answer: the turn may be gone, and trying
+                // again could undo the one before it. The daemon has the
+                // chat read again from the gateway.
+                let text = if e.args.get("reason").map(String::as_str) == Some("outcomeUnknown") {
+                    cx.l10n().desktop_hermes_undo_unknown()
+                } else {
+                    cx.l10n().hermes_undo_last_turn_failed()
+                };
                 toast(&stores, NoticeLevel::Warning, text, cx);
             }
         });
@@ -487,6 +494,57 @@ mod tests {
     }
 
     /// Delete… of a hidden session takes it out of Hidden Chats too, once
+    /// Undo Last Turn that Hermes did not answer may have been made: it
+    /// says so, never "Try again" (that could undo a second turn). One
+    /// Hermes refused keeps the failure toast.
+    #[gpui_kit::test]
+    fn an_undo_hermes_did_not_answer_says_it_may_have_been_made(cx: &mut gpui_kit::TestAppContext) {
+        use crate::stores::rpc::fake::FakeDaemon;
+        let daemon = FakeDaemon::new();
+        let scratch = std::env::temp_dir().join(format!("conduit-hundo-{}", std::process::id()));
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let last = |cx: &mut gpui_kit::TestAppContext| {
+            cx.read(|cx| {
+                stores
+                    .toasts
+                    .read(cx)
+                    .toasts
+                    .last()
+                    .map(|t| t.message.clone())
+                    .unwrap_or_default()
+            })
+        };
+        daemon.on::<methods::HermesHistoryUndo>(|_| {
+            let mut unknown =
+                conduit_daemon::RpcError::new(conduit_protocol::ErrorCode::ConnectionFailed);
+            unknown
+                .args
+                .insert("reason".into(), "outcomeUnknown".into());
+            Err(unknown)
+        });
+        cx.update(|cx| undo(&stores, "local:hermes_s1", cx));
+        cx.run_until_parked();
+        let said = last(cx);
+        assert_eq!(
+            said,
+            "Hermes didn't answer, so the last turn may have been undone. The chat now \
+             shows what the gateway has."
+        );
+        assert!(!said.contains("Try again"));
+
+        daemon.on::<methods::HermesHistoryUndo>(|_| {
+            Err(conduit_daemon::RpcError::new(
+                conduit_protocol::ErrorCode::Conflict,
+            ))
+        });
+        cx.update(|cx| undo(&stores, "local:hermes_s1", cx));
+        cx.run_until_parked();
+        assert_eq!(last(cx), "Couldn't undo the last turn. Try again.");
+    }
+
     /// confirmed: the page lists what is left.
     #[gpui_kit::test]
     fn a_deleted_hidden_session_leaves_hidden_chats(cx: &mut gpui_kit::TestAppContext) {

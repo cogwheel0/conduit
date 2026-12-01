@@ -2066,6 +2066,7 @@
   "desktopHermesCheckpointRestoreFailed": "Kontrolní bod se nepodařilo obnovit: {error}",
   "desktopHermesCheckpointRestoredNotRefreshed": "Kontrolní bod {hash} byl obnoven, ale tento chat se nepodařilo obnovit. Otevřete ho znovu a uvidíte obnovenou konverzaci.",
   "desktopHermesCheckpointRestoreUnknown": "Hermes neodpověděl, takže kontrolní bod mohl být obnoven. Chat teď ukazuje, co má brána.",
+  "desktopHermesUndoUnknown": "Hermes neodpověděl, takže poslední kolo mohlo být vráceno. Chat teď ukazuje, co má brána.",
   "desktopHermesCheckpointDiffMore": "{count, plural, =1{1 další řádek se nezobrazuje} few{{count} další řádky se nezobrazují} other{{count} dalších řádků se nezobrazuje}}",
   "desktopInterfaceFooter": "Uloženo ve vašem účtu Open WebUI, takže platí i na webu a v telefonu.",
   "desktopAutoGenerationSection": "Automatické generování",

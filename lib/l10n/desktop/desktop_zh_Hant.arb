@@ -2066,6 +2066,7 @@
   "desktopHermesCheckpointRestoreFailed": "無法還原檢查點：{error}",
   "desktopHermesCheckpointRestoredNotRefreshed": "已還原檢查點 {hash}，但無法重新整理此聊天。請重新開啟以查看還原後的對話。",
   "desktopHermesCheckpointRestoreUnknown": "Hermes 沒有回應，檢查點可能已還原。聊天現在顯示的是閘道上的內容。",
+  "desktopHermesUndoUnknown": "Hermes 沒有回應，最近一輪可能已被復原。聊天現在顯示的是閘道上的內容。",
   "desktopHermesCheckpointDiffMore": "{count, plural, other{還有 {count} 行未顯示}}",
   "desktopInterfaceFooter": "儲存在你的 Open WebUI 帳號中，因此在網頁和手機上同樣適用。",
   "desktopAutoGenerationSection": "自動產生",

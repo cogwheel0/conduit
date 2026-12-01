@@ -2066,6 +2066,7 @@
   "desktopHermesCheckpointRestoreFailed": "Der Prüfpunkt konnte nicht wiederhergestellt werden: {error}",
   "desktopHermesCheckpointRestoredNotRefreshed": "Prüfpunkt {hash} wiederhergestellt, aber dieser Chat konnte nicht aktualisiert werden. Öffne ihn erneut, um die wiederhergestellte Unterhaltung zu sehen.",
   "desktopHermesCheckpointRestoreUnknown": "Hermes hat nicht geantwortet, der Prüfpunkt wurde also vielleicht wiederhergestellt. Der Chat zeigt jetzt, was das Gateway hat.",
+  "desktopHermesUndoUnknown": "Hermes hat nicht geantwortet, der letzte Durchgang wurde also vielleicht rückgängig gemacht. Der Chat zeigt jetzt, was das Gateway hat.",
   "desktopHermesCheckpointDiffMore": "{count, plural, =1{1 weitere Zeile nicht angezeigt} other{{count} weitere Zeilen nicht angezeigt}}",
   "desktopInterfaceFooter": "In deinem Open WebUI-Konto gespeichert und damit auch im Web und auf deinem Telefon aktiv.",
   "desktopAutoGenerationSection": "Automatisch erstellen",

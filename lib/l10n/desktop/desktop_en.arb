@@ -7027,6 +7027,10 @@
   "@desktopHermesCheckpointRestoreUnknown": {
     "description": "Notice after restoring a Hermes checkpoint when Hermes did not answer (the connection dropped, or the request timed out, after it was sent), so the restore may or may not have been made. Shown instead of the failure notice; the chat is read again from the gateway."
   },
+  "desktopHermesUndoUnknown": "Hermes didn't answer, so the last turn may have been undone. The chat now shows what the gateway has.",
+  "@desktopHermesUndoUnknown": {
+    "description": "Notice after Undo Last Turn in a Hermes chat when Hermes did not answer (the connection dropped, or the request timed out, after it was sent), so the turn may or may not have been undone. Shown instead of the failure notice, which asks to try again (that could undo a second turn); the chat is read again from the gateway."
+  },
   "desktopHermesCheckpointDiffMore": "{count, plural, =1{1 more line not shown} other{{count} more lines not shown}}",
   "@desktopHermesCheckpointDiffMore": {
     "description": "Line under a Hermes checkpoint's diff when the diff is longer than the sheet shows. {count} is how many lines are left out.",
