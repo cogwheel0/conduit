@@ -54,6 +54,12 @@ abstract class ChatSettingsQuery with _$ChatSettingsQuery {
 
     /// A new chat's settings so far, as the last answer returned them.
     @Default(<String, dynamic>{}) Map<String, dynamic> draft,
+
+    /// The account's default parameters for every chat (Open WebUI's
+    /// `ui.params`, Settings › Chats › Default Parameters) instead of a
+    /// chat's: [chatId] and [draft] are ignored, there is no system prompt
+    /// field, and a field is either the default (inherit) or a value.
+    @Default(false) bool accountDefaults,
   }) = _ChatSettingsQuery;
 
   factory ChatSettingsQuery.fromJson(Map<String, dynamic> json) =>
@@ -142,6 +148,10 @@ abstract class ChatSettingsState with _$ChatSettingsState {
 
     /// `chatSettings.save` wrote the edit.
     @Default(false) bool saved,
+
+    /// The form edits the account's defaults ([ChatSettingsQuery
+    /// .accountDefaults]).
+    @Default(false) bool accountDefaults,
   }) = _ChatSettingsState;
 
   factory ChatSettingsState.fromJson(Map<String, dynamic> json) =>
@@ -171,6 +181,9 @@ abstract class ChatSettingsEdit with _$ChatSettingsEdit {
     String? modelId,
     @Default(<String, dynamic>{}) Map<String, dynamic> draft,
     @Default(<ChatSettingFieldEdit>[]) List<ChatSettingFieldEdit> fields,
+
+    /// As [ChatSettingsQuery.accountDefaults].
+    @Default(false) bool accountDefaults,
   }) = _ChatSettingsEdit;
 
   factory ChatSettingsEdit.fromJson(Map<String, dynamic> json) =>

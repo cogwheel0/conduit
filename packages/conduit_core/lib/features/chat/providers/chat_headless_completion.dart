@@ -71,7 +71,7 @@ Future<void> runQueuedCompletion(
   requireActiveOwner();
   _rememberOpenWebUiUserSettings(
     ref,
-    _openWebUiSettingsOwnerKey(ref, api),
+    openWebUiSettingsOwnerKey(ref, api),
     userSettingsData,
   );
 
@@ -467,7 +467,7 @@ Future<void> runHeadlessCompletion(
   requireCurrentOwner();
   _rememberOpenWebUiUserSettings(
     ref,
-    _openWebUiSettingsOwnerKey(ref, api),
+    openWebUiSettingsOwnerKey(ref, api),
     userSettingsData,
   );
 

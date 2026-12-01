@@ -93,6 +93,8 @@ struct CodeData {
     code: String,
     /// The fence has its closing line.
     closed: bool,
+    /// The block's first byte in the message's markdown.
+    at: usize,
 }
 
 /// Whether a fenced block's source ends with its closing fence.
@@ -147,6 +149,9 @@ impl MarkdownPlugin for ChatCodePlugin {
                     lang: c.lang.clone(),
                     code: c.value.clone(),
                     closed,
+                    // Where the block starts: it stays put while text
+                    // streams in after it, so a fold chosen holds.
+                    at: node.position().map_or(0, |p| p.start.offset),
                 },
             )
             .text(c.value.clone()),
@@ -158,20 +163,35 @@ impl MarkdownPlugin for ChatCodePlugin {
             lang: None,
             code: String::new(),
             closed: true,
+            at: 0,
         });
         let kind = data.lang.as_deref().and_then(diagram_kind);
         match kind {
             Some(kind) if data.closed || !self.streaming => {
                 diagram_block(&self.key, kind, &data.code, window, cx)
             }
-            _ => code_block(data.lang, data.code),
+            _ => code_block(
+                data.lang,
+                data.code,
+                crate::stores::interface::InterfaceStore::applied(cx).collapse_code_blocks,
+                SharedString::from(format!("{}-{}", self.key, data.at)),
+            ),
         }
     }
 }
 
-/// Code as a code block, with Preview for HTML, Mermaid and charts.
-fn code_block(lang: Option<String>, code: String) -> AnyElement {
-    let block = CodeBlock::new(code.clone()).lang(lang.clone());
+/// Code as a code block, with Preview for HTML, Mermaid and charts; folded
+/// to its header with Always Collapse Code Blocks.
+fn code_block(
+    lang: Option<String>,
+    code: String,
+    collapsed: bool,
+    key: SharedString,
+) -> AnyElement {
+    let block = CodeBlock::new(code.clone())
+        .lang(lang.clone())
+        .collapsed(collapsed)
+        .fold_key(key);
     match lang {
         Some(lang) if preview::preview_kind(&lang).is_some() => block
             .on_preview(Rc::new(move |_, window, cx| {

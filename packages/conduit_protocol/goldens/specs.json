@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.84.0",
+  "protocolVersion": "1.85.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -230,6 +230,16 @@
       "name": "settings.setAccount",
       "params": "AccountSettingsPatch",
       "result": "AccountSettingsDto"
+    },
+    {
+      "name": "settings.interface",
+      "params": null,
+      "result": "InterfaceSettingsDto"
+    },
+    {
+      "name": "settings.setInterface",
+      "params": "InterfaceSettingsPatch",
+      "result": "InterfaceSettingsDto"
     },
     {
       "name": "settings.modelPrompt",
@@ -560,6 +570,11 @@
       "name": "folders.draftModel",
       "params": "FolderRef",
       "result": "FolderDraftModel"
+    },
+    {
+      "name": "folders.overview",
+      "params": "FolderRef",
+      "result": "FolderOverview"
     },
     {
       "name": "chats.setPinned",
@@ -2330,6 +2345,11 @@
     },
     {
       "name": "settings.changed",
+      "payload": null,
+      "scoped": false
+    },
+    {
+      "name": "settings.interfaceChanged",
       "payload": null,
       "scoped": false
     },

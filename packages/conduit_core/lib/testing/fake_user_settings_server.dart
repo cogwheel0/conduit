@@ -30,6 +30,11 @@ final class FakeUserSettingsServer implements HttpClientAdapter {
   final Completer<void> postEntered = Completer<void>();
   final Completer<void> releasePost = Completer<void>();
   bool stripToolServers = false;
+
+  /// The server's Interface defaults for every user
+  /// (`ui.default_interface_settings`): merged under the account's own `ui`
+  /// in a GET, as Open WebUI 0.13.4 does, unless it asks `raw=true`.
+  Map<String, dynamic> interfaceDefaults = const <String, dynamic>{};
   bool _gateGet = false;
   bool _gatedGet = false;
   bool _gatePost = false;
@@ -95,7 +100,20 @@ final class FakeUserSettingsServer implements HttpClientAdapter {
           await releasePost.future;
         }
       }
-      final body = utf8.encode(jsonEncode(_accounts[key]));
+      var answer = _accounts[key]!;
+      if (options.method == 'GET' &&
+          interfaceDefaults.isNotEmpty &&
+          options.queryParameters['raw']?.toString() != 'true') {
+        final ownUi = answer['ui'];
+        answer = <String, dynamic>{
+          ...answer,
+          'ui': <String, dynamic>{
+            ...interfaceDefaults,
+            if (ownUi is Map) ...ownUi.cast<String, dynamic>(),
+          },
+        };
+      }
+      final body = utf8.encode(jsonEncode(answer));
       return ResponseBody(
         Stream<Uint8List>.value(Uint8List.fromList(body)),
         200,
