@@ -125,7 +125,11 @@ impl CheckpointsSheet {
                 }
                 if let Some(connection) = admin.read(cx).connection() {
                     s.connection = Some(connection);
-                    // What was read without one is read again for it.
+                    // What was read without one no longer counts: it is read
+                    // again for the connection, and if that read fails the
+                    // sheet says so.
+                    s.list = None;
+                    s.failed = false;
                     s.chosen = None;
                     s.diff = None;
                     s._diff = None;
@@ -884,5 +888,32 @@ mod tests {
         let restored = daemon.calls::<methods::HermesRollbackRestore>();
         assert_eq!(restored.len(), 1);
         assert_eq!(restored[0]["connection"], "conn-a");
+
+        // Bound after the list read without a connection came back, and the
+        // read for the connection fails: the sheet says it couldn't load,
+        // rather than keeping the first list and an endless diff.
+        stores.hermes_admin.update(vcx, |a, _| a.connections = None);
+        daemon.on::<methods::HermesRollbackList>(|p| {
+            if p.get("connection").is_some_and(|c| c.is_string()) {
+                return Err(conduit_protocol::RpcError::internal("down"));
+            }
+            Ok(serde_json::json!({
+                "enabled": true,
+                "checkpoints": [{"hash": "b2c3d4e5f6a7", "message": "edit"}],
+            }))
+        });
+        let listing = daemon.hold::<methods::HermesConnectionsList>();
+        let (late, vcx) = cx.add_window_view(|window, cx| {
+            CheckpointsSheet::new(stores.clone(), "local:hermes_s1".into(), window, cx)
+        });
+        vcx.run_until_parked();
+        assert!(late.read_with(vcx, |s, _| s.list.is_some()));
+        drop(listing);
+        vcx.run_until_parked();
+        late.read_with(vcx, |s, _| {
+            assert!(s.failed, "the failed read is not shown");
+            assert!(s.list.is_none());
+            assert!(s.restorable().is_none());
+        });
     }
 }
