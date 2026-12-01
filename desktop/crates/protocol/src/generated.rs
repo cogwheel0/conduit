@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.86.0";
+pub const PROTOCOL_VERSION: &str = "1.87.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -11092,6 +11092,10 @@ pub struct NoteDetach {
 /// -- a new note too -- is refused with `auth.sessionExpired`, `reason:
 /// account`, and nothing is written: the text stays with the editor for
 /// that account.
+///
+/// `markdown`: the text as Markdown, stored as written (Save as Note keeps
+/// an answer's words as the server stores them), in place of `ops`, which
+/// are not read when it is given.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NoteSave {
@@ -11100,6 +11104,8 @@ pub struct NoteSave {
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ops: Option<Vec<serde_json::Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub markdown: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.86.0"
+public let protocolVersion = "1.87.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -27218,10 +27218,15 @@ public struct NoteDetach: Codable, Equatable, Sendable {
 /// -- a new note too -- is refused with `auth.sessionExpired`, `reason:
 /// account`, and nothing is written: the text stays with the editor for
 /// that account.
+///
+/// `markdown`: the text as Markdown, stored as written (Save as Note keeps
+/// an answer's words as the server stores them), in place of `ops`, which
+/// are not read when it is given.
 public struct NoteSave: Codable, Equatable, Sendable {
   public var id: String?
   public var title: String
   public var ops: [[String: JSONValue]]?
+  public var markdown: String?
   public var pageId: String?
   public var baseOps: [[String: JSONValue]]?
   public var accountId: String?
@@ -27230,6 +27235,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     id: String? = nil,
     title: String,
     ops: [[String: JSONValue]]? = nil,
+    markdown: String? = nil,
     pageId: String? = nil,
     baseOps: [[String: JSONValue]]? = nil,
     accountId: String? = nil
@@ -27237,6 +27243,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     self.id = id
     self.title = title
     self.ops = ops
+    self.markdown = markdown
     self.pageId = pageId
     self.baseOps = baseOps
     self.accountId = accountId
@@ -27246,6 +27253,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     case id
     case title
     case ops
+    case markdown
     case pageId
     case baseOps
     case accountId
@@ -27256,6 +27264,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     self.id = try container.decodeIfPresent(String.self, forKey: .id)
     self.title = try container.decode(String.self, forKey: .title)
     self.ops = try container.decodeIfPresent([[String: JSONValue]].self, forKey: .ops)
+    self.markdown = try container.decodeIfPresent(String.self, forKey: .markdown)
     self.pageId = try container.decodeIfPresent(String.self, forKey: .pageId)
     self.baseOps = try container.decodeIfPresent([[String: JSONValue]].self, forKey: .baseOps)
     self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
@@ -27266,6 +27275,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.id, forKey: .id)
     try container.encode(self.title, forKey: .title)
     try container.encodeIfPresent(self.ops, forKey: .ops)
+    try container.encodeIfPresent(self.markdown, forKey: .markdown)
     try container.encodeIfPresent(self.pageId, forKey: .pageId)
     try container.encodeIfPresent(self.baseOps, forKey: .baseOps)
     try container.encodeIfPresent(self.accountId, forKey: .accountId)
