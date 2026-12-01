@@ -545,6 +545,88 @@ struct ToldQueued(std::collections::HashSet<(String, String, QueuedState)>);
 
 impl gpui_kit::Global for ToldQueued {}
 
+/// The finished answers Auto-Copy and Auto-Playback acted on, by chat,
+/// answer and a hash of the words: a chat shown in two windows has two
+/// stores, and each tells the answer. A chat's are let go once no window
+/// has it open (its last tracked store is released), as nothing tells its
+/// answers again until one opens it. A store's chat is followed through
+/// [`ChatStore::remap`].
+#[derive(Default)]
+pub(crate) struct ActedAnswers {
+    chats: HashMap<String, ActedInChat>,
+    /// Each tracked store's chat.
+    stores: HashMap<gpui_kit::EntityId, String>,
+}
+
+#[derive(Default)]
+struct ActedInChat {
+    stores: usize,
+    answers: std::collections::HashSet<(String, u64)>,
+}
+
+impl gpui_kit::Global for ActedAnswers {}
+
+impl ActedAnswers {
+    /// Counts `store` for its chat until it is released.
+    pub(crate) fn track(store: &Entity<ChatStore>, cx: &mut App) {
+        let chat_id = store.read(cx).chat_id().to_string();
+        let key = store.entity_id();
+        let acted = cx.default_global::<ActedAnswers>();
+        acted.chats.entry(chat_id.clone()).or_default().stores += 1;
+        acted.stores.insert(key, chat_id);
+        store.update(cx, |_, cx| {
+            cx.on_release(move |_, cx| {
+                let acted = cx.default_global::<ActedAnswers>();
+                if let Some(chat_id) = acted.stores.remove(&key) {
+                    acted.leave(&chat_id);
+                }
+            })
+            .detach();
+        });
+    }
+
+    fn leave(&mut self, chat_id: &str) {
+        if let Some(chat) = self.chats.get_mut(chat_id) {
+            chat.stores = chat.stores.saturating_sub(1);
+            if chat.stores == 0 {
+                self.chats.remove(chat_id);
+            }
+        }
+    }
+
+    /// Store `key` now shows chat `to`: its count, and what was acted on in
+    /// its old chat, go with it.
+    fn remapped(key: gpui_kit::EntityId, to: &str, cx: &mut App) {
+        let acted = cx.default_global::<ActedAnswers>();
+        let Some(from) = acted.stores.get(&key).cloned().filter(|from| from != to) else {
+            return;
+        };
+        let answers = acted
+            .chats
+            .get(&from)
+            .map(|c| c.answers.clone())
+            .unwrap_or_default();
+        acted.leave(&from);
+        let chat = acted.chats.entry(to.to_string()).or_default();
+        chat.stores += 1;
+        chat.answers.extend(answers);
+        acted.stores.insert(key, to.to_string());
+    }
+
+    /// Whether this answer and words are new (and now acted on).
+    pub(crate) fn insert(chat_id: &str, message_id: &str, text: &str, cx: &mut App) -> bool {
+        use std::hash::{Hash, Hasher};
+        let mut words = std::collections::hash_map::DefaultHasher::new();
+        text.hash(&mut words);
+        cx.default_global::<ActedAnswers>()
+            .chats
+            .entry(chat_id.to_string())
+            .or_default()
+            .answers
+            .insert((message_id.to_string(), words.finish()))
+    }
+}
+
 /// The failed answers already told ([`ChatStoreEvent::AnswerFailed`]), for
 /// every chat store: a chat opened again gets its last turn replayed, and
 /// one shown in Quick Ask and the main window has two stores, yet a failure
@@ -651,6 +733,10 @@ pub struct ChatStore {
     generation: u64,
     /// The read (its [`Self::generation`]) whose stored copy is shown.
     shown_read: u64,
+    /// Answers that finished here, with the read asked for as each ended:
+    /// until that read has answered, the stored copy can still be the one
+    /// saved mid-stream, whatever overlay now stands.
+    ended_at: HashMap<String, u64>,
     /// Bumped when anything but the live answer changes (rows, the stored
     /// copy, versions, ratings), and when the live answer does.
     stored_rev: u64,
@@ -760,6 +846,7 @@ impl ChatStore {
             hidden: 0,
             generation: 0,
             shown_read: 0,
+            ended_at: HashMap::new(),
             stored_rev: 0,
             live_rev: 0,
             queue: empty_queue(String::new()),
@@ -1200,6 +1287,7 @@ impl ChatStore {
         if generation != self.generation {
             return;
         }
+        self.read_answered();
         self.loading = false;
         match result {
             Ok(result) => match result.chat {
@@ -1361,11 +1449,20 @@ impl ChatStore {
         });
     }
 
+    /// The read asked for last has answered, an error included, or a copy
+    /// was taken in its place: the answers that ended before it have their
+    /// stored copy.
+    fn read_answered(&mut self) {
+        let answered = self.generation;
+        self.ended_at.retain(|_, at| *at > answered);
+    }
+
     /// Whether answer `message_id`, which finished with `finished`, can be
     /// read aloud from the stored copy (read aloud reads it there, by its
     /// id, as an answer or as a version of one, as a comparison's other
     /// answers are kept): `Ready` once that copy holds all of it; `Waiting`
-    /// while an overlay of it still stands over a copy that may be behind;
+    /// while an overlay of it still stands over a copy that may be behind,
+    /// or the read asked for as it ended has not answered;
     /// `Gone` when the answer is no longer in the chat, or the overlay was
     /// let go with the copy still short of it (all of it can't be known).
     pub fn answer_readiness(&self, message_id: &str, finished: &str) -> AnswerReadiness {
@@ -1374,7 +1471,7 @@ impl ChatStore {
             .as_ref()
             .is_some_and(|l| l.message_id == message_id)
             || self.companions.iter().any(|c| c.message_id == message_id);
-        if overlay {
+        if overlay || self.ended_at.contains_key(message_id) {
             return AnswerReadiness::Waiting;
         }
         let stored = self.messages().iter().find_map(|m| {
@@ -1478,6 +1575,7 @@ impl ChatStore {
                 live.text = e.text.clone();
                 live.phase = LivePhase::Completed;
                 self.fetch(cx);
+                self.ended_at.insert(e.message_id.clone(), self.generation);
                 self.rebuild(cx);
                 let text = e.text.clone();
                 self.tell_finished(&e.message_id, text, cx);
@@ -1541,6 +1639,7 @@ impl ChatStore {
                     self.rebuild(cx);
                     self.tell_failed(&e.message_id, error, cx);
                     if e.ok && !e.queued {
+                        self.ended_at.insert(e.message_id.clone(), self.generation);
                         self.tell_finished(&e.message_id, text, cx);
                     } else {
                         self.expected.remove(&e.message_id);
@@ -1591,6 +1690,7 @@ impl ChatStore {
                 c.text = e.text.clone();
                 c.phase = LivePhase::Completed;
                 self.fetch(cx);
+                self.ended_at.insert(e.message_id.clone(), self.generation);
                 // Each answer of a comparison is told as it completes, as
                 // Open WebUI acts on each reply it finishes.
                 let text = e.text.clone();
@@ -1702,6 +1802,7 @@ impl ChatStore {
             return;
         }
         self.chat_id = to.to_string();
+        ActedAnswers::remapped(cx.entity_id(), to, cx);
         self.queue.chat_id = self.chat_id.clone();
         self.hermes.update(cx, |h, cx| h.remap(to, cx));
         self.resubscribe(cx);
@@ -2292,7 +2393,11 @@ impl ChatStore {
                     return result.is_ok();
                 }
                 // A fetch already on its way would put the old branch back.
-                s.generation += 1;
+                // One refused changes nothing: that fetch still counts.
+                if result.is_ok() {
+                    s.generation += 1;
+                    s.read_answered();
+                }
                 let ok = match result {
                     Ok(result) => {
                         if let Some(chat) = result.chat {
@@ -2984,7 +3089,11 @@ impl ChatStore {
             };
         }
         // A fetch already on its way would show the chat before the change.
-        self.generation += 1;
+        // One refused changes nothing: that fetch still counts.
+        if result.is_ok() {
+            self.generation += 1;
+            self.read_answered();
+        }
         let adoption = match result {
             Ok(Some(chat)) => {
                 self.detail = Some(chat);
@@ -3072,6 +3181,7 @@ impl ChatStore {
                     Ok(_) if s.chat_id != asked => {}
                     Ok(done) => {
                         s.generation += 1;
+                        s.read_answered();
                         if let Some(chat) = done.chat {
                             s.detail = Some(chat);
                         }

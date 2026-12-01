@@ -31,9 +31,15 @@ final class FakeUserSettingsServer implements HttpClientAdapter {
   final Completer<void> releasePost = Completer<void>();
   bool stripToolServers = false;
 
+  /// The GET right after each POST fails with a 500, as a read after a
+  /// saved write can.
+  bool failGetsAfterPost = false;
+  bool _posted = false;
+
   /// The server's Interface defaults for every user
   /// (`ui.default_interface_settings`): merged under the account's own `ui`
-  /// in a GET, as Open WebUI 0.13.4 does, unless it asks `raw=true`.
+  /// in a GET, as Open WebUI 0.13.4 does, unless it asks `raw=true`. A POST
+  /// answers with the account's own settings only, as the server does.
   Map<String, dynamic> interfaceDefaults = const <String, dynamic>{};
   bool _gateGet = false;
   bool _gatedGet = false;
@@ -75,7 +81,12 @@ final class FakeUserSettingsServer implements HttpClientAdapter {
         firstGetEntered.complete();
         await releaseFirstGet.future;
       }
+      if (options.method == 'GET' && failGetsAfterPost && _posted) {
+        _posted = false;
+        return ResponseBody.fromString('', 500);
+      }
       if (options.method == 'POST') {
+        _posted = true;
         final updated = _clone(options.data as Map<String, dynamic>);
         final ui = updated.remove('ui') as Map<String, dynamic>?;
         if (ui != null && stripToolServers) ui.remove('toolServers');
@@ -94,23 +105,25 @@ final class FakeUserSettingsServer implements HttpClientAdapter {
           current['ui'] = currentUi;
         }
         _accounts[key] = current;
-        if (_gatePost) {
-          _gatePost = false;
-          postEntered.complete();
-          await releasePost.future;
-        }
       }
-      var answer = _accounts[key]!;
+      // A POST answers with what it stored, whatever changes while its
+      // answer is held.
+      var answer = _clone(_accounts[key]!);
+      if (options.method == 'POST' && _gatePost) {
+        _gatePost = false;
+        postEntered.complete();
+        await releasePost.future;
+      }
       if (options.method == 'GET' &&
           interfaceDefaults.isNotEmpty &&
           options.queryParameters['raw']?.toString() != 'true') {
         final ownUi = answer['ui'];
         answer = <String, dynamic>{
           ...answer,
-          'ui': <String, dynamic>{
-            ...interfaceDefaults,
-            if (ownUi is Map) ...ownUi.cast<String, dynamic>(),
-          },
+          'ui': _mergeUi(
+            interfaceDefaults,
+            ownUi is Map ? ownUi.cast<String, dynamic>() : const {},
+          ),
         };
       }
       final body = utf8.encode(jsonEncode(answer));
@@ -128,6 +141,26 @@ final class FakeUserSettingsServer implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+/// Open WebUI 0.13.4's `merge_user_ui_settings`: the account's own value
+/// wins, a null one counts as unset, and maps on both sides merge key by key.
+Map<String, dynamic> _mergeUi(
+  Map<String, dynamic> defaults,
+  Map<String, dynamic> own,
+) {
+  final merged = <String, dynamic>{...defaults};
+  own.forEach((key, value) {
+    if (value == null) return;
+    final fallback = merged[key];
+    merged[key] = fallback is Map && value is Map
+        ? _mergeUi(
+            fallback.cast<String, dynamic>(),
+            value.cast<String, dynamic>(),
+          )
+        : value;
+  });
+  return merged;
 }
 
 Map<String, dynamic> _clone(Map<String, dynamic> value) =>

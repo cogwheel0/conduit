@@ -202,6 +202,36 @@ void main() {
     check(container.read(personalSelectionNoticeProvider)).isEmpty();
   });
 
+  test('a save under server Interface defaults stores the edited list only, '
+      'and the default terminals still show', () async {
+    settingsServer.interfaceDefaults = <String, dynamic>{
+      'chatBubble': false,
+      'terminalServers': <dynamic>[
+        <String, dynamic>{'url': 'https://shell.example.test'},
+      ],
+    };
+    await container.read(authStateManagerProvider.future);
+    await container.read(activeServerProvider.future);
+    await container.read(backendConfigProvider.future);
+    final owner = (await container.read(personalConnectionsProvider.future))!
+        .session;
+
+    await container
+        .read(personalConnectionsProvider.notifier)
+        .save(
+          owner,
+          PersonalConnectionKind.toolServer,
+          AddPersonalConnection(_tool('a2', 'A two')),
+        );
+
+    check((settingsServer.settingsOf('token-a')['ui'] as Map).keys)
+        .deepEquals(<String>['toolServers']);
+    final shown = container.read(personalConnectionsProvider).requireValue!;
+    check(shown.toolServers.map((e) => e.displayName))
+        .deepEquals(<String>['A one', 'A two']);
+    check(shown.terminals).length.equals(1);
+  });
+
   test('a write queued before an account switch is refused instead of sent as the new account', () async {
     await container.read(authStateManagerProvider.future);
     await container.read(activeServerProvider.future);
