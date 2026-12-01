@@ -97,27 +97,30 @@ mixin _UserSettingsApi on _ApiServiceBase {
 
   /// The settings in effect after a write: the response holds only the
   /// account's own, so they are read again with the server's Interface
-  /// defaults filling what the account has not set. The response when that
-  /// read fails, as the write itself went through.
-  Future<Map<String, dynamic>> _settingsInEffectAfterWrite(
-    Response<dynamic> response,
+  /// defaults filling what the account has not set. Null when that read
+  /// fails: the write went through, and the account's own settings must not
+  /// pass for the ones in effect.
+  Future<Map<String, dynamic>?> _settingsInEffectAfterWrite(
     ApiAuthSnapshot? authSnapshot,
   ) async {
     try {
       return await getUserSettings(authSnapshot: authSnapshot);
     } on DioException {
-      final answered = _coerceResponseMap(response.data);
-      if (answered == null) rethrow;
-      return answered;
+      return null;
     }
   }
+
+  ServerUserSettings? _serverUserSettingsOrNull(Map<String, dynamic>? data) =>
+      data == null ? null : ServerUserSettings.fromJson(data);
 
   @override
   Future<ServerUserSettings> getServerUserSettingsModel() async {
     return ServerUserSettings.fromJson(await getUserSettings());
   }
 
-  Future<ServerUserSettings> updateUserSystemPrompt(String? systemPrompt) {
+  /// Each of these writes returns the settings in effect after it, or null
+  /// when it was saved but they could not be read back.
+  Future<ServerUserSettings?> updateUserSystemPrompt(String? systemPrompt) {
     final authSnapshot = captureAuthSnapshot();
     return serializeUserSettingsMutation(() async {
       final settings = _deepCloneJsonMap(
@@ -138,17 +141,14 @@ mixin _UserSettingsApi on _ApiServiceBase {
       settings.remove('system');
       settings['ui'] = ui;
       _traceApi('Updating user system prompt');
-      final response = await _postUserSettings(
-        settings,
-        authSnapshot: authSnapshot,
-      );
-      return ServerUserSettings.fromJson(
-        await _settingsInEffectAfterWrite(response, authSnapshot),
+      await _postUserSettings(settings, authSnapshot: authSnapshot);
+      return _serverUserSettingsOrNull(
+        await _settingsInEffectAfterWrite(authSnapshot),
       );
     });
   }
 
-  Future<ServerUserSettings> updateUserReasoningEffort(String? effort) {
+  Future<ServerUserSettings?> updateUserReasoningEffort(String? effort) {
     final authSnapshot = captureAuthSnapshot();
     return serializeUserSettingsMutation(() async {
       final settings = _deepCloneJsonMap(
@@ -167,17 +167,14 @@ mixin _UserSettingsApi on _ApiServiceBase {
       // `params` key would therefore preserve the previous nested map.
       settings['params'] = params;
       _traceApi('Updating user reasoning effort');
-      final response = await _postUserSettings(
-        settings,
-        authSnapshot: authSnapshot,
-      );
-      return ServerUserSettings.fromJson(
-        await _settingsInEffectAfterWrite(response, authSnapshot),
+      await _postUserSettings(settings, authSnapshot: authSnapshot);
+      return _serverUserSettingsOrNull(
+        await _settingsInEffectAfterWrite(authSnapshot),
       );
     });
   }
 
-  Future<ServerUserSettings> updateUserMemoryEnabled(bool enabled) {
+  Future<ServerUserSettings?> updateUserMemoryEnabled(bool enabled) {
     final authSnapshot = captureAuthSnapshot();
     return serializeUserSettingsMutation(() async {
       final settings = _deepCloneJsonMap(
@@ -187,12 +184,9 @@ mixin _UserSettingsApi on _ApiServiceBase {
       ui['memory'] = enabled;
       settings['ui'] = ui;
 
-      final response = await _postUserSettings(
-        settings,
-        authSnapshot: authSnapshot,
-      );
-      return ServerUserSettings.fromJson(
-        await _settingsInEffectAfterWrite(response, authSnapshot),
+      await _postUserSettings(settings, authSnapshot: authSnapshot);
+      return _serverUserSettingsOrNull(
+        await _settingsInEffectAfterWrite(authSnapshot),
       );
     });
   }
@@ -201,7 +195,7 @@ mixin _UserSettingsApi on _ApiServiceBase {
   /// under `ui` where its web client reads and writes them (and where Open
   /// WebUI 0.13.1 checks whether to notify a Tether desktop). Only non-null
   /// values are written so callers can update a subset.
-  Future<ServerUserSettings> updateUserNotificationSettings({
+  Future<ServerUserSettings?> updateUserNotificationSettings({
     bool? notificationEnabled,
     bool? notificationSound,
     bool? notificationSoundAlways,
@@ -224,12 +218,9 @@ mixin _UserSettingsApi on _ApiServiceBase {
       settings['ui'] = ui;
 
       _traceApi('Updating user notification settings');
-      final response = await _postUserSettings(
-        settings,
-        authSnapshot: authSnapshot,
-      );
-      return ServerUserSettings.fromJson(
-        await _settingsInEffectAfterWrite(response, authSnapshot),
+      await _postUserSettings(settings, authSnapshot: authSnapshot);
+      return _serverUserSettingsOrNull(
+        await _settingsInEffectAfterWrite(authSnapshot),
       );
     });
   }
@@ -272,9 +263,9 @@ mixin _UserSettingsApi on _ApiServiceBase {
   /// which the web client's Advanced Parameters edit and every turn sends
   /// under its chat's own): [set] keys are written, [remove] keys go back to
   /// the model's default. Keys neither names, the model controls among
-  /// them, stay as stored. Returns the settings document as the server
-  /// then has it.
-  Future<Map<String, dynamic>> updateUserDefaultParams({
+  /// them, stay as stored. Returns the settings document then in effect,
+  /// or null when it was saved but could not be read back.
+  Future<Map<String, dynamic>?> updateUserDefaultParams({
     Map<String, dynamic> set = const <String, dynamic>{},
     List<String> remove = const <String>[],
   }) {
@@ -300,11 +291,8 @@ mixin _UserSettingsApi on _ApiServiceBase {
       ui['params'] = params;
       settings['ui'] = ui;
       _traceApi('Updating user default params');
-      final response = await _postUserSettings(
-        settings,
-        authSnapshot: authSnapshot,
-      );
-      return _settingsInEffectAfterWrite(response, authSnapshot);
+      await _postUserSettings(settings, authSnapshot: authSnapshot);
+      return _settingsInEffectAfterWrite(authSnapshot);
     });
   }
 
@@ -353,9 +341,9 @@ mixin _UserSettingsApi on _ApiServiceBase {
       // Whether the server kept the edit is decided by what it stored, its
       // answer; the read after it can already hold another client's change.
       final stored = _coerceResponseMap(response.data);
-      final canonical = await _settingsInEffectAfterWrite(response, snapshot);
+      final canonical = await _settingsInEffectAfterWrite(snapshot);
       final after = effectivePersonalServerList(
-        stored ?? canonical,
+        stored ?? canonical ?? await getUserSettings(authSnapshot: snapshot),
         kind.settingsKey,
       );
       if (!const DeepCollectionEquality().equals(after, result.list)) {
@@ -372,7 +360,7 @@ mixin _UserSettingsApi on _ApiServiceBase {
     });
   }
 
-  Future<ServerUserSettings> updateUserPinnedModels(List<String> modelIds) {
+  Future<ServerUserSettings?> updateUserPinnedModels(List<String> modelIds) {
     final authSnapshot = captureAuthSnapshot();
     return serializeUserSettingsMutation(() async {
       final settings = _deepCloneJsonMap(
@@ -382,20 +370,18 @@ mixin _UserSettingsApi on _ApiServiceBase {
       ui['pinnedModels'] = SettingsService.sanitizePinnedModels(modelIds);
       settings['ui'] = ui;
 
-      final response = await _postUserSettings(
-        settings,
-        authSnapshot: authSnapshot,
-      );
-      return ServerUserSettings.fromJson(
-        await _settingsInEffectAfterWrite(response, authSnapshot),
+      await _postUserSettings(settings, authSnapshot: authSnapshot);
+      return _serverUserSettingsOrNull(
+        await _settingsInEffectAfterWrite(authSnapshot),
       );
     });
   }
 
   /// Saves the user's pick for [modelId]'s [controlKey] (null to clear it)
   /// where the web client keeps it, `ui.params.model_controls`, and returns
-  /// every pick as stored.
-  Future<ModelControlChoices> updateUserModelControlChoice({
+  /// every pick then in effect, or null when it was saved but they could
+  /// not be read back.
+  Future<ModelControlChoices?> updateUserModelControlChoice({
     required String modelId,
     required String controlKey,
     required String? value,
@@ -413,13 +399,11 @@ mixin _UserSettingsApi on _ApiServiceBase {
         controlKey: controlKey,
         value: value,
       );
-      final response = await _postUserSettings(
-        settings,
-        authSnapshot: authSnapshot,
-      );
-      return modelControlChoicesFromSettings(
-        await _settingsInEffectAfterWrite(response, authSnapshot),
-      );
+      await _postUserSettings(settings, authSnapshot: authSnapshot);
+      final inEffect = await _settingsInEffectAfterWrite(authSnapshot);
+      return inEffect == null
+          ? null
+          : modelControlChoicesFromSettings(inEffect);
     });
   }
 

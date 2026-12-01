@@ -61,7 +61,7 @@ void main() {
     final server = _server();
     final api = _api(server);
 
-    final saved = await api.updateUserSystemPrompt('Be playful.');
+    final saved = (await api.updateUserSystemPrompt('Be playful.'))!;
 
     check(_storedUi(server))
         .deepEquals({'theme': 'dark', 'system': 'Be playful.'});
@@ -69,7 +69,7 @@ void main() {
     check(saved.memoryEnabled).isTrue();
     check(saved.pinnedModelIds).deepEquals(['model-house']);
 
-    final cleared = await api.updateUserSystemPrompt(null);
+    final cleared = (await api.updateUserSystemPrompt(null))!;
 
     check(_storedUi(server)).deepEquals({'theme': 'dark'});
     check(cleared.systemPrompt).equals('Answer in short sentences.');
@@ -79,7 +79,7 @@ void main() {
       'defaults', () async {
     final server = _server();
 
-    final saved = await _api(server).updateUserReasoningEffort('high');
+    final saved = (await _api(server).updateUserReasoningEffort('high'))!;
 
     check(_storedUi(server)).deepEquals({'theme': 'dark'});
     check(server.settings['params'])
@@ -90,10 +90,20 @@ void main() {
     check(saved.pinnedModelIds).deepEquals(['model-house']);
   });
 
+  test('a write whose read back fails says it was saved without passing the '
+      "account's own settings as the ones in effect", () async {
+    final server = _server()..failGetsAfterPost = true;
+
+    final saved = await _api(server).updateUserMemoryEnabled(false);
+
+    check(_storedUi(server)).deepEquals({'theme': 'dark', 'memory': false});
+    check(saved).isNull();
+  });
+
   test('a memory write stores the switch and none of the defaults', () async {
     final server = _server();
 
-    final saved = await _api(server).updateUserMemoryEnabled(false);
+    final saved = (await _api(server).updateUserMemoryEnabled(false))!;
 
     check(_storedUi(server)).deepEquals({'theme': 'dark', 'memory': false});
     check(saved.memoryEnabled).isFalse();
@@ -105,8 +115,8 @@ void main() {
     () async {
       final server = _server();
 
-      final saved = await _api(server)
-          .updateUserNotificationSettings(notificationEnabled: true);
+      final saved = (await _api(server)
+          .updateUserNotificationSettings(notificationEnabled: true))!;
 
       check(_storedUi(server))
           .deepEquals({'theme': 'dark', 'notificationEnabled': true});
@@ -120,7 +130,8 @@ void main() {
     () async {
       final server = _server();
 
-      final saved = await _api(server).updateUserPinnedModels(['model-mine']);
+      final saved = (await _api(server)
+          .updateUserPinnedModels(['model-mine']))!;
 
       check(_storedUi(server)).deepEquals({
         'theme': 'dark',
@@ -134,12 +145,15 @@ void main() {
   test('a model control pick stores the pick and none of the default '
       'parameters or picks; the default picks stay in effect', () async {
     final server = _server();
+    // Legacy root parameters stay behind the server's default ones.
+    server.settings['params'] = <String, dynamic>{'temperature': 0.9};
+    final api = _api(server);
 
-    final choices = await _api(server).updateUserModelControlChoice(
+    final choices = (await api.updateUserModelControlChoice(
       modelId: 'model-mine',
       controlKey: 'effort',
       value: 'high',
-    );
+    ))!;
 
     check(_storedUi(server)).deepEquals({
       'theme': 'dark',
@@ -153,6 +167,11 @@ void main() {
       'model-house': {'effort': 'low'},
       'model-mine': {'effort': 'high'},
     });
+    check(
+      openWebUiGlobalParamsFromSettings(
+        await api.getUserSettings(),
+      )!['temperature'],
+    ).equals(0.4);
   });
 
   test('a personal connection edit stores the edited list as shown and none '
@@ -176,67 +195,22 @@ void main() {
         .deepEquals(_defaults['terminalServers'] as List);
   });
 
-  test('a whole-settings write stores only what its caller changed', () async {
+  test('a whole-settings write stores only what its caller changed: a key '
+      'it dropped is reset, and a default that changed after its read is '
+      'not stored', () async {
     final server = _server();
-    final api = _api(server);
-    final inEffect = await api.getUserSettings();
-    final ui = Map<String, dynamic>.of(inEffect['ui'] as Map<String, dynamic>)
-      ..['notificationEnabled'] = true;
-
-    await api.updateUserSettings({...inEffect, 'ui': ui}, edited: inEffect);
-
-    check(_storedUi(server))
-        .deepEquals({'theme': 'dark', 'notificationEnabled': true});
-  });
-
-  test('a default that changes after the caller read is not stored as the '
-      "account's choice", () async {
-    final server = _server();
+    (server.settings['ui'] as Map<String, dynamic>)['system'] = 'Mine.';
     final api = _api(server);
     final inEffect = await api.getUserSettings();
     server.interfaceDefaults = {..._defaults, 'chatBubble': true};
     final ui = Map<String, dynamic>.of(inEffect['ui'] as Map<String, dynamic>)
-      ..['notificationEnabled'] = true;
+      ..['notificationEnabled'] = true
+      ..remove('system');
 
     await api.updateUserSettings({...inEffect, 'ui': ui}, edited: inEffect);
 
     check(_storedUi(server))
         .deepEquals({'theme': 'dark', 'notificationEnabled': true});
-  });
-
-  test(
-    'a whole-settings write that drops a key resets the account value',
-    () async {
-      final server = _server();
-      (server.settings['ui'] as Map<String, dynamic>)['system'] = 'Mine.';
-      final api = _api(server);
-      final inEffect = await api.getUserSettings();
-      final ui = Map<String, dynamic>.of(inEffect['ui'] as Map<String, dynamic>)
-        ..remove('system');
-
-      await api.updateUserSettings({...inEffect, 'ui': ui}, edited: inEffect);
-
-      check(_storedUi(server)).deepEquals({'theme': 'dark'});
-    },
-  );
-
-  test('a model control pick keeps the default parameters in effect over '
-      'legacy root ones', () async {
-    final server = _server();
-    server.settings['params'] = <String, dynamic>{'temperature': 0.9};
-    final api = _api(server);
-
-    await api.updateUserModelControlChoice(
-      modelId: 'model-mine',
-      controlKey: 'effort',
-      value: 'high',
-    );
-
-    check(
-      openWebUiGlobalParamsFromSettings(
-        await api.getUserSettings(),
-      )!['temperature'],
-    ).equals(0.4);
   });
 
   test('a default parameter edit keeps the default parameters in effect over '
@@ -245,9 +219,9 @@ void main() {
     server.settings['params'] = <String, dynamic>{'temperature': 0.9};
     final api = _api(server);
 
-    final document = await api.updateUserDefaultParams(
+    final document = (await api.updateUserDefaultParams(
       set: const <String, dynamic>{'top_p': 0.5},
-    );
+    ))!;
 
     final inEffect = openWebUiGlobalParamsFromSettings(
       await api.getUserSettings(),

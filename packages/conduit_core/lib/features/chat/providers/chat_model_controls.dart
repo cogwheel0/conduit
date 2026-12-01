@@ -89,7 +89,8 @@ class ModelControlChoicesNotifier extends AsyncNotifier<ModelControlChoices> {
         controlKey: controlKey,
         value: value,
       );
-      if (ref.mounted) state = AsyncData(stored);
+      // Saved but not read back: the pick shown stays.
+      if (ref.mounted && stored != null) state = AsyncData(stored);
     } catch (_) {
       if (ref.mounted) state = AsyncData(previous);
       rethrow;

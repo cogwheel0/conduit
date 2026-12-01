@@ -2393,8 +2393,11 @@ impl ChatStore {
                     return result.is_ok();
                 }
                 // A fetch already on its way would put the old branch back.
-                s.generation += 1;
-                s.read_answered();
+                // One refused changes nothing: that fetch still counts.
+                if result.is_ok() {
+                    s.generation += 1;
+                    s.read_answered();
+                }
                 let ok = match result {
                     Ok(result) => {
                         if let Some(chat) = result.chat {
@@ -3086,8 +3089,11 @@ impl ChatStore {
             };
         }
         // A fetch already on its way would show the chat before the change.
-        self.generation += 1;
-        self.read_answered();
+        // One refused changes nothing: that fetch still counts.
+        if result.is_ok() {
+            self.generation += 1;
+            self.read_answered();
+        }
         let adoption = match result {
             Ok(Some(chat)) => {
                 self.detail = Some(chat);

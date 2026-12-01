@@ -174,13 +174,27 @@ final class ChatSettingsService {
           ],
         );
         sameAccount();
-        // Turns admitted offline carry the account's last-seen defaults:
-        // these, from now on.
-        rememberSavedOpenWebUiUserSettings(_container, api, document);
-        saved = Map<String, dynamic>.of(
-          openWebUiGlobalParamsFromSettings(document) ??
-              const <String, dynamic>{},
-        )..remove(kChatParamSystem);
+        if (document == null) {
+          // Saved but not read back: the edit over what was shown.
+          saved = <String, dynamic>{
+            ...saved,
+            for (final MapEntry(:key, :value) in patch.set.entries) key: ?value,
+          };
+          for (final key in patch.remove) {
+            saved.remove(key);
+          }
+          for (final MapEntry(:key, :value) in patch.set.entries) {
+            if (value == null) saved.remove(key);
+          }
+        } else {
+          // Turns admitted offline carry the account's last-seen defaults:
+          // these, from now on.
+          rememberSavedOpenWebUiUserSettings(_container, api, document);
+          saved = Map<String, dynamic>.of(
+            openWebUiGlobalParamsFromSettings(document) ??
+                const <String, dynamic>{},
+          )..remove(kChatParamSystem);
+        }
       }
       form = formFor(saved);
       wrote = true;

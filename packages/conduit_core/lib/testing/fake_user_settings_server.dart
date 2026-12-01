@@ -31,6 +31,11 @@ final class FakeUserSettingsServer implements HttpClientAdapter {
   final Completer<void> releasePost = Completer<void>();
   bool stripToolServers = false;
 
+  /// Every GET after a POST fails with a 500, as a read after a saved write
+  /// can.
+  bool failGetsAfterPost = false;
+  bool _posted = false;
+
   /// The server's Interface defaults for every user
   /// (`ui.default_interface_settings`): merged under the account's own `ui`
   /// in a GET, as Open WebUI 0.13.4 does, unless it asks `raw=true`. A POST
@@ -76,7 +81,11 @@ final class FakeUserSettingsServer implements HttpClientAdapter {
         firstGetEntered.complete();
         await releaseFirstGet.future;
       }
+      if (options.method == 'GET' && failGetsAfterPost && _posted) {
+        return ResponseBody.fromString('', 500);
+      }
       if (options.method == 'POST') {
+        _posted = true;
         final updated = _clone(options.data as Map<String, dynamic>);
         final ui = updated.remove('ui') as Map<String, dynamic>?;
         if (ui != null && stripToolServers) ui.remove('toolServers');

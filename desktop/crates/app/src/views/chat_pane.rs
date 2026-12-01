@@ -7289,6 +7289,45 @@ mod tests {
             );
         }
 
+        /// A branch switch refused while a finished answer's read is out
+        /// leaves that read counting: the answer is still read once it
+        /// answers, after the next turn has started.
+        #[gpui_kit::test]
+        fn a_refused_branch_switch_keeps_a_finished_answers_read(cx: &mut TestAppContext) {
+            let (daemon, _stores, _pane, vcx, store) = auto_playback(
+                cx,
+                serde_json::json!([asked("u1", 1), answered("a1", "Broad", 2)]),
+            );
+            daemon.returns::<methods::SpeechToggle>(reading(1, Some("a1")));
+            daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([
+                asked("u1", 1),
+                answered("a1", "Broad beans go in first.", 2),
+                asked("u2", 3)
+            ])));
+            let read = daemon.hold::<methods::ChatsGet>();
+            turn_ends(&store, "a1", &[], "Broad beans go in first.", vcx);
+            daemon.once::<methods::ChatsSetCurrent>(Err(conduit_protocol::RpcError::internal(
+                "the branch is gone",
+            )));
+            store.update(vcx, |s, cx| s.set_current("u1", None, cx).detach());
+            vcx.run_until_parked();
+            store.update(vcx, |s, cx| {
+                s.on_event(
+                    &conduit_protocol::Event::TurnStarted(conduit_protocol::TurnStarted {
+                        companion_ids: vec![],
+                        chat_id: "chat-a".into(),
+                        message_id: "a2".into(),
+                        model: "k".into(),
+                    }),
+                    cx,
+                );
+            });
+            vcx.run_until_parked();
+            read.release();
+            vcx.run_until_parked();
+            assert_eq!(read_aloud(&daemon), ["a1"]);
+        }
+
         /// A comparison's other answer waits for the read after its end
         /// too, when the next turn starts first.
         #[gpui_kit::test]

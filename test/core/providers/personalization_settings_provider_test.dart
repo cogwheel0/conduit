@@ -501,6 +501,40 @@ void main() {
       check(shown.systemPrompt).equals('Reply in one paragraph.');
       check(shown.pinnedModelIds).deepEquals(['model-house']);
     });
+
+    test('a write whose read back fails keeps the defaults shown', () async {
+      final server =
+          FakeUserSettingsServer(<String, dynamic>{
+              'ui': <String, dynamic>{'theme': 'dark'},
+            })
+            ..interfaceDefaults = const <String, dynamic>{
+              'pinnedModels': <String>['model-house'],
+            };
+      final api = ApiService(
+        serverConfig: _serverConfig,
+        workerManager: WorkerManager(),
+        authToken: 'account-a',
+      )..dio.httpClientAdapter = server;
+      addTearDown(api.dispose);
+      final container = _container(
+        api: api,
+        appSettings: const AppSettings(),
+        activeServer: _serverConfig,
+      );
+      addTearDown(container.dispose);
+      await container.read(personalizationSettingsProvider.future);
+      server.failGetsAfterPost = true;
+
+      await container
+          .read(personalizationSettingsProvider.notifier)
+          .setMemoryEnabled(true);
+
+      final shown = container
+          .read(personalizationSettingsProvider)
+          .requireValue;
+      check(shown.memoryEnabled).isTrue();
+      check(shown.pinnedModelIds).deepEquals(['model-house']);
+    });
   });
 }
 

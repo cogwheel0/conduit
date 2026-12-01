@@ -124,7 +124,7 @@ void main() {
       ).equals('medium');
       adapter.releaseFirstGet.complete();
 
-      final result = await api.updateUserReasoningEffort(null);
+      final result = (await api.updateUserReasoningEffort(null))!;
 
       check(result.reasoningEffort).isNull();
       check(adapter.settings['params'])
@@ -145,7 +145,7 @@ void main() {
       final api = _buildApi(adapter, authToken: 'account-a');
       adapter.releaseFirstGet.complete();
 
-      final afterPrompt = await api.updateUserSystemPrompt('   ');
+      final afterPrompt = (await api.updateUserSystemPrompt('   '))!;
       final promptUi = adapter.lastSubmitted!['ui'] as Map<String, dynamic>;
       check(promptUi.containsKey('system')).isTrue();
       check(promptUi['system']).isNull();

@@ -73,10 +73,10 @@ void main() {
       },
     });
 
-    final saved = await _api(server).updateUserDefaultParams(
+    final saved = (await _api(server).updateUserDefaultParams(
       set: const <String, dynamic>{'temperature': 0.9, 'top_p': 0.5},
       remove: const <String>['seed'],
-    );
+    ))!;
 
     check(server.settings['ui'] as Map<String, dynamic>).deepEquals({
       'theme': 'dark',
