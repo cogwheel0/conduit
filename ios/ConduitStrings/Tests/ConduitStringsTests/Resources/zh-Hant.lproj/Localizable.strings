@@ -14,3 +14,6 @@
 
 /* Placeholders a translation reorders. */
 "itemByOwner" = "%2$@ 的 %1$@";
+
+/* Placeholders named like the accessor's own members and a keyword. */
+"placedOn" = "%3$@ 把 %1$@ 放在 %2$@";

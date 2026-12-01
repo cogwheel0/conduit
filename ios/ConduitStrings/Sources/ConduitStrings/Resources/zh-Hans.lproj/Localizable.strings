@@ -12,6 +12,9 @@
 /* Shown in the Hermes sessions list when its archived chats could not be loaded; a Retry button follows. */
 "hermesArchivedLoadError" = "无法加载已存档的聊天。";
 
+/* Button label to try an action again. */
+"retry" = "重试";
+
 /* Badge for chats and data stored only on this device. */
 "onDevice" = "设备端";
 
@@ -95,6 +98,12 @@
 
 /* Error notice when marking a chat unread fails. */
 "failedToMarkChatUnread" = "无法将对话标记为未读";
+
+/* Error notice when moving a chat fails. */
+"failedToMoveChat" = "无法移动对话";
+
+/* Shown when branching or duplicating a LibreChat chat fails. */
+"libreChatCopyFailed" = "无法复制对话。请检查网络连接后重试。";
 
 /* Shown when the server made no title for the chat, for example because title generation is turned off on the server. */
 "generateTitleNone" = "服务器没有为此对话生成标题。标题生成可能已关闭。";

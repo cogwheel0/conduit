@@ -16,45 +16,59 @@ extension FixtureStrings {
   /// Boxes
   ///
   /// A plain string.
-  var boxTitle: String { table.text("boxTitle") }
+  var boxTitle: String { self.table.text("boxTitle") }
 
   /// Say "hi" \ 100% done's\nnext line
   ///
   /// Quotes, a backslash, a percent sign, an apostrophe and a newline: */ -- <b>&
-  var quotedNote: String { table.text("quotedNote") }
+  var quotedNote: String { self.table.text("quotedNote") }
 
   /// Hello, {name}!
   ///
   /// A string placeholder.
-  func greeting(name: String) -> String {
-    table.format("greeting", [name as NSString])
+  func greeting(name a1: String) -> String {
+    self.table.format("greeting", [a1 as NSString])
   }
 
   /// Shelf {index} of {total}
   ///
   /// Two int placeholders.
-  func shelfPosition(index: Int, total: Int) -> String {
-    table.format("shelfPosition", [index, total])
+  func shelfPosition(index a1: Int, total a2: Int) -> String {
+    self.table.format("shelfPosition", [a1, a2])
   }
 
   /// {item} by {owner}
   ///
   /// Placeholders a translation reorders.
-  func itemByOwner(item: String, owner: String) -> String {
-    table.format("itemByOwner", [item as NSString, owner as NSString])
+  func itemByOwner(item a1: String, owner a2: String) -> String {
+    self.table.format("itemByOwner", [a1 as NSString, a2 as NSString])
   }
 
   /// {count, plural, =0{No boxes} one{{count} box} other{{count} boxes}}
   ///
-  /// A plural with a zero case.
-  func boxCount(count: Int) -> String {
-    table.format("boxCount", [count])
+  /// A plural with a zero case. Hyphen runs A---B and a trailing hyphen -
+  func boxCount(count a1: Int) -> String {
+    self.table.format("boxCount", [a1])
   }
 
   /// {room}: {count, plural, one{# box} other{# boxes}} (100%)
   ///
   /// A plural inside text, with a string placeholder and #.
-  func boxesInRoom(room: String, count: Int) -> String {
-    table.format("boxesInRoom", [room as NSString, count])
+  func boxesInRoom(room a1: String, count a2: Int) -> String {
+    self.table.format("boxesInRoom", [a1 as NSString, a2])
+  }
+
+  /// {item} on {table} by {self}
+  ///
+  /// Placeholders named like the accessor's own members and a keyword.
+  func placedOn(item a1: String, table a2: String, self a3: String) -> String {
+    self.table.format("placedOn", [a1 as NSString, a2 as NSString, a3 as NSString])
+  }
+
+  /// {n, plural, one{# cat} other{# cats}}, {n, plural, one{# hat} other{# hats}}, {n1, plural, one{# dog} other{# dogs}}
+  ///
+  /// Two plurals of one argument and one of an argument named like a numbered variable.
+  func petsAndHats(n a1: Int, n1 a2: Int) -> String {
+    self.table.format("petsAndHats", [a1, a2])
   }
 }

@@ -12,6 +12,9 @@
 /* Shown in the Hermes sessions list when its archived chats could not be loaded; a Retry button follows. */
 "hermesArchivedLoadError" = "Impossibile caricare le chat archiviate.";
 
+/* Button label to try an action again. */
+"retry" = "Riprova";
+
 /* Badge for chats and data stored only on this device. */
 "onDevice" = "Sul dispositivo";
 
@@ -95,6 +98,12 @@
 
 /* Error notice when marking a chat unread fails. */
 "failedToMarkChatUnread" = "Impossibile segnare la chat come non letta";
+
+/* Error notice when moving a chat fails. */
+"failedToMoveChat" = "Impossibile spostare la chat";
+
+/* Shown when branching or duplicating a LibreChat chat fails. */
+"libreChatCopyFailed" = "Impossibile copiare la chat. Controlla la connessione e riprova.";
 
 /* Shown when the server made no title for the chat, for example because title generation is turned off on the server. */
 "generateTitleNone" = "Il server non ha creato un titolo per questa chat. La generazione dei titoli potrebbe essere disattivata.";

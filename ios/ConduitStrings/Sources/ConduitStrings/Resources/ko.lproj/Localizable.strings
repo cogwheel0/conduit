@@ -12,6 +12,9 @@
 /* Shown in the Hermes sessions list when its archived chats could not be loaded; a Retry button follows. */
 "hermesArchivedLoadError" = "보관된 채팅을 불러올 수 없습니다.";
 
+/* Button label to try an action again. */
+"retry" = "다시 시도";
+
 /* Badge for chats and data stored only on this device. */
 "onDevice" = "이 기기";
 
@@ -95,6 +98,12 @@
 
 /* Error notice when marking a chat unread fails. */
 "failedToMarkChatUnread" = "채팅을 읽지 않음으로 표시하지 못했습니다";
+
+/* Error notice when moving a chat fails. */
+"failedToMoveChat" = "채팅 이동 실패";
+
+/* Shown when branching or duplicating a LibreChat chat fails. */
+"libreChatCopyFailed" = "채팅을 복사하지 못했습니다. 연결을 확인하고 다시 시도하세요.";
 
 /* Shown when the server made no title for the chat, for example because title generation is turned off on the server. */
 "generateTitleNone" = "서버가 이 채팅의 제목을 만들지 않았습니다. 제목 생성이 꺼져 있을 수 있습니다.";

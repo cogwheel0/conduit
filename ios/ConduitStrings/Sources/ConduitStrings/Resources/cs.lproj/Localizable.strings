@@ -12,6 +12,9 @@
 /* Shown in the Hermes sessions list when its archived chats could not be loaded; a Retry button follows. */
 "hermesArchivedLoadError" = "Archivované chaty se nepodařilo načíst.";
 
+/* Button label to try an action again. */
+"retry" = "Zkusit znovu";
+
 /* Badge for chats and data stored only on this device. */
 "onDevice" = "V zařízení";
 
@@ -95,6 +98,12 @@
 
 /* Error notice when marking a chat unread fails. */
 "failedToMarkChatUnread" = "Chat se nepodařilo označit jako nepřečtený";
+
+/* Error notice when moving a chat fails. */
+"failedToMoveChat" = "Chat se nepodařilo přesunout";
+
+/* Shown when branching or duplicating a LibreChat chat fails. */
+"libreChatCopyFailed" = "Chat se nepodařilo zkopírovat. Zkontrolujte připojení a zkuste to znovu.";
 
 /* Shown when the server made no title for the chat, for example because title generation is turned off on the server. */
 "generateTitleNone" = "Server pro tento chat nevytvořil název. Generování názvů může být vypnuté.";

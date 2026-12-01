@@ -111,6 +111,7 @@ jobs:
       daemon: ${{ steps.diff.outputs.daemon }}
       swift: ${{ steps.diff.outputs.swift }}
       protocol_swift: ${{ steps.diff.outputs.protocol_swift }}
+      strings_swift: ${{ steps.diff.outputs.strings_swift }}
       macos: ${{ steps.diff.outputs.macos }}
       full: ${{ steps.diff.outputs.full }}
     steps:

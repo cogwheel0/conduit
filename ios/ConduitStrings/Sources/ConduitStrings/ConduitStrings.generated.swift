@@ -13,6 +13,7 @@ extension ConduitStrings {
     ("workspaceLoadMore", \.workspaceLoadMore),
     ("failedToLoadChats", \.failedToLoadChats),
     ("hermesArchivedLoadError", \.hermesArchivedLoadError),
+    ("retry", \.retry),
     ("onDevice", \.onDevice),
     ("chatWaitingForApproval", \.chatWaitingForApproval),
     ("searchConversations", \.searchConversations),
@@ -41,6 +42,8 @@ extension ConduitStrings {
     ("failedToDeleteChat", \.failedToDeleteChat),
     ("failedToRenameChat", \.failedToRenameChat),
     ("failedToMarkChatUnread", \.failedToMarkChatUnread),
+    ("failedToMoveChat", \.failedToMoveChat),
+    ("libreChatCopyFailed", \.libreChatCopyFailed),
     ("generateTitleNone", \.generateTitleNone),
     ("generateTitleFailed", \.generateTitleFailed),
   ]
@@ -48,170 +51,185 @@ extension ConduitStrings {
   /// Archived
   ///
   /// Filter/tab for archived chats.
-  public var archived: String { table.text("archived") }
+  public var archived: String { self.table.text("archived") }
 
   /// Load More
   ///
   /// Button label to load the next page of workspace resources.
-  public var workspaceLoadMore: String { table.text("workspaceLoadMore") }
+  public var workspaceLoadMore: String { self.table.text("workspaceLoadMore") }
 
   /// Failed to load chats
   ///
   /// Error notice when fetching chat list fails.
-  public var failedToLoadChats: String { table.text("failedToLoadChats") }
+  public var failedToLoadChats: String { self.table.text("failedToLoadChats") }
 
   /// Couldn't load archived chats.
   ///
   /// Shown in the Hermes sessions list when its archived chats could not be loaded; a Retry button follows.
-  public var hermesArchivedLoadError: String { table.text("hermesArchivedLoadError") }
+  public var hermesArchivedLoadError: String { self.table.text("hermesArchivedLoadError") }
+
+  /// Retry
+  ///
+  /// Button label to try an action again.
+  public var retry: String { self.table.text("retry") }
 
   /// On device
   ///
   /// Badge for chats and data stored only on this device.
-  public var onDevice: String { table.text("onDevice") }
+  public var onDevice: String { self.table.text("onDevice") }
 
   /// Waiting for approval
   ///
   /// Tooltip and accessibility label of the icon on a chat in the chat list while a tool call in it waits for the user to allow or deny it.
-  public var chatWaitingForApproval: String { table.text("chatWaitingForApproval") }
+  public var chatWaitingForApproval: String { self.table.text("chatWaitingForApproval") }
 
   /// Search conversations...
   ///
   /// Search input hint scoped to conversations.
-  public var searchConversations: String { table.text("searchConversations") }
+  public var searchConversations: String { self.table.text("searchConversations") }
 
   /// Close
   ///
   /// Button label to close a dialog or sheet.
-  public var close: String { table.text("close") }
+  public var close: String { self.table.text("close") }
 
   /// No results
   ///
   /// Shown when a search returns no matches.
-  public var noResults: String { table.text("noResults") }
+  public var noResults: String { self.table.text("noResults") }
 
   /// Unarchive
   ///
   /// Action to unarchive an item.
-  public var unarchive: String { table.text("unarchive") }
+  public var unarchive: String { self.table.text("unarchive") }
 
   /// Pin
   ///
   /// Action to pin/star an item.
-  public var pin: String { table.text("pin") }
+  public var pin: String { self.table.text("pin") }
 
   /// Unpin
   ///
   /// Action to remove pin from an item.
-  public var unpin: String { table.text("unpin") }
+  public var unpin: String { self.table.text("unpin") }
 
   /// Share Chat
   ///
   /// Dialog title and action label for sharing a chat.
-  public var shareChat: String { table.text("shareChat") }
+  public var shareChat: String { self.table.text("shareChat") }
 
   /// Rename
   ///
   /// Context action to rename an item.
-  public var rename: String { table.text("rename") }
+  public var rename: String { self.table.text("rename") }
 
   /// Generate Title
   ///
   /// Tooltip for generating a title with AI.
-  public var generateTitle: String { table.text("generateTitle") }
+  public var generateTitle: String { self.table.text("generateTitle") }
 
   /// Mark as Unread
   ///
   /// Context action that marks a chat unread so it shows the unread dot again.
-  public var markAsUnread: String { table.text("markAsUnread") }
+  public var markAsUnread: String { self.table.text("markAsUnread") }
 
   /// Duplicate Chat
   ///
   /// Chat menu action that copies a LibreChat chat into a new chat on the server.
-  public var libreChatDuplicateChat: String { table.text("libreChatDuplicateChat") }
+  public var libreChatDuplicateChat: String { self.table.text("libreChatDuplicateChat") }
 
   /// Move
   ///
   /// Context action to move an item.
-  public var move: String { table.text("move") }
+  public var move: String { self.table.text("move") }
 
   /// Delete
   ///
   /// Context action to delete an item.
-  public var delete: String { table.text("delete") }
+  public var delete: String { self.table.text("delete") }
 
   /// Delete Chat
   ///
   /// Dialog title asking to confirm deletion of a chat.
-  public var deleteChatTitle: String { table.text("deleteChatTitle") }
+  public var deleteChatTitle: String { self.table.text("deleteChatTitle") }
 
   /// This chat will be permanently deleted.
   ///
   /// Warning that deleting a chat cannot be undone.
-  public var deleteChatMessage: String { table.text("deleteChatMessage") }
+  public var deleteChatMessage: String { self.table.text("deleteChatMessage") }
 
   /// Rename Chat
   ///
   /// Dialog title to rename a chat.
-  public var renameChat: String { table.text("renameChat") }
+  public var renameChat: String { self.table.text("renameChat") }
 
   /// Enter chat name
   ///
   /// Input hint/label for new chat name.
-  public var enterChatName: String { table.text("enterChatName") }
+  public var enterChatName: String { self.table.text("enterChatName") }
 
   /// Save
   ///
   /// Primary action to save changes.
-  public var save: String { table.text("save") }
+  public var save: String { self.table.text("save") }
 
   /// Cancel
   ///
   /// Cancel button label.
-  public var cancel: String { table.text("cancel") }
+  public var cancel: String { self.table.text("cancel") }
 
   /// Something went wrong. Please try again.
   ///
   /// Generic error message for unexpected failures.
-  public var errorMessage: String { table.text("errorMessage") }
+  public var errorMessage: String { self.table.text("errorMessage") }
 
   /// OK
   ///
   /// Generic OK button label.
-  public var ok: String { table.text("ok") }
+  public var ok: String { self.table.text("ok") }
 
   /// Failed to update archive
   ///
   /// Error notice when archiving/unarchiving fails.
-  public var failedToUpdateArchive: String { table.text("failedToUpdateArchive") }
+  public var failedToUpdateArchive: String { self.table.text("failedToUpdateArchive") }
 
   /// Failed to update pin
   ///
   /// Error notice when updating pin star/flag fails.
-  public var failedToUpdatePin: String { table.text("failedToUpdatePin") }
+  public var failedToUpdatePin: String { self.table.text("failedToUpdatePin") }
 
   /// Failed to delete chat
   ///
   /// Error notice when deleting a chat fails.
-  public var failedToDeleteChat: String { table.text("failedToDeleteChat") }
+  public var failedToDeleteChat: String { self.table.text("failedToDeleteChat") }
 
   /// Failed to rename chat
   ///
   /// Error notice when renaming chat fails.
-  public var failedToRenameChat: String { table.text("failedToRenameChat") }
+  public var failedToRenameChat: String { self.table.text("failedToRenameChat") }
 
   /// Failed to mark chat as unread
   ///
   /// Error notice when marking a chat unread fails.
-  public var failedToMarkChatUnread: String { table.text("failedToMarkChatUnread") }
+  public var failedToMarkChatUnread: String { self.table.text("failedToMarkChatUnread") }
+
+  /// Failed to move chat
+  ///
+  /// Error notice when moving a chat fails.
+  public var failedToMoveChat: String { self.table.text("failedToMoveChat") }
+
+  /// Couldn't copy the chat. Check your connection and try again.
+  ///
+  /// Shown when branching or duplicating a LibreChat chat fails.
+  public var libreChatCopyFailed: String { self.table.text("libreChatCopyFailed") }
 
   /// The server didn't make a title for this chat. Title generation may be turned off.
   ///
   /// Shown when the server made no title for the chat, for example because title generation is turned off on the server.
-  public var generateTitleNone: String { table.text("generateTitleNone") }
+  public var generateTitleNone: String { self.table.text("generateTitleNone") }
 
   /// Couldn't generate a title. Please try again.
   ///
   /// Error shown when generating or saving a chat title failed.
-  public var generateTitleFailed: String { table.text("generateTitleFailed") }
+  public var generateTitleFailed: String { self.table.text("generateTitleFailed") }
 }

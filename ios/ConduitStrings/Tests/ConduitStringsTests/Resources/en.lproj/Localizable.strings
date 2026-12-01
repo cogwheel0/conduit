@@ -14,3 +14,6 @@
 
 /* Placeholders a translation reorders. */
 "itemByOwner" = "%1$@ by %2$@";
+
+/* Placeholders named like the accessor's own members and a keyword. */
+"placedOn" = "%1$@ on %2$@ by %3$@";

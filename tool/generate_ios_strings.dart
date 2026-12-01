@@ -442,15 +442,11 @@ String _format(
   return out.toString();
 }
 
-/// The stringsdict variable for a plural: its argument's name, numbered when
-/// one message has two plurals of the same argument.
-String _variable(_Plural plural, List<_Node> siblings) {
-  final same = siblings.whereType<_Plural>().where(
-    (p) => p.name == plural.name,
-  );
-  if (same.length == 1) return plural.name;
-  return '${plural.name}${same.toList().indexOf(plural) + 1}';
-}
+/// The stringsdict variable for a plural: its argument's name and its place
+/// among the message's plurals, so no two plurals of a message share one
+/// (`n` twice and `n1` once give `n_1`, `n_2` and `n1_3`).
+String _variable(_Plural plural, List<_Node> siblings) =>
+    '${plural.name}_${siblings.whereType<_Plural>().toList().indexOf(plural) + 1}';
 
 String _stringsdict(Map<_Entry, List<_Node>> plurals, String locale) {
   final out = StringBuffer()
@@ -510,11 +506,13 @@ String _stringsEscape(String text) => text
     .replaceAll('\n', r'\n')
     .replaceAll('\t', r'\t');
 
+/// Text for a `/* … */` comment: it cannot close the comment early.
 String _comment(String text) =>
     text.replaceAll('*/', '* /').replaceAll('\n', ' ');
 
+/// Text for an XML comment, which may not hold `--` or end in `-`.
 String _xmlComment(String text) =>
-    _xml(text).replaceAll('--', '- -').replaceAll('\n', ' ');
+    _xml(text).replaceAll(RegExp(r'-(?=-|$)'), '- ').replaceAll('\n', ' ');
 
 String _xml(String text) => text
     .replaceAll('&', '&amp;')
@@ -601,6 +599,19 @@ void _checkNames(List<_Entry> entries, String typeName) {
         'accessor.',
       );
     }
+    if (_swiftKeywords.contains(entry.key)) {
+      throw StringsException(
+        '${entry.key}: a Swift keyword, so it cannot be an accessor.',
+      );
+    }
+    for (final arg in entry.args) {
+      if (!RegExp(r'^[A-Za-z][A-Za-z0-9_]*$').hasMatch(arg.name)) {
+        throw StringsException(
+          '${entry.key}: placeholder "${arg.name}" cannot be a Swift argument '
+          'label.',
+        );
+      }
+    }
     if (_reserved.contains(entry.key)) {
       throw StringsException(
         '${entry.key}: the name of a member $typeName already has.',
@@ -611,6 +622,10 @@ void _checkNames(List<_Entry> entries, String typeName) {
 
 String _swiftName(String name) =>
     _swiftKeywords.contains(name) ? '`$name`' : name;
+
+/// An argument label may be any keyword but these three without backticks.
+String _swiftLabel(String name) =>
+    const {'inout', 'var', 'let'}.contains(name) ? '`$name`' : name;
 
 String _swiftString(String text) {
   final out = StringBuffer('"');
@@ -670,27 +685,26 @@ String _swift(List<_Entry> entries, List<String> locales, StringsInput input) {
       ..writeln('  /// ${entry.description.replaceAll('\n', ' ')}');
     if (entry.args.isEmpty) {
       out.writeln(
-        '  ${access}var $name: String { table.text(${_swiftString(entry.key)}) }',
+        '  ${access}var $name: String { '
+        'self.table.text(${_swiftString(entry.key)}) }',
       );
       continue;
     }
-    final params = entry.args
-        .map(
-          (arg) =>
-              '${_swiftName(arg.name)}: '
-              '${arg.type == _ArgType.int ? 'Int' : 'String'}',
-        )
-        .join(', ');
-    final values = entry.args
-        .map(
-          (arg) => arg.type == _ArgType.int
-              ? _swiftName(arg.name)
-              : '${_swiftName(arg.name)} as NSString',
-        )
-        .join(', ');
+    // The placeholder names are the labels; the body names the values
+    // a1, a2, … so no placeholder (`table`, `self`, a keyword) can hide what
+    // the body uses.
+    final params = [
+      for (final (i, arg) in entry.args.indexed)
+        '${_swiftLabel(arg.name)} a${i + 1}: '
+            '${arg.type == _ArgType.int ? 'Int' : 'String'}',
+    ].join(', ');
+    final values = [
+      for (final (i, arg) in entry.args.indexed)
+        arg.type == _ArgType.int ? 'a${i + 1}' : 'a${i + 1} as NSString',
+    ].join(', ');
     out
       ..writeln('  ${access}func $name($params) -> String {')
-      ..writeln('    table.format(${_swiftString(entry.key)}, [$values])')
+      ..writeln('    self.table.format(${_swiftString(entry.key)}, [$values])')
       ..writeln('  }');
   }
   out.writeln('}');

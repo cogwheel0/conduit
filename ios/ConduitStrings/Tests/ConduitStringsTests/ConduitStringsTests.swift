@@ -39,6 +39,43 @@ final class ConduitStringsTests: XCTestCase {
     XCTAssertEqual(ConduitStrings(languageTag: "pl").unarchive, "Przywróć z archiwum")
   }
 
+  // A string English also satisfies cannot tell a found folder from the
+  // English fallback, so this asserts on the folder itself.
+  func testEveryLocalizationResolvesToItsOwnFolder() {
+    for localization in ConduitStrings.localizations {
+      let table = ConduitStrings(languageTag: localization, preferredLanguages: []).table
+      XCTAssertEqual(table.folder?.lowercased(), "\(localization.lowercased()).lproj", localization)
+    }
+    for localization in FixtureStrings.localizations {
+      XCTAssertEqual(
+        FixtureStrings(localization).table.folder?.lowercased(),
+        "\(localization.lowercased()).lproj", localization)
+    }
+  }
+
+  // SwiftPM's native build system writes `zh-hant.lproj`: a bundle laid out
+  // that way, whichever build system runs this test.
+  func testFoldersAreFoundWhateverTheirCaseAndAMissingOneIsRecorded() throws {
+    let files = FileManager.default
+    let root = files.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).bundle")
+    defer { try? files.removeItem(at: root) }
+    for (folder, text) in [("en", "Boxes"), ("zh-hant", "箱子")] {
+      let dir = root.appendingPathComponent("\(folder).lproj")
+      try files.createDirectory(at: dir, withIntermediateDirectories: true)
+      try "\"boxTitle\" = \"\(text)\";\n".write(
+        to: dir.appendingPathComponent("Localizable.strings"), atomically: true, encoding: .utf8)
+    }
+    let bundle = try XCTUnwrap(Bundle(path: root.path))
+    let localizations = ["en", "pl", "zh-Hant"]
+    let zh = StringTable(bundle: bundle, localizations: localizations, preferredLanguages: ["zh-Hant"])
+    XCTAssertEqual(zh.folder, "zh-hant.lproj")
+    XCTAssertEqual(zh.text("boxTitle"), "箱子")
+    let pl = StringTable(bundle: bundle, localizations: localizations, preferredLanguages: ["pl"])
+    XCTAssertEqual(pl.localization, "pl")
+    XCTAssertNil(pl.folder)
+    XCTAssertEqual(pl.text("boxTitle"), "Boxes")
+  }
+
   func testTheAppLanguageWinsOverTheSystemAndUnknownOnesFallBack() {
     XCTAssertEqual(
       ConduitStrings(languageTag: "pl", preferredLanguages: ["de-DE"]).localization, "pl")
@@ -71,6 +108,18 @@ final class ConduitStringsTests: XCTestCase {
     XCTAssertEqual(FixtureStrings("zh-Hant").itemByOwner(item: "燈", owner: "Ada"), "Ada 的 燈")
     // A percent sign in a value is not a format.
     XCTAssertEqual(FixtureStrings("en").greeting(name: "100%d"), "Hello, 100%d!")
+  }
+
+  func testPlaceholdersNamedLikeTheTablesMembersOrKeywords() {
+    XCTAssertEqual(
+      FixtureStrings("en").placedOn(item: "Lamp", table: "Desk", self: "Ada"), "Lamp on Desk by Ada")
+    XCTAssertEqual(
+      FixtureStrings("zh-Hant").placedOn(item: "燈", table: "桌", self: "Ada"), "Ada 把 燈 放在 桌")
+  }
+
+  func testEachPluralOfAMessageKeepsItsOwnCases() {
+    XCTAssertEqual(FixtureStrings("en").petsAndHats(n: 1, n1: 2), "1 cat, 1 hat, 2 dogs")
+    XCTAssertEqual(FixtureStrings("pl").petsAndHats(n: 5, n1: 2), "5 kotów, 5 czapek, 2 psy")
   }
 
   func testEnglishPlurals() {

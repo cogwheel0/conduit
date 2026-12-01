@@ -9,6 +9,7 @@ archived
 workspaceLoadMore
 failedToLoadChats
 hermesArchivedLoadError
+retry
 onDevice
 chatWaitingForApproval
 
@@ -30,7 +31,8 @@ libreChatDuplicateChat
 move
 delete
 
-# Archived chats: the menu's dialogs and the errors they show.
+# Archived chats: the menu's dialogs and the errors they show. The move and
+# share sheets are screens of their own and bring their strings with them.
 deleteChatTitle
 deleteChatMessage
 renameChat
@@ -44,5 +46,7 @@ failedToUpdatePin
 failedToDeleteChat
 failedToRenameChat
 failedToMarkChatUnread
+failedToMoveChat
+libreChatCopyFailed
 generateTitleNone
 generateTitleFailed

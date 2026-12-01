@@ -7,3 +7,5 @@ shelfPosition
 itemByOwner
 boxCount
 boxesInRoom
+placedOn
+petsAndHats

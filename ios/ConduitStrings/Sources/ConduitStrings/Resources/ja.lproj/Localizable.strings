@@ -12,6 +12,9 @@
 /* Shown in the Hermes sessions list when its archived chats could not be loaded; a Retry button follows. */
 "hermesArchivedLoadError" = "アーカイブ済みのチャットを読み込めませんでした。";
 
+/* Button label to try an action again. */
+"retry" = "再試行";
+
 /* Badge for chats and data stored only on this device. */
 "onDevice" = "デバイス上";
 
@@ -95,6 +98,12 @@
 
 /* Error notice when marking a chat unread fails. */
 "failedToMarkChatUnread" = "チャットを未読にできませんでした";
+
+/* Error notice when moving a chat fails. */
+"failedToMoveChat" = "チャットの移動に失敗しました";
+
+/* Shown when branching or duplicating a LibreChat chat fails. */
+"libreChatCopyFailed" = "チャットをコピーできませんでした。接続を確認してもう一度お試しください。";
 
 /* Shown when the server made no title for the chat, for example because title generation is turned off on the server. */
 "generateTitleNone" = "サーバーはこのチャットのタイトルを作成しませんでした。タイトル生成がオフになっている可能性があります。";
