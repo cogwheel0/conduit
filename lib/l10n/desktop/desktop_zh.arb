@@ -2062,5 +2062,6 @@
   "desktopHermesCheckpointRestored": "已恢复检查点 {hash}。",
   "desktopHermesCheckpointRewound": "{count, plural, other{已从此聊天中移除 {count} 条消息。}}",
   "desktopHermesCheckpointKeptEdits": "已保留你对 {files} 的编辑。",
-  "desktopHermesCheckpointRestoreFailed": "无法恢复检查点：{error}"
+  "desktopHermesCheckpointRestoreFailed": "无法恢复检查点：{error}",
+  "desktopHermesCheckpointRestoredNotRefreshed": "已恢复检查点 {hash}，但无法刷新此聊天。请重新打开以查看恢复后的对话。"
 }

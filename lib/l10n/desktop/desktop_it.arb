@@ -2062,5 +2062,6 @@
   "desktopHermesCheckpointRestored": "Checkpoint {hash} ripristinato.",
   "desktopHermesCheckpointRewound": "{count, plural, =1{1 messaggio tolto da questa chat.} other{{count} messaggi tolti da questa chat.}}",
   "desktopHermesCheckpointKeptEdits": "Le tue modifiche a {files} sono state mantenute.",
-  "desktopHermesCheckpointRestoreFailed": "Impossibile ripristinare il checkpoint: {error}"
+  "desktopHermesCheckpointRestoreFailed": "Impossibile ripristinare il checkpoint: {error}",
+  "desktopHermesCheckpointRestoredNotRefreshed": "Checkpoint {hash} ripristinato, ma questa chat non è stata aggiornata. Riaprila per vedere la conversazione ripristinata."
 }

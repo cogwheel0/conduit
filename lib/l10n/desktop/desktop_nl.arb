@@ -2062,5 +2062,6 @@
   "desktopHermesCheckpointRestored": "Controlepunt {hash} hersteld.",
   "desktopHermesCheckpointRewound": "{count, plural, =1{1 bericht uit deze chat gehaald.} other{{count} berichten uit deze chat gehaald.}}",
   "desktopHermesCheckpointKeptEdits": "Je eigen bewerkingen van {files} zijn behouden.",
-  "desktopHermesCheckpointRestoreFailed": "Kan het controlepunt niet herstellen: {error}"
+  "desktopHermesCheckpointRestoreFailed": "Kan het controlepunt niet herstellen: {error}",
+  "desktopHermesCheckpointRestoredNotRefreshed": "Controlepunt {hash} hersteld, maar deze chat kon niet worden vernieuwd. Open hem opnieuw om het herstelde gesprek te zien."
 }

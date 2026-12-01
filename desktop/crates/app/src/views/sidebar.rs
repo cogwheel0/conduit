@@ -2988,6 +2988,10 @@ impl SidebarView {
             Some(KeyRow::HermesScheduledHidden) => {
                 crate::views::settings::hermes::set_show_scheduled_runs(&self.stores, true, cx);
             }
+            // Opened again: one marked unread here is read.
+            Some(KeyRow::Item(item @ AreaItem::HermesSession(_))) => {
+                self.open_hermes_item(item, cx)
+            }
             // Already shown in its pane.
             Some(KeyRow::Item(_)) => {}
             Some(KeyRow::Chat(_)) | None => {
@@ -5479,9 +5483,9 @@ mod selection_tests {
     }
 
     /// Ordering: the open session is marked unread here; then it is opened
-    /// again. Opened again from its row, where navigation sees no change, it
-    /// is marked read on the gateway; opened anyhow else (its chat id, as
-    /// the palette and Return on a search hit do), the mark goes.
+    /// again. Return on its row, where navigation sees no change, marks it
+    /// read on the gateway; opened anyhow else (its chat id, as the palette
+    /// and Return on a search hit do), the mark goes.
     #[gpui_kit::test]
     fn opening_a_session_marked_unread_here_reads_it(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
@@ -5497,8 +5501,26 @@ mod selection_tests {
             .areas
             .update(vcx, |a, _| a.hermes_marked_unread_here("s1", true));
 
-        view.update(vcx, |s, cx| {
-            s.open_hermes_item(AreaItem::HermesSession("s1".into()), cx)
+        // Return on its row.
+        view.update_in(vcx, |s, window, cx| {
+            // Its row in the list, the keyboard on it.
+            let item = AreaItem::HermesSession("s1".into());
+            s.rows = Rc::new(vec![SidebarItem::AreaRow(
+                crate::views::sidebar_model::AreaRow {
+                    item: item.clone(),
+                    title: "Ferry times".into(),
+                    updated_at_ms: None,
+                    unread: 0,
+                    pinned: false,
+                    session: None,
+                    icon: None,
+                    dimmed: false,
+                    bot: None,
+                    room: None,
+                },
+            )]);
+            s.cursor = Some(KeyRow::Item(item));
+            s.confirm(window, cx)
         });
         vcx.run_until_parked();
         assert_eq!(

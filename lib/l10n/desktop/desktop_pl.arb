@@ -2062,5 +2062,6 @@
   "desktopHermesCheckpointRestored": "Przywrócono punkt kontrolny {hash}.",
   "desktopHermesCheckpointRewound": "{count, plural, =1{Usunięto 1 wiadomość z tego czatu.} few{Usunięto {count} wiadomości z tego czatu.} many{Usunięto {count} wiadomości z tego czatu.} other{Usunięto {count} wiadomości z tego czatu.}}",
   "desktopHermesCheckpointKeptEdits": "Zachowano Twoje własne zmiany w {files}.",
-  "desktopHermesCheckpointRestoreFailed": "Nie udało się przywrócić punktu kontrolnego: {error}"
+  "desktopHermesCheckpointRestoreFailed": "Nie udało się przywrócić punktu kontrolnego: {error}",
+  "desktopHermesCheckpointRestoredNotRefreshed": "Przywrócono punkt kontrolny {hash}, ale nie udało się odświeżyć tego czatu. Otwórz go ponownie, aby zobaczyć przywróconą rozmowę."
 }

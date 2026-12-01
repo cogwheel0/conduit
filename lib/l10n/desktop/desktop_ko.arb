@@ -2062,5 +2062,6 @@
   "desktopHermesCheckpointRestored": "체크포인트 {hash}을(를) 복원했습니다.",
   "desktopHermesCheckpointRewound": "{count, plural, other{이 채팅에서 메시지 {count}개를 뺐습니다.}}",
   "desktopHermesCheckpointKeptEdits": "{files}에 직접 한 편집은 그대로 두었습니다.",
-  "desktopHermesCheckpointRestoreFailed": "체크포인트를 복원할 수 없습니다: {error}"
+  "desktopHermesCheckpointRestoreFailed": "체크포인트를 복원할 수 없습니다: {error}",
+  "desktopHermesCheckpointRestoredNotRefreshed": "체크포인트 {hash}을(를) 복원했지만 이 채팅을 새로 고칠 수 없습니다. 다시 열면 복원된 대화를 볼 수 있습니다."
 }

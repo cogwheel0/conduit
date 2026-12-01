@@ -2062,5 +2062,6 @@
   "desktopHermesCheckpointRestored": "Контрольная точка {hash} восстановлена.",
   "desktopHermesCheckpointRewound": "{count, plural, one{Из этого чата удалено {count} сообщение.} few{Из этого чата удалено {count} сообщения.} many{Из этого чата удалено {count} сообщений.} other{Из этого чата удалено {count} сообщения.}}",
   "desktopHermesCheckpointKeptEdits": "Ваши собственные правки в {files} сохранены.",
-  "desktopHermesCheckpointRestoreFailed": "Не удалось восстановить контрольную точку: {error}"
+  "desktopHermesCheckpointRestoreFailed": "Не удалось восстановить контрольную точку: {error}",
+  "desktopHermesCheckpointRestoredNotRefreshed": "Контрольная точка {hash} восстановлена, но этот чат не удалось обновить. Откройте его снова, чтобы увидеть восстановленный разговор."
 }

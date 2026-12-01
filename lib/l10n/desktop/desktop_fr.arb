@@ -2062,5 +2062,6 @@
   "desktopHermesCheckpointRestored": "Point de contrôle {hash} restauré.",
   "desktopHermesCheckpointRewound": "{count, plural, =1{1 message retiré de cette discussion.} other{{count} messages retirés de cette discussion.}}",
   "desktopHermesCheckpointKeptEdits": "Vos propres modifications de {files} ont été conservées.",
-  "desktopHermesCheckpointRestoreFailed": "Impossible de restaurer le point de contrôle : {error}"
+  "desktopHermesCheckpointRestoreFailed": "Impossible de restaurer le point de contrôle : {error}",
+  "desktopHermesCheckpointRestoredNotRefreshed": "Point de contrôle {hash} restauré, mais cette discussion n’a pas pu être actualisée. Rouvrez-la pour voir la conversation restaurée."
 }

@@ -7008,5 +7008,15 @@
         "example": "checkpoint not found"
       }
     }
+  },
+  "desktopHermesCheckpointRestoredNotRefreshed": "Restored checkpoint {hash}, but this chat couldn't be refreshed. Open it again to see the restored conversation.",
+  "@desktopHermesCheckpointRestoredNotRefreshed": {
+    "description": "Notice after a Hermes checkpoint was restored on the gateway but the chat could not be read again afterwards. {hash} is the checkpoint's short commit hash.",
+    "placeholders": {
+      "hash": {
+        "type": "String",
+        "example": "b2c3d4e5"
+      }
+    }
   }
 }

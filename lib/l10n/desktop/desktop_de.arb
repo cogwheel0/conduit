@@ -2062,5 +2062,6 @@
   "desktopHermesCheckpointRestored": "Prüfpunkt {hash} wiederhergestellt.",
   "desktopHermesCheckpointRewound": "{count, plural, =1{1 Nachricht aus diesem Chat entfernt.} other{{count} Nachrichten aus diesem Chat entfernt.}}",
   "desktopHermesCheckpointKeptEdits": "Deine eigenen Änderungen an {files} wurden behalten.",
-  "desktopHermesCheckpointRestoreFailed": "Der Prüfpunkt konnte nicht wiederhergestellt werden: {error}"
+  "desktopHermesCheckpointRestoreFailed": "Der Prüfpunkt konnte nicht wiederhergestellt werden: {error}",
+  "desktopHermesCheckpointRestoredNotRefreshed": "Prüfpunkt {hash} wiederhergestellt, aber dieser Chat konnte nicht aktualisiert werden. Öffne ihn erneut, um die wiederhergestellte Unterhaltung zu sehen."
 }

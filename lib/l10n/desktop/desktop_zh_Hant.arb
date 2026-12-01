@@ -2062,5 +2062,6 @@
   "desktopHermesCheckpointRestored": "已還原檢查點 {hash}。",
   "desktopHermesCheckpointRewound": "{count, plural, other{已從此聊天中移除 {count} 則訊息。}}",
   "desktopHermesCheckpointKeptEdits": "已保留你對 {files} 的編輯。",
-  "desktopHermesCheckpointRestoreFailed": "無法還原檢查點：{error}"
+  "desktopHermesCheckpointRestoreFailed": "無法還原檢查點：{error}",
+  "desktopHermesCheckpointRestoredNotRefreshed": "已還原檢查點 {hash}，但無法重新整理此聊天。請重新開啟以查看還原後的對話。"
 }

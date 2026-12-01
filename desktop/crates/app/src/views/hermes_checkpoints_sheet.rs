@@ -89,17 +89,19 @@ pub fn restore_words(result: &HermesCheckpointRestored, hash: &str, l: &L10n) ->
         let why = result.error.clone().unwrap_or_default();
         return (l.desktop_hermes_checkpoint_restore_failed(&why), true);
     }
-    let mut lines = vec![l.desktop_hermes_checkpoint_restored(short_hash(hash))];
+    // Restored on the gateway; the chat could not be read again.
+    let mut lines = vec![if result.refreshed {
+        l.desktop_hermes_checkpoint_restored(short_hash(hash))
+    } else {
+        l.desktop_hermes_checkpoint_restored_not_refreshed(short_hash(hash))
+    }];
     if result.history_removed > 0 {
         lines.push(l.desktop_hermes_checkpoint_rewound(result.history_removed));
     }
     if !result.skipped_user_edits.is_empty() {
         lines.push(l.desktop_hermes_checkpoint_kept_edits(&result.skipped_user_edits.join(", ")));
     }
-    // Restored on the gateway, but the chat could not be read again.
-    if !result.refreshed {
-        lines.push(l.desktop_chat_load_failed());
-    }
+
     (lines.join(" "), false)
 }
 
@@ -629,8 +631,8 @@ mod tests {
         assert!(!failed);
         assert_eq!(
             text,
-            "Restored checkpoint b2c3d4e5. Took 2 messages off this chat. \
-             Couldn't load this chat."
+            "Restored checkpoint b2c3d4e5, but this chat couldn't be refreshed. Open it \
+             again to see the restored conversation. Took 2 messages off this chat."
         );
     }
 
