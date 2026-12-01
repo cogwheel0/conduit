@@ -470,7 +470,12 @@ void main() {
         {'type': 'file', 'name': 'notes.txt'},
       ];
       const report = [
-        {'type': 'file', 'name': 'report.pdf'},
+        {
+          'type': 'file',
+          'source': 'hermes_desktop_file',
+          'name': 'report.pdf',
+          'content_type': 'application/pdf',
+        },
       ];
       List<String> idsAfter(List<ChatMessage> read, ChatMessage shown) =>
           keepShownHermesMessageIds(read, [
@@ -493,16 +498,17 @@ void main() {
           message('r2', 'assistant', 'Answer.'),
         ], message('sent-q', 'user', 'Hi').copyWith(files: notes)),
       ).deepEquals(['r1', 'r2']);
-      // A PDF read as text on a legacy gateway is stored as its own text
-      // after the words, which nothing tells from typed words: its turn
-      // takes new ids, as before ids were kept.
+      // A PDF alone, replaced by another question.
       check(
         idsAfter([
-          message(
-            'r1',
-            'user',
-            'Summarize this.\nQ3 revenue rose.\n@image:/staged/page-1.png',
-          ),
+          message('r1', 'user', 'Is the ferry running?'),
+          message('r2', 'assistant', 'Answer.'),
+        ], message('sent-q', 'user', '').copyWith(files: report)),
+      ).deepEquals(['r1', 'r2']);
+      // Words and a PDF, replaced by a question in other words.
+      check(
+        idsAfter([
+          message('r1', 'user', 'Summarize that.\nQ3 revenue rose.'),
           message('r2', 'assistant', 'Answer.'),
         ], message('sent-q', 'user', 'Summarize this.').copyWith(
           files: report,
@@ -520,6 +526,50 @@ void main() {
           message('r2', 'assistant', 'Answer.'),
         ], message('sent-q', 'user', '').copyWith(files: notes)),
       ).deepEquals(['sent-q', 'sent-a']);
+    });
+
+    // A legacy gateway that renders a PDF's pages is sent the PDF's text
+    // after the words (or in their place), and stores the pages as
+    // `@image:` lines. Unmatched, that turn ended the pairing for every
+    // later turn of the chat.
+    test('a prompt with a PDF read as text keeps its id, and so do the turns '
+        'after it', () {
+      const report = [
+        {
+          'type': 'file',
+          'source': 'hermes_desktop_file',
+          'name': 'report.pdf',
+          'content_type': 'application/pdf',
+        },
+      ];
+      final read = <ChatMessage>[
+        message(
+          'r1',
+          'user',
+          'Summarize this.\nQ3 revenue rose.\n@image:/staged/page-1.png',
+        ),
+        message('r2', 'assistant', 'Revenue rose.'),
+        message('r3', 'user', 'Q3 revenue rose.\n@image:/staged/page-1.png'),
+        message('r4', 'assistant', 'It did.'),
+        message('r5', 'user', 'And costs?'),
+        message('r6', 'assistant', 'Flat.'),
+        message('r7', 'user', 'Thanks'),
+        message('r8', 'assistant', 'Any time.'),
+      ];
+      final shown = <ChatMessage>[
+        message('q1', 'user', 'Summarize this.').copyWith(files: report),
+        message('a1', 'assistant', 'Revenue rose.'),
+        message('q2', 'user', '').copyWith(files: report),
+        message('a2', 'assistant', 'It did.'),
+        message('q3', 'user', 'And costs?'),
+        message('a3', 'assistant', 'Flat.'),
+        message('q4', 'user', 'Thanks'),
+        message('a4', 'assistant', 'Any time.'),
+      ];
+
+      check(
+        keepShownHermesMessageIds(read, shown).map((m) => m.id),
+      ).deepEquals([for (final m in shown) m.id]);
     });
   });
 }

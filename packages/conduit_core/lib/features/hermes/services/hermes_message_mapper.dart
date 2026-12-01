@@ -1122,32 +1122,48 @@ const String kHermesFilesOnlyPrompt = '[User attached a file]';
 
 /// Whether [read], a question as Hermes stores it, is [known]. A question
 /// sent with files is stored as its words (or [kHermesFilesOnlyPrompt] for
-/// none) with what the files add after them, which starts with a line of
-/// their own: a file's `@file:` reference (`file.attach`'s `ref_text`), an
-/// image's `@image:` line, or a `[User attached …]` line. A PDF read as text
-/// starts with its own text, which nothing tells from typed words, so it
-/// does not match.
+/// none) with what the files add after them. A PDF whose pages Hermes
+/// renders adds its own text, then its pages' `@image:` lines; every other
+/// file adds a line of its own first: a file's `@file:` reference
+/// (`file.attach`'s `ref_text`), an image's `@image:` line, or a
+/// `[User attached …]` line.
 bool _hermesSameQuestion(ChatMessage read, ChatMessage known) {
   final stored = read.content.trim();
   final typed = known.content.trim();
   if (stored == typed) return true;
+  final files = known.files ?? const <Map<String, dynamic>>[];
   final withFiles =
-      (known.files?.isNotEmpty ?? false) ||
-      (known.attachmentIds?.isNotEmpty ?? false);
+      files.isNotEmpty || (known.attachmentIds?.isNotEmpty ?? false);
   if (!withFiles) return false;
+  final withPdf = files.any(_isHermesPdfFile);
   final String added;
   if (typed.isEmpty) {
     added = stored;
   } else if (stored.startsWith('$typed\n')) {
+    if (withPdf) return true;
     added = stored.substring(typed.length + 1);
   } else {
     return false;
   }
-  final line = added.trimLeft().split('\n').first.trim();
-  return line == kHermesFilesOnlyPrompt ||
-      line.startsWith('@file:') ||
-      line.startsWith('@image:') ||
-      isHermesAttachmentLine(line);
+  final lines = added.trimLeft().split('\n');
+  final first = lines.first.trim();
+  if (first == kHermesFilesOnlyPrompt ||
+      first.startsWith('@file:') ||
+      first.startsWith('@image:') ||
+      isHermesAttachmentLine(first)) {
+    return true;
+  }
+  // A PDF sent without words: its text, then its pages.
+  return withPdf &&
+      typed.isEmpty &&
+      lines.any((line) => line.trim().startsWith('@image:'));
+}
+
+bool _isHermesPdfFile(Map<String, dynamic> file) {
+  final type = file['content_type'];
+  final name = file['name'];
+  return (type is String && type.toLowerCase() == 'application/pdf') ||
+      (name is String && name.toLowerCase().endsWith('.pdf'));
 }
 
 bool _hermesSaysTheSame(ChatMessage a, ChatMessage b) =>
