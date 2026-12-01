@@ -7018,5 +7018,217 @@
         "example": "b2c3d4e5"
       }
     }
+  },
+  "desktopInterfaceFooter": "Saved to your Open WebUI account, so they also apply on the web and on your phone.",
+  "@desktopInterfaceFooter": {
+    "description": "Footer under the desktop Settings groups whose switches are kept in the user's Open WebUI account (Auto-Generation, Chat display, Voice): they apply on the web and on the phone too."
+  },
+  "desktopAutoGenerationSection": "Auto-Generation",
+  "@desktopAutoGenerationSection": {
+    "description": "Settings › Chat: title of the group of switches for what the Open WebUI server writes after an answer (titles, follow-ups, tags). Title Case."
+  },
+  "desktopTitleAutoGeneration": "Title Auto-Generation",
+  "@desktopTitleAutoGeneration": {
+    "description": "Settings › Chat › Auto-Generation switch (Open WebUI's Title Auto-Generation): the server names new chats. Title Case."
+  },
+  "desktopTitleAutoGenerationDescription": "Name chats from what was said.",
+  "@desktopTitleAutoGenerationDescription": {
+    "description": "Description under Title Auto-Generation."
+  },
+  "desktopFollowUpAutoGeneration": "Follow-Up Auto-Generation",
+  "@desktopFollowUpAutoGeneration": {
+    "description": "Settings › Chat › Auto-Generation switch (Open WebUI's Follow-Up Auto-Generation). Title Case."
+  },
+  "desktopFollowUpAutoGenerationDescription": "Suggest follow-up questions after each answer.",
+  "@desktopFollowUpAutoGenerationDescription": {
+    "description": "Description under Follow-Up Auto-Generation."
+  },
+  "desktopTagsAutoGeneration": "Chat Tags Auto-Generation",
+  "@desktopTagsAutoGeneration": {
+    "description": "Settings › Chat › Auto-Generation switch (Open WebUI's Chat Tags Auto-Generation). Title Case."
+  },
+  "desktopTagsAutoGenerationDescription": "Tag chats from what was said.",
+  "@desktopTagsAutoGenerationDescription": {
+    "description": "Description under Chat Tags Auto-Generation."
+  },
+  "desktopScrollingSection": "Scrolling",
+  "@desktopScrollingSection": {
+    "description": "Settings › Chat: title of the group with Response Auto-Scroll and Scroll on Version Change. Title Case."
+  },
+  "desktopResponseAutoScroll": "Response Auto-Scroll",
+  "@desktopResponseAutoScroll": {
+    "description": "Settings › Chat › Scrolling switch (Open WebUI's Response Auto-Scroll). Title Case."
+  },
+  "desktopResponseAutoScrollDescription": "Follow an answer as it's written.",
+  "@desktopResponseAutoScrollDescription": {
+    "description": "Description under Response Auto-Scroll."
+  },
+  "desktopScrollOnVersionChange": "Scroll on Version Change",
+  "@desktopScrollOnVersionChange": {
+    "description": "Settings › Chat › Scrolling switch (Open WebUI's Scroll On Branch Change; Conduit calls branches versions). Title Case."
+  },
+  "desktopScrollOnVersionChangeDescription": "Go to the end of the chat when you show another version of a message.",
+  "@desktopScrollOnVersionChangeDescription": {
+    "description": "Description under Scroll on Version Change."
+  },
+  "desktopMessagesSection": "Messages",
+  "@desktopMessagesSection": {
+    "description": "Settings › Chat: title of the group about how messages show (Markdown in your messages, code blocks, details, auto-copy). Title Case."
+  },
+  "desktopRenderMarkdownInYourMessages": "Render Markdown in Your Messages",
+  "@desktopRenderMarkdownInYourMessages": {
+    "description": "Settings › Chat › Messages switch (Open WebUI's Render Markdown in User Messages). Title Case."
+  },
+  "desktopRenderMarkdownInYourMessagesDescription": "Format Markdown in the messages you send.",
+  "@desktopRenderMarkdownInYourMessagesDescription": {
+    "description": "Description under Render Markdown in Your Messages."
+  },
+  "desktopAlwaysCollapseCodeBlocks": "Always Collapse Code Blocks",
+  "@desktopAlwaysCollapseCodeBlocks": {
+    "description": "Settings › Chat › Messages switch (Open WebUI's Always Collapse Code Blocks). Title Case."
+  },
+  "desktopAlwaysCollapseCodeBlocksDescription": "Show code blocks folded until you open them.",
+  "@desktopAlwaysCollapseCodeBlocksDescription": {
+    "description": "Description under Always Collapse Code Blocks."
+  },
+  "desktopAlwaysExpandDetails": "Always Expand Details",
+  "@desktopAlwaysExpandDetails": {
+    "description": "Settings › Chat › Messages switch (Open WebUI's Always Expand Details): reasoning, tool calls and other folded sections start open. Title Case."
+  },
+  "desktopAlwaysExpandDetailsDescription": "Show thinking, tool calls and other folded sections open.",
+  "@desktopAlwaysExpandDetailsDescription": {
+    "description": "Description under Always Expand Details."
+  },
+  "desktopAutoCopyResponse": "Auto-Copy Response to Clipboard",
+  "@desktopAutoCopyResponse": {
+    "description": "Settings › Chat › Messages switch (Open WebUI's Auto-Copy Response to Clipboard). Title Case."
+  },
+  "desktopAutoCopyResponseDescription": "Copy each answer when it's finished.",
+  "@desktopAutoCopyResponseDescription": {
+    "description": "Description under Auto-Copy Response to Clipboard."
+  },
+  "desktopAttachmentsSection": "Attachments",
+  "@desktopAttachmentsSection": {
+    "description": "Settings › Chat: title of the group about attachments (Paste Large Text as File, Image Compression). Title Case."
+  },
+  "desktopPasteLargeTextAsFile": "Paste Large Text as File",
+  "@desktopPasteLargeTextAsFile": {
+    "description": "Settings › Chat › Attachments switch (Open WebUI's Paste Large Text as File). Title Case."
+  },
+  "desktopPasteLargeTextAsFileDescription": "Attach pasted text longer than {count} characters as a file.",
+  "@desktopPasteLargeTextAsFileDescription": {
+    "description": "Description under Paste Large Text as File; {count} is the character limit (1000).",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1000"
+      }
+    }
+  },
+  "desktopPastedTextFileName": "Pasted text.txt",
+  "@desktopPastedTextFileName": {
+    "description": "Name of the file a long paste becomes in the message box (Paste Large Text as File). Keep the .txt extension."
+  },
+  "desktopImageCompression": "Image Compression",
+  "@desktopImageCompression": {
+    "description": "Settings › Chat › Attachments switch (Open WebUI's Image Compression). Title Case."
+  },
+  "desktopImageCompressionDescription": "Scale pictures down before they upload.",
+  "@desktopImageCompressionDescription": {
+    "description": "Description under Image Compression."
+  },
+  "desktopImageMaxWidth": "Maximum Width",
+  "@desktopImageMaxWidth": {
+    "description": "Settings › Chat › Attachments: label of the field for the largest width, in pixels, a picture is scaled down to. Title Case."
+  },
+  "desktopImageMaxHeight": "Maximum Height",
+  "@desktopImageMaxHeight": {
+    "description": "Settings › Chat › Attachments: label of the field for the largest height, in pixels, a picture is scaled down to. Title Case."
+  },
+  "desktopImageSizeAny": "Any",
+  "@desktopImageSizeAny": {
+    "description": "Placeholder of the Maximum Width and Maximum Height fields while they are empty (no limit on that side)."
+  },
+  "desktopImageSizePixels": "px",
+  "@desktopImageSizePixels": {
+    "description": "Unit after the Maximum Width and Maximum Height fields: pixels."
+  },
+  "desktopCompressImagesInChannels": "Compress Images in Channels",
+  "@desktopCompressImagesInChannels": {
+    "description": "Settings › Chat › Attachments switch (Open WebUI's Compress Images in Channels). Title Case."
+  },
+  "desktopCompressImagesInChannelsDescription": "Scale pictures down in channels too.",
+  "@desktopCompressImagesInChannelsDescription": {
+    "description": "Description under Compress Images in Channels."
+  },
+  "desktopDefaultParameters": "Default Parameters",
+  "@desktopDefaultParameters": {
+    "description": "Settings › Chat row and sheet title (Open WebUI's Advanced Parameters in General): the parameters every chat starts with, kept in the account. Title Case."
+  },
+  "desktopDefaultParametersDescription": "The temperature, seed and other parameters every chat starts with. A chat's own settings come first.",
+  "@desktopDefaultParametersDescription": {
+    "description": "Description beside the Default Parameters row in Settings › Chat."
+  },
+  "desktopChatBubbles": "Chat Bubbles",
+  "@desktopChatBubbles": {
+    "description": "Settings › Appearance › Chat switch (Open WebUI's Chat Bubble UI). Title Case."
+  },
+  "desktopChatBubblesDescription": "Show your messages in bubbles. Off, every message runs the chat's width under its author's name.",
+  "@desktopChatBubblesDescription": {
+    "description": "Description under Chat Bubbles."
+  },
+  "desktopWidescreenMode": "Widescreen Mode",
+  "@desktopWidescreenMode": {
+    "description": "Settings › Appearance › Chat switch (Open WebUI's Widescreen Mode). Title Case."
+  },
+  "desktopWidescreenModeDescription": "Let chats use the window's full width.",
+  "@desktopWidescreenModeDescription": {
+    "description": "Description under Widescreen Mode."
+  },
+  "desktopShowYourName": "Show Your Name Instead of “You”",
+  "@desktopShowYourName": {
+    "description": "Settings › Appearance › Chat switch (Open WebUI's Display the Username Instead of You in the Chat). Title Case."
+  },
+  "desktopShowYourNameDescription": "Sign your messages with your account's name.",
+  "@desktopShowYourNameDescription": {
+    "description": "Description under Show Your Name Instead of “You”."
+  },
+  "desktopTextDirection": "Text Direction",
+  "@desktopTextDirection": {
+    "description": "Settings › Appearance › Chat pop-up button (Open WebUI's Chat Direction): which way messages read. Title Case."
+  },
+  "desktopTextDirectionAuto": "Automatic",
+  "@desktopTextDirectionAuto": {
+    "description": "Text Direction choice: each message reads the way its own text does."
+  },
+  "desktopTextDirectionLtr": "Left to Right",
+  "@desktopTextDirectionLtr": {
+    "description": "Text Direction choice."
+  },
+  "desktopTextDirectionRtl": "Right to Left",
+  "@desktopTextDirectionRtl": {
+    "description": "Text Direction choice."
+  },
+  "desktopAutoPlaybackResponse": "Auto-Playback Response",
+  "@desktopAutoPlaybackResponse": {
+    "description": "Settings › Audio switch (Open WebUI's Auto-Playback Response): finished answers are read aloud. Title Case."
+  },
+  "desktopAutoPlaybackResponseDescription": "Read each answer aloud when it's finished.",
+  "@desktopAutoPlaybackResponseDescription": {
+    "description": "Description under Auto-Playback Response."
+  },
+  "desktopSpeechAutoSendDescription": "Send your message as soon as dictation ends.",
+  "@desktopSpeechAutoSendDescription": {
+    "description": "Description under the Auto-Send switch in Settings › Audio (Open WebUI's Instant Auto-Send After Voice Transcription)."
+  },
+  "desktopFolderAutomationBy": "By {name}",
+  "@desktopFolderAutomationBy": {
+    "description": "Under a scheduled task in a folder's settings (Open WebUI's folder page): who made it.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Sam Example"
+      }
+    }
   }
 }

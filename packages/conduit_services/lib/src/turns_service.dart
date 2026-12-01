@@ -779,10 +779,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _refuseDeleted(request.chatId);
     // `@` users and channels and `$` skills, in Open WebUI's wire format.
     final text = composerWireText(request.text, request.mentions).trim();
-    if (text.isEmpty) {
+    // Files alone are a message, as Open WebUI's composer and the phone
+    // send them.
+    if (text.isEmpty && request.fileIds.isEmpty) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
-        debugMessage: 'turns.send needs a non-empty text',
+        debugMessage: 'turns.send needs a text or files',
       );
     }
     // A comparison runs on its own models: the first is the one chosen.

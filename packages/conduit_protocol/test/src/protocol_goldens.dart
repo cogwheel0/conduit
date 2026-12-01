@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.85.0",
+  "protocolVersion": "1.86.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -16,7 +16,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.85.0",
+  "protocolVersion": "1.86.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -6652,6 +6652,40 @@ const Map<String, String> protocolGoldens = <String, String>{
   "systemPrompt": "Answer in plain words."
 }''',
 
+  'interfaceSettingsDto': r'''
+{
+  "available": true,
+  "titleAutoGenerate": true,
+  "autoFollowUps": true,
+  "autoTags": false,
+  "scrollOnResponseGeneration": true,
+  "scrollOnBranchChange": true,
+  "chatBubble": false,
+  "widescreenMode": true,
+  "showUsername": false,
+  "chatDirection": "rightToLeft",
+  "renderMarkdownInUserMessages": true,
+  "collapseCodeBlocks": false,
+  "expandDetails": false,
+  "copyFormatted": false,
+  "responseAutoCopy": false,
+  "largeTextAsFile": false,
+  "pastedTextCharacterLimit": 1000,
+  "imageCompression": true,
+  "imageCompressionWidth": 1024,
+  "imageCompressionInChannels": true,
+  "responseAutoPlayback": true,
+  "speechAutoSend": false
+}''',
+
+  'interfaceSettingsPatch': r'''
+{
+  "autoTags": false,
+  "chatDirection": "leftToRight",
+  "setImageCompressionSize": true,
+  "imageCompressionWidth": 800
+}''',
+
   'modelPromptRef': r'''
 {
   "modelId": "fake-model"
@@ -7420,14 +7454,16 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "chatId": "chat-1",
   "modelId": "fake-model",
-  "draft": {}
+  "draft": {},
+  "accountDefaults": false
 }''',
 
   'chatSettingsQueryDraft': r'''
 {
   "draft": {
     "temperature": 0.4
-  }
+  },
+  "accountDefaults": false
 }''',
 
   'chatSettingField': r'''
@@ -7512,7 +7548,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "dirty": false,
   "hasErrors": false,
-  "saved": true
+  "saved": true,
+  "accountDefaults": false
 }''',
 
   'chatSettingFieldEdit': r'''
@@ -7531,6 +7568,86 @@ const Map<String, String> protocolGoldens = <String, String>{
       "key": "system",
       "mode": "inherit",
       "text": ""
+    }
+  ],
+  "accountDefaults": false
+}''',
+
+  'chatSettingsQueryDefaults': r'''
+{
+  "modelId": "fake-model",
+  "draft": {},
+  "accountDefaults": true
+}''',
+
+  'chatSettingsEditDefaults': r'''
+{
+  "draft": {},
+  "fields": [
+    {
+      "key": "temperature",
+      "mode": "custom",
+      "text": "0.7"
+    }
+  ],
+  "accountDefaults": true
+}''',
+
+  'folderAutomationDto': r'''
+{
+  "id": "automation-1",
+  "name": "Morning digest",
+  "userName": "Sam Example",
+  "active": true,
+  "lastRunAt": 1767225600000,
+  "lastRunStatus": "success",
+  "nextRunAt": 1767312000000,
+  "canEdit": true
+}''',
+
+  'folderParticipantDto': r'''
+{
+  "id": "user-1",
+  "name": "Sam Example",
+  "count": 3,
+  "you": true
+}''',
+
+  'folderTagCountDto': r'''
+{
+  "id": "travel",
+  "name": "Travel",
+  "count": 2
+}''',
+
+  'folderOverview': r'''
+{
+  "folderId": "folder-1",
+  "automationsAvailable": true,
+  "automations": [
+    {
+      "id": "automation-1",
+      "name": "Morning digest",
+      "userName": "",
+      "active": false,
+      "canEdit": false
+    }
+  ],
+  "participantsAvailable": true,
+  "participants": [
+    {
+      "id": "user-1",
+      "name": "Sam Example",
+      "count": 3,
+      "you": false
+    }
+  ],
+  "tagsAvailable": true,
+  "tags": [
+    {
+      "id": "travel",
+      "name": "Travel",
+      "count": 2
     }
   ]
 }''',

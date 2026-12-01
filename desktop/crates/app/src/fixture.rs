@@ -471,6 +471,7 @@ pub(crate) fn stores(rpc: Rpc, scratch: &std::path::Path, cx: &mut App) -> Store
         hermes_admin: cx.new(|_| crate::stores::hermes_admin::HermesAdminStore::new(rpc.clone())),
         sections: cx.new(|_| crate::stores::sections::SectionsStore::load(None)),
         app_settings: cx.new(|_| crate::stores::app_settings::AppSettingsStore::new(rpc.clone())),
+        interface: cx.new(|_| crate::stores::interface::InterfaceStore::new(rpc.clone())),
         calendar: cx.new(|_| crate::stores::calendar::CalendarStore::new(rpc.clone())),
         tasks: cx.new(|_| crate::stores::tasks::TasksStore::new(rpc.clone())),
         hermes_rooms: cx.new(|_| crate::stores::hermes_rooms::HermesRoomsStore::new(rpc.clone())),

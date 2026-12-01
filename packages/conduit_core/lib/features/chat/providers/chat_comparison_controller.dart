@@ -165,7 +165,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
   final draftFolderId = activeAtSendStart == null
       ? ref.read(pendingFolderIdProvider) as String?
       : null;
-  final settingsOwnerKey = _openWebUiSettingsOwnerKey(
+  final settingsOwnerKey = openWebUiSettingsOwnerKey(
     ref,
     sendMutationOwner.openWebUiApi,
   );
@@ -771,7 +771,7 @@ Future<void> runComparisonCompletion(
   requireOwner();
   _rememberOpenWebUiUserSettings(
     ref,
-    _openWebUiSettingsOwnerKey(ref, api),
+    openWebUiSettingsOwnerKey(ref, api),
     userSettingsData,
   );
 

@@ -44,6 +44,46 @@ mixin _FoldersTagsApi on _ApiServiceBase {
     }
   }
 
+  /// GET `/api/v1/folders/{id}/automations`, `/users` or `/tags`: what Open
+  /// WebUI 0.13's folder page lists. Null when the server does not offer it
+  /// (an older server answers 404 or 405), so the caller can leave it out.
+  Future<List<Object?>?> _folderOverviewList(
+    String folderId,
+    String part,
+  ) async {
+    try {
+      final response = await _dio.get(
+        '/api/v1/folders/${Uri.encodeComponent(folderId)}/$part',
+      );
+      final data = response.data;
+      return data is List ? data : const <Object?>[];
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (status == 404 || status == 405) return null;
+      rethrow;
+    }
+  }
+
+  Future<List<FolderAutomationEntry>?> getFolderAutomations(
+    String folderId,
+  ) async => (await _folderOverviewList(folderId, 'automations'))
+      ?.whereType<Map>()
+      .map((e) => FolderAutomationEntry.fromJson(e.cast<String, dynamic>()))
+      .toList(growable: false);
+
+  Future<List<FolderParticipant>?> getFolderParticipants(
+    String folderId,
+  ) async => (await _folderOverviewList(
+    folderId,
+    'users',
+  ))?.map(folderParticipantFromJson).nonNulls.toList(growable: false);
+
+  Future<List<FolderTagCount>?> getFolderTagCounts(String folderId) async =>
+      (await _folderOverviewList(
+        folderId,
+        'tags',
+      ))?.map(folderTagCountFromJson).nonNulls.toList(growable: false);
+
   /// GET `/api/v1/folders/shared` — folders another user granted to this
   /// account (`routers/folders.py:get_shared_folders`), each carrying
   /// `owner_name` and `permission` (`read`|`write`). Children of a shared

@@ -604,6 +604,14 @@ class RpcSession {
       (p) => _need(_coreSettings).setAccount(p),
     );
     _on(
+      ConduitMethodSpecs.settingsInterface,
+      (_) => _need(_coreSettings).interface(),
+    );
+    _on(
+      ConduitMethodSpecs.settingsSetInterface,
+      (p) => _need(_coreSettings).setInterface(p),
+    );
+    _on(
       ConduitMethodSpecs.settingsModelPrompt,
       (p) => _need(_coreSettings).modelPrompt(p),
     );
@@ -888,6 +896,10 @@ class RpcSession {
     _on(
       ConduitMethodSpecs.foldersUpdate,
       (r) => _need(_folderSettings).update(r),
+    );
+    _on(
+      ConduitMethodSpecs.foldersOverview,
+      (r) => _need(_folderSettings).overview(r.folderId),
     );
     _on(
       ConduitMethodSpecs.foldersDraftModel,

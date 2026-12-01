@@ -371,6 +371,37 @@ pub(crate) fn install_main_for_test(
     });
 }
 
+/// The app's state over `stores` with no window, for a test of a view
+/// that reads it (the Open WebUI account's Interface settings, say).
+#[cfg(test)]
+pub(crate) fn install_state_for_test(stores: Stores, cx: &mut App) {
+    let scratch = std::env::temp_dir().join(format!("conduit-state-{}", std::process::id()));
+    let settings = cx.new(|_| {
+        SettingsStore::load(
+            scratch.join("prefs.json"),
+            false,
+            locale::system_languages(),
+        )
+    });
+    let layout = cx.new(|_| LayoutStore::load(scratch.join("window-state.json")));
+    cx.set_global(AppState {
+        paths: AppPaths {
+            flavor: Flavor::Dev,
+            user_data: scratch.join("user-data"),
+            logs: scratch.join("logs"),
+        },
+        connection: stores.connection.clone(),
+        stores,
+        settings,
+        layout,
+        main_window: None,
+        main_view: None,
+        setup_window: None,
+        settings_window: None,
+        _network: None,
+    });
+}
+
 /// Ends a launch the profile's app didn't take, saying why on stderr and
 /// in [`REFUSED_LOG`]: the log file is the running app's, never touched
 /// from here.
