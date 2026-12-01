@@ -55,6 +55,20 @@ void main() {
     );
   });
 
+  // Each test's answers and routes on the shared gateway go with it.
+  setUp(() {
+    final answers = Map.of(gateway.answers);
+    final rest = Map.of(gateway.rest);
+    addTearDown(() {
+      gateway.answers
+        ..clear()
+        ..addAll(answers);
+      gateway.rest
+        ..clear()
+        ..addAll(rest);
+    });
+  });
+
   tearDownAll(() async {
     await turns.dispose();
     await gateway.close();
@@ -146,11 +160,13 @@ void main() {
         (200, {'ok': true});
     await hermes.sessions();
     final told = Completer<void>();
-    events.tap((event, _, _) {
-      if (event == ConduitEvents.hermesChanged && !told.isCompleted) {
-        told.complete();
-      }
-    });
+    addTearDown(
+      events.tap((event, _, _) {
+        if (event == ConduitEvents.hermesChanged && !told.isCompleted) {
+          told.complete();
+        }
+      }),
+    );
     hermes.setShown('w1/main', 'local:hermes_stored-9');
     addTearDown(() => hermes.setShown('w1/main', null));
     await told.future;
@@ -283,11 +299,13 @@ void main() {
       expect(submit['text'], 'Draft the ferry notice');
       // Its answer ends, as Hermes ends a turn.
       final finished = Completer<void>();
-      events.tap((event, _, _) {
-        if (event == ConduitEvents.turnFinished && !finished.isCompleted) {
-          finished.complete();
-        }
-      });
+      addTearDown(
+        events.tap((event, _, _) {
+          if (event == ConduitEvents.turnFinished && !finished.isCompleted) {
+            finished.complete();
+          }
+        }),
+      );
       for (final (type, payload) in <(String, Map<String, Object?>)>[
         ('message.start', {}),
         ('message.complete', {'text': 'Drafted again.'}),
@@ -350,11 +368,13 @@ void main() {
       return {'status': 'streaming'};
     };
     final finished = Completer<void>();
-    events.tap((event, _, _) {
-      if (event == ConduitEvents.turnFinished && !finished.isCompleted) {
-        finished.complete();
-      }
-    });
+    addTearDown(
+      events.tap((event, _, _) {
+        if (event == ConduitEvents.turnFinished && !finished.isCompleted) {
+          finished.complete();
+        }
+      }),
+    );
     await turns.edit(
       EditTurn(
         chatId: held.chat,
@@ -372,6 +392,56 @@ void main() {
     }
     await finished.future;
   }
+
+  /// Ordering: a window opens a chat not open yet (its transcript read
+  /// held here); a restore of the same chat is asked meanwhile, then the
+  /// read ends. The window and the restore act on one scope, so the window
+  /// never holds a second copy with the turns the restore took off.
+  test(
+    'a window and a restore opening the same chat share one scope',
+    () async {
+      const id = 'stored-34';
+      const chat = 'local:hermes_$id';
+      final held = _Held(id);
+      gateway.rest['GET /api/sessions/$id/messages'] = (uri, _) => (
+        200,
+        {
+          'messages': uri.queryParameters['offset'] == '0'
+              ? held.rows
+              : <Object?>[],
+        },
+      );
+      addTearDown(() => gateway.rest.remove('GET /api/sessions/$id/messages'));
+      final read = gateway.holds['GET /api/sessions/$id/messages'] = (
+        matches: (_) => true,
+        arrived: Completer<void>(),
+        release: Completer<void>(),
+      );
+      addTearDown(() {
+        gateway.holds.remove('GET /api/sessions/$id/messages');
+        if (!read.release.isCompleted) read.release.complete();
+      });
+      gateway.answers['rollback.restore'] = (_) {
+        held.rows = held.rows.take(2).toList();
+        return {'success': true, 'history_removed': 2};
+      };
+      addTearDown(() => gateway.answers.remove('rollback.restore'));
+
+      final opening = turns.holdScope(chat);
+      addTearDown(() => turns.releaseScope(chat));
+      await read.arrived.future;
+      final restoring = turns.restoreHermesCheckpoint(ref(chatId: chat));
+      read.release.complete();
+      final scope = await opening;
+      expect((await restoring).historyRemoved, 2);
+
+      expect(turns.scopeOf(chat), same(scope));
+      expect(scope.read(chatMessagesProvider).map((m) => m.content), [
+        'Draft the harbour notice',
+        'Drafted.',
+      ]);
+    },
+  );
 
   Matcher cutOff() => throwsA(
     isA<HermesDesktopRpcException>().having(
@@ -486,11 +556,13 @@ void main() {
       return {'status': 'streaming'};
     };
     final finished = Completer<void>();
-    events.tap((event, _, _) {
-      if (event == ConduitEvents.turnFinished && !finished.isCompleted) {
-        finished.complete();
-      }
-    });
+    addTearDown(
+      events.tap((event, _, _) {
+        if (event == ConduitEvents.turnFinished && !finished.isCompleted) {
+          finished.complete();
+        }
+      }),
+    );
 
     final words = scope.read(chatVoiceSendProvider)(
       null,
@@ -698,11 +770,13 @@ void main() {
     await turns.holdScope(_chat);
     addTearDown(() => turns.releaseScope(_chat));
     final told = <String?>[];
-    events.tap((event, _, payload) {
-      if (event == ConduitEvents.chatsChanged) {
-        told.add(ChatsChanged.fromJson(payload).chatId);
-      }
-    });
+    addTearDown(
+      events.tap((event, _, payload) {
+        if (event == ConduitEvents.chatsChanged) {
+          told.add(ChatsChanged.fromJson(payload).chatId);
+        }
+      }),
+    );
     gateway.answers['rollback.restore'] = (_) async {
       await hermes.saveSettings(
         HermesSettingsEdit(

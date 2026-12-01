@@ -4241,15 +4241,44 @@ final class TurnsService implements ChatTurns, AddressReplies {
       if (_moved(chatId) case final moved?) chatId = await moved;
     }
     _refuseDeleted(chatId);
-    if (chatId != null) {
-      final existing = _sessionOf(chatId);
-      if (existing != null) {
-        // Held by this request until it has started its turn or failed.
-        existing.linger?.cancel();
-        existing.holds++;
-        return existing;
-      }
+    if (chatId == null) return _openSession(null, account);
+    final existing = _sessionOf(chatId);
+    if (existing != null) {
+      // Held by this request until it has started its turn or failed.
+      existing.linger?.cancel();
+      existing.holds++;
+      return existing;
     }
+    // Another request is opening this chat: one scope, held by both, so a
+    // window and a change to the chat (a restore) act on the same copy.
+    if (_opening[chatId] case final opening?) {
+      final session = await opening;
+      account.require('the chat opened');
+      if (session.scope.isDisposed) {
+        return _sessionFor(chatId, account: account, follow: false);
+      }
+      session.linger?.cancel();
+      session.holds++;
+      return session;
+    }
+    final open = _openSession(chatId, account);
+    _opening[chatId] = open;
+    try {
+      return await open;
+    } finally {
+      if (identical(_opening[chatId], open)) _opening.remove(chatId);
+    }
+  }
+
+  /// Chats a scope is being opened for now, by the id they were asked by.
+  final Map<String, Future<_ChatSession>> _opening =
+      <String, Future<_ChatSession>>{};
+
+  /// Opens [chatId]'s scope ([_sessionFor]), held once by the caller.
+  Future<_ChatSession> _openSession(
+    String? chatId,
+    AccountScope account,
+  ) async {
     // Loaded under one account, a chat is not opened under the next: an
     // account change while it loads closes only the sessions already open.
     final conversation = chatId == null ? null : await _conversation(chatId);
