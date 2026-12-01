@@ -127,7 +127,7 @@ mixin _UserSettingsApi on _ApiServiceBase {
         await getRawUserSettings(authSnapshot: authSnapshot),
       );
       final ui = _coerceJsonMap(settings['ui']) ?? <String, dynamic>{};
-      final trimmed = _normalizeNullableString(systemPrompt);
+      final trimmed = normalizeServerSettingText(systemPrompt);
 
       if (trimmed == null || trimmed.isEmpty) {
         // Open WebUI >= 0.11.4 patches `ui` per key: an omitted key keeps its
@@ -155,7 +155,7 @@ mixin _UserSettingsApi on _ApiServiceBase {
         await getRawUserSettings(authSnapshot: authSnapshot),
       );
       final params = _coerceJsonMap(settings['params']) ?? <String, dynamic>{};
-      final trimmed = _normalizeNullableString(effort);
+      final trimmed = normalizeServerSettingText(effort);
 
       if (trimmed == null) {
         params.remove('reasoning_effort');

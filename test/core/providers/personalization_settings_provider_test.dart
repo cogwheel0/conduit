@@ -525,16 +525,60 @@ void main() {
       await container.read(personalizationSettingsProvider.future);
       server.failGetsAfterPost = true;
 
-      await container
-          .read(personalizationSettingsProvider.notifier)
-          .setMemoryEnabled(true);
+      final notifier = container.read(personalizationSettingsProvider.notifier);
+      await notifier.setMemoryEnabled(true);
+      await notifier.setSystemPrompt('   ');
+      await notifier.setReasoningEffort(' high ');
 
       final shown = container
           .read(personalizationSettingsProvider)
           .requireValue;
       check(shown.memoryEnabled).isTrue();
       check(shown.pinnedModelIds).deepEquals(['model-house']);
+      // What was stored, as the server keeps it.
+      check(shown.systemPrompt).isNull();
+      check(shown.reasoningEffort).equals('high');
     });
+
+    test(
+      'pins saved but not read back keep a change shown meanwhile',
+      () async {
+        final server = FakeUserSettingsServer(<String, dynamic>{
+          'ui': <String, dynamic>{'memory': true},
+        })..gateFirstPost();
+        final api = ApiService(
+          serverConfig: _serverConfig,
+          workerManager: WorkerManager(),
+          authToken: 'account-a',
+        )..dio.httpClientAdapter = server;
+        addTearDown(api.dispose);
+        final container = _container(
+          api: api,
+          appSettings: const AppSettings(),
+          activeServer: _serverConfig,
+        );
+        addTearDown(container.dispose);
+        await container.read(personalizationSettingsProvider.future);
+        final notifier = container.read(
+          personalizationSettingsProvider.notifier,
+        );
+
+        final pins = notifier.setPinnedModels(['model-b']);
+        await server.postEntered.future;
+        // Memory is turned off elsewhere, and a refresh shows it.
+        (server.settings['ui'] as Map<String, dynamic>)['memory'] = false;
+        await notifier.refresh();
+        server.failGetsAfterPost = true;
+        server.releasePost.complete();
+        await pins;
+
+        final shown = container
+            .read(personalizationSettingsProvider)
+            .requireValue;
+        check(shown.pinnedModelIds).deepEquals(['model-b']);
+        check(shown.memoryEnabled).isFalse();
+      },
+    );
   });
 }
 

@@ -31,8 +31,8 @@ final class FakeUserSettingsServer implements HttpClientAdapter {
   final Completer<void> releasePost = Completer<void>();
   bool stripToolServers = false;
 
-  /// Every GET after a POST fails with a 500, as a read after a saved write
-  /// can.
+  /// The GET right after each POST fails with a 500, as a read after a
+  /// saved write can.
   bool failGetsAfterPost = false;
   bool _posted = false;
 
@@ -82,6 +82,7 @@ final class FakeUserSettingsServer implements HttpClientAdapter {
         await releaseFirstGet.future;
       }
       if (options.method == 'GET' && failGetsAfterPost && _posted) {
+        _posted = false;
         return ResponseBody.fromString('', 500);
       }
       if (options.method == 'POST') {

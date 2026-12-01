@@ -104,7 +104,7 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     final updated =
         await api.updateUserSystemPrompt(systemPrompt) ??
         (_currentSettingsForServer(serverId) ?? const ServerUserSettings())
-            .copyWith(systemPrompt: systemPrompt);
+            .copyWith(systemPrompt: normalizeServerSettingText(systemPrompt));
     if (!ref.mounted) {
       return updated;
     }
@@ -158,7 +158,7 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     final updated =
         await api.updateUserReasoningEffort(effort) ??
         (_currentSettingsForServer(serverId) ?? const ServerUserSettings())
-            .copyWith(reasoningEffort: effort);
+            .copyWith(reasoningEffort: normalizeServerSettingText(effort));
     if (!ref.mounted) return updated;
     if (!_isCurrentServer(serverId)) {
       return _currentSettingsForActiveServerOrDefault();
@@ -191,7 +191,13 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     }
 
     try {
-      final updated = await api.updateUserPinnedModels(sanitized) ?? optimistic;
+      // Saved but not read back: the pins over what is shown now, which may
+      // have changed while the write was out.
+      final updated =
+          await api.updateUserPinnedModels(sanitized) ??
+          (_currentSettingsForServer(serverId) ?? optimistic).copyWith(
+            pinnedModelIds: sanitized,
+          );
       if (!ref.mounted) {
         return updated;
       }

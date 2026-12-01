@@ -129,4 +129,37 @@ void main() {
           },
         });
   });
+
+  test('a save whose read back fails still updates the copy offline turns '
+      'carry, with only what it changed', () async {
+    final cache = container.read(openWebUiUserSettingsCacheProvider);
+    final owner = openWebUiSettingsOwnerKey(container, api)!;
+    cache.remember(owner, <String, dynamic>{
+      'ui': <String, dynamic>{
+        'system': 'Answer briefly.',
+        'params': <String, dynamic>{'temperature': 0.3, 'seed': 11, 'top_k': 5},
+      },
+    });
+    server.failGetsAfterPost = true;
+
+    final state = await ChatSettingsService(container).save(
+      const ChatSettingsEdit(
+        accountDefaults: true,
+        fields: <ChatSettingFieldEdit>[
+          ChatSettingFieldEdit(
+            key: 'temperature',
+            mode: ChatSettingMode.custom,
+            text: '0.8',
+          ),
+          ChatSettingFieldEdit(key: 'seed', mode: ChatSettingMode.inherit),
+        ],
+      ),
+    );
+
+    check(state.saved).isTrue();
+    final cached = cache.recall(owner)!;
+    check(cached.params)
+        .deepEquals(<String, dynamic>{'temperature': 0.8, 'top_k': 5});
+    check(cached.systemPrompt).equals('Answer briefly.');
+  });
 }

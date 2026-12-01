@@ -11,6 +11,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         openWebUiChatSettingsAccessProvider,
         openWebUiChatSettingsMenuEntryFor,
         recordChatSettingsReasoningPick,
+        rememberSavedOpenWebUiParamsEdit,
         rememberSavedOpenWebUiUserSettings,
         saveOpenWebUiChatSettings;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
@@ -163,29 +164,32 @@ final class ChatSettingsService {
         if (!access.canEditParameters) {
           throw _failure(OpenWebUiChatSettingsFailure.permissionDenied);
         }
+        final set = <String, dynamic>{
+          for (final MapEntry(:key, :value) in patch.set.entries) key: ?value,
+        };
+        final remove = <String>[
+          ...patch.remove,
+          for (final MapEntry(:key, :value) in patch.set.entries)
+            if (value == null) key,
+        ];
         final document = await api.updateUserDefaultParams(
-          set: <String, dynamic>{
-            for (final MapEntry(:key, :value) in patch.set.entries) key: ?value,
-          },
-          remove: <String>[
-            ...patch.remove,
-            for (final MapEntry(:key, :value) in patch.set.entries)
-              if (value == null) key,
-          ],
+          set: set,
+          remove: remove,
         );
         sameAccount();
         if (document == null) {
-          // Saved but not read back: the edit over what was shown.
-          saved = <String, dynamic>{
-            ...saved,
-            for (final MapEntry(:key, :value) in patch.set.entries) key: ?value,
-          };
-          for (final key in patch.remove) {
+          // Saved but not read back: this edit over what was shown, and over
+          // the copy turns admitted offline carry.
+          saved = <String, dynamic>{...saved, ...set};
+          for (final key in remove) {
             saved.remove(key);
           }
-          for (final MapEntry(:key, :value) in patch.set.entries) {
-            if (value == null) saved.remove(key);
-          }
+          rememberSavedOpenWebUiParamsEdit(
+            _container,
+            api,
+            set: set,
+            remove: remove,
+          );
         } else {
           // Turns admitted offline carry the account's last-seen defaults:
           // these, from now on.
