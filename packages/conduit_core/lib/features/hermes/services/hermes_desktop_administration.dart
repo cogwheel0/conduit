@@ -469,6 +469,11 @@ final class _HermesDesktopAdministration {
       'sessions': true,
       'desktop_gateway': true,
       'desktop_uploads': _owner._currentDesktopContract >= 2,
+      // Asked and answered on this socket: a no is the gateway's, not a
+      // question that went unanswered.
+      'desktop_uploads_known':
+          _owner._currentDesktopContract >= 2 ||
+          _owner._uploadContractProbedSocket == _owner._rpc.socketGeneration,
       'authoritative_running': _owner._authoritativeRunning,
     };
   }

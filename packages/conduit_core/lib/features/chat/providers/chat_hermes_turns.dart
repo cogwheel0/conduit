@@ -1675,6 +1675,30 @@ Future<void> _deleteLateHermesSessionWithinDeadline(
       );
 }
 
+/// What a finished turn's notification calls the chat of [sessionId]: a Bot
+/// Chat its bot, as its header does; otherwise the title Hermes has given the
+/// session by now, as the open chat has it, else the latest title known for
+/// the session ([remembered], from [hermesKnownSessionTitles]), else the
+/// title the chat had as the turn began ([began]). Only what is in memory:
+/// the session list is not read, as reading it fetches it again after an
+/// invalidation. A title Hermes gives a moment later does not reach this
+/// notification.
+String? _hermesChatTitleAtFinish(
+  dynamic ref,
+  Conversation? began,
+  String sessionId,
+  String? remembered,
+) {
+  final bot = chatHermesBotPresentation(began);
+  if (bot != null) return bot.title;
+  final active = ref.read(activeConversationProvider) as Conversation?;
+  if (isNativeHermesConversation(active) &&
+      active!.metadata['hermesSessionId'] == sessionId) {
+    return active.title;
+  }
+  return remembered ?? began?.title;
+}
+
 /// Tells the Hermes push plugin that Conduit started a reply in [sessionId],
 /// so it pushes when the reply finishes. Only an API server connection needs
 /// this: the plugin pushes Hermes dashboard (`mobile`) sessions on its own.
@@ -1895,6 +1919,9 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   var announcedFinish = false;
   // Its own id: a regeneration runs into the same assistant message.
   final turnRunId = const Uuid().v4();
+  // The titles known for this connection's sessions; set once the turn has
+  // its service.
+  Map<String, String>? knownTitles;
   void announceFinished() {
     if (announcedFinish || owner.usesOpenWebUiBackend) return;
     announcedFinish = true;
@@ -1916,7 +1943,12 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           sessionId: sessionId,
           message: message,
           runId: turnRunId,
-          title: owner._conversationSnapshot?.title,
+          title: _hermesChatTitleAtFinish(
+            ref,
+            owner._conversationSnapshot,
+            sessionId,
+            knownTitles?[sessionId],
+          ),
         ),
       );
     } catch (_) {
@@ -1997,6 +2029,8 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     completeStreamingUiOwned();
     return;
   }
+  knownTitles = hermesKnownSessionTitles(service);
+
   if (service is! HermesResponsesTurnService &&
       service is! HermesDesktopTurnService) {
     if (!registry.complete(currentRunKey(), cancelToken: cancelToken)) return;

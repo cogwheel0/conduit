@@ -303,6 +303,18 @@ Future<void> _regenerateHermesMessage(
               : _hermesInputFromPersistedMessage(
                   replayedUser,
                   inputImagesSupported: inputImagesSupported,
+                  // The message keeps the limits its send had; the smaller
+                  // replay budget is for the history before it.
+                  replayImageBudget:
+                      serviceGeneration is HermesDesktopTurnService
+                      ? _HermesReplayImageBudget(
+                          maxImages: kHermesMaxInlineImages,
+                          maxDecodedBytes: kHermesMaxDecodedImageBytes,
+                        )
+                      : _HermesReplayImageBudget(
+                          maxImages: kHermesApiServerMaxImages,
+                          maxDecodedBytes: kHermesApiServerMaxImageBytes,
+                        ),
                 )
         : null,
     localDocumentPromptText: trustedReplayDocumentPrompt?.promptText,

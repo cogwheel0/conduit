@@ -1,0 +1,12 @@
+{
+  "@@locale": "pl",
+  "boxTitle": "Pudełka",
+  "quotedNote": "Powiedz \"cześć\" \\ 100% gotowe\nnastępna linia",
+  "greeting": "Cześć, {name}!",
+  "shelfPosition": "Półka {index} z {total}",
+  "itemByOwner": "{owner}: {item}",
+  "boxCount": "{count, plural, =0{Brak pudełek} one{{count} pudełko} few{{count} pudełka} many{{count} pudełek} other{{count} pudełka}}",
+  "boxesInRoom": "{room}: {count, plural, one{# pudełko} few{# pudełka} many{# pudełek} other{# pudełka}} (100%)",
+  "placedOn": "{item} na {table}, {self}",
+  "petsAndHats": "{n, plural, one{# kot} few{# koty} many{# kotów} other{# kota}}, {n, plural, one{# czapka} few{# czapki} many{# czapek} other{# czapki}}, {n1, plural, one{# pies} few{# psy} many{# psów} other{# psa}}"
+}

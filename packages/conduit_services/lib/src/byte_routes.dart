@@ -9,6 +9,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:stream_channel/stream_channel.dart';
 
 import 'files_service.dart';
+import 'hermes_files_service.dart';
 import 'in_process_host.dart' show InProcessProtocolHost;
 import 'media_service.dart';
 import 'protocol_services.dart';
@@ -142,6 +143,7 @@ final class ProtocolByteRoutes {
   Future<ByteResponse>? handle(ByteRequest request) {
     final path = '/${request.url.path}';
     if (path == ConduitHttpRoutes.upload) return _upload(request);
+    if (path == ConduitHttpRoutes.hermesFiles) return _hermesFile(request);
     if (path == ConduitHttpRoutes.terminalUpload) {
       return _terminalUpload(request);
     }
@@ -310,6 +312,109 @@ final class ProtocolByteRoutes {
         args: uploadRetryArgs(error, attempt),
         failure: ByteFailure('upload failed', error, stack),
       );
+    }
+  }
+
+  /// `POST /hermes-files` -- a file for a message to the Hermes gateway,
+  /// held on this computer until the message goes ([HermesFilesService]);
+  /// it never reaches Open WebUI. The raw body is the file; the headers
+  /// read are those `ConduitHttpRoutes.hermesFiles` names.
+  Future<ByteResponse> _hermesFile(ByteRequest request) async {
+    final services = _services();
+    if (services == null || !services.isAttached) {
+      return _problem(
+        503,
+        ConduitErrorCodes.daemonUnavailable,
+        'core starting',
+      );
+    }
+    if (request.method != 'POST') {
+      return const ByteResponse(405, body: 'POST only');
+    }
+    final String name;
+    try {
+      name = Uri.decodeComponent(request.headers['x-conduit-filename'] ?? '');
+    } on Object {
+      // A malformed escape (a trailing `%`) is an ArgumentError, not a
+      // FormatException.
+      return _problem(
+        400,
+        ConduitErrorCodes.invalidParams,
+        'x-conduit-filename is not percent-encoded',
+      );
+    }
+    if (name.trim().isEmpty) {
+      return _problem(
+        400,
+        ConduitErrorCodes.invalidParams,
+        'missing x-conduit-filename',
+      );
+    }
+    // The composer's file and which try of it: one copy is held per file.
+    final key = request.headers['x-conduit-hold-key'];
+    final sequence =
+        int.tryParse(request.headers['x-conduit-hold-sequence'] ?? '') ?? 0;
+    ByteResponse tooLarge() => _problem(
+      400,
+      ConduitErrorCodes.invalidParams,
+      'larger than Hermes takes '
+      '(${HermesFilesService.largestFile ~/ (1024 * 1024)} MB)',
+      args: <String, String>{'limit': '${HermesFilesService.largestFile}'},
+    );
+    final length = int.tryParse(request.headers['content-length'] ?? '');
+    if (length != null && length > HermesFilesService.largestFile) {
+      return tooLarge();
+    }
+    // Bodies are read whole before a hold counts them: only so many at once.
+    final reading = length ?? HermesFilesService.largestFile;
+    if (!services.hermesFiles.startRead(reading)) {
+      return _problem(
+        400,
+        ConduitErrorCodes.invalidParams,
+        'too many files are waiting to go to Hermes',
+      );
+    }
+    try {
+      // Nothing is read for a connection that takes no files, and the file
+      // is held for the connection the request began on.
+      final gateway = await services.hermesFiles.requireGateway();
+      final bytes = await _collectUpTo(
+        request.read(),
+        limit: HermesFilesService.largestFile,
+      );
+      if (bytes == null) return tooLarge();
+      final held = await services.hermesFiles.hold(
+        name: name,
+        bytes: bytes,
+        gateway: gateway,
+        key: key,
+        sequence: sequence,
+        contentType: request.headers['content-type'],
+      );
+      return ByteResponse(
+        200,
+        body: jsonEncode(held.toJson()),
+        headers: const <String, String>{
+          'content-type': 'application/json',
+          ...byteRouteCorsHeaders,
+        },
+      );
+    } on RpcError catch (error) {
+      return _problem(
+        _statusFor(error),
+        error.code,
+        error.debugMessage,
+        args: error.args.isEmpty ? null : error.args,
+      );
+    } on Object catch (error, stack) {
+      return _problem(
+        502,
+        ConduitErrorCodes.serverError,
+        'could not hold the file',
+        failure: ByteFailure('hermes file failed', error, stack),
+      );
+    } finally {
+      services.hermesFiles.endRead(reading);
     }
   }
 
@@ -621,9 +726,17 @@ final class ProtocolByteRoutes {
     failure: failure,
   );
 
-  static Future<Uint8List> _collect(Stream<List<int>> body) async {
+  static Future<Uint8List> _collect(Stream<List<int>> body) async =>
+      (await _collectUpTo(body))!;
+
+  /// The body's bytes, or null once it passes [limit]: reading stops there.
+  static Future<Uint8List?> _collectUpTo(
+    Stream<List<int>> body, {
+    int? limit,
+  }) async {
     final builder = BytesBuilder(copy: false);
     await for (final chunk in body) {
+      if (limit != null && builder.length + chunk.length > limit) return null;
       builder.add(chunk);
     }
     return builder.takeBytes();

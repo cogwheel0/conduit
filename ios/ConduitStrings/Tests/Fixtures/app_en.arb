@@ -1,0 +1,92 @@
+{
+  "@@locale": "en",
+  "boxTitle": "Boxes",
+  "@boxTitle": {
+    "description": "A plain string."
+  },
+  "quotedNote": "Say \"hi\" \\ 100% done's\nnext line",
+  "@quotedNote": {
+    "description": "Quotes, a backslash, a percent sign, an apostrophe and a newline: */ -- <b>&"
+  },
+  "greeting": "Hello, {name}!",
+  "@greeting": {
+    "description": "A string placeholder.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shelfPosition": "Shelf {index} of {total}",
+  "@shelfPosition": {
+    "description": "Two int placeholders.",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "itemByOwner": "{item} by {owner}",
+  "@itemByOwner": {
+    "description": "Placeholders a translation reorders.",
+    "placeholders": {
+      "item": {
+        "type": "String"
+      },
+      "owner": {
+        "type": "String"
+      }
+    }
+  },
+  "boxCount": "{count, plural, =0{No boxes} one{{count} box} other{{count} boxes}}",
+  "@boxCount": {
+    "description": "A plural with a zero case. Hyphen runs A---B and a trailing hyphen -",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "boxesInRoom": "{room}: {count, plural, one{# box} other{# boxes}} (100%)",
+  "@boxesInRoom": {
+    "description": "A plural inside text, with a string placeholder and #.",
+    "placeholders": {
+      "room": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "placedOn": "{item} on {table} by {self}",
+  "@placedOn": {
+    "description": "Placeholders named like the accessor's own members and a keyword.",
+    "placeholders": {
+      "item": {
+        "type": "String"
+      },
+      "table": {
+        "type": "String"
+      },
+      "self": {
+        "type": "String"
+      }
+    }
+  },
+  "petsAndHats": "{n, plural, one{# cat} other{# cats}}, {n, plural, one{# hat} other{# hats}}, {n1, plural, one{# dog} other{# dogs}}",
+  "@petsAndHats": {
+    "description": "Two plurals of one argument and one of an argument named like a numbered variable.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "n1": {
+        "type": "int"
+      }
+    }
+  }
+}
