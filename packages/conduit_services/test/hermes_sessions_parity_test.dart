@@ -307,6 +307,43 @@ void main() {
       },
     );
 
+    /// Ordering: a search hit past the list's page is opened. Its row is
+    /// read from the gateway, it is read there (it is on screen), the
+    /// windows are told, and from then on it is listed, so its menu and
+    /// read state work as any listed session's.
+    test('a session opened past the list is listed and read', () async {
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times', 'unread': false},
+      ]);
+      await hermes.sessions();
+      gateway.rest['GET /api/sessions/stored-9'] = (_, _) => (
+        200,
+        {'id': 'stored-9', 'title': 'Old harbour notes', 'unread': true},
+      );
+      final read = Completer<void>();
+      gateway.rest['PATCH /api/sessions/stored-9'] = (_, body) {
+        if ((body as Map)['unread'] == false && !read.isCompleted) {
+          read.complete();
+        }
+        return (200, {'ok': true});
+      };
+      final told = Completer<void>();
+      events.tap((event, _, _) {
+        if (event == ConduitEvents.hermesChanged && !told.isCompleted) {
+          told.complete();
+        }
+      });
+
+      hermes.setShown('w1/main', 'local:hermes_stored-9');
+      await read.future;
+      await told.future;
+
+      final listed = await hermes.sessions();
+      final opened = listed.sessions.singleWhere((s) => s.id == 'stored-9');
+      expect(opened.title, 'Old harbour notes');
+      expect(opened.unread, isFalse);
+    });
+
     test('a session marked unread on screen keeps its dot until it is '
         'shown again', () async {
       listing([

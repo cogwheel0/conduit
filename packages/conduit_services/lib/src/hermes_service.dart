@@ -16,6 +16,7 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session_tools.dart';
 import 'package:conduit_core/features/chat/utils/chat_export_file_name.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show activeServerProvider;
@@ -118,6 +119,7 @@ final class HermesService {
     _previous.clear();
     _lastRead.clear();
     _unreadHere.clear();
+    _opened.clear();
   }
 
   ProviderSubscription<bool>? _scheduledWatch;
@@ -428,7 +430,25 @@ final class HermesService {
     // Read one after the other, a session archived in between is in both:
     // the later read, the archive, has it.
     final archivedIds = <String>{for (final session in archived) session.id};
-    final active = listed.where((s) => !archivedIds.contains(s.id));
+    final listedIds = <String>{
+      for (final session in [...listed, ...archivedListed]) session.id,
+    };
+    // Opened past the list's page: listed as the gateway last said of them.
+    final opened = [
+      for (final session in _opened.values)
+        if (!listedIds.contains(session.id) && !session.hidden)
+          _known[session.id] ?? session,
+    ];
+    final active = [
+      ...listed.where((s) => !archivedIds.contains(s.id)),
+      for (final session in opened)
+        if (!session.archived) session,
+    ];
+    final archivedShown = [
+      ...archivedListed,
+      for (final session in opened)
+        if (session.archived) session,
+    ];
     return HermesSessions(
       sessions: <HermesSessionDto>[
         // Pinned first, as the phone's list sections them.
@@ -438,7 +458,7 @@ final class HermesService {
           if (!session.pinned) _sessionDto(session),
       ],
       archived: <HermesSessionDto>[
-        for (final session in archivedListed) _sessionDto(session),
+        for (final session in archivedShown) _sessionDto(session),
       ],
       archivedFailed: archivedFailed,
       hiddenScheduledRuns:
@@ -503,7 +523,46 @@ final class HermesService {
     // Shown again: a mark of unread made while it was on screen is spent.
     _unreadHere.remove(sessionId);
     final known = _known[sessionId];
-    if (known != null) _readOnScreen(known);
+    if (known != null) {
+      _readOnScreen(known);
+    } else {
+      unawaited(_adoptOpened(sessionId));
+    }
+  }
+
+  /// Sessions opened that the list's page does not hold (a search hit past
+  /// the most recent): listed from then on, so their row, menu and read
+  /// state work as any other's.
+  final Map<String, HermesSessionSummary> _opened =
+      <String, HermesSessionSummary>{};
+
+  /// Reads the row of session [sessionId], opened though no list holds it,
+  /// from the connection in use; dropped if the server changes meanwhile.
+  Future<void> _adoptOpened(String sessionId) async {
+    final service = _container.read(hermesApiServiceProvider);
+    if (service == null) return;
+    final generation = _serverGeneration;
+    final Map<String, dynamic>? row;
+    try {
+      row = await service.getSession(sessionId);
+    } on Object catch (error) {
+      DebugLogger.warning(
+        'opened-session-row-failed',
+        scope: 'hermes/sessions',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return;
+    }
+    if (generation != _serverGeneration ||
+        !identical(_container.read(hermesApiServiceProvider), service) ||
+        _known.containsKey(sessionId)) {
+      return;
+    }
+    final summary = row == null ? null : HermesSessionSummary.fromJson(row);
+    if (summary == null || summary.id != sessionId) return;
+    _known[sessionId] = _opened[sessionId] = summary;
+    _readOnScreen(summary);
+    _announce();
   }
 
   /// Whether [session] is read because it is on screen; reads it on the
