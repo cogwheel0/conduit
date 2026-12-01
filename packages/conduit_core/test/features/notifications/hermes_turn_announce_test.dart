@@ -102,6 +102,9 @@ final class _ScriptedHermesApi extends HermesApiService {
   Future<void> stopRun(String runId, {CancelToken? cancelToken}) async {}
 
   @override
+  Future<void> renameSession(String id, String title) async {}
+
+  @override
   Stream<HermesRunEvent> runEvents(
     String runId, {
     String? sessionId,
@@ -325,6 +328,75 @@ void main() {
 
       check(announced).length.equals(1);
       check(service.listed).equals(before);
+    });
+
+    test('a chat no longer open, by its title in a list read', () async {
+      final service = _ScriptedHermesApi(null)
+        ..titleOnceRun = 'Tide pool survey';
+      final container = _container(service);
+      addTearDown(container.dispose);
+
+      final turn = await titledTurn(
+        container,
+        service,
+        during: () =>
+            container.read(activeConversationProvider.notifier).set(null),
+      );
+
+      check(
+        appNotificationForHermesTurn(turn)!.title,
+      ).equals('Tide pool survey');
+    });
+
+    // A gateway that announces no titles (Runs mode): the name the user
+    // gave the chat while it answered, though another chat is open by the
+    // time it ends.
+    test('a chat renamed here while it answered, then left', () async {
+      final service = _ScriptedHermesApi(null);
+      final container = _container(service);
+      addTearDown(container.dispose);
+
+      final announced = await _runTurn(
+        container,
+        whileRunning: (_) async {
+          final live = await service.streaming.future;
+          await container
+              .read(hermesSessionsProvider.notifier)
+              .rename('s-1', 'Lakeside lunch');
+          container.read(activeConversationProvider.notifier).set(null);
+          live
+            ..add(const HermesTokenDelta('Bring a blanket.'))
+            ..add(const HermesRunDone());
+          unawaited(live.close());
+        },
+      );
+
+      check(
+        appNotificationForHermesTurn(announced.single)!.title,
+      ).equals('Lakeside lunch');
+    });
+
+    // Titles are kept per connection: a switch or a sign-out gives a new
+    // service, which knows none of the last one's, though a session there
+    // has the same id.
+    test('a title listed on another connection is not used', () async {
+      final before = _ScriptedHermesApi(null)
+        ..titleOnceRun = 'Tide pool survey';
+      final first = _container(before);
+      addTearDown(first.dispose);
+      await titledTurn(first, before);
+
+      final after = _ScriptedHermesApi(null);
+      final second = _container(after);
+      addTearDown(second.dispose);
+      final turn = await titledTurn(
+        second,
+        after,
+        during: () =>
+            second.read(activeConversationProvider.notifier).set(null),
+      );
+
+      check(appNotificationForHermesTurn(turn)!.title).equals('Refactor plan');
     });
 
     test('a Bot Chat, by its bot', () async {

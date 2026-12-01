@@ -1677,11 +1677,12 @@ Future<void> _deleteLateHermesSessionWithinDeadline(
 
 /// What a finished turn's notification calls the chat of [sessionId]: a Bot
 /// Chat its bot, as its header does; otherwise the title Hermes has given the
-/// session by now, as the open chat or the service's [remembered] title has
-/// it, else the title the chat had as the turn began ([began]). Only what is
-/// in memory: the session list is not read, as reading it fetches it again
-/// after an invalidation. A title Hermes gives a moment later does not reach
-/// this notification.
+/// session by now, as the open chat has it, else the latest title known for
+/// the session ([remembered], from [hermesKnownSessionTitles]), else the
+/// title the chat had as the turn began ([began]). Only what is in memory:
+/// the session list is not read, as reading it fetches it again after an
+/// invalidation. A title Hermes gives a moment later does not reach this
+/// notification.
 String? _hermesChatTitleAtFinish(
   dynamic ref,
   Conversation? began,
@@ -1918,9 +1919,9 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   var announcedFinish = false;
   // Its own id: a regeneration runs into the same assistant message.
   final turnRunId = const Uuid().v4();
-  // Remembers the titles Hermes gives its sessions; set once the turn has
+  // The titles known for this connection's sessions; set once the turn has
   // its service.
-  HermesDesktopApiService? titlesHeardBy;
+  Map<String, String>? knownTitles;
   void announceFinished() {
     if (announcedFinish || owner.usesOpenWebUiBackend) return;
     announcedFinish = true;
@@ -1946,7 +1947,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
             ref,
             owner._conversationSnapshot,
             sessionId,
-            titlesHeardBy?.sessionTitleOf(sessionId),
+            knownTitles?[sessionId],
           ),
         ),
       );
@@ -2011,7 +2012,6 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   }
   if (cancelled()) return;
   final HermesBackendService? service = ref.read(hermesApiServiceProvider);
-  if (service is HermesDesktopApiService) titlesHeardBy = service;
   if (service == null) {
     if (!registry.complete(currentRunKey(), cancelToken: cancelToken)) return;
     ChatMessage updater(ChatMessage message) => message.copyWith(
@@ -2029,6 +2029,8 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     completeStreamingUiOwned();
     return;
   }
+  knownTitles = hermesKnownSessionTitles(service);
+
   if (service is! HermesResponsesTurnService &&
       service is! HermesDesktopTurnService) {
     if (!registry.complete(currentRunKey(), cancelToken: cancelToken)) return;

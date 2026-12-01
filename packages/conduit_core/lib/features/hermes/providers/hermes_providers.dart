@@ -2732,10 +2732,33 @@ bool hermesSetAsideScopeOfConnection(String scope, String connectionId) {
   }
 }
 
+/// The latest title known here for each session of the Hermes connection
+/// [service] serves: from the session lists read, renames made here, and the
+/// titles a Desktop gateway announces, whichever came last. A plain map in
+/// memory, so reading it never fetches. It goes with [service]: a connection
+/// switch or a sign-out gives a new service, which starts with none.
+Map<String, String> hermesKnownSessionTitles(HermesBackendService service) =>
+    _hermesKnownSessionTitles[service] ??= <String, String>{};
+
+final Expando<Map<String, String>> _hermesKnownSessionTitles = Expando(
+  'hermes-known-session-titles',
+);
+
+void _noteHermesSessionTitle(
+  HermesBackendService service,
+  String sessionId,
+  String title,
+) {
+  final noted = title.trim();
+  if (noted.isEmpty || noted == kHermesUntitledSessionTitle) return;
+  hermesKnownSessionTitles(service)[sessionId] = noted;
+}
+
 /// Keeps the session list and the open chat on each title [service] hears
 /// Hermes give a session, for as long as [ref] lives.
 void followHermesSessionTitles(Ref ref, HermesDesktopApiService service) {
   final titles = service.sessionTitleChanges.listen((change) {
+    _noteHermesSessionTitle(service, change.sessionId, change.title);
     ref.invalidate(hermesSessionsProvider);
     adoptHermesSessionTitle(ref, change.sessionId, change.title);
   });
@@ -2809,6 +2832,9 @@ class HermesSessionsController
     );
     final sessions = _hermesSessionSummaries(raw);
     if (!replaced) {
+      for (final session in sessions) {
+        _noteHermesSessionTitle(service, session.id, session.title);
+      }
       final openId = ref
           .read(activeConversationProvider)
           ?.metadata['hermesSessionId'];
@@ -3463,6 +3489,7 @@ class HermesSessionsController
     final service = _service;
     if (service == null) return;
     await service.renameSession(id, title);
+    _noteHermesSessionTitle(service, id, title);
     if (configController.sessionActionAdmissionIsCurrent(admission) &&
         identical(ref.read(hermesApiServiceProvider), service)) {
       adoptHermesSessionTitle(ref, id, title);

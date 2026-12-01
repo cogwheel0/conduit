@@ -2151,9 +2151,13 @@ void main() {
       final gateway = _Authority()..title = 'Is the tide out?';
       final service = _service(gateway);
       final seen = <(String, String)>[];
-      // Completed by the listener itself, as it takes its first and its
-      // third title.
-      final heard = {1: Completer<void>(), 3: Completer<void>()};
+      // Completed by the listener itself, as it takes its first, third
+      // and fourth title.
+      final heard = {
+        1: Completer<void>(),
+        3: Completer<void>(),
+        4: Completer<void>(),
+      };
       final sub = service.sessionTitleChanges.listen((change) {
         seen.add((change.sessionId, change.title));
         heard[seen.length]?.complete();
@@ -2184,14 +2188,12 @@ void main() {
         ('local-1', 'Tide pool survey'),
         ('local-other', 'Rock pools'),
       ]);
-      // Each session's last title is kept, for a chat that is not open.
-      check(service.sessionTitleOf('local-1')).equals('Tide pool survey');
-      check(service.sessionTitleOf('local-other')).equals('Rock pools');
-      check(service.sessionTitleOf('local-unheard')).isNull();
 
-      // A rename made here is kept too, whatever the gateway says after.
+      // A rename made here is announced too, whatever the gateway says
+      // after: the titles known for the connection follow it.
       await service.renameSession('local-1', 'Harbour notes');
-      check(service.sessionTitleOf('local-1')).equals('Harbour notes');
+      await heard[4]!.future;
+      check(seen.last).equals(('local-1', 'Harbour notes'));
     });
 
     test('names the open chat, but not a Bot Chat or an Open WebUI '
