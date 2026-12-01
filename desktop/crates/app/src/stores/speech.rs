@@ -216,6 +216,33 @@ impl SpeechStore {
         self.adopt(call, cx);
     }
 
+    /// [`Self::toggle`] for answer `message_id` that is not being read,
+    /// answering once the daemon has: Auto-Playback starts nothing else
+    /// until then, as a second start would replace the first.
+    pub fn start(
+        &mut self,
+        chat_id: String,
+        message_id: String,
+        cx: &mut Context<Self>,
+    ) -> futures::channel::oneshot::Receiver<()> {
+        let (done, answered) = futures::channel::oneshot::channel();
+        let call = self.rpc.call::<methods::SpeechToggle>(&SpeechToggle {
+            chat_id,
+            message_id,
+        });
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            match call.await {
+                Ok(state) => {
+                    let _ = this.update(cx, |s, cx| s.apply_state(state, cx));
+                }
+                Err(e) => log::warn!("speech: {e}"),
+            }
+            let _ = done.send(());
+        })
+        .detach();
+        answered
+    }
+
     /// Pause (the bar, the media keys, another chat opening): VoiceOver
     /// hears "Reading paused" once the reading is.
     pub fn pause(&mut self, cx: &mut Context<Self>) {

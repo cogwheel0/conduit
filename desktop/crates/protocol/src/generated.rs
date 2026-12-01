@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.84.0";
+pub const PROTOCOL_VERSION: &str = "1.85.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -3737,6 +3737,12 @@ pub struct ChatSettingsQuery {
     /// A new chat's settings so far, as the last answer returned them.
     #[serde(default = "default_chat_settings_query_draft")]
     pub draft: serde_json::Value,
+    /// The account's default parameters for every chat (Open WebUI's
+    /// `ui.params`, Settings › Chats › Default Parameters) instead of a
+    /// chat's: `chatId` and `draft` are ignored, there is no system prompt
+    /// field, and a field is either the default (inherit) or a value.
+    #[serde(default)]
+    pub account_defaults: bool,
 }
 
 impl Default for ChatSettingsQuery {
@@ -3745,6 +3751,7 @@ impl Default for ChatSettingsQuery {
             chat_id: None,
             model_id: None,
             draft: default_chat_settings_query_draft(),
+            account_defaults: Default::default(),
         }
     }
 }
@@ -3836,6 +3843,10 @@ pub struct ChatSettingsState {
     /// `chatSettings.save` wrote the edit.
     #[serde(default)]
     pub saved: bool,
+    /// The form edits the account's defaults ([ChatSettingsQuery
+    /// .accountDefaults]).
+    #[serde(default)]
+    pub account_defaults: bool,
 }
 
 fn default_chat_settings_state_entry() -> ChatSettingsEntry {
@@ -3870,6 +3881,9 @@ pub struct ChatSettingsEdit {
     pub draft: serde_json::Value,
     #[serde(default)]
     pub fields: Vec<ChatSettingFieldEdit>,
+    /// As `ChatSettingsQuery.accountDefaults`.
+    #[serde(default)]
+    pub account_defaults: bool,
 }
 
 impl Default for ChatSettingsEdit {
@@ -3879,6 +3893,7 @@ impl Default for ChatSettingsEdit {
             model_id: None,
             draft: default_chat_settings_edit_draft(),
             fields: Default::default(),
+            account_defaults: Default::default(),
         }
     }
 }
@@ -4457,6 +4472,81 @@ pub struct ChatCurrent {
 #[serde(rename_all = "camelCase")]
 pub struct FolderRef {
     pub folder_id: String,
+}
+
+/// An automation that files its chats in a folder (Open WebUI's folder
+/// page), whoever made it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderAutomationDto {
+    pub id: String,
+    pub name: String,
+    /// Who made it.
+    #[serde(default)]
+    pub user_name: String,
+    /// It runs on its schedule (not paused).
+    #[serde(default = "default_folder_automation_dto_active")]
+    pub active: bool,
+    /// When it last ran, in epoch milliseconds, and how that run ended
+    /// (`success`, `error`, ...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_run_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_run_status: Option<String>,
+    /// When it runs next, in epoch milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_run_at: Option<i64>,
+    /// This account made it, so may edit it.
+    #[serde(default)]
+    pub can_edit: bool,
+}
+
+fn default_folder_automation_dto_active() -> bool {
+    true
+}
+
+/// Someone who owns or wrote in a folder's chats, and in how many.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderParticipantDto {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub count: i64,
+    /// The signed-in account.
+    #[serde(default)]
+    pub you: bool,
+}
+
+/// A tag on a folder's chats, and on how many.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderTagCountDto {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub count: i64,
+}
+
+/// Reply to `folders.overview`: what a folder's page shows beside its
+/// settings. A list the server does not offer (an older server, automations
+/// turned off or not allowed) is empty and its flag false.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderOverview {
+    pub folder_id: String,
+    #[serde(default)]
+    pub automations_available: bool,
+    #[serde(default)]
+    pub automations: Vec<FolderAutomationDto>,
+    #[serde(default)]
+    pub participants_available: bool,
+    #[serde(default)]
+    pub participants: Vec<FolderParticipantDto>,
+    #[serde(default)]
+    pub tags_available: bool,
+    #[serde(default)]
+    pub tags: Vec<FolderTagCountDto>,
 }
 
 /// One of the icons a folder may take.
@@ -12800,6 +12890,224 @@ pub struct AboutInfo {
     pub github_sponsors_url: String,
 }
 
+/// Which way chat messages read (Open WebUI's `chatDirection`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChatTextDirectionDto {
+    /// Each message as its own text reads.
+    #[serde(rename = "auto")]
+    Auto,
+    #[serde(rename = "leftToRight")]
+    LeftToRight,
+    #[serde(rename = "rightToLeft")]
+    RightToLeft,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// The signed-in Open WebUI account's Interface settings that Conduit acts
+/// on, kept in its settings on the server (`ui`), so they follow the account
+/// to the web and the phone. Each is the account's own value, else the
+/// server's default for every user, else Open WebUI's. Reply to
+/// `settings.interface` and `settings.setInterface`;
+/// `settings.interfaceChanged` follows a change from any window.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InterfaceSettingsDto {
+    /// An Open WebUI account is signed in, so these apply.
+    #[serde(default)]
+    pub available: bool,
+    #[serde(default = "default_interface_settings_dto_title_auto_generate")]
+    pub title_auto_generate: bool,
+    #[serde(default = "default_interface_settings_dto_auto_follow_ups")]
+    pub auto_follow_ups: bool,
+    #[serde(default = "default_interface_settings_dto_auto_tags")]
+    pub auto_tags: bool,
+    /// The transcript follows an answer as it is written.
+    #[serde(default = "default_interface_settings_dto_scroll_on_response_generation")]
+    pub scroll_on_response_generation: bool,
+    /// Showing another version of a message goes to the chat's end.
+    #[serde(default = "default_interface_settings_dto_scroll_on_branch_change")]
+    pub scroll_on_branch_change: bool,
+    /// Your messages sit in bubbles; off, every message runs the column's
+    /// width under its author's name.
+    #[serde(default = "default_interface_settings_dto_chat_bubble")]
+    pub chat_bubble: bool,
+    /// The transcript and composer use the window's width.
+    #[serde(default)]
+    pub widescreen_mode: bool,
+    /// Your messages are signed with your name rather than "You".
+    #[serde(default)]
+    pub show_username: bool,
+    #[serde(default = "default_interface_settings_dto_chat_direction")]
+    pub chat_direction: ChatTextDirectionDto,
+    #[serde(default = "default_interface_settings_dto_render_markdown_in_user_messages")]
+    pub render_markdown_in_user_messages: bool,
+    #[serde(default)]
+    pub collapse_code_blocks: bool,
+    /// Collapsible sections (reasoning, tool calls, `<details>`) start
+    /// open.
+    #[serde(default)]
+    pub expand_details: bool,
+    /// Copy puts the formatted answer on the clipboard (HTML beside the
+    /// text where the system keeps both); off, plain text.
+    #[serde(default)]
+    pub copy_formatted: bool,
+    /// A finished answer is copied to the clipboard.
+    #[serde(default)]
+    pub response_auto_copy: bool,
+    /// Pasting more than `pastedTextCharacterLimit` characters attaches
+    /// them as a file.
+    #[serde(default)]
+    pub large_text_as_file: bool,
+    #[serde(default = "default_interface_settings_dto_pasted_text_character_limit")]
+    pub pasted_text_character_limit: i64,
+    /// Attached pictures are scaled down to fit the size below before they
+    /// upload (the server may set a limit of its own as well).
+    #[serde(default)]
+    pub image_compression: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_compression_width: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_compression_height: Option<i64>,
+    #[serde(default = "default_interface_settings_dto_image_compression_in_channels")]
+    pub image_compression_in_channels: bool,
+    /// A finished answer is read aloud.
+    #[serde(default)]
+    pub response_auto_playback: bool,
+    /// Dictation sends the message once it ends.
+    #[serde(default)]
+    pub speech_auto_send: bool,
+}
+
+impl Default for InterfaceSettingsDto {
+    fn default() -> Self {
+        Self {
+            available: Default::default(),
+            title_auto_generate: default_interface_settings_dto_title_auto_generate(),
+            auto_follow_ups: default_interface_settings_dto_auto_follow_ups(),
+            auto_tags: default_interface_settings_dto_auto_tags(),
+            scroll_on_response_generation:
+                default_interface_settings_dto_scroll_on_response_generation(),
+            scroll_on_branch_change: default_interface_settings_dto_scroll_on_branch_change(),
+            chat_bubble: default_interface_settings_dto_chat_bubble(),
+            widescreen_mode: Default::default(),
+            show_username: Default::default(),
+            chat_direction: default_interface_settings_dto_chat_direction(),
+            render_markdown_in_user_messages:
+                default_interface_settings_dto_render_markdown_in_user_messages(),
+            collapse_code_blocks: Default::default(),
+            expand_details: Default::default(),
+            copy_formatted: Default::default(),
+            response_auto_copy: Default::default(),
+            large_text_as_file: Default::default(),
+            pasted_text_character_limit: default_interface_settings_dto_pasted_text_character_limit(
+            ),
+            image_compression: Default::default(),
+            image_compression_width: None,
+            image_compression_height: None,
+            image_compression_in_channels:
+                default_interface_settings_dto_image_compression_in_channels(),
+            response_auto_playback: Default::default(),
+            speech_auto_send: Default::default(),
+        }
+    }
+}
+
+fn default_interface_settings_dto_title_auto_generate() -> bool {
+    true
+}
+
+fn default_interface_settings_dto_auto_follow_ups() -> bool {
+    true
+}
+
+fn default_interface_settings_dto_auto_tags() -> bool {
+    true
+}
+
+fn default_interface_settings_dto_scroll_on_response_generation() -> bool {
+    true
+}
+
+fn default_interface_settings_dto_scroll_on_branch_change() -> bool {
+    true
+}
+
+fn default_interface_settings_dto_chat_bubble() -> bool {
+    true
+}
+
+fn default_interface_settings_dto_chat_direction() -> ChatTextDirectionDto {
+    ChatTextDirectionDto::Auto
+}
+
+fn default_interface_settings_dto_render_markdown_in_user_messages() -> bool {
+    true
+}
+
+fn default_interface_settings_dto_pasted_text_character_limit() -> i64 {
+    1000
+}
+
+fn default_interface_settings_dto_image_compression_in_channels() -> bool {
+    true
+}
+
+/// Params for `settings.setInterface`: a null field is left alone. A size
+/// is written as a pair: `imageCompressionWidth` and
+/// `imageCompressionHeight` go together when `setImageCompressionSize`, a
+/// null side being no limit.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct InterfaceSettingsPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_auto_generate: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_follow_ups: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_tags: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scroll_on_response_generation: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scroll_on_branch_change: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_bubble: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub widescreen_mode: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_username: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_direction: Option<ChatTextDirectionDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub render_markdown_in_user_messages: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collapse_code_blocks: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expand_details: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_formatted: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response_auto_copy: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub large_text_as_file: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_compression: Option<bool>,
+    #[serde(default)]
+    pub set_image_compression_size: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_compression_width: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_compression_height: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_compression_in_channels: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response_auto_playback: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speech_auto_send: Option<bool>,
+}
+
 /// Where a reading is: the phone's `TtsPlaybackStatus`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SpeechStatus {
@@ -16292,6 +16600,30 @@ pub mod methods {
         type Result = super::AccountSettingsDto;
     }
 
+    /// The Open WebUI account's Interface settings kept on its server (auto-
+    /// generation, display, rendering, copying, input and voice switches);
+    /// `settings.interfaceChanged` follows a change.
+    ///
+    /// `settings.interface`: no params -> InterfaceSettingsDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct SettingsInterface;
+
+    impl RpcMethod for SettingsInterface {
+        const NAME: &'static str = "settings.interface";
+        type Params = NoParams;
+        type Result = super::InterfaceSettingsDto;
+    }
+
+    /// `settings.setInterface`: InterfaceSettingsPatch -> InterfaceSettingsDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct SettingsSetInterface;
+
+    impl RpcMethod for SettingsSetInterface {
+        const NAME: &'static str = "settings.setInterface";
+        type Params = super::InterfaceSettingsPatch;
+        type Result = super::InterfaceSettingsDto;
+    }
+
     /// A model's own system prompt on the server (Prompt Overrides).
     ///
     /// `settings.modelPrompt`: ModelPromptRef -> ModelPrompt.
@@ -17067,6 +17399,19 @@ pub mod methods {
         const NAME: &'static str = "folders.draftModel";
         type Params = super::FolderRef;
         type Result = super::FolderDraftModel;
+    }
+
+    /// What a folder's page shows beside its settings: its automations, the
+    /// people in its chats and its tags, each with counts.
+    ///
+    /// `folders.overview`: FolderRef -> FolderOverview.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct FoldersOverview;
+
+    impl RpcMethod for FoldersOverview {
+        const NAME: &'static str = "folders.overview";
+        type Params = super::FolderRef;
+        type Result = super::FolderOverview;
     }
 
     /// Pins or unpins it.
@@ -21161,6 +21506,16 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("AccountSettingsDto"),
     },
     MethodSpec {
+        name: "settings.interface",
+        params: None,
+        result: Some("InterfaceSettingsDto"),
+    },
+    MethodSpec {
+        name: "settings.setInterface",
+        params: Some("InterfaceSettingsPatch"),
+        result: Some("InterfaceSettingsDto"),
+    },
+    MethodSpec {
         name: "settings.modelPrompt",
         params: Some("ModelPromptRef"),
         result: Some("ModelPrompt"),
@@ -21489,6 +21844,11 @@ pub const METHODS: &[MethodSpec] = &[
         name: "folders.draftModel",
         params: Some("FolderRef"),
         result: Some("FolderDraftModel"),
+    },
+    MethodSpec {
+        name: "folders.overview",
+        params: Some("FolderRef"),
+        result: Some("FolderOverview"),
     },
     MethodSpec {
         name: "chats.setPinned",
@@ -23198,6 +23558,9 @@ pub mod events {
     /// Core's `AppSettings` changed, from any window or the daemon itself.
     /// No payload; `settings.get` says what they are now.
     pub const SETTINGS_CHANGED: &str = "settings.changed";
+    /// The account's Interface settings changed from a window. No payload;
+    /// `settings.interface` says what they are now.
+    pub const SETTINGS_INTERFACE_CHANGED: &str = "settings.interfaceChanged";
     /// The notification settings changed (`notifications.get` says how), from
     /// any window, the server's mirror or the daemon itself. No payload.
     pub const NOTIFICATIONS_CHANGED: &str = "notifications.changed";
@@ -23420,6 +23783,11 @@ pub const EVENTS: &[EventSpec] = &[
     },
     EventSpec {
         name: "settings.changed",
+        payload: None,
+        scoped: false,
+    },
+    EventSpec {
+        name: "settings.interfaceChanged",
         payload: None,
         scoped: false,
     },
@@ -23679,6 +24047,11 @@ pub enum Event {
     ///
     /// `settings.changed`.
     SettingsChanged,
+    /// The account's Interface settings changed from a window. No payload;
+    /// `settings.interface` says what they are now.
+    ///
+    /// `settings.interfaceChanged`.
+    SettingsInterfaceChanged,
     /// The notification settings changed (`notifications.get` says how), from
     /// any window, the server's mirror or the daemon itself. No payload.
     ///
@@ -23835,6 +24208,7 @@ impl Event {
             }
             events::TERMINAL_CHANGED => Self::TerminalChanged(serde_json::from_value(payload)?),
             events::SETTINGS_CHANGED => Self::SettingsChanged,
+            events::SETTINGS_INTERFACE_CHANGED => Self::SettingsInterfaceChanged,
             events::NOTIFICATIONS_CHANGED => Self::NotificationsChanged,
             events::NOTIFICATIONS_ANSWERED => {
                 Self::NotificationsAnswered(serde_json::from_value(payload)?)
@@ -23911,6 +24285,7 @@ impl Event {
             Self::TerminalDisplayFile(_) => events::TERMINAL_DISPLAY_FILE,
             Self::TerminalChanged(_) => events::TERMINAL_CHANGED,
             Self::SettingsChanged => events::SETTINGS_CHANGED,
+            Self::SettingsInterfaceChanged => events::SETTINGS_INTERFACE_CHANGED,
             Self::NotificationsChanged => events::NOTIFICATIONS_CHANGED,
             Self::NotificationsAnswered(_) => events::NOTIFICATIONS_ANSWERED,
             Self::QueueChanged(_) => events::QUEUE_CHANGED,
@@ -23988,6 +24363,7 @@ impl Event {
             | Self::ModelsChanged
             | Self::AuthChanged
             | Self::SettingsChanged
+            | Self::SettingsInterfaceChanged
             | Self::NotificationsChanged
             | Self::CalendarChanged
             | Self::AutomationsChanged => Ok(serde_json::Value::Object(serde_json::Map::new())),
@@ -24228,15 +24604,19 @@ pub mod conformance {
         "ExternalAuthCompletion",
         "FetchUrl",
         "FetchedUrl",
+        "FolderAutomationDto",
         "FolderContents",
         "FolderCreated",
         "FolderDraftModel",
         "FolderIconChoice",
         "FolderKnowledgeItem",
         "FolderModelChoice",
+        "FolderOverview",
+        "FolderParticipantDto",
         "FolderRef",
         "FolderSettings",
         "FolderSummary",
+        "FolderTagCountDto",
         "FolderUpdate",
         "ForkChat",
         "GeneratedTitle",
@@ -24364,6 +24744,8 @@ pub mod conformance {
         "IntentChatsQuery",
         "IntentLink",
         "IntentLinkResult",
+        "InterfaceSettingsDto",
+        "InterfaceSettingsPatch",
         "KnowledgeList",
         "KnowledgeQuery",
         "KnowledgeSummary",
@@ -24922,15 +25304,19 @@ pub mod conformance {
             "ExternalAuthCompletion" => roundtrip::<super::ExternalAuthCompletion>(json),
             "FetchUrl" => roundtrip::<super::FetchUrl>(json),
             "FetchedUrl" => roundtrip::<super::FetchedUrl>(json),
+            "FolderAutomationDto" => roundtrip::<super::FolderAutomationDto>(json),
             "FolderContents" => roundtrip::<super::FolderContents>(json),
             "FolderCreated" => roundtrip::<super::FolderCreated>(json),
             "FolderDraftModel" => roundtrip::<super::FolderDraftModel>(json),
             "FolderIconChoice" => roundtrip::<super::FolderIconChoice>(json),
             "FolderKnowledgeItem" => roundtrip::<super::FolderKnowledgeItem>(json),
             "FolderModelChoice" => roundtrip::<super::FolderModelChoice>(json),
+            "FolderOverview" => roundtrip::<super::FolderOverview>(json),
+            "FolderParticipantDto" => roundtrip::<super::FolderParticipantDto>(json),
             "FolderRef" => roundtrip::<super::FolderRef>(json),
             "FolderSettings" => roundtrip::<super::FolderSettings>(json),
             "FolderSummary" => roundtrip::<super::FolderSummary>(json),
+            "FolderTagCountDto" => roundtrip::<super::FolderTagCountDto>(json),
             "FolderUpdate" => roundtrip::<super::FolderUpdate>(json),
             "ForkChat" => roundtrip::<super::ForkChat>(json),
             "GeneratedTitle" => roundtrip::<super::GeneratedTitle>(json),
@@ -25060,6 +25446,8 @@ pub mod conformance {
             "IntentChatsQuery" => roundtrip::<super::IntentChatsQuery>(json),
             "IntentLink" => roundtrip::<super::IntentLink>(json),
             "IntentLinkResult" => roundtrip::<super::IntentLinkResult>(json),
+            "InterfaceSettingsDto" => roundtrip::<super::InterfaceSettingsDto>(json),
+            "InterfaceSettingsPatch" => roundtrip::<super::InterfaceSettingsPatch>(json),
             "KnowledgeList" => roundtrip::<super::KnowledgeList>(json),
             "KnowledgeQuery" => roundtrip::<super::KnowledgeQuery>(json),
             "KnowledgeSummary" => roundtrip::<super::KnowledgeSummary>(json),
