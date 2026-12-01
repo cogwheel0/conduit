@@ -740,7 +740,7 @@ void main() {
         serverId: 'server',
         accountId: 'account',
         readSettings: () async => _clone(settings),
-        writeSettings: (payload) async {
+        writeSettings: (payload, _) async {
           settings = _clone(payload);
           throw StateError('response lost after commit');
         },
@@ -968,7 +968,10 @@ final class _FakeSettingsServer {
     return _clone(settings);
   }
 
-  Future<void> write(Map<String, dynamic> payload) async {
+  Future<void> write(
+    Map<String, dynamic> payload,
+    Map<String, dynamic> edited,
+  ) async {
     writeCount++;
     lastPayload = _clone(payload);
     settings = _clone(payload);

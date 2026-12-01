@@ -2,6 +2,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/integrations/personal_connection_edits.dart';
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
+import 'package:conduit_core/models/openwebui_chat_settings.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -182,10 +183,112 @@ void main() {
     final ui = Map<String, dynamic>.of(inEffect['ui'] as Map<String, dynamic>)
       ..['notificationEnabled'] = true;
 
-    await api.updateUserSettings({...inEffect, 'ui': ui});
+    await api.updateUserSettings({...inEffect, 'ui': ui}, edited: inEffect);
 
     check(_storedUi(server))
         .deepEquals({'theme': 'dark', 'notificationEnabled': true});
+  });
+
+  test('a default that changes after the caller read is not stored as the '
+      "account's choice", () async {
+    final server = _server();
+    final api = _api(server);
+    final inEffect = await api.getUserSettings();
+    server.interfaceDefaults = {..._defaults, 'chatBubble': true};
+    final ui = Map<String, dynamic>.of(inEffect['ui'] as Map<String, dynamic>)
+      ..['notificationEnabled'] = true;
+
+    await api.updateUserSettings({...inEffect, 'ui': ui}, edited: inEffect);
+
+    check(_storedUi(server))
+        .deepEquals({'theme': 'dark', 'notificationEnabled': true});
+  });
+
+  test(
+    'a whole-settings write that drops a key resets the account value',
+    () async {
+      final server = _server();
+      (server.settings['ui'] as Map<String, dynamic>)['system'] = 'Mine.';
+      final api = _api(server);
+      final inEffect = await api.getUserSettings();
+      final ui = Map<String, dynamic>.of(inEffect['ui'] as Map<String, dynamic>)
+        ..remove('system');
+
+      await api.updateUserSettings({...inEffect, 'ui': ui}, edited: inEffect);
+
+      check(_storedUi(server)).deepEquals({'theme': 'dark'});
+    },
+  );
+
+  test('a model control pick keeps the default parameters in effect over '
+      'legacy root ones', () async {
+    final server = _server();
+    server.settings['params'] = <String, dynamic>{'temperature': 0.9};
+    final api = _api(server);
+
+    await api.updateUserModelControlChoice(
+      modelId: 'model-mine',
+      controlKey: 'effort',
+      value: 'high',
+    );
+
+    check(
+      openWebUiGlobalParamsFromSettings(
+        await api.getUserSettings(),
+      )!['temperature'],
+    ).equals(0.4);
+  });
+
+  test('a default parameter edit keeps the default parameters in effect over '
+      'legacy root ones, and returns them', () async {
+    final server = _server();
+    server.settings['params'] = <String, dynamic>{'temperature': 0.9};
+    final api = _api(server);
+
+    final document = await api.updateUserDefaultParams(
+      set: const <String, dynamic>{'top_p': 0.5},
+    );
+
+    final inEffect = openWebUiGlobalParamsFromSettings(
+      await api.getUserSettings(),
+    )!;
+    check(inEffect['temperature']).equals(0.4);
+    check(inEffect['top_p']).equals(0.5);
+    check(openWebUiGlobalParamsFromSettings(document)!['temperature'])
+        .equals(0.4);
+  });
+
+  test('a personal connection edit saved while another client changes the '
+      'list is not reported as rejected', () async {
+    final server = _server()..gateFirstPost();
+    final write = _api(server).editPersonalConnections(
+      PersonalConnectionKind.toolServer,
+      AddPersonalConnection(<String, dynamic>{
+        'url': 'https://mine.example.test',
+        'info': <String, dynamic>{'id': 'my-tools', 'name': 'My tools'},
+      }),
+    );
+    await server.postEntered.future;
+    final ui = server.settings['ui'] as Map<String, dynamic>;
+    ui['toolServers'] = <dynamic>[
+      ...ui['toolServers'] as List,
+      <String, dynamic>{
+        'url': 'https://other.example.test',
+        'info': <String, dynamic>{'id': 'other-tools', 'name': 'Other'},
+      },
+    ];
+    server.releasePost.complete();
+
+    final saved = await write;
+
+    check(saved.after.map((e) => e['info']['id']))
+        .deepEquals(['house-tools', 'my-tools']);
+    check(
+      effectivePersonalServerList(
+        saved.settings,
+        'toolServers',
+      ).map((e) => e['info']['id']),
+    ).deepEquals(['house-tools', 'my-tools', 'other-tools']);
   });
 
   test('a terminal selection stores the terminal list it changed and none of '

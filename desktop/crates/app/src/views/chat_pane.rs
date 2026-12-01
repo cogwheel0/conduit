@@ -1250,7 +1250,7 @@ impl ChatPane {
         let rpc = self.stores.connection.read(cx).rpc();
         let subscribe = self.subscribe_hook();
         let store = cx.new(|cx| ChatStore::new(rpc, subscribe, id.clone(), cx));
-        ActedAnswers::track(id, &store, cx);
+        crate::stores::chat::ActedAnswers::track(&store, cx);
         let switches = ComposerStore::switches_reader(self.composer_store.downgrade());
         store.update(cx, |s, _| s.set_switches(switches));
         let host = RowHost {
@@ -3075,10 +3075,7 @@ impl ChatPane {
         // Once per answer and words: a second window's telling, or one
         // replayed, has the same words; an answer resumed under its id has
         // new ones.
-        if !cx
-            .default_global::<ActedAnswers>()
-            .insert(&chat_id, &message_id, &text)
-        {
+        if !crate::stores::chat::ActedAnswers::insert(&chat_id, &message_id, &text, cx) {
             return;
         }
         if interface.response_auto_copy {
@@ -4340,58 +4337,6 @@ struct Waiting {
     chat_id: String,
     message_id: String,
     text: String,
-}
-
-/// The finished answers Auto-Copy and Auto-Playback acted on, by chat,
-/// answer and a hash of the words: a chat shown in two windows has two
-/// stores, and each tells the answer. A chat's are let go once no window
-/// has it open (its last store is released), as nothing tells its answers
-/// again until one opens it.
-#[derive(Default)]
-struct ActedAnswers(std::collections::HashMap<String, ActedInChat>);
-
-#[derive(Default)]
-struct ActedInChat {
-    /// The chat's stores, one per window that has it open.
-    stores: usize,
-    answers: std::collections::HashSet<(String, u64)>,
-}
-
-impl gpui_kit::Global for ActedAnswers {}
-
-impl ActedAnswers {
-    /// Counts `store`, of chat `chat_id`, until it is released.
-    fn track(chat_id: String, store: &Entity<ChatStore>, cx: &mut App) {
-        cx.default_global::<ActedAnswers>()
-            .0
-            .entry(chat_id.clone())
-            .or_default()
-            .stores += 1;
-        store.update(cx, |_, cx| {
-            cx.on_release(move |_, cx| {
-                let acted = &mut cx.default_global::<ActedAnswers>().0;
-                if let Some(chat) = acted.get_mut(&chat_id) {
-                    chat.stores = chat.stores.saturating_sub(1);
-                    if chat.stores == 0 {
-                        acted.remove(&chat_id);
-                    }
-                }
-            })
-            .detach();
-        });
-    }
-
-    /// Whether this answer and words are new (and now acted on).
-    fn insert(&mut self, chat_id: &str, message_id: &str, text: &str) -> bool {
-        use std::hash::{Hash, Hasher};
-        let mut words = std::collections::hash_map::DefaultHasher::new();
-        text.hash(&mut words);
-        self.0
-            .entry(chat_id.to_string())
-            .or_default()
-            .answers
-            .insert((message_id.to_string(), words.finish()))
-    }
 }
 
 /// The composer's place at the bottom of the chat column, with toasts and
@@ -7286,6 +7231,117 @@ mod tests {
                 vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
                 Some("Broad beans.")
             );
+        }
+
+        /// What Auto-Copy acted on follows a chat saved under a new id, and
+        /// is let go under that id once no window has it open.
+        #[gpui_kit::test]
+        fn a_saved_chats_acted_answers_are_let_go_under_its_new_id(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            daemon.returns::<methods::SettingsInterface>(conduit_protocol::InterfaceSettingsDto {
+                available: true,
+                response_auto_copy: true,
+                ..Default::default()
+            });
+            stores.interface.update(vcx, |s, cx| s.refresh(cx));
+            vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+            daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([asked("u1", 1)])));
+            let open = |vcx: &mut VisualTestContext, id: &str| {
+                stores.navigation.update(vcx, |n, cx| n.open(id, cx));
+                vcx.run_until_parked();
+                pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone())
+            };
+            let finishes = |store: &Entity<crate::stores::chat::ChatStore>,
+                            vcx: &mut VisualTestContext| {
+                store.update(vcx, |s, cx| {
+                    for event in [
+                        conduit_protocol::Event::TurnStarted(conduit_protocol::TurnStarted {
+                            companion_ids: vec![],
+                            chat_id: "chat-b".into(),
+                            message_id: "a1".into(),
+                            model: "k".into(),
+                        }),
+                        conduit_protocol::Event::TurnCompleted(conduit_protocol::TurnCompleted {
+                            chat_id: "chat-b".into(),
+                            message_id: "a1".into(),
+                            text: "Broad beans.".into(),
+                            reasoning: None,
+                            usage: None,
+                        }),
+                    ] {
+                        s.on_event(&event, cx);
+                    }
+                });
+                vcx.run_until_parked();
+            };
+            let store = open(vcx, "chat-a");
+            store.update(vcx, |s, cx| s.remap("chat-a", "chat-b", cx));
+            finishes(&store, vcx);
+            vcx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("Something else".into()));
+            drop(store);
+
+            open(vcx, "chat-c");
+            let store = open(vcx, "chat-b");
+            finishes(&store, vcx);
+            assert_eq!(
+                vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+                Some("Broad beans.")
+            );
+        }
+
+        /// A comparison's other answer waits for the read after its end
+        /// too, when the next turn starts first.
+        #[gpui_kit::test]
+        fn a_comparisons_other_answer_waits_for_its_read_past_the_next_turn(
+            cx: &mut TestAppContext,
+        ) {
+            let (daemon, _stores, pane, vcx, store) = auto_playback(
+                cx,
+                serde_json::json!([asked("u1", 1), answered("a1", "Broad beans.", 2)]),
+            );
+            daemon.returns::<methods::TurnsSend>(
+                serde_json::from_value(serde_json::json!({
+                    "chatId": "chat-a", "userMessageId": "u2", "assistantMessageId": "a2"
+                }))
+                .unwrap(),
+            );
+            pane.update_in(vcx, |p, window, cx| {
+                p.send_text("Which beans next?".into(), vec![], window, cx)
+            });
+            vcx.run_until_parked();
+            let stored = |b2: &str| {
+                chat_a(serde_json::json!([
+                    asked("u1", 1), answered("a1", "Broad beans.", 2),
+                    asked("u2", 3),
+                    {"id": "a2", "role": "assistant", "content": "Runners.", "timestampMs": 4,
+                        "model": "k", "versions": [
+                            {"id": "b2", "content": b2, "timestampMs": 4, "model": "k"}
+                        ]}
+                ]))
+            };
+            daemon.returns::<methods::ChatsGet>(stored("French"));
+            daemon.returns::<methods::SpeechToggle>(reading(0, None));
+            turn_ends(&store, "a2", &["b2"], "Runners.", vcx);
+            // The read after b2's end finds all of it, but answers only once
+            // the next turn has started.
+            daemon.returns::<methods::ChatsGet>(stored("French beans, then peas."));
+            let read = daemon.hold::<methods::ChatsGet>();
+            completes(&store, "b2", "French beans, then peas.", vcx);
+            store.update(vcx, |s, cx| {
+                s.on_event(
+                    &conduit_protocol::Event::TurnStarted(conduit_protocol::TurnStarted {
+                        companion_ids: vec![],
+                        chat_id: "chat-a".into(),
+                        message_id: "a3".into(),
+                        model: "k".into(),
+                    }),
+                    cx,
+                );
+            });
+            vcx.run_until_parked();
+            read.release();
+            vcx.run_until_parked();
+            assert_eq!(read_aloud(&daemon), ["a2", "b2"]);
         }
 
         /// An answer that finished waits for the read that follows its end,

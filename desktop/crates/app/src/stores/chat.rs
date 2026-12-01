@@ -545,6 +545,88 @@ struct ToldQueued(std::collections::HashSet<(String, String, QueuedState)>);
 
 impl gpui_kit::Global for ToldQueued {}
 
+/// The finished answers Auto-Copy and Auto-Playback acted on, by chat,
+/// answer and a hash of the words: a chat shown in two windows has two
+/// stores, and each tells the answer. A chat's are let go once no window
+/// has it open (its last tracked store is released), as nothing tells its
+/// answers again until one opens it. A store's chat is followed through
+/// [`ChatStore::remap`].
+#[derive(Default)]
+pub(crate) struct ActedAnswers {
+    chats: HashMap<String, ActedInChat>,
+    /// Each tracked store's chat.
+    stores: HashMap<gpui_kit::EntityId, String>,
+}
+
+#[derive(Default)]
+struct ActedInChat {
+    stores: usize,
+    answers: std::collections::HashSet<(String, u64)>,
+}
+
+impl gpui_kit::Global for ActedAnswers {}
+
+impl ActedAnswers {
+    /// Counts `store` for its chat until it is released.
+    pub(crate) fn track(store: &Entity<ChatStore>, cx: &mut App) {
+        let chat_id = store.read(cx).chat_id().to_string();
+        let key = store.entity_id();
+        let acted = cx.default_global::<ActedAnswers>();
+        acted.chats.entry(chat_id.clone()).or_default().stores += 1;
+        acted.stores.insert(key, chat_id);
+        store.update(cx, |_, cx| {
+            cx.on_release(move |_, cx| {
+                let acted = cx.default_global::<ActedAnswers>();
+                if let Some(chat_id) = acted.stores.remove(&key) {
+                    acted.leave(&chat_id);
+                }
+            })
+            .detach();
+        });
+    }
+
+    fn leave(&mut self, chat_id: &str) {
+        if let Some(chat) = self.chats.get_mut(chat_id) {
+            chat.stores = chat.stores.saturating_sub(1);
+            if chat.stores == 0 {
+                self.chats.remove(chat_id);
+            }
+        }
+    }
+
+    /// Store `key` now shows chat `to`: its count, and what was acted on in
+    /// its old chat, go with it.
+    fn remapped(key: gpui_kit::EntityId, to: &str, cx: &mut App) {
+        let acted = cx.default_global::<ActedAnswers>();
+        let Some(from) = acted.stores.get(&key).cloned().filter(|from| from != to) else {
+            return;
+        };
+        let answers = acted
+            .chats
+            .get(&from)
+            .map(|c| c.answers.clone())
+            .unwrap_or_default();
+        acted.leave(&from);
+        let chat = acted.chats.entry(to.to_string()).or_default();
+        chat.stores += 1;
+        chat.answers.extend(answers);
+        acted.stores.insert(key, to.to_string());
+    }
+
+    /// Whether this answer and words are new (and now acted on).
+    pub(crate) fn insert(chat_id: &str, message_id: &str, text: &str, cx: &mut App) -> bool {
+        use std::hash::{Hash, Hasher};
+        let mut words = std::collections::hash_map::DefaultHasher::new();
+        text.hash(&mut words);
+        cx.default_global::<ActedAnswers>()
+            .chats
+            .entry(chat_id.to_string())
+            .or_default()
+            .answers
+            .insert((message_id.to_string(), words.finish()))
+    }
+}
+
 /// The failed answers already told ([`ChatStoreEvent::AnswerFailed`]), for
 /// every chat store: a chat opened again gets its last turn replayed, and
 /// one shown in Quick Ask and the main window has two stores, yet a failure
@@ -1608,6 +1690,7 @@ impl ChatStore {
                 c.text = e.text.clone();
                 c.phase = LivePhase::Completed;
                 self.fetch(cx);
+                self.ended_at.insert(e.message_id.clone(), self.generation);
                 // Each answer of a comparison is told as it completes, as
                 // Open WebUI acts on each reply it finishes.
                 let text = e.text.clone();
@@ -1719,6 +1802,7 @@ impl ChatStore {
             return;
         }
         self.chat_id = to.to_string();
+        ActedAnswers::remapped(cx.entity_id(), to, cx);
         self.queue.chat_id = self.chat_id.clone();
         self.hermes.update(cx, |h, cx| h.remap(to, cx));
         self.resubscribe(cx);

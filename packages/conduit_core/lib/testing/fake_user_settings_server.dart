@@ -95,13 +95,15 @@ final class FakeUserSettingsServer implements HttpClientAdapter {
           current['ui'] = currentUi;
         }
         _accounts[key] = current;
-        if (_gatePost) {
-          _gatePost = false;
-          postEntered.complete();
-          await releasePost.future;
-        }
       }
-      var answer = _accounts[key]!;
+      // A POST answers with what it stored, whatever changes while its
+      // answer is held.
+      var answer = _clone(_accounts[key]!);
+      if (options.method == 'POST' && _gatePost) {
+        _gatePost = false;
+        postEntered.complete();
+        await releasePost.future;
+      }
       if (options.method == 'GET' &&
           interfaceDefaults.isNotEmpty &&
           options.queryParameters['raw']?.toString() != 'true') {

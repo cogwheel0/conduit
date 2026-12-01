@@ -23,9 +23,11 @@ void main() {
         throwsA(isA<DioException>()),
       );
       await expectLater(
-        api.updateUserSettings(const <String, dynamic>{
-          'ui': <String, dynamic>{},
-        }, authSnapshot: staleSnapshot),
+        api.updateUserSettings(
+          const <String, dynamic>{'ui': <String, dynamic>{}},
+          edited: const <String, dynamic>{},
+          authSnapshot: staleSnapshot,
+        ),
         throwsA(isA<DioException>()),
       );
 
@@ -63,12 +65,10 @@ void main() {
         ]);
 
         // The prompt: its own settings, the write, the settings in effect.
-        // The terminal: the settings in effect, then, to save, those and its
-        // own settings again, and the write.
+        // The terminal: the settings in effect it edits, its own, the write.
         expect(adapter.requestMethods, <String>[
           'GET',
           'POST',
-          'GET',
           'GET',
           'GET',
           'GET',

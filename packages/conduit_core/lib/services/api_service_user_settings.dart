@@ -52,23 +52,47 @@ mixin _UserSettingsApi on _ApiServiceBase {
     return data is Map<String, dynamic> ? data : <String, dynamic>{};
   }
 
-  /// Saves [settings], a change made to the settings [getUserSettings]
-  /// read, as a change to the account's own: the `ui` keys the change
-  /// touched are written over the account's own settings, so none of the
-  /// server's Interface defaults that read filled in is stored as the
-  /// account's choice. Call it inside [serializeUserSettingsMutation], after
-  /// that read.
+  /// Saves [settings], made by editing [edited] (the settings as
+  /// [getUserSettings] read them, the server's Interface defaults merged
+  /// in), as a change to the account's own: only the `ui` keys the edit
+  /// touched are written, so none of the defaults that read filled in is
+  /// stored as the account's choice. Call it inside
+  /// [serializeUserSettingsMutation], after that read.
   Future<void> updateUserSettings(
     Map<String, dynamic> settings, {
+    required Map<String, dynamic> edited,
     ApiAuthSnapshot? authSnapshot,
   }) async {
-    final inEffect = await getUserSettings(authSnapshot: authSnapshot);
     final own = await getRawUserSettings(authSnapshot: authSnapshot);
     _traceApi('Updating user settings');
     await _postUserSettings(
-      _ownSettingsWithChange(own: own, inEffect: inEffect, changed: settings),
+      _ownSettingsWithChange(own: own, inEffect: edited, changed: settings),
       authSnapshot: authSnapshot,
     );
+  }
+
+  /// [own] (the account's raw settings) with `ui.params` set to what an edit
+  /// of the default parameters starts from: the account's own, else the
+  /// legacy root `params` while those are the ones in effect. When the
+  /// server's defaults hold `ui.params`, those are in effect instead, and
+  /// the edit starts empty so that they stay inherited.
+  Future<Map<String, dynamic>> _withParamsToEdit(
+    Map<String, dynamic> own,
+    ApiAuthSnapshot? authSnapshot,
+  ) async {
+    final ui = _coerceJsonMap(own['ui']) ?? <String, dynamic>{};
+    if (_coerceJsonMap(ui['params']) != null ||
+        _coerceJsonMap(own['params']) == null) {
+      return own;
+    }
+    final inEffect = await getUserSettings(authSnapshot: authSnapshot);
+    if (_coerceJsonMap(_coerceJsonMap(inEffect['ui'])?['params']) == null) {
+      return own;
+    }
+    return {
+      ...own,
+      'ui': {...ui, 'params': <String, dynamic>{}},
+    };
   }
 
   /// The settings in effect after a write: the response holds only the
@@ -257,7 +281,10 @@ mixin _UserSettingsApi on _ApiServiceBase {
     final authSnapshot = captureAuthSnapshot();
     return serializeUserSettingsMutation(() async {
       final settings = _deepCloneJsonMap(
-        await getRawUserSettings(authSnapshot: authSnapshot),
+        await _withParamsToEdit(
+          await getRawUserSettings(authSnapshot: authSnapshot),
+          authSnapshot,
+        ),
       );
       final ui = _coerceJsonMap(settings['ui']) ?? <String, dynamic>{};
       // The defaults as they apply now, as the reader resolves them
@@ -277,7 +304,7 @@ mixin _UserSettingsApi on _ApiServiceBase {
         settings,
         authSnapshot: authSnapshot,
       );
-      return _coerceResponseMap(response.data) ?? settings;
+      return _settingsInEffectAfterWrite(response, authSnapshot);
     });
   }
 
@@ -323,8 +350,14 @@ mixin _UserSettingsApi on _ApiServiceBase {
         settings,
         authSnapshot: snapshot,
       );
+      // Whether the server kept the edit is decided by what it stored, its
+      // answer; the read after it can already hold another client's change.
+      final stored = _coerceResponseMap(response.data);
       final canonical = await _settingsInEffectAfterWrite(response, snapshot);
-      final after = effectivePersonalServerList(canonical, kind.settingsKey);
+      final after = effectivePersonalServerList(
+        stored ?? canonical,
+        kind.settingsKey,
+      );
       if (!const DeepCollectionEquality().equals(after, result.list)) {
         throw PersonalConnectionsWriteRejected(kind);
       }
@@ -370,7 +403,12 @@ mixin _UserSettingsApi on _ApiServiceBase {
     final authSnapshot = captureAuthSnapshot();
     return serializeUserSettingsMutation(() async {
       final settings = settingsWithModelControlChoice(
-        _deepCloneJsonMap(await getRawUserSettings(authSnapshot: authSnapshot)),
+        _deepCloneJsonMap(
+          await _withParamsToEdit(
+            await getRawUserSettings(authSnapshot: authSnapshot),
+            authSnapshot,
+          ),
+        ),
         modelId: modelId,
         controlKey: controlKey,
         value: value,
@@ -477,11 +515,12 @@ mixin _UserSettingsApi on _ApiServiceBase {
   /// [changed], made to the settings [inEffect] (the server's Interface
   /// defaults merged into `ui`), as a change to the account's [own] settings:
   /// the `ui` keys whose value [changed] gives differently are written over
-  /// [own]'s, a key it dropped is dropped, and every other key stays as the
+  /// [own]'s, one it dropped is reset, and every other key stays as the
   /// account has it. Root keys, which the server never merges, are [changed]'s.
   ///
   /// When nothing is merged in (an older server, or no defaults), this is
-  /// [changed] itself.
+  /// [changed] itself, a dropped key sent as null (which a server before
+  /// Open WebUI 0.11.4 stores as it is, and readers take as unset).
   Map<String, dynamic> _ownSettingsWithChange({
     required Map<String, dynamic> own,
     required Map<String, dynamic> inEffect,
@@ -495,8 +534,10 @@ mixin _UserSettingsApi on _ApiServiceBase {
     final ui = _deepCloneJsonMap(
       _coerceJsonMap(own['ui']) ?? <String, dynamic>{},
     );
+    // A dropped key is sent as null: Open WebUI patches `ui` key by key and
+    // keeps one left out, and resets one sent as null.
     for (final key in inEffectUi.keys) {
-      if (!changedUi.containsKey(key)) ui.remove(key);
+      if (!changedUi.containsKey(key) && ui.containsKey(key)) ui[key] = null;
     }
     changedUi.forEach((key, value) {
       if (!inEffectUi.containsKey(key) ||
