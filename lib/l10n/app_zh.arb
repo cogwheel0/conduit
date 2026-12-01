@@ -5376,5 +5376,6 @@
   "loadSvgPreview": "加载 SVG 预览",
   "@loadSvgPreview": {
     "description": "Button that loads the preview of an SVG code block."
-  }
+  },
+  "hermesFilesOnlyInHermesChats": "Hermes 只在它自己的聊天中接受文件。"
 }

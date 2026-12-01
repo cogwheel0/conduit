@@ -19,6 +19,7 @@ import '../../features/chat/services/file_attachment_service.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
@@ -1306,8 +1307,12 @@ class MediaUploadController {
       throw const NativeShareDurableOwnershipUnavailable();
     }
     if (selectedModel != null && isHermesModel(selectedModel)) {
+      // An Open WebUI (or any other server's) chat is pushed with its
+      // messages' files: refused before anything of the file is read.
+      _throwIfHermesFilesRefusedHere();
       await _localAttachmentPreparationLock.synchronized(() async {
         _throwIfOperationNotActive(filePath, inflight);
+        _throwIfHermesFilesRefusedHere();
         // A local attachment must never fall through to a different backend
         // after a model switch: it may contain private bytes intended only for
         // the selected Hermes connection.
@@ -2429,6 +2434,12 @@ class MediaUploadController {
     // newly re-staged image that happens to reuse the same pathname.
   }
 
+  void _throwIfHermesFilesRefusedHere() {
+    if (!hermesFilesAllowedInChat(_ref.read(activeConversationProvider)?.id)) {
+      throw const HermesFilesOnlyInHermesChatsException();
+    }
+  }
+
   void _updatePreparedHermesState({
     required String filePath,
     required String fileName,
@@ -2440,18 +2451,21 @@ class MediaUploadController {
   }) {
     final existing = _ownedAttachment(filePath, inflight);
     if (existing == null) return;
+    // Prepared for Hermes, it goes to Hermes or nowhere.
     _updateAttachmentIfOwned(
       filePath,
       inflight,
-      FileUploadState(
-        file: existing.file,
-        fileName: fileName,
-        fileSize: fileSize,
-        progress: 1,
-        status: FileUploadStatus.completed,
-        fileId: fileId,
-        isImage: isImage,
-        base64DataUrl: base64DataUrl,
+      markHermesFile(
+        FileUploadState(
+          file: existing.file,
+          fileName: fileName,
+          fileSize: fileSize,
+          progress: 1,
+          status: FileUploadStatus.completed,
+          fileId: fileId,
+          isImage: isImage,
+          base64DataUrl: base64DataUrl,
+        ),
       ),
     );
   }

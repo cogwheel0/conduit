@@ -12171,5 +12171,9 @@
   "loadSvgPreview": "Load SVG preview",
   "@loadSvgPreview": {
     "description": "Button that loads the preview of an SVG code block."
+  },
+  "hermesFilesOnlyInHermesChats": "Hermes takes files only in its own chats.",
+  "@hermesFilesOnlyInHermesChats": {
+    "description": "Notice when files are attached (picker, camera, photos, paste, share, or a draft sent) for a Hermes model in a chat that is not a Hermes chat of its own, such as an Open WebUI chat: that chat is stored on its server with its files, so the files are refused. 'Hermes' is a product name; keep it."
   }
 }

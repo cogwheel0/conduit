@@ -9976,5 +9976,6 @@
   "loadSvgPreview": "Wczytaj podgląd SVG",
   "@loadSvgPreview": {
     "description": "Button that loads the preview of an SVG code block."
-  }
+  },
+  "hermesFilesOnlyInHermesChats": "Hermes przyjmuje pliki tylko we własnych czatach."
 }

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1128,6 +1129,17 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
       // the edit, to send once the backend is signed in or set up.
       keepEditing = true;
       if (mounted) showChatBackendNotReady(context, error.reason);
+    } on HermesFilesOnlyInHermesChatsException {
+      // Refused before the transcript changed: the message's files were
+      // given to Hermes, and this chat's server would keep them again.
+      keepEditing = true;
+      if (mounted) {
+        AdaptiveSnackBar.show(
+          context,
+          message: AppLocalizations.of(context)!.hermesFilesOnlyInHermesChats,
+          type: AdaptiveSnackBarType.error,
+        );
+      }
     } on LibreChatReplyRunningException {
       keepEditing = true;
       if (mounted) {

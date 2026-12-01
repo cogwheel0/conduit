@@ -76,6 +76,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
@@ -796,6 +797,17 @@ class _FolderPageState extends ConsumerState<FolderPage> {
       return pendingSend;
     } on ChatBackendNotReadyException catch (error) {
       if (mounted) showChatBackendNotReady(context, error.reason);
+      return null;
+    } on HermesFilesOnlyInHermesChatsException {
+      // Refused before anything was written: files taken for Hermes go to
+      // Hermes or nowhere.
+      if (mounted) {
+        AdaptiveSnackBar.show(
+          context,
+          message: AppLocalizations.of(context)!.hermesFilesOnlyInHermesChats,
+          type: AdaptiveSnackBarType.error,
+        );
+      }
       return null;
     } catch (e, stackTrace) {
       // durableSend adds an optimistic streaming placeholder before its

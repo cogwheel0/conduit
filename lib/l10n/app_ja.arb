@@ -7198,5 +7198,6 @@
   "loadSvgPreview": "SVG プレビューを読み込む",
   "@loadSvgPreview": {
     "description": "Button that loads the preview of an SVG code block."
-  }
+  },
+  "hermesFilesOnlyInHermesChats": "Hermes がファイルを受け付けるのは、Hermes 自身のチャットだけです。"
 }

@@ -7504,5 +7504,6 @@
   "loadSvgPreview": "Načíst náhled SVG",
   "@loadSvgPreview": {
     "description": "Button that loads the preview of an SVG code block."
-  }
+  },
+  "hermesFilesOnlyInHermesChats": "Hermes přijímá soubory jen ve svých vlastních chatech."
 }
