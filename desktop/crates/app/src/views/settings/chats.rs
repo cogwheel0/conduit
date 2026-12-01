@@ -460,6 +460,11 @@ impl ChatsPane {
                     .filter(|a| !inline.contains(a))
                     .cloned(),
             );
+            // Share… is not offered where there is no Share menu.
+            order.retain(|id| {
+                crate::shell::share::OFFERED
+                    || id != crate::views::chat::actions::MessageAction::Share.id()
+            });
             for (i, id) in order.iter().enumerate() {
                 let on = inline.contains(id);
                 let label = Self::action_label(id, l10n);

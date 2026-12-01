@@ -8,6 +8,11 @@
 
 use gpui_kit::{App, Pixels, Point, Window};
 
+/// Whether Share… is offered: only the Mac has a system Share menu to show,
+/// so on Windows and Linux no Share… is offered anywhere (a message's, a
+/// chat link's, an image's, or in Settings).
+pub const OFFERED: bool = cfg!(target_os = "macos");
+
 /// What a share hands over: plain text, or a link (which services such as
 /// Messages and Mail treat as one).
 #[derive(Clone, Debug, PartialEq, Eq)]

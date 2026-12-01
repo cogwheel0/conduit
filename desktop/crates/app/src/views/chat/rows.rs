@@ -101,18 +101,16 @@ pub struct RowHost {
 }
 
 impl RowHost {
-    /// The models on offer, by id and name (Regenerate With).
+    /// The models Regenerate With offers, by id and name.
     pub fn models(&self, cx: &App) -> Vec<(String, String)> {
         self.composer
             .as_ref()
             .and_then(WeakEntity::upgrade)
             .and_then(|c| {
-                c.read(cx).models.as_ref().map(|m| {
-                    m.models
-                        .iter()
-                        .map(|m| (m.id.clone(), m.name.clone()))
-                        .collect()
-                })
+                c.read(cx)
+                    .models
+                    .as_ref()
+                    .map(crate::stores::composer::regenerate_with_models)
             })
             .unwrap_or_default()
     }
@@ -206,7 +204,11 @@ pub struct RateAnswer {
 #[derive(Clone, Debug, PartialEq, gpui_kit::Action)]
 #[action(namespace = conduit_chat, no_json)]
 pub struct CopyAnswerMarkdown {
+    /// What is copied when `stored` has no words of its own.
     pub markdown: String,
+    /// The answer whose words as stored are copied, by its chat's store and
+    /// its id; none copies `markdown` as it is (an error's details).
+    pub stored: Option<(WeakEntity<ChatStore>, String)>,
     pub pane: Option<WeakEntity<ChatPane>>,
     pub quick_ask: Option<WeakEntity<QuickAskView>>,
 }
@@ -226,7 +228,13 @@ pub fn register_actions(cx: &mut App) {
             (None, Some(q)) => RowSink::QuickAsk(q.clone()),
             (None, None) => RowSink::None,
         };
-        copy_text(&a.markdown, &sink, cx);
+        let Some((store, target)) = &a.stored else {
+            copy_text(&a.markdown, &sink, cx);
+            return;
+        };
+        super::actions::with_stored_text(store, target, a.markdown.clone(), cx, move |text, cx| {
+            cx.update(|cx| copy_text(&text, &sink, cx));
+        });
     });
 }
 
@@ -371,7 +379,11 @@ impl AnswerActions {
         {
             available.push(A::SaveAsNote);
         }
-        if error.is_none() && !answer_markdown(item).is_empty() && !item.streaming {
+        if crate::shell::share::OFFERED
+            && error.is_none()
+            && !answer_markdown(item).is_empty()
+            && !item.streaming
+        {
             available.push(A::Share);
         }
         if pane && ab.delete_messages && stored && flags.can_branch {
@@ -1687,9 +1699,12 @@ impl AssistantRow {
                                     rating: value,
                                 })
                             };
-                            let copy = |markdown: String| -> Box<dyn gpui_kit::Action> {
+                            let copy = |markdown: String,
+                                        stored: Option<(WeakEntity<ChatStore>, String)>|
+                             -> Box<dyn gpui_kit::Action> {
                                 Box::new(CopyAnswerMarkdown {
                                     markdown,
+                                    stored,
                                     pane: pane.clone(),
                                     quick_ask: quick_ask.clone(),
                                 })
@@ -1718,10 +1733,11 @@ impl AssistantRow {
                                 menu = menu.separator();
                             }
                             if let Some((label, error)) = &copy_error {
-                                menu = menu.menu(label.clone(), copy(error.clone()));
+                                menu = menu.menu(label.clone(), copy(error.clone(), None));
                             }
                             if offer.copy_markdown {
-                                menu = menu.menu(copy_md.clone(), copy(markdown.clone()));
+                                let stored = Some((store.clone(), ctx.target.clone()));
+                                menu = menu.menu(copy_md.clone(), copy(markdown.clone(), stored));
                             }
                             if offer.rate {
                                 menu = menu
@@ -3267,14 +3283,16 @@ mod activity_tests {
             offer.copy_error.as_deref(),
             Some(l10n.desktop_something_went_wrong().as_str())
         );
-        // A finished answer keeps Copy, Read Aloud, Regenerate, Share and
-        // the rating; Quick Ask has no Read Aloud (no playback bar there).
+        // A finished answer keeps Copy, Read Aloud, Regenerate, Share (on
+        // the Mac, the only OS with a Share menu) and the rating; Quick Ask
+        // has no Read Aloud (no playback bar there).
         let finished = answer(vec![text], "High water is at");
         let offer = AnswerActions::of(&finished, &flags, true, &l10n);
-        assert_eq!(
-            offer.available,
-            vec![A::Copy, A::ReadAloud, A::Regenerate, A::Share]
-        );
+        let mut kept = vec![A::Copy, A::ReadAloud, A::Regenerate];
+        if cfg!(target_os = "macos") {
+            kept.push(A::Share);
+        }
+        assert_eq!(offer.available, kept);
         let quick = AnswerActions::of(&finished, &flags, false, &l10n);
         assert!(!quick.available.contains(&A::ReadAloud));
         assert!(offer.rate && offer.copy_markdown && offer.regenerate_with);
@@ -3402,6 +3420,45 @@ mod embed_tests {
             embeds: Some(sources.iter().map(|s| page(s)).collect()),
             ..empty_block(MessageBlockKind::Embeds)
         }]
+    }
+
+    /// Copy as Markdown copies the answer's words as stored, not as drawn
+    /// (escaped, its citations linked); an answer with none stored copies
+    /// what it shows.
+    #[gpui_kit::test]
+    fn copy_as_markdown_copies_the_stored_words(cx: &mut TestAppContext) {
+        cx.update(register_actions);
+        let daemon = FakeDaemon::new();
+        daemon.on::<conduit_protocol::methods::MessagesAnswerText>(|params| {
+            let text = (params["messageId"] == "a1").then_some("About $5 at the shop [1].");
+            Ok(serde_json::json!({ "text": text }))
+        });
+        let subscribe: Subscribe = Rc::new(|_, _| {});
+        let rpc = daemon.rpc();
+        let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+        let vcx = cx.add_empty_window();
+        let shown = "About \\$5 at the shop [1](conduit-cite:1).";
+        let copied = |target: &str, vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.update(|window, cx| {
+                window.dispatch_action(
+                    Box::new(CopyAnswerMarkdown {
+                        markdown: shown.into(),
+                        stored: Some((store.downgrade(), target.into())),
+                        pane: None,
+                        quick_ask: None,
+                    }),
+                    cx,
+                )
+            });
+            vcx.run_until_parked();
+            vcx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()))
+        };
+
+        assert_eq!(
+            copied("a1", vcx).as_deref(),
+            Some("About $5 at the shop [1].")
+        );
+        assert_eq!(copied("a2", vcx).as_deref(), Some(shown));
     }
 
     /// Edit again (↑ in the empty message box, or the Edit button) while

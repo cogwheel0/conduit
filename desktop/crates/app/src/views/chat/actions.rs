@@ -267,13 +267,18 @@ pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut A
             })
             .detach();
         }
-        RowCommand::Share(text) => {
-            crate::shell::share::share(
-                crate::shell::share::Shared::Text(text),
-                ctx.position,
-                window,
-                cx,
-            );
+        RowCommand::Share(shown) => {
+            let (handle, position) = (window.window_handle(), ctx.position);
+            with_stored_text(&ctx.store, &ctx.target, shown, cx, move |text, cx| {
+                let _ = handle.update(cx, |_, window, cx| {
+                    crate::shell::share::share(
+                        crate::shell::share::Shared::Text(text),
+                        position,
+                        window,
+                        cx,
+                    )
+                });
+            });
         }
         RowCommand::Delete => confirm_delete(ctx, window, cx),
         RowCommand::EditAnswer => {
@@ -321,6 +326,28 @@ pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut A
             });
         }
     }
+}
+
+/// Hands answer `target`'s words as stored (`messages.answerText`: its
+/// Markdown, not the drawn form, which escapes it and links its citations)
+/// to `then`; `shown` where none is stored (another backend's answer, or
+/// words split around tool calls).
+pub fn with_stored_text(
+    store: &WeakEntity<ChatStore>,
+    target: &str,
+    shown: String,
+    cx: &mut App,
+    then: impl FnOnce(String, &mut gpui_kit::AsyncApp) + 'static,
+) {
+    let read = store.update(cx, |s, cx| s.stored_answer_text(target, cx));
+    cx.spawn(async move |cx| {
+        let stored = match read {
+            Ok(read) => read.await,
+            Err(_) => None,
+        };
+        then(stored.unwrap_or(shown), cx);
+    })
+    .detach();
 }
 
 /// Delete…: says how many messages go (a question takes its answers with

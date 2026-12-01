@@ -471,16 +471,18 @@ impl Render for ImageViewer {
             .on_click(act(|s, _, cx| s.set_zoom(Zoom::Fit, cx)))
             .into_any_element()
         });
-        tools.push(
-            button(
-                "share",
-                IconName::Share,
-                l10n.desktop_image_viewer_share(),
-                None,
-            )
-            .on_click(act(|s, w, cx| s.share(w, cx)))
-            .into_any_element(),
-        );
+        if crate::shell::share::OFFERED {
+            tools.push(
+                button(
+                    "share",
+                    IconName::Share,
+                    l10n.desktop_image_viewer_share(),
+                    None,
+                )
+                .on_click(act(|s, w, cx| s.share(w, cx)))
+                .into_any_element(),
+            );
+        }
         tools.push(
             button(
                 "save",
