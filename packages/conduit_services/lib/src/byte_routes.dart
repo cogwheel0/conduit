@@ -349,18 +349,10 @@ final class ProtocolByteRoutes {
         'missing x-conduit-filename',
       );
     }
-    // A file held again: the copy it replaces is let go once it is held.
-    final String? replaces;
-    try {
-      final raw = request.headers['x-conduit-replaces'];
-      replaces = raw == null ? null : Uri.decodeComponent(raw);
-    } on Object {
-      return _problem(
-        400,
-        ConduitErrorCodes.invalidParams,
-        'x-conduit-replaces is not percent-encoded',
-      );
-    }
+    // The composer's file and which try of it: one copy is held per file.
+    final key = request.headers['x-conduit-hold-key'];
+    final sequence =
+        int.tryParse(request.headers['x-conduit-hold-sequence'] ?? '') ?? 0;
     ByteResponse tooLarge() => _problem(
       400,
       ConduitErrorCodes.invalidParams,
@@ -371,6 +363,15 @@ final class ProtocolByteRoutes {
     final length = int.tryParse(request.headers['content-length'] ?? '');
     if (length != null && length > HermesFilesService.largestFile) {
       return tooLarge();
+    }
+    // Bodies are read whole before a hold counts them: only so many at once.
+    final reading = length ?? HermesFilesService.largestFile;
+    if (!services.hermesFiles.startRead(reading)) {
+      return _problem(
+        400,
+        ConduitErrorCodes.invalidParams,
+        'too many files are waiting to go to Hermes',
+      );
     }
     try {
       // Nothing is read for a connection that takes no files, and the file
@@ -385,7 +386,8 @@ final class ProtocolByteRoutes {
         name: name,
         bytes: bytes,
         gateway: gateway,
-        replaces: replaces,
+        key: key,
+        sequence: sequence,
         contentType: request.headers['content-type'],
       );
       return ByteResponse(
@@ -410,6 +412,8 @@ final class ProtocolByteRoutes {
         'could not hold the file',
         failure: ByteFailure('hermes file failed', error, stack),
       );
+    } finally {
+      services.hermesFiles.endRead(reading);
     }
   }
 

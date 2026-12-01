@@ -165,14 +165,15 @@ impl HttpClient {
 
     /// `POST /hermes-files`: a file for a message to the Hermes gateway in
     /// use, held by the daemon on this computer, never sent to Open WebUI.
-    /// `replaces`: a file this one holds again, which the daemon lets go.
+    /// `hold`: the composer's key for the file and this try's number; the
+    /// daemon keeps one copy per key, the newest try's.
     pub async fn hermes_file(
         &self,
         name: &str,
         content_type: Option<&str>,
         body: Bytes,
         progress: Option<Progress>,
-        replaces: Option<&str>,
+        hold: Option<(&str, u32)>,
     ) -> Result<Value, RpcError> {
         self.post_file(
             routes::HERMES_FILES,
@@ -182,7 +183,7 @@ impl HttpClient {
             progress,
             1,
             None,
-            replaces,
+            hold,
         )
         .await
     }
@@ -197,7 +198,7 @@ impl HttpClient {
         progress: Option<Progress>,
         attempt: u32,
         channel: Option<&str>,
-        replaces: Option<&str>,
+        hold: Option<(&str, u32)>,
     ) -> Result<Value, RpcError> {
         let total = body.len() as u64;
         let sent = Arc::new(AtomicU64::new(0));
@@ -226,8 +227,10 @@ impl HttpClient {
         if let Some(channel) = channel {
             request = request.header("x-conduit-channel", channel);
         }
-        if let Some(replaces) = replaces {
-            request = request.header("x-conduit-replaces", encode_component(replaces));
+        if let Some((key, try_)) = hold {
+            request = request
+                .header("x-conduit-hold-key", encode_component(key))
+                .header("x-conduit-hold-sequence", try_);
         }
         let response = request.send().await.map_err(transport)?;
         let status = response.status();

@@ -12314,8 +12314,10 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// its files and images to the gateway, through
   /// [ConduitHttpRoutes.hermesFiles], never to Open WebUI. Whatever model
   /// is selected: a Hermes agent named with `@` goes there too. False
-  /// for the API server and an older gateway, which take no files here.
-  public var hermesFiles: Bool
+  /// for the API server and an older gateway, which take no files here;
+  /// null while the gateway has not said (not reached yet, or a model
+  /// whose options do not wait for it): ask again.
+  public var hermesFiles: Bool?
   /// Image extensions (with the dot, lower case) the composer turns into a
   /// JPEG before uploading, as mobile does: HEIC, RAW and BMP (the core's
   /// `alwaysConvertImageFormats`).
@@ -12363,7 +12365,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     steer: Bool = false,
     redirect: Bool = false,
     hermesPaths: Bool = false,
-    hermesFiles: Bool = false,
+    hermesFiles: Bool? = nil,
     imageConversions: [String] = [],
     compareModels: Bool = false,
     quickPills: [QuickPillOption] = [],
@@ -12440,7 +12442,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.steer = try container.decodeIfPresent(Bool.self, forKey: .steer) ?? false
     self.redirect = try container.decodeIfPresent(Bool.self, forKey: .redirect) ?? false
     self.hermesPaths = try container.decodeIfPresent(Bool.self, forKey: .hermesPaths) ?? false
-    self.hermesFiles = try container.decodeIfPresent(Bool.self, forKey: .hermesFiles) ?? false
+    self.hermesFiles = try container.decodeIfPresent(Bool.self, forKey: .hermesFiles)
     self.imageConversions = try container.decodeIfPresent([String].self, forKey: .imageConversions) ?? []
     self.compareModels = try container.decodeIfPresent(Bool.self, forKey: .compareModels) ?? false
     self.quickPills = try container.decodeIfPresent([QuickPillOption].self, forKey: .quickPills) ?? []
@@ -12467,7 +12469,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     try container.encode(self.steer, forKey: .steer)
     try container.encode(self.redirect, forKey: .redirect)
     try container.encode(self.hermesPaths, forKey: .hermesPaths)
-    try container.encode(self.hermesFiles, forKey: .hermesFiles)
+    try container.encodeIfPresent(self.hermesFiles, forKey: .hermesFiles)
     try container.encode(self.imageConversions, forKey: .imageConversions)
     try container.encode(self.compareModels, forKey: .compareModels)
     try container.encode(self.quickPills, forKey: .quickPills)

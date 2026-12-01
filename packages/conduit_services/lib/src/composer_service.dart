@@ -183,9 +183,9 @@ final class ComposerService {
           ? null
           : block.name,
       attachments: AttachmentAvailability(
-        files: hermes ? hermesFiles : kinds.file,
+        files: hermes ? hermesFiles != false : kinds.file,
         serverFiles: kinds.serverFile,
-        images: hermes ? hermesFiles : kinds.image,
+        images: hermes ? hermesFiles != false : kinds.image,
         webPage: kinds.web,
         mcpContent: kinds.mcpContent,
       ),
@@ -299,7 +299,7 @@ final class ComposerService {
   /// Gateway has said so. Only a Hermes model's options [wait] for it: any
   /// other chat answers with what the gateway said so far and asks it
   /// meanwhile, for the next answer (an `@` Hermes agent asks again).
-  Future<bool> _hermesGatewayTakesFiles({required bool wait}) async {
+  Future<bool?> _hermesGatewayTakesFiles({required bool wait}) async {
     if (_container.read(hermesConfigProvider).mode !=
         HermesBackendMode.desktopGateway) {
       return false;
@@ -311,10 +311,14 @@ final class ComposerService {
     // The answer awaited, not the provider's state after it: a session
     // reporting the contract asks the gateway again meanwhile.
     final capabilities = await _settle(hermesCapabilitiesProvider.future);
-    return hermesConnectionTakesFiles(
+    final takes = hermesConnectionTakesFiles(
       _container.read(hermesConfigProvider),
       capabilities is HermesCapabilities ? capabilities : null,
     );
+    // The gateway could not say: its discovery runs again when it is next
+    // asked, rather than the fallback it gave being kept.
+    if (takes == null) _container.invalidate(hermesCapabilitiesProvider);
+    return takes;
   }
 
   Future<bool> _voiceCallAdmitted(Model? model) async {

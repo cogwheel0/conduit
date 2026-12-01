@@ -5169,9 +5169,11 @@ pub struct ComposerOptions {
     /// its files and images to the gateway, through
     /// `ConduitHttpRoutes.hermesFiles`, never to Open WebUI. Whatever model
     /// is selected: a Hermes agent named with `@` goes there too. False
-    /// for the API server and an older gateway, which take no files here.
-    #[serde(default)]
-    pub hermes_files: bool,
+    /// for the API server and an older gateway, which take no files here;
+    /// null while the gateway has not said (not reached yet, or a model
+    /// whose options do not wait for it): ask again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hermes_files: Option<bool>,
     /// Image extensions (with the dot, lower case) the composer turns into a
     /// JPEG before uploading, as mobile does: HEIC, RAW and BMP (the core's
     /// `alwaysConvertImageFormats`).

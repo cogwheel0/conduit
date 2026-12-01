@@ -136,10 +136,16 @@ void main() {
       final options = await optionsWith(const {
         'desktop_gateway': true,
         'desktop_uploads': false,
+        'desktop_uploads_known': true,
       });
       expect(options.attachments.files, isFalse);
       expect(options.attachments.images, isFalse);
       expect(options.hermesFiles, isFalse);
+    });
+
+    test('a gateway that could not say is not known to take none', () async {
+      final options = await optionsWith(const {'desktop_gateway': true});
+      expect(options.hermesFiles, isNull);
     });
   });
 

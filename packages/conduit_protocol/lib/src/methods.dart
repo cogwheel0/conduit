@@ -1713,8 +1713,9 @@ abstract final class ConduitHttpRoutes {
   /// `UploadedFile`). Never sent to Open WebUI: a turn to any other model
   /// that names it is refused. Refused (400) while the connection takes no
   /// files (`ComposerOptions.hermesFiles`), and past the Hermes limits.
-  /// With `x-conduit-replaces` (a held id, percent-encoded), the file holds
-  /// that one again, and the daemon lets the old copy go.
+  /// `x-conduit-hold-key` names the composer's file and
+  /// `x-conduit-hold-sequence` the try: one copy is held per key, the
+  /// newest, and the copy it replaces does not count against it.
   static const String hermesFiles = '/hermes-files';
 
   /// `GET /media/image?url=` and `GET /media/pdf?url=` -- a picture or a

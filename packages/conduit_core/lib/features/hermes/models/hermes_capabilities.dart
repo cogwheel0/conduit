@@ -14,6 +14,7 @@ class HermesCapabilities {
     this.inputImages = false,
     this.inputFiles = false,
     this.desktopUploads = false,
+    this.desktopUploadsKnown = false,
     this.apiOwnsSessions = false,
   });
 
@@ -53,6 +54,11 @@ class HermesCapabilities {
   /// files and images sent with a message go to the gateway itself.
   final bool desktopUploads;
 
+  /// Whether the gateway answered whether it stages uploads: without an
+  /// answer (it could not be reached, discovery failed) a [desktopUploads]
+  /// of false says nothing.
+  final bool desktopUploadsKnown;
+
   /// Whether the API server may only add turns to sessions it owns (Hermes
   /// v0.22.1+, advertised as `features.run_unknown_resolution`). Sessions
   /// started from another Hermes surface are then read-only over REST.
@@ -90,6 +96,9 @@ class HermesCapabilities {
       ]),
       inputImages: json['desktop_uploads'] == true || responsesInput,
       desktopUploads: json['desktop_uploads'] == true,
+      desktopUploadsKnown:
+          json['desktop_uploads'] == true ||
+          json['desktop_uploads_known'] == true,
       apiOwnsSessions: _explicitTrue(json, 'run_unknown_resolution'),
     );
   }

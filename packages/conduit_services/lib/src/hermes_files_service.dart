@@ -21,7 +21,6 @@ import 'package:conduit_core/features/hermes/services/hermes_local_document_serv
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
-import 'hermes_connection.dart';
 import 'settled.dart';
 
 /// The Hermes connection a file is held for, by its identity
@@ -51,10 +50,7 @@ final class HermesFilesService {
 
   /// Refuses work for [connection] once another is in use.
   void _stillCurrent(String connection) {
-    final now = _current;
-    if (now != connection) {
-      throw HermesConnectionKey.stale(connection, now ?? 'none');
-    }
+    if (_current != connection) throw _changed;
   }
 
   /// Ids this service gives out: the core's prefix for a document read from
@@ -95,6 +91,36 @@ final class HermesFilesService {
       _undeleted.values.fold<int>(0, (sum, size) => sum + size) +
       _reserved;
 
+  /// No connection's address, profile or identity goes into an error.
+  static const RpcError _changed = RpcError(
+    code: ConduitErrorCodes.sessionExpired,
+    debugMessage: 'the Hermes connection changed',
+  );
+
+  static const RpcError _newer = RpcError(
+    code: ConduitErrorCodes.conflict,
+    debugMessage: 'a newer copy of this file is held',
+  );
+
+  /// Whether a copy of [key] from this try or a later one is held already.
+  bool _superseded(String? key, int sequence) =>
+      key != null &&
+      _held.values.any((h) => h.key == key && h.sequence >= sequence);
+
+  /// Bytes of bodies `/hermes-files` is still reading ([startRead]).
+  int _reading = 0;
+
+  /// Room for a body of [bytes] still to be read, alongside the others
+  /// being read: false once they would pass [maxHeldBytes]. [endRead]
+  /// gives it back.
+  bool startRead(int bytes) {
+    if (_disposed || _reading + bytes > maxHeldBytes) return false;
+    _reading += bytes;
+    return true;
+  }
+
+  void endRead(int bytes) => _reading -= bytes;
+
   static const RpcError _stopping = RpcError(
     code: ConduitErrorCodes.daemonUnavailable,
     debugMessage: 'stopping',
@@ -119,10 +145,11 @@ final class HermesFilesService {
     }
     if (connection != null) _stillCurrent(connection);
     if (connection == null ||
-        !hermesConnectionTakesFiles(
-          _container.read(hermesConfigProvider),
-          capabilities,
-        )) {
+        hermesConnectionTakesFiles(
+              _container.read(hermesConfigProvider),
+              capabilities,
+            ) !=
+            true) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
         debugMessage: 'this Hermes connection takes no files',
@@ -133,15 +160,20 @@ final class HermesFilesService {
 
   /// Holds [bytes] for the next message to [gateway] (asked here when not
   /// given). Refused while the connection takes no files, once it is
-  /// another, and past the limits the core sends a Hermes turn with. With
-  /// [replaces], the file holds that one again: it is let go once this one
-  /// is held.
+  /// another, and past the limits the core sends a Hermes turn with.
+  ///
+  /// [key] names the composer's file, [sequence] this try of it: one copy
+  /// is held per key, the newest. Holding a newer one lets the older go,
+  /// and an older one finishing late is not kept, so no copy is left that
+  /// the composer cannot name. The copy a hold replaces does not count
+  /// against it.
   Future<UploadedFile> hold({
     required String name,
     required Uint8List bytes,
     String? contentType,
     HermesFilesGateway? gateway,
-    String? replaces,
+    String? key,
+    int sequence = 0,
   }) async {
     if (_disposed) throw _stopping;
     final held = gateway ?? await requireGateway();
@@ -175,8 +207,13 @@ final class HermesFilesService {
       );
     }
     if (_disposed) throw _stopping;
-    // Counted before the first wait, so holds written together keep to it.
-    if (_heldBytes + bytes.length > maxHeldBytes) {
+    if (_superseded(key, sequence)) throw _newer;
+    // Counted before the first wait, so holds written together keep to it;
+    // the copies this one replaces are not.
+    final replaced = _held.values
+        .where((h) => key != null && h.key == key)
+        .fold<int>(0, (sum, h) => sum + h.size);
+    if (_heldBytes - replaced + bytes.length > maxHeldBytes) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
         debugMessage: 'too many files are waiting to go to Hermes',
@@ -187,24 +224,30 @@ final class HermesFilesService {
     _writing.add(written.future);
     File? file;
     try {
-      final key = _randomHex();
+      final stem = _randomHex();
       final folder = await (_folder ??= _makeFolder());
-      file = File('${folder.path}${Platform.pathSeparator}$key');
+      file = File('${folder.path}${Platform.pathSeparator}$stem');
       await file.writeAsBytes(bytes, flush: true);
       if (_disposed) throw _stopping;
       _stillCurrent(held.connection);
-      final id = '$_prefix$key';
+      if (_superseded(key, sequence)) throw _newer;
+      final id = '$_prefix$stem';
+      final older = [
+        for (final entry in _held.entries)
+          if (key != null && entry.value.key == key) entry.key,
+      ];
       _held[id] = _Held(
         file: file,
         name: name,
         size: bytes.length,
         imageType: image,
         gateway: held,
+        key: key,
+        sequence: sequence,
       );
       file = null;
-      if (replaces != null && replaces != id && holds(replaces)) {
-        unawaited(_letGo(replaces));
-      }
+      // Answered once the copies this one replaces are gone.
+      await Future.wait([for (final old in older) _letGo(old)]);
       return UploadedFile(
         id: id,
         name: name,
@@ -398,6 +441,8 @@ final class _Held {
     required this.size,
     required this.imageType,
     required this.gateway,
+    this.key,
+    this.sequence = 0,
   });
 
   final File file;
@@ -409,4 +454,8 @@ final class _Held {
 
   /// The Hermes connection it was held for.
   final HermesFilesGateway gateway;
+
+  /// The composer's file it is a copy of, and which try ([hold]).
+  final String? key;
+  final int sequence;
 }

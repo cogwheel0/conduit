@@ -21,7 +21,7 @@ final class _Hermes extends HermesConfigController {
 /// holds them itself (the desktop): only a Desktop Gateway that stages
 /// uploads (`file.attach`, `image.attach_bytes`).
 void main() {
-  Future<bool> takesFiles(
+  Future<bool?> takesFiles(
     HermesBackendMode mode,
     Map<String, dynamic> capabilities,
   ) async {
@@ -44,7 +44,7 @@ void main() {
         'desktop_gateway': true,
         'desktop_uploads': true,
       }),
-    ).isTrue();
+    ).equals(true);
   });
 
   test('an older Desktop Gateway, without file.attach, takes none', () async {
@@ -52,8 +52,32 @@ void main() {
       await takesFiles(HermesBackendMode.desktopGateway, {
         'desktop_gateway': true,
         'desktop_uploads': false,
+        'desktop_uploads_known': true,
       }),
-    ).isFalse();
+    ).equals(false);
+  });
+
+  test('a gateway that could not say is not known to take none', () async {
+    check(
+      await takesFiles(HermesBackendMode.desktopGateway, {
+        'desktop_gateway': true,
+        'desktop_uploads': false,
+      }),
+    ).isNull();
+    // Discovery that failed falls back to the core-only capabilities.
+    final container = ProviderContainer(
+      overrides: [
+        hermesConfigProvider.overrideWith(
+          () => _Hermes(HermesBackendMode.desktopGateway),
+        ),
+        hermesCapabilitiesProvider.overrideWith(
+          (ref) async => HermesCapabilities.desktopCoreOnly,
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(hermesCapabilitiesProvider.future);
+    check(hermesGatewayTakesFiles(container.read)).isNull();
   });
 
   test('the API server takes none, even where it reads images', () async {
@@ -63,7 +87,7 @@ void main() {
         'responses_streaming': true,
         'desktop_uploads': true,
       }),
-    ).isFalse();
+    ).equals(false);
   });
 
   test('nothing is taken before the gateway has said', () {
@@ -78,7 +102,7 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    check(hermesGatewayTakesFiles(container.read)).isFalse();
+    check(hermesGatewayTakesFiles(container.read)).isNull();
   });
 
   test('a gateway that said it takes files still does while it is asked '
@@ -105,8 +129,30 @@ void main() {
     // A session reports the gateway's contract: the capabilities it watches
     // are asked again.
     container.read(_contract.notifier).report(8);
-    check(container.read(hermesCapabilitiesProvider).isLoading).isTrue();
-    check(hermesGatewayTakesFiles(container.read)).isTrue();
+    check(container.read(hermesCapabilitiesProvider).isLoading).equals(true);
+    check(hermesGatewayTakesFiles(container.read)).equals(true);
+  });
+
+  test('a server that said it reads images still does while it is asked '
+      'again', () async {
+    final again = Completer<HermesCapabilities>();
+    final container = ProviderContainer(
+      overrides: [
+        hermesCapabilitiesProvider.overrideWith(
+          (ref) => ref.watch(_contract) == 2
+              ? Future.value(const HermesCapabilities(inputImages: true))
+              : again.future,
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final listening = container.listen(hermesCapabilitiesProvider, (_, _) {});
+    addTearDown(listening.close);
+    await container.read(hermesCapabilitiesProvider.future);
+    container.read(_contract.notifier).report(8);
+    final reloading = container.read(hermesCapabilitiesProvider);
+    check(reloading.isLoading).equals(true);
+    check(hermesInputImagesAdvertised(reloading)).isTrue();
   });
 }
 

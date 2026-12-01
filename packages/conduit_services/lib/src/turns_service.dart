@@ -720,6 +720,17 @@ final class TurnsService implements ChatTurns, AddressReplies {
       request = request.copyWith(chatId: await moved);
     }
     _refuseDeleted(request.chatId);
+    // A chat other than a Hermes session's is stored on its server, files
+    // and all: a file held for the gateway never goes into one.
+    final chatId = request.chatId;
+    if (chatId != null &&
+        !chatId.startsWith('local:hermes_') &&
+        request.fileIds.any(HermesFilesService.holds)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'files held for Hermes go only to a Hermes chat',
+      );
+    }
     // `@` users and channels and `$` skills, in Open WebUI's wire format.
     final text = composerWireText(request.text, request.mentions).trim();
     const noText = RpcError(

@@ -93,20 +93,25 @@ ComposerAttachmentKinds composerAttachmentKinds(
 /// (each session reports the gateway's contract). The API server, and an
 /// older gateway without `file.attach`, take none. The phone reads a Hermes
 /// chat's documents on the device instead ([composerAttachmentKinds]).
-bool hermesGatewayTakesFiles(ComposerAvailabilityRead read) =>
+bool? hermesGatewayTakesFiles(ComposerAvailabilityRead read) =>
     hermesConnectionTakesFiles(
       read(hermesConfigProvider),
       read(hermesCapabilitiesProvider).value,
     );
 
 /// [hermesGatewayTakesFiles] for a [config] and the [capabilities] its
-/// gateway answered (null before it has).
-bool hermesConnectionTakesFiles(
+/// gateway answered: null while that is not known (not asked yet, or the
+/// gateway could not say), so a host waits and asks again rather than
+/// refuse.
+bool? hermesConnectionTakesFiles(
   HermesConfig config,
   HermesCapabilities? capabilities,
-) =>
-    config.mode == HermesBackendMode.desktopGateway &&
-    capabilities?.desktopUploads == true;
+) {
+  if (config.mode != HermesBackendMode.desktopGateway) return false;
+  if (capabilities == null) return null;
+  if (capabilities.desktopUploads) return true;
+  return capabilities.desktopUploadsKnown ? false : null;
+}
 
 /// Whether `$` lists Open WebUI skills for [model]: an Open WebUI account,
 /// and a model that is not Hermes, LibreChat or minted on the device.

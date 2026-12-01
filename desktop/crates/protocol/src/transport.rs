@@ -50,9 +50,10 @@ pub mod routes {
     /// `POST`, the same body as [`UPLOAD`]: a file or image for a message
     /// to the Hermes gateway in use, held on this computer until the message
     /// is sent. Never sent to Open WebUI. Answers with an
-    /// [`crate::UploadedFile`] whose id `turns.send` names. With
-    /// `x-conduit-replaces` (a held id, percent-encoded), the file holds that
-    /// one again and the daemon lets the old copy go.
+    /// [`crate::UploadedFile`] whose id `turns.send` names.
+    /// `x-conduit-hold-key` names the composer's file and
+    /// `x-conduit-hold-sequence` the try: one copy is held per key, the
+    /// newest.
     pub const HERMES_FILES: &str = "/hermes-files";
 
     /// `GET`: a file from the server, fetched with its credentials.

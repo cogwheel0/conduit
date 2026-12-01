@@ -4687,7 +4687,7 @@ impl Render for ChatComposer {
 
         let paste_store = composer.clone();
         let paste_streaming = self.streaming;
-        let paste_field = self.text(cx);
+        let paste_input = self.input.clone();
         // No input while dictating, nor while the chat's draft is read:
         // what was typed then would be neither the draft nor kept apart
         // from it.
@@ -4717,8 +4717,9 @@ impl Render for ChatComposer {
                         // to its gateway, as Hermes Desktop sends it.
                         ClipboardEntry::String(text) => {
                             let text = text.text().to_string();
+                            let field = text_after_paste(paste_input.read(cx), &text);
                             if paste_store.update(cx, |c, cx| {
-                                c.paste_to_hermes(&text, &paste_field, paste_streaming, cx)
+                                c.paste_to_hermes(&text, &field, paste_streaming, cx)
                             }) {
                                 used = true;
                             }
@@ -5249,6 +5250,19 @@ fn content_with_mentions(text: &str, mentions: &[ComposerMentionDto]) -> InputCo
         };
     }
     out
+}
+
+/// What the field holds once `pasted` replaces its selection: the paste
+/// rule reads the words the field would hold, not the ones it is losing.
+fn text_after_paste(input: &TextareaState, pasted: &str) -> String {
+    replace_selection(&input.value().to_string(), input.selected_range(), pasted)
+}
+
+fn replace_selection(value: &str, range: std::ops::Range<usize>, pasted: &str) -> String {
+    match (value.get(..range.start), value.get(range.end..)) {
+        (Some(before), Some(after)) => format!("{before}{pasted}{after}"),
+        _ => pasted.to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -7012,5 +7026,21 @@ mod tests {
             "Next one",
             "the text was taken and lost"
         );
+    }
+
+    /// A long `/` command pasted over the whole draft is a command: the rule
+    /// reads what the field will hold, not the draft being replaced.
+    #[test]
+    fn a_long_command_pasted_over_a_draft_stays_text() {
+        let command = format!("/btw {}", "a".repeat(3_001));
+        let draft = "Low tide at 06:12";
+        let after = replace_selection(draft, 0..draft.len(), &command);
+        assert!(!crate::stores::composer::hermes_pastes_as_file(
+            false, &after, &command
+        ));
+        let typed = replace_selection(draft, draft.len()..draft.len(), &command);
+        assert!(crate::stores::composer::hermes_pastes_as_file(
+            false, &typed, &command
+        ));
     }
 }

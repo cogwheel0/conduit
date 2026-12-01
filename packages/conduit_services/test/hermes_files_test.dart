@@ -309,19 +309,114 @@ void main() {
       );
     });
 
-    test('a file held again lets the copy it replaces go', () async {
+    test(
+      'a newer try of a file lets the older copy go before it answers',
+      () async {
+        start();
+        final first = await files.hold(
+          name: 'a.txt',
+          bytes: bytes('words'),
+          key: 'tide-table',
+          sequence: 1,
+        );
+        final firstFile = (await files.forTurn([first.id])).states.single.file;
+        final again = await files.hold(
+          name: 'a.txt',
+          bytes: bytes('words'),
+          key: 'tide-table',
+          sequence: 2,
+        );
+        expect(firstFile.existsSync(), isFalse);
+        await expectLater(files.forTurn([first.id]), throwsA(isA<RpcError>()));
+        expect((await files.forTurn([again.id])).states, hasLength(1));
+      },
+    );
+
+    test('an older try arriving after a newer one is not kept', () async {
       start();
-      final first = await files.hold(name: 'a.txt', bytes: bytes('words'));
-      final firstFile = (await files.forTurn([first.id])).states.single.file;
-      final again = await files.hold(
+      final newer = await files.hold(
         name: 'a.txt',
         bytes: bytes('words'),
-        replaces: first.id,
+        key: 'tide-table',
+        sequence: 2,
       );
-      await expectLater(files.forTurn([first.id]), throwsA(isA<RpcError>()));
+      await expectLater(
+        files.hold(
+          name: 'a.txt',
+          bytes: bytes('words'),
+          key: 'tide-table',
+          sequence: 1,
+        ),
+        throwsA(isA<RpcError>()),
+      );
+      final turn = await files.forTurn([newer.id]);
+      expect(turn.states.single.file.parent.listSync().map((f) => f.path), [
+        turn.states.single.file.path,
+      ]);
+    });
+
+    test('a file tried again at a full cap replaces its own copy', () async {
+      start();
+      final gateway = await files.requireGateway();
+      final big = Uint8List(HermesFilesService.largestFile);
+      const room =
+          HermesFilesService.maxHeldBytes ~/ HermesFilesService.largestFile;
+      for (var i = 0; i < room; i++) {
+        await files.hold(
+          name: 'chart-$i.bin',
+          bytes: big,
+          gateway: gateway,
+          key: 'chart-$i',
+          sequence: 1,
+        );
+      }
+      final again = await files.hold(
+        name: 'chart-0.bin',
+        bytes: big,
+        gateway: gateway,
+        key: 'chart-0',
+        sequence: 2,
+      );
       expect((await files.forTurn([again.id])).states, hasLength(1));
-      await pumpEventQueue();
-      expect(firstFile.existsSync(), isFalse);
+      // Another file still does not fit.
+      await expectLater(
+        files.hold(name: 'x.bin', bytes: big, gateway: gateway, key: 'x'),
+        throwsA(isA<RpcError>()),
+      );
+    });
+
+    test(
+      'a changed connection is refused without saying which it was',
+      () async {
+        start();
+        final note = await files.hold(name: 'a.txt', bytes: bytes('words'));
+        current = gateway2();
+        container.invalidate(hermesApiServiceProvider);
+        await expectLater(
+          files.forTurn([note.id]),
+          throwsA(
+            isA<RpcError>()
+                .having((e) => e.args, 'args', isEmpty)
+                .having(
+                  (e) => e.toString(),
+                  'text',
+                  isNot(contains('127.0.0.1')),
+                ),
+          ),
+        );
+      },
+    );
+
+    test('bodies are read no more than the cap at once', () {
+      start();
+      const room =
+          HermesFilesService.maxHeldBytes ~/ HermesFilesService.largestFile;
+      for (var i = 0; i < room; i++) {
+        expect(files.startRead(HermesFilesService.largestFile), isTrue);
+      }
+      expect(files.startRead(HermesFilesService.largestFile), isFalse);
+      files.endRead(HermesFilesService.largestFile);
+      expect(files.startRead(HermesFilesService.largestFile), isTrue);
     });
 
     test('a file let go counts until it is deleted', () async {
@@ -430,6 +525,29 @@ void main() {
       );
       expect(provider.requests, isEmpty);
     });
+
+    test(
+      'a file held for Hermes never goes into a chat stored on a server',
+      () async {
+        await expectLater(
+          turns.send(
+            const SendTurn(
+              chatId: 'owui-chat-1',
+              model: 'hermes:agent:default',
+              text: 'What does the chart show?',
+              fileIds: <String>[_heldId],
+            ),
+          ),
+          throwsA(
+            isA<RpcError>().having(
+              (e) => e.debugMessage,
+              'debugMessage',
+              contains('only to a Hermes chat'),
+            ),
+          ),
+        );
+      },
+    );
 
     test("Open WebUI's queue takes no file held for Hermes", () {
       expect(

@@ -5043,7 +5043,6 @@ const Map<String, String> protocolGoldens = <String, String>{
   "steer": false,
   "redirect": false,
   "hermesPaths": false,
-  "hermesFiles": false,
   "imageConversions": [
     ".heic",
     ".bmp"
@@ -10105,7 +10104,6 @@ const Map<String, String> protocolGoldens = <String, String>{
   "steer": false,
   "redirect": false,
   "hermesPaths": false,
-  "hermesFiles": false,
   "imageConversions": [],
   "compareModels": false,
   "quickPills": [],

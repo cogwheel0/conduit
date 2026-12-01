@@ -20,7 +20,6 @@
   "steer": false,
   "redirect": false,
   "hermesPaths": false,
-  "hermesFiles": false,
   "imageConversions": [],
   "compareModels": false,
   "quickPills": [],
