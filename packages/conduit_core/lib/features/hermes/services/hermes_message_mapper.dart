@@ -8,6 +8,8 @@ import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
 import 'package:conduit_core/features/hermes/utils/hermes_time_parsing.dart';
+import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
+    show hermesUserTurnNeverSent;
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
@@ -1023,16 +1025,28 @@ Map<String, dynamic> _imageFileDescriptor(String url) {
 /// ids [shown] gives the same messages: reading the same turns again
 /// changes nothing keyed on them (the rows, the pinned prompt, a scroll
 /// anchor). Decision cards and a running reply's placeholder are added to
-/// a read afterwards, not rows of it, so they name nothing here.
+/// a read afterwards, not rows of it, and a prompt kept off a declined
+/// model switch (with its note) never reached Hermes, so they name nothing
+/// here.
 List<ChatMessage> keepShownHermesMessageIds(
   List<ChatMessage> read,
   List<ChatMessage> shown,
-) => keepHermesMessageIds(read, [
-  for (final message in shown)
-    if (message.metadata?['restoredDesktopDecision'] != true &&
-        !isRestoredHermesDesktopRunningPlaceholder(message))
-      message,
-]);
+) {
+  final stored = <ChatMessage>[];
+  var neverSent = false;
+  for (final (index, message) in shown.indexed) {
+    if (message.role == 'user') {
+      neverSent = hermesUserTurnNeverSent(shown, index);
+    }
+    if (neverSent ||
+        message.metadata?['restoredDesktopDecision'] == true ||
+        isRestoredHermesDesktopRunningPlaceholder(message)) {
+      continue;
+    }
+    stored.add(message);
+  }
+  return keepHermesMessageIds(read, stored);
+}
 
 /// [read] with the names its messages already have: [known]'s (the
 /// chat scope's, or the last read), then [earlier]'s (the read before)
@@ -1066,8 +1080,7 @@ List<ChatMessage> keepHermesMessageIds(
       final (askedThere, rowsThere) = theirs[k];
       if ((askedHere == null) != (askedThere == null)) break;
       if (askedHere != null &&
-          out[askedHere].content.trim() !=
-              source[askedThere!].content.trim()) {
+          !_hermesSameQuestion(out[askedHere], source[askedThere!])) {
         break;
       }
       final pairs = <(int, int, bool)>[
@@ -1101,6 +1114,22 @@ List<ChatMessage> keepHermesMessageIds(
   keep(known);
   keep(earlier);
   return out;
+}
+
+/// Whether [read], a question as Hermes stores it, is [known]. A question
+/// sent with files is stored as its words with what the files add after
+/// them (a file's `@file:` reference and the context it attaches, a PDF's
+/// text, an image's `@image:` line), and one sent with files alone as
+/// whatever stands in for the words: neither changes what was typed.
+bool _hermesSameQuestion(ChatMessage read, ChatMessage known) {
+  final stored = read.content.trim();
+  final typed = known.content.trim();
+  if (stored == typed) return true;
+  final withFiles =
+      (known.files?.isNotEmpty ?? false) ||
+      (known.attachmentIds?.isNotEmpty ?? false);
+  if (!withFiles) return false;
+  return typed.isEmpty || stored.startsWith('$typed\n');
 }
 
 bool _hermesSaysTheSame(ChatMessage a, ChatMessage b) =>

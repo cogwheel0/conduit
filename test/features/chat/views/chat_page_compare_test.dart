@@ -632,13 +632,17 @@ void main() {
     return (container, gateway, service);
   }
 
-  /// Frames until the page has read the transcript again: the read runs on
-  /// the test's clock.
-  Future<void> readAgain(WidgetTester tester, _ReloadingGateway gateway) async {
-    for (var frame = 0; frame < 50 && !gateway.read.isCompleted; frame++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    expect(gateway.read.isCompleted, isTrue, reason: 'the chat read again');
+  /// Asks the page to read the chat's transcript again, and waits for the
+  /// read. Dio sends each request from `Future(...)`, a zero-delay timer
+  /// that only a pump with a duration runs.
+  Future<void> readAgain(
+    WidgetTester tester,
+    _ReloadingGateway gateway,
+    HermesDesktopApiService hermes,
+  ) async {
+    hermes.refreshTranscript('desktop-session-1');
+    await tester.pump(Duration.zero);
+    await gateway.read.future;
   }
 
   Finder pinnedPrompt() => find.text('compare this', findRichText: true);
@@ -661,8 +665,7 @@ void main() {
       final answer = tester.getRect(pinnedAnswer());
       final answerRow = tester.element(pinnedAnswer());
 
-      hermes.refreshTranscript('desktop-session-1');
-      await readAgain(tester, gateway);
+      await readAgain(tester, gateway, hermes);
       await layOut(tester);
 
       expect(tester.getRect(pinnedPrompt()), prompt);
@@ -686,8 +689,7 @@ void main() {
       {'id': 51, 'role': 'assistant', 'content': 'Warmed and waiting.'},
     ];
 
-    hermes.refreshTranscript('desktop-session-1');
-    await readAgain(tester, gateway);
+    await readAgain(tester, gateway, hermes);
     await layOut(tester);
 
     expect(tester.getRect(pinnedPrompt()), prompt);

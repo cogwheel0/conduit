@@ -7,6 +7,8 @@ import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/models/hermes_toolset.dart';
+import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
+    show kHermesModelSwitchKeptKey;
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/hermes/services/hermes_stream_parser.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -374,6 +376,89 @@ void main() {
         shown,
       );
       check(shorter.map((m) => m.id)).deepEquals(['sent-q1', 'sent-a1']);
+    });
+
+    // What Hermes stores for a prompt sent with files is the typed words
+    // with what the files add after them (a file's `@file:` reference and
+    // the context it attaches, an image's `@image:` line), or a placeholder
+    // for files sent without words.
+    test('a prompt sent with files keeps its id', () {
+      Map<String, dynamic> row(int id, String role, String text) => {
+        'id': id,
+        'role': role,
+        'content': text,
+      };
+      final read = hermesMessagesToChatMessages([
+        row(
+          41,
+          'user',
+          'Summarize this.\n@file:/staged/report.pdf\n\n'
+              '--- Attached Context ---\n\nQuarterly numbers are up.',
+        ),
+        row(42, 'assistant', 'Numbers rose this quarter.'),
+        row(43, 'user', '[User attached a file]\n@image:/staged/photo.png'),
+        row(44, 'assistant', 'A tide pool at dusk.'),
+        row(45, 'user', 'What bird is this?\n@image:/staged/bird.png'),
+        row(46, 'assistant', 'A heron.'),
+        row(47, 'user', 'Thanks'),
+        row(48, 'assistant', 'Any time.'),
+      ]);
+      const report = [
+        {'type': 'file', 'name': 'report.pdf'},
+      ];
+      const photo = [
+        {'type': 'image', 'url': 'data:image/png;base64,AAAA'},
+      ];
+      final shown = <ChatMessage>[
+        message('sent-q1', 'user', 'Summarize this.').copyWith(files: report),
+        message('sent-a1', 'assistant', 'Numbers rose this quarter.'),
+        message('sent-q2', 'user', '').copyWith(files: photo),
+        message('sent-a2', 'assistant', 'A tide pool at dusk.'),
+        message('sent-q3', 'user', 'What bird is this?').copyWith(files: photo),
+        message('sent-a3', 'assistant', 'A heron.'),
+        message('sent-q4', 'user', 'Thanks'),
+        message('sent-a4', 'assistant', 'Any time.'),
+      ];
+
+      check(
+        keepShownHermesMessageIds(read, shown).map((m) => m.id),
+      ).deepEquals([for (final m in shown) m.id]);
+    });
+
+    test('a different question still stops the matching', () {
+      final read = <ChatMessage>[
+        message('r1', 'user', 'Hi\nAre the ferries running?'),
+        message('r2', 'assistant', 'They are.'),
+      ];
+      final shown = <ChatMessage>[
+        message('q1', 'user', 'Hi'),
+        message('a1', 'assistant', 'They are.'),
+      ];
+
+      check(
+        keepShownHermesMessageIds(read, shown).map((m) => m.id),
+      ).deepEquals(['r1', 'r2']);
+    });
+
+    // A prompt kept off a declined model switch, with its note, never
+    // reached Hermes: the same words sent next are the stored turn.
+    test('a prompt that was never sent names nothing', () {
+      final read = <ChatMessage>[
+        message('r1', 'user', 'Book the ferry'),
+        message('r2', 'assistant', 'Booked for nine.'),
+      ];
+      final shown = <ChatMessage>[
+        message('kept-q', 'user', 'Book the ferry'),
+        message('kept-note', 'assistant', '').copyWith(
+          metadata: const {kHermesModelSwitchKeptKey: true},
+        ),
+        message('sent-q', 'user', 'Book the ferry'),
+        message('sent-a', 'assistant', 'Booked for nine.'),
+      ];
+
+      check(
+        keepShownHermesMessageIds(read, shown).map((m) => m.id),
+      ).deepEquals(['sent-q', 'sent-a']);
     });
   });
 }
