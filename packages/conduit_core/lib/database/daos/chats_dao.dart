@@ -648,7 +648,38 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   /// Returns the [MergeOutcome] and `mustPush`. When the merged result diverges
   /// from the server, this method also reasserts a pending `updateChat` op in
   /// the SAME transaction as the dirty row writes (REQ 4 / outbox atomicity).
+  ///
+  /// A turn whose response is still queued here keeps its rows where it
+  /// can ([_withQueuedTurns]); one whose rows the merge drops all the same
+  /// leaves the outbox, and its question's words go to the chat's draft
+  /// ([_settleDroppedTurns]), so nothing waits behind a request no row
+  /// shows.
   Future<ChatMergeWriteResult> mergeServerChat({
+    required ChatRows server,
+    String? shareId,
+    String? userId,
+    Map<String, dynamic>? meta,
+    int? listLastReadAt,
+    int? readStateSince,
+    bool refreshWhenClean = false,
+    bool readBeforeLocalWrite = false,
+  }) => transaction(() async {
+    final queued = await _queuedTurnWords(server.chat.id);
+    final result = await _mergeServerChatRows(
+      server: server,
+      shareId: shareId,
+      userId: userId,
+      meta: meta,
+      listLastReadAt: listLastReadAt,
+      readStateSince: readStateSince,
+      refreshWhenClean: refreshWhenClean,
+      readBeforeLocalWrite: readBeforeLocalWrite,
+    );
+    await _settleDroppedTurns(server.chat.id, queued);
+    return result;
+  });
+
+  Future<ChatMergeWriteResult> _mergeServerChatRows({
     required ChatRows server,
 
     /// The server's `share_id`, as given. Authoritative: null is a deleted
@@ -1020,7 +1051,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     String? current = server.chat.currentMessageId;
     final parentsTouched = <String>{};
     for (final m in chatRowsFromDb(row, kept).messages) {
-      final parent = m.parentId == null || have.contains(m.parentId)
+      // A first question kept beside a history the server holds follows
+      // what it shows too: a second root is no version anywhere here.
+      final parent = m.parentId != null && have.contains(m.parentId)
           ? m.parentId
           : shown;
       byId[m.id] = _withParent(m, parent);
@@ -1112,6 +1145,78 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     orderIndex: m.orderIndex,
     payload: payload,
   );
+
+  /// Each response request of chat [chatId] queued here (not held, not
+  /// being sent): its answers, and its question's words.
+  Future<Map<int, ({List<String> answers, String words})>> _queuedTurnWords(
+    String chatId,
+  ) async {
+    final ops =
+        await (select(_outboxDao.outboxOps)..where(
+              (t) =>
+                  t.chatId.equals(chatId) &
+                  t.kind.equals(OutboxKind.requestCompletion.name) &
+                  t.status.equals(OutboxStatus.inFlight).not(),
+            ))
+            .get();
+    final queued = <int, ({List<String> answers, String words})>{};
+    for (final op in ops) {
+      if (_decodeJsonObject(op.payload)['held'] == true) continue;
+      final answers = _requestCompletionAssistantIds(op.payload).toList();
+      String? words;
+      for (final answerId in answers) {
+        final answer = await attachedDatabase.messagesDao.getMessage(
+          chatId,
+          answerId,
+        );
+        final questionId = answer?.parentId;
+        if (questionId == null) continue;
+        final question = await attachedDatabase.messagesDao.getMessage(
+          chatId,
+          questionId,
+        );
+        if (question?.role == 'user') words ??= question!.content;
+      }
+      // Only a request whose turn is stored here can lose it.
+      if (words != null) queued[op.seq] = (answers: answers, words: words);
+    }
+    return queued;
+  }
+
+  /// Settles each request in [queued] none of whose answers the merge left
+  /// a row for: a copy with no history to keep them in (written by another
+  /// client without one). The request leaves the outbox, so later sends do
+  /// not wait behind it, and its question's words go to the chat's draft,
+  /// after any draft there, for the user to send again.
+  Future<void> _settleDroppedTurns(
+    String chatId,
+    Map<int, ({List<String> answers, String words})> queued,
+  ) async {
+    for (final MapEntry(key: seq, value: turn) in queued.entries) {
+      var kept = false;
+      for (final answerId in turn.answers) {
+        if (await attachedDatabase.messagesDao.getMessage(chatId, answerId) !=
+            null) {
+          kept = true;
+        }
+      }
+      if (kept) continue;
+      final removed = await (delete(
+        _outboxDao.outboxOps,
+      )..where((t) => t.seq.equals(seq))).go();
+      if (removed == 0 || turn.words.trim().isEmpty) continue;
+      final drafts = attachedDatabase.composerDraftsDao;
+      final draft = (await drafts.readDraft('chat', chatId))?.content ?? '';
+      await drafts.saveDraft(
+        scope: 'chat',
+        chatId: chatId,
+        content: draft.trim().isEmpty
+            ? turn.words
+            : '${draft.trimRight()}\n\n${turn.words}',
+        updatedAt: DateTime.now().millisecondsSinceEpoch,
+      );
+    }
+  }
 
   /// Completes the envelope after create recovery remaps the local rows.
   /// Caller holds the chat lock; message/dirty/outbox state stays untouched.

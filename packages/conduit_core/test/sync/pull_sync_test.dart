@@ -786,7 +786,7 @@ void main() {
   group('a queued turn the server\'s copy lacks', () {
     // A turn whose response is queued, written on this device under
     // [parent], its rows clean (pushed), its request refused.
-    Future<void> queueTurn(String parent) async {
+    Future<void> queueTurn(String? parent) async {
       MessageRowData row(String id, String role, String? parentId) =>
           MessageRowData(
             id: id,
@@ -880,6 +880,81 @@ void main() {
       check(stored['chat-1-m2']!['childrenIds'] as List)
           .deepEquals(['chat-1-m3', 'qq']);
     });
+
+    test('a first question kept beside a history the server holds follows '
+        'what it shows, and Remove lets the chat go on', () async {
+      // Sent here first while offline; meanwhile the chat went on elsewhere.
+      server.seedChat(
+        id: 'chat-1',
+        blob: blobFor('chat-1'),
+        createdAt: 100,
+        updatedAt: 150,
+      );
+      await pull.pullChat('chat-1');
+      await queueTurn(null);
+      server.seedChat(
+        id: 'chat-1',
+        blob: blobFor('chat-1'),
+        createdAt: 100,
+        updatedAt: 160,
+      );
+
+      final pulled = await pull.pullChat('chat-1');
+
+      check([for (final m in pulled!.messages) m.id])
+          .deepEquals(['chat-1-m1', 'chat-1-m2', 'qq', 'qa']);
+      check(
+        await db.chatsDao.cancelQueuedCompletion(
+          'chat-1',
+          assistantMessageId: 'qa',
+        ),
+      ).isGreaterThan(0);
+      check([for (final op in await db.select(db.outboxOps).get()) op.kind])
+          .not((it) => it.contains(OutboxKind.requestCompletion.name));
+    });
+
+    for (final (shape, history) in <(String, Object?)>[
+      ('no history', null),
+      ('a history without messages', <String, dynamic>{'currentId': null}),
+    ]) {
+      test('a copy with $shape keeps no turn: its request leaves the outbox, '
+          'and its words go to the chat\'s draft', () async {
+        Map<String, dynamic> blob() => {
+          'title': 'Title chat-1',
+          'models': ['llama3'],
+          'messages': [
+            {'id': 'old-q', 'role': 'user', 'content': 'kept list question'},
+          ],
+          'history': ?history,
+        };
+        server.seedChat(
+          id: 'chat-1',
+          blob: blob(),
+          createdAt: 100,
+          updatedAt: 150,
+        );
+        await pull.pullChat('chat-1');
+        await db.composerDraftsDao.saveDraft(
+          scope: 'chat',
+          chatId: 'chat-1',
+          content: 'Half a thought',
+          updatedAt: 1,
+        );
+        await queueTurn(null);
+        server.seedChat(
+          id: 'chat-1',
+          blob: blob(),
+          createdAt: 100,
+          updatedAt: 160,
+        );
+
+        await pull.pullChat('chat-1');
+
+        check(await db.select(db.outboxOps).get()).isEmpty();
+        check((await db.composerDraftsDao.readDraft('chat', 'chat-1'))?.content)
+            .equals('Half a thought\n\nAnd the basil?');
+      });
+    }
 
     test('a copy naming no current message: the turn follows the message '
         'it shows, not the start', () async {
