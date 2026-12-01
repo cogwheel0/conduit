@@ -191,6 +191,19 @@ void main() {
       check(saved['output']).isA<List>().deepEquals(message['output'] as List);
     });
 
+    test('of an answer kept as a list of parts is its text parts', () {
+      check(
+        editableAnswerText(<String, dynamic>{
+          'role': 'assistant',
+          'content': <Object?>[
+            <String, dynamic>{'type': 'text', 'text': 'About \$5 '},
+            <String, dynamic>{'type': 'image_url', 'image_url': 'x'},
+            <String, dynamic>{'type': 'text', 'text': 'a packet [1].'},
+          ],
+        }),
+      ).equals(r'About $5 a packet [1].');
+    });
+
     test('is none for words split around tool calls', () {
       Map<String, dynamic> words(String t) => <String, dynamic>{
         'type': 'message',

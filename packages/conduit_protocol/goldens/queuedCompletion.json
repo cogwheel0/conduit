@@ -2,5 +2,6 @@
   "failed": true,
   "offline": false,
   "error": "reasoning_effort is not supported",
-  "reasoningEffortRejected": true
+  "reasoningEffortRejected": true,
+  "parentGone": false
 }

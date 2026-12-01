@@ -63,6 +63,7 @@ class QueuedCompletionInfo {
     this.frozenReasoningEffort,
     this.frozenPickedReasoningEffort,
     this.blockedBySeq,
+    this.parentGone = false,
   }) : _databaseOwner = databaseOwner,
        _ownership = null;
 
@@ -79,6 +80,7 @@ class QueuedCompletionInfo {
     this.frozenReasoningEffort,
     this.frozenPickedReasoningEffort,
     this.blockedBySeq,
+    this.parentGone = false,
   }) : _databaseOwner = ownership.session.database!,
        _ownership = ownership;
 
@@ -108,6 +110,11 @@ class QueuedCompletionInfo {
   /// a replay sends a model that does not advertise support (issue #611).
   final String? frozenPickedReasoningEffort;
 
+  /// The server refused the request because the message it follows is no
+  /// longer in the chat: sent again it is refused again, so only Remove is
+  /// offered.
+  final bool parentGone;
+
   bool get isFailed => phase == QueuedCompletionPhase.failed;
 
   bool _isCurrent(dynamic ref) {
@@ -136,7 +143,8 @@ class QueuedCompletionInfo {
           nextAttemptAt == other.nextAttemptAt &&
           frozenReasoningEffort == other.frozenReasoningEffort &&
           frozenPickedReasoningEffort == other.frozenPickedReasoningEffort &&
-          blockedBySeq == other.blockedBySeq;
+          blockedBySeq == other.blockedBySeq &&
+          parentGone == other.parentGone;
 
   @override
   int get hashCode => Object.hash(
@@ -153,6 +161,7 @@ class QueuedCompletionInfo {
     frozenReasoningEffort,
     frozenPickedReasoningEffort,
     blockedBySeq,
+    parentGone,
   );
 }
 
@@ -268,6 +277,7 @@ Stream<Map<String, QueuedCompletionInfo>> queuedCompletionInfoByMessage(
         nextAttemptAt: op.nextAttemptAt,
         frozenReasoningEffort: shown.frozenReasoningEffort,
         frozenPickedReasoningEffort: shown.frozenPickedReasoningEffort,
+        parentGone: shown.parentGone,
       );
     }
     return Map<String, QueuedCompletionInfo>.unmodifiable(infos);
@@ -313,10 +323,12 @@ QueuedCompletionDisplay? queuedCompletionDisplayOf(
   final recorded = phase == QueuedCompletionPhase.pending
       ? (op.lastError ?? blockedBy?.lastError)
       : op.lastError;
-  final lastError = recorded == kStaleParentError ? null : recorded;
+  final parentGone = recorded == kStaleParentError;
+  final lastError = parentGone ? null : recorded;
   return QueuedCompletionDisplay(
     assistantMessageId: id,
     phase: phase,
+    parentGone: parentGone,
     isOffline: lastError == 'offline' || !isOnline,
     lastError: lastError,
     frozenReasoningEffort: frozen?.chat ?? frozen?.picked,
@@ -403,6 +415,7 @@ final class QueuedCompletionDisplay {
     this.lastError,
     this.frozenReasoningEffort,
     this.frozenPickedReasoningEffort,
+    this.parentGone = false,
   });
 
   final String assistantMessageId;
@@ -415,6 +428,9 @@ final class QueuedCompletionDisplay {
 
   /// As [QueuedCompletionInfo.frozenPickedReasoningEffort].
   final String? frozenPickedReasoningEffort;
+
+  /// As [QueuedCompletionInfo.parentGone].
+  final bool parentGone;
 
   bool get isFailed => phase == QueuedCompletionPhase.failed;
 }
@@ -473,7 +489,8 @@ class QueuedCompletionActions {
 
   Future<void> retry(QueuedCompletionInfo info) async {
     final db = _ref.read(appDatabaseProvider);
-    if (db == null ||
+    if (info.parentGone ||
+        db == null ||
         !identical(info._databaseOwner, db) ||
         !info._isCurrent(_ref)) {
       return;

@@ -1739,12 +1739,16 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      message,
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: conduitTheme.textSecondary),
-                    ),
+                    // Its message names Retry, which a request whose parent
+                    // is gone does not offer.
+                    if (!info.parentGone) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        message,
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: conduitTheme.textSecondary),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -1755,13 +1759,16 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
             spacing: Spacing.xs,
             runSpacing: Spacing.xs,
             children: [
-              ConduitButton(
-                onPressed: () => _retryQueuedCompletion(info),
-                text: l10n.retry,
-                icon: Platform.isIOS ? CupertinoIcons.refresh : Icons.refresh,
-                isCompact: true,
-              ),
-              if (info.isFailed && _isQueuedReasoningEffortRejection(info))
+              if (!info.parentGone)
+                ConduitButton(
+                  onPressed: () => _retryQueuedCompletion(info),
+                  text: l10n.retry,
+                  icon: Platform.isIOS ? CupertinoIcons.refresh : Icons.refresh,
+                  isCompact: true,
+                ),
+              if (info.isFailed &&
+                  !info.parentGone &&
+                  _isQueuedReasoningEffortRejection(info))
                 ConduitButton(
                   onPressed: () => _retryQueuedWithoutReasoningEffort(info),
                   text: l10n.retryWithoutReasoningEffort,

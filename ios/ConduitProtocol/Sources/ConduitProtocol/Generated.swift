@@ -10337,17 +10337,23 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
   /// The provider refused the reasoning effort it was sent with: Retry
   /// Without Reasoning Effort is offered.
   public var reasoningEffortRejected: Bool
+  /// The server refused it because the message it follows is no longer in
+  /// the chat (deleted here or elsewhere): sent again it would be refused
+  /// again, so only Remove is offered.
+  public var parentGone: Bool
 
   public init(
     failed: Bool = false,
     offline: Bool = false,
     error: String? = nil,
-    reasoningEffortRejected: Bool = false
+    reasoningEffortRejected: Bool = false,
+    parentGone: Bool = false
   ) {
     self.failed = failed
     self.offline = offline
     self.error = error
     self.reasoningEffortRejected = reasoningEffortRejected
+    self.parentGone = parentGone
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -10355,6 +10361,7 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
     case offline
     case error
     case reasoningEffortRejected
+    case parentGone
   }
 
   public init(from decoder: Decoder) throws {
@@ -10363,6 +10370,7 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
     self.offline = try container.decodeIfPresent(Bool.self, forKey: .offline) ?? false
     self.error = try container.decodeIfPresent(String.self, forKey: .error)
     self.reasoningEffortRejected = try container.decodeIfPresent(Bool.self, forKey: .reasoningEffortRejected) ?? false
+    self.parentGone = try container.decodeIfPresent(Bool.self, forKey: .parentGone) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -10371,6 +10379,7 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
     try container.encode(self.offline, forKey: .offline)
     try container.encodeIfPresent(self.error, forKey: .error)
     try container.encode(self.reasoningEffortRejected, forKey: .reasoningEffortRejected)
+    try container.encode(self.parentGone, forKey: .parentGone)
   }
 }
 
@@ -27221,7 +27230,8 @@ public struct NoteDetach: Codable, Equatable, Sendable {
 ///
 /// `markdown`: the text as Markdown, stored as written (Save as Note keeps
 /// an answer's words as the server stores them), in place of `ops`, which
-/// are not read when it is given.
+/// are not read when it is given. With `baseOps` too, the page also keeps
+/// the file links it gained since that snapshot, as for `ops`.
 public struct NoteSave: Codable, Equatable, Sendable {
   public var id: String?
   public var title: String

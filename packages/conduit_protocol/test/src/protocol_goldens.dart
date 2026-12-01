@@ -5949,7 +5949,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "queued": {
     "failed": false,
     "offline": true,
-    "reasoningEffortRejected": false
+    "reasoningEffortRejected": false,
+    "parentGone": false
   },
   "held": false
 }''',
@@ -7102,7 +7103,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "failed": true,
   "offline": false,
   "error": "reasoning_effort is not supported",
-  "reasoningEffortRejected": true
+  "reasoningEffortRejected": true,
+  "parentGone": false
 }''',
 
   'chatTask': r'''

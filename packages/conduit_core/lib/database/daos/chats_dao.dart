@@ -682,8 +682,12 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     return transaction(() async {
       // A message whose delete has not landed yet stays out: the server's
       // copy may still hold it, such as a held question's empty answer.
-      final serverRows = server.withoutMessages(
-        await _outboxDao.unsentMessageDeletes(server.chat.id),
+      final unsentDeletes = await _outboxDao.unsentMessageDeletes(
+        server.chat.id,
+      );
+      final serverRows = await _withQueuedTurns(
+        server.withoutMessages(unsentDeletes),
+        unsentDeletes: unsentDeletes,
       );
       final serverChat = serverRows.chat;
       final existing = await getChat(serverChat.id);
@@ -944,6 +948,104 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
           );
       }
     });
+  }
+
+  /// [server], the server's copy of a chat, with each turn whose response
+  /// this device still has queued, running or failed that the copy lacks:
+  /// its question and answer stay, after what the server holds, so the
+  /// answer keeps its Remove (and Retry). Another device may have deleted
+  /// the message the turn follows, and its rows with it; a clean row the
+  /// copy lacks is otherwise dropped. Dirty rows are the merge's own, and a
+  /// held turn's answers are meant to go.
+  Future<ChatRows> _withQueuedTurns(
+    ChatRows server, {
+    required Set<String> unsentDeletes,
+  }) async {
+    if (!server.blobHadHistory || !server.historyHadMessages) return server;
+    final chatId = server.chat.id;
+    final ops =
+        await (select(_outboxDao.outboxOps)..where(
+              (t) =>
+                  t.chatId.equals(chatId) &
+                  t.kind.equals(OutboxKind.requestCompletion.name),
+            ))
+            .get();
+    final have = {for (final m in server.messages) m.id};
+    final kept = <MessageRow>[];
+    String? current;
+    for (final op in ops) {
+      if (_decodeJsonObject(op.payload)['held'] == true) continue;
+      for (final answerId in _requestCompletionAssistantIds(op.payload)) {
+        if (have.contains(answerId) || unsentDeletes.contains(answerId)) {
+          continue;
+        }
+        final answer = await attachedDatabase.messagesDao.getMessage(
+          chatId,
+          answerId,
+        );
+        if (answer == null || answer.dirty) continue;
+        final questionId = answer.parentId;
+        if (questionId != null && !have.contains(questionId)) {
+          final question = await attachedDatabase.messagesDao.getMessage(
+            chatId,
+            questionId,
+          );
+          if (question == null || question.dirty) continue;
+          kept.add(question);
+          have.add(question.id);
+        }
+        kept.add(answer);
+        have.add(answer.id);
+        current = answer.id;
+      }
+    }
+    final row = kept.isEmpty ? null : await getChat(chatId);
+    if (row == null) return server;
+    final serverIds = {for (final m in server.messages) m.id};
+    // A question whose parent the server no longer has follows what it
+    // shows now.
+    final tip = server.chat.currentMessageId;
+    final follows = tip != null && serverIds.contains(tip) ? tip : null;
+    final local = chatRowsFromDb(row, kept);
+    final c = server.chat;
+    return ChatRows(
+      chat: ChatRowData(
+        id: c.id,
+        title: c.title,
+        folderId: c.folderId,
+        pinned: c.pinned,
+        archived: c.archived,
+        currentMessageId: current,
+        createdAt: c.createdAt,
+        updatedAt: c.updatedAt,
+        rawExtra: c.rawExtra,
+      ),
+      messages: [
+        ...server.messages,
+        for (final m in local.messages)
+          m.parentId == null || have.contains(m.parentId)
+              ? m
+              : MessageRowData(
+                  id: m.id,
+                  chatId: m.chatId,
+                  parentId: follows,
+                  role: m.role,
+                  content: m.content,
+                  model: m.model,
+                  createdAt: m.createdAt,
+                  orderIndex: m.orderIndex,
+                  payload: {...m.payload, 'parentId': follows},
+                ),
+      ],
+      unmappableMessages: server.unmappableMessages,
+      unmappableMessageOrder: server.unmappableMessageOrder,
+      blobHadTitle: server.blobHadTitle,
+      blobTitleValue: server.blobTitleValue,
+      blobHadHistory: true,
+      historyHadMessages: true,
+      historyHadCurrentId: true,
+      historyExtra: server.historyExtra,
+    );
   }
 
   /// Completes the envelope after create recovery remaps the local rows.

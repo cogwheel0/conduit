@@ -1183,7 +1183,7 @@ void main() {
             (await reopened(first.chatId)).messages.map((m) => m.content),
             <String>['Say the word: shoot', 'shoot'],
           );
-        }, timeout: const Timeout(Duration(minutes: 5)));
+        });
 
         test('forks a chat at an answer, and exports it both ways', () async {
           final first = await answered('Say the word: trunk');

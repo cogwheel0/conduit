@@ -2104,7 +2104,7 @@ impl ChatPane {
     ) {
         let asked = self.stores.accounts.read(cx).scope_key();
         cx.spawn(async move |this, cx| {
-            let text = read.await.unwrap_or(shown);
+            let text = crate::views::chat::actions::stored_or_shown(read.await, shown);
             let _ = this.update(cx, |p, cx| {
                 if p.stores.accounts.read(cx).scope_key() == asked {
                     p.save_answer_as_note(text, cx);

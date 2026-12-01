@@ -956,11 +956,15 @@ Future<Never> _settleRefusedOpenWebUiCompletion(
   _checkSessionAfterRefusedCompletion(ref, refusal);
   if (refusal.statusCode == 409) {
     // The message this turn follows is gone from the server: the chat is
-    // read again, so it shows what the server keeps.
+    // read again, so it shows what the server keeps. Not once another
+    // account or server is in charge: the engine would ask it for this one's
+    // chat.
     try {
-      await (ref.read(syncEngineProvider.notifier) as SyncEngine).pullChatNow(
-        owner.chatId,
-      );
+      if (openWebUiCompletionContextIsCurrent(ref, owner)) {
+        await (ref.read(syncEngineProvider.notifier) as SyncEngine).pullChatNow(
+          owner.chatId,
+        );
+      }
     } catch (cause, stackTrace) {
       DebugLogger.error(
         'stale-parent-pull-failed',

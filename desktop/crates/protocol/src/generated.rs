@@ -4406,6 +4406,11 @@ pub struct QueuedCompletionDto {
     /// Without Reasoning Effort is offered.
     #[serde(default)]
     pub reasoning_effort_rejected: bool,
+    /// The server refused it because the message it follows is no longer in
+    /// the chat (deleted here or elsewhere): sent again it would be refused
+    /// again, so only Remove is offered.
+    #[serde(default)]
+    pub parent_gone: bool,
 }
 
 /// One item of Open WebUI's task checklist.
@@ -11095,7 +11100,8 @@ pub struct NoteDetach {
 ///
 /// `markdown`: the text as Markdown, stored as written (Save as Note keeps
 /// an answer's words as the server stores them), in place of `ops`, which
-/// are not read when it is given.
+/// are not read when it is given. With `baseOps` too, the page also keeps
+/// the file links it gained since that snapshot, as for `ops`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NoteSave {

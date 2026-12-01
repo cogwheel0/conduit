@@ -317,6 +317,17 @@ impl AnswerActions {
     /// Branch in New Chat and Delete still apply. `pane` is the main
     /// window's chat (Quick Ask keeps to copying and regenerating).
     pub fn of(item: &RowItem, flags: &RowFlags, pane: bool, l10n: &crate::l10n::L10n) -> Self {
+        Self::offered(item, flags, pane, crate::shell::share::OFFERED, l10n)
+    }
+
+    /// [`Self::of`] on an OS with a Share menu (`share_menu`) or without.
+    fn offered(
+        item: &RowItem,
+        flags: &RowFlags,
+        pane: bool,
+        share_menu: bool,
+        l10n: &crate::l10n::L10n,
+    ) -> Self {
         use MessageAction as A;
         let error = item
             .blocks
@@ -379,11 +390,7 @@ impl AnswerActions {
         {
             available.push(A::SaveAsNote);
         }
-        if crate::shell::share::OFFERED
-            && error.is_none()
-            && !answer_markdown(item).is_empty()
-            && !item.streaming
-        {
+        if share_menu && error.is_none() && !answer_markdown(item).is_empty() && !item.streaming {
             available.push(A::Share);
         }
         if pane && ab.delete_messages && stored && flags.can_branch {
@@ -640,7 +647,7 @@ struct Leaving {
 }
 
 /// What a queued answer's button does.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum QueuedAction {
     Retry,
     RetryWithout,
@@ -1857,7 +1864,8 @@ impl AssistantRow {
         let state = crate::stores::chat::QueuedState::of(queued);
         let (title, message) = queued_words(state, &l10n);
         let glyph = match state {
-            crate::stores::chat::QueuedState::Failed => IconName::CircleAlert,
+            crate::stores::chat::QueuedState::Failed
+            | crate::stores::chat::QueuedState::ParentGone => IconName::CircleAlert,
             crate::stores::chat::QueuedState::Offline => IconName::CloudOff,
             crate::stores::chat::QueuedState::Pending => IconName::Clock,
         };
@@ -1887,27 +1895,30 @@ impl AssistantRow {
             }
             b.into_any_element()
         };
-        let mut buttons = vec![button(
-            "retry",
-            l10n.retry(),
-            Some(IconName::RotateCcw),
-            QueuedAction::Retry,
-        )];
-        if queued.reasoning_effort_rejected {
-            buttons.push(button(
-                "retry-without",
-                l10n.retry_without_reasoning_effort(),
-                None,
-                QueuedAction::RetryWithout,
-            ));
-        }
-        buttons.push(button(
-            "remove",
-            l10n.desktop_queued_remove(),
-            Some(IconName::X),
-            QueuedAction::Remove,
-        ));
-        let said = SharedString::from(format!("{title}. {message}"));
+        let buttons: Vec<AnyElement> = queued_actions(state, queued.reasoning_effort_rejected)
+            .into_iter()
+            .map(|action| match action {
+                QueuedAction::Retry => button(
+                    "retry",
+                    l10n.retry(),
+                    Some(IconName::RotateCcw),
+                    QueuedAction::Retry,
+                ),
+                QueuedAction::RetryWithout => button(
+                    "retry-without",
+                    l10n.retry_without_reasoning_effort(),
+                    None,
+                    QueuedAction::RetryWithout,
+                ),
+                QueuedAction::Remove => button(
+                    "remove",
+                    l10n.desktop_queued_remove(),
+                    Some(IconName::X),
+                    QueuedAction::Remove,
+                ),
+            })
+            .collect();
+        let said = SharedString::from(queued_said(&title, &message));
         div()
             .id(ElementId::Name(format!("queued-{key}").into()))
             .role(Role::Status)
@@ -1944,12 +1955,14 @@ impl AssistantRow {
                                     .text_color(r.text)
                                     .child(SharedString::from(title)),
                             )
-                            .child(
-                                div()
-                                    .text_size(px(m.small))
-                                    .text_color(r.text_subtle)
-                                    .child(SharedString::from(message)),
-                            )
+                            .when(!message.is_empty(), |d| {
+                                d.child(
+                                    div()
+                                        .text_size(px(m.small))
+                                        .text_color(r.text_subtle)
+                                        .child(SharedString::from(message)),
+                                )
+                            })
                             .when_some(queued.error.clone().filter(|_| queued.failed), |d, e| {
                                 d.child(
                                     div()
@@ -3066,6 +3079,8 @@ pub fn queued_words(
             l10n.chat_queued_failed_title(),
             l10n.desktop_queued_failed_message(),
         ),
+        // Its message names Retry, which is not offered: the title alone.
+        Q::ParentGone => (l10n.chat_queued_failed_title(), String::new()),
         Q::Offline => (
             l10n.chat_queued_offline_title(),
             l10n.chat_queued_offline_message(),
@@ -3086,15 +3101,78 @@ pub fn queued_announcement(
     use conduit_components::announce::Priority;
     let (title, message) = queued_words(state, l10n);
     let priority = match state {
-        crate::stores::chat::QueuedState::Failed => Priority::High,
+        crate::stores::chat::QueuedState::Failed | crate::stores::chat::QueuedState::ParentGone => {
+            Priority::High
+        }
         _ => Priority::Medium,
     };
-    (format!("{title}. {message}"), priority)
+    (queued_said(&title, &message), priority)
+}
+
+/// A queued answer's title and message as one sentence each.
+fn queued_said(title: &str, message: &str) -> String {
+    if message.is_empty() {
+        format!("{title}.")
+    } else {
+        format!("{title}. {message}")
+    }
+}
+
+/// The buttons an answer waiting to go out offers, in order: Retry (and
+/// Retry Without Reasoning Effort, when the provider refused the effort),
+/// then Remove; only Remove when its parent is gone, where Retry would be
+/// refused again.
+fn queued_actions(
+    state: crate::stores::chat::QueuedState,
+    reasoning_effort_rejected: bool,
+) -> Vec<QueuedAction> {
+    if state == crate::stores::chat::QueuedState::ParentGone {
+        return vec![QueuedAction::Remove];
+    }
+    let mut actions = vec![QueuedAction::Retry];
+    if reasoning_effort_rejected {
+        actions.push(QueuedAction::RetryWithout);
+    }
+    actions.push(QueuedAction::Remove);
+    actions
 }
 
 #[cfg(test)]
 mod activity_tests {
     use super::*;
+
+    /// A request refused because the message it follows is gone offers only
+    /// Remove, and says nothing of a Retry; any other failure keeps Retry.
+    #[test]
+    fn a_request_whose_parent_is_gone_offers_only_remove() {
+        use crate::stores::chat::QueuedState as Q;
+        let l10n = crate::l10n::L10n::new("en");
+        let gone = conduit_protocol::QueuedCompletionDto {
+            failed: true,
+            parent_gone: true,
+            ..Default::default()
+        };
+        assert_eq!(Q::of(&gone), Q::ParentGone);
+        assert_eq!(
+            queued_actions(Q::ParentGone, true),
+            vec![QueuedAction::Remove]
+        );
+        let (title, message) = queued_words(Q::ParentGone, &l10n);
+        assert_eq!(title, l10n.chat_queued_failed_title());
+        assert!(message.is_empty());
+        assert_eq!(
+            queued_announcement(Q::ParentGone, &l10n).0,
+            format!("{title}.")
+        );
+        assert_eq!(
+            queued_actions(Q::Failed, true),
+            vec![
+                QueuedAction::Retry,
+                QueuedAction::RetryWithout,
+                QueuedAction::Remove
+            ]
+        );
+    }
 
     #[test]
     fn text_direction_reads_the_setting_or_the_first_letter() {
@@ -3283,17 +3361,22 @@ mod activity_tests {
             offer.copy_error.as_deref(),
             Some(l10n.desktop_something_went_wrong().as_str())
         );
-        // A finished answer keeps Copy, Read Aloud, Regenerate, Share (on
-        // the Mac, the only OS with a Share menu) and the rating; Quick Ask
-        // has no Read Aloud (no playback bar there).
+        // A finished answer keeps Copy, Read Aloud, Regenerate, Share (where
+        // the OS has a Share menu) and the rating; Quick Ask has no Read
+        // Aloud (no playback bar there).
         let finished = answer(vec![text], "High water is at");
-        let offer = AnswerActions::of(&finished, &flags, true, &l10n);
-        let mut kept = vec![A::Copy, A::ReadAloud, A::Regenerate];
-        if cfg!(target_os = "macos") {
-            kept.push(A::Share);
-        }
-        assert_eq!(offer.available, kept);
-        let quick = AnswerActions::of(&finished, &flags, false, &l10n);
+        let offer = AnswerActions::offered(&finished, &flags, true, true, &l10n);
+        assert_eq!(
+            offer.available,
+            vec![A::Copy, A::ReadAloud, A::Regenerate, A::Share]
+        );
+        // Windows and Linux have no Share menu: no Share… is offered.
+        let without = AnswerActions::offered(&finished, &flags, true, false, &l10n);
+        assert_eq!(
+            without.available,
+            vec![A::Copy, A::ReadAloud, A::Regenerate]
+        );
+        let quick = AnswerActions::offered(&finished, &flags, false, true, &l10n);
         assert!(!quick.available.contains(&A::ReadAloud));
         assert!(offer.rate && offer.copy_markdown && offer.regenerate_with);
         assert_eq!(offer.copy_error, None);
@@ -3345,10 +3428,22 @@ mod activity_tests {
             A::Share,
             A::Delete,
         ];
-        assert_eq!(AnswerActions::of(&item, &flags, true, &l10n).available, all);
+        let offered = |pane, share_menu| {
+            AnswerActions::offered(&item, &flags, pane, share_menu, &l10n).available
+        };
+        assert_eq!(offered(true, true), all);
         // Quick Ask: no merging, branching or deleting there.
-        let quick = AnswerActions::of(&item, &flags, false, &l10n).available;
-        assert_eq!(quick, vec![A::Copy, A::Regenerate, A::Usage, A::Share]);
+        assert_eq!(
+            offered(false, true),
+            vec![A::Copy, A::Regenerate, A::Usage, A::Share]
+        );
+        // Off the Mac, the same less Share….
+        let without: Vec<_> = all.iter().copied().filter(|a| *a != A::Share).collect();
+        assert_eq!(offered(true, false), without);
+        assert_eq!(
+            offered(false, false),
+            vec![A::Copy, A::Regenerate, A::Usage]
+        );
         // A merge running elsewhere in the chat: not a second one.
         let busy = RowFlags {
             merging: true,
@@ -3423,14 +3518,18 @@ mod embed_tests {
     }
 
     /// Copy as Markdown copies the answer's words as stored, not as drawn
-    /// (escaped, its citations linked); an answer with none stored copies
-    /// what it shows.
+    /// (escaped, its citations linked); an answer with none stored, or with
+    /// a stored form that holds no text, copies what it shows.
     #[gpui_kit::test]
     fn copy_as_markdown_copies_the_stored_words(cx: &mut TestAppContext) {
         cx.update(register_actions);
         let daemon = FakeDaemon::new();
         daemon.on::<conduit_protocol::methods::MessagesAnswerText>(|params| {
-            let text = (params["messageId"] == "a1").then_some("About $5 at the shop [1].");
+            let text = match params["messageId"].as_str() {
+                Some("a1") => Some("About $5 at the shop [1]."),
+                Some("a3") => Some(" \n"),
+                _ => None,
+            };
             Ok(serde_json::json!({ "text": text }))
         });
         let subscribe: Subscribe = Rc::new(|_, _| {});
@@ -3459,6 +3558,7 @@ mod embed_tests {
             Some("About $5 at the shop [1].")
         );
         assert_eq!(copied("a2", vcx).as_deref(), Some(shown));
+        assert_eq!(copied("a3", vcx).as_deref(), Some(shown));
     }
 
     /// Edit again (↑ in the empty message box, or the Edit button) while

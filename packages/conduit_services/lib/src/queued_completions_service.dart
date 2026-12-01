@@ -202,5 +202,6 @@ QueuedCompletionDto queuedCompletionDto(QueuedCompletionDisplay display) {
         display.isFailed &&
         display.frozenReasoningEffort != null &&
         _reasoningEffortRejection.hasMatch(error ?? ''),
+    parentGone: display.isFailed && display.parentGone,
   );
 }

@@ -330,8 +330,7 @@ pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut A
 
 /// Hands answer `target`'s words as stored (`messages.answerText`: its
 /// Markdown, not the drawn form, which escapes it and links its citations)
-/// to `then`; `shown` where none is stored (another backend's answer, or
-/// words split around tool calls).
+/// to `then`; `shown` where none is stored ([`stored_or_shown`]).
 pub fn with_stored_text(
     store: &WeakEntity<ChatStore>,
     target: &str,
@@ -345,9 +344,16 @@ pub fn with_stored_text(
             Ok(read) => read.await,
             Err(_) => None,
         };
-        then(stored.unwrap_or(shown), cx);
+        then(stored_or_shown(stored, shown), cx);
     })
     .detach();
+}
+
+/// An answer's `stored` words, or `shown` where it has none: another
+/// backend's answer, words split around tool calls, or a stored form with
+/// no text in it.
+pub fn stored_or_shown(stored: Option<String>, shown: String) -> String {
+    stored.filter(|s| !s.trim().is_empty()).unwrap_or(shown)
 }
 
 /// Delete…: says how many messages go (a question takes its answers with

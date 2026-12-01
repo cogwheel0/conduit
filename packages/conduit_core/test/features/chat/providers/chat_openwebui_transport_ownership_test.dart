@@ -2998,7 +2998,65 @@ void main() {
         lastError: refused.toString(),
       );
       final shown = queuedCompletionDisplayOf(parked, isOnline: true);
-      check(shown).isNotNull().has((d) => d.lastError, 'lastError').isNull();
+      check(shown).isNotNull()
+        ..has((d) => d.lastError, 'lastError').isNull()
+        // Sent again it would be refused again: only Remove is offered.
+        ..has((d) => d.parentGone, 'parentGone').isTrue();
+    });
+
+    test('a 409 whose account was switched while its refusal was stored asks '
+        'the new server nothing', () async {
+      await _seedChat(db, chatId, assistantId: assistantId);
+      final sent = Completer<void>();
+      final api = _GatedCompletionApi(Completer<void>())
+        ..onSend = () {
+          sent.complete();
+          throw const ChatCompletionHttpException(
+            409,
+            'Parent message no longer exists.',
+          );
+        };
+      final syncEngine = _PersistingSyncEngine(db, api, landResponse: false);
+      final messages = <ChatMessage>[
+        _user('stale-user', 'Follow up on a deleted answer'),
+        _streamingAssistant(assistantId, ''),
+      ];
+      final container = _container(
+        db: db,
+        active: _conversation(chatId, messages, ChatStorageKind.openWebUi),
+        messages: messages,
+        api: api,
+        syncEngine: syncEngine,
+        extraOverrides: [
+          openWebUiAuthSessionEpochProvider.overrideWith(
+            (ref) => ref.watch(_signInEpochProvider),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      // The chat's lock is held while the refusal waits to be stored; the
+      // account changes before it is let go.
+      final release = Completer<void>();
+      final held = container.read(chatLocksProvider).runExclusive(
+        chatId,
+        () async {
+          await release.future;
+          container.read(_signInEpochProvider.notifier).rotate();
+        },
+      );
+
+      final run = runQueuedCompletion(
+        container,
+        chatId: chatId,
+        assistantMessageId: assistantId,
+        model: 'model-1',
+      );
+      await sent.future;
+      release.complete();
+      await held;
+      await check(run).throws<SyncTerminalException>();
+
+      check(syncEngine.pulls).equals(0);
     });
 
     test('ends a chat that is not open in its stored copy', () async {

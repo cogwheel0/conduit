@@ -269,7 +269,8 @@ abstract class NoteDetach with _$NoteDetach {
 ///
 /// `markdown`: the text as Markdown, stored as written (Save as Note keeps
 /// an answer's words as the server stores them), in place of `ops`, which
-/// are not read when it is given.
+/// are not read when it is given. With `baseOps` too, the page also keeps
+/// the file links it gained since that snapshot, as for `ops`.
 @freezed
 abstract class NoteSave with _$NoteSave {
   const factory NoteSave({

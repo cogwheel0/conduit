@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart'
-    show OutboxKind, kDeleteMessagesIdsKey;
+    show OutboxKind, RequestCompletionPayload, kDeleteMessagesIdsKey;
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart'
     show
@@ -692,6 +692,77 @@ void main() {
 
     check(pulled!.messages).isEmpty();
     check(await db.messagesDao.getForChat('chat-1')).isEmpty();
+  });
+
+  test('a turn whose response is queued stays when another device deleted '
+      'the message it follows, and Remove lets the chat go on', () async {
+    server.seedChat(
+      id: 'chat-1',
+      blob: blobFor('chat-1'),
+      createdAt: 100,
+      updatedAt: 150,
+    );
+    await pull.pullChat('chat-1');
+    // A turn after `chat-1-m2`, written to the server, its response queued
+    // and refused: its parent was gone.
+    MessageRowData row(String id, String role, String? parent) =>
+        MessageRowData(
+          id: id,
+          chatId: 'chat-1',
+          parentId: parent,
+          role: role,
+          content: role == 'user' ? 'And the basil?' : '',
+          createdAt: 1003,
+          orderIndex: 0,
+          payload: {
+            'id': id,
+            'role': role,
+            'parentId': parent,
+            'childrenIds': <String>[],
+            'content': role == 'user' ? 'And the basil?' : '',
+          },
+        );
+    await db.chatsDao.appendMessagesWithUpdateOp(
+      chatId: 'chat-1',
+      messages: [row('q3', 'user', 'chat-1-m2'), row('a3', 'assistant', 'q3')],
+      currentMessageId: 'a3',
+      enqueueUpdate: false,
+      enqueueCompletion: true,
+      completion: const RequestCompletionPayload(
+        assistantMessageId: 'a3',
+        model: 'llama3',
+      ),
+    );
+    final op = (await db.select(db.outboxOps).get()).single;
+    await db.outboxDao.markParked(op.seq, error: 'staleParent');
+    // Another device deleted the answer it followed, and the turn with it.
+    server.seedChat(
+      id: 'chat-1',
+      blob: blobFor('chat-1', messageCount: 1),
+      createdAt: 100,
+      updatedAt: 160,
+    );
+
+    final pulled = await pull.pullChat('chat-1');
+
+    check([for (final m in pulled!.messages) m.id])
+        .deepEquals(['chat-1-m1', 'q3', 'a3']);
+    final question = await db.messagesDao.getMessage('chat-1', 'q3');
+    check(question?.parentId).equals('chat-1-m1');
+
+    // Remove: the response's request goes, and nothing holds the chat up.
+    // The question stays, and is written back with the chat, after what the
+    // server shows.
+    check(
+      await db.chatsDao.cancelQueuedCompletion(
+        'chat-1',
+        assistantMessageId: 'a3',
+      ),
+    ).isGreaterThan(0);
+    check([for (final op in await db.select(db.outboxOps).get()) op.kind])
+        .deepEquals([OutboxKind.updateChat.name]);
+    check((await db.messagesDao.getMessage('chat-1', 'q3'))?.parentId)
+        .equals('chat-1-m1');
   });
 
   test('an answer stored while a pull reads the chat stays', () async {
