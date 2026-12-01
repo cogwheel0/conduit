@@ -33,7 +33,8 @@ final class FakeUserSettingsServer implements HttpClientAdapter {
 
   /// The server's Interface defaults for every user
   /// (`ui.default_interface_settings`): merged under the account's own `ui`
-  /// in a GET, as Open WebUI 0.13.4 does, unless it asks `raw=true`.
+  /// in a GET, as Open WebUI 0.13.4 does, unless it asks `raw=true`. A POST
+  /// answers with the account's own settings only, as the server does.
   Map<String, dynamic> interfaceDefaults = const <String, dynamic>{};
   bool _gateGet = false;
   bool _gatedGet = false;
@@ -107,10 +108,10 @@ final class FakeUserSettingsServer implements HttpClientAdapter {
         final ownUi = answer['ui'];
         answer = <String, dynamic>{
           ...answer,
-          'ui': <String, dynamic>{
-            ...interfaceDefaults,
-            if (ownUi is Map) ...ownUi.cast<String, dynamic>(),
-          },
+          'ui': _mergeUi(
+            interfaceDefaults,
+            ownUi is Map ? ownUi.cast<String, dynamic>() : const {},
+          ),
         };
       }
       final body = utf8.encode(jsonEncode(answer));
@@ -128,6 +129,26 @@ final class FakeUserSettingsServer implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+/// Open WebUI 0.13.4's `merge_user_ui_settings`: the account's own value
+/// wins, a null one counts as unset, and maps on both sides merge key by key.
+Map<String, dynamic> _mergeUi(
+  Map<String, dynamic> defaults,
+  Map<String, dynamic> own,
+) {
+  final merged = <String, dynamic>{...defaults};
+  own.forEach((key, value) {
+    if (value == null) return;
+    final fallback = merged[key];
+    merged[key] = fallback is Map && value is Map
+        ? _mergeUi(
+            fallback.cast<String, dynamic>(),
+            value.cast<String, dynamic>(),
+          )
+        : value;
+  });
+  return merged;
 }
 
 Map<String, dynamic> _clone(Map<String, dynamic> value) =>

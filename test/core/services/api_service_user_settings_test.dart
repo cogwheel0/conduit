@@ -62,7 +62,18 @@ void main() {
           terminalUpdate,
         ]);
 
-        expect(adapter.requestMethods, <String>['GET', 'POST', 'GET', 'POST']);
+        // The prompt: its own settings, the write, the settings in effect.
+        // The terminal: the settings in effect, then, to save, those and its
+        // own settings again, and the write.
+        expect(adapter.requestMethods, <String>[
+          'GET',
+          'POST',
+          'GET',
+          'GET',
+          'GET',
+          'GET',
+          'POST',
+        ]);
         expect(adapter.maximumConcurrentRequests, 1);
         expect(
           (adapter.settings['ui'] as Map<String, dynamic>)['system'],

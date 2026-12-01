@@ -52,13 +52,40 @@ mixin _UserSettingsApi on _ApiServiceBase {
     return data is Map<String, dynamic> ? data : <String, dynamic>{};
   }
 
+  /// Saves [settings], a change made to the settings [getUserSettings]
+  /// read, as a change to the account's own: the `ui` keys the change
+  /// touched are written over the account's own settings, so none of the
+  /// server's Interface defaults that read filled in is stored as the
+  /// account's choice. Call it inside [serializeUserSettingsMutation], after
+  /// that read.
   Future<void> updateUserSettings(
     Map<String, dynamic> settings, {
     ApiAuthSnapshot? authSnapshot,
   }) async {
+    final inEffect = await getUserSettings(authSnapshot: authSnapshot);
+    final own = await getRawUserSettings(authSnapshot: authSnapshot);
     _traceApi('Updating user settings');
-    // Align with web client update route
-    await _postUserSettings(settings, authSnapshot: authSnapshot);
+    await _postUserSettings(
+      _ownSettingsWithChange(own: own, inEffect: inEffect, changed: settings),
+      authSnapshot: authSnapshot,
+    );
+  }
+
+  /// The settings in effect after a write: the response holds only the
+  /// account's own, so they are read again with the server's Interface
+  /// defaults filling what the account has not set. The response when that
+  /// read fails, as the write itself went through.
+  Future<Map<String, dynamic>> _settingsInEffectAfterWrite(
+    Response<dynamic> response,
+    ApiAuthSnapshot? authSnapshot,
+  ) async {
+    try {
+      return await getUserSettings(authSnapshot: authSnapshot);
+    } on DioException {
+      final answered = _coerceResponseMap(response.data);
+      if (answered == null) rethrow;
+      return answered;
+    }
   }
 
   @override
@@ -70,7 +97,7 @@ mixin _UserSettingsApi on _ApiServiceBase {
     final authSnapshot = captureAuthSnapshot();
     return serializeUserSettingsMutation(() async {
       final settings = _deepCloneJsonMap(
-        await getUserSettings(authSnapshot: authSnapshot),
+        await getRawUserSettings(authSnapshot: authSnapshot),
       );
       final ui = _coerceJsonMap(settings['ui']) ?? <String, dynamic>{};
       final trimmed = _normalizeNullableString(systemPrompt);
@@ -91,8 +118,9 @@ mixin _UserSettingsApi on _ApiServiceBase {
         settings,
         authSnapshot: authSnapshot,
       );
-      final data = _coerceResponseMap(response.data) ?? settings;
-      return ServerUserSettings.fromJson(data);
+      return ServerUserSettings.fromJson(
+        await _settingsInEffectAfterWrite(response, authSnapshot),
+      );
     });
   }
 
@@ -100,7 +128,7 @@ mixin _UserSettingsApi on _ApiServiceBase {
     final authSnapshot = captureAuthSnapshot();
     return serializeUserSettingsMutation(() async {
       final settings = _deepCloneJsonMap(
-        await getUserSettings(authSnapshot: authSnapshot),
+        await getRawUserSettings(authSnapshot: authSnapshot),
       );
       final params = _coerceJsonMap(settings['params']) ?? <String, dynamic>{};
       final trimmed = _normalizeNullableString(effort);
@@ -119,8 +147,9 @@ mixin _UserSettingsApi on _ApiServiceBase {
         settings,
         authSnapshot: authSnapshot,
       );
-      final data = _coerceResponseMap(response.data) ?? settings;
-      return ServerUserSettings.fromJson(data);
+      return ServerUserSettings.fromJson(
+        await _settingsInEffectAfterWrite(response, authSnapshot),
+      );
     });
   }
 
@@ -128,7 +157,7 @@ mixin _UserSettingsApi on _ApiServiceBase {
     final authSnapshot = captureAuthSnapshot();
     return serializeUserSettingsMutation(() async {
       final settings = _deepCloneJsonMap(
-        await getUserSettings(authSnapshot: authSnapshot),
+        await getRawUserSettings(authSnapshot: authSnapshot),
       );
       final ui = _coerceJsonMap(settings['ui']) ?? <String, dynamic>{};
       ui['memory'] = enabled;
@@ -138,8 +167,9 @@ mixin _UserSettingsApi on _ApiServiceBase {
         settings,
         authSnapshot: authSnapshot,
       );
-      final data = _coerceResponseMap(response.data) ?? settings;
-      return ServerUserSettings.fromJson(data);
+      return ServerUserSettings.fromJson(
+        await _settingsInEffectAfterWrite(response, authSnapshot),
+      );
     });
   }
 
@@ -155,7 +185,7 @@ mixin _UserSettingsApi on _ApiServiceBase {
     final authSnapshot = captureAuthSnapshot();
     return serializeUserSettingsMutation(() async {
       final settings = _deepCloneJsonMap(
-        await getUserSettings(authSnapshot: authSnapshot),
+        await getRawUserSettings(authSnapshot: authSnapshot),
       );
       final ui = _coerceJsonMap(settings['ui']) ?? <String, dynamic>{};
       if (notificationEnabled != null) {
@@ -174,8 +204,9 @@ mixin _UserSettingsApi on _ApiServiceBase {
         settings,
         authSnapshot: authSnapshot,
       );
-      final data = _coerceResponseMap(response.data) ?? settings;
-      return ServerUserSettings.fromJson(data);
+      return ServerUserSettings.fromJson(
+        await _settingsInEffectAfterWrite(response, authSnapshot),
+      );
     });
   }
 
@@ -272,12 +303,18 @@ mixin _UserSettingsApi on _ApiServiceBase {
   }) {
     final snapshot = authSnapshot ?? captureAuthSnapshot();
     return serializeUserSettingsMutation(() async {
-      final settings = _deepCloneJsonMap(
+      // The edit applies to the list as it is in effect, a server default
+      // included, as the web client's editor shows it; the rest of the
+      // write starts from the account's own settings.
+      final before = effectivePersonalServerList(
         await getUserSettings(authSnapshot: snapshot),
+        kind.settingsKey,
       );
-      final before = effectivePersonalServerList(settings, kind.settingsKey);
       final result = edit.apply(kind, before);
 
+      final settings = _deepCloneJsonMap(
+        await getRawUserSettings(authSnapshot: snapshot),
+      );
       final ui = _coerceJsonMap(settings['ui']) ?? <String, dynamic>{};
       ui[kind.settingsKey] = result.list;
       settings['ui'] = ui;
@@ -286,9 +323,7 @@ mixin _UserSettingsApi on _ApiServiceBase {
         settings,
         authSnapshot: snapshot,
       );
-      final canonical =
-          _coerceResponseMap(response.data) ??
-          await getUserSettings(authSnapshot: snapshot);
+      final canonical = await _settingsInEffectAfterWrite(response, snapshot);
       final after = effectivePersonalServerList(canonical, kind.settingsKey);
       if (!const DeepCollectionEquality().equals(after, result.list)) {
         throw PersonalConnectionsWriteRejected(kind);
@@ -308,7 +343,7 @@ mixin _UserSettingsApi on _ApiServiceBase {
     final authSnapshot = captureAuthSnapshot();
     return serializeUserSettingsMutation(() async {
       final settings = _deepCloneJsonMap(
-        await getUserSettings(authSnapshot: authSnapshot),
+        await getRawUserSettings(authSnapshot: authSnapshot),
       );
       final ui = _coerceJsonMap(settings['ui']) ?? <String, dynamic>{};
       ui['pinnedModels'] = SettingsService.sanitizePinnedModels(modelIds);
@@ -318,8 +353,9 @@ mixin _UserSettingsApi on _ApiServiceBase {
         settings,
         authSnapshot: authSnapshot,
       );
-      final data = _coerceResponseMap(response.data) ?? settings;
-      return ServerUserSettings.fromJson(data);
+      return ServerUserSettings.fromJson(
+        await _settingsInEffectAfterWrite(response, authSnapshot),
+      );
     });
   }
 
@@ -334,7 +370,7 @@ mixin _UserSettingsApi on _ApiServiceBase {
     final authSnapshot = captureAuthSnapshot();
     return serializeUserSettingsMutation(() async {
       final settings = settingsWithModelControlChoice(
-        _deepCloneJsonMap(await getUserSettings(authSnapshot: authSnapshot)),
+        _deepCloneJsonMap(await getRawUserSettings(authSnapshot: authSnapshot)),
         modelId: modelId,
         controlKey: controlKey,
         value: value,
@@ -344,7 +380,7 @@ mixin _UserSettingsApi on _ApiServiceBase {
         authSnapshot: authSnapshot,
       );
       return modelControlChoicesFromSettings(
-        _coerceResponseMap(response.data) ?? settings,
+        await _settingsInEffectAfterWrite(response, authSnapshot),
       );
     });
   }
@@ -436,5 +472,39 @@ mixin _UserSettingsApi on _ApiServiceBase {
       '/api/v1/memories/delete/user',
       options: _withAuthSnapshot(Options(), authSnapshot),
     );
+  }
+
+  /// [changed], made to the settings [inEffect] (the server's Interface
+  /// defaults merged into `ui`), as a change to the account's [own] settings:
+  /// the `ui` keys whose value [changed] gives differently are written over
+  /// [own]'s, a key it dropped is dropped, and every other key stays as the
+  /// account has it. Root keys, which the server never merges, are [changed]'s.
+  ///
+  /// When nothing is merged in (an older server, or no defaults), this is
+  /// [changed] itself.
+  Map<String, dynamic> _ownSettingsWithChange({
+    required Map<String, dynamic> own,
+    required Map<String, dynamic> inEffect,
+    required Map<String, dynamic> changed,
+  }) {
+    final result = _deepCloneJsonMap(changed);
+    final changedUi = _coerceJsonMap(changed['ui']);
+    if (changedUi == null) return result;
+    final inEffectUi =
+        _coerceJsonMap(inEffect['ui']) ?? const <String, dynamic>{};
+    final ui = _deepCloneJsonMap(
+      _coerceJsonMap(own['ui']) ?? <String, dynamic>{},
+    );
+    for (final key in inEffectUi.keys) {
+      if (!changedUi.containsKey(key)) ui.remove(key);
+    }
+    changedUi.forEach((key, value) {
+      if (!inEffectUi.containsKey(key) ||
+          !const DeepCollectionEquality().equals(value, inEffectUi[key])) {
+        ui[key] = normalizeJsonLikeValue(value);
+      }
+    });
+    result['ui'] = ui;
+    return result;
   }
 }
