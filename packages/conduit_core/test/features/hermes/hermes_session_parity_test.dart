@@ -140,6 +140,13 @@ final class _Gateway {
 final class _Rest implements HttpClientAdapter {
   final requests = <String>[];
 
+  /// The session's stored rows, as `/messages` pages them.
+  List<Map<String, Object?>> messages = const [];
+
+  /// The next first-page read of the messages: answered with the rows as
+  /// they were when it [arrived], once [release] completes.
+  ({Completer<void> arrived, Completer<void> release})? hold;
+
   @override
   void close({bool force = false}) {}
 
@@ -150,14 +157,22 @@ final class _Rest implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requests.add('${options.method} ${options.uri.path}');
+    final first = '${options.uri.queryParameters['offset']}' == '0';
+    final body = jsonEncode(
+      options.uri.path == '/api/status'
+          ? {'auth_required': false, 'gateway_running': true}
+          : options.uri.path.endsWith('/messages')
+          ? {'messages': first ? messages : <Object?>[]}
+          : <String, Object?>{},
+    );
+    final held = hold;
+    if (held != null && first && options.uri.path.endsWith('/messages')) {
+      hold = null;
+      held.arrived.complete();
+      await held.release.future;
+    }
     return ResponseBody.fromString(
-      jsonEncode(
-        options.uri.path == '/api/status'
-            ? {'auth_required': false, 'gateway_running': true}
-            : options.uri.path.endsWith('/messages')
-            ? {'messages': <Object?>[]}
-            : <String, Object?>{},
-      ),
+      body,
       200,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
@@ -368,6 +383,42 @@ void main() {
       // A whole restore keeps the user's own edits: never `all`.
       check(asked.containsKey('all')).isFalse();
       check(asked.containsKey('file_path')).isFalse();
+    });
+
+    /// Ordering: a read of the history starts (held here); the restore
+    /// takes two turns off on the gateway; then the read ends, with the
+    /// turns from before. It is not kept, so the chat's next read is the
+    /// gateway's shortened history, not the longer copy.
+    test('a read begun before a restore never brings back the turns it took '
+        'off', () async {
+      final rows = [
+        {'id': 11, 'role': 'user', 'content': 'Draft the harbour notice'},
+        {'id': 12, 'role': 'assistant', 'content': 'Drafted.'},
+        {'id': 13, 'role': 'user', 'content': 'Now add the tide times'},
+        {'id': 14, 'role': 'assistant', 'content': 'Added.'},
+      ];
+      final rest = _Rest()..messages = rows;
+      final gateway = _Gateway()
+        ..handler = (method, _) => method == 'rollback.restore'
+            ? {'success': true, 'history_removed': 2}
+            : null;
+      final service = _service(gateway, rest);
+      final held = (arrived: Completer<void>(), release: Completer<void>());
+      addTearDown(() {
+        if (!held.release.isCompleted) held.release.complete();
+      });
+      rest.hold = held;
+
+      final early = service.getSessionMessages('stored-1');
+      await held.arrived.future;
+      rest.messages = rows.take(2).toList();
+      final restored = await service.restoreCheckpoint('stored-1', 'b2c3d4e5');
+      check(restored.historyRemoved).equals(2);
+      held.release.complete();
+      check(await early).length.equals(4);
+
+      final reload = await service.getSessionMessages('stored-1');
+      check(reload.map((row) => row['id'])).deepEquals([11, 12]);
     });
 
     test('a refused restore says why', () async {

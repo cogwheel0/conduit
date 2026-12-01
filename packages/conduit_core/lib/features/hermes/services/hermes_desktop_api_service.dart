@@ -216,6 +216,42 @@ Future<List<Map<String, dynamic>>> loadHermesDesktopTranscriptPages(
   return messages;
 }
 
+/// Each session's last usable transcript. Forgetting one ([remove],
+/// [clear]) also fences the reads already out: what one that began before
+/// read may hold turns since taken off, so it is never kept, nor preferred
+/// to a later read ([markOf]).
+final class _LastTranscripts
+    extends MapBase<String, List<Map<String, dynamic>>> {
+  final Map<String, List<Map<String, dynamic>>> _rows = {};
+  final Map<String, int> _forgotten = {};
+  var _cleared = 0;
+
+  /// Unchanged for as long as nothing forgets [id]'s transcript.
+  (int, int) markOf(String id) => (_cleared, _forgotten[id] ?? 0);
+
+  @override
+  List<Map<String, dynamic>>? operator [](Object? key) => _rows[key];
+
+  @override
+  void operator []=(String key, List<Map<String, dynamic>> value) =>
+      _rows[key] = value;
+
+  @override
+  Iterable<String> get keys => _rows.keys;
+
+  @override
+  List<Map<String, dynamic>>? remove(Object? key) {
+    if (key is String) _forgotten[key] = (_forgotten[key] ?? 0) + 1;
+    return _rows.remove(key);
+  }
+
+  @override
+  void clear() {
+    _cleared++;
+    _rows.clear();
+  }
+}
+
 @visibleForTesting
 List<Map<String, dynamic>> preferLastUsableHermesTranscript(
   List<Map<String, dynamic>> previous,
@@ -377,7 +413,7 @@ final class HermesDesktopApiService
   final Map<String, HermesSessionBinding> _bindings = {};
   final Map<String, int> _bindingSocketGenerations = {};
   final Set<String> _freshSessionIds = {};
-  final Map<String, List<Map<String, dynamic>>> _lastTranscripts = {};
+  final _LastTranscripts _lastTranscripts = _LastTranscripts();
 
   /// Chats whose next transcript may be shorter than the one shown.
   final Set<String> _shortenedTranscripts = {};

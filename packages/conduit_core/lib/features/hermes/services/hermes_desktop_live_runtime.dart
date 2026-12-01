@@ -519,6 +519,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     CancelToken? cancelToken,
     bool current = false,
   }) async {
+    final mark = _lastTranscripts.markOf(id);
     // Hermes persists session.create lazily; resume fails until the first prompt.
     if (_freshSessionIds.contains(id) &&
         _bindings.containsKey(id) &&
@@ -610,6 +611,9 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     // A failed resume left the connection state at "synchronizing"; the
     // transcript is loaded, and no turn is known to be running.
     if (binding == null) _emitTurnState(HermesDesktopTurnState.idle);
+    // Forgotten while this read was out (a restore or an undo took turns
+    // off): returned to its caller, never kept for the next read.
+    if (_lastTranscripts.markOf(id) != mark) return messages;
     final usable = current
         ? messages
         : preferLastUsableHermesTranscript(
