@@ -115,6 +115,34 @@ void main() {
     expect(error.args['method'], ConduitMethods.systemHandshake);
   });
 
+  /// A window may show an error's message: one a handler threw that is no
+  /// RpcError crosses as its text alone, and its stack trace stays here.
+  test('an unexpected error crosses as its text, never its stack', () async {
+    final pipe = StreamChannelController<String>(sync: true);
+    final server = json_rpc.Peer(pipe.local);
+    final told = <StackTrace>[];
+    final spec = ConduitMethodSpecs.all.firstWhere((s) => s.params == null);
+    registerSpecMethod(
+      server,
+      spec,
+      (_) => throw StateError('Synthetic failure'),
+      onUnexpected: (_, stack) => told.add(stack),
+    );
+    unawaited(server.listen());
+    final peer = json_rpc.Peer(pipe.foreign);
+    unawaited(peer.listen());
+    addTearDown(() async {
+      await peer.close();
+      await server.close();
+    });
+
+    final error = await _errorOf(peer, spec.name);
+
+    expect(error.code, ConduitErrorCodes.internal);
+    expect(error.debugMessage, 'Bad state: Synthetic failure');
+    expect(told, hasLength(1));
+  });
+
   test('handlers are added only through the specs', () {
     // A handler added with the peer's own API would answer a method the
     // tables do not list, and none of the checks above could see it.
