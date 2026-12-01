@@ -17,6 +17,9 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -321,9 +324,21 @@ Future<bool> resendEditedUserMessage(
       return true;
     }
     // Nothing could send it: refused before the transcript is cut.
-    if (ref.read(selectedModelProvider) == null) {
+    final selected = ref.read(selectedModelProvider) as Model?;
+    if (selected == null) {
       throw StateError('No model is selected to send the edit with.');
     }
+    final resent = isLibreChatConversation(active)
+        ? reattachLibreChatFiles(ref, original)
+        : editedMessageAttachmentIds(original);
+    // The message's files sent again to Hermes in a chat its server keeps
+    // would be stored there anew: refused before the transcript is cut.
+    ensureHermesFilesStayInHermesChats(
+      toHermes: isHermesModel(selected),
+      chatId: active?.id,
+      attachmentIds: resent,
+      states: const [],
+    );
     final keep = truncateMessagesAfterId(
       messages,
       messageId,
@@ -335,9 +350,7 @@ Future<bool> resendEditedUserMessage(
     await durableSend(
       ref,
       text,
-      isLibreChatConversation(active)
-          ? reattachLibreChatFiles(ref, original)
-          : editedMessageAttachmentIds(original),
+      resent,
       toolIds: toolIds.isNotEmpty ? toolIds : null,
       onAssistantPlaceholderCreated: (handle) => pendingSend = handle,
       backendPrepared: true,

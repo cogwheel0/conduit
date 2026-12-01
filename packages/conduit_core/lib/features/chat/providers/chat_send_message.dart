@@ -49,6 +49,12 @@ Future<void> _sendMessageInternal(
   }
   final conversationAtSendStart =
       ref.read(activeConversationProvider) as Conversation?;
+  _refuseHermesFilesOutsideHermesChats(
+    ref,
+    chat: conversationAtSendStart,
+    attachments: attachments,
+    attachmentStates: attachmentStates,
+  );
   final sendMutationOwner = captureChatMutationOwner(
     ref,
     conversationAtSendStart,

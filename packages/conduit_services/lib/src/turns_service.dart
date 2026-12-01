@@ -36,6 +36,8 @@ import 'package:conduit_core/features/direct_connections/services/direct_chat_br
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/controllers/hermes_busy_turn_controller.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart'
+    show hermesFilesAllowedInChat;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_approval_cost.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -722,9 +724,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _refuseDeleted(request.chatId);
     // A chat other than a Hermes session's is stored on its server, files
     // and all: a file held for the gateway never goes into one.
-    final chatId = request.chatId;
-    if (chatId != null &&
-        !chatId.startsWith('local:hermes_') &&
+    if (!hermesFilesAllowedInChat(request.chatId) &&
         request.fileIds.any(HermesFilesService.holds)) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,

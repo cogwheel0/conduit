@@ -161,6 +161,14 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
   List<FileUploadState>? attachmentStates,
 }) async {
   final activeAtSendStart = ref.read(activeConversationProvider);
+  // A comparison never runs on Hermes: files taken for Hermes stay out.
+  _refuseHermesFilesOutsideHermesChats(
+    ref,
+    chat: activeAtSendStart,
+    attachments: attachments,
+    attachmentStates: attachmentStates,
+    comparison: true,
+  );
   final sendMutationOwner = captureChatMutationOwner(ref, activeAtSendStart);
   final draftFolderId = activeAtSendStart == null
       ? ref.read(pendingFolderIdProvider) as String?

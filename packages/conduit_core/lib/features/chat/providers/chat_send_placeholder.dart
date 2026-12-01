@@ -325,6 +325,12 @@ Future<void> durableSend(
   final voiceReply = voice?.reply;
 
   final activeAtSendStart = ref.read(activeConversationProvider);
+  _refuseHermesFilesOutsideHermesChats(
+    ref,
+    chat: activeAtSendStart as Conversation?,
+    attachments: attachments,
+    attachmentStates: attachmentStates,
+  );
   final sendMutationOwner = captureChatMutationOwner(ref, activeAtSendStart);
   // Named with the owner, before the first await: the account whose defaults
   // this turn may recall is the one that sent it, not whoever is signed in once
@@ -1157,4 +1163,25 @@ String _deriveHermesSessionTitle(String input, Iterable<ChatMessage> messages) {
   final trimmed = source.trim().replaceAll(RegExp(r'\s+'), ' ');
   if (trimmed.isEmpty) return 'New Hermes chat';
   return trimmed.length <= 60 ? trimmed : '${trimmed.substring(0, 60)}…';
+}
+
+/// Refuses a send whose files would go from a Hermes model into a chat its
+/// server keeps ([ensureHermesFilesStayInHermesChats]), before anything of
+/// them is read, stored or sent.
+void _refuseHermesFilesOutsideHermesChats(
+  dynamic ref, {
+  required Conversation? chat,
+  required List<String>? attachments,
+  required List<FileUploadState>? attachmentStates,
+  bool comparison = false,
+}) {
+  final model = ref.read(selectedModelProvider) as Model?;
+  ensureHermesFilesStayInHermesChats(
+    toHermes: !comparison && model != null && isHermesModel(model),
+    chatId: chat?.id,
+    attachmentIds: attachments,
+    states:
+        attachmentStates ??
+        ref.read(attachedFilesProvider) as List<FileUploadState>,
+  );
 }
