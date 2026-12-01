@@ -2133,6 +2133,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _ChatSession session,
     String text,
     List<String>? fileIds, {
+    required List<FileUploadState> attachmentStates,
     List<String>? toolIds,
     List<ChatContextAttachment>? contextAttachments,
     void Function(ChatSendPlaceholderHandle handle)?
@@ -2182,6 +2183,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
                 scope,
                 text,
                 fileIds,
+                attachmentStates: attachmentStates,
                 toolIds: toolIds,
                 contextAttachments: contextAttachments,
                 onPlaceholder: onPlaceholder,
@@ -2208,6 +2210,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     ProviderContainer scope,
     String text,
     List<String>? fileIds, {
+    required List<FileUploadState> attachmentStates,
     List<String>? toolIds,
     List<ChatContextAttachment>? contextAttachments,
     required void Function(ChatSendPlaceholderHandle handle) onPlaceholder,
@@ -2221,6 +2224,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       scope,
       text,
       fileIds,
+      attachmentStates: attachmentStates,
       toolIds: toolIds,
       contextAttachments: contextAttachments,
       onAssistantPlaceholderCreated: (handle) {
@@ -4001,6 +4005,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             ref,
             text,
             fileIds, {
+            required attachmentStates,
             toolIds,
             contextAttachments,
             onAssistantPlaceholderCreated,
@@ -4009,6 +4014,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             session,
             text,
             fileIds,
+            attachmentStates: attachmentStates,
             toolIds: toolIds,
             contextAttachments: contextAttachments,
             onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,

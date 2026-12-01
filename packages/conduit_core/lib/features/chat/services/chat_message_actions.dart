@@ -17,6 +17,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/models/model.dart';
@@ -331,13 +332,17 @@ Future<bool> resendEditedUserMessage(
     final resent = isLibreChatConversation(active)
         ? reattachLibreChatFiles(ref, original)
         : editedMessageAttachmentIds(original);
-    // The message's files sent again to Hermes in a chat its server keeps
-    // would be stored there anew: refused before the transcript is cut.
+    // Refused before the transcript is cut: the message's files sent again
+    // to Hermes in a chat its server keeps would be stored there anew. The
+    // send checks the same states again and so cannot refuse after the cut.
+    final states = List<FileUploadState>.of(
+      ref.read(attachedFilesProvider) as List<FileUploadState>,
+    );
     ensureHermesFilesStayInHermesChats(
       toHermes: isHermesModel(selected),
       chatId: active?.id,
       attachmentIds: resent,
-      states: const [],
+      states: states,
     );
     final keep = truncateMessagesAfterId(
       messages,
@@ -351,6 +356,7 @@ Future<bool> resendEditedUserMessage(
       ref,
       text,
       resent,
+      attachmentStates: states,
       toolIds: toolIds.isNotEmpty ? toolIds : null,
       onAssistantPlaceholderCreated: (handle) => pendingSend = handle,
       backendPrepared: true,

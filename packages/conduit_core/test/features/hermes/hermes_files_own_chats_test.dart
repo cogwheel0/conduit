@@ -368,6 +368,29 @@ void main() {
     check(rig.hermes.inputs).length.equals(2);
   });
 
+  // A refused edit leaves the transcript as it was: the check before the cut
+  // and the send's own read the same files. Here the stored picture is also
+  // in the tray, taken for Hermes, and the edit goes to an Open WebUI model.
+  test('an edit refused for a file taken for Hermes cuts nothing', () async {
+    final rig = await _setUp(
+      active: _owuiChat(messages: _storedHermesExchange()),
+      model: const Model(id: 'synthetic-owui-model', name: 'Synthetic'),
+      tray: [markHermesFile(_imageState())],
+    );
+
+    await check(
+      resendEditedUserMessage(
+        rig.container,
+        messageId: 'user-1',
+        newText: 'What does the chart show now?',
+      ),
+    ).throws<HermesFilesOnlyInHermesChatsException>();
+
+    check(rig.container.read(chatMessagesProvider).map((m) => m.id))
+        .deepEquals(['user-1', 'assistant-1']);
+    check(await _storedForPush(rig.db)).not((it) => it.contains('data:'));
+  });
+
   // A picture stored in an Open WebUI chat before this rule is not sent on
   // to Hermes again by an edit, which would also store it again in a new
   // message: the edit is refused before the transcript is cut.
