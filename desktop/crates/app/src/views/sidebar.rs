@@ -4602,9 +4602,15 @@ fn row_height(item: &SidebarItem, previous: Option<&SidebarItem>, t: &ConduitThe
 /// else (Hermes left it untitled: a cron or messaging session) the start
 /// of what it says, else "Untitled Conversation".
 pub fn hermes_title(session: &HermesSessionDto, l: &L10n) -> String {
+    hermes_session_name(session).unwrap_or_else(|| l.hermes_session_untitled())
+}
+
+/// [`hermes_title`] without its last resort: None for a session with
+/// neither a title nor anything said.
+pub fn hermes_session_name(session: &HermesSessionDto) -> Option<String> {
     let title = session.title.trim();
     if !title.is_empty() && title != "Untitled session" {
-        return title.to_string();
+        return Some(title.to_string());
     }
     session
         .preview
@@ -4612,7 +4618,6 @@ pub fn hermes_title(session: &HermesSessionDto, l: &L10n) -> String {
         .map(str::trim)
         .filter(|p| !p.is_empty())
         .map(|p| p.lines().next().unwrap_or(p).to_string())
-        .unwrap_or_else(|| l.hermes_session_untitled())
 }
 
 /// An area item's id among the rows (hover, AccessKit, the E2E).
