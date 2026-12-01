@@ -386,6 +386,76 @@ void main() {
     });
 
     test(
+      'a copy that cannot be deleted keeps its room at a full cap',
+      () async {
+        start();
+        final gateway = await files.requireGateway();
+        final big = Uint8List(HermesFilesService.largestFile);
+        const room =
+            HermesFilesService.maxHeldBytes ~/ HermesFilesService.largestFile;
+        final held = [
+          for (var i = 0; i < room; i++)
+            await files.hold(
+              name: 'chart-$i.bin',
+              bytes: big,
+              gateway: gateway,
+              key: 'chart-$i',
+              sequence: 1,
+            ),
+        ];
+        // The first copy's path becomes a folder with something in it, which
+        // a file's deletion cannot remove.
+        final stuck = (await files.forTurn([held.first.id])).states.single.file;
+        final folder = stuck.parent;
+        stuck.deleteSync();
+        Directory(stuck.path).createSync();
+        File('${stuck.path}${Platform.pathSeparator}inside')
+            .writeAsBytesSync([1]);
+        final before = folder.listSync().length;
+        await expectLater(
+          files.hold(
+            name: 'chart-0.bin',
+            bytes: big,
+            gateway: gateway,
+            key: 'chart-0',
+            sequence: 2,
+          ),
+          throwsA(isA<RpcError>()),
+        );
+        expect(folder.listSync(), hasLength(before));
+      },
+    );
+
+    test(
+      'an older try arriving after the newer copy was sent is not kept',
+      () async {
+        start();
+        final newer = await files.hold(
+          name: 'a.txt',
+          bytes: bytes('words'),
+          key: 'tide-table',
+          sequence: 2,
+        );
+        final folder = (await files.forTurn([newer.id]))
+            .states
+            .single
+            .file
+            .parent;
+        files.release([newer.id]);
+        await expectLater(
+          files.hold(
+            name: 'a.txt',
+            bytes: bytes('words'),
+            key: 'tide-table',
+            sequence: 1,
+          ),
+          throwsA(isA<RpcError>()),
+        );
+        expect(folder.listSync(), isEmpty);
+      },
+    );
+
+    test(
       'a changed connection is refused without saying which it was',
       () async {
         start();

@@ -102,10 +102,17 @@ final class HermesFilesService {
     debugMessage: 'a newer copy of this file is held',
   );
 
-  /// Whether a copy of [key] from this try or a later one is held already.
+  /// The newest try held for each key, kept after its copy is sent so a
+  /// late older try is not kept under an id no composer names. Forgotten
+  /// with the connection, and past [_maxFences] keys, the oldest first.
+  final Map<String, ({String connection, int sequence})> _fences =
+      <String, ({String connection, int sequence})>{};
+
+  static const int _maxFences = 1024;
+
+  /// Whether a copy of [key] from this try or a later one was held.
   bool _superseded(String? key, int sequence) =>
-      key != null &&
-      _held.values.any((h) => h.key == key && h.sequence >= sequence);
+      key != null && (_fences[key]?.sequence ?? -1) >= sequence;
 
   /// Bytes of bodies `/hermes-files` is still reading ([startRead]).
   int _reading = 0;
@@ -163,10 +170,10 @@ final class HermesFilesService {
   /// another, and past the limits the core sends a Hermes turn with.
   ///
   /// [key] names the composer's file, [sequence] this try of it: one copy
-  /// is held per key, the newest. Holding a newer one lets the older go,
-  /// and an older one finishing late is not kept, so no copy is left that
-  /// the composer cannot name. The copy a hold replaces does not count
-  /// against it.
+  /// is held per key, the newest. A newer try lets the older copies go
+  /// before it is counted (a copy that cannot be deleted keeps counting),
+  /// and an older one finishing late, even after the newer copy was sent,
+  /// is not kept, so no copy is left that the composer cannot name.
   Future<UploadedFile> hold({
     required String name,
     required Uint8List bytes,
@@ -185,6 +192,7 @@ final class HermesFilesService {
         if (entry.value.gateway.connection != held.connection)
           _letGo(entry.key),
     ]);
+    _fences.removeWhere((_, fence) => fence.connection != held.connection);
     if (bytes.isEmpty) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
@@ -208,12 +216,16 @@ final class HermesFilesService {
     }
     if (_disposed) throw _stopping;
     if (_superseded(key, sequence)) throw _newer;
-    // Counted before the first wait, so holds written together keep to it;
-    // the copies this one replaces are not.
-    final replaced = _held.values
-        .where((h) => key != null && h.key == key)
-        .fold<int>(0, (sum, h) => sum + h.size);
-    if (_heldBytes - replaced + bytes.length > maxHeldBytes) {
+    // The copies this one replaces go first: their room is free only once
+    // their files are.
+    await Future.wait([
+      for (final entry in _held.entries.toList())
+        if (key != null && entry.value.key == key) _letGo(entry.key),
+    ]);
+    if (_disposed) throw _stopping;
+    if (_superseded(key, sequence)) throw _newer;
+    // Counted before the next wait, so holds written together keep to it.
+    if (_heldBytes + bytes.length > maxHeldBytes) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
         debugMessage: 'too many files are waiting to go to Hermes',
@@ -246,7 +258,12 @@ final class HermesFilesService {
         sequence: sequence,
       );
       file = null;
-      // Answered once the copies this one replaces are gone.
+      if (key != null) {
+        _fences.remove(key);
+        _fences[key] = (connection: held.connection, sequence: sequence);
+        if (_fences.length > _maxFences) _fences.remove(_fences.keys.first);
+      }
+      // Answered once the copies held meanwhile by older tries are gone.
       await Future.wait([for (final old in older) _letGo(old)]);
       return UploadedFile(
         id: id,
@@ -347,6 +364,7 @@ final class HermesFilesService {
     await Future.wait(_writing.toList());
     _held.clear();
     _undeleted.clear();
+    _fences.clear();
     final folder = _folder;
     _folder = null;
     if (folder != null) {
