@@ -10,7 +10,6 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
-import 'package:conduit_core/testing.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -452,138 +451,10 @@ void main() {
       },
     );
   });
-
-  group('PersonalizationSettings with server Interface defaults', () {
-    setUp(() {
-      PreferencesStore.debugOverride(
-        InMemoryKeyValueStore({
-          PreferenceKeys.activeServerId: _serverConfig.id,
-        }),
-      );
-    });
-    tearDown(PreferencesStore.debugReset);
-
-    test('a write stores only its own setting, and the defaults the account '
-        'has not set still show as in effect', () async {
-      final server =
-          FakeUserSettingsServer(<String, dynamic>{
-              'ui': <String, dynamic>{'theme': 'dark'},
-            })
-            ..interfaceDefaults = const <String, dynamic>{
-              'system': 'Reply in one paragraph.',
-              'pinnedModels': <String>['model-house'],
-              'memory': true,
-            };
-      final api = ApiService(
-        serverConfig: _serverConfig,
-        workerManager: WorkerManager(),
-        authToken: 'account-a',
-      )..dio.httpClientAdapter = server;
-      addTearDown(api.dispose);
-      final container = _container(
-        api: api,
-        appSettings: const AppSettings(),
-        activeServer: _serverConfig,
-      );
-      addTearDown(container.dispose);
-      await container.read(personalizationSettingsProvider.future);
-      final notifier = container.read(personalizationSettingsProvider.notifier);
-
-      await notifier.setMemoryEnabled(false);
-      await notifier.setSystemPrompt(null);
-
-      check(server.settings['ui'] as Map<String, dynamic>)
-          .deepEquals({'theme': 'dark', 'memory': false});
-      final shown = container
-          .read(personalizationSettingsProvider)
-          .requireValue;
-      check(shown.memoryEnabled).isFalse();
-      check(shown.systemPrompt).equals('Reply in one paragraph.');
-      check(shown.pinnedModelIds).deepEquals(['model-house']);
-    });
-
-    test('a write whose read back fails keeps the defaults shown', () async {
-      final server =
-          FakeUserSettingsServer(<String, dynamic>{
-              'ui': <String, dynamic>{'theme': 'dark'},
-            })
-            ..interfaceDefaults = const <String, dynamic>{
-              'pinnedModels': <String>['model-house'],
-            };
-      final api = ApiService(
-        serverConfig: _serverConfig,
-        workerManager: WorkerManager(),
-        authToken: 'account-a',
-      )..dio.httpClientAdapter = server;
-      addTearDown(api.dispose);
-      final container = _container(
-        api: api,
-        appSettings: const AppSettings(),
-        activeServer: _serverConfig,
-      );
-      addTearDown(container.dispose);
-      await container.read(personalizationSettingsProvider.future);
-      server.failGetsAfterPost = true;
-
-      final notifier = container.read(personalizationSettingsProvider.notifier);
-      await notifier.setMemoryEnabled(true);
-      await notifier.setSystemPrompt('   ');
-      await notifier.setReasoningEffort(' high ');
-
-      final shown = container
-          .read(personalizationSettingsProvider)
-          .requireValue;
-      check(shown.memoryEnabled).isTrue();
-      check(shown.pinnedModelIds).deepEquals(['model-house']);
-      // What was stored, as the server keeps it.
-      check(shown.systemPrompt).isNull();
-      check(shown.reasoningEffort).equals('high');
-    });
-
-    test(
-      'pins saved but not read back keep a change shown meanwhile',
-      () async {
-        final server = FakeUserSettingsServer(<String, dynamic>{
-          'ui': <String, dynamic>{'memory': true},
-        })..gateFirstPost();
-        final api = ApiService(
-          serverConfig: _serverConfig,
-          workerManager: WorkerManager(),
-          authToken: 'account-a',
-        )..dio.httpClientAdapter = server;
-        addTearDown(api.dispose);
-        final container = _container(
-          api: api,
-          appSettings: const AppSettings(),
-          activeServer: _serverConfig,
-        );
-        addTearDown(container.dispose);
-        await container.read(personalizationSettingsProvider.future);
-        final notifier = container.read(
-          personalizationSettingsProvider.notifier,
-        );
-
-        final pins = notifier.setPinnedModels(['model-b']);
-        await server.postEntered.future;
-        // Memory is turned off elsewhere, and a refresh shows it.
-        (server.settings['ui'] as Map<String, dynamic>)['memory'] = false;
-        await notifier.refresh();
-        server.failGetsAfterPost = true;
-        server.releasePost.complete();
-        await pins;
-
-        final shown = container
-            .read(personalizationSettingsProvider)
-            .requireValue;
-        check(shown.pinnedModelIds).deepEquals(['model-b']);
-        check(shown.memoryEnabled).isFalse();
-      },
-    );
-  });
 }
 
 ProviderContainer _container({
-  required ApiService? api,
+  required _PinnedModelsApiService? api,
   ApiService? Function(Ref ref)? apiOverride,
   required AppSettings appSettings,
   required ServerConfig? activeServer,

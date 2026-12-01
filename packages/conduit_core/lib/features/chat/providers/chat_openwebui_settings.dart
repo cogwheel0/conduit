@@ -184,12 +184,15 @@ final class OpenWebUiUserSettingsCache {
   }
 
   /// Applies a saved edit of the default parameters to [ownerKey]'s copy:
-  /// [set] written, [remove] dropped, everything else as it was.
+  /// [set] written, [remove] dropped, everything else as it was. With no
+  /// copy yet, the edit applies to [from], the settings it was made on.
   void rememberParamsEdit(
     String ownerKey, {
+    required Map<String, dynamic> from,
     required Map<String, dynamic> set,
     required Iterable<String> remove,
   }) {
+    if (!_entries.containsKey(ownerKey)) remember(ownerKey, from);
     final last = _entries[ownerKey];
     final params = <String, dynamic>{...?last?.params, ...set};
     for (final key in remove) {
@@ -241,11 +244,13 @@ void rememberSavedOpenWebUiUserSettings(
   );
 }
 
-/// Applies an edit of the default parameters, saved by the account [api] is
-/// signed in as but not read back, to that account's last-seen settings.
+/// Applies an edit of the default parameters, made on [from] and saved by the
+/// account [api] is signed in as but not read back, to that account's
+/// last-seen settings.
 void rememberSavedOpenWebUiParamsEdit(
   dynamic ref,
   ApiService api, {
+  required Map<String, dynamic> from,
   required Map<String, dynamic> set,
   required Iterable<String> remove,
 }) {
@@ -253,7 +258,7 @@ void rememberSavedOpenWebUiParamsEdit(
   if (ownerKey == null) return;
   try {
     (ref.read(openWebUiUserSettingsCacheProvider) as OpenWebUiUserSettingsCache)
-        .rememberParamsEdit(ownerKey, set: set, remove: remove);
+        .rememberParamsEdit(ownerKey, from: from, set: set, remove: remove);
   } catch (_) {
     // The cache is an offline convenience; never fail a save over it.
   }

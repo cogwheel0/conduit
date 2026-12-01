@@ -36,6 +36,10 @@ final modelControlChoicesProvider =
     );
 
 class ModelControlChoicesNotifier extends AsyncNotifier<ModelControlChoices> {
+  /// Bumped by each [choose]: only the latest one's read back is shown, as
+  /// an earlier one's does not hold the picks made after it.
+  int _chooseRound = 0;
+
   @override
   Future<ModelControlChoices> build() async {
     ref.watch(openWebUiAuthSessionEpochProvider);
@@ -83,6 +87,7 @@ class ModelControlChoicesNotifier extends AsyncNotifier<ModelControlChoices> {
     final previous =
         state.asData?.value ?? loaded ?? const <String, Map<String, String>>{};
     state = AsyncData(_withChoice(previous, model.id, controlKey, value));
+    final round = ++_chooseRound;
     try {
       final stored = await api.updateUserModelControlChoice(
         modelId: model.id,
@@ -90,7 +95,9 @@ class ModelControlChoicesNotifier extends AsyncNotifier<ModelControlChoices> {
         value: value,
       );
       // Saved but not read back: the pick shown stays.
-      if (ref.mounted && stored != null) state = AsyncData(stored);
+      if (ref.mounted && stored != null && round == _chooseRound) {
+        state = AsyncData(stored);
+      }
     } catch (_) {
       if (ref.mounted) state = AsyncData(previous);
       rethrow;

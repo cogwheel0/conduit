@@ -10,6 +10,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -164,6 +165,52 @@ void main() {
         });
   });
 
+  test('a pick made while an earlier one is saving stays shown when its own '
+      'read back fails', () async {
+    final server = FakeUserSettingsServer(<String, dynamic>{})..gateFirstPost();
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'test',
+        name: 'Test Server',
+        url: 'http://localhost:9999',
+      ),
+      workerManager: WorkerManager(),
+    );
+    api.dio.httpClientAdapter = _FailSecondReadBack(server);
+    api.dio.interceptors.clear();
+    final container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWithValue(api),
+        openWebUiAccountAvailableProvider.overrideWithValue(true),
+        openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+      ],
+    );
+    addTearDown(container.dispose);
+    final subscription = container.listen(
+      modelControlChoicesProvider,
+      (_, _) {},
+    );
+    addTearDown(subscription.close);
+    await container.read(modelControlChoicesProvider.future);
+    final picks = container.read(modelControlChoicesProvider.notifier);
+
+    final first = picks.choose(_codex(), 'reasoning_effort', 'high');
+    await server.postEntered.future;
+    final second = picks.choose(_codex(), 'service_tier', 'flex');
+    server.releasePost.complete();
+    await first;
+    await second;
+
+    check(container.read(modelControlChoicesProvider).value)
+        .isNotNull()
+        .deepEquals({
+          'agent:t1:codex:gpt-5.1': {
+            'reasoning_effort': 'high',
+            'service_tier': 'flex',
+          },
+        });
+  });
+
   test('a pick applies, a stale one falls back to the default', () {
     final states = modelControlStates(_codex(), {
       'agent:t1:codex:gpt-5.1': {
@@ -261,4 +308,31 @@ void main() {
           .deepEquals({'m': <String, String>{}});
     });
   });
+}
+
+/// [inner], with the read right after the second write failing, as a read
+/// after a saved write can.
+class _FailSecondReadBack implements HttpClientAdapter {
+  _FailSecondReadBack(this.inner);
+
+  final HttpClientAdapter inner;
+  var _posts = 0;
+  var _failed = false;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) {
+    if (options.method == 'POST') _posts++;
+    if (options.method == 'GET' && _posts == 2 && !_failed) {
+      _failed = true;
+      return Future.value(ResponseBody.fromString('', 500));
+    }
+    return inner.fetch(options, requestStream, cancelFuture);
+  }
+
+  @override
+  void close({bool force = false}) => inner.close(force: force);
 }

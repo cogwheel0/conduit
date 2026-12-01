@@ -140,9 +140,9 @@ final class ChatSettingsService {
     } on Object {
       access = OpenWebUiChatSettingsAccess.denied;
     }
+    final current = await api.getUserSettings();
     final stored = Map<String, dynamic>.of(
-      openWebUiGlobalParamsFromSettings(await api.getUserSettings()) ??
-          const <String, dynamic>{},
+      openWebUiGlobalParamsFromSettings(current) ?? const <String, dynamic>{},
     )..remove(kChatParamSystem);
     sameAccount();
     ChatSettingsForm formFor(Map<String, dynamic> saved) =>
@@ -187,6 +187,7 @@ final class ChatSettingsService {
           rememberSavedOpenWebUiParamsEdit(
             _container,
             api,
+            from: current,
             set: set,
             remove: remove,
           );
