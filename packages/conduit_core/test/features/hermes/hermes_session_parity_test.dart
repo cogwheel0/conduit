@@ -517,6 +517,35 @@ void main() {
       },
     );
 
+    /// Ordering: the socket drops; on the new one, `session.resume` is out
+    /// when that socket drops too. The cut-off resume is another drop, not
+    /// a refusal: a third socket finds the turn over, which ends without an
+    /// error, and its history is read again.
+    test(
+      'a socket that drops again during the resume is reconciled again',
+      () async {
+        final gateway = _Gateway()..running = true;
+        final dropped = await dropMidTurn(gateway);
+        var resumes = 0;
+        gateway.handler = (method, params) {
+          if (method != 'session.resume') return null;
+          if (++resumes == 1) {
+            unawaited(gateway.drop());
+            return const <String, Object?>{};
+          }
+          gateway.running = false;
+          return null;
+        };
+
+        final events = await dropped.events;
+
+        check(resumes).equals(2);
+        check(events.whereType<HermesRunError>()).isEmpty();
+        check(events.last).isA<HermesRunDone>();
+        check(dropped.transcriptChanges).deepEquals(['stored-1']);
+      },
+    );
+
     /// Ordering: the replay request is out while more live events arrive
     /// than the hold keeps; the oldest are dropped. The replay cannot bring
     /// them back, so the history is read again when the turn ends.

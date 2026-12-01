@@ -580,7 +580,14 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           if (!unrecoveredGap) _emitTranscriptChange(storedId);
         } catch (error) {
           releaseHeld();
-          if (!terminal) finish(error: error.toString());
+          // The socket dropped under this pass (its resume or replay cut
+          // off): another pass follows, as for a drop anywhere else in it.
+          // Only a refusal or a gateway out of reach ends the turn.
+          if (error is HermesDesktopRpcException && error.disconnected) {
+            droppedAgain = true;
+          } else if (!terminal) {
+            finish(error: error.toString());
+          }
         } finally {
           disconnectReconciliationRunning = false;
           // A drop while this pass ran (its replay or resume cut off): the
