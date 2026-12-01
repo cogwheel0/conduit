@@ -922,6 +922,17 @@ class _FolderPageState extends ConsumerState<FolderPage> {
         );
       }
       return null;
+    } on HermesFilesOnlyInHermesChatsException {
+      // Refused before anything was written: a comparison never runs on
+      // Hermes, so files taken for Hermes stay out.
+      if (mounted) {
+        AdaptiveSnackBar.show(
+          context,
+          message: AppLocalizations.of(context)!.hermesFilesOnlyInHermesChats,
+          type: AdaptiveSnackBarType.error,
+        );
+      }
+      return null;
     } catch (e, stackTrace) {
       DebugLogger.error(
         'durable-compare-send-failed',
