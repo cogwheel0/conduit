@@ -25,7 +25,7 @@ use conduit_protocol::{
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, AsyncApp, Context, ElementId, FocusHandle, FontWeight, Role, ScrollHandle,
-    SharedString, Task, WeakEntity, Window, div, px,
+    SharedString, Subscription, Task, WeakEntity, Window, div, px,
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -75,6 +75,8 @@ pub struct CheckpointsSheet {
     diff_round: u64,
     _load: Option<Task<()>>,
     _diff: Option<Task<()>>,
+    /// Until the sheet has a connection: the connections list it waits for.
+    _connection: Option<Subscription>,
 }
 
 /// A checkpoint's hash as Hermes shows it: its first eight characters.
@@ -109,6 +111,28 @@ impl CheckpointsSheet {
     fn new(stores: Stores, chat_id: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let rpc = stores.connection.read(cx).rpc();
         let connection = stores.hermes_admin.read(cx).connection();
+        // Opened before the connections list answered: bound to the
+        // connection it names when it does, and never rebound after.
+        let watch = connection.is_none().then(|| {
+            if stores.hermes_admin.read(cx).connections.is_none() {
+                stores
+                    .hermes_admin
+                    .update(cx, |a, cx| a.refresh_connections(cx));
+            }
+            cx.observe(&stores.hermes_admin, |s: &mut Self, admin, cx| {
+                if s.connection.is_some() {
+                    return;
+                }
+                if let Some(connection) = admin.read(cx).connection() {
+                    s.connection = Some(connection);
+                    // What was read without one is read again for it.
+                    s.chosen = None;
+                    s.diff = None;
+                    s._diff = None;
+                    s.load(cx);
+                }
+            })
+        });
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let mut sheet = Self {
@@ -127,6 +151,7 @@ impl CheckpointsSheet {
             diff_round: 0,
             _load: None,
             _diff: None,
+            _connection: watch,
         };
         sheet.load(cx);
         sheet
@@ -804,5 +829,60 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(daemon.calls::<methods::HermesRollbackRestore>().len(), 2);
         assert_eq!(down(cx), None);
+    }
+
+    /// Ordering: the sheet opens before the connections list has answered.
+    /// It asks for the list, is bound to the connection the list names when
+    /// it answers (so Restore works), and a later list naming another
+    /// connection does not rebind it.
+    #[gpui_kit::test]
+    fn a_sheet_opened_before_the_connections_list_binds_when_it_answers(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use crate::stores::rpc::fake::FakeDaemon;
+        let daemon = FakeDaemon::new();
+        let scratch =
+            std::env::temp_dir().join(format!("conduit-checkpoints-bind-{}", std::process::id()));
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            cx.set_global(crate::shell::sheet::AutoAnswer(Some(true)));
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        daemon.on::<methods::HermesConnectionsList>(|_| {
+            Ok(serde_json::json!({"enabled": true, "connection": "conn-a"}))
+        });
+        daemon.on::<methods::HermesRollbackList>(|_| {
+            Ok(serde_json::json!({
+                "enabled": true,
+                "checkpoints": [{"hash": "b2c3d4e5f6a7", "message": "edit"}],
+            }))
+        });
+        daemon
+            .on::<methods::HermesRollbackDiff>(|_| Ok(serde_json::json!({"files": ["notes.md"]})));
+        daemon.on::<methods::HermesRollbackRestore>(|_| {
+            Ok(serde_json::json!({"success": true, "restoredFiles": ["notes.md"]}))
+        });
+        let (sheet, vcx) = cx.add_window_view(|window, cx| {
+            CheckpointsSheet::new(stores.clone(), "local:hermes_s1".into(), window, cx)
+        });
+        vcx.run_until_parked();
+        assert!(sheet.read_with(vcx, |s, _| s.restorable().is_some()));
+
+        // Another list since: the sheet stays with the one it was bound to.
+        stores.hermes_admin.update(vcx, |a, cx| {
+            a.adopt_connections(
+                serde_json::from_value(
+                    serde_json::json!({"enabled": true, "connection": "conn-b"}),
+                )
+                .unwrap(),
+                cx,
+            )
+        });
+        vcx.run_until_parked();
+        sheet.update_in(vcx, |s, window, cx| s.restore(window, cx));
+        vcx.run_until_parked();
+        let restored = daemon.calls::<methods::HermesRollbackRestore>();
+        assert_eq!(restored.len(), 1);
+        assert_eq!(restored[0]["connection"], "conn-a");
     }
 }
