@@ -120,6 +120,7 @@ final class HermesService {
     _lastRead.clear();
     _unreadHere.clear();
     _opened.clear();
+    _onPage.clear();
   }
 
   ProviderSubscription<bool>? _scheduledWatch;
@@ -453,6 +454,11 @@ final class HermesService {
     read,
   ) {
     final (:sessions, :archived, :archivedFailed) = read;
+    _onPage
+      ..clear()
+      ..addAll([
+        for (final session in [...sessions, ...archived]) session.id,
+      ]);
     for (final session in <HermesSessionSummary>[...sessions, ...archived]) {
       _known[session.id] = session;
       // In the gateway's page now: listed as any other.
@@ -565,11 +571,12 @@ final class HermesService {
     // Shown again: a mark of unread made while it was on screen is spent.
     _unreadHere.remove(sessionId);
     final known = _known[sessionId];
-    if (known != null && !_opened.contains(sessionId)) {
+    if (known != null && _onPage.contains(sessionId)) {
       _readOnScreen(known);
     } else {
-      // Never listed, or kept past the list (where no list read refreshes
-      // it): its row is read from the gateway now.
+      // Not on the gateway's page (never listed, kept past it, or pushed
+      // off it since), where no list read refreshes it: its row is read
+      // from the gateway now, and it is listed from then on.
       unawaited(_adoptOpened(sessionId));
     }
   }
@@ -579,6 +586,10 @@ final class HermesService {
   /// [_known], which every action keeps, so their menu and read state work
   /// as any other's. An id goes once the page holds it or its row is gone.
   final Set<String> _opened = <String>{};
+
+  /// The sessions the gateway's last page listed (both lists): kept apart
+  /// from [_known], whose rows outlive the page.
+  final Set<String> _onPage = <String>{};
 
   /// Reads the row of session [sessionId], opened though no list holds it,
   /// from the connection in use; dropped if the server changes meanwhile.
@@ -600,8 +611,8 @@ final class HermesService {
     }
     if (generation != _serverGeneration ||
         !identical(_container.read(hermesApiServiceProvider), service) ||
-        // Listed by the page meanwhile: that row is the gateway's.
-        (_known.containsKey(sessionId) && !_opened.contains(sessionId)) ||
+        // On the page meanwhile: that row is the gateway's.
+        _onPage.contains(sessionId) ||
         // Deleted, hidden, archived or renamed meanwhile: what was read is
         // older than that, and never kept.
         (_rowChanges[sessionId] ?? 0) != changes) {

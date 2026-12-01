@@ -439,6 +439,36 @@ void main() {
       expect(ids(await hermes.sessions()), isNot(contains('stored-9')));
     });
 
+    /// A session listed once, then gone from the gateway's page (newer ones
+    /// pushed it past), whose row is still known here: opened from search,
+    /// it is listed again, as any session opened past the list.
+    test('one that fell off the page is listed again when opened', () async {
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times', 'unread': false},
+        {'id': 'stored-9', 'title': 'Old harbour notes', 'unread': false},
+      ]);
+      await hermes.sessions();
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times', 'unread': false},
+      ]);
+      expect(ids(await hermes.sessions()), isNot(contains('stored-9')));
+      gateway.rest['GET /api/sessions/stored-9'] = (_, _) => (
+        200,
+        {'id': 'stored-9', 'title': 'Old harbour notes', 'unread': false},
+      );
+      final told = Completer<void>();
+      events.tap((event, _, _) {
+        if (event == ConduitEvents.hermesChanged && !told.isCompleted) {
+          told.complete();
+        }
+      });
+
+      hermes.setShown('w1/main', 'local:hermes_stored-9');
+      await told.future;
+
+      expect(ids(await hermes.sessions()), contains('stored-9'));
+    });
+
     test('leaves the lists when hidden, and comes back when shown', () async {
       await openPastTheList({'unread': false});
       gateway.rest['PATCH /api/sessions/stored-9'] = (_, _) =>
