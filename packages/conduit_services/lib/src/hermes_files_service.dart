@@ -184,7 +184,16 @@ final class HermesFilesService {
   }) async {
     if (_disposed) throw _stopping;
     final held = gateway ?? await requireGateway();
-    _stillCurrent(held.connection);
+    // Asked again after every wait, before anything is changed: a hold for
+    // a connection no longer in use, or a try a newer one replaced, ends
+    // touching nothing.
+    void stillWanted() {
+      if (_disposed) throw _stopping;
+      _stillCurrent(held.connection);
+      if (_superseded(key, sequence)) throw _newer;
+    }
+
+    stillWanted();
     // Files held for another connection are never sent: they go, and stop
     // counting, before this one is counted.
     await Future.wait([
@@ -192,6 +201,7 @@ final class HermesFilesService {
         if (entry.value.gateway.connection != held.connection)
           _letGo(entry.key),
     ]);
+    stillWanted();
     _fences.removeWhere((_, fence) => fence.connection != held.connection);
     if (bytes.isEmpty) {
       throw const RpcError(
@@ -214,16 +224,13 @@ final class HermesFilesService {
         debugMessage: 'this attachment is not a valid PDF document',
       );
     }
-    if (_disposed) throw _stopping;
-    if (_superseded(key, sequence)) throw _newer;
     // The copies this one replaces go first: their room is free only once
     // their files are.
     await Future.wait([
       for (final entry in _held.entries.toList())
         if (key != null && entry.value.key == key) _letGo(entry.key),
     ]);
-    if (_disposed) throw _stopping;
-    if (_superseded(key, sequence)) throw _newer;
+    stillWanted();
     // Counted before the next wait, so holds written together keep to it.
     if (_heldBytes + bytes.length > maxHeldBytes) {
       throw const RpcError(
@@ -238,11 +245,10 @@ final class HermesFilesService {
     try {
       final stem = _randomHex();
       final folder = await (_folder ??= _makeFolder());
+      stillWanted();
       file = File('${folder.path}${Platform.pathSeparator}$stem');
       await file.writeAsBytes(bytes, flush: true);
-      if (_disposed) throw _stopping;
-      _stillCurrent(held.connection);
-      if (_superseded(key, sequence)) throw _newer;
+      stillWanted();
       final id = '$_prefix$stem';
       final older = [
         for (final entry in _held.entries)

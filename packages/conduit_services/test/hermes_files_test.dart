@@ -458,6 +458,71 @@ void main() {
     );
 
     test(
+      'a hold for a connection gone while it waits touches nothing of the next',
+      () async {
+        start();
+        final first = await files.requireGateway();
+        // The first connection's hold stops at its first wait: its next steps
+        // are kept back until the next connection has held its own copy.
+        final kept = <void Function()>[];
+        var keeping = true;
+        final stale = runZoned(
+          () => files.hold(
+            name: 'a.txt',
+            bytes: bytes('words'),
+            gateway: first,
+            key: 'tide-table',
+            sequence: 1,
+          ),
+          zoneSpecification: ZoneSpecification(
+            scheduleMicrotask: (self, parent, zone, f) => keeping
+                ? kept.add(() => parent.scheduleMicrotask(zone, f))
+                : parent.scheduleMicrotask(zone, f),
+          ),
+        );
+        current = gateway2();
+        container.invalidate(hermesApiServiceProvider);
+        final newer = await files.hold(
+          name: 'a.txt',
+          bytes: bytes('words'),
+          key: 'tide-table',
+          sequence: 2,
+        );
+        keeping = false;
+        for (final step in kept) {
+          step();
+        }
+        await expectLater(
+          stale,
+          throwsA(
+            isA<RpcError>().having(
+              (e) => e.code,
+              'code',
+              ConduitErrorCodes.sessionExpired,
+            ),
+          ),
+        );
+        expect((await files.forTurn([newer.id])).states, hasLength(1));
+        // The next connection's newest try still stands.
+        await expectLater(
+          files.hold(
+            name: 'a.txt',
+            bytes: bytes('words'),
+            key: 'tide-table',
+            sequence: 1,
+          ),
+          throwsA(
+            isA<RpcError>().having(
+              (e) => e.code,
+              'code',
+              ConduitErrorCodes.conflict,
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
       'a changed connection is refused without saying which it was',
       () async {
         start();
