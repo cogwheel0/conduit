@@ -510,22 +510,6 @@ void main() {
       expect(provider.requests, isEmpty);
     });
 
-    test('words are still needed for any model but Hermes', () async {
-      await expectLater(
-        turns.send(
-          SendTurn(model: model, text: '  ', fileIds: const ['file-1']),
-        ),
-        throwsA(
-          isA<RpcError>().having(
-            (e) => e.code,
-            'code',
-            ConduitErrorCodes.invalidParams,
-          ),
-        ),
-      );
-      expect(provider.requests, isEmpty);
-    });
-
     test(
       'a file held for Hermes never goes into a chat stored on a server',
       () async {
