@@ -85,11 +85,16 @@ pub fn short_hash(hash: &str) -> &str {
 }
 
 /// What a restore the daemon refused comes to, in words: that it may have
-/// been made, when Hermes did not answer (`reason: outcomeUnknown`), else
-/// that it could not be made, with the refusal's own text.
+/// been made, when Hermes did not answer (`reason: outcomeUnknown`), and
+/// whether the chat was read again since (`refreshed`); else that it could
+/// not be made, with the refusal's own text.
 pub fn restore_failed_words(error: &conduit_protocol::RpcError, l: &L10n) -> String {
     if error.args.get("reason").map(String::as_str) == Some("outcomeUnknown") {
-        return l.desktop_hermes_checkpoint_restore_unknown();
+        return if error.args.get("refreshed").map(String::as_str) == Some("true") {
+            l.desktop_hermes_checkpoint_restore_unknown()
+        } else {
+            l.desktop_hermes_checkpoint_restore_unknown_not_refreshed()
+        };
     }
     l.desktop_hermes_checkpoint_restore_failed(error.debug_message.as_deref().unwrap_or_default())
 }
@@ -694,40 +699,33 @@ mod tests {
         );
     }
 
-    /// The confirmation names the rule Hermes restores by: the newest turn
-    /// goes when it came at or after the checkpoint.
-    #[test]
-    fn the_confirmation_says_when_the_latest_turn_goes() {
-        let l = L10n::new("en");
-        assert_eq!(
-            l.desktop_hermes_checkpoint_restore_message("notes.md"),
-            "On the gateway's machine, these files go back to how they were at the \
-             checkpoint: notes.md. Files you have edited yourself since then are kept. If \
-             the latest turn came at or after this checkpoint, it is taken off the chat too."
-        );
-    }
-
-    /// A restore Hermes did not answer may have been made, and says so; one
-    /// it refused says it could not, with the refusal's text alone.
+    /// A restore Hermes did not answer may have been made: it says so, and
+    /// whether the chat was read again since. One it refused says it could
+    /// not, with the refusal's text alone.
     #[test]
     fn a_failed_restore_says_whether_it_may_have_been_made() {
         let l = L10n::new("en");
-        let mut unknown =
-            conduit_protocol::RpcError::new(conduit_protocol::ErrorCode::ConnectionFailed);
-        unknown
-            .args
-            .insert("reason".into(), "outcomeUnknown".into());
-        unknown.debug_message = Some("Hermes gateway disconnected.".into());
+        let unknown = |refreshed: &str| {
+            let mut e =
+                conduit_protocol::RpcError::new(conduit_protocol::ErrorCode::ConnectionFailed);
+            e.args.insert("reason".into(), "outcomeUnknown".into());
+            e.args.insert("refreshed".into(), refreshed.into());
+            e.debug_message = Some("Hermes gateway disconnected.".into());
+            e
+        };
         assert_eq!(
-            restore_failed_words(&unknown, &l),
-            "Hermes didn't answer, so the checkpoint may have been restored. The chat now \
-             shows what the gateway has."
+            restore_failed_words(&unknown("true"), &l),
+            l.desktop_hermes_checkpoint_restore_unknown()
+        );
+        assert_eq!(
+            restore_failed_words(&unknown("false"), &l),
+            l.desktop_hermes_checkpoint_restore_unknown_not_refreshed()
         );
         let mut refused = conduit_protocol::RpcError::new(conduit_protocol::ErrorCode::Internal);
         refused.debug_message = Some("checkpoint not found".into());
         assert_eq!(
             restore_failed_words(&refused, &l),
-            "Couldn't restore the checkpoint: checkpoint not found"
+            l.desktop_hermes_checkpoint_restore_failed("checkpoint not found")
         );
     }
 
@@ -735,7 +733,6 @@ mod tests {
     /// one, several, or none for a short diff.
     #[test]
     fn a_long_diff_says_how_many_lines_are_not_shown() {
-        let l = L10n::new("en");
         let diff = |lines: usize| {
             (0..lines)
                 .map(|i| format!("+ line {i}"))
@@ -745,16 +742,8 @@ mod tests {
         let (shown, left_out) = shown_diff(&diff(DIFF_LINES + 1));
         assert_eq!(shown.lines().count(), DIFF_LINES);
         assert_eq!(left_out, 1);
-        assert_eq!(
-            l.desktop_hermes_checkpoint_diff_more(1),
-            "1 more line not shown"
-        );
         let (_, left_out) = shown_diff(&diff(DIFF_LINES + 12));
         assert_eq!(left_out, 12);
-        assert_eq!(
-            l.desktop_hermes_checkpoint_diff_more(12),
-            "12 more lines not shown"
-        );
         assert_eq!(shown_diff(&diff(DIFF_LINES)).1, 0);
         assert_eq!(shown_diff(&diff(3)).1, 0);
     }

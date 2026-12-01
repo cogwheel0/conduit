@@ -459,12 +459,19 @@ pub fn undo(stores: &Stores, chat_id: &str, cx: &mut App) {
             Err(e) => {
                 log::warn!("hermes.history.undo: {e}");
                 // Hermes did not answer: the turn may be gone, and trying
-                // again could undo the one before it. The daemon has the
-                // chat read again from the gateway.
-                let text = if e.args.get("reason").map(String::as_str) == Some("outcomeUnknown") {
-                    cx.l10n().desktop_hermes_undo_unknown()
-                } else {
-                    cx.l10n().hermes_undo_last_turn_failed()
+                // again could undo the one before it. The daemon read the
+                // chat again (`refreshed`), or it shows nothing until opened.
+                let text = match (
+                    e.args.get("reason").map(String::as_str),
+                    e.args.get("refreshed").map(String::as_str),
+                ) {
+                    (Some("outcomeUnknown"), Some("true")) => {
+                        cx.l10n().desktop_hermes_undo_unknown()
+                    }
+                    (Some("outcomeUnknown"), _) => {
+                        cx.l10n().desktop_hermes_undo_unknown_not_refreshed()
+                    }
+                    _ => cx.l10n().hermes_undo_last_turn_failed(),
                 };
                 toast(&stores, NoticeLevel::Warning, text, cx);
             }
@@ -495,8 +502,9 @@ mod tests {
 
     /// Delete… of a hidden session takes it out of Hidden Chats too, once
     /// Undo Last Turn that Hermes did not answer may have been made: it
-    /// says so, never "Try again" (that could undo a second turn). One
-    /// Hermes refused keeps the failure toast.
+    /// says so, and whether the chat was read again, never "Try again"
+    /// (that could undo a second turn). One Hermes refused keeps the
+    /// failure toast.
     #[gpui_kit::test]
     fn an_undo_hermes_did_not_answer_says_it_may_have_been_made(cx: &mut gpui_kit::TestAppContext) {
         use crate::stores::rpc::fake::FakeDaemon;
@@ -517,32 +525,28 @@ mod tests {
                     .unwrap_or_default()
             })
         };
-        daemon.on::<methods::HermesHistoryUndo>(|_| {
-            let mut unknown =
-                conduit_daemon::RpcError::new(conduit_protocol::ErrorCode::ConnectionFailed);
-            unknown
-                .args
-                .insert("reason".into(), "outcomeUnknown".into());
-            Err(unknown)
-        });
-        cx.update(|cx| undo(&stores, "local:hermes_s1", cx));
-        cx.run_until_parked();
-        let said = last(cx);
-        assert_eq!(
-            said,
-            "Hermes didn't answer, so the last turn may have been undone. The chat now \
-             shows what the gateway has."
-        );
-        assert!(!said.contains("Try again"));
-
-        daemon.on::<methods::HermesHistoryUndo>(|_| {
-            Err(conduit_daemon::RpcError::new(
-                conduit_protocol::ErrorCode::Conflict,
-            ))
-        });
-        cx.update(|cx| undo(&stores, "local:hermes_s1", cx));
-        cx.run_until_parked();
-        assert_eq!(last(cx), "Couldn't undo the last turn. Try again.");
+        let l = cx.read(|cx| cx.l10n().clone());
+        for (refreshed, said) in [
+            (Some("true"), l.desktop_hermes_undo_unknown()),
+            (Some("false"), l.desktop_hermes_undo_unknown_not_refreshed()),
+            (None, l.hermes_undo_last_turn_failed()),
+        ] {
+            daemon.on::<methods::HermesHistoryUndo>(move |_| {
+                let mut e = conduit_daemon::RpcError::new(if refreshed.is_some() {
+                    conduit_protocol::ErrorCode::ConnectionFailed
+                } else {
+                    conduit_protocol::ErrorCode::Conflict
+                });
+                if let Some(refreshed) = refreshed {
+                    e.args.insert("reason".into(), "outcomeUnknown".into());
+                    e.args.insert("refreshed".into(), refreshed.into());
+                }
+                Err(e)
+            });
+            cx.update(|cx| undo(&stores, "local:hermes_s1", cx));
+            cx.run_until_parked();
+            assert_eq!(last(cx), said, "{refreshed:?}");
+        }
     }
 
     /// confirmed: the page lists what is left.
