@@ -7647,6 +7647,9 @@ mod tests {
         (store, agent)
     }
 
+    /// A gateway upload's hold key and try ([`UploadRequest::hold`]).
+    type HoldTry = (String, u32);
+
     /// Uploads waiting for the test to answer them.
     type Gates =
         Arc<Mutex<Vec<futures::channel::oneshot::Sender<Result<UploadedFile, UploadError>>>>>;
@@ -8081,7 +8084,7 @@ mod tests {
             &daemon,
             &[("local:hermes_tides", &["hermes:agent:default"])],
         );
-        let replaced: Arc<Mutex<Vec<Option<(String, u32)>>>> = Arc::default();
+        let replaced: Arc<Mutex<Vec<Option<HoldTry>>>> = Arc::default();
         let log = replaced.clone();
         let count = Arc::new(std::sync::atomic::AtomicU32::new(0));
         let upload: Uploader = Arc::new(move |req: UploadRequest| {

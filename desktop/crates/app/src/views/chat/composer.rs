@@ -5255,7 +5255,7 @@ fn content_with_mentions(text: &str, mentions: &[ComposerMentionDto]) -> InputCo
 /// What the field holds once `pasted` replaces its selection: the paste
 /// rule reads the words the field would hold, not the ones it is losing.
 fn text_after_paste(input: &TextareaState, pasted: &str) -> String {
-    replace_selection(&input.value().to_string(), input.selected_range(), pasted)
+    replace_selection(input.value().as_ref(), input.selected_range(), pasted)
 }
 
 fn replace_selection(value: &str, range: std::ops::Range<usize>, pasted: &str) -> String {
