@@ -316,8 +316,9 @@ final class ProtocolByteRoutes {
   }
 
   /// `POST /hermes-files` -- a file for a message to the Hermes gateway,
-  /// held on this computer until the message goes ([HermesFilesService]).
-  /// The same body as `/upload`; it never reaches Open WebUI.
+  /// held on this computer until the message goes ([HermesFilesService]);
+  /// it never reaches Open WebUI. The raw body is the file; the headers
+  /// read are those `ConduitHttpRoutes.hermesFiles` names.
   Future<ByteResponse> _hermesFile(ByteRequest request) async {
     final services = _services();
     if (services == null || !services.isAttached) {

@@ -165,6 +165,8 @@ impl HttpClient {
 
     /// `POST /hermes-files`: a file for a message to the Hermes gateway in
     /// use, held by the daemon on this computer, never sent to Open WebUI.
+    /// The body is the file's raw bytes; the headers are those
+    /// [`conduit_protocol::routes::HERMES_FILES`] names.
     /// `hold`: the composer's key for the file and this try's number; the
     /// daemon keeps one copy per key, the newest try's.
     pub async fn hermes_file(
