@@ -84,6 +84,31 @@ pub fn short_hash(hash: &str) -> &str {
     hash.get(..8).unwrap_or(hash)
 }
 
+/// What a restore the daemon refused comes to, in words: that it may have
+/// been made, when Hermes did not answer (`reason: outcomeUnknown`), else
+/// that it could not be made, with the refusal's own text.
+pub fn restore_failed_words(error: &conduit_protocol::RpcError, l: &L10n) -> String {
+    if error.args.get("reason").map(String::as_str) == Some("outcomeUnknown") {
+        return l.desktop_hermes_checkpoint_restore_unknown();
+    }
+    l.desktop_hermes_checkpoint_restore_failed(error.debug_message.as_deref().unwrap_or_default())
+}
+
+/// The diff as the sheet shows it, its first [`DIFF_LINES`] lines, and how
+/// many lines it leaves out.
+pub fn shown_diff(diff: &str) -> (String, usize) {
+    let lines: Vec<&str> = diff.lines().collect();
+    let left_out = lines.len().saturating_sub(DIFF_LINES);
+    (
+        lines
+            .into_iter()
+            .take(DIFF_LINES)
+            .collect::<Vec<_>>()
+            .join("\n"),
+        left_out,
+    )
+}
+
 /// What a restore came to, in words: the notice it leaves, and whether it
 /// failed.
 pub fn restore_words(result: &HermesCheckpointRestored, hash: &str, l: &L10n) -> (String, bool) {
@@ -301,12 +326,7 @@ impl CheckpointsSheet {
                     Ok(done) => restore_words(done, &hash, &l),
                     Err(e) => {
                         log::warn!("hermes.rollback.restore: {e}");
-                        (
-                            l.desktop_hermes_checkpoint_restore_failed(
-                                e.debug_message.as_deref().unwrap_or_default(),
-                            ),
-                            true,
-                        )
+                        (restore_failed_words(e, &l), true)
                     }
                 };
                 let level = if failed {
@@ -534,12 +554,7 @@ impl Render for CheckpointsSheet {
                         cx,
                     ),
                     (Some(diff), false) => {
-                        let text: String = diff
-                            .diff
-                            .lines()
-                            .take(DIFF_LINES)
-                            .collect::<Vec<_>>()
-                            .join("\n");
+                        let (text, left_out) = shown_diff(&diff.diff);
                         div()
                             .id("hermes-checkpoint-diff")
                             .flex()
@@ -564,6 +579,18 @@ impl Render for CheckpointsSheet {
                                         .text_size(px(m.small))
                                         .text_color(r.text)
                                         .child(SharedString::from(text)),
+                                )
+                            })
+                            // After the diff, as a screen reader reads it.
+                            .when(left_out > 0, |d| {
+                                d.child(
+                                    div()
+                                        .id("hermes-checkpoint-diff-more")
+                                        .text_size(px(m.small))
+                                        .text_color(r.text_subtle)
+                                        .child(SharedString::from(
+                                            l.desktop_hermes_checkpoint_diff_more(left_out as i64),
+                                        )),
                                 )
                             })
                             .into_any_element()
@@ -665,6 +692,71 @@ mod tests {
             "Restored checkpoint b2c3d4e5, but this chat couldn't be refreshed. Open it \
              again to see the restored conversation. Took 2 messages off this chat."
         );
+    }
+
+    /// The confirmation names the rule Hermes restores by: the newest turn
+    /// goes when it came at or after the checkpoint.
+    #[test]
+    fn the_confirmation_says_when_the_latest_turn_goes() {
+        let l = L10n::new("en");
+        assert_eq!(
+            l.desktop_hermes_checkpoint_restore_message("notes.md"),
+            "On the gateway's machine, these files go back to how they were at the \
+             checkpoint: notes.md. Files you have edited yourself since then are kept. If \
+             the latest turn came at or after this checkpoint, it is taken off the chat too."
+        );
+    }
+
+    /// A restore Hermes did not answer may have been made, and says so; one
+    /// it refused says it could not, with the refusal's text alone.
+    #[test]
+    fn a_failed_restore_says_whether_it_may_have_been_made() {
+        let l = L10n::new("en");
+        let mut unknown =
+            conduit_protocol::RpcError::new(conduit_protocol::ErrorCode::ConnectionFailed);
+        unknown
+            .args
+            .insert("reason".into(), "outcomeUnknown".into());
+        unknown.debug_message = Some("Hermes gateway disconnected.".into());
+        assert_eq!(
+            restore_failed_words(&unknown, &l),
+            "Hermes didn't answer, so the checkpoint may have been restored. The chat now \
+             shows what the gateway has."
+        );
+        let mut refused = conduit_protocol::RpcError::new(conduit_protocol::ErrorCode::Internal);
+        refused.debug_message = Some("checkpoint not found".into());
+        assert_eq!(
+            restore_failed_words(&refused, &l),
+            "Couldn't restore the checkpoint: checkpoint not found"
+        );
+    }
+
+    /// A diff past what the sheet shows says how many lines it left out:
+    /// one, several, or none for a short diff.
+    #[test]
+    fn a_long_diff_says_how_many_lines_are_not_shown() {
+        let l = L10n::new("en");
+        let diff = |lines: usize| {
+            (0..lines)
+                .map(|i| format!("+ line {i}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let (shown, left_out) = shown_diff(&diff(DIFF_LINES + 1));
+        assert_eq!(shown.lines().count(), DIFF_LINES);
+        assert_eq!(left_out, 1);
+        assert_eq!(
+            l.desktop_hermes_checkpoint_diff_more(1),
+            "1 more line not shown"
+        );
+        let (_, left_out) = shown_diff(&diff(DIFF_LINES + 12));
+        assert_eq!(left_out, 12);
+        assert_eq!(
+            l.desktop_hermes_checkpoint_diff_more(12),
+            "12 more lines not shown"
+        );
+        assert_eq!(shown_diff(&diff(DIFF_LINES)).1, 0);
+        assert_eq!(shown_diff(&diff(3)).1, 0);
     }
 
     /// The arrow keys choose the checkpoint above or below and read what

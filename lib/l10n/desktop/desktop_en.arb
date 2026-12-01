@@ -6960,9 +6960,9 @@
   "@desktopHermesCheckpointRestoreTitle": {
     "description": "Title of the confirmation before restoring a Hermes checkpoint, which changes files on the gateway's machine."
   },
-  "desktopHermesCheckpointRestoreMessage": "On the gateway's machine, these files go back to how they were at the checkpoint: {files}. Files you have edited yourself since then are kept. If the latest turn made these changes, it is taken off the chat too.",
+  "desktopHermesCheckpointRestoreMessage": "On the gateway's machine, these files go back to how they were at the checkpoint: {files}. Files you have edited yourself since then are kept. If the latest turn came at or after this checkpoint, it is taken off the chat too.",
   "@desktopHermesCheckpointRestoreMessage": {
-    "description": "Message of the confirmation before restoring a Hermes checkpoint. {files} is the list of file paths the restore changes, separated by commas.",
+    "description": "Message of the confirmation before restoring a Hermes checkpoint. {files} is the list of file paths the restore changes, separated by commas. Its last sentence states Hermes's rule: a whole restore also takes the newest turn off the chat when that turn made the checkpoint or came after it.",
     "placeholders": {
       "files": {
         "type": "String",
@@ -7020,6 +7020,20 @@
       "hash": {
         "type": "String",
         "example": "b2c3d4e5"
+      }
+    }
+  },
+  "desktopHermesCheckpointRestoreUnknown": "Hermes didn't answer, so the checkpoint may have been restored. The chat now shows what the gateway has.",
+  "@desktopHermesCheckpointRestoreUnknown": {
+    "description": "Notice after restoring a Hermes checkpoint when Hermes did not answer (the connection dropped, or the request timed out, after it was sent), so the restore may or may not have been made. Shown instead of the failure notice; the chat is read again from the gateway."
+  },
+  "desktopHermesCheckpointDiffMore": "{count, plural, =1{1 more line not shown} other{{count} more lines not shown}}",
+  "@desktopHermesCheckpointDiffMore": {
+    "description": "Line under a Hermes checkpoint's diff when the diff is longer than the sheet shows. {count} is how many lines are left out.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "12"
       }
     }
   },
