@@ -3528,6 +3528,28 @@ impl SidebarView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A Hermes session (a search hit the keyboard is on): its own
+        // commands, never the account's chat commands on an id not its own.
+        if let Some(session) = crate::stores::navigation::hermes_session_of(chat_id) {
+            use crate::views::hermes_sessions::HermesCommand;
+            let hermes = match command {
+                ChatCommand::Pin => Some(HermesCommand::Pin),
+                ChatCommand::Unpin => Some(HermesCommand::Unpin),
+                ChatCommand::Archive => Some(HermesCommand::Archive),
+                ChatCommand::Unarchive => Some(HermesCommand::Unarchive),
+                ChatCommand::Rename => Some(HermesCommand::Rename),
+                ChatCommand::Delete => Some(HermesCommand::Delete),
+                ChatCommand::MarkRead => Some(HermesCommand::MarkRead),
+                ChatCommand::MarkUnread => Some(HermesCommand::MarkUnread),
+                ChatCommand::Export(_) => Some(HermesCommand::Export),
+                _ => None,
+            };
+            if let Some(hermes) = hermes {
+                let session = session.to_string();
+                self.run_hermes(&session, hermes, window, cx);
+            }
+            return;
+        }
         if self.is_read_only(chat_id, cx) {
             return;
         }
@@ -5623,6 +5645,42 @@ mod selection_tests {
                 .read_with(vcx, |n, _| n.selected_item().cloned()),
             Some(AreaItem::HermesSession("s2".into()))
         );
+    }
+
+    /// ⌘⌫ with the list's keyboard on a Hermes search hit deletes the
+    /// session through Hermes, never as one of the account's chats.
+    #[gpui_kit::test]
+    fn the_delete_shortcut_on_a_hermes_search_hit_deletes_the_session(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = FakeDaemon::new();
+        daemon.on::<methods::HermesDeleteSession>(|_| Ok(serde_json::json!({"sessions": []})));
+        let (stores, view, vcx) = bench_on(daemon.clone(), cx);
+        vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(true))));
+        stores.chat_list.update(vcx, |c, _| {
+            c.set_query_for_test("ferry", "ferry");
+            c.results = Some(conduit_protocol::ChatSearchResults {
+                hits: serde_json::from_value(serde_json::json!([
+                    {"chatId": "c1", "title": "Ferry notes", "updatedAtMs": 2},
+                    {"chatId": "local:hermes_s2", "title": "Ferry times", "updatedAtMs": 0},
+                ]))
+                .unwrap(),
+                complete: true,
+            });
+        });
+        view.update(vcx, |s, cx| s.rebuild_if_needed(cx));
+        view.update_in(vcx, |s, window, cx| window.focus(&s.list_focus, cx));
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        view.update(vcx, |s, _| {
+            s.cursor = Some(KeyRow::Chat("local:hermes_s2".into()))
+        });
+        vcx.dispatch_action(DeleteChat);
+        vcx.run_until_parked();
+
+        assert_eq!(
+            daemon.calls::<methods::HermesDeleteSession>(),
+            vec![serde_json::json!({"id": "s2"})]
+        );
+        assert!(daemon.calls::<methods::ChatsDelete>().is_empty());
     }
 
     /// Mark as Unread on the chat on screen shows its mark, the dot and
