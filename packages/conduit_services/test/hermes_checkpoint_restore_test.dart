@@ -8,6 +8,10 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider;
 import 'package:conduit_core/features/chat/services/chat_turn_gate.dart'
     show chatQuietForTurnNow;
+import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart'
+    show chatVoiceSendProvider;
+import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
+    show HermesDesktopRpcException;
 import 'package:riverpod/riverpod.dart' show ProviderContainer;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -291,6 +295,46 @@ void main() {
       ),
     );
     expect(scope.read(chatMessagesProvider), hasLength(2));
+  });
+
+  /// Ordering: a restore leaves the chat stale; words said in a call go
+  /// out. As a typed turn does, they read the chat again first, so they
+  /// land after the gateway's turns, not in an empty chat.
+  test('words said in a call read a stale chat again first', () async {
+    final scope = await staleAfterRestore();
+    gateway.answers['config.get'] = (_) => {'value': 'medium'};
+    final submitted = Completer<void>();
+    gateway.answers['prompt.submit'] = (_) {
+      if (!submitted.isCompleted) submitted.complete();
+      return {'status': 'streaming'};
+    };
+    final finished = Completer<void>();
+    events.tap((event, _, _) {
+      if (event == ConduitEvents.turnFinished && !finished.isCompleted) {
+        finished.complete();
+      }
+    });
+
+    final words = scope.read(chatVoiceSendProvider)(
+      null,
+      'Add the ferry times',
+    );
+    await submitted.future;
+
+    expect(scope.read(chatMessagesProvider).map((m) => m.content).take(3), [
+      'Draft the harbour notice',
+      'Drafted.',
+      'Add the ferry times',
+    ]);
+    for (final (type, payload) in <(String, Map<String, Object?>)>[
+      ('message.start', {}),
+      ('message.complete', {'text': 'Added them.'}),
+      ('session.info', {'running': false}),
+    ]) {
+      gateway.event('rt-stored-1', type, payload);
+    }
+    await words;
+    await finished.future;
   });
 
   /// Ordering: an edit is admitted and holds the chat (here while it reads

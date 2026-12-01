@@ -2505,6 +2505,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
               debugMessage: 'the words were stopped before they went out',
             );
           }
+          // A Hermes chat a restore left stale is read again first, as for
+          // a typed turn ([_requireIdle]); admitted, these words hold the
+          // chat meanwhile.
+          if (session.staleHermes != null) await _refreshStaleHermes(session);
           // The call's first turn makes its chat: temporary or not, and in
           // the folder, as the window chose, whatever the call's start reset.
           if (choice != null && !session.scope.isDisposed) {
