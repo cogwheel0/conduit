@@ -9,9 +9,9 @@
 // inputs changed; the analyzer for each workspace member that changed and for
 // every member that depends on one; the test files beside the changed files,
 // or the whole suite of a member whose tests sit beside no source file; the
-// protocol's generated Rust and Swift, and the palettes' generated Swift; and
-// the format and build checks of the relay and of the desktop app's Cargo
-// workspace.
+// protocol's generated Rust and Swift, the palettes' generated Swift and the
+// iOS strings generated from the ARBs; and the format and build checks of the
+// relay and of the desktop app's Cargo workspace.
 //
 // CI still runs the full test suites and the jobs listed at the end of the
 // summary. Steps run one at a time: analyzers started together race to build
@@ -266,6 +266,17 @@ Plan planChecks(
       );
   }
 
+  if (any(_touchesIosStrings)) {
+    steps.add(
+      const Step('iOS strings', [
+        'dart',
+        'run',
+        'tool/generate_ios_strings.dart',
+        '--check',
+      ]),
+    );
+  }
+
   final changedMembers = {
     // The workspace resolves into one lockfile, so a new version there can
     // reach any member.
@@ -478,6 +489,12 @@ Plan planChecks(
       'Theme Swift (swift test)',
     if (any(
       (path) =>
+          path.startsWith('ios/ConduitStrings/') ||
+          path == 'tool/generate_ios_strings.dart',
+    ))
+      'iOS strings Swift (swift test)',
+    if (any(
+      (path) =>
           path.startsWith('tool/computer_viewer/') ||
           path.startsWith('assets/computer/'),
     ))
@@ -486,6 +503,13 @@ Plan planChecks(
       'Desktop workflow (cargo tests, builds and the generated code)',
   ]);
 }
+
+/// The inputs and outputs of tool/generate_ios_strings.dart: the app's ARB
+/// files (not the desktop's), the package it writes, and the generator.
+bool _touchesIosStrings(String path) =>
+    RegExp(r'^lib/l10n/app_[^/]+\.arb$').hasMatch(path) ||
+    path.startsWith('ios/ConduitStrings/') ||
+    path == 'tool/generate_ios_strings.dart';
 
 String _order(String member) => member == appMember ? '~' : member;
 
