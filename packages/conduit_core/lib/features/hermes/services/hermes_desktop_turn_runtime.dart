@@ -1346,7 +1346,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     }
     return (
       text: text.toString().trim().isEmpty
-          ? '[User attached a file]'
+          ? kHermesFilesOnlyPrompt
           : text.toString(),
       paths: paths,
       attachments: attachments,
