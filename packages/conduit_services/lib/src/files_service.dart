@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
@@ -7,7 +8,10 @@ import 'package:conduit_core/features/workspace/models/workspace_model_draft.dar
 import 'package:conduit_core/features/workspace/providers/workspace_providers.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_session.dart'
     show WorkspaceSessionChanged;
+import 'package:conduit_core/models/interface_settings.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/utils/image_compression.dart';
 import 'package:conduit_core/services/attachment_upload_retry.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
@@ -88,21 +92,82 @@ final class FilesService {
       );
     }
 
+    var (upName, upBytes, upType) = (trimmed, bytes, contentType);
+    if (await _scaledDown(api, bytes, contentType, channel: channelId != null)
+        case final scaled?) {
+      upBytes = scaled.bytes;
+      if (scaled.contentType != contentType?.toLowerCase()) {
+        upType = scaled.contentType;
+        upName = _withExtension(trimmed, scaled.contentType);
+      }
+    }
+    // The settings were read over the network: the account must still be
+    // the one the request began with.
+    if (!identical(session, this.session())) {
+      throw const RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        debugMessage: 'the account changed during the upload',
+      );
+    }
+
     final id = await api.uploadFileBytes(
-      trimmed,
-      bytes,
+      upName,
+      upBytes,
       metadata: channelId == null || channelId.isEmpty
           ? null
           : <String, dynamic>{'channel_id': channelId},
     );
     final file = UploadedFile(
       id: id,
-      name: trimmed,
-      size: bytes.length,
-      contentType: contentType,
+      name: upName,
+      size: upBytes.length,
+      contentType: upType,
     );
     _uploaded[id] = file;
     return file;
+  }
+
+  /// [bytes] scaled down as the account's Image Compression and the
+  /// server's own limit ask ([imageCompressionTarget]), or null to send
+  /// them as they are. Settings that cannot be read ask for nothing.
+  Future<({Uint8List bytes, String contentType})?> _scaledDown(
+    ApiService api,
+    Uint8List bytes,
+    String? contentType, {
+    required bool channel,
+  }) async {
+    final type = contentType?.toLowerCase() ?? '';
+    if (!type.startsWith('image/') || type.contains('svg')) return null;
+    final ServerInterfaceDefaults server;
+    try {
+      server = await api.getServerInterfaceDefaults();
+    } on Object {
+      return null;
+    }
+    // The account's own settings unread: the server's defaults and its
+    // limit still apply.
+    Map<String, dynamic>? own;
+    try {
+      own = await api.getUserSettings();
+    } on Object {
+      own = null;
+    }
+    final settings = InterfaceSettings.fromUserSettings(
+      own,
+      serverDefaults: server.ui,
+    );
+    final size = imageCompressionTarget(settings, server, channel: channel);
+    if (size == null) return null;
+    // Decoding a large photo in Dart takes a while: off the daemon's loop.
+    return Isolate.run(
+      () => compressImageBytes(bytes, contentType: contentType, size: size),
+    );
+  }
+
+  static String _withExtension(String name, String contentType) {
+    final ext = contentType == 'image/jpeg' ? 'jpg' : 'png';
+    final dot = name.lastIndexOf('.');
+    return '${dot > 0 ? name.substring(0, dot) : name}.$ext';
   }
 
   /// The `files` entries a completion request carries for [ids].
