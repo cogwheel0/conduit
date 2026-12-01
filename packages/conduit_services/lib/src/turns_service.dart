@@ -41,6 +41,8 @@ import 'package:conduit_core/features/hermes/models/hermes_approval_cost.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart'
     show HermesSteerUncertain;
+import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
+    show HermesDesktopRpcException;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesApprovalMeta, kHermesTransport;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -1283,7 +1285,21 @@ final class TurnsService implements ChatTurns, AddressReplies {
       _refuseReadOnlyHermes(_hermes, sessionId);
       claim = await _requireIdle(session);
       account.require('the last turn was undone');
-      final undone = await undoLastHermesTurn(session.scope.container);
+      final began = _hermes.connection.current;
+      final bool undone;
+      try {
+        undone = await undoLastHermesTurn(session.scope.container);
+      } on Object catch (error) {
+        if (_hermesOutcomeUnknown(error)) {
+          _hermesHistoryMayHaveChanged(
+            session,
+            chatId: request.id,
+            sessionId: sessionId,
+            began: began,
+          );
+        }
+        rethrow;
+      }
       if (undone) {
         // The undone answer must not come back as the turn a window that
         // subscribes is caught up on.
@@ -1302,6 +1318,52 @@ final class TurnsService implements ChatTurns, AddressReplies {
     } finally {
       claim?.end();
       _release(session);
+    }
+  }
+
+  /// Whether [error] leaves it unknown if the gateway made the change it
+  /// was asked for: the request went out and no answer came back (it timed
+  /// out, or the connection dropped or changed meanwhile). A refusal Hermes
+  /// sent, or a failure before the request went, changed nothing.
+  static bool _hermesOutcomeUnknown(Object error) =>
+      error is HermesDesktopRpcException && error.deliveryAmbiguous;
+
+  /// A change to the history of Hermes chat [chatId] (session [sessionId]),
+  /// asked of connection [began], that the gateway may have made: what the
+  /// chat holds is no longer current. The scope is stale, as after a
+  /// restore whose reload failed: its next read from [began] installs the
+  /// gateway's transcript, and a turn reads it first. Of that connection
+  /// still, what was read of the session is forgotten and the windows are
+  /// told; another connection's is left alone.
+  void _hermesHistoryMayHaveChanged(
+    _ChatSession session, {
+    required String chatId,
+    required String sessionId,
+    required String began,
+  }) {
+    final hermes = _hermes;
+    if (hermes == null) return;
+    final current = hermes.connection.current == began;
+    if (current) {
+      session.ended = null;
+      hermes.forget(
+        sessionId,
+        latest: session.scope.isDisposed ? null : session.scope.messages,
+      );
+    }
+    if (!session.scope.isDisposed) {
+      session.scope.container
+          .read(chatMessagesProvider.notifier)
+          .setMessages(const <ChatMessage>[]);
+      session.staleHermes = (
+        sessionId: sessionId,
+        connection: began,
+        revision: ++_staleRevision,
+      );
+    }
+    if (current) {
+      hermes.announceSessions();
+      _announce(chatId);
     }
   }
 
@@ -1356,7 +1418,20 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // The connection the restore went to: the chat is read again only
       // from it.
       final began = hermes.connection.current;
-      final result = await hermes.restoreCheckpoint(request);
+      final HermesCheckpointRestored result;
+      try {
+        result = await hermes.restoreCheckpoint(request);
+      } on Object catch (error) {
+        if (_hermesOutcomeUnknown(error)) {
+          _hermesHistoryMayHaveChanged(
+            session,
+            chatId: request.chatId,
+            sessionId: sessionId,
+            began: began,
+          );
+        }
+        rethrow;
+      }
       if (result.success &&
           result.historyRemoved > 0 &&
           hermes.connection.current != began) {

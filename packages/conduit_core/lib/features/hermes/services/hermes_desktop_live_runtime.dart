@@ -977,6 +977,25 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
 
   Future<bool> _runtimeUndoLastTurn(String id, {int? rowId}) async {
     final binding = await _resume(id);
+    try {
+      return await _undoLastTurnOf(binding, id, rowId: rowId);
+    } on HermesDesktopRpcException catch (error) {
+      // Sent, with no answer back: it may have taken the turn off. A read
+      // of the session out meanwhile is not kept.
+      if (error.deliveryAmbiguous) {
+        _lastTranscripts
+          ..remove(id)
+          ..remove(binding.storedId);
+      }
+      rethrow;
+    }
+  }
+
+  Future<bool> _undoLastTurnOf(
+    HermesSessionBinding binding,
+    String id, {
+    int? rowId,
+  }) async {
     _lastTranscripts
       ..remove(id)
       ..remove(binding.storedId);

@@ -64,6 +64,16 @@ final class FakeHermesGateway {
     await _server.close(force: true);
   }
 
+  /// Closes every socket open now, as a gateway whose connection drops:
+  /// a request still out gets no answer.
+  Future<void> dropSockets() async {
+    final open = List<WebSocket>.of(_sockets);
+    _sockets.clear();
+    for (final socket in open) {
+      await socket.close();
+    }
+  }
+
   /// The params of each [method] request, oldest first.
   List<Map<String, dynamic>> paramsOf(String method) => [
     for (final (name, params) in calls)
@@ -151,13 +161,30 @@ final class FakeHermesGateway {
             'info': {'desktop_contract': contract},
           }
         : <String, Object?>{};
-    // An answer may be a future: the method answers once it completes.
-    void send(Object? result) =>
-        socket.add(jsonEncode({'jsonrpc': '2.0', 'id': id, 'result': result}));
+    // An answer may be a future: the method answers once it completes. A
+    // [FakeRpcRefusal] is answered as Hermes's error.
+    void send(Object? result) => socket.add(
+      jsonEncode({
+        'jsonrpc': '2.0',
+        'id': id,
+        if (result is FakeRpcRefusal)
+          'error': {'code': result.code, 'message': result.message}
+        else
+          'result': result,
+      }),
+    );
     if (answered is Future<Object?>) {
       unawaited(answered.then(send));
     } else {
       send(answered);
     }
   }
+}
+
+/// An answer that is Hermes's JSON-RPC error, not a result.
+final class FakeRpcRefusal {
+  const FakeRpcRefusal(this.code, this.message);
+
+  final int code;
+  final String message;
 }

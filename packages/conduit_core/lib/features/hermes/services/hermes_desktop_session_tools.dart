@@ -144,16 +144,24 @@ extension HermesDesktopSessionTools on HermesDesktopApiService {
     String hash,
   ) async {
     final binding = await _resume(storedId);
-    final result = HermesRestoreResult.fromJson(
-      await _rpc.request<Object?>(
-        'rollback.restore',
-        params: {
-          'session_id': binding.runtimeId,
-          'hash': hash,
-          ..._sessionScope(binding.storedId),
-        },
-      ),
-    );
+    final HermesRestoreResult result;
+    try {
+      result = HermesRestoreResult.fromJson(
+        await _rpc.request<Object?>(
+          'rollback.restore',
+          params: {
+            'session_id': binding.runtimeId,
+            'hash': hash,
+            ..._sessionScope(binding.storedId),
+          },
+        ),
+      );
+    } on HermesDesktopRpcException catch (error) {
+      // Sent, with no answer back: it may have taken turns off. What was
+      // read of the session, or is being read, is not kept.
+      if (error.deliveryAmbiguous) _lastTranscripts.remove(binding.storedId);
+      rethrow;
+    }
     if (result.success && result.historyRemoved > 0) {
       _lastTranscripts.remove(binding.storedId);
       _emitTranscriptChange(binding.storedId);
