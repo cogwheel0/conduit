@@ -374,6 +374,111 @@ void main() {
     });
   });
 
+  group('a session opened past the list', () {
+    /// Session stored-9, which the list's page does not hold, opened in a
+    /// window: its row ([row]) read from the gateway and the windows told.
+    Future<void> openPastTheList(Map<String, Object?> row) async {
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times', 'unread': false},
+      ]);
+      await hermes.sessions();
+      gateway.rest['GET /api/sessions/stored-9'] = (_, _) =>
+          (200, {'id': 'stored-9', 'title': 'Old harbour notes', ...row});
+      final told = Completer<void>();
+      events.tap((event, _, _) {
+        if (event == ConduitEvents.hermesChanged && !told.isCompleted) {
+          told.complete();
+        }
+      });
+      hermes.setShown('w1/main', 'local:hermes_stored-9');
+      await told.future;
+      final listed = await hermes.sessions();
+      expect(listed.sessions.map((s) => s.id), contains('stored-9'));
+    }
+
+    Iterable<String> ids(HermesSessions listed) => [
+      for (final session in [...listed.sessions, ...listed.archived])
+        session.id,
+    ];
+
+    test('leaves the lists when hidden, and comes back when shown', () async {
+      await openPastTheList({'unread': false});
+      gateway.rest['PATCH /api/sessions/stored-9'] = (_, _) =>
+          (200, {'ok': true});
+
+      final hidden = await hermes.update(
+        const HermesSessionUpdate(id: 'stored-9', hidden: true),
+      );
+      expect(ids(hidden), isNot(contains('stored-9')));
+      expect(ids(await hermes.sessions()), isNot(contains('stored-9')));
+
+      final shown = await hermes.update(
+        const HermesSessionUpdate(id: 'stored-9', hidden: false),
+      );
+      expect(ids(shown), contains('stored-9'));
+    });
+
+    test(
+      'a scheduled run follows Show Scheduled Runs, unless pinned',
+      () async {
+        final settings = CoreSettingsService(container);
+        await settings.set(
+          const AppSettingsPatch(hermesShowScheduledSessions: true),
+        );
+        await openPastTheList({'unread': false, 'source': 'cron'});
+
+        await settings.set(
+          const AppSettingsPatch(hermesShowScheduledSessions: false),
+        );
+        var listed = await hermes.sessions();
+        expect(ids(listed), isNot(contains('stored-9')));
+        expect(listed.hiddenScheduledRuns, 1);
+
+        gateway.rest['PATCH /api/sessions/stored-9'] = (_, _) =>
+            (200, {'ok': true});
+        listed = await hermes.update(
+          const HermesSessionUpdate(id: 'stored-9', pinned: true),
+        );
+        expect(ids(listed), contains('stored-9'));
+      },
+    );
+  });
+
+  /// Ordering: the active list is read from one connection; another comes
+  /// into use while the archived list is out. The rows of the first are
+  /// never shown or read on for the second, whose own list says read.
+  test('a connection change during the archived read writes nothing to the '
+      'new connection', () async {
+    listing([
+      {'id': 'stored-1', 'title': 'Ferry times', 'unread': false},
+    ]);
+    await hermes.sessions();
+    hermes.setShown('w1/main', _chat);
+    listing([
+      {'id': 'stored-1', 'title': 'Ferry times', 'unread': true},
+    ]);
+    final archived = gateway.holds['GET /api/sessions?archived=only'] = (
+      matches: (_) => true,
+      arrived: Completer<void>(),
+      release: Completer<void>(),
+    );
+    final reading = hermes.sessions();
+    await archived.arrived.future;
+
+    current = connect('another-token');
+    container.invalidate(hermesApiServiceProvider);
+    listing([
+      {'id': 'stored-1', 'title': 'Ferry times', 'unread': false},
+    ]);
+    archived.release.complete();
+
+    final listed = await reading;
+    expect(listed.sessions.single.unread, isFalse);
+    // Settled: any read the first connection's row started has been sent.
+    await hermes.sessions();
+    expect(patches('stored-1'), isEmpty);
+  });
+
   group('a Hermes chat', () {
     test(
       'offers its export and its checkpoints on a Desktop Gateway',

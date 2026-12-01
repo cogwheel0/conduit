@@ -33,7 +33,8 @@ final class FakeHermesGateway {
   /// What each new socket's `gateway.ready` says.
   Map<String, Object?> ready = <String, Object?>{};
 
-  /// Holds by `METHOD /path`: the next such request whose body [matches]
+  /// Holds by `METHOD /path`, or `METHOD /path?name=value` for requests
+  /// with that query parameter: the next such request whose body [matches]
   /// completes `arrived` and is answered only once `release` completes
   /// (each hold is taken once).
   final Map<
@@ -101,10 +102,18 @@ final class FakeHermesGateway {
     if (request.uri.path != '/api/status') {
       restCalls.add((request.method, request.uri, sent));
     }
-    if (holds[key] case final hold? when hold.matches(sent)) {
-      holds.remove(key);
-      hold.arrived.complete();
-      await hold.release.future;
+    for (final held in [
+      for (final MapEntry(key: name, value: value)
+          in request.uri.queryParameters.entries)
+        '$key?$name=$value',
+      key,
+    ]) {
+      if (holds[held] case final hold? when hold.matches(sent)) {
+        holds.remove(held);
+        hold.arrived.complete();
+        await hold.release.future;
+        break;
+      }
     }
     final route = rest[key];
     final (status, body) =

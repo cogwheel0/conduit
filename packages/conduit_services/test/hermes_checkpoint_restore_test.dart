@@ -91,6 +91,44 @@ void main() {
     return scope;
   }
 
+  /// A session opened past the list's page (a search hit) is listed with
+  /// its row kept here; once deleted it is listed no more. Here, not with
+  /// the other opened-session tests, as a delete needs the whole core.
+  test('a session opened past the list is gone once deleted', () async {
+    gateway.rest['GET /api/sessions'] = (uri, _) => (
+      200,
+      {
+        'sessions': uri.queryParameters['archived'] == 'only'
+            ? <Object?>[]
+            : [
+                {'id': 'stored-1', 'title': 'Ferry times'},
+              ],
+      },
+    );
+    gateway.rest['GET /api/sessions/stored-9'] = (_, _) =>
+        (200, {'id': 'stored-9', 'title': 'Old harbour notes'});
+    gateway.rest['DELETE /api/sessions/stored-9'] = (_, _) =>
+        (200, {'ok': true});
+    await hermes.sessions();
+    final told = Completer<void>();
+    events.tap((event, _, _) {
+      if (event == ConduitEvents.hermesChanged && !told.isCompleted) {
+        told.complete();
+      }
+    });
+    hermes.setShown('w1/main', 'local:hermes_stored-9');
+    addTearDown(() => hermes.setShown('w1/main', null));
+    await told.future;
+    Iterable<String> ids(HermesSessions listed) => [
+      for (final session in [...listed.sessions, ...listed.archived])
+        session.id,
+    ];
+    expect(ids(await hermes.sessions()), contains('stored-9'));
+
+    expect(ids(await hermes.delete('stored-9')), isNot(contains('stored-9')));
+    expect(ids(await hermes.sessions()), isNot(contains('stored-9')));
+  });
+
   test('a restore that took turns off shows the chat without them', () async {
     rows = [
       {'id': 11, 'role': 'user', 'content': 'Draft the harbour notice'},

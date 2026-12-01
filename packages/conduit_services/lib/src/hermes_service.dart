@@ -390,9 +390,33 @@ final class HermesService {
   // ---------------------------------------------------------------------------
 
   Future<HermesSessions> sessions() => _guard(() async {
-    if (_container.read(hermesApiServiceProvider) == null) {
-      return const HermesSessions();
+    for (var attempt = 0; ; attempt++) {
+      if (_container.read(hermesApiServiceProvider) == null) {
+        return const HermesSessions();
+      }
+      // Both lists are read from one connection: rows read before another
+      // came into use are never kept, shown or read on for it.
+      final generation = _serverGeneration;
+      final read = await _readLists();
+      if (generation == _serverGeneration) return _listed(read);
+      if (attempt == 2) {
+        throw const RpcError(
+          code: ConduitErrorCodes.conflict,
+          retryable: true,
+          debugMessage: 'the Hermes connection changed; try again',
+        );
+      }
     }
+  });
+
+  Future<
+    ({
+      List<HermesSessionSummary> sessions,
+      List<HermesSessionSummary> archived,
+      bool archivedFailed,
+    })
+  >
+  _readLists() async {
     _container
       ..invalidate(hermesSessionsProvider)
       ..invalidate(hermesArchivedSessionsProvider);
@@ -402,72 +426,90 @@ final class HermesService {
     );
     // The archived row has its own failure, as on a phone: it never takes
     // the conversations with it, and says so with Try Again.
-    List<HermesSessionSummary> archived;
-    var archivedFailed = false;
     try {
-      archived = await readSettled(
+      final archived = await readSettled(
         _container,
         hermesArchivedSessionsProvider.future,
       );
+      return (sessions: sessions, archived: archived, archivedFailed: false);
     } on Object {
-      archived = const <HermesSessionSummary>[];
-      archivedFailed = true;
+      return (
+        sessions: sessions,
+        archived: const <HermesSessionSummary>[],
+        archivedFailed: true,
+      );
     }
+  }
+
+  /// The windows' lists from [read], the connection in use's: its rows,
+  /// and the sessions opened past its page ([_opened]) as [_known] has
+  /// them now, through the same filter.
+  HermesSessions _listed(
+    ({
+      List<HermesSessionSummary> sessions,
+      List<HermesSessionSummary> archived,
+      bool archivedFailed,
+    })
+    read,
+  ) {
+    final (:sessions, :archived, :archivedFailed) = read;
     for (final session in <HermesSessionSummary>[...sessions, ...archived]) {
       _known[session.id] = session;
+      // In the gateway's page now: listed as any other.
+      _opened.remove(session.id);
     }
+    // Gone (deleted, or never this connection's): no longer listed.
+    _opened.removeWhere((id) => !_known.containsKey(id));
+    final opened = [
+      for (final id in _opened)
+        if (_known[id] case final session? when !session.hidden) session,
+    ];
+    final active = [
+      ...sessions,
+      for (final session in opened)
+        if (!session.archived) session,
+    ];
+    final archivedRows = [
+      ...archived,
+      for (final session in opened)
+        if (session.archived) session,
+    ];
     // Scheduled agents' runs are left out here, as the phone's list leaves
     // them out, when a server could not leave them out itself; how many
     // is said, so a list of only runs does not read as empty.
     final showScheduled = _container
         .read(appSettingsProvider)
         .hermesShowScheduledSessions;
-    final listed = hermesListedSessions(sessions, showScheduled: showScheduled);
+    final listed = hermesListedSessions(active, showScheduled: showScheduled);
     final archivedListed = hermesListedSessions(
-      archived,
+      archivedRows,
       showScheduled: showScheduled,
     );
     // Read one after the other, a session archived in between is in both:
     // the later read, the archive, has it.
-    final archivedIds = <String>{for (final session in archived) session.id};
-    final listedIds = <String>{
-      for (final session in [...listed, ...archivedListed]) session.id,
+    final archivedIds = <String>{
+      for (final session in archivedRows) session.id,
     };
-    // Opened past the list's page: listed as the gateway last said of them.
-    final opened = [
-      for (final session in _opened.values)
-        if (!listedIds.contains(session.id) && !session.hidden)
-          _known[session.id] ?? session,
-    ];
-    final active = [
-      ...listed.where((s) => !archivedIds.contains(s.id)),
-      for (final session in opened)
-        if (!session.archived) session,
-    ];
-    final archivedShown = [
-      ...archivedListed,
-      for (final session in opened)
-        if (session.archived) session,
-    ];
+    final shown = listed.where((s) => !archivedIds.contains(s.id));
     return HermesSessions(
       sessions: <HermesSessionDto>[
         // Pinned first, as the phone's list sections them.
-        for (final session in active)
+        for (final session in shown)
           if (session.pinned) _sessionDto(session),
-        for (final session in active)
+        for (final session in shown)
           if (!session.pinned) _sessionDto(session),
       ],
       archived: <HermesSessionDto>[
-        for (final session in archivedShown) _sessionDto(session),
+        for (final session in archivedListed) _sessionDto(session),
       ],
       archivedFailed: archivedFailed,
       hiddenScheduledRuns:
-          sessions.length -
+          active.length -
           listed.length +
-          archived.length -
+          archivedRows.length -
           archivedListed.length,
     );
-  });
+  }
 
   /// Tells the windows' sessions of [session], one no list shows (a
   /// scheduled agent's run), so it opens as any other: its owner decides
@@ -531,10 +573,10 @@ final class HermesService {
   }
 
   /// Sessions opened that the list's page does not hold (a search hit past
-  /// the most recent): listed from then on, so their row, menu and read
-  /// state work as any other's.
-  final Map<String, HermesSessionSummary> _opened =
-      <String, HermesSessionSummary>{};
+  /// the most recent), by id: listed from then on with their row in
+  /// [_known], which every action keeps, so their menu and read state work
+  /// as any other's. An id goes once the page holds it or its row is gone.
+  final Set<String> _opened = <String>{};
 
   /// Reads the row of session [sessionId], opened though no list holds it,
   /// from the connection in use; dropped if the server changes meanwhile.
@@ -560,7 +602,8 @@ final class HermesService {
     }
     final summary = row == null ? null : HermesSessionSummary.fromJson(row);
     if (summary == null || summary.id != sessionId) return;
-    _known[sessionId] = _opened[sessionId] = summary;
+    _known[sessionId] = summary;
+    _opened.add(sessionId);
     _readOnScreen(summary);
     _announce();
   }
@@ -568,7 +611,11 @@ final class HermesService {
   /// Whether [session] is read because it is on screen; reads it on the
   /// gateway when the gateway says otherwise.
   bool _readOnScreen(HermesSessionSummary session) {
-    if (session.unread != true ||
+    // Only the row the connection in use gave ([_known], emptied when
+    // another comes into use) is read on: never one an earlier connection
+    // said of a session.
+    if (!identical(_known[session.id], session) ||
+        session.unread != true ||
         _unreadHere.contains(session.id) ||
         !_shown.containsValue(session.id)) {
       return false;
@@ -626,10 +673,13 @@ final class HermesService {
   /// way back to a session no Hermes list shows).
   Future<HermesSessions> update(HermesSessionUpdate request) =>
       _guard(() async {
+        final generation = _serverGeneration;
         var session = await _summary(request.id);
+        _stillServer(generation);
         final controller = _sessions();
         if (request.hidden case final hidden?) {
           await controller.setHidden(session, hidden);
+          _stillServer(generation);
           session = session.copyWith(
             hidden: hidden,
             pinned: hidden && session.pinned ? false : null,
@@ -637,6 +687,7 @@ final class HermesService {
         }
         if (request.archived case final archived?) {
           await controller.setArchived(session, archived);
+          _stillServer(generation);
           session = session.copyWith(
             archived: archived,
             pinned: archived && session.pinned ? false : null,
@@ -644,6 +695,7 @@ final class HermesService {
         }
         if (request.pinned case final pinned?) {
           await controller.setPinned(session, pinned);
+          _stillServer(generation);
           session = session.copyWith(pinned: pinned);
         }
         if (request.unread case final unread?) {
@@ -683,6 +735,7 @@ final class HermesService {
           }
           session = session.copyWith(unread: unread);
         }
+        _stillServer(generation);
         _known[session.id] = session;
         _announce();
         return sessions();
@@ -706,6 +759,18 @@ final class HermesService {
     );
   });
 
+  /// Refuses what was asked under [generation] once another connection or
+  /// server is in use: nothing it read is kept for the new one.
+  void _stillServer(int generation) {
+    if (generation != _serverGeneration) {
+      throw const RpcError(
+        code: ConduitErrorCodes.conflict,
+        retryable: true,
+        debugMessage: 'the Hermes connection changed; try again',
+      );
+    }
+  }
+
   /// Session [id] as the windows were last told of it, or as Hermes lists
   /// it now (a hidden one included).
   Future<HermesSessionSummary> _summary(String id) async {
@@ -721,18 +786,23 @@ final class HermesService {
   }
 
   Future<HermesSessions> rename(HermesRename request) => _guard(() async {
-    await _sessions().rename(request.id, request.title.trim());
+    final generation = _serverGeneration;
+    final title = request.title.trim();
+    await _sessions().rename(request.id, title);
+    _stillServer(generation);
+    // A session opened past the list keeps its row here.
+    if (_known[request.id] case final known?) {
+      _known[request.id] = known.copyWith(title: title);
+    }
     _announce();
     return sessions();
   });
 
   Future<HermesSessions> delete(String id) => _guard(() async {
+    final generation = _serverGeneration;
     final deleted = await _sessions().delete(id);
-    _transcripts.remove(id);
-    _previous.remove(id);
-    _titles.remove(id);
-    _known.remove(id);
-    _running.remove(id);
+    // Refused because another connection came into use: nothing of the
+    // new one's is dropped.
     if (!deleted) {
       throw const RpcError(
         code: ConduitErrorCodes.conflict,
@@ -740,6 +810,13 @@ final class HermesService {
         debugMessage: 'the Hermes connection changed; try again',
       );
     }
+    _stillServer(generation);
+    _transcripts.remove(id);
+    _previous.remove(id);
+    _titles.remove(id);
+    _known.remove(id);
+    _opened.remove(id);
+    _running.remove(id);
     _announce();
     return sessions();
   });
