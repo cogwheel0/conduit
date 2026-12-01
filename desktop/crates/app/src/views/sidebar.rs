@@ -2030,6 +2030,12 @@ impl SidebarView {
             return;
         };
         let item = AreaItem::HermesSession(session.id.clone());
+        // Search lists chats alone, without the row the field is drawn in:
+        // left first, as opening a session found leaves it.
+        if !self.search.read(cx).value().is_empty() || self.stores.chat_list.read(cx).is_searching()
+        {
+            self.clear_search(window, cx);
+        }
         self.stores.sections.update(cx, |s, cx| {
             s.set_collapsed(Area::Hermes.id(), false, cx);
             // Past the first few: every session listed.
@@ -2039,6 +2045,12 @@ impl SidebarView {
         });
         if session.archived {
             self.hermes_archived = true;
+        }
+        self.rebuild_if_needed(cx);
+        // No row to draw the field in: nothing, rather than a field nobody
+        // sees with the keyboard in it.
+        if !self.rows.iter().any(|r| r.area_item() == Some(&item)) {
+            return;
         }
         self.cursor = Some(KeyRow::Item(item.clone()));
         self.reveal_row(|r| r.area_item() == Some(&item));
@@ -5681,6 +5693,62 @@ mod selection_tests {
             vec![serde_json::json!({"id": "s2"})]
         );
         assert!(daemon.calls::<methods::ChatsDelete>().is_empty());
+    }
+
+    /// Rename on a Hermes session found by search leaves search, as opening
+    /// it does: its row comes back in the Hermes area, with the name field
+    /// drawn in it and the keyboard in that field.
+    #[gpui_kit::test]
+    fn renaming_a_hermes_search_hit_shows_its_name_field(cx: &mut TestAppContext) {
+        let (stores, view, vcx) = bench_on(FakeDaemon::new(), cx);
+        stores.session.update(vcx, |s, cx| {
+            s.system_capabilities = Some(conduit_protocol::Capabilities {
+                hermes: true,
+                ..Default::default()
+            });
+            s.preview_route(Some(crate::stores::session::Route::Main), cx)
+        });
+        stores.areas.update(vcx, |a, cx| {
+            a.adopt_hermes(
+                serde_json::from_value(serde_json::json!({
+                    "sessions": [{"id": "s2", "chatId": "local:hermes_s2", "title": "Ferry times"}],
+                }))
+                .unwrap(),
+                cx,
+            )
+        });
+        stores.chat_list.update(vcx, |c, _| {
+            c.set_query_for_test("ferry", "ferry");
+            c.results = Some(conduit_protocol::ChatSearchResults {
+                hits: serde_json::from_value(serde_json::json!([
+                    {"chatId": "local:hermes_s2", "title": "Ferry times", "updatedAtMs": 0},
+                ]))
+                .unwrap(),
+                complete: true,
+            });
+        });
+        view.update(vcx, |s, cx| s.rebuild_if_needed(cx));
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+
+        view.update_in(vcx, |s, window, cx| {
+            s.run("local:hermes_s2", ChatCommand::Rename, window, cx)
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+
+        let item = AreaItem::HermesSession("s2".into());
+        assert!(!stores.chat_list.read_with(vcx, |c, _| c.is_searching()));
+        vcx.update(|window, cx| {
+            let s = view.read(cx);
+            assert!(
+                s.rows.iter().any(|r| r.area_item() == Some(&item)),
+                "the session's row is not drawn"
+            );
+            let rename = s.renaming.as_ref().expect("no name field");
+            assert_eq!(rename.target, NameTarget::HermesSession("s2".into()));
+            let field = gpui_kit::Focusable::focus_handle(rename.input.read(cx), cx);
+            assert!(field.is_focused(window), "the name field has no focus");
+        });
     }
 
     /// Mark as Unread on the chat on screen shows its mark, the dot and
