@@ -100,7 +100,11 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     }
 
     final serverId = api.serverConfig.id;
-    final updated = await api.updateUserSystemPrompt(systemPrompt);
+    // Saved but not read back: the rest stays as shown until a read.
+    final updated =
+        await api.updateUserSystemPrompt(systemPrompt) ??
+        (_currentSettingsForServer(serverId) ?? const ServerUserSettings())
+            .copyWith(systemPrompt: normalizeServerSettingText(systemPrompt));
     if (!ref.mounted) {
       return updated;
     }
@@ -123,7 +127,11 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     }
 
     final serverId = api.serverConfig.id;
-    final updated = await api.updateUserMemoryEnabled(enabled);
+    // Saved but not read back: the rest stays as shown until a read.
+    final updated =
+        await api.updateUserMemoryEnabled(enabled) ??
+        (_currentSettingsForServer(serverId) ?? const ServerUserSettings())
+            .copyWith(memoryEnabled: enabled);
     if (!ref.mounted) {
       return updated;
     }
@@ -146,7 +154,11 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     }
 
     final serverId = api.serverConfig.id;
-    final updated = await api.updateUserReasoningEffort(effort);
+    // Saved but not read back: the rest stays as shown until a read.
+    final updated =
+        await api.updateUserReasoningEffort(effort) ??
+        (_currentSettingsForServer(serverId) ?? const ServerUserSettings())
+            .copyWith(reasoningEffort: normalizeServerSettingText(effort));
     if (!ref.mounted) return updated;
     if (!_isCurrentServer(serverId)) {
       return _currentSettingsForActiveServerOrDefault();
@@ -179,7 +191,13 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     }
 
     try {
-      final updated = await api.updateUserPinnedModels(sanitized);
+      // Saved but not read back: the pins over what is shown now, which may
+      // have changed while the write was out.
+      final updated =
+          await api.updateUserPinnedModels(sanitized) ??
+          (_currentSettingsForServer(serverId) ?? optimistic).copyWith(
+            pinnedModelIds: sanitized,
+          );
       if (!ref.mounted) {
         return updated;
       }

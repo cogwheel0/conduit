@@ -108,7 +108,7 @@ void main() {
       serverId: 'server-a',
       accountId: 'account-a',
       readSettings: () async => throw StateError('settings unavailable'),
-      writeSettings: (_) async {},
+      writeSettings: (_, _) async {},
     );
     final container = _container(local: [local], store: store);
     addTearDown(container.dispose);
@@ -199,13 +199,13 @@ void main() {
         }
         return accountASettings;
       },
-      writeSettings: (_) async => accountAWrites++,
+      writeSettings: (_, _) async => accountAWrites++,
     );
     final accountBStore = OpenWebUiDirectConnectionStore(
       serverId: 'server-a',
       accountId: 'account-b',
       readSettings: () async => accountBSettings,
-      writeSettings: (_) async => accountBWrites++,
+      writeSettings: (_, _) async => accountBWrites++,
     );
     final source =
         NotifierProvider<_MutableStore, OpenWebUiDirectConnectionStore?>(
@@ -265,7 +265,7 @@ void main() {
       serverId: 'server-a',
       accountId: 'account-a',
       readSettings: () async => settings,
-      writeSettings: (next) async {
+      writeSettings: (next, _) async {
         writes++;
         settings = next;
       },
@@ -322,7 +322,7 @@ void main() {
         }
         return _settings(urls: const ['https://fresh.example/v1']);
       },
-      writeSettings: (_) async {},
+      writeSettings: (_, _) async {},
     );
     final container = _container(local: const [], store: store);
     addTearDown(container.dispose);
@@ -361,7 +361,7 @@ void main() {
         serverId: 'server-a',
         accountId: 'account-a',
         readSettings: () async => settings,
-        writeSettings: (_) async {},
+        writeSettings: (_, _) async {},
       );
       final container = _container(local: const [], store: store);
       addTearDown(container.dispose);
@@ -412,7 +412,7 @@ void main() {
         serverId: 'server-a',
         accountId: 'account-a',
         readSettings: () async => settings,
-        writeSettings: (next) async => settings = next,
+        writeSettings: (next, _) async => settings = next,
       );
       final container = _container(local: const [], store: store);
       addTearDown(container.dispose);
@@ -472,7 +472,7 @@ void main() {
       serverId: 'server-a',
       accountId: 'account-a',
       readSettings: () async => settings,
-      writeSettings: (next) async => settings = next,
+      writeSettings: (next, _) async => settings = next,
     );
     final container = _container(local: const [], store: store);
     addTearDown(container.dispose);
@@ -514,7 +514,7 @@ void main() {
           }
           return settings;
         },
-        writeSettings: (payload) async {
+        writeSettings: (payload, _) async {
           settings = <String, dynamic>{'ui': payload['ui']};
           failNextRead = true;
         },
@@ -678,7 +678,7 @@ OpenWebUiDirectConnectionStore _storeFor(Map<String, dynamic> settings) =>
       serverId: 'server-a',
       accountId: 'account-a',
       readSettings: () async => settings,
-      writeSettings: (_) async {},
+      writeSettings: (_, _) async {},
     );
 
 Map<String, dynamic> _settings({

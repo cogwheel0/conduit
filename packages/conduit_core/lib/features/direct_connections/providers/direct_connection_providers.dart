@@ -402,11 +402,15 @@ final openWebUiDirectConnectionStoreProvider =
           }
           return settings;
         },
-        writeSettings: (settings) async {
+        writeSettings: (settings, edited) async {
           if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
             throw StateError('Open WebUI settings ownership changed.');
           }
-          await api.updateUserSettings(settings, authSnapshot: authSnapshot);
+          await api.updateUserSettings(
+            settings,
+            edited: edited,
+            authSnapshot: authSnapshot,
+          );
           if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
             throw StateError('Open WebUI settings ownership changed.');
           }

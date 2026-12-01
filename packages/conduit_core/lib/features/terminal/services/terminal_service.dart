@@ -491,7 +491,11 @@ class TerminalService {
         settings,
         selectedSelectionId,
       );
-      await api.updateUserSettings(updatedSettings, authSnapshot: authSnapshot);
+      await api.updateUserSettings(
+        updatedSettings,
+        edited: settings,
+        authSnapshot: authSnapshot,
+      );
       return updatedSettings;
     });
   }

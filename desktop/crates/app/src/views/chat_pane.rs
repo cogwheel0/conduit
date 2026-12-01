@@ -1269,7 +1269,8 @@ impl ChatPane {
         }
         let rpc = self.stores.connection.read(cx).rpc();
         let subscribe = self.subscribe_hook();
-        let store = cx.new(|cx| ChatStore::new(rpc, subscribe, id, cx));
+        let store = cx.new(|cx| ChatStore::new(rpc, subscribe, id.clone(), cx));
+        crate::stores::chat::ActedAnswers::track(&store, cx);
         let switches = ComposerStore::switches_reader(self.composer_store.downgrade());
         store.update(cx, |s, _| s.set_switches(switches));
         let host = RowHost {
@@ -3094,17 +3095,29 @@ impl ChatPane {
         // Once per answer and words: a second window's telling, or one
         // replayed, has the same words; an answer resumed under its id has
         // new ones.
-        if !cx.default_global::<ActedAnswers>().0.insert((
-            chat_id.clone(),
-            message_id.clone(),
-            text.clone(),
-        )) {
+        if !crate::stores::chat::ActedAnswers::insert(&chat_id, &message_id, &text, cx) {
             return;
         }
         if interface.response_auto_copy {
             cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
         }
-        if interface.response_auto_playback {
+        // The acted-on record goes with the chat's last window: an answer
+        // still waiting, or being read, when the chat is opened again is not
+        // queued twice.
+        let same =
+            |w: &Waiting| w.chat_id == chat_id && w.message_id == message_id && w.text == text;
+        let progress = self.stores.speech.read(cx).progress();
+        let being_read = self.playback.started.as_ref().is_some_and(|w| {
+            same(w)
+                && (self.playback.starting
+                    || (self.stores.speech.read(cx).is_active()
+                        && progress.chat_id.as_deref() == Some(chat_id.as_str())
+                        && progress.message_id.as_deref() == Some(message_id.as_str())))
+        });
+        if interface.response_auto_playback
+            && !being_read
+            && !self.playback.waiting.iter().any(same)
+        {
             self.playback.waiting.push_back(Waiting {
                 chat_id,
                 message_id,
@@ -3144,10 +3157,12 @@ impl ChatPane {
                 AnswerReadiness::Ready => {
                     let next = self.playback.waiting.pop_front().expect("a front entry");
                     self.playback.starting = true;
+                    let (chat_id, message_id) = (next.chat_id.clone(), next.message_id.clone());
+                    self.playback.started = Some(next);
                     let answered = self
                         .stores
                         .speech
-                        .update(cx, |s, cx| s.start(next.chat_id, next.message_id, cx));
+                        .update(cx, |s, cx| s.start(chat_id, message_id, cx));
                     cx.spawn(
                         async move |this: gpui_kit::WeakEntity<Self>,
                                     cx: &mut gpui_kit::AsyncApp| {
@@ -4352,6 +4367,8 @@ struct AutoPlayback {
     waiting: std::collections::VecDeque<Waiting>,
     /// A reading was asked for and the daemon has not answered yet.
     starting: bool,
+    /// The answer last asked to be read.
+    started: Option<Waiting>,
 }
 
 /// An answer that finished and waits to be read, with the words it
@@ -4361,14 +4378,6 @@ struct Waiting {
     message_id: String,
     text: String,
 }
-
-/// The finished answers Auto-Copy and Auto-Playback acted on, by chat,
-/// answer and words: a chat shown in two windows has two stores, and each
-/// tells the answer.
-#[derive(Default)]
-struct ActedAnswers(std::collections::HashSet<(String, String, String)>);
-
-impl gpui_kit::Global for ActedAnswers {}
 
 /// The composer's place at the bottom of the chat column, with toasts and
 /// a card (an approval) docked above it.
@@ -7227,6 +7236,263 @@ mod tests {
                 "the overlay is still shown"
             );
             assert!(read_aloud(&daemon).is_empty(), "{:?}", read_aloud(&daemon));
+        }
+
+        /// What Auto-Copy acted on in a chat is let go once no window has
+        /// the chat open: told again after that, an answer is copied again.
+        #[gpui_kit::test]
+        fn a_chat_no_window_shows_lets_go_of_what_was_acted_on(cx: &mut TestAppContext) {
+            let (daemon, stores, _pane, vcx) = bench(cx);
+            daemon.returns::<methods::SettingsInterface>(conduit_protocol::InterfaceSettingsDto {
+                available: true,
+                response_auto_copy: true,
+                ..Default::default()
+            });
+            stores.interface.update(vcx, |s, cx| s.refresh(cx));
+            vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+            daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([
+                asked("u1", 1),
+                answered("a1", "Broad beans.", 2)
+            ])));
+            let open = |vcx: &mut VisualTestContext, id: &str| {
+                stores.navigation.update(vcx, |n, cx| n.open(id, cx));
+                vcx.run_until_parked();
+                _pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone())
+            };
+            let store = open(vcx, "chat-a");
+            turn_ends(&store, "a1", &[], "Broad beans.", vcx);
+            vcx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("Something else".into()));
+            drop(store);
+
+            open(vcx, "chat-b");
+            let store = open(vcx, "chat-a");
+            turn_ends(&store, "a1", &[], "Broad beans.", vcx);
+            assert_eq!(
+                vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+                Some("Broad beans.")
+            );
+        }
+
+        /// What Auto-Copy acted on follows a chat saved under a new id: told
+        /// again under that id, an answer is not acted on twice, and it is
+        /// let go under that id once no window has it open.
+        #[gpui_kit::test]
+        fn a_saved_chats_acted_answers_follow_it_to_its_new_id(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            daemon.returns::<methods::SettingsInterface>(conduit_protocol::InterfaceSettingsDto {
+                available: true,
+                response_auto_copy: true,
+                ..Default::default()
+            });
+            stores.interface.update(vcx, |s, cx| s.refresh(cx));
+            vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+            daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([asked("u1", 1)])));
+            let open = |vcx: &mut VisualTestContext, id: &str| {
+                stores.navigation.update(vcx, |n, cx| n.open(id, cx));
+                vcx.run_until_parked();
+                pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone())
+            };
+            let finishes = |store: &Entity<crate::stores::chat::ChatStore>,
+                            chat: &str,
+                            vcx: &mut VisualTestContext| {
+                store.update(vcx, |s, cx| {
+                    for event in [
+                        conduit_protocol::Event::TurnStarted(conduit_protocol::TurnStarted {
+                            companion_ids: vec![],
+                            chat_id: chat.into(),
+                            message_id: "a1".into(),
+                            model: "k".into(),
+                        }),
+                        conduit_protocol::Event::TurnCompleted(conduit_protocol::TurnCompleted {
+                            chat_id: chat.into(),
+                            message_id: "a1".into(),
+                            text: "Broad beans.".into(),
+                            reasoning: None,
+                            usage: None,
+                        }),
+                    ] {
+                        s.on_event(&event, cx);
+                    }
+                });
+                vcx.run_until_parked();
+            };
+            let clipboard =
+                |vcx: &mut VisualTestContext| vcx.read_from_clipboard().and_then(|c| c.text());
+            let sentinel = |vcx: &mut VisualTestContext| {
+                vcx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("Something else".into()))
+            };
+            let store = open(vcx, "chat-a");
+            finishes(&store, "chat-a", vcx);
+            assert_eq!(clipboard(vcx).as_deref(), Some("Broad beans."));
+            sentinel(vcx);
+            store.update(vcx, |s, cx| s.remap("chat-a", "chat-b", cx));
+            finishes(&store, "chat-b", vcx);
+            assert_eq!(
+                clipboard(vcx).as_deref(),
+                Some("Something else"),
+                "acted on again under the new id"
+            );
+            drop(store);
+
+            open(vcx, "chat-c");
+            let store = open(vcx, "chat-b");
+            finishes(&store, "chat-b", vcx);
+            assert_eq!(clipboard(vcx).as_deref(), Some("Broad beans."));
+        }
+
+        /// An answer waiting for Auto-Playback in a chat left and opened
+        /// again is not queued a second time when its finish is told again.
+        #[gpui_kit::test]
+        fn an_answer_waiting_is_not_queued_twice_after_its_chat_is_reopened(
+            cx: &mut TestAppContext,
+        ) {
+            let (daemon, stores, pane, vcx, store) = auto_playback(
+                cx,
+                serde_json::json!([asked("u1", 1), answered("a1", "Broad beans.", 2)]),
+            );
+            speech_is(reading(1, Some("a0")), &daemon, &stores, vcx);
+            turn_ends(&store, "a1", &[], "Broad beans.", vcx);
+            drop(store);
+            stores.navigation.update(vcx, |n, cx| n.open("chat-b", cx));
+            vcx.run_until_parked();
+            stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+            vcx.run_until_parked();
+            let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
+            turn_ends(&store, "a1", &[], "Broad beans.", vcx);
+            // Each reading answers at once and has ended by the next.
+            daemon.returns::<methods::SpeechToggle>(reading(0, None));
+            speech_is(reading(1, None), &daemon, &stores, vcx);
+            assert_eq!(read_aloud(&daemon), ["a1"]);
+        }
+
+        /// A branch switch refused while a finished answer's read is out
+        /// leaves that read counting: the answer is still read once it
+        /// answers, after the next turn has started.
+        #[gpui_kit::test]
+        fn a_refused_branch_switch_keeps_a_finished_answers_read(cx: &mut TestAppContext) {
+            let (daemon, _stores, _pane, vcx, store) = auto_playback(
+                cx,
+                serde_json::json!([asked("u1", 1), answered("a1", "Broad", 2)]),
+            );
+            daemon.returns::<methods::SpeechToggle>(reading(1, Some("a1")));
+            daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([
+                asked("u1", 1),
+                answered("a1", "Broad beans go in first.", 2),
+                asked("u2", 3)
+            ])));
+            let read = daemon.hold::<methods::ChatsGet>();
+            turn_ends(&store, "a1", &[], "Broad beans go in first.", vcx);
+            daemon.once::<methods::ChatsSetCurrent>(Err(conduit_protocol::RpcError::internal(
+                "the branch is gone",
+            )));
+            store.update(vcx, |s, cx| s.set_current("u1", None, cx).detach());
+            vcx.run_until_parked();
+            store.update(vcx, |s, cx| {
+                s.on_event(
+                    &conduit_protocol::Event::TurnStarted(conduit_protocol::TurnStarted {
+                        companion_ids: vec![],
+                        chat_id: "chat-a".into(),
+                        message_id: "a2".into(),
+                        model: "k".into(),
+                    }),
+                    cx,
+                );
+            });
+            vcx.run_until_parked();
+            read.release();
+            vcx.run_until_parked();
+            assert_eq!(read_aloud(&daemon), ["a1"]);
+        }
+
+        /// A comparison's other answer waits for the read after its end
+        /// too, when the next turn starts first.
+        #[gpui_kit::test]
+        fn a_comparisons_other_answer_waits_for_its_read_past_the_next_turn(
+            cx: &mut TestAppContext,
+        ) {
+            let (daemon, _stores, pane, vcx, store) = auto_playback(
+                cx,
+                serde_json::json!([asked("u1", 1), answered("a1", "Broad beans.", 2)]),
+            );
+            daemon.returns::<methods::TurnsSend>(
+                serde_json::from_value(serde_json::json!({
+                    "chatId": "chat-a", "userMessageId": "u2", "assistantMessageId": "a2"
+                }))
+                .unwrap(),
+            );
+            pane.update_in(vcx, |p, window, cx| {
+                p.send_text("Which beans next?".into(), vec![], window, cx)
+            });
+            vcx.run_until_parked();
+            let stored = |b2: &str| {
+                chat_a(serde_json::json!([
+                    asked("u1", 1), answered("a1", "Broad beans.", 2),
+                    asked("u2", 3),
+                    {"id": "a2", "role": "assistant", "content": "Runners.", "timestampMs": 4,
+                        "model": "k", "versions": [
+                            {"id": "b2", "content": b2, "timestampMs": 4, "model": "k"}
+                        ]}
+                ]))
+            };
+            daemon.returns::<methods::ChatsGet>(stored("French"));
+            daemon.returns::<methods::SpeechToggle>(reading(0, None));
+            turn_ends(&store, "a2", &["b2"], "Runners.", vcx);
+            // The read after b2's end finds all of it, but answers only once
+            // the next turn has started.
+            daemon.returns::<methods::ChatsGet>(stored("French beans, then peas."));
+            let read = daemon.hold::<methods::ChatsGet>();
+            completes(&store, "b2", "French beans, then peas.", vcx);
+            store.update(vcx, |s, cx| {
+                s.on_event(
+                    &conduit_protocol::Event::TurnStarted(conduit_protocol::TurnStarted {
+                        companion_ids: vec![],
+                        chat_id: "chat-a".into(),
+                        message_id: "a3".into(),
+                        model: "k".into(),
+                    }),
+                    cx,
+                );
+            });
+            vcx.run_until_parked();
+            read.release();
+            vcx.run_until_parked();
+            assert_eq!(read_aloud(&daemon), ["a2", "b2"]);
+        }
+
+        /// An answer that finished waits for the read that follows its end,
+        /// even when the next turn starts first and takes its overlay: the
+        /// stored copy until then is the one saved mid-stream.
+        #[gpui_kit::test]
+        fn a_finished_answer_waits_for_its_read_past_the_next_turn(cx: &mut TestAppContext) {
+            let (daemon, _stores, _pane, vcx, store) = auto_playback(
+                cx,
+                serde_json::json!([asked("u1", 1), answered("a1", "Broad", 2)]),
+            );
+            daemon.returns::<methods::SpeechToggle>(reading(1, Some("a1")));
+            // The read after a1's end finds all of it, but answers only
+            // once a2 has started.
+            daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([
+                asked("u1", 1),
+                answered("a1", "Broad beans go in first.", 2),
+                asked("u2", 3)
+            ])));
+            let read = daemon.hold::<methods::ChatsGet>();
+            turn_ends(&store, "a1", &[], "Broad beans go in first.", vcx);
+            store.update(vcx, |s, cx| {
+                s.on_event(
+                    &conduit_protocol::Event::TurnStarted(conduit_protocol::TurnStarted {
+                        companion_ids: vec![],
+                        chat_id: "chat-a".into(),
+                        message_id: "a2".into(),
+                        model: "k".into(),
+                    }),
+                    cx,
+                );
+            });
+            vcx.run_until_parked();
+            read.release();
+            vcx.run_until_parked();
+            assert_eq!(read_aloud(&daemon), ["a1"]);
         }
 
         /// A send that waits for the network says so to a screen reader as
