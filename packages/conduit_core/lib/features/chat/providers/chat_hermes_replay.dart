@@ -47,24 +47,50 @@ Future<_PreparedHermesTurn> _prepareHermesTurn(
     }
   }
   var inputFileBytes = 0;
+  var decodedImageBytes = 0;
+  // A Desktop Gateway takes what Hermes Desktop sends it; the API server
+  // takes a request its body limit can carry.
+  final maxImages = desktop
+      ? kHermesMaxInlineImages
+      : kHermesApiServerMaxImages;
+  final maxFiles = desktop
+      ? kHermesMaxLocalDocuments
+      : kHermesApiServerMaxDocuments;
+  final maxFileBytes = desktop
+      ? kHermesMaxLocalDocumentBytes
+      : kHermesApiServerMaxDocumentBytes;
+  final maxAllFileBytes = desktop
+      ? kHermesMaxAggregateLocalDocumentBytes
+      : kHermesApiServerMaxAggregateDocumentBytes;
+  final tooManyFiles = desktop
+      ? kHermesTooManyFilesMessage
+      : kHermesApiServerTooManyFilesMessage;
 
   for (final attachmentId in requestedAttachmentIds) {
     if (attachmentId.startsWith('data:image/')) {
       capabilities ??= ref.read(hermesCapabilitiesProvider);
-      if (capabilities?.asData?.value.inputImages != true) {
+      if (!hermesInputImagesAdvertised(capabilities)) {
         throw const HermesChatInputException(
           'This Hermes server does not advertise image input support.',
         );
       }
       if (!seenImages.add(attachmentId)) continue;
-      if (images.length + 1 > kHermesMaxInlineImages) {
-        throw const HermesChatInputException(kHermesTooManyImagesMessage);
+      if (images.length + 1 > maxImages) {
+        throw HermesChatInputException(
+          desktop
+              ? kHermesTooManyImagesMessage
+              : kHermesApiServerTooManyImagesMessage,
+        );
       }
       try {
-        decodedImageByteLength(
+        decodedImageBytes += decodedImageByteLength(
           attachmentId,
-          maxDecodedBytes: kHermesMaxAttachmentBytes,
-          tooLargeMessage: kHermesImageTooLargeMessage,
+          maxDecodedBytes: desktop
+              ? kHermesMaxAttachmentBytes
+              : kHermesApiServerMaxImageBytes - decodedImageBytes,
+          tooLargeMessage: desktop
+              ? kHermesImageTooLargeMessage
+              : kHermesApiServerImagesTooLargeMessage,
         );
       } on DirectChatInputException catch (error) {
         throw HermesChatInputException(error.message);
@@ -79,22 +105,27 @@ Future<_PreparedHermesTurn> _prepareHermesTurn(
     }
     final responsesPdf =
         !desktop && isHermesResponsesPdfFileNameSupported(state.fileName);
-    if (responsesPdf && capabilities?.asData?.value.inputFiles != true) {
+    if (responsesPdf && capabilities?.value?.inputFiles != true) {
       throw const HermesChatInputException(
         "Hermes can't read PDF attachments over this connection. "
         'Attach text or DOCX files instead.',
       );
     }
     // Every file the message sends counts: sent as a file, or read here.
-    if (inputFiles.length + documentSources.length + 1 >
-        kHermesMaxLocalDocuments) {
-      throw const HermesChatInputException(kHermesTooManyFilesMessage);
+    if (inputFiles.length + documentSources.length + 1 > maxFiles) {
+      throw HermesChatInputException(tooManyFiles);
     }
     if (desktop || responsesPdf) {
-      final remaining = kHermesMaxAggregateLocalDocumentBytes - inputFileBytes;
+      final remaining = maxAllFileBytes - inputFileBytes;
       final bytes = await _readBoundedHermesFile(
         state.file,
-        maxBytes: math.min(kHermesMaxLocalDocumentBytes, remaining),
+        maxBytes: math.min(maxFileBytes, remaining),
+        tooLarge: desktop
+            ? kHermesFilesTooLargeMessage
+            : kHermesApiServerFileTooLargeMessage,
+        noneLeft: desktop
+            ? kHermesTooManyFilesMessage
+            : kHermesApiServerFilesTooLargeMessage,
       );
       if (bytes.isEmpty) {
         throw const HermesChatInputException(
@@ -141,9 +172,12 @@ Future<_PreparedHermesTurn> _prepareHermesTurn(
           totalCharacters: 0,
         )
       : await documentService.prepareAll(documentSources);
-  if (documents.totalSourceBytes + inputFileBytes >
-      kHermesMaxAggregateLocalDocumentBytes) {
-    throw const HermesChatInputException(kHermesTooManyFilesMessage);
+  if (documents.totalSourceBytes + inputFileBytes > maxAllFileBytes) {
+    throw HermesChatInputException(
+      desktop
+          ? kHermesTooManyFilesMessage
+          : kHermesApiServerFilesTooLargeMessage,
+    );
   }
   final promptText = documents.documents.isEmpty
       ? text
@@ -191,17 +225,15 @@ Future<_PreparedHermesTurn> _prepareHermesTurn(
 Future<Uint8List> _readBoundedHermesFile(
   File file, {
   required int maxBytes,
+  required String tooLarge,
+  required String noneLeft,
 }) async {
-  if (maxBytes <= 0) {
-    throw const HermesChatInputException(kHermesTooManyFilesMessage);
-  }
+  if (maxBytes <= 0) throw HermesChatInputException(noneLeft);
   final builder = BytesBuilder(copy: false);
   var length = 0;
   await for (final chunk in file.openRead()) {
     length += chunk.length;
-    if (length > maxBytes) {
-      throw const HermesChatInputException(kHermesFilesTooLargeMessage);
-    }
+    if (length > maxBytes) throw HermesChatInputException(tooLarge);
     builder.add(chunk);
   }
   return builder.takeBytes();

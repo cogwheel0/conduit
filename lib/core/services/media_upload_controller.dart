@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -2273,14 +2274,26 @@ class MediaUploadController {
           if (attachment.isImage != true) attachment.file.path,
         filePath,
       };
-      if (documentPaths.length > kHermesMaxLocalDocuments) {
-        throw const HermesChatInputException(kHermesTooManyFilesMessage);
+      if (documentPaths.length >
+          (desktop ? kHermesMaxLocalDocuments : kHermesApiServerMaxDocuments)) {
+        throw HermesChatInputException(
+          desktop
+              ? kHermesTooManyFilesMessage
+              : kHermesApiServerTooManyFilesMessage,
+        );
       }
       final file = File(filePath);
       final stat = await file.stat();
       _throwIfOperationNotActive(filePath, inflight);
-      if (stat.size > kHermesMaxLocalDocumentBytes) {
-        throw const HermesChatInputException(kHermesFilesTooLargeMessage);
+      if (stat.size >
+          (desktop
+              ? kHermesMaxLocalDocumentBytes
+              : kHermesApiServerMaxDocumentBytes)) {
+        throw HermesChatInputException(
+          desktop
+              ? kHermesFilesTooLargeMessage
+              : 'This document exceeds the Hermes local-document size limit.',
+        );
       }
       final opaqueId = _localDocumentOpaqueId(file, stat);
       _updatePreparedHermesState(
@@ -2301,28 +2314,80 @@ class MediaUploadController {
       );
     }
 
+    // A Desktop Gateway takes Hermes Desktop's limits, each image on its
+    // own; the API server a budget its request body can carry.
+    final desktop =
+        _ref.read(hermesConfigProvider).mode ==
+        HermesBackendMode.desktopGateway;
+    final maxImages = desktop
+        ? kHermesMaxInlineImages
+        : kHermesApiServerMaxImages;
+    final maxTotal = desktop
+        ? kHermesMaxDecodedImageBytes
+        : kHermesApiServerMaxImageBytes;
+    final maxEach = desktop ? kHermesMaxAttachmentBytes : maxTotal;
+    final tooManyImages = desktop
+        ? kHermesTooManyImagesMessage
+        : kHermesApiServerTooManyImagesMessage;
+    final tooLarge = desktop
+        ? kHermesImageTooLargeMessage
+        : kHermesApiServerImagesTooLargeMessage;
+
     final imagesByPath = <String, FileUploadState>{
       for (final attachment in activeAttachments)
         if (attachment.isImage == true) attachment.file.path: attachment,
     };
     final imagePaths = <String>{...imagesByPath.keys, filePath};
-    if (imagePaths.length > kHermesMaxInlineImages) {
-      throw const HermesChatInputException(kHermesTooManyImagesMessage);
+    if (imagePaths.length > maxImages) {
+      throw HermesChatInputException(tooManyImages);
     }
 
-    // Each image is held to Hermes' cap on its own; there is no total.
+    var settledImageBytes = 0;
+    final shrinkable = <({String path, int bytes})>[];
+    for (final path in imagePaths) {
+      if (path == filePath) continue;
+      final attachment = imagesByPath[path];
+      final preparedDataUrl =
+          attachment?.base64DataUrl ??
+          ((attachment?.fileId?.startsWith('data:image/') ?? false)
+              ? attachment!.fileId
+              : null);
+      final int bytes;
+      try {
+        bytes = preparedDataUrl != null
+            ? decodedImageByteLength(
+                preparedDataUrl,
+                maxDecodedBytes: maxTotal - settledImageBytes,
+              )
+            : await File(path).length();
+      } on DirectChatInputException catch (error) {
+        throw HermesChatInputException(error.message);
+      }
+      _throwIfOperationNotActive(filePath, inflight);
+      if (preparedDataUrl == null &&
+          attachment != null &&
+          convertsImageToFit(attachment.fileName)) {
+        shrinkable.add((path: path, bytes: bytes));
+        continue;
+      }
+      settledImageBytes += bytes;
+      if (settledImageBytes > maxTotal) {
+        throw HermesChatInputException(tooLarge);
+      }
+    }
     final inline = await _inlineImageSource(
       filePath,
       fileName: fileName,
-      limit: kHermesMaxAttachmentBytes,
-      settledBytes: 0,
-      shrinkable: const [],
+      limit: maxTotal,
+      perImage: maxEach,
+      settledBytes: settledImageBytes,
+      shrinkable: shrinkable,
       inflight: inflight,
     );
     if (inline == null) {
-      throw const HermesChatInputException(kHermesImageTooLargeMessage);
+      throw HermesChatInputException(tooLarge);
     }
-    final (path: source, otherBytes: _) = inline;
+    final (path: source, otherBytes: otherImageBytes) = inline;
 
     final String? dataUrl;
     try {
@@ -2342,11 +2407,14 @@ class MediaUploadController {
     try {
       decodedBytes = decodedImageByteLength(
         dataUrl,
-        maxDecodedBytes: kHermesMaxAttachmentBytes,
-        tooLargeMessage: kHermesImageTooLargeMessage,
+        maxDecodedBytes: math.min(maxEach, maxTotal - otherImageBytes),
+        tooLargeMessage: tooLarge,
       );
     } on DirectChatInputException catch (error) {
       throw HermesChatInputException(error.message);
+    }
+    if (otherImageBytes + decodedBytes > maxTotal) {
+      throw HermesChatInputException(tooLarge);
     }
     _updatePreparedHermesState(
       filePath: filePath,
@@ -2431,14 +2499,16 @@ class MediaUploadController {
     required int settledBytes,
     required List<({String path, int bytes})> shrinkable,
     required _InflightUpload inflight,
+    int? perImage,
   }) async {
+    int room(int otherBytes) => math.min(limit - otherBytes, perImage ?? limit);
     final sourceBytes = await File(filePath).length();
     _throwIfOperationNotActive(filePath, inflight);
     var otherBytes = settledBytes;
     for (final other in shrinkable) {
       otherBytes += other.bytes;
     }
-    if (sourceBytes <= limit - otherBytes) {
+    if (sourceBytes <= room(otherBytes)) {
       return (path: filePath, otherBytes: otherBytes);
     }
     String? converted;
@@ -2449,7 +2519,7 @@ class MediaUploadController {
       if (converted != null) convertedBytes = await _fileBytes(converted);
     }
     if (shrinkable.isNotEmpty &&
-        (convertedBytes == null || convertedBytes > limit - otherBytes) &&
+        (convertedBytes == null || convertedBytes > room(otherBytes)) &&
         _isOperationActive(filePath, inflight)) {
       otherBytes = settledBytes;
       for (final other in shrinkable) {
@@ -2459,7 +2529,7 @@ class MediaUploadController {
     final useConversion =
         convertedBytes != null && convertedBytes < sourceBytes;
     final bytes = useConversion ? convertedBytes : sourceBytes;
-    if (bytes > limit - otherBytes || !_isOperationActive(filePath, inflight)) {
+    if (bytes > room(otherBytes) || !_isOperationActive(filePath, inflight)) {
       if (converted != null) await cleanupTerminalAttachmentFile(converted);
       _throwIfOperationNotActive(filePath, inflight);
       return null;

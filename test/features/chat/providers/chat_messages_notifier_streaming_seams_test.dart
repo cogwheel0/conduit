@@ -2959,13 +2959,13 @@ void main() {
       check(user.files!.last.containsKey('hermes_extracted_text')).isFalse();
     });
 
-    test('Hermes takes no more files in a message than its gateway', () async {
+    test('Hermes takes no more files than the API server can carry', () async {
       final directory = await Directory.systemTemp.createTemp(
         'conduit_hermes_mixed_budget_',
       );
       addTearDown(() => directory.delete(recursive: true));
       final attachments = <FileUploadState>[];
-      for (var index = 0; index < kHermesMaxLocalDocuments; index++) {
+      for (var index = 0; index < kHermesApiServerMaxDocuments; index++) {
         final pdf = File('${directory.path}/schedule-$index.pdf');
         await pdf.writeAsString('%PDF-1.4\n');
         attachments.add(
@@ -3030,7 +3030,7 @@ void main() {
           isA<HermesChatInputException>().having(
             (error) => error.message,
             'message',
-            kHermesTooManyFilesMessage,
+            kHermesApiServerTooManyFilesMessage,
           ),
         ),
       );

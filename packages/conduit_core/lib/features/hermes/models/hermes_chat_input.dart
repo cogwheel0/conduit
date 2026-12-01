@@ -2,25 +2,38 @@ import 'dart:convert';
 
 import 'package:openai_dart/openai_dart.dart' as openai;
 
-/// The largest file or image one message carries to Hermes: Hermes
-/// Desktop's cap on an attachment for a remote gateway
+/// The largest file or image one message carries to a Desktop Gateway:
+/// Hermes Desktop's cap on an attachment for a remote gateway
 /// (`WEBAPP_ATTACHMENT_MAX_BYTES`).
 const int kHermesMaxAttachmentBytes = 16 * 1024 * 1024;
 
-/// Images in one message: the gateway's count for a prompt's attachments
-/// (`session_ingress_media._ATTACHMENT_LIMIT`).
+/// Images in one message to a Desktop Gateway: the gateway's count for a
+/// prompt's attachments (`session_ingress_media._ATTACHMENT_LIMIT`).
 const int kHermesMaxInlineImages = 10;
 
-/// Image bytes in one message. Hermes Desktop sets no total of its own:
-/// each image is held to [kHermesMaxAttachmentBytes].
+/// Image bytes in one message to a Desktop Gateway. Hermes Desktop sets no
+/// total of its own: each image is held to [kHermesMaxAttachmentBytes].
 const int kHermesMaxDecodedImageBytes =
     kHermesMaxInlineImages * kHermesMaxAttachmentBytes;
 
-/// What a replay of earlier messages carries to the API server, which
-/// resends them with each turn: older pictures past these are left out.
-const int kHermesMaxReplayImages = 4;
-const int kHermesMaxReplayDecodedImageBytes = 6 * 1024 * 1024;
+/// Images in one message to the API server, and their bytes together: the
+/// server refuses a request body over 10,000,000 bytes
+/// (`api_server.MAX_REQUEST_BYTES`), and images go in it as base64 (6 MB
+/// is 8 MB there, leaving room for the words and the history).
+const int kHermesApiServerMaxImages = 4;
+const int kHermesApiServerMaxImageBytes = 6 * 1024 * 1024;
+
+/// What a replay of earlier messages carries to the API server, and what a
+/// message rebuilt to be sent again (Regenerate) may carry: the API
+/// server's per-message limits.
+const int kHermesMaxReplayImages = kHermesApiServerMaxImages;
+const int kHermesMaxReplayDecodedImageBytes = kHermesApiServerMaxImageBytes;
 const int kHermesMaxReplayDocuments = 4;
+
+const String kHermesApiServerTooManyImagesMessage =
+    'Hermes supports up to 4 images per message.';
+const String kHermesApiServerImagesTooLargeMessage =
+    'Hermes images must be 6 MB or less in total.';
 
 const String kHermesImageTooLargeMessage =
     'Hermes takes images of up to '
