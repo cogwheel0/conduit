@@ -849,7 +849,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         ),
       );
       // The message has them now: a failed send keeps them to send again.
-      _hermesFiles?.release(held);
+      unawaited(_hermesFiles?.release(held));
       return accepted;
     } finally {
       claim?.end();

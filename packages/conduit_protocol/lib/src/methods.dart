@@ -1727,8 +1727,10 @@ abstract final class ConduitHttpRoutes {
   /// Headers: `authorization` (the bearer token); `x-conduit-filename`,
   /// the file's name, percent-encoded (required); `content-type`, the
   /// file's type (optional: an image is also known by its name);
-  /// `content-length` (optional: a body past the per-file limit is refused
-  /// before it is read); `x-conduit-hold-key`, the composer's file, and
+  /// `content-length` (optional: one that declares a body past the
+  /// per-file limit is refused before the body is read; without it the body
+  /// is read until it passes that limit, then refused);
+  /// `x-conduit-hold-key`, the composer's file, and
   /// `x-conduit-hold-sequence`, this try of it (optional: one copy is held
   /// per key, the newest try's, and a newer try lets the older copy go
   /// before it is counted).

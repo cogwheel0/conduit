@@ -54,8 +54,10 @@ pub mod routes {
     ///
     /// Headers: `authorization` (the bearer token); `x-conduit-filename`,
     /// the file's name, percent-encoded (required); `content-type`
-    /// (optional); `content-length` (optional: a body past the per-file
-    /// limit is refused before it is read); `x-conduit-hold-key`, the
+    /// (optional); `content-length` (optional: one that declares a body
+    /// past the per-file limit is refused before the body is read; without
+    /// it the body is read until it passes that limit, then refused);
+    /// `x-conduit-hold-key`, the
     /// composer's file, and `x-conduit-hold-sequence`, this try of it
     /// (optional: one copy is held per key, the newest try's).
     pub const HERMES_FILES: &str = "/hermes-files";

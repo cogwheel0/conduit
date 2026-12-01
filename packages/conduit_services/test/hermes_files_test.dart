@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -117,7 +118,7 @@ void main() {
       expect(turn.states.last.isImage, isTrue);
 
       // Gone once the message has them.
-      files.release(<String>[note.id, picture.id]);
+      await files.release(<String>[note.id, picture.id]);
       await expectLater(
         files.forTurn(<String>[note.id]),
         throwsA(
@@ -441,7 +442,8 @@ void main() {
             .single
             .file
             .parent;
-        files.release([newer.id]);
+        // The copy's file is gone before the older try is asked.
+        await files.release([newer.id]);
         await expectLater(
           files.hold(
             name: 'a.txt',
@@ -499,7 +501,7 @@ void main() {
         for (var i = 0; i < room; i++)
           await files.hold(name: 'chart-$i.bin', bytes: big, gateway: gateway),
       ];
-      files.release([held.first.id]);
+      unawaited(files.release([held.first.id]));
       // Asked before the deletion has finished: the space is not free yet.
       await expectLater(
         files.hold(name: 'chart-x.bin', bytes: big, gateway: gateway),

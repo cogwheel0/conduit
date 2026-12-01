@@ -342,12 +342,10 @@ final class HermesFilesService {
     );
   }
 
-  /// Lets go of [fileIds] once their message has gone.
-  void release(Iterable<String> fileIds) {
-    for (final id in fileIds) {
-      unawaited(_letGo(id));
-    }
-  }
+  /// Lets go of [fileIds] once their message has gone. They stop being held
+  /// at once; the future ends when their files are gone.
+  Future<void> release(Iterable<String> fileIds) =>
+      Future.wait(<Future<void>>[for (final id in fileIds) _letGo(id)]);
 
   /// Stops holding [id]: its bytes count until its file is gone.
   Future<void> _letGo(String id) async {
