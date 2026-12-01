@@ -9,8 +9,9 @@
 // inputs changed; the analyzer for each workspace member that changed and for
 // every member that depends on one; the test files beside the changed files,
 // or the whole suite of a member whose tests sit beside no source file; the
-// protocol's generated Rust and Swift; and the format and build checks of the
-// relay and of the desktop app's Cargo workspace.
+// protocol's generated Rust and Swift, and the palettes' generated Swift; and
+// the format and build checks of the relay and of the desktop app's Cargo
+// workspace.
 //
 // CI still runs the full test suites and the jobs listed at the end of the
 // summary. Steps run one at a time: analyzers started together race to build
@@ -390,6 +391,20 @@ Plan planChecks(
     );
   }
 
+  if (any(
+    (path) =>
+        path.startsWith('packages/conduit_theme/') ||
+        path.startsWith('ios/ConduitTheme/'),
+  )) {
+    steps.add(
+      const Step(
+        'Theme Swift tokens',
+        ['dart', 'run', 'bin/export_theme_swift.dart', '--check'],
+        directory: 'packages/conduit_theme',
+      ),
+    );
+  }
+
   if (any((path) => path.startsWith('desktop/'))) {
     steps
       ..add(
@@ -455,6 +470,12 @@ Plan planChecks(
           path.startsWith('ios/ConduitProtocol/'),
     ))
       'Protocol Swift (swift test)',
+    if (any(
+      (path) =>
+          path.startsWith('packages/conduit_theme/') ||
+          path.startsWith('ios/ConduitTheme/'),
+    ))
+      'Theme Swift (swift test)',
     if (any(
       (path) =>
           path.startsWith('tool/computer_viewer/') ||

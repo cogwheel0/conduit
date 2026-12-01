@@ -83,6 +83,7 @@ void main() {
       'Package boundaries',
       'Analyze conduit_theme',
       'Analyze app',
+      'Theme Swift tokens',
     ]);
 
     // One lockfile resolves the whole workspace.
@@ -193,6 +194,17 @@ void main() {
       'Protocol Swift (swift test)',
       'Desktop workflow (cargo tests, builds and the generated code)',
     ]);
+
+    final palette = _plan(['packages/conduit_theme/lib/src/registry.dart']);
+    check(_names(palette)).contains('Theme Swift tokens');
+    check(palette.leftToCi).contains('Theme Swift (swift test)');
+
+    final theme = _plan([
+      'ios/ConduitTheme/Sources/ConduitTheme/Generated.swift',
+    ]);
+    check(_names(theme)).deepEquals(['Theme Swift tokens']);
+    check(theme.steps.single.optional).isFalse();
+    check(theme.leftToCi).deepEquals(['Theme Swift (swift test)']);
 
     final docs = _plan(['README.md', 'docs/BUILDING.md']);
     check(docs.steps).isEmpty();
