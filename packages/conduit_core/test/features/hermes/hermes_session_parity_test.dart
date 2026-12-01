@@ -356,6 +356,21 @@ void main() {
           .equals('b2c3d4e5f6a7');
     });
 
+    /// A checkpoint read that names an error (an expired checkpoint) is
+    /// refused, never shown as an empty diff or list.
+    test('a diff or list that names an error is refused', () async {
+      final gateway = _Gateway()
+        ..handler = (method, _) => switch (method) {
+          'rollback.diff' || 'rollback.list' => {'error': 'Checkpoint expired'},
+          _ => null,
+        };
+      final service = _service(gateway);
+      await check(service.checkpointDiff('stored-1', 'b2c3d4e5'))
+          .throws<HermesDesktopRpcException>();
+      await check(service.listCheckpoints('stored-1'))
+          .throws<HermesDesktopRpcException>();
+    });
+
     test('a restore that rewound the conversation has the chat read '
         'again', () async {
       final gateway = _Gateway()

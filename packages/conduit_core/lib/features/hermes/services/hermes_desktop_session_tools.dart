@@ -65,20 +65,29 @@ extension HermesDesktopSessionTools on HermesDesktopApiService {
     var characters = 0;
     final messages = await loadHermesDesktopTranscriptPages(
       (offset, limit) async {
-        final page = _objects(
-          await _requestJson(
-            'GET',
-            '/api/sessions/${Uri.encodeComponent(storedId)}/messages',
-            query: {
-              'limit': limit,
-              'offset': offset,
-              'order': 'oldest',
-              'include_compacted': true,
-              ..._sessionScope(storedId),
-            },
-          ),
-          'messages',
+        final body = await _requestJson(
+          'GET',
+          '/api/sessions/${Uri.encodeComponent(storedId)}/messages',
+          query: {
+            'limit': limit,
+            'offset': offset,
+            'order': 'oldest',
+            'include_compacted': true,
+            ..._sessionScope(storedId),
+          },
         );
+        // A backup is only as good as its pages: one not shaped as a list
+        // of messages fails the export rather than read as empty.
+        final rows = body is Map ? body['messages'] : null;
+        if (rows is! List || rows.any((row) => row is! Map)) {
+          throw StateError(
+            'Hermes sent a page of this chat that could not be read; '
+            'nothing was exported.',
+          );
+        }
+        final page = [
+          for (final row in rows) Map<String, dynamic>.from(row as Map),
+        ];
         characters += jsonEncode(page).length;
         if (characters > kHermesExportMaxJsonCharacters) {
           throw const HermesExportTooLarge();
@@ -106,12 +115,14 @@ extension HermesDesktopSessionTools on HermesDesktopApiService {
   Future<HermesCheckpoints> listCheckpoints(String storedId) async {
     final binding = await _resume(storedId);
     return HermesCheckpoints.fromJson(
-      await _rpc.request<Object?>(
-        'rollback.list',
-        params: {
-          'session_id': binding.runtimeId,
-          ..._sessionScope(binding.storedId),
-        },
+      _checkpointAnswer(
+        await _rpc.request<Object?>(
+          'rollback.list',
+          params: {
+            'session_id': binding.runtimeId,
+            ..._sessionScope(binding.storedId),
+          },
+        ),
       ),
     );
   }
@@ -124,15 +135,29 @@ extension HermesDesktopSessionTools on HermesDesktopApiService {
   ) async {
     final binding = await _resume(storedId);
     return HermesCheckpointDiff.fromJson(
-      await _rpc.request<Object?>(
-        'rollback.diff',
-        params: {
-          'session_id': binding.runtimeId,
-          'hash': hash,
-          ..._sessionScope(binding.storedId),
-        },
+      _checkpointAnswer(
+        await _rpc.request<Object?>(
+          'rollback.diff',
+          params: {
+            'session_id': binding.runtimeId,
+            'hash': hash,
+            ..._sessionScope(binding.storedId),
+          },
+        ),
       ),
     );
+  }
+
+  /// [result] of a checkpoint read, refused when it names an error (an
+  /// expired checkpoint), rather than read as an empty list or diff.
+  Object? _checkpointAnswer(Object? result) {
+    if (result is Map && result['error'] != null) {
+      throw HermesDesktopRpcException(
+        validateHermesBoundedString(result['error'], maxCharacters: 200) ??
+            'Hermes could not read the checkpoint.',
+      );
+    }
+    return result;
   }
 
   /// Puts session [storedId]'s working directory back to checkpoint [hash]

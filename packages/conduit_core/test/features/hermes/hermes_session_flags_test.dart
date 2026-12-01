@@ -1373,5 +1373,22 @@ void main() {
 
       check(file['message_count']).equals(5);
     });
+
+    /// A page answered 200 without a list of messages (null, or rows that
+    /// are not messages) fails the export, never read as the last page.
+    test('a page that is not a list of messages fails the export', () async {
+      for (final page in <Object?>[
+        {'messages': null},
+        {
+          'messages': ['Synthetic line'],
+        },
+      ]) {
+        final routes = _Routes({
+          'GET /api/sessions/local-1/messages': (_) => (200, page),
+        });
+        await check(_desktop(routes).exportSession('local-1'))
+            .throws<StateError>();
+      }
+    });
   });
 }
