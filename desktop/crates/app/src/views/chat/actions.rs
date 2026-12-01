@@ -193,15 +193,23 @@ pub struct RunRowCommand {
 }
 
 /// Registers the menu action: it runs in the window in front.
+///
+/// A menu's action is dispatched while its window is being updated, and a
+/// window can't be updated again from inside its own update, so the command
+/// waits until that one has ended.
 pub fn register(cx: &mut App) {
     cx.on_action(|a: &RunRowCommand, cx: &mut App| {
         let (ctx, command) = (a.ctx.clone(), a.command.clone());
-        match cx.active_window() {
-            Some(window) => {
-                let _ = window.update(cx, move |_, window, cx| run(ctx, command, window, cx));
+        cx.defer(move |cx| {
+            // A command may carry an answer's words: the log names none.
+            let Some(window) = cx.active_window() else {
+                log::warn!("message action: no window in front");
+                return;
+            };
+            if let Err(e) = window.update(cx, move |_, window, cx| run(ctx, command, window, cx)) {
+                log::warn!("message action: {e}");
             }
-            None => log::warn!("{command:?}: no window in front"),
-        }
+        });
     });
 }
 
@@ -366,6 +374,35 @@ fn confirm_delete(ctx: RowContext, window: &mut Window, cx: &mut App) {
 mod tests {
     use super::MessageAction::*;
     use super::*;
+
+    /// A More menu item does what it says: the menu dispatches its action
+    /// to the window that showed it, and the command runs in that window.
+    #[gpui_kit::test]
+    fn a_more_menu_item_runs_in_the_window_that_showed_it(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(register);
+        let vcx = cx.add_empty_window();
+        vcx.update(|window, _| window.activate_window());
+        let ctx = RowContext {
+            store: WeakEntity::new_invalid(),
+            pane: None,
+            key: "a1".into(),
+            target: "a1".into(),
+            mergeable: Vec::new(),
+            position: Point::default(),
+        };
+        vcx.update(|window, cx| {
+            window.dispatch_action(
+                Box::new(RunRowCommand {
+                    ctx,
+                    command: RowCommand::Copy("Speckled glaze".into()),
+                }),
+                cx,
+            );
+        });
+        vcx.run_until_parked();
+        let copied = vcx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
+        assert_eq!(copied.as_deref(), Some("Speckled glaze"));
+    }
 
     fn ids(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
