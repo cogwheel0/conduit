@@ -181,6 +181,16 @@ void main() {
         .where((attachment) => attachment.file.path == current.path)
         .single;
     expect(stored.status, FileUploadStatus.completed);
+    // Sent with the Direct model as any of its files.
+    expect(
+      () => ensureHermesFilesStayInHermesChats(
+        toHermes: false,
+        chatId: null,
+        attachmentIds: [stored.fileId!],
+        states: [stored],
+      ),
+      returnsNormally,
+    );
   });
 
   test(
@@ -1046,6 +1056,16 @@ void main() {
     expect(uploaded, ['photo.jpg']);
     final attached = container.read(attachedFilesProvider).single;
     expect(attached.status, FileUploadStatus.completed);
+    // Sent with an Open WebUI model as any of its files.
+    expect(
+      () => ensureHermesFilesStayInHermesChats(
+        toHermes: false,
+        chatId: 'synthetic-owui-chat',
+        attachmentIds: [attached.fileId!],
+        states: [attached],
+      ),
+      returnsNormally,
+    );
     expect(await photo.exists(), isTrue);
     // Its row stays too, to clean the photo up after a restart.
     expect(await database.attachmentQueueDao.getAll(), hasLength(1));

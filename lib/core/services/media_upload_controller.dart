@@ -2230,13 +2230,14 @@ class MediaUploadController {
         ...record,
         'file_id': serverId,
       });
-      _updatePreparedHermesState(
+      _updatePreparedState(
         filePath: filePath,
         fileName: uploadName,
         fileSize: bytes.length,
         fileId: serverId,
         isImage: isImage,
         inflight: inflight,
+        forHermes: false,
       );
     } finally {
       if (convertedPath != null) {
@@ -2301,13 +2302,14 @@ class MediaUploadController {
         );
       }
       final opaqueId = _localDocumentOpaqueId(file, stat);
-      _updatePreparedHermesState(
+      _updatePreparedState(
         filePath: filePath,
         fileName: fileName,
         fileSize: stat.size,
         fileId: '$kHermesLocalDocumentIdPrefix$opaqueId',
         isImage: false,
         inflight: inflight,
+        forHermes: true,
       );
       return;
     }
@@ -2421,7 +2423,7 @@ class MediaUploadController {
     if (otherImageBytes + decodedBytes > maxTotal) {
       throw HermesChatInputException(tooLarge);
     }
-    _updatePreparedHermesState(
+    _updatePreparedState(
       filePath: filePath,
       fileName: fileName,
       fileSize: decodedBytes,
@@ -2429,6 +2431,7 @@ class MediaUploadController {
       isImage: true,
       base64DataUrl: dataUrl,
       inflight: inflight,
+      forHermes: true,
     );
     // Composer removal owns cleanup; a cancelled encoder must never delete a
     // newly re-staged image that happens to reuse the same pathname.
@@ -2440,33 +2443,35 @@ class MediaUploadController {
     }
   }
 
-  void _updatePreparedHermesState({
+  /// A Hermes or LibreChat file made ready for the next message. Only one
+  /// prepared [forHermes] is marked as Hermes's: it goes to Hermes or
+  /// nowhere.
+  void _updatePreparedState({
     required String filePath,
     required String fileName,
     required int fileSize,
     required String fileId,
     required bool isImage,
     required _InflightUpload inflight,
+    required bool forHermes,
     String? base64DataUrl,
   }) {
     final existing = _ownedAttachment(filePath, inflight);
     if (existing == null) return;
-    // Prepared for Hermes, it goes to Hermes or nowhere.
+    final prepared = FileUploadState(
+      file: existing.file,
+      fileName: fileName,
+      fileSize: fileSize,
+      progress: 1,
+      status: FileUploadStatus.completed,
+      fileId: fileId,
+      isImage: isImage,
+      base64DataUrl: base64DataUrl,
+    );
     _updateAttachmentIfOwned(
       filePath,
       inflight,
-      markHermesFile(
-        FileUploadState(
-          file: existing.file,
-          fileName: fileName,
-          fileSize: fileSize,
-          progress: 1,
-          status: FileUploadStatus.completed,
-          fileId: fileId,
-          isImage: isImage,
-          base64DataUrl: base64DataUrl,
-        ),
-      ),
+      forHermes ? markHermesFile(prepared) : prepared,
     );
   }
 
