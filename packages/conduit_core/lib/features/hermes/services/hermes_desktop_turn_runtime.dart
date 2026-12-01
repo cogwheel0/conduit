@@ -557,6 +557,8 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
               );
             }
             if (terminal) return;
+            // A drop while it was asked: the next pass asks again.
+            if (status == null && droppedAgain) return;
             if (status == null) {
               finish(
                 error:
