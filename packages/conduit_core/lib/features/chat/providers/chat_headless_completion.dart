@@ -954,6 +954,23 @@ Future<Never> _settleRefusedOpenWebUiCompletion(
     );
   }
   _checkSessionAfterRefusedCompletion(ref, refusal);
+  if (refusal.statusCode == 409) {
+    // The message this turn follows is gone from the server: the chat is
+    // read again, so it shows what the server keeps.
+    try {
+      await (ref.read(syncEngineProvider.notifier) as SyncEngine).pullChatNow(
+        owner.chatId,
+      );
+    } catch (cause, stackTrace) {
+      DebugLogger.error(
+        'stale-parent-pull-failed',
+        scope: 'chat/completion',
+        error: cause,
+        stackTrace: stackTrace,
+      );
+    }
+    throw const StaleParentRefusal();
+  }
   throw SyncTerminalException(
     statusCode: refusal.statusCode,
     message: refusal.toString(),

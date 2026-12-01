@@ -216,6 +216,24 @@ void main() {
         check(messages.first['content']).equals('Hello');
       });
 
+      test('none when the history has none, whatever list it kept', () {
+        // What Open WebUI stores once its first question is deleted.
+        final result = parseFullConversation({
+          'id': 'conv-1',
+          'chat': {
+            'history': {'messages': <String, dynamic>{}, 'currentId': null},
+            'messages': [
+              {'id': 'msg-1', 'role': 'user', 'content': 'Gone'},
+            ],
+          },
+          'messages': [
+            {'id': 'msg-1', 'role': 'user', 'content': 'Gone'},
+          ],
+        });
+
+        check(result['messages'] as List).isEmpty();
+      });
+
       test('from top-level messages list', () {
         final result = parseFullConversation({
           'id': 'conv-1',

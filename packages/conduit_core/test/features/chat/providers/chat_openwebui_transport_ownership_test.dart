@@ -48,6 +48,8 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart'
+    show queuedCompletionDisplayOf;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart'
     show LocalReasoningEfforts, localReasoningEffortsProvider;
 import 'package:conduit_core/features/chat/services/request_completion_runner.dart';
@@ -2946,6 +2948,58 @@ void main() {
         check(api.sessionChecks).equals(0);
       });
     }
+
+    test('a turn whose parent the server no longer has (409) reads its '
+        'chat again, and its failure shows no exception text', () async {
+      // Open WebUI answers 409 when the message a turn follows was deleted
+      // meanwhile, from another window or device.
+      await _seedChat(db, chatId, assistantId: assistantId);
+      final api = _GatedCompletionApi(Completer<void>())
+        ..onSend = () => throw const ChatCompletionHttpException(
+          409,
+          'Parent message no longer exists.',
+        );
+      final syncEngine = _PersistingSyncEngine(db, api, landResponse: false);
+      final messages = <ChatMessage>[
+        _user('stale-user', 'Follow up on a deleted answer'),
+        _streamingAssistant(assistantId, ''),
+      ];
+      final container = _container(
+        db: db,
+        active: _conversation(chatId, messages, ChatStorageKind.openWebUi),
+        messages: messages,
+        api: api,
+        syncEngine: syncEngine,
+      );
+      addTearDown(container.dispose);
+
+      Object? refused;
+      try {
+        await runQueuedCompletion(
+          container,
+          chatId: chatId,
+          assistantMessageId: assistantId,
+          model: 'model-1',
+        );
+      } on SyncTerminalException catch (error) {
+        refused = error;
+      }
+
+      check(refused).isNotNull();
+      check(syncEngine.pulls).equals(1);
+      // What the outbox keeps of the failure, and the queued answer shows.
+      final parked = OutboxOp(
+        seq: 1,
+        kind: OutboxKind.requestCompletion.name,
+        chatId: chatId,
+        payload: jsonEncode({'assistantMessageId': assistantId}),
+        status: OutboxStatus.failed,
+        attempts: 1,
+        lastError: refused.toString(),
+      );
+      final shown = queuedCompletionDisplayOf(parked, isOnline: true);
+      check(shown).isNotNull().has((d) => d.lastError, 'lastError').isNull();
+    });
 
     test('ends a chat that is not open in its stored copy', () async {
       await _seedChat(db, chatId, assistantId: assistantId);

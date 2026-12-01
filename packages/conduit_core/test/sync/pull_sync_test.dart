@@ -660,6 +660,40 @@ void main() {
     });
   });
 
+  test('a chat whose every message was deleted on the server reads empty, '
+      'not as the list it kept from before', () async {
+    // Open WebUI's message delete empties `history` and leaves the chat's
+    // top-level `messages` list as the last write left it.
+    final blob = blobFor('chat-1');
+    final legacy = [
+      for (final message
+          in ((blob['history'] as Map)['messages'] as Map).values)
+        message,
+    ];
+    server.seedChat(
+      id: 'chat-1',
+      blob: {...blob, 'messages': legacy},
+      createdAt: 100,
+      updatedAt: 150,
+    );
+    check((await pull.pullChat('chat-1'))!.messages).length.equals(2);
+
+    server.seedChat(
+      id: 'chat-1',
+      blob: {
+        ...blob,
+        'messages': legacy,
+        'history': {'messages': <String, dynamic>{}, 'currentId': null},
+      },
+      createdAt: 100,
+      updatedAt: 151,
+    );
+    final pulled = await pull.pullChat('chat-1');
+
+    check(pulled!.messages).isEmpty();
+    check(await db.messagesDao.getForChat('chat-1')).isEmpty();
+  });
+
   test('an answer stored while a pull reads the chat stays', () async {
     final blob = blobFor('chat-1');
     server.seedChat(id: 'chat-1', blob: blob, createdAt: 100, updatedAt: 150);

@@ -120,16 +120,22 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
   Map<String, dynamic>? historyMessagesMap;
   List<Map<String, dynamic>>? messagesList;
 
+  // A history holding no message at all is an empty chat. Open WebUI's
+  // message delete empties it and leaves the top-level `messages` list as
+  // the last write left it, so that list says nothing then.
+  var historyEmpty = false;
   if (chatObject is Map<String, dynamic>) {
     final history = chatObject['history'];
     if (history is Map<String, dynamic>) {
       if (history['messages'] is Map<String, dynamic>) {
         historyMessagesMap = history['messages'] as Map<String, dynamic>;
+        historyEmpty = historyMessagesMap.isEmpty;
         messagesList = _buildMessagesListFromHistory(history);
       }
     }
 
-    if ((messagesList == null || messagesList.isEmpty) &&
+    if (!historyEmpty &&
+        (messagesList == null || messagesList.isEmpty) &&
         chatObject['messages'] is List) {
       messagesList = (chatObject['messages'] as List)
           .whereType<Map<String, dynamic>>()
@@ -143,7 +149,8 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
     savedModels = _coerceStringList(models);
   }
 
-  if ((messagesList == null || messagesList.isEmpty) &&
+  if (!historyEmpty &&
+      (messagesList == null || messagesList.isEmpty) &&
       chatData['messages'] is List) {
     messagesList = (chatData['messages'] as List)
         .whereType<Map<String, dynamic>>()

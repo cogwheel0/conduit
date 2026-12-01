@@ -14,6 +14,7 @@ import 'package:conduit_core/services/connectivity_service.dart';
 
 import 'package:conduit_core/sync/clock.dart';
 
+import 'package:conduit_core/sync/sync_api_client.dart' show kStaleParentError;
 import 'package:conduit_core/sync/sync_engine.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -309,9 +310,10 @@ QueuedCompletionDisplay? queuedCompletionDisplayOf(
   final frozen = phase == QueuedCompletionPhase.failed
       ? _frozenReasoningEffortsFromPayload(op.payload)
       : null;
-  final lastError = phase == QueuedCompletionPhase.pending
+  final recorded = phase == QueuedCompletionPhase.pending
       ? (op.lastError ?? blockedBy?.lastError)
       : op.lastError;
+  final lastError = recorded == kStaleParentError ? null : recorded;
   return QueuedCompletionDisplay(
     assistantMessageId: id,
     phase: phase,
