@@ -9,7 +9,7 @@ import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
 import 'package:conduit_core/features/hermes/utils/hermes_time_parsing.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
-    show hermesUserTurnNeverSent;
+    show hermesUserTurnNeverSent, isHermesAttachmentLine;
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
@@ -1116,11 +1116,17 @@ List<ChatMessage> keepHermesMessageIds(
   return out;
 }
 
+/// What a Desktop Gateway turn sent with files and no words is submitted
+/// as.
+const String kHermesFilesOnlyPrompt = '[User attached a file]';
+
 /// Whether [read], a question as Hermes stores it, is [known]. A question
-/// sent with files is stored as its words with what the files add after
-/// them (a file's `@file:` reference and the context it attaches, a PDF's
-/// text, an image's `@image:` line), and one sent with files alone as
-/// whatever stands in for the words: neither changes what was typed.
+/// sent with files is stored as its words (or [kHermesFilesOnlyPrompt] for
+/// none) with what the files add after them, which starts with a line of
+/// their own: a file's `@file:` reference (`file.attach`'s `ref_text`), an
+/// image's `@image:` line, or a `[User attached …]` line. A PDF read as text
+/// starts with its own text, which nothing tells from typed words, so it
+/// does not match.
 bool _hermesSameQuestion(ChatMessage read, ChatMessage known) {
   final stored = read.content.trim();
   final typed = known.content.trim();
@@ -1129,7 +1135,19 @@ bool _hermesSameQuestion(ChatMessage read, ChatMessage known) {
       (known.files?.isNotEmpty ?? false) ||
       (known.attachmentIds?.isNotEmpty ?? false);
   if (!withFiles) return false;
-  return typed.isEmpty || stored.startsWith('$typed\n');
+  final String added;
+  if (typed.isEmpty) {
+    added = stored;
+  } else if (stored.startsWith('$typed\n')) {
+    added = stored.substring(typed.length + 1);
+  } else {
+    return false;
+  }
+  final line = added.trimLeft().split('\n').first.trim();
+  return line == kHermesFilesOnlyPrompt ||
+      line.startsWith('@file:') ||
+      line.startsWith('@image:') ||
+      isHermesAttachmentLine(line);
 }
 
 bool _hermesSaysTheSame(ChatMessage a, ChatMessage b) =>

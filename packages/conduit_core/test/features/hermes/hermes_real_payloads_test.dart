@@ -396,7 +396,7 @@ void main() {
               '--- Attached Context ---\n\nQuarterly numbers are up.',
         ),
         row(42, 'assistant', 'Numbers rose this quarter.'),
-        row(43, 'user', '[User attached a file]\n@image:/staged/photo.png'),
+        row(43, 'user', '$kHermesFilesOnlyPrompt\n@image:/staged/photo.png'),
         row(44, 'assistant', 'A tide pool at dusk.'),
         row(45, 'user', 'What bird is this?\n@image:/staged/bird.png'),
         row(46, 'assistant', 'A heron.'),
@@ -458,6 +458,67 @@ void main() {
 
       check(
         keepShownHermesMessageIds(read, shown).map((m) => m.id),
+      ).deepEquals(['sent-q', 'sent-a']);
+    });
+
+    // Words or files alone say nothing about another device's turn in that
+    // place: only what Hermes stores for files (the app's stand-in for no
+    // words, a file's `@file:` reference, an image's `@image:` line) shows
+    // the stored question is the prompt sent here.
+    test('a prompt with files replaced by another question keeps no ids', () {
+      const notes = [
+        {'type': 'file', 'name': 'notes.txt'},
+      ];
+      const report = [
+        {'type': 'file', 'name': 'report.pdf'},
+      ];
+      List<String> idsAfter(List<ChatMessage> read, ChatMessage shown) =>
+          keepShownHermesMessageIds(read, [
+            shown,
+            message('sent-a', 'assistant', 'Answer.'),
+          ]).map((m) => m.id).toList();
+
+      // Files alone, the turn removed and another question asked in its
+      // place.
+      check(
+        idsAfter([
+          message('r1', 'user', 'Is the ferry running?'),
+          message('r2', 'assistant', 'Answer.'),
+        ], message('sent-q', 'user', '').copyWith(files: notes)),
+      ).deepEquals(['r1', 'r2']);
+      // Words and files, replaced by a longer question in the same words.
+      check(
+        idsAfter([
+          message('r1', 'user', 'Hi\nAre the ferries running?'),
+          message('r2', 'assistant', 'Answer.'),
+        ], message('sent-q', 'user', 'Hi').copyWith(files: notes)),
+      ).deepEquals(['r1', 'r2']);
+      // A PDF read as text on a legacy gateway is stored as its own text
+      // after the words, which nothing tells from typed words: its turn
+      // takes new ids, as before ids were kept.
+      check(
+        idsAfter([
+          message(
+            'r1',
+            'user',
+            'Summarize this.\nQ3 revenue rose.\n@image:/staged/page-1.png',
+          ),
+          message('r2', 'assistant', 'Answer.'),
+        ], message('sent-q', 'user', 'Summarize this.').copyWith(
+          files: report,
+        )),
+      ).deepEquals(['r1', 'r2']);
+      // Files alone, unchanged: the stored reference keeps the ids.
+      check(
+        idsAfter([
+          message(
+            'r1',
+            'user',
+            '@file:/staged/notes.txt\n\n--- Attached Context ---\n\n'
+                'High tide at noon.',
+          ),
+          message('r2', 'assistant', 'Answer.'),
+        ], message('sent-q', 'user', '').copyWith(files: notes)),
       ).deepEquals(['sent-q', 'sent-a']);
     });
   });
