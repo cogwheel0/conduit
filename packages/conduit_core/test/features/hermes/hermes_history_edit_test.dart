@@ -23,6 +23,7 @@ import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
     show resendEditedUserMessage, undoLastHermesTurn;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
@@ -513,10 +514,15 @@ final class _SelectedPricier extends SelectedModel {
 /// regenerate of an earlier reply.
 Future<ProviderContainer> _turnContainer(
   HermesDesktopApiService service,
-  List<ChatMessage> messages,
-) async {
+  List<ChatMessage> messages, {
+  bool inputImages = false,
+}) async {
   final container = ProviderContainer(
     overrides: [
+      if (inputImages)
+        hermesCapabilitiesProvider.overrideWith(
+          (ref) async => const HermesCapabilities(inputImages: true),
+        ),
       openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
       appDatabaseProvider.overrideWith((ref) {
         final database = AppDatabase(NativeDatabase.memory());
@@ -2169,6 +2175,45 @@ void main() {
       check(
         container.read(chatMessagesProvider).map((message) => message.id),
       ).deepEquals(['u1', 'a1']);
+    });
+
+    // The older history a new chain replays has its own smaller budget;
+    // the message being regenerated keeps what its send took.
+    test('a regenerated message sends every image its send took', () async {
+      final gateway = _Gateway();
+      gateway.handler = (method, params) => switch (method) {
+        'file.attach' => throw const _Refusal(4001, 'session not found'),
+        'image.attach_bytes' => {
+          'path': 'synthetic-${gateway.calls(method).length}.png',
+          'mime': 'image/png',
+        },
+        'prompt.submit' => () {
+          scheduleMicrotask(gateway.finishTurn);
+          return null;
+        }(),
+        _ => null,
+      };
+      final service = _service(gateway, _Rest(_transcript));
+      // Five images of 2 MB: more, and larger together, than the API server
+      // takes in one message, within what a Desktop Gateway takes.
+      String image(int i) =>
+          'data:image/png;base64,'
+          '${base64Encode(Uint8List(2 * 1024 * 1024)..[0] = i)}';
+      final container = await _turnContainer(service, [
+        ..._chat.take(2),
+        _chat[2].copyWith(
+          files: [
+            for (var i = 0; i < 5; i++) {'type': 'image', 'url': image(i)},
+          ],
+        ),
+        _chat[3],
+      ], inputImages: true);
+
+      await regenerateMessage(container, 'And drinks?', null);
+
+      check(gateway.calls('image.attach_bytes')).length.equals(5);
+      check(gateway.calls('prompt.submit').single['text'])
+          .equals('And drinks?');
     });
 
     test('a held switch is asked with the session it holds, and is '

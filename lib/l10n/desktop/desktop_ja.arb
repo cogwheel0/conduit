@@ -466,7 +466,8 @@
       }
     }
   },
-  "desktopHermesFilesUnavailable": "Hermes のチャットにはまだファイルを添付できません。",
+  "desktopHermesFilesUnavailable": "この Hermes 接続ではファイルを受け付けません。",
+  "desktopHermesFilesOnlyInHermesChats": "Hermes がファイルを受け付けるのは、Hermes 自身のチャットだけです。",
   "desktopAttachmentsUploading": "添付ファイルのアップロード完了を待っています",
   "desktopAlreadyGenerating": "現在の回答が完了するまで待つか、停止してください。",
   "desktopPreviousAnswer": "前の回答",

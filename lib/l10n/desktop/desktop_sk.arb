@@ -466,7 +466,8 @@
       }
     }
   },
-  "desktopHermesFilesUnavailable": "Do chatu Hermes zatiaľ nemožno prikladať súbory.",
+  "desktopHermesFilesUnavailable": "Toto pripojenie Hermes neprijíma súbory.",
+  "desktopHermesFilesOnlyInHermesChats": "Hermes prijíma súbory len vo svojich vlastných chatoch.",
   "desktopAttachmentsUploading": "Čaká sa na dokončenie nahrávania príloh",
   "desktopAlreadyGenerating": "Počkajte, kým sa aktuálna odpoveď dokončí, alebo ju zastavte.",
   "desktopPreviousAnswer": "Predchádzajúca odpoveď",

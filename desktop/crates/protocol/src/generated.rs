@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.86.0";
+pub const PROTOCOL_VERSION: &str = "1.87.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -5262,6 +5262,16 @@ pub struct ComposerOptions {
     /// (`hermes.completePath`) instead of naming a model.
     #[serde(default)]
     pub hermes_paths: bool,
+    /// The Hermes connection in use is a Desktop Gateway that takes files
+    /// (the core's `hermesGatewayTakesFiles`): a message to Hermes carries
+    /// its files and images to the gateway, through
+    /// `ConduitHttpRoutes.hermesFiles`, never to Open WebUI. Whatever model
+    /// is selected: a Hermes agent named with `@` goes there too. False
+    /// for the API server and an older gateway, which take no files here;
+    /// null while the gateway has not said (not reached yet, or a model
+    /// whose options do not wait for it): ask again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hermes_files: Option<bool>,
     /// Image extensions (with the dot, lower case) the composer turns into a
     /// JPEG before uploading, as mobile does: HEIC, RAW and BMP (the core's
     /// `alwaysConvertImageFormats`).
@@ -14223,7 +14233,9 @@ pub struct SendTurn {
     pub image_generation: bool,
     #[serde(default)]
     pub code_interpreter: bool,
-    /// Ids of files already uploaded through `/upload`.
+    /// Ids of files already uploaded through `/upload`, or, for a turn to
+    /// a Hermes gateway, held through `/hermes-files`. A Hermes turn may be
+    /// files alone, with an empty `text`.
     #[serde(default)]
     pub file_ids: Vec<String>,
     /// Web pages, YouTube transcripts, notes and knowledge files (`#`, the

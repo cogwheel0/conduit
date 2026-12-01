@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.86.0"
+public let protocolVersion = "1.87.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -12568,6 +12568,15 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// `@` completes the gateway's paths and references
   /// (`hermes.completePath`) instead of naming a model.
   public var hermesPaths: Bool
+  /// The Hermes connection in use is a Desktop Gateway that takes files
+  /// (the core's `hermesGatewayTakesFiles`): a message to Hermes carries
+  /// its files and images to the gateway, through
+  /// [ConduitHttpRoutes.hermesFiles], never to Open WebUI. Whatever model
+  /// is selected: a Hermes agent named with `@` goes there too. False
+  /// for the API server and an older gateway, which take no files here;
+  /// null while the gateway has not said (not reached yet, or a model
+  /// whose options do not wait for it): ask again.
+  public var hermesFiles: Bool?
   /// Image extensions (with the dot, lower case) the composer turns into a
   /// JPEG before uploading, as mobile does: HEIC, RAW and BMP (the core's
   /// `alwaysConvertImageFormats`).
@@ -12615,6 +12624,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     steer: Bool = false,
     redirect: Bool = false,
     hermesPaths: Bool = false,
+    hermesFiles: Bool? = nil,
     imageConversions: [String] = [],
     compareModels: Bool = false,
     quickPills: [QuickPillOption] = [],
@@ -12638,6 +12648,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.steer = steer
     self.redirect = redirect
     self.hermesPaths = hermesPaths
+    self.hermesFiles = hermesFiles
     self.imageConversions = imageConversions
     self.compareModels = compareModels
     self.quickPills = quickPills
@@ -12663,6 +12674,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     case steer
     case redirect
     case hermesPaths
+    case hermesFiles
     case imageConversions
     case compareModels
     case quickPills
@@ -12689,6 +12701,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.steer = try container.decodeIfPresent(Bool.self, forKey: .steer) ?? false
     self.redirect = try container.decodeIfPresent(Bool.self, forKey: .redirect) ?? false
     self.hermesPaths = try container.decodeIfPresent(Bool.self, forKey: .hermesPaths) ?? false
+    self.hermesFiles = try container.decodeIfPresent(Bool.self, forKey: .hermesFiles)
     self.imageConversions = try container.decodeIfPresent([String].self, forKey: .imageConversions) ?? []
     self.compareModels = try container.decodeIfPresent(Bool.self, forKey: .compareModels) ?? false
     self.quickPills = try container.decodeIfPresent([QuickPillOption].self, forKey: .quickPills) ?? []
@@ -12715,6 +12728,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     try container.encode(self.steer, forKey: .steer)
     try container.encode(self.redirect, forKey: .redirect)
     try container.encode(self.hermesPaths, forKey: .hermesPaths)
+    try container.encodeIfPresent(self.hermesFiles, forKey: .hermesFiles)
     try container.encode(self.imageConversions, forKey: .imageConversions)
     try container.encode(self.compareModels, forKey: .compareModels)
     try container.encode(self.quickPills, forKey: .quickPills)
@@ -34378,7 +34392,9 @@ public struct SendTurn: Codable, Equatable, Sendable {
   public var webSearch: Bool
   public var imageGeneration: Bool
   public var codeInterpreter: Bool
-  /// Ids of files already uploaded through `/upload`.
+  /// Ids of files already uploaded through `/upload`, or, for a turn to
+  /// a Hermes gateway, held through `/hermes-files`. A Hermes turn may be
+  /// files alone, with an empty [text].
   public var fileIds: [String]
   /// Web pages, YouTube transcripts, notes and knowledge files (`#`, the
   /// + menu's Web Page): the core's context attachments.
