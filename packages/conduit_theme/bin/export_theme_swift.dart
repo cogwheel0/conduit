@@ -2,7 +2,7 @@
 // of the ConduitTheme package (ios/ConduitTheme/Sources/ConduitTheme/
 // Generated.swift), for native iPhone screens.
 //
-// Run from anywhere inside the repository:
+// Run from the repository root:
 //
 //   dart run packages/conduit_theme/bin/export_theme_swift.dart
 //

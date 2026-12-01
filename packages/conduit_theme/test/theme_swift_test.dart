@@ -107,6 +107,18 @@ public enum ConduitColorRole: String, CaseIterable, Sendable {
     expect(() => swiftIdentifier('self'), throwsArgumentError);
   });
 
+  test('an id is written as a Swift string literal', () {
+    expect(swiftStringLiteral('t3_chat'), '"t3_chat"');
+    expect(swiftStringLiteral(r'night"owl\'), r'"night\"owl\\"');
+    expect(swiftStringLiteral('two\nlines\t'), r'"two\nlines\t"');
+
+    final swift = swiftThemeSource(
+      palettes: [_palette('night"owl')],
+      defaultId: 'night"owl',
+    );
+    expect(swift, contains(r'case nightOwl = "night\"owl"'));
+  });
+
   test('two ids that become one Swift name are refused', () {
     expect(
       () => swiftThemeSource(

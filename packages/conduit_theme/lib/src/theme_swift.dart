@@ -54,7 +54,7 @@ String swiftThemeSource({List<ThemePalette>? palettes, String? defaultId}) {
     )
     ..writeln('public enum ConduitPaletteID: String, CaseIterable, Sendable {');
   for (final id in ids.entries) {
-    out.writeln('  case ${id.value} = "${id.key}"');
+    out.writeln('  case ${id.value} = ${swiftStringLiteral(id.key)}');
   }
   out
     ..writeln()
@@ -70,7 +70,7 @@ String swiftThemeSource({List<ThemePalette>? palettes, String? defaultId}) {
     )
     ..writeln('public enum ConduitColorRole: String, CaseIterable, Sendable {');
   for (final role in roles.entries) {
-    out.writeln('  case ${role.value} = "${role.key}"');
+    out.writeln('  case ${role.value} = ${swiftStringLiteral(role.key)}');
   }
   out
     ..writeln('}')
@@ -163,6 +163,30 @@ String swiftIdentifier(String name) {
     throw ArgumentError.value(name, 'name', 'becomes $swift, which Swift uses');
   }
   return _swiftKeywords.contains(swift) ? '`$swift`' : swift;
+}
+
+/// [value] as a Swift string literal, quotes included.
+String swiftStringLiteral(String value) {
+  final out = StringBuffer('"');
+  for (final rune in value.runes) {
+    switch (rune) {
+      case 0x5C:
+        out.write(r'\\');
+      case 0x22:
+        out.write(r'\"');
+      case 0x0A:
+        out.write(r'\n');
+      case 0x0D:
+        out.write(r'\r');
+      case 0x09:
+        out.write(r'\t');
+      case 0x00:
+        out.write(r'\0');
+      default:
+        out.writeCharCode(rune);
+    }
+  }
+  return (out..write('"')).toString();
 }
 
 String _hex(int argb) =>
