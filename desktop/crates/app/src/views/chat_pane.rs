@@ -1820,6 +1820,23 @@ impl ChatPane {
         if needs_chat && chat_id.is_none() {
             return false;
         }
+        // Whether the chat has checkpoints is not known until its details
+        // are in: the command stays in the draft, never sent as words.
+        let details_pending = self
+            .chat
+            .as_ref()
+            .is_some_and(|c| c.store.read(cx).detail.is_none());
+        if action == "rollback" && details_pending {
+            let held = self.composer.update(cx, |c, _| c.take_sent_recordings());
+            let used = self
+                .composer_store
+                .read(cx)
+                .text_only()
+                .with_recordings(held);
+            self.composer
+                .update(cx, |c, cx| c.give_back(text, used, window, cx));
+            return true;
+        }
         // Another app's session has no checkpoints view here: the gateway
         // answers the command itself.
         if action == "rollback" && !self.hermes_checkpoints(cx) {
@@ -7446,6 +7463,7 @@ mod tests {
                     {"name": "btw", "action": "btw"},
                     {"name": "queue", "action": "queue"},
                     {"name": "stop", "action": "stop"},
+                    {"name": "rollback", "action": "rollback"},
                 ]}))
             });
             daemon.on::<methods::HermesWorkAsk>(|_| {
@@ -7492,6 +7510,24 @@ mod tests {
             let sent = daemon.calls::<methods::TurnsSend>();
             assert_eq!(sent.len(), 1);
             assert_eq!(sent[0]["text"], "/stop");
+
+            // `/rollback` before the chat's details say whether it has
+            // checkpoints: kept in the draft, never sent to the model.
+            let details = daemon.hold::<methods::ChatsGet>();
+            stores
+                .navigation
+                .update(vcx, |n, cx| n.open("local:hermes_s2", cx));
+            vcx.run_until_parked();
+            pane.update_in(vcx, |p, window, cx| {
+                p.send_text("/rollback".into(), vec![], window, cx)
+            });
+            vcx.run_until_parked();
+            assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 1);
+            assert_eq!(
+                pane.read_with(vcx, |p, cx| p.composer.read(cx).text(cx)),
+                "/rollback"
+            );
+            drop(details);
         }
 
         /// The approval mode is the gateway's, and another window or Hermes
