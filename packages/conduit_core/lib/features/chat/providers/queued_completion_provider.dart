@@ -500,6 +500,7 @@ class QueuedCompletionActions {
       info: info,
       database: db,
       mutation: () async {
+        if (await _parentGone(db, info.seq)) return false;
         final now = _ref.read(syncClockProvider).nowEpochSeconds();
         // The op that holds the answer up goes first, or the answer stays
         // behind it. Each re-arm touches the op only in the state it names.
@@ -539,6 +540,7 @@ class QueuedCompletionActions {
       info: info,
       database: db,
       mutation: () async {
+        if (await _parentGone(db, info.seq)) return false;
         if (!await db.outboxDao.freezeAutomaticReasoningEffortOnCompletion(
           info.seq,
         )) {
@@ -565,6 +567,12 @@ class QueuedCompletionActions {
     );
     if (!result.committed) return;
   }
+
+  /// Whether request [seq] was refused, as stored now, because the message
+  /// it follows is gone: a [QueuedCompletionInfo] read before that refusal
+  /// still offers Retry, and sent again it would be refused again.
+  static Future<bool> _parentGone(AppDatabase db, int seq) async =>
+      (await db.outboxDao.opBySeq(seq))?.lastError == kStaleParentError;
 
   Future<int> cancel(QueuedCompletionInfo info) async {
     final db = _ref.read(appDatabaseProvider);

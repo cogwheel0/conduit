@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
+import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart'
     show OutboxKind, RequestCompletionPayload, kDeleteMessagesIdsKey;
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart'
     show
+        chatRowsFromDb,
         kLocalConversationWorkerPayloadThreshold,
         kLocalConversationWorkerThreshold;
 import 'package:conduit_core/services/conversation_parsing.dart'
@@ -16,6 +18,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
+import 'package:conduit_core/utils/message_tree_utils.dart' as message_tree;
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
@@ -749,6 +752,21 @@ void main() {
         .deepEquals(['chat-1-m1', 'q3', 'a3']);
     final question = await db.messagesDao.getMessage('chat-1', 'q3');
     check(question?.parentId).equals('chat-1-m1');
+    // The stored tree agrees with itself: its new parent lists it, and a
+    // delete of that parent takes the turn with it, leaving nothing behind.
+    final stored = {
+      for (final m in await db.messagesDao.getForChat('chat-1'))
+        m.id: jsonDecode(m.payload) as Map<String, dynamic>,
+    };
+    check(stored['chat-1-m1']!['childrenIds'] as List).deepEquals(['q3']);
+    check(stored['q3']!['parentId']).equals('chat-1-m1');
+    final after = message_tree.deleteOpenWebUiMessageFromRawHistory(
+      stored,
+      'chat-1-m1',
+    );
+    check(after).isNotNull();
+    check(stored.keys).deepEquals(['a3']);
+    check(stored['a3']!['parentId']).isNull();
 
     // Remove: the response's request goes, and nothing holds the chat up.
     // The question stays, and is written back with the chat, after what the
@@ -763,6 +781,133 @@ void main() {
         .deepEquals([OutboxKind.updateChat.name]);
     check((await db.messagesDao.getMessage('chat-1', 'q3'))?.parentId)
         .equals('chat-1-m1');
+  });
+
+  group('a queued turn the server\'s copy lacks', () {
+    // A turn whose response is queued, written on this device under
+    // [parent], its rows clean (pushed), its request refused.
+    Future<void> queueTurn(String parent) async {
+      MessageRowData row(String id, String role, String? parentId) =>
+          MessageRowData(
+            id: id,
+            chatId: 'chat-1',
+            parentId: parentId,
+            role: role,
+            content: role == 'user' ? 'And the basil?' : '',
+            createdAt: 2000,
+            orderIndex: 0,
+            payload: {
+              'id': id,
+              'role': role,
+              'parentId': parentId,
+              'childrenIds': role == 'user' ? ['qa'] : <String>[],
+              'content': role == 'user' ? 'And the basil?' : '',
+              'timestamp': 2000,
+            },
+          );
+      await db.chatsDao.appendMessagesWithUpdateOp(
+        chatId: 'chat-1',
+        messages: [row('qq', 'user', parent), row('qa', 'assistant', 'qq')],
+        currentMessageId: 'qa',
+        enqueueUpdate: false,
+        enqueueCompletion: true,
+        completion: const RequestCompletionPayload(
+          assistantMessageId: 'qa',
+          model: 'llama3',
+        ),
+      );
+      final op = (await db.select(db.outboxOps).get()).single;
+      await db.outboxDao.markParked(op.seq, error: 'staleParent');
+    }
+
+    Future<Map<String, Object?>> storedBlob() async {
+      final chat = (await db.chatsDao.getChat('chat-1'))!;
+      return ChatBlobMapper.rowsToBlob(
+        chatRowsFromDb(chat, await db.messagesDao.getForChat('chat-1')),
+      );
+    }
+
+    test('nothing queued: the server\'s copy is stored as it came', () async {
+      final blob = blobFor('chat-1', messageCount: 4);
+      server.seedChat(id: 'chat-1', blob: blob, createdAt: 100, updatedAt: 150);
+      await pull.pullChat('chat-1');
+      final changed = {
+        ...blob,
+        'history': {
+          'messages': (blob['history'] as Map)['messages'],
+          'currentId': 'chat-1-m2',
+        },
+      };
+      server.seedChat(
+        id: 'chat-1',
+        blob: changed,
+        createdAt: 100,
+        updatedAt: 160,
+      );
+
+      await pull.pullChat('chat-1');
+
+      check(const DeepCollectionEquality().equals(await storedBlob(), changed))
+          .isTrue();
+    });
+
+    test('a branch the server shows stays current; the turn kept beside it '
+        'is another version of its question', () async {
+      server.seedChat(
+        id: 'chat-1',
+        blob: blobFor('chat-1', messageCount: 4),
+        createdAt: 100,
+        updatedAt: 150,
+      );
+      await pull.pullChat('chat-1');
+      await queueTurn('chat-1-m2');
+      server.seedChat(
+        id: 'chat-1',
+        blob: blobFor('chat-1', messageCount: 4),
+        createdAt: 100,
+        updatedAt: 160,
+      );
+
+      final pulled = await pull.pullChat('chat-1');
+
+      check([for (final m in pulled!.messages) m.id])
+          .deepEquals(['chat-1-m1', 'chat-1-m2', 'chat-1-m3', 'chat-1-m4']);
+      check([for (final v in pulled.messages[2].versions) v.id]).contains('qq');
+      final stored = {
+        for (final m in await db.messagesDao.getForChat('chat-1'))
+          m.id: jsonDecode(m.payload) as Map<String, dynamic>,
+      };
+      check(stored['chat-1-m2']!['childrenIds'] as List)
+          .deepEquals(['chat-1-m3', 'qq']);
+    });
+
+    test('a copy naming no current message: the turn follows the message '
+        'it shows, not the start', () async {
+      server.seedChat(
+        id: 'chat-1',
+        blob: blobFor('chat-1', messageCount: 4),
+        createdAt: 100,
+        updatedAt: 150,
+      );
+      await pull.pullChat('chat-1');
+      await queueTurn('chat-1-m4');
+      // The answer it followed went; the copy names no current message.
+      final two = blobFor('chat-1');
+      server.seedChat(
+        id: 'chat-1',
+        blob: {
+          ...two,
+          'history': {'messages': (two['history'] as Map)['messages']},
+        },
+        createdAt: 100,
+        updatedAt: 160,
+      );
+
+      final pulled = await pull.pullChat('chat-1');
+
+      check([for (final m in pulled!.messages) m.id])
+          .deepEquals(['chat-1-m1', 'chat-1-m2', 'qq', 'qa']);
+    });
   });
 
   test('an answer stored while a pull reads the chat stays', () async {

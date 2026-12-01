@@ -925,14 +925,24 @@ Future<Never> _settleRefusedOpenWebUiCompletion(
       'status': refusal.statusCode,
     },
   );
+  // A turn whose parent is gone shows only its queued notice, with Remove:
+  // no words of the server's on the answer.
+  final parentGone = refusal.statusCode == 409;
   // Only while the chat is still the one this scope shows: the user may
   // have opened another while the request was out.
   if (live && activeOpenWebUiChatIdForMutation(ref, owner) != null) {
-    (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
-        .failLastStreamingAssistant(
-          refusal,
-          assistantMessageId: assistantMessageId,
-        );
+    final notifier =
+        ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
+    notifier.failLastStreamingAssistant(
+      refusal,
+      assistantMessageId: assistantMessageId,
+    );
+    if (parentGone) {
+      notifier.updateMessageById(
+        assistantMessageId,
+        (message) => message.copyWith(error: null),
+      );
+    }
   }
   try {
     // Under the chat lock, queued behind the live failure's own echo write,
@@ -942,7 +952,7 @@ Future<Never> _settleRefusedOpenWebUiCompletion(
       await owner.database?.messagesDao.markAssistantCompletionRefused(
         chatId: owner.chatId,
         messageId: assistantMessageId,
-        error: chatMessageErrorFor(refusal),
+        error: parentGone ? null : chatMessageErrorFor(refusal),
       );
     });
   } catch (cause, stackTrace) {
@@ -954,7 +964,7 @@ Future<Never> _settleRefusedOpenWebUiCompletion(
     );
   }
   _checkSessionAfterRefusedCompletion(ref, refusal);
-  if (refusal.statusCode == 409) {
+  if (parentGone) {
     // The message this turn follows is gone from the server: the chat is
     // read again, so it shows what the server keeps. Not once another
     // account or server is in charge: the engine would ask it for this one's

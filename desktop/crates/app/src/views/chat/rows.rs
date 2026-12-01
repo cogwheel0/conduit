@@ -232,8 +232,14 @@ pub fn register_actions(cx: &mut App) {
             copy_text(&a.markdown, &sink, cx);
             return;
         };
+        let turn = take_copy_turn(cx);
         super::actions::with_stored_text(store, target, a.markdown.clone(), cx, move |text, cx| {
-            cx.update(|cx| copy_text(&text, &sink, cx));
+            cx.update(|cx| {
+                // A copy made while these words were read is the newer one.
+                if cx.default_global::<CopyTurn>().0 == turn {
+                    write_copy(&text, &sink, cx);
+                }
+            });
         });
     });
 }
@@ -476,6 +482,12 @@ fn action_command(a: MessageAction, item: &RowItem) -> RowCommand {
     }
 }
 
+/// Whether Regenerate With has somewhere to go: a model offered other than
+/// the answer's own (`answer`), even when that one is no longer listed.
+fn regenerate_with_offered(models: &[(String, String)], answer: Option<&str>) -> bool {
+    models.iter().any(|(id, _)| Some(id.as_str()) != answer)
+}
+
 /// The id of the answer `item` shows (a version's while one is shown).
 pub fn shown_answer_id(item: &RowItem) -> String {
     item.version
@@ -519,8 +531,27 @@ fn announce_version(step: Option<crate::stores::chat::VersionStep>, cx: &mut App
 }
 
 fn copy_text(text: &str, pane: &RowSink, cx: &mut App) {
+    take_copy_turn(cx);
+    write_copy(text, pane, cx);
+}
+
+fn write_copy(text: &str, pane: &RowSink, cx: &mut App) {
     cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
     pane.copied(cx);
+}
+
+/// The latest copy a message action began: one whose words are still being
+/// read writes them only while no later copy has begun.
+#[derive(Default)]
+struct CopyTurn(u64);
+
+impl gpui_kit::Global for CopyTurn {}
+
+/// Begins a copy, which is now the latest.
+pub(super) fn take_copy_turn(cx: &mut App) -> u64 {
+    let turn = &mut cx.default_global::<CopyTurn>().0;
+    *turn += 1;
+    *turn
 }
 
 /// A question as it reads: Open WebUI's mention tokens (`<@U:id|Riley>`,
@@ -1725,7 +1756,9 @@ impl AssistantRow {
                                 }
                                 menu = menu.menu(label.clone(), run(action_command(*a, &it)));
                             }
-                            if offer.regenerate_with && models.len() > 1 {
+                            if offer.regenerate_with
+                                && regenerate_with_offered(&models, it.model.as_deref())
+                            {
                                 let mut sub = NativeMenu::new();
                                 for (id, name) in &models {
                                     sub = sub.menu_with_check(
@@ -3141,6 +3174,27 @@ fn queued_actions(
 mod activity_tests {
     use super::*;
 
+    /// Regenerate With shows while one listed model differs from the
+    /// answer's own, also when its own is no longer listed.
+    #[test]
+    fn regenerate_with_needs_another_model() {
+        let models = |ids: &[&str]| {
+            ids.iter()
+                .map(|id| (id.to_string(), id.to_string()))
+                .collect::<Vec<_>>()
+        };
+        assert!(regenerate_with_offered(
+            &models(&["kestrel"]),
+            Some("heron")
+        ));
+        assert!(regenerate_with_offered(
+            &models(&["heron", "kestrel"]),
+            Some("heron")
+        ));
+        assert!(!regenerate_with_offered(&models(&["heron"]), Some("heron")));
+        assert!(!regenerate_with_offered(&models(&[]), None));
+    }
+
     /// A request refused because the message it follows is gone offers only
     /// Remove, and says nothing of a Retry; any other failure keeps Retry.
     #[test]
@@ -3559,6 +3613,30 @@ mod embed_tests {
         );
         assert_eq!(copied("a2", vcx).as_deref(), Some(shown));
         assert_eq!(copied("a3", vcx).as_deref(), Some(shown));
+
+        // A copy begun while an earlier one's words are read is the one kept.
+        let held = daemon.hold_one::<conduit_protocol::methods::MessagesAnswerText>(0);
+        vcx.update(|window, cx| {
+            for (markdown, stored) in [
+                ("older", Some((store.downgrade(), "a1".to_string()))),
+                ("newer", None),
+            ] {
+                window.dispatch_action(
+                    Box::new(CopyAnswerMarkdown {
+                        markdown: markdown.into(),
+                        stored,
+                        pane: None,
+                        quick_ask: None,
+                    }),
+                    cx,
+                );
+            }
+        });
+        vcx.run_until_parked();
+        drop(held);
+        vcx.run_until_parked();
+        let now = vcx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
+        assert_eq!(now.as_deref(), Some("newer"));
     }
 
     /// Edit again (↑ in the empty message box, or the Edit button) while

@@ -290,6 +290,21 @@ void main() {
             },
             ['q1', 'a1', 'q2', 'a2'],
           ),
+          // `sanitizeHistory` picks its leaf before it gives a message a
+          // role, so the newest unanswered one counts even with none: it
+          // then reads as the user's (no model, usage or `done`), and its
+          // missing parent as none.
+          '4c. no current id, the newest leaf without a role: that leaf': (
+            {
+              'history': {
+                'messages': {
+                  ...tree,
+                  'x': {'id': 'x', 'content': 'stray', 'timestamp': 200},
+                },
+              },
+            },
+            ['x'],
+          ),
           '5. a history and a stale list: the history': (
             {
               'history': {'messages': tree, 'currentId': 'a1'},

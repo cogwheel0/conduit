@@ -2987,6 +2987,12 @@ void main() {
 
       check(refused).isNotNull();
       check(syncEngine.pulls).equals(1);
+      // No words of the server's on the answer, shown or stored: its notice
+      // and Remove say what there is to say.
+      final answer = container.read(chatMessagesProvider).last;
+      check(answer.isStreaming).isFalse();
+      check(answer.error).isNull();
+      check((await storedAnswer()).containsKey('error')).isFalse();
       // What the outbox keeps of the failure, and the queued answer shows.
       final parked = OutboxOp(
         seq: 1,

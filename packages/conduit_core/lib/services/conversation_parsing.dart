@@ -1015,10 +1015,10 @@ List<Map<String, dynamic>> _buildMessagesListFromHistory(
     }
     messagesMap[id] = _coerceJsonMap(value)..['id'] = id;
   });
-  var currentId = history['currentId']?.toString();
-  if (messagesMap[currentId]?['role'] == null) {
-    currentId = _newestLeafId(messagesMap);
-  }
+  final currentId = message_tree.openWebUiShownMessageId(
+    messagesMap,
+    history['currentId']?.toString(),
+  );
   if (currentId == null) {
     return const [];
   }
@@ -1049,24 +1049,6 @@ List<Map<String, dynamic>> _buildMessagesListFromHistory(
   }
 
   return chain;
-}
-
-/// The message a history without a usable `currentId` shows, as Open
-/// WebUI's web client recovers one (`sanitizeHistory`): the newest message
-/// nothing answers, else the first.
-String? _newestLeafId(Map<String, Map<String, dynamic>> messagesById) {
-  String? newest;
-  num newestAt = -1;
-  for (final MapEntry(key: id, value: message) in messagesById.entries) {
-    final children = message['childrenIds'];
-    if (children is List && children.isNotEmpty) continue;
-    final at = message['timestamp'] is num ? message['timestamp'] as num : 0;
-    if (at > newestAt) {
-      newest = id;
-      newestAt = at;
-    }
-  }
-  return newest ?? messagesById.keys.firstOrNull;
 }
 
 DateTime _parseTimestamp(dynamic timestamp) {

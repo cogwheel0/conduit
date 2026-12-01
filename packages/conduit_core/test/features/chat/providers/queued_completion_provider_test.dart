@@ -5,6 +5,7 @@ import 'package:checks/checks.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
+import 'package:conduit_core/sync/sync_api_client.dart' show kStaleParentError;
 import 'package:test/test.dart';
 
 import 'package:conduit_core/database/app_database.dart';
@@ -252,6 +253,35 @@ void main() {
     check(
       (await db.outboxDao.pendingForChat(chatId)).map((op) => op.seq),
     ).contains(update);
+  });
+
+  test('Retry read before the server refused a request for its gone parent '
+      'does not send it again', () async {
+    const chatId = 'c1';
+    const assistantId = 'a1';
+    final seq = await enqueueCompletion(chatId, assistantId);
+    await db.outboxDao.markParked(seq, error: 'Bad request');
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWith((ref) => db),
+        isOnlineProvider.overrideWith((ref) => true),
+        syncEngineProvider.overrideWith(_NoopSyncEngine.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(activeConversationProvider.notifier).set(conv(chatId));
+    final info = await firstInfo(container, assistantId);
+    check(info).isNotNull().has((i) => i.parentGone, 'parentGone').isFalse();
+    // Sent again meanwhile, and refused: the message it follows is gone.
+    await db.outboxDao.markParked(seq, error: kStaleParentError);
+
+    final actions = container.read(queuedCompletionActionsProvider);
+    await actions.retry(info!);
+    await actions.retryWithoutReasoningEffort(info);
+
+    final op = await db.outboxDao.opBySeq(seq);
+    check(op?.status).equals(OutboxStatus.failed);
+    check(op?.lastError).equals(kStaleParentError);
   });
 
   // Once the connection is gone the drainer tries nothing until it is back,

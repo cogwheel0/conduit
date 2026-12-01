@@ -12,6 +12,7 @@ import 'package:conduit_core/models/openwebui_chat_settings.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../../sync/chat_merger.dart';
+import '../../utils/message_tree_utils.dart' as message_tree;
 import '../app_database.dart';
 import '../mappers/answer_edit.dart';
 import '../mappers/chat_blob_mapper.dart';
@@ -952,11 +953,18 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
 
   /// [server], the server's copy of a chat, with each turn whose response
   /// this device still has queued, running or failed that the copy lacks:
-  /// its question and answer stay, after what the server holds, so the
-  /// answer keeps its Remove (and Retry). Another device may have deleted
-  /// the message the turn follows, and its rows with it; a clean row the
-  /// copy lacks is otherwise dropped. Dirty rows are the merge's own, and a
-  /// held turn's answers are meant to go.
+  /// its question and answer stay, so the answer keeps its Remove. Another
+  /// device may have deleted the message the turn follows, and its rows with
+  /// it; a clean row the copy lacks is otherwise dropped. Dirty rows are the
+  /// merge's own, and a held turn's answers are meant to go. With no such
+  /// turn, [server] is stored as it came.
+  ///
+  /// A kept question stays under its parent while the copy has it, else it
+  /// follows the message the copy shows ([openWebUiShownMessageId]; a root
+  /// only in an empty history). Its answer becomes current only where the
+  /// turn follows that message, so nothing the server shows is hidden; any
+  /// other kept turn is another version of its question, reached by the
+  /// version arrows. Every message whose children changed lists them again.
   Future<ChatRows> _withQueuedTurns(
     ChatRows server, {
     required Set<String> unsentDeletes,
@@ -972,7 +980,6 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
             .get();
     final have = {for (final m in server.messages) m.id};
     final kept = <MessageRow>[];
-    String? current;
     for (final op in ops) {
       if (_decodeJsonObject(op.payload)['held'] == true) continue;
       for (final answerId in _requestCompletionAssistantIds(op.payload)) {
@@ -996,17 +1003,52 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         }
         kept.add(answer);
         have.add(answer.id);
-        current = answer.id;
       }
     }
     final row = kept.isEmpty ? null : await getChat(chatId);
     if (row == null) return server;
-    final serverIds = {for (final m in server.messages) m.id};
-    // A question whose parent the server no longer has follows what it
-    // shows now.
-    final tip = server.chat.currentMessageId;
-    final follows = tip != null && serverIds.contains(tip) ? tip : null;
-    final local = chatRowsFromDb(row, kept);
+
+    final serverById = {for (final m in server.messages) m.id: m.payload};
+    final shown = message_tree.openWebUiShownMessageId(
+      serverById,
+      server.chat.currentMessageId,
+    );
+    final byId = <String, MessageRowData>{
+      for (final m in server.messages) m.id: m,
+    };
+    final order = [for (final m in server.messages) m.id];
+    String? current = server.chat.currentMessageId;
+    final parentsTouched = <String>{};
+    for (final m in chatRowsFromDb(row, kept).messages) {
+      final parent = m.parentId == null || have.contains(m.parentId)
+          ? m.parentId
+          : shown;
+      byId[m.id] = _withParent(m, parent);
+      order.add(m.id);
+      if (parent != null) parentsTouched.add(parent);
+      parentsTouched.add(m.id);
+      // A turn that carries on from what the server shows ends that branch.
+      final question = m.role == 'user' ? null : byId[parent];
+      if (question != null && (parent == shown || question.parentId == shown)) {
+        current = m.id;
+      }
+    }
+    for (final id in parentsTouched) {
+      final message = byId[id];
+      if (message == null) continue;
+      // A child moved under another parent leaves; one the copy keeps no
+      // row for (an entry that is no message) stays as listed.
+      final listed = [
+        for (final child in message_tree.rawMessageChildrenIds(message.payload))
+          if (byId[child] == null || byId[child]!.parentId == id) child,
+      ];
+      for (final childId in order) {
+        if (byId[childId]!.parentId == id && !listed.contains(childId)) {
+          listed.add(childId);
+        }
+      }
+      byId[id] = _withChildren(message, listed);
+    }
     final c = server.chat;
     return ChatRows(
       chat: ChatRowData(
@@ -1020,33 +1062,56 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         updatedAt: c.updatedAt,
         rawExtra: c.rawExtra,
       ),
-      messages: [
-        ...server.messages,
-        for (final m in local.messages)
-          m.parentId == null || have.contains(m.parentId)
-              ? m
-              : MessageRowData(
-                  id: m.id,
-                  chatId: m.chatId,
-                  parentId: follows,
-                  role: m.role,
-                  content: m.content,
-                  model: m.model,
-                  createdAt: m.createdAt,
-                  orderIndex: m.orderIndex,
-                  payload: {...m.payload, 'parentId': follows},
-                ),
-      ],
+      messages: [for (final id in order) byId[id]!],
       unmappableMessages: server.unmappableMessages,
       unmappableMessageOrder: server.unmappableMessageOrder,
       blobHadTitle: server.blobHadTitle,
       blobTitleValue: server.blobTitleValue,
       blobHadHistory: true,
       historyHadMessages: true,
-      historyHadCurrentId: true,
+      historyHadCurrentId:
+          server.historyHadCurrentId || current != c.currentMessageId,
       historyExtra: server.historyExtra,
     );
   }
+
+  static MessageRowData _withParent(MessageRowData m, String? parentId) =>
+      m.parentId == parentId
+      ? m
+      : _messageRowWith(
+          m,
+          parentId: parentId,
+          payload: {...m.payload, 'parentId': parentId},
+        );
+
+  static MessageRowData _withChildren(MessageRowData m, List<String> ids) =>
+      const ListEquality<String>().equals(
+            message_tree.rawMessageChildrenIds(m.payload),
+            ids,
+          ) &&
+          m.payload['childrenIds'] is List
+      ? m
+      : _messageRowWith(
+          m,
+          parentId: m.parentId,
+          payload: {...m.payload, 'childrenIds': ids},
+        );
+
+  static MessageRowData _messageRowWith(
+    MessageRowData m, {
+    required String? parentId,
+    required Map<String, dynamic> payload,
+  }) => MessageRowData(
+    id: m.id,
+    chatId: m.chatId,
+    parentId: parentId,
+    role: m.role,
+    content: m.content,
+    model: m.model,
+    createdAt: m.createdAt,
+    orderIndex: m.orderIndex,
+    payload: payload,
+  );
 
   /// Completes the envelope after create recovery remaps the local rows.
   /// Caller holds the chat lock; message/dirty/outbox state stays untouched.
