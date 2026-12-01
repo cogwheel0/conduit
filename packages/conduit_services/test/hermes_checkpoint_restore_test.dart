@@ -131,6 +131,62 @@ void main() {
       expect(restored.historyRemoved, 2);
       expect(restored.refreshed, isFalse);
       expect(scope.read(chatMessagesProvider), isEmpty);
+
+      // Opened again: the gateway answers now. The chat shows the restored
+      // conversation, and the turns act on the messages it shows.
+      gateway.rest['GET /api/sessions/stored-1/messages'] = read;
+      final chats = ChatsService(
+        runtime.container,
+        events: events,
+        hermes: hermes,
+      )..turns = turns;
+      addTearDown(chats.dispose);
+      final shown = await chats.get(_chat);
+      expect(shown!.messages.map((m) => m.content), [
+        'Draft the harbour notice',
+        'Drafted.',
+      ]);
+      expect(
+        scope.read(chatMessagesProvider).map((m) => m.id),
+        shown.messages.map((m) => m.id),
+      );
+      gateway.answers['config.get'] = (_) => {'value': 'medium'};
+      final submitted = Completer<Map<String, dynamic>>();
+      gateway.answers['prompt.submit'] = (params) {
+        if (!submitted.isCompleted) submitted.complete(params);
+        return {'status': 'streaming'};
+      };
+      Object? refused;
+      try {
+        await turns.edit(
+          EditTurn(
+            chatId: _chat,
+            messageId: shown.messages.first.id,
+            text: 'Draft the ferry notice',
+          ),
+        );
+      } on RpcError catch (error) {
+        refused = error.code;
+      }
+      expect(refused, isNull);
+      // The edit went to the session, cut before the edited turn.
+      final submit = await submitted.future;
+      expect(submit['text'], 'Draft the ferry notice');
+      // Its answer ends, as Hermes ends a turn.
+      final finished = Completer<void>();
+      events.tap((event, _, _) {
+        if (event == ConduitEvents.turnFinished && !finished.isCompleted) {
+          finished.complete();
+        }
+      });
+      for (final (type, payload) in <(String, Map<String, Object?>)>[
+        ('message.start', {}),
+        ('message.complete', {'text': 'Drafted again.'}),
+        ('session.info', {'running': false}),
+      ]) {
+        gateway.event('rt-stored-1', type, payload);
+      }
+      await finished.future;
     },
   );
 
@@ -209,5 +265,41 @@ void main() {
       ),
     );
     expect(gateway.paramsOf('rollback.restore'), isEmpty);
+  });
+
+  /// Ordering: the restore is out at the gateway when another connection
+  /// comes into use. Here the switch closes the old connection, which cuts
+  /// the restore's request off, so its answer never arrives; whatever the
+  /// order, nothing of the new connection's is read, forgotten or
+  /// announced for this chat.
+  test('a connection change during a restore touches nothing of the new '
+      'one', () async {
+    await turns.holdScope(_chat);
+    addTearDown(() => turns.releaseScope(_chat));
+    final told = <String?>[];
+    events.tap((event, _, payload) {
+      if (event == ConduitEvents.chatsChanged) {
+        told.add(ChatsChanged.fromJson(payload).chatId);
+      }
+    });
+    gateway.answers['rollback.restore'] = (_) async {
+      await hermes.saveSettings(
+        HermesSettingsEdit(
+          baseUrl: gateway.baseUrl,
+          mode: 'desktop',
+          legacyToken: 'third-token',
+        ),
+      );
+      return {'success': true, 'history_removed': 2};
+    };
+    final before = gateway.restCalls.length;
+
+    await expectLater(turns.restoreHermesCheckpoint(ref()), throwsA(anything));
+
+    expect([
+      for (final (_, uri, _) in gateway.restCalls.skip(before))
+        if (uri.path.endsWith('/messages')) uri.path,
+    ], isEmpty);
+    expect(told, isNot(contains(_chat)));
   });
 }

@@ -85,6 +85,7 @@ import 'account_scope.dart';
 import 'event_bus.dart';
 import 'files_service.dart';
 import 'hermes_cards_service.dart';
+import 'hermes_connection.dart' show HermesConnectionKey;
 import 'hermes_service.dart';
 import 'librechat_pauses.dart';
 import 'message_blocks.dart';
@@ -493,8 +494,71 @@ final class TurnsService implements ChatTurns, AddressReplies {
   @override
   List<ChatMessage>? openMessages(String chatId) {
     final session = _sessionOf(chatId);
-    if (session == null || session.scope.isDisposed) return null;
+    if (session == null ||
+        session.scope.isDisposed ||
+        session.staleHermes != null) {
+      return null;
+    }
     return List<ChatMessage>.of(session.scope.messages);
+  }
+
+  @override
+  void adoptHermesRead(
+    String chatId,
+    List<ChatMessage> messages, {
+    required String connection,
+  }) {
+    final session = _sessionOf(chatId);
+    final stale = session?.staleHermes;
+    if (session == null ||
+        stale == null ||
+        stale.connection != connection ||
+        _hermes?.connection.current != connection ||
+        session.scope.isDisposed ||
+        _busy(session)) {
+      return;
+    }
+    session.scope.container
+        .read(chatMessagesProvider.notifier)
+        .setMessages(messages);
+    session.staleHermes = null;
+  }
+
+  /// Reads a stale Hermes scope's transcript again before a turn acts on
+  /// it; refused when it cannot be read, or the connection is another.
+  Future<void> _refreshStaleHermes(_ChatSession session) async {
+    final stale = session.staleHermes;
+    final hermes = _hermes;
+    if (stale == null || hermes == null) return;
+    if (hermes.connection.current != stale.connection) {
+      throw HermesConnectionKey.stale(
+        stale.connection,
+        hermes.connection.current,
+      );
+    }
+    final List<ChatMessage> read;
+    try {
+      read = await hermes.transcript(stale.sessionId, reload: true);
+    } on Object {
+      throw const RpcError(
+        code: ConduitErrorCodes.conflict,
+        retryable: true,
+        debugMessage: 'this Hermes chat could not be read again',
+      );
+    }
+    if (session.staleHermes != stale) return;
+    if (hermes.connection.current != stale.connection) {
+      throw HermesConnectionKey.stale(
+        stale.connection,
+        hermes.connection.current,
+      );
+    }
+    if (!session.scope.isDisposed) {
+      session.scope.container
+          .read(chatMessagesProvider.notifier)
+          .setMessages(read);
+    }
+    session.staleHermes = null;
   }
 
   /// Lets go of [chatId]'s scope when nothing runs in it: its transcript was
@@ -1269,6 +1333,19 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // from it.
       final began = hermes.connection.current;
       final result = await hermes.restoreCheckpoint(request);
+      if (result.success &&
+          result.historyRemoved > 0 &&
+          hermes.connection.current != began) {
+        // Another connection since: nothing of its is forgotten or
+        // announced. This scope's copy is its own connection's, and stale.
+        if (!session.scope.isDisposed) {
+          session.scope.container
+              .read(chatMessagesProvider.notifier)
+              .setMessages(const <ChatMessage>[]);
+          session.staleHermes = (sessionId: sessionId, connection: began);
+        }
+        return result.copyWith(refreshed: false);
+      }
       if (result.success && result.historyRemoved > 0) {
         // The answer that ended here last is gone on the gateway: never
         // replayed to a window that opens the chat now.
@@ -1294,12 +1371,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
           }
         }
         // The restore stands; only the reading failed. The copy held here
-        // shows turns the gateway took off, so it is not kept as current:
-        // the chat's next read is the gateway's.
+        // shows turns the gateway took off, so it is not current: the
+        // chat's next read from this connection installs the gateway's, and
+        // a turn on it reads it first.
         if (!refreshed && !session.scope.isDisposed) {
           session.scope.container
               .read(chatMessagesProvider.notifier)
               .setMessages(const <ChatMessage>[]);
+          session.staleHermes = (sessionId: sessionId, connection: began);
         }
         hermes.announceSessions();
         _announce(request.chatId);
@@ -4723,6 +4802,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
 
     refuseWhileReserved();
+    // A Hermes chat whose restore could not be read again: read it now, so
+    // a turn acts on the messages the window shows.
+    if (session.staleHermes != null) await _refreshStaleHermes(session);
+    refuseWhileReserved();
     // A merge writes into the transcript too: nothing else starts meanwhile.
     bool merging() =>
         session.merge != null && !identical(session.merge, admitting);
@@ -5051,6 +5134,12 @@ final class _ChatSession {
 
   /// Messages in this chat are being deleted.
   bool deleting = false;
+
+  /// A Hermes restore took turns off this chat but its transcript could
+  /// not be read again: the scope's messages are not current until a read
+  /// from the same connection ([TurnsService.adoptHermesRead]) installs
+  /// the gateway's.
+  ({String sessionId, String connection})? staleHermes;
 
   /// Requests preparing a turn in this chat; it is not let go meanwhile.
   int holds = 0;

@@ -7,7 +7,8 @@ import 'dart:io';
 ///
 /// Every request is kept in [calls], every REST request in [restCalls];
 /// [rest] answers a REST route. [answers] answers a method with a
-/// fixed result or a function of its params; a method it does not name gets
+/// fixed result or a function of its params (a future, to answer later); a
+/// method it does not name gets
 /// the defaults (`session.resume` resumes into `rt-<stored id>` with
 /// [contract], anything else an empty object). [event] sends an event to
 /// every open socket.
@@ -131,7 +132,7 @@ final class FakeHermesGateway {
     );
     calls.add((method, params));
     final answer = answers[method];
-    final result = answer != null
+    final answered = answer != null
         ? answer(params)
         : method == 'session.resume'
         ? {
@@ -141,6 +142,13 @@ final class FakeHermesGateway {
             'info': {'desktop_contract': contract},
           }
         : <String, Object?>{};
-    socket.add(jsonEncode({'jsonrpc': '2.0', 'id': id, 'result': result}));
+    // An answer may be a future: the method answers once it completes.
+    void send(Object? result) =>
+        socket.add(jsonEncode({'jsonrpc': '2.0', 'id': id, 'result': result}));
+    if (answered is Future<Object?>) {
+      unawaited(answered.then(send));
+    } else {
+      send(answered);
+    }
   }
 }

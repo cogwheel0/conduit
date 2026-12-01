@@ -167,6 +167,14 @@ abstract interface class ChatTurns {
   /// The messages of [chatId]'s open scope, as its turns left them; null
   /// when it has none.
   List<core.ChatMessage>? openMessages(String chatId);
+
+  /// [messages], Hermes chat [chatId]'s transcript as read from
+  /// [connection], for a scope whose copy a restore left stale.
+  void adoptHermesRead(
+    String chatId,
+    List<core.ChatMessage> messages, {
+    required String connection,
+  });
 }
 
 /// [folder] as the sidebar shows it, with whose it is when it is another
@@ -553,9 +561,14 @@ final class ChatsService {
       // Hermes's record has a row a tool step, which a turn's last row
       // only partly says.
       final open = turns?.openMessages(id);
-      final messages = open != null && open.isNotEmpty
-          ? open
-          : await hermes.transcript(sessionId);
+      final List<core.ChatMessage> messages;
+      if (open != null && open.isNotEmpty) {
+        messages = open;
+      } else {
+        final connection = hermes.connection.current;
+        messages = await hermes.transcript(sessionId);
+        turns?.adoptHermesRead(id, messages, connection: connection);
+      }
       return ChatDetail(
         summary: ChatSummary(
           id: id,
