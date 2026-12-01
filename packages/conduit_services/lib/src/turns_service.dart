@@ -2497,18 +2497,25 @@ final class TurnsService implements ChatTurns, AddressReplies {
           // as every turn the core sends waits ([_untilQuiet]); this turn is
           // admitted already, so a window's request waits for it, not it
           // for the request.
-          await _untilQuiet(session, ownPending: true);
-          if (session.pending?.dropped ?? false) {
-            throw const RpcError(
-              code: ConduitErrorCodes.conflict,
-              args: <String, String>{'reason': 'stopped'},
-              debugMessage: 'the words were stopped before they went out',
-            );
+          void refuseIfStopped() {
+            if (session.pending?.dropped ?? false) {
+              throw const RpcError(
+                code: ConduitErrorCodes.conflict,
+                args: <String, String>{'reason': 'stopped'},
+                debugMessage: 'the words were stopped before they went out',
+              );
+            }
           }
+
+          await _untilQuiet(session, ownPending: true);
+          refuseIfStopped();
           // A Hermes chat a restore left stale is read again first, as for
           // a typed turn ([_requireIdle]); admitted, these words hold the
-          // chat meanwhile.
-          if (session.staleHermes != null) await _refreshStaleHermes(session);
+          // chat meanwhile, and a Stop during the read still holds them back.
+          if (session.staleHermes != null) {
+            await _refreshStaleHermes(session);
+            refuseIfStopped();
+          }
           // The call's first turn makes its chat: temporary or not, and in
           // the folder, as the window chose, whatever the call's start reset.
           if (choice != null && !session.scope.isDisposed) {

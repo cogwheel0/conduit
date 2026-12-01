@@ -370,6 +370,39 @@ void main() {
     await finished.future;
   });
 
+  /// Ordering: words said in a call wait while a stale chat is read again
+  /// (held here); Stop comes during that read. The words were stopped:
+  /// they never reach the gateway once the read ends.
+  test('words stopped while a stale chat is read again are not sent', () async {
+    final scope = await staleAfterRestore();
+    gateway.answers['config.get'] = (_) => {'value': 'medium'};
+    final submits = gateway.calls.where((c) => c.$1 == 'prompt.submit').length;
+    final read = holdMessages();
+
+    final words = scope.read(chatVoiceSendProvider)(
+      null,
+      'Add the ferry times',
+    );
+    await read.arrived.future;
+    // Stop marks the words dropped at once, then waits for their send to
+    // settle, which the held read keeps from happening until it ends.
+    final stopping = turns.stop(_chat);
+    await pumpEventQueue();
+    read.release.complete();
+    await stopping;
+
+    await expectLater(
+      words,
+      throwsA(
+        isA<RpcError>().having((e) => e.args['reason'], 'reason', 'stopped'),
+      ),
+    );
+    expect(
+      gateway.calls.where((c) => c.$1 == 'prompt.submit'),
+      hasLength(submits),
+    );
+  });
+
   /// Ordering: an edit is admitted and holds the chat (here while it reads
   /// the stale chat again); a restore asked meanwhile is refused, and never
   /// reaches the gateway, so its reload cannot replace what the edit
