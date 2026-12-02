@@ -33,6 +33,8 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.d
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
+import 'package:conduit_core/features/hermes/services/hermes_stored_prompt.dart'
+    show kHermesStoredPromptMeta;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -1772,6 +1774,49 @@ void main() {
       final submit = gateway.calls('prompt.submit').single;
       check(submit['text']).equals('Thanks');
       check(submit['truncate_before_row_id']).equals(15);
+    });
+
+    // A prompt read from the session carries the row it was read from and
+    // the text stored there. Edited, it is that prompt no more: neither is
+    // carried into the edited message, whose own words are what a replayed
+    // history gives the model.
+    test('an edited prompt forgets the row and the text it was read with',
+        () async {
+      final gateway = _Gateway();
+      gateway.handler = (method, params) {
+        if (method == 'prompt.submit') scheduleMicrotask(gateway.finishTurn);
+        return null;
+      };
+      final container = await _turnContainer(
+        _service(gateway, _Rest(_transcript)),
+        [
+          for (final message in _chat)
+            message.id == 'u2'
+                ? message.copyWith(
+                    metadata: const {
+                      kHermesRowIdMeta: 15,
+                      kHermesStoredPromptMeta: 'And drinks?\n@file:menu.txt',
+                    },
+                  )
+                : message,
+        ],
+      );
+
+      await regenerateEditedHermesUserMessage(
+        container,
+        messageId: 'u2',
+        content: 'Snacks?',
+      );
+
+      final submit = gateway.calls('prompt.submit').single;
+      check(submit['text']).equals('Snacks?');
+      check(submit['truncate_before_row_id']).equals(15);
+      final edited = container
+          .read(chatMessagesProvider)
+          .firstWhere((message) => message.id == 'u2');
+      check(edited.content).equals('Snacks?');
+      check(edited.metadata?[kHermesRowIdMeta]).isNull();
+      check(edited.metadata?[kHermesStoredPromptMeta]).isNull();
     });
 
     test('a stored turn that cannot be told apart is not sent uncut', () async {
