@@ -280,6 +280,16 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           if (payload['usage'] case final Map usage) {
             _rememberTurnUsage(binding.storedId, usage);
           }
+          if (payload['persisted_turn'] case final Map receipt) {
+            final rowId = receipt['user_row_id'];
+            // A session authority names the submission whose turn this is.
+            final owner = receipt['submission_id'];
+            if (rowId is int &&
+                rowId > 0 &&
+                (!canonical || owner == null || owner == submissionId)) {
+              controller.add(HermesPromptStored(rowId));
+            }
+          }
           final failed =
               value('status').toLowerCase() == 'error' ||
               value('error').isNotEmpty;

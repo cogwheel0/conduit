@@ -2451,6 +2451,31 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
             .insert(targetId: chatComposerTextInsertionTargetId, text: text);
       },
       onTurnAccepted: markPromptAccepted,
+      onPromptStored: (rowId) {
+        if (!owner.isActive(ref) || !ownsRun()) return;
+        final shown = ref.read(chatMessagesProvider) as List<ChatMessage>;
+        final reply = shown.indexWhere(
+          (message) => message.id == assistantMessageId,
+        );
+        final prompt = reply < 0
+            ? -1
+            : shown.lastIndexWhere((message) => message.role == 'user', reply);
+        if (prompt < 0) return;
+        // Row ids only grow: one the chat already holds is not this turn's.
+        for (final message in shown) {
+          final known = message.metadata?[kHermesRowIdMeta];
+          if (known is int && known >= rowId) return;
+        }
+        notifier.updateMessageById(
+          shown[prompt].id,
+          (message) => message.copyWith(
+            // A text kept from an earlier read is that row's, which a
+            // regenerate replaced: the row is what finds the turn now.
+            metadata: {...?message.metadata, kHermesRowIdMeta: rowId}
+              ..remove(kHermesStoredPromptMeta),
+          ),
+        );
+      },
       // Kept on its model, the chat gets its message back to send there,
       // and its picker back to that model.
       onModelSwitchDeclined: (declined) {

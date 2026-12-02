@@ -1693,6 +1693,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     List<ChatMessage> messages,
     Conversation? conversation, {
     bool settleOrphanedDirect = false,
+    Set<String> removedIds = const <String>{},
   }) => _restoreLiveLibreChatRunState(
     ref,
     _restoreLiveHermesRunState(
@@ -1702,14 +1703,19 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         settleOrphaned: settleOrphanedDirect,
       ),
       conversation,
+      removedIds: removedIds,
     ),
     conversation,
   );
 
+  /// [removedIds] are messages this chat showed that its new messages leave
+  /// out: a finished reply among them was taken off (an undo, a delete, an
+  /// edit's cut), and its run's snapshot is dropped rather than added back.
   List<ChatMessage> _restoreLiveHermesRunState(
     List<ChatMessage> messages,
-    Conversation? conversation,
-  ) {
+    Conversation? conversation, {
+    Set<String> removedIds = const <String>{},
+  }) {
     if (conversation == null) return messages;
     _HermesRunProjectionStore store;
     HermesRunBackendIdentity? backendIdentity;
@@ -1778,6 +1784,13 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     // answers such as "OK" are common across independent turns.
     for (final projection in projections) {
       if (matched.contains(projection)) continue;
+      if (removedIds.contains(projection.message.id) &&
+          projection.finalized &&
+          projection.dispatchSettled &&
+          projection.durablePersistenceComplete) {
+        store.discard(projection);
+        continue;
+      }
       restored.add(projection.message);
       if (projection.finalized && projection.dispatchSettled) {
         store.markRecoveryDelivered(projection);
@@ -5466,9 +5479,14 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   }
 
   void setMessages(List<ChatMessage> messages) {
+    final kept = {for (final message in messages) message.id};
     state = _restoreLiveTransportRunState(
       messages,
       ref.read(activeConversationProvider),
+      removedIds: {
+        for (final message in state)
+          if (!kept.contains(message.id)) message.id,
+      },
     );
     _syncStreamingProfileWithState();
   }
