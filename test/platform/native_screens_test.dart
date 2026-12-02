@@ -1,7 +1,10 @@
 import 'package:checks/checks.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/platform/native_screens.dart';
+import 'package:conduit_core/conduit_core.dart'
+    show AppLifecyclePhase, CoverableAppLifecycle;
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/testing.dart' show FakeAppLifecycle;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -94,6 +97,50 @@ void main() {
       check(gone).equals(0);
     },
   );
+
+  test('the app stays in front under the screen, and hears from iOS how '
+      'the window stands meanwhile', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final view = FakeAppLifecycle();
+    final app = CoverableAppLifecycle(view);
+    final screens = NativeScreens(api: api)..attach(app);
+    addTearDown(() async {
+      NativeScreenFlutterApi.setUp(null);
+      await app.dispose();
+      await view.dispose();
+    });
+    final seen = <AppLifecyclePhase>[];
+    app.changes.listen(seen.add);
+    when(() => api.present(any())).thenAnswer((_) async {
+      check(app.isCovered).isTrue();
+      // Flutter's view leaves the window, the window goes to the background
+      // and comes back, then the screen goes and Flutter has its view back.
+      view.emit(AppLifecyclePhase.paused);
+      check(app.current).equals(AppLifecyclePhase.resumed);
+      screens
+        ..sceneActivationChanged(PlatformSceneActivation.foregroundInactive)
+        ..sceneActivationChanged(PlatformSceneActivation.background)
+        ..sceneActivationChanged(PlatformSceneActivation.foregroundInactive)
+        ..sceneActivationChanged(PlatformSceneActivation.foregroundActive);
+      view.emit(AppLifecyclePhase.resumed);
+      return PlatformNativeScreenResult(exit: PlatformNativeScreenExit.closed);
+    });
+
+    await screens.present(
+      NativeScreen.placeholder,
+      resolveChat: (_) => null,
+      openChat: (_) async {},
+      cannotOpen: () {},
+    );
+
+    check(app.isCovered).isFalse();
+    check(seen).deepEquals([
+      AppLifecyclePhase.inactive,
+      AppLifecyclePhase.paused,
+      AppLifecyclePhase.inactive,
+      AppLifecyclePhase.resumed,
+    ]);
+  });
 
   test(
     'a build without the screen, or no platform side, is unavailable',

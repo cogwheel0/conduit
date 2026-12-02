@@ -204,7 +204,24 @@ and a chat deleted or left with another account while the screen was up no
 longer opens either; Flutter says so.
 
 While the cover is up, Flutter's view is out of the window: Flutter draws
-nothing, and its lifecycle leaves `resumed` although the app is in front.
+nothing, and its lifecycle follows the view, not the app. It reports
+`paused` although the app is in front, and while the view is out of the
+window it hears nothing of the app going to the background and back. So on
+iOS the app's lifecycle (`appLifecycleProvider`, which the socket, sync and
+the rest of the core follow) is a
+[`CoverableAppLifecycle`](../../packages/conduit_core/lib/ports/coverable_app_lifecycle.dart)
+over Flutter's: while a screen opened through `NativeScreens.present` is up,
+Flutter's own changes are not passed on, and the bridge reports the window
+scene's activation instead. A cover that goes while the app is in the
+background leaves it there until Flutter reports `resumed`. A widget that asks
+whether it is seen, such as the chat page keeping its chat read, follows
+Flutter's view instead (`viewLifecycleProvider`).
+
+No frame comes while covered. Work queued for a frame waits for the cover to
+go: the app's own chat publishes streamed text on a frame callback while in
+front (the protocol's chats flush on microtasks), and a socket provider that
+rebuilds connects after a frame.
+
 Release builds and Android answer `unavailable`.
 
 **No state restoration.** The app restores none of its own screens: after
