@@ -890,6 +890,7 @@ void main() {
       null,
       'Add the ferry times',
       const <String>[],
+      attachmentStates: const [],
     );
     await submitted.future;
 
@@ -1086,10 +1087,11 @@ void main() {
   });
 
   /// Ordering: an edit is admitted and holds the chat (here while it reads
-  /// the stale chat again); a restore asked meanwhile is refused, and never
-  /// reaches the gateway, so its reload cannot replace what the edit
-  /// writes.
-  test('a restore is refused while another request holds the chat', () async {
+  /// the stale chat again); a restore or an undo asked meanwhile is refused,
+  /// and never reaches the gateway, so neither it nor its reload can replace
+  /// what the edit writes.
+  test('a restore or an undo is refused while another request holds the '
+      'chat', () async {
     await staleAfterRestore();
     final read = holdMessages();
     final editing = turns.edit(
@@ -1097,6 +1099,7 @@ void main() {
     );
     await read.arrived.future;
     final asked = gateway.calls.where((c) => c.$1 == 'rollback.restore').length;
+    final undos = gateway.paramsOf('session.undo').length;
 
     await expectLater(
       turns.restoreHermesCheckpoint(ref()),
@@ -1112,9 +1115,67 @@ void main() {
       gateway.calls.where((c) => c.$1 == 'rollback.restore'),
       hasLength(asked),
     );
+    await expectLater(
+      turns.undoHermes(const ChatRef(id: _chat)),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.conflict,
+        ),
+      ),
+    );
+    expect(gateway.paramsOf('session.undo'), hasLength(undos));
 
     read.release.complete();
     await expectLater(editing, throwsA(isA<RpcError>()));
+  });
+
+  /// Ordering: a window asks for a chat not open here (its transcript read
+  /// held); a restore takes turns off and shows the chat without them; then
+  /// the first read ends, with the transcript from before the restore. The
+  /// window is given the chat as the restore left it.
+  test('a read that began before a restore is not what the window is '
+      'given', () async {
+    const id = 'stored-41';
+    final held = _Held(id);
+    final read = serveAndHold(id, held);
+    final chats = ChatsService(
+      runtime.container,
+      events: events,
+      hermes: hermes,
+    )..turns = turns;
+    addTearDown(chats.dispose);
+    final opening = chats.get(held.chat);
+    await read.arrived.future;
+
+    final before = List.of(held.rows);
+    gateway.answers['rollback.restore'] = (_) {
+      held.rows = held.rows.take(2).toList();
+      return {'success': true, 'history_removed': 2};
+    };
+    final restored = await turns.restoreHermesCheckpoint(
+      ref(chatId: held.chat),
+    );
+    expect(restored.refreshed, isTrue);
+    // The first read answers with what the gateway held before.
+    var answered = 0;
+    gateway.rest['GET /api/sessions/$id/messages'] = (uri, _) => (
+      200,
+      {
+        'messages': uri.queryParameters['offset'] != '0'
+            ? <Object?>[]
+            : answered++ == 0
+            ? before
+            : held.rows,
+      },
+    );
+    read.release.complete();
+
+    expect(
+      [for (final message in (await opening)!.messages) message.content],
+      ['Draft the harbour notice', 'Drafted.'],
+    );
   });
 
   /// Ordering: the chat is stale; a read starts (held here); a second

@@ -576,7 +576,12 @@ final class ChatsService {
         final connection = hermes.connection.gateway;
         final revision = turns?.staleHermesRevision(id);
         if (revision == null) {
-          shown = await hermes.transcript(sessionId);
+          final forgotten = hermes.forgets(sessionId);
+          final read = await hermes.transcript(sessionId);
+          // A restore or undo while this read was out: it may hold turns
+          // that one took off. The chat is read again as it is now.
+          if (hermes.forgets(sessionId) != forgotten) continue;
+          shown = read;
           break;
         }
         // A chat a restore or undo left stale is shown only as the

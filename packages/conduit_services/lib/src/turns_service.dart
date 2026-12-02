@@ -1332,10 +1332,20 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _Claim? claim;
     try {
       _refuseReadOnlyHermes(_hermes, sessionId);
-      if (session.deleting) {
+      // As for a restore: another request holding the chat (an edit, a
+      // regenerate, a send or queued batch still on its way to its turn)
+      // would write into a transcript the undo then cuts, or its reload
+      // replaces.
+      if (isRunning(request.id) ||
+          _busy(session) ||
+          session.claims > 0 ||
+          session.admitting != null ||
+          session.merge != null ||
+          session.saving ||
+          session.deleting) {
         throw const RpcError(
           code: ConduitErrorCodes.conflict,
-          debugMessage: 'that chat is changing',
+          debugMessage: 'that chat is answering or changing',
         );
       }
       // Reserved, as a restore is, until the chat shows what the undo left:

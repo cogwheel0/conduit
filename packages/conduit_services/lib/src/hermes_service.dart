@@ -1333,6 +1333,10 @@ final class HermesService {
   final Map<String, List<ChatMessage>> _lastRead =
       <String, List<ChatMessage>>{};
 
+  /// How many times [sessionId]'s transcript was dropped ([forget]): a read
+  /// that began before the last of them may hold turns it took off.
+  int forgets(String sessionId) => _forgets[sessionId] ?? 0;
+
   /// Drops what is kept of [sessionId]'s transcript, so the next read is
   /// Hermes's own record: a turn has added to it there. Its messages'
   /// ids -- [latest]'s, the chat scope's, when given -- name the same
