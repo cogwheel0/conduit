@@ -9,6 +9,8 @@
 library;
 
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
+import 'package:conduit_core/features/hermes/services/hermes_stored_prompt.dart'
+    show kHermesStoredPromptMeta;
 import 'package:conduit_core/models/chat_message.dart';
 
 /// Metadata key of the note a chat keeps where the user kept its model over
@@ -55,8 +57,8 @@ const String kHermesRowIdMeta = 'hermesRowId';
 /// by that row's id ([kHermesRowIdMeta]), whatever either says now: the
 /// chat shows a prompt sent with files as its words, and the row holds what
 /// Hermes added. Without such a row the words decide, as below, for a
-/// message that was never read or that was sent again since; a message
-/// read with files has no row then.
+/// message that was never read or that was sent again since; a prompt
+/// that shows less than was stored for it has no row then.
 ///
 /// [text] is the message as the transcript stores it, when the chat now
 /// shows something else (an edit replaces the text before it is sent).
@@ -86,12 +88,10 @@ int? hermesTranscriptUserRowIndex({
     for (final row in userRows) {
       if (hermesTranscriptRowId(transcript[row]) == readFrom) return row;
     }
-    // Its row is gone. A turn read with files shows only its words, which
+    // Its row is gone. A prompt that shows less than Hermes stored for it
+    // (its files' references are chips) has only its words left, which
     // would also match a plain turn another device sent in its place.
-    if ((target.files?.isNotEmpty ?? false) ||
-        (target.attachmentIds?.isNotEmpty ?? false)) {
-      return null;
-    }
+    if (target.metadata?[kHermesStoredPromptMeta] != null) return null;
   }
   final userMessages = <int>[
     for (var message = 0; message < messages.length; message++)

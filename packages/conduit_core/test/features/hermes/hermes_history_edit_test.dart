@@ -930,8 +930,15 @@ void main() {
         'source': 'hermes_desktop_file',
         'name': name,
       };
-      ChatMessage readFrom(int row, ChatMessage message) =>
-          message.copyWith(metadata: {kHermesRowIdMeta: row});
+      // A prompt read with a file chip shows less than its row stores, and
+      // keeps that text beside it.
+      ChatMessage readFrom(int row, ChatMessage message) => message.copyWith(
+        metadata: {
+          kHermesRowIdMeta: row,
+          if (message.files != null)
+            kHermesStoredPromptMeta: '${message.content}\n@file:stored',
+        },
+      );
       final shown = [
         readFrom(
           1,
@@ -1004,6 +1011,31 @@ void main() {
             {'id': 11, 'role': 'user', 'content': 'Thanks'},
           ],
           messages: [shown.last],
+          index: 0,
+        ),
+      ).equals(0);
+
+      // A picture turn shows all its row stores. Regenerated here, it has
+      // a new row, which its words still find, as a plain turn's do.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: [
+            {'id': 21, 'role': 'user', 'content': 'What bird is this?'},
+            {'id': 22, 'role': 'assistant', 'content': 'A heron.'},
+          ],
+          messages: [
+            _message('p', 'user', 'What bird is this?').copyWith(
+              files: const [
+                {
+                  'type': 'image',
+                  'source': 'hermes_inline',
+                  'url': 'data:image/png;base64,iVBORw0KGgo=',
+                },
+              ],
+              metadata: const {kHermesRowIdMeta: 19},
+            ),
+            _message('q', 'assistant', 'A heron.'),
+          ],
           index: 0,
         ),
       ).equals(0);
