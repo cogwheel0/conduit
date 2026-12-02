@@ -80,6 +80,29 @@ class _HeldStore extends ComposerDraftStore {
   }
 }
 
+/// The real store, its saves that take given-back words held until [gate]
+/// opens ([started] says one began).
+class _SlowTakeStore extends ComposerDraftStore {
+  _SlowTakeStore(super.database);
+
+  final started = Completer<void>();
+  final gate = Completer<void>();
+
+  @override
+  Future<void> save(
+    String scope,
+    String chatId,
+    String content, {
+    bool takesRecovered = false,
+  }) async {
+    if (takesRecovered) {
+      if (!started.isCompleted) started.complete();
+      await gate.future;
+    }
+    return super.save(scope, chatId, content, takesRecovered: takesRecovered);
+  }
+}
+
 String snapshot(String text) {
   final controller = MentionTextEditingController(text: text);
   final value = controller.snapshotDraft();
@@ -328,6 +351,43 @@ void main() {
     expect(await recovered(), isEmpty);
     await second.dispose();
     again.dispose();
+  });
+
+  test('another chat opened while given-back words are saved keeps its own '
+      'draft, and so does the first', () async {
+    final stored = _SlowTakeStore(database);
+    ComposerDraftContext chat(String id) => (
+      owner: context(id).owner,
+      scope: 'chat',
+      chatId: id,
+      store: stored,
+      temporary: false,
+    );
+    for (final id in ['birch', 'cedar']) {
+      await database
+          .into(database.chats)
+          .insert(
+            ChatsCompanion.insert(
+              id: id,
+              title: 'Garden $id',
+              createdAt: 1,
+              updatedAt: 1,
+            ),
+          );
+    }
+    await stored.save('chat', 'cedar', snapshot('Check the clay pot.'));
+    await database.composerDraftsDao.appendRecovered('birch', 'And the basil?');
+
+    final opening = binding.bind(chat('birch'));
+    await stored.started.future;
+    final switching = binding.bind(chat('cedar'));
+    stored.gate.complete();
+    await opening;
+    await switching;
+    expect(controller.text, 'Check the clay pot.');
+
+    await binding.bind(chat('birch'));
+    expect(controller.text, 'And the basil?');
   });
 
   test('chat and account switches restore only their own input', () async {

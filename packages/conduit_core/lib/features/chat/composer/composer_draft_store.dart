@@ -62,7 +62,8 @@ class ComposerDraftStore {
     String content, {
     bool takesRecovered = false,
   }) {
-    final taken = takesRecovered ? _offered.remove(_key(scope, chatId)) : null;
+    final key = _key(scope, chatId);
+    final taken = takesRecovered ? _offered[key] : null;
     final updatedAt = math.max(
       DateTime.now().millisecondsSinceEpoch,
       _lastUpdatedAt + 1,
@@ -76,7 +77,10 @@ class ComposerDraftStore {
         updatedAt: updatedAt,
         takeRecovered: taken,
       ),
-    );
+    ).then((_) {
+      // Taken once stored: a save that failed leaves the offer for the next.
+      if (taken != null && _offered[key] == taken) _offered.remove(key);
+    });
   }
 
   /// Native session remaps have no server outbox. Serialize their draft move

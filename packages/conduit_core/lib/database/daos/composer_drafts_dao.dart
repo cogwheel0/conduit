@@ -56,6 +56,14 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
     return (content: joined, recovered: kept!.content);
   });
 
+  /// [kept] less the words [taken] it began with (`''` when that was all),
+  /// or null when it does not begin with them.
+  static String? _after(String kept, String taken) {
+    if (kept == taken) return '';
+    final lead = '$taken\n\n';
+    return kept.startsWith(lead) ? kept.substring(lead.length) : null;
+  }
+
   static String _below(String? above, String words) =>
       above == null || above.trim().isEmpty
       ? words
@@ -103,13 +111,15 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
   }) => attachedDatabase.transaction(() async {
     final resolved = await resolveChatId(scope, chatId);
     if (scope == 'chat' && takeRecovered != null) {
-      await (delete(composerDrafts)..where(
-            (row) =>
-                row.scope.equals(recoveredChatScope) &
-                row.chatId.equals(resolved) &
-                row.content.equals(takeRecovered),
-          ))
-          .go();
+      // Words given back since that read stay, for the next one.
+      final kept = await _readExact(recoveredChatScope, resolved);
+      final since = kept == null ? null : _after(kept.content, takeRecovered);
+      if (since != null && since.isEmpty) {
+        await _deleteExact(recoveredChatScope, resolved);
+      } else if (since != null) {
+        await into(composerDrafts)
+            .insertOnConflictUpdate(kept!.copyWith(content: since));
+      }
     }
     if (scope == 'chat' && content.isNotEmpty) {
       final chat = await attachedDatabase.chatsDao.getChat(resolved);

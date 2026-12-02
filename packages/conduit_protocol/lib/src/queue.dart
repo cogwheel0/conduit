@@ -46,6 +46,12 @@ abstract class Draft with _$Draft {
     /// False where nothing is kept: a temporary or read-only chat, or no
     /// account database. The composer then holds the text only while open.
     @Default(true) bool stored,
+
+    /// The text holds words the sync gave back to the chat (a turn it could
+    /// not keep), joined below the draft. A composer that shows this text
+    /// saves it back, which takes them; one that does not show it (typed
+    /// over, read superseded) leaves them for the next read.
+    @Default(false) bool recovered,
   }) = _Draft;
 
   factory Draft.fromJson(Map<String, dynamic> json) => _$DraftFromJson(json);

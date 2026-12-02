@@ -6043,13 +6043,9 @@ mod tests {
                 calls.iter().all(|c| c["chatId"] == "c9"),
                 "a draft was written under the old id: {calls:?}"
             );
-            // The draft read is saved back as it landed, then the edit.
             assert_eq!(
                 saves(&daemon),
-                vec![
-                    "Pea trellis plan".to_string(),
-                    "Pea trellis plan, north side".to_string()
-                ]
+                vec!["Pea trellis plan, north side".to_string()]
             );
         }
 
@@ -6249,14 +6245,9 @@ mod tests {
                 });
             });
             wait_past_saves(vcx);
-            // The draft read afresh is saved back as it landed, then the edit:
-            // nothing typed on the visit before.
             assert_eq!(
                 saves(&daemon),
-                vec![
-                    "Pea trellis plan".to_string(),
-                    "Pea trellis plan, north side".to_string()
-                ]
+                vec!["Pea trellis plan, north side".to_string()]
             );
         }
 
@@ -6281,11 +6272,9 @@ mod tests {
                 p.composer_store.update(cx, |c, cx| c.clear_draft(cx))
             });
             wait_past_saves(vcx);
-            // The draft read afresh is saved back as it landed; the send then
-            // clears it, and nothing typed before comes back.
             assert_eq!(
                 saves(&daemon),
-                vec!["Pea trellis plan".to_string(), String::new()],
+                vec![String::new()],
                 "a sent draft came back"
             );
         }

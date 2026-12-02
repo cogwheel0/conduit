@@ -3450,10 +3450,10 @@ impl ComposerStore {
                         (Some(key), Ok(d)) if s.holds(ticket) => {
                             s.draft_unknown = false;
                             s.draft_saved = d.text.clone();
-                            // Kept back as it landed: words the sync gave back
-                            // and joined to it are taken only by a save that
-                            // holds them (one read and dropped never does).
-                            if d.stored && !d.text.is_empty() {
+                            // Words the sync gave back, joined to the draft:
+                            // shown, they are saved back, which takes them (a
+                            // read typed over or superseded never lands here).
+                            if d.recovered {
                                 s.save_now(&key, &d.text);
                             }
                             cx.emit(ComposerEvent::DraftLoaded { key, text: d.text });
@@ -7024,12 +7024,39 @@ mod tests {
         }
     }
 
+    /// A draft read that carries words the sync gave back is saved back as
+    /// it lands, once (what takes them); an ordinary one is not.
+    #[gpui_kit::test]
+    fn only_a_draft_holding_given_back_words_is_saved_back(cx: &mut TestAppContext) {
+        for (recovered, saved_back) in [(true, 1), (false, 0)] {
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::DraftsGet>(Draft {
+                text: "Sow the basil thinly.\n\nAnd the mint?".into(),
+                stored: true,
+                recovered,
+            });
+            daemon.returns::<methods::DraftsSave>(Draft::default());
+            let store = store(&daemon, Arc::default(), cx);
+            store.update(cx, |s, cx| s.switch_draft(Some(key(Some("a"))), "", cx));
+            cx.run_until_parked();
+            assert_eq!(
+                daemon.calls::<methods::DraftsSave>(),
+                vec![
+                    json!({"chatId": "a", "text": "Sow the basil thinly.\n\nAnd the mint?"});
+                    saved_back
+                ],
+                "recovered: {recovered}"
+            );
+        }
+    }
+
     #[gpui_kit::test]
     fn a_draft_is_read_for_its_chat_and_kept_when_typing_stops(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::DraftsGet>(Draft {
             text: "kept".into(),
             stored: true,
+            ..Default::default()
         });
         daemon.returns::<methods::DraftsSave>(Draft::default());
         let store = store(&daemon, Arc::default(), cx);
@@ -7067,16 +7094,8 @@ mod tests {
         });
         cx.executor().advance_clock(Duration::from_millis(500));
         cx.run_until_parked();
-        // The draft read is saved back as it landed (what takes words the
-        // sync gave back), then what was typed.
         let saves = daemon.calls::<methods::DraftsSave>();
-        assert_eq!(
-            saves,
-            vec![
-                json!({"chatId": "a", "text": "kept"}),
-                json!({"chatId": "a", "text": "new"})
-            ]
-        );
+        assert_eq!(saves, vec![json!({"chatId": "a", "text": "new"})]);
         // Another chat: what was typed since is kept for the chat it was
         // typed in, at once.
         store.update(cx, |s, cx| {

@@ -453,12 +453,14 @@ void main() {
       Future<String> opened() async =>
           (await drafts.get(DraftRef(chatId: chatId))).text;
       expect(await opened(), 'In that chat\n\nAnd the basil?');
+      expect((await drafts.get(DraftRef(chatId: chatId))).recovered, isTrue);
       await drafts.save(DraftSave(chatId: chatId, text: 'Typed over'));
       expect(await opened(), 'Typed over\n\nAnd the basil?');
       await drafts.save(
         DraftSave(chatId: chatId, text: 'Typed over\n\nAnd the basil?'),
       );
       expect(await opened(), 'Typed over\n\nAnd the basil?');
+      expect((await drafts.get(DraftRef(chatId: chatId))).recovered, isFalse);
       await drafts.save(DraftSave(chatId: chatId, text: 'In that chat'));
       expect(await opened(), 'In that chat');
       // Kept by the database, so a new service (a relaunch) reads it back.

@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/composer_drafts_dao.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
@@ -152,6 +154,32 @@ void main() {
       await check(db.composerDraftsDao.appendRecovered('srv-gone', 'Lost?'))
           .throws<StateError>();
     });
+  });
+
+  test('a save takes only the words its read offered, and only once it is '
+      'stored', () async {
+    const chatId = 'local:mint';
+    await seedLocalChat(db, id: chatId);
+    final store = ComposerDraftStore(db);
+    Future<List<String>> waiting() async => [
+      for (final row in await db.select(db.composerDrafts).get())
+        if (row.scope == ComposerDraftsDao.recoveredChatScope) row.content,
+    ];
+    await db.composerDraftsDao.appendRecovered(chatId, 'And the mint?');
+    check(await store.read('chat', chatId, joinRecovered: (_, words) => words))
+        .equals('And the mint?');
+    // More given back after that read.
+    await db.composerDraftsDao.appendRecovered(chatId, 'And the sage?');
+    // A save that fails takes nothing, and the next one still can.
+    await (db.delete(db.chats)..where((c) => c.id.equals(chatId))).go();
+    await check(
+      store.save('chat', chatId, 'And the mint?', takesRecovered: true),
+    ).throws<StateError>();
+    await seedLocalChat(db, id: chatId);
+    check(await waiting()).deepEquals(['And the mint?\n\nAnd the sage?']);
+    await store.save('chat', chatId, 'And the mint?', takesRecovered: true);
+
+    check(await waiting()).deepEquals(['And the sage?']);
   });
 
   group('IdRemapper.remapChat', () {

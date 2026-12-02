@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.87.0"
+public let protocolVersion = "1.88.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -28895,30 +28895,40 @@ public struct Draft: Codable, Equatable, Sendable {
   /// False where nothing is kept: a temporary or read-only chat, or no
   /// account database. The composer then holds the text only while open.
   public var stored: Bool
+  /// The text holds words the sync gave back to the chat (a turn it could
+  /// not keep), joined below the draft. A composer that shows this text
+  /// saves it back, which takes them; one that does not show it (typed
+  /// over, read superseded) leaves them for the next read.
+  public var recovered: Bool
 
   public init(
     text: String = "",
-    stored: Bool = true
+    stored: Bool = true,
+    recovered: Bool = false
   ) {
     self.text = text
     self.stored = stored
+    self.recovered = recovered
   }
 
   private enum CodingKeys: String, CodingKey {
     case text
     case stored
+    case recovered
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
     self.stored = try container.decodeIfPresent(Bool.self, forKey: .stored) ?? true
+    self.recovered = try container.decodeIfPresent(Bool.self, forKey: .recovered) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.text, forKey: .text)
     try container.encode(self.stored, forKey: .stored)
+    try container.encode(self.recovered, forKey: .recovered)
   }
 }
 

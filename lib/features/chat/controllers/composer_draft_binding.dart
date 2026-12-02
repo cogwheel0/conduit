@@ -113,6 +113,8 @@ class ComposerDraftBinding {
             throw const FormatException('Invalid local draft');
           }
           await _noteRecovered(next);
+          // Another bind or an edit may have come while it saved.
+          if (!_current(next, version) || revision != _revision) return;
           _memory[composerDraftKey(next)] = _observed;
           _queued = saved ?? '';
         }
@@ -165,7 +167,11 @@ class ComposerDraftBinding {
         if (!_restore(saved ?? '')) {
           throw const FormatException('Invalid local draft');
         }
-        if (cached == null) await _noteRecovered(next);
+        if (cached == null) {
+          await _noteRecovered(next);
+          // Another bind or an edit may have come while it saved.
+          if (!_current(next, version) || revision != _revision) return;
+        }
         if (next.store != null || cached != null) {
           _memory[composerDraftKey(next)] = _observed;
         }

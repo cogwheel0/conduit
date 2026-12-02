@@ -29,14 +29,16 @@ final class DraftsService {
     final context = await _context(ref.chatId, ref.folderId);
     final store = context.store;
     if (store == null) return const Draft(stored: false);
+    final text =
+        await store.read(
+          context.scope,
+          context.chatId,
+          joinRecovered: _joinPlain,
+        ) ??
+        '';
     return Draft(
-      text:
-          await store.read(
-            context.scope,
-            context.chatId,
-            joinRecovered: _joinPlain,
-          ) ??
-          '',
+      text: text,
+      recovered: store.offeredRecovered(context.scope, context.chatId) != null,
     );
   }
 
