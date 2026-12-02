@@ -53,11 +53,12 @@ use conduit_protocol::{
     AcceptedResult, AddMessagePair, AnswerRef, AnswerText, ChatAbilities, ChatCurrent, ChatDetail,
     ChatFileDto, ChatForked, ChatMessageDto, ChatPromptAnswer, ChatPromptAnswerItem,
     ChatPromptDecision, ChatPromptDto, ChatPromptRef, ChatPromptState, ChatRef, ChatSourceDto,
-    ChatTaskDto, ChatUsageDto, ComposerMentionDto, ContextAttachmentDto, ContinueTurn, DeleteMessages,
-    EditAnswer, EditTurn, Event, ForkChat, KnowledgeSummary, McpAppEvent, MergeProgress, MergeTurn,
-    MessageBlockDto, MessageBlockKind, QueueAdd, QueueDraftRef, QueueEdit, QueueSendNowResult,
-    QueueState, QueuedCompletionDto, QueuedTurnRef, RateTurn, RatingDetailsDto, RegenerateTurn,
-    SendTurn, SendTurnAccepted, SteerResult, SteerTurn, StopTurn, TurnFeedback, events, methods,
+    ChatTaskDto, ChatUsageDto, ComposerMentionDto, ContextAttachmentDto, ContinueTurn,
+    DeleteMessages, EditAnswer, EditTurn, Event, ForkChat, KnowledgeSummary, McpAppEvent,
+    MergeProgress, MergeTurn, MessageBlockDto, MessageBlockKind, QueueAdd, QueueDraftRef,
+    QueueEdit, QueueSendNowResult, QueueState, QueuedCompletionDto, QueuedTurnRef, RateTurn,
+    RatingDetailsDto, RegenerateTurn, SendTurn, SendTurnAccepted, SteerResult, SteerTurn, StopTurn,
+    TurnFeedback, events, methods,
 };
 use gpui_kit::{
     App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Subscription, Task, WeakEntity,

@@ -264,14 +264,23 @@ void main() {
 
   /// Stops a continuation while [hold] holds one of its waits, which
   /// [asked] says it reached: nothing is sent, and the answer stays.
-  Future<void> stopWhileHeld(Completer<void> hold, Future<void> asked) async {
+  Future<void> stopWhileHeld(
+    Completer<void> hold,
+    Future<void> asked, {
+    bool answerOnly = false,
+  }) async {
     final continuing = check(turns.continueAnswer(ref)).throws<RpcError>(
       (it) => it.has((e) => e.args['reason'], 'reason').equals('stopped'),
     );
     await asked;
     // A Stop may wait for the dropped request to settle, so the wait it
-    // holds is let go after it is asked.
-    final stopping = turns.stop(chatId);
+    // holds is let go after it is asked. Stop This Response names the
+    // answer (`turns.stop` with its id).
+    final stopping = answerOnly
+        ? turns
+              .stopAnswer(chatId, ref.messageId)
+              .then((stopped) => check(stopped).isTrue())
+        : turns.stop(chatId);
     hold.complete();
     await stopping;
     await continuing;
@@ -324,6 +333,14 @@ void main() {
     await answeredChat();
     final hold = await holdModelList();
     await stopWhileHeld(hold, owui.modelsAsked.future);
+  });
+
+  test('a Stop naming the answer while it prepares keeps the request from '
+      'going out', () async {
+    await signIn();
+    await answeredChat();
+    final hold = await holdModelList();
+    await stopWhileHeld(hold, owui.modelsAsked.future, answerOnly: true);
   });
 
   test(

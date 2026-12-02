@@ -4,7 +4,7 @@ part of 'chat_providers.dart';
 /// when [messageId] is not one it takes: Open WebUI offers it on the chat's
 /// last message only, an answer that has finished (not one still writing,
 /// one the server holds, or one that failed), and that has words to go on
-/// from.
+/// from, and not one of a comparison's columns.
 ChatMessage? continuableAnswer(List<ChatMessage> messages, String messageId) {
   final last = messages.lastOrNull;
   if (last == null ||
@@ -17,6 +17,12 @@ ChatMessage? continuableAnswer(List<ChatMessage> messages, String messageId) {
   }
   final hasOutput = last.output?.isNotEmpty ?? false;
   if (last.content.trim().isEmpty && !hasOutput) return null;
+  // A comparison's columns answer the same prompt; continuing one message
+  // would leave the others behind.
+  if (last.versions.isNotEmpty &&
+      ChatComparisonGroup.fromMessage(last).isComparison) {
+    return null;
+  }
   return last;
 }
 

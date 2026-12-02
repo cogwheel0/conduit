@@ -1180,7 +1180,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         debugMessage: 'that chat is already generating',
       );
     }
-    final ask = _ContinueAsk();
+    final ask = _ContinueAsk(request.messageId);
     final asked = <String>{request.chatId};
     _continueAsks[request.chatId] = ask;
     void requireGoing() {
@@ -2247,11 +2247,22 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// running to stop (or the account changed meanwhile). A stop the server
   /// refuses is an error, the answer still running.
   Future<bool> stopAnswer(String chatId, String messageId) async {
+    // That answer's continuation, not yet running: the chat's Stop keeps it
+    // from going out.
+    bool continuing(String id) => _continueAsks[id]?.messageId == messageId;
+    if (continuing(chatId)) {
+      await stop(chatId);
+      return true;
+    }
     if (_moved(chatId) case final moved?) {
       try {
         chatId = await moved;
       } on RpcError {
         return false;
+      }
+      if (continuing(chatId)) {
+        await stop(chatId);
+        return true;
       }
     }
     final session = _sessionOf(chatId);
@@ -5898,6 +5909,9 @@ final class _SessionHolds implements ChatTurnHostHolds {
 /// A `turns.continue` from its arrival until its turn has started: a Stop
 /// meanwhile marks it ([TurnsService.stop]).
 final class _ContinueAsk {
+  _ContinueAsk(this.messageId);
+
+  final String messageId;
   bool stopped = false;
 }
 
