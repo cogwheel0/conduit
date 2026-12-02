@@ -12,6 +12,7 @@ import 'package:conduit_core/features/notifications/providers/notification_targe
 import 'package:conduit_core/features/workspace/models/workspace_capabilities.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_capabilities_provider.dart';
 import 'package:conduit_core/models/backend_config.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -73,6 +74,46 @@ void main() {
     test('Direct only has chats alone', () {
       check(visibleSidebarTabs(_availability(hasOpenWebUi: false)))
           .deepEquals(<SidebarTabId>[SidebarTabId.chats]);
+    });
+
+    test('a chat a native screen hands back opens from the Chats list, '
+        'which Hermes alone does not have', () {
+      Conversation chat(String id) => Conversation(
+        id: id,
+        title: 'Tide tables',
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      );
+      final listed = [chat('chat-ebb'), chat('chat-flood')];
+
+      for (final availability in [
+        _availability(),
+        _availability(hermesEnabled: true),
+        _availability(hasOpenWebUi: false),
+      ]) {
+        check(
+          handedBackChat(
+            'chat-flood',
+            listed: listed,
+            availability: availability,
+          ),
+        ).identicalTo(listed[1]);
+        // Deleted, or another account's, since the screen listed it.
+        check(
+          handedBackChat(
+            'chat-gone',
+            listed: listed,
+            availability: availability,
+          ),
+        ).isNull();
+      }
+      check(
+        handedBackChat(
+          'chat-flood',
+          listed: listed,
+          availability: _availability(hermesOnly: true),
+        ),
+      ).isNull();
     });
   });
 

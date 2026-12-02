@@ -23,7 +23,9 @@ final class ProtocolProbeBridge: ConduitBridge {
   static let shared = ProtocolProbeBridge()
 
   private weak var host: ConduitBridgeHost?
-  private var connection: HostConnection?
+  /// The app's one client of the host: a channel takes one handler, so
+  /// native screens observe this connection rather than start their own.
+  private(set) var connection: HostConnection?
   /// The starts of the Dart side the probe last said it opens for, and
   /// listed the chats of.
   private var reported: String?

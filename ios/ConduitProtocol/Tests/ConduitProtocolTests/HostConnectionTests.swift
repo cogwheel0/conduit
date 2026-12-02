@@ -277,6 +277,7 @@ final class HostConnectionTests: XCTestCase {
   }
 
   func testItOpensOnceForAStartHandshakesAndCalls() async throws {
+    XCTAssertEqual(connection.state, .idle)
     connection.start()
     // The binding's own ready and the answer to hello name the same start.
     host.sayReady()
@@ -295,6 +296,7 @@ final class HostConnectionTests: XCTestCase {
     XCTAssertEqual(list.chats.count, chats.count)
     XCTAssertEqual(host.opens.count, 1)
     XCTAssertTrue(disconnects.isEmpty)
+    XCTAssertEqual(connection.state, .connected)
   }
 
   func testASessionTheHostEndsIsReplacedAndItsWaitingCallsFail() async throws {
@@ -362,6 +364,7 @@ final class HostConnectionTests: XCTestCase {
       return XCTFail("not incompatible: \(events)")
     }
     XCTAssertEqual(version, "0.0.1")
+    XCTAssertEqual(connection.state, .incompatible(hostVersion: "0.0.1"))
     XCTAssertTrue(host.opens.isEmpty)
     await expectFailure(.protocolVersionMismatch) { try await connection.call(Methods.ChatsList.self) }
 
@@ -380,6 +383,7 @@ final class HostConnectionTests: XCTestCase {
     XCTAssertEqual(host.hellos, 1)
     XCTAssertTrue(host.opens.isEmpty)
     XCTAssertTrue(events.isEmpty)
+    XCTAssertEqual(connection.state, .waiting)
   }
 
   func testARefusedOpenWaitsUntilReconnect() async throws {
@@ -388,12 +392,38 @@ final class HostConnectionTests: XCTestCase {
     await milestones.until { !self.disconnects.isEmpty }
 
     XCTAssertEqual(disconnects, [.refused(.unavailable)])
+    XCTAssertEqual(connection.state, .disconnected(.refused(.unavailable)))
     XCTAssertTrue(host.opens.isEmpty)
     await expectFailure(.daemonUnavailable) { try await connection.call(Methods.ChatsList.self) }
 
     host.openError = nil
     connection.reconnect()
     await connected()
+  }
+
+  func testAnObserverThatReconnectsDoesNotPutLaterObserversOutOfOrder() async throws {
+    host.openError = "unavailable"
+    var reconnected = false
+    let first = connection.observe { [unowned self] event in
+      guard case .disconnected(.refused) = event, !reconnected else { return }
+      reconnected = true
+      self.host.openError = nil
+      self.connection.reconnect()
+    }
+    var heard: [String] = []
+    let second = connection.observe { event in
+      switch event {
+      case .opening: heard.append("opening")
+      case .disconnected: heard.append("disconnected")
+      case .connected: heard.append("connected")
+      default: break
+      }
+    }
+    connection.start()
+    await connected()
+
+    XCTAssertEqual(heard, ["opening", "disconnected", "opening", "connected"])
+    withExtendedLifetime((first, second)) {}
   }
 
   func testAFailedHandshakeEndsTheSessionAndDoesNotLoop() async throws {
@@ -420,6 +450,36 @@ final class HostConnectionTests: XCTestCase {
     XCTAssertEqual(host.closes, [id].compactMap { $0 })
     XCTAssertNil(host.control.handler)
     XCTAssertNil(host.rpc.handler)
+    XCTAssertEqual(connection.state, .idle)
+  }
+
+  func testObserversHearEachEventAfterTheOwnerUntilTheyLetGo() async throws {
+    var order: [String] = []
+    connection.onEvent = { [unowned self] event in
+      if case .connected = event { order.append("owner") }
+      self.events.append(event)
+      self.milestones.poke()
+    }
+    var kept: [HostConnectionState] = []
+    let observation = connection.observe { [unowned self] event in
+      kept.append(self.connection.state)
+      if case .connected = event { order.append("observer") }
+    }
+    var released = 0
+    _ = connection.observe { _ in released += 1 }
+
+    connection.start()
+    await connected()
+    XCTAssertEqual(kept, [.opening, .connected])
+    XCTAssertEqual(order, ["owner", "observer"])
+    XCTAssertEqual(released, 0)
+
+    // The host ends the session: it is replaced at once.
+    observation.cancel()
+    host.endSession()
+    await connected(2)
+    XCTAssertEqual(kept, [.opening, .connected])
+    XCTAssertEqual(connection.state, .connected)
   }
 
   func testStoppingAsASessionOpensAsksTheHostForNone() async throws {

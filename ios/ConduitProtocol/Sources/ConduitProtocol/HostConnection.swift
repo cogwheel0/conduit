@@ -75,6 +75,33 @@ public enum HostConnectionEvent: Sendable {
   case event(EventEnvelope, Result<ConduitEvent, Error>)
 }
 
+/// Where a connection stands, as its last event left it.
+public enum HostConnectionState: Equatable, Sendable {
+  /// Not started, or stopped.
+  case idle
+  /// Started, and the host has not said it is up. A build without the host
+  /// stays here.
+  case waiting
+  case opening
+  case connected
+  case disconnected(HostDisconnect)
+  case incompatible(hostVersion: String)
+}
+
+/// One observer of a connection's events, until it is cancelled or released.
+@MainActor
+public final class HostConnectionObservation {
+  fileprivate var handler: ((HostConnectionEvent) -> Void)?
+
+  fileprivate init(_ handler: @escaping (HostConnectionEvent) -> Void) {
+    self.handler = handler
+  }
+
+  public func cancel() {
+    handler = nil
+  }
+}
+
 /// A connection to the in-app host: one session at a time, opened on each
 /// start of the host and again when the host ends it.
 @MainActor
@@ -92,7 +119,13 @@ public final class HostConnection {
     }
   }
 
+  /// The owner's handler of each event. Others observe with `observe(_:)`.
   public var onEvent: ((HostConnectionEvent) -> Void)?
+
+  public private(set) var state: HostConnectionState = .idle
+  private var observers: [WeakObservation] = []
+  private var undelivered: [HostConnectionEvent] = []
+  private var delivering = false
 
   private let control: any HostMessageChannel<JSONValue>
   private let rpc: any HostMessageChannel<String>
@@ -128,6 +161,7 @@ public final class HostConnection {
   public func start() {
     guard !started else { return }
     started = true
+    state = .waiting
     // Handlers before the first message: one the host sends to no handler
     // is lost.
     control.setMessageHandler { [weak self] message, reply in
@@ -158,12 +192,24 @@ public final class HostConnection {
     rpc.setMessageHandler(nil)
     hostStart = nil
     hostVersion = nil
+    state = .idle
   }
 
   /// Opens a session again after a refusal or a failed handshake.
   public func reconnect() {
     guard started, live == nil else { return }
     open()
+  }
+
+  /// Tells `handler` each event after the owner's `onEvent`, while the
+  /// returned observation is kept and not cancelled. Read `state` for where
+  /// the connection stands when observing begins.
+  public func observe(
+    _ handler: @escaping (HostConnectionEvent) -> Void
+  ) -> HostConnectionObservation {
+    let observation = HostConnectionObservation(handler)
+    observers.append(WeakObservation(observation: observation))
+    return observation
   }
 
   /// Calls `method` on the current session. Without one it fails at once
@@ -216,7 +262,7 @@ public final class HostConnection {
       end(live, telling: restarted ? .restarted : nil, reopen: false, closeOnHost: false)
     }
     guard version == protocolVersion else {
-      onEvent?(.incompatible(hostVersion: version))
+      emit(.incompatible(hostVersion: version))
       return
     }
     open()
@@ -226,7 +272,7 @@ public final class HostConnection {
     guard started, live == nil, hostStart != nil, hostVersion == protocolVersion else { return }
     let session = Session(id: "phone-\(UUID().uuidString)", connection: self)
     live = session
-    onEvent?(.opening)
+    emit(.opening)
     // The owner may have stopped in that event. Its close reached a host
     // that had no such session yet, so an open sent now would never end.
     guard live === session else { return }
@@ -264,7 +310,7 @@ public final class HostConnection {
       let response = try await session.client.call(Methods.SystemHandshake.self, request)
       guard live === session else { return }
       session.ready = true
-      onEvent?(.connected(response))
+      emit(.connected(response))
     } catch {
       guard live === session else { return }
       end(session, telling: .handshakeFailed((error as? RpcError)?.code ?? .internal), reopen: false)
@@ -285,10 +331,32 @@ public final class HostConnection {
     let error = RpcError(code: .daemonUnavailable, debugMessage: "session ended")
     Task { await session.client.failAll(error) }
     if closeOnHost, reason != .closedByHost { self.closeOnHost(session.id) }
-    if let reason { onEvent?(.disconnected(reason)) }
+    if let reason { emit(.disconnected(reason)) }
     // Only a session that was in use is replaced by itself, so a host that
     // ends every session at once does not make this loop.
     if reopen ?? wasReady { open() }
+  }
+
+  private func emit(_ event: HostConnectionEvent) {
+    switch event {
+    case .opening: state = .opening
+    case .connected: state = .connected
+    case .disconnected(let reason): state = .disconnected(reason)
+    case .incompatible(let hostVersion): state = .incompatible(hostVersion: hostVersion)
+    case .event: break
+    }
+    // One event reaches everyone before the next: a listener that acts in
+    // its callback (a reconnect) raises another, which waits its turn.
+    undelivered.append(event)
+    guard !delivering else { return }
+    delivering = true
+    defer { delivering = false }
+    while !undelivered.isEmpty {
+      let next = undelivered.removeFirst()
+      onEvent?(next)
+      observers.removeAll { $0.observation == nil }
+      for observer in observers { observer.observation?.handler?(next) }
+    }
   }
 
   private func closeOnHost(_ id: String) {
@@ -328,7 +396,7 @@ public final class HostConnection {
     // Events of a session that ended meanwhile are not this session's.
     guard live === session else { return }
     for (envelope, event) in events {
-      onEvent?(.event(envelope, event))
+      emit(.event(envelope, event))
       guard live === session else { return }
     }
   }
@@ -347,6 +415,10 @@ public final class HostConnection {
       throw RpcError(code: .daemonUnavailable, debugMessage: "message not taken")
     }
   }
+}
+
+private struct WeakObservation {
+  weak var observation: HostConnectionObservation?
 }
 
 /// One session on the host.

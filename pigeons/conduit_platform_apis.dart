@@ -1314,6 +1314,51 @@ abstract class NativeImageViewerHostApi {
   void present(PlatformImageViewerRequest request);
 }
 
+/// A native screen Flutter can open: one value per screen moved to native.
+enum PlatformNativeScreen {
+  /// Debug builds only: proves the way in and out.
+  placeholder,
+}
+
+/// How a native screen ended.
+enum PlatformNativeScreenExit {
+  /// Not shown: this build or platform has no such screen, or another native
+  /// screen is up.
+  unavailable,
+
+  /// The person went back.
+  closed,
+
+  /// The person picked a chat for Flutter to open, named by `chatId`.
+  openChat,
+}
+
+class PlatformNativeScreenRequest {
+  PlatformNativeScreenRequest({required this.screen});
+
+  PlatformNativeScreen screen;
+}
+
+class PlatformNativeScreenResult {
+  PlatformNativeScreenResult({required this.exit, this.chatId});
+
+  PlatformNativeScreenExit exit;
+
+  /// The chat to open, for [PlatformNativeScreenExit.openChat]: an id as the
+  /// protocol's `chats.list` gives it.
+  String? chatId;
+}
+
+/// Native screens over the Flutter view. iOS debug builds show them; release
+/// builds and Android answer [PlatformNativeScreenExit.unavailable].
+@HostApi()
+abstract class NativeScreenHostApi {
+  /// Completes once the screen has gone, saying how, so Flutter acts after
+  /// it is off screen.
+  @async
+  PlatformNativeScreenResult present(PlatformNativeScreenRequest request);
+}
+
 /// Android only. Writes images to the shared Pictures collection.
 @HostApi()
 abstract class ImageGalleryHostApi {
