@@ -49,6 +49,16 @@ Future<void> _sendMessageInternal(
   }
   final conversationAtSendStart =
       ref.read(activeConversationProvider) as Conversation?;
+  // The files' states the Hermes check reads are the ones the send takes.
+  final sentStates =
+      attachmentStates ??
+      ref.read(attachedFilesProvider) as List<FileUploadState>;
+  _refuseHermesFilesOutsideHermesChats(
+    ref,
+    chat: conversationAtSendStart,
+    attachments: attachments,
+    states: sentStates,
+  );
   final sendMutationOwner = captureChatMutationOwner(
     ref,
     conversationAtSendStart,
@@ -167,7 +177,7 @@ Future<void> _sendMessageInternal(
   final directAttachmentFacts = _durableAttachmentFactsFromState(
     ref,
     attachments ?? const <String>[],
-    states: attachmentStates,
+    states: sentStates,
   );
   final directAttachmentNames = <String>[
     for (final attachment in attachments ?? const <String>[])
@@ -205,7 +215,7 @@ Future<void> _sendMessageInternal(
           selectedModel: selectedModel,
           text: message,
           attachmentIds: attachments,
-          attachmentStates: attachmentStates,
+          attachmentStates: sentStates,
           contextAttachments: contextAttachments,
         )
       : null;
@@ -213,7 +223,7 @@ Future<void> _sendMessageInternal(
       ? await _prepareDirectDocuments(
           ref,
           attachmentIds: attachments,
-          attachmentStates: attachmentStates,
+          attachmentStates: sentStates,
           supportsOpenRouterPdfInputs:
               directRoute.profile.supportsOpenRouterPdfInputs,
         )
@@ -245,10 +255,7 @@ Future<void> _sendMessageInternal(
 
   if (attachments != null && preparedHermesTurn == null) {
     final trayNames = <String, String>{
-      for (final file
-          in attachmentStates ??
-              ref.read(attachedFilesProvider) as List<FileUploadState>)
-        ?file.fileId: file.fileName,
+      for (final file in sentStates) ?file.fileId: file.fileName,
     };
     for (final attachment in attachments) {
       if (attachment.startsWith('data:image/')) {

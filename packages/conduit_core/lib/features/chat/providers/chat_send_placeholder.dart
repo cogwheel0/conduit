@@ -302,6 +302,10 @@ Future<void> durableSend(
   /// any other.
   String? filesHermesConnection,
 }) async {
+  // The files' states the Hermes check reads are the ones the send takes.
+  final sentStates =
+      attachmentStates ??
+      ref.read(attachedFilesProvider) as List<FileUploadState>;
   Future<void> inlineSend() {
     if (onAdmissionCommitted != null) {
       throw const ChatAdmissionNotDurableException();
@@ -316,7 +320,7 @@ Future<void> durableSend(
       onAssistantPlaceholderCreated,
       voice,
       onTurnStarted,
-      attachmentStates,
+      sentStates,
       true,
       filesHermesConnection,
     );
@@ -325,6 +329,12 @@ Future<void> durableSend(
   final voiceReply = voice?.reply;
 
   final activeAtSendStart = ref.read(activeConversationProvider);
+  _refuseHermesFilesOutsideHermesChats(
+    ref,
+    chat: activeAtSendStart as Conversation?,
+    attachments: attachments,
+    states: sentStates,
+  );
   final sendMutationOwner = captureChatMutationOwner(ref, activeAtSendStart);
   // Named with the owner, before the first await: the account whose defaults
   // this turn may recall is the one that sent it, not whoever is signed in once
@@ -513,7 +523,7 @@ Future<void> durableSend(
       attachmentList,
       sourceApi: sendMutationOwner.openWebUiApi,
       sourceAuthSnapshot: sendMutationOwner.openWebUiAuthSnapshot,
-      attachmentStates: attachmentStates,
+      attachmentStates: sentStates,
       requireSourceContext: () =>
           _requireChatMutationOpenWebUiAuthSession(ref, sendMutationOwner),
     );
@@ -1157,4 +1167,24 @@ String _deriveHermesSessionTitle(String input, Iterable<ChatMessage> messages) {
   final trimmed = source.trim().replaceAll(RegExp(r'\s+'), ' ');
   if (trimmed.isEmpty) return 'New Hermes chat';
   return trimmed.length <= 60 ? trimmed : '${trimmed.substring(0, 60)}…';
+}
+
+/// Refuses a send whose files would go from a Hermes model into a chat its
+/// server keeps ([ensureHermesFilesStayInHermesChats]), before anything of
+/// them is read, stored or sent. [states] are the files the send takes,
+/// whichever store held them.
+void _refuseHermesFilesOutsideHermesChats(
+  dynamic ref, {
+  required Conversation? chat,
+  required List<String>? attachments,
+  required List<FileUploadState> states,
+  bool comparison = false,
+}) {
+  final model = ref.read(selectedModelProvider) as Model?;
+  ensureHermesFilesStayInHermesChats(
+    toHermes: !comparison && model != null && isHermesModel(model),
+    chatId: chat?.id,
+    attachmentIds: attachments,
+    states: states,
+  );
 }

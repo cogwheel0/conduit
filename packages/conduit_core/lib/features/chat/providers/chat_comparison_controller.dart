@@ -161,6 +161,18 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
   List<FileUploadState>? attachmentStates,
 }) async {
   final activeAtSendStart = ref.read(activeConversationProvider);
+  // The files' states the Hermes check reads are the ones the send takes.
+  final sentStates =
+      attachmentStates ??
+      ref.read(attachedFilesProvider) as List<FileUploadState>;
+  // A comparison never runs on Hermes: files taken for Hermes stay out.
+  _refuseHermesFilesOutsideHermesChats(
+    ref,
+    chat: activeAtSendStart,
+    attachments: attachments,
+    states: sentStates,
+    comparison: true,
+  );
   final sendMutationOwner = captureChatMutationOwner(ref, activeAtSendStart);
   final draftFolderId = activeAtSendStart == null
       ? ref.read(pendingFolderIdProvider) as String?
@@ -315,7 +327,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
     attachmentList,
     sourceApi: sendMutationOwner.openWebUiApi,
     sourceAuthSnapshot: sendMutationOwner.openWebUiAuthSnapshot,
-    attachmentStates: attachmentStates,
+    attachmentStates: sentStates,
     requireSourceContext: () =>
         _requireChatMutationOpenWebUiAuthSession(ref, sendMutationOwner),
   );

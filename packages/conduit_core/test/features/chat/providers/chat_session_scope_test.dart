@@ -201,6 +201,7 @@ void main() {
           ref,
           text,
           fileIds, {
+          required attachmentStates,
           toolIds,
           contextAttachments,
           onAssistantPlaceholderCreated,
@@ -232,7 +233,12 @@ void main() {
     );
     expect(a.container.read(activeChatDraftQueueProvider), isNull);
     // The host's send stands in for the durable one in that scope alone.
-    a.container.read(chatDraftQueueSendProvider)(a.container, 'queued', null);
+    a.container.read(chatDraftQueueSendProvider)(
+      a.container,
+      'queued',
+      null,
+      attachmentStates: const [],
+    );
     expect(sent, ['queued']);
     expect(
       identical(
