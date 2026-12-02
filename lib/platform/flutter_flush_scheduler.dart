@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:conduit_core/conduit_core.dart';
 import 'package:flutter/scheduler.dart';
 
@@ -17,13 +15,6 @@ class FlutterFlushScheduler implements FlushScheduler {
 
   @override
   void scheduleFlush(void Function() callback) {
-    final binding = SchedulerBinding.instance;
-    // No frame comes while Flutter's view is gone, as under a native screen
-    // while the app stays in front.
-    if (!binding.framesEnabled) {
-      scheduleMicrotask(callback);
-      return;
-    }
-    binding.scheduleFrameCallback((_) => callback());
+    SchedulerBinding.instance.scheduleFrameCallback((_) => callback());
   }
 }

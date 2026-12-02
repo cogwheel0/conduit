@@ -218,12 +218,12 @@ background leaves it there until Flutter reports `resumed`. A widget that asks
 whether it is seen, such as the chat page keeping its chat read, follows
 Flutter's view instead (`viewLifecycleProvider`).
 
-No frame comes while covered. `FlutterFlushScheduler` therefore publishes
-streamed text on a microtask while Flutter's frames are off, so the app's own
-chat keeps up as the protocol's chats do; a flush that asked for a frame just
-before the cover went up still waits for the cover to go, and holds back the
-ones after it. A socket provider that rebuilds connects after a frame, so its
-new socket waits for the cover to go too.
+No frame comes while covered. The chat notifier waits for a frame to publish
+streamed text only while the view draws: it follows `viewLifecycleProvider`
+for that alone, publishes at its cadence without a frame while the view is
+gone, and publishes at once a flush that was waiting for a frame when the
+cover went up. A socket provider that rebuilds connects after a frame, so its
+new socket waits for the cover to go.
 
 Release builds and Android answer `unavailable`.
 
