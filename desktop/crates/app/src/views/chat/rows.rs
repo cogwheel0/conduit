@@ -399,6 +399,19 @@ impl AnswerActions {
         {
             available.push(A::EditAnswer);
         }
+        // Open WebUI's Continue Response: the chat's last answer, once it
+        // has finished, in a chat that offers it (as the core decides).
+        if ab.continue_response
+            && flags.can_regenerate()
+            && stored
+            && item.last_answer
+            && item.continuable
+            && error.is_none()
+            && item.columns.len() <= 1
+            && !answer_markdown(item).trim().is_empty()
+        {
+            available.push(A::ContinueResponse);
+        }
         if pane
             && flags.notes
             && error.is_none()
@@ -440,6 +453,7 @@ fn action_icon(a: MessageAction, merging: bool, reading: bool) -> IconName {
         MessageAction::UndoLastTurn => IconName::Undo2,
         MessageAction::EditAnswer => IconName::Pencil,
         MessageAction::SaveAsNote => IconName::NotebookPen,
+        MessageAction::ContinueResponse => IconName::Play,
         MessageAction::Share => IconName::Share,
         MessageAction::Delete => IconName::Trash,
     }
@@ -467,6 +481,7 @@ fn action_label(
         MessageAction::UndoLastTurn => l10n.hermes_undo_last_turn(),
         MessageAction::EditAnswer => l10n.edit(),
         MessageAction::SaveAsNote => l10n.composer_save_draft_as_note(),
+        MessageAction::ContinueResponse => l10n.desktop_continue_response(),
         MessageAction::Share => l10n.share_system_sheet(),
         MessageAction::Delete if menu => l10n.desktop_delete_ellipsis(),
         MessageAction::Delete => l10n.delete(),
@@ -488,6 +503,7 @@ fn action_command(a: MessageAction, item: &RowItem) -> RowCommand {
         MessageAction::UndoLastTurn => RowCommand::UndoLastTurn,
         MessageAction::EditAnswer => RowCommand::EditAnswer,
         MessageAction::SaveAsNote => RowCommand::SaveAsNote(answer_markdown(item)),
+        MessageAction::ContinueResponse => RowCommand::ContinueResponse,
         MessageAction::Share => RowCommand::Share(answer_markdown(item)),
         MessageAction::Delete => RowCommand::Delete,
     }
@@ -1536,8 +1552,9 @@ impl AssistantRow {
             .flex_wrap()
             .items_center()
             .gap(px(4.));
+        let offer = ColumnOffer::of(&self.flags, item, of);
         if item.streaming {
-            let stoppable = stops_alone(&self.flags, item);
+            let stoppable = offer.stops;
             let store = host.store.clone();
             let answer = key.clone();
             return row
@@ -1558,22 +1575,17 @@ impl AssistantRow {
                 .into_any_element();
         }
         let copy = item.text.clone();
-        let branch = self.flags.abilities.branch && self.flags.can_branch && item.stored;
-        let continues = !of.current && branch;
-        let retries = !of.current && branch && self.flags.can_regenerate();
-        // The current answer's rating is in the row's own More menu.
-        let rates = !of.current
-            && item.stored
-            && self.flags.can_branch
-            && !self.flags.hermes
-            && !item
-                .blocks
-                .iter()
-                .any(|b| b.kind == MessageBlockKind::Error);
+        let ColumnOffer {
+            continues,
+            retries,
+            rates,
+            pager,
+            ..
+        } = offer;
         let (store, message, answer) = (host.store.clone(), of.message.clone(), key.clone());
         let pane = host.pane.clone();
         let (shown, total) = of.version;
-        let pager = (branch && total > 1).then(|| {
+        let pager = pager.then(|| {
             let step = |delta: isize| -> Option<String> {
                 let at = (shown as isize - 1 + delta).clamp(0, total as isize - 1) as usize;
                 (at + 1 != shown)
@@ -3535,6 +3547,42 @@ fn stops_alone(flags: &RowFlags, item: &RowItem) -> bool {
     flags.abilities.stop_answer && !item.stored
 }
 
+/// What a comparison column's own actions offer ([`AssistantRow::column_actions`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct ColumnOffer {
+    /// Stop This Response, while it is written.
+    stops: bool,
+    /// Its versions' arrows.
+    pager: bool,
+    /// Rate This Answer….
+    rates: bool,
+    /// Regenerate.
+    retries: bool,
+    /// Continue from Here.
+    continues: bool,
+}
+
+impl ColumnOffer {
+    fn of(flags: &RowFlags, item: &RowItem, of: &ColumnOf) -> Self {
+        let branch = flags.abilities.branch && flags.can_branch && item.stored;
+        Self {
+            stops: stops_alone(flags, item),
+            pager: branch && of.version.1 > 1,
+            // The current answer's rating is in the row's own More menu.
+            rates: !of.current
+                && item.stored
+                && flags.can_branch
+                && !flags.hermes
+                && !item
+                    .blocks
+                    .iter()
+                    .any(|b| b.kind == MessageBlockKind::Error),
+            retries: !of.current && branch && flags.can_regenerate(),
+            continues: !of.current && branch,
+        }
+    }
+}
+
 #[cfg(test)]
 mod activity_tests {
     use super::*;
@@ -3690,6 +3738,7 @@ mod activity_tests {
             version: None,
             stored: true,
             last_answer: true,
+            continuable: true,
             stale: false,
             queued: None,
             held: false,
@@ -3759,6 +3808,175 @@ mod activity_tests {
         assert!(!offered.contains(&A::EditAnswer) && !offered.contains(&A::SaveAsNote));
         let quick = AnswerActions::of(&plain, &flags, false, &l10n).available;
         assert!(!quick.contains(&A::EditAnswer) && !quick.contains(&A::SaveAsNote));
+    }
+
+    #[test]
+    fn continue_response_is_offered_on_the_last_finished_answer_where_the_chat_offers_it() {
+        use crate::stores::chat::empty_block;
+        use MessageAction as A;
+        let l10n = crate::l10n::L10n::new("en");
+        let text = conduit_protocol::MessageBlockDto {
+            markdown: Some("Fire it at cone 6.".into()),
+            ..empty_block(MessageBlockKind::Text)
+        };
+        let flags = RowFlags {
+            can_branch: true,
+            abilities: conduit_protocol::ChatAbilities {
+                branch: true,
+                continue_response: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let offers = |item: &RowItem, flags: &RowFlags| {
+            AnswerActions::of(item, flags, true, &l10n)
+                .available
+                .contains(&A::ContinueResponse)
+        };
+        let last = answer(vec![text.clone()], "Fire it at cone 6.");
+        assert!(offers(&last, &flags));
+        // Always in More, as Edit is.
+        let (inline, more) = super::super::actions::layout(&[A::Copy, A::ContinueResponse], None);
+        assert_eq!((inline, more), (vec![A::Copy], vec![A::ContinueResponse]));
+        // Not on an earlier answer, nor one still writing or that failed.
+        let earlier = RowItem {
+            last_answer: false,
+            ..last.clone()
+        };
+        assert!(!offers(&earlier, &flags));
+        // Only where the daemon carries it out (the store's `continuable`).
+        let elsewhere = RowItem {
+            continuable: false,
+            ..last.clone()
+        };
+        assert!(!offers(&elsewhere, &flags));
+        let writing = RowItem {
+            streaming: true,
+            stored: false,
+            ..last.clone()
+        };
+        assert!(!offers(&writing, &flags));
+        let failed = answer(
+            vec![text.clone(), empty_block(MessageBlockKind::Error)],
+            "Fire it at cone 6.",
+        );
+        assert!(!offers(&failed, &flags));
+        // Not on a Compare Models row: continuing one column's answer would
+        // leave the others behind.
+        let column = |id: &str, current: bool| crate::stores::chat::CompareColumn {
+            answer_id: id.into(),
+            model: Some("m".into()),
+            current,
+            ..Default::default()
+        };
+        let compared = RowItem {
+            columns: vec![column("a1", true), column("b1", false)],
+            ..last.clone()
+        };
+        assert!(!offers(&compared, &flags));
+        // Not where the chat doesn't offer it, nor while another answer runs
+        // in it, nor in a coding agent's chat.
+        let not_offered = RowFlags {
+            abilities: conduit_protocol::ChatAbilities {
+                branch: true,
+                ..Default::default()
+            },
+            ..flags.clone()
+        };
+        assert!(!offers(&last, &not_offered));
+        let busy = RowFlags {
+            can_branch: false,
+            ..flags.clone()
+        };
+        assert!(!offers(&last, &busy));
+        let agent = RowFlags {
+            agent_chat: true,
+            ..flags.clone()
+        };
+        assert!(!offers(&last, &agent));
+    }
+
+    #[test]
+    fn a_shared_chats_comparison_offers_none_of_its_write_actions() {
+        use crate::stores::chat::empty_block;
+        use MessageAction as A;
+        let l10n = crate::l10n::L10n::new("en");
+        let text = conduit_protocol::MessageBlockDto {
+            markdown: Some("Fire it at cone 6.".into()),
+            ..empty_block(MessageBlockKind::Text)
+        };
+        let column = |id: &str, current: bool| crate::stores::chat::CompareColumn {
+            answer_id: id.into(),
+            model: Some("m".into()),
+            current,
+            ..Default::default()
+        };
+        let row = RowItem {
+            columns: vec![column("a1", true), column("b1", false)],
+            ..answer(vec![text], "Fire it at cone 6.")
+        };
+        // A shared chat is read-only: nothing branches, follows up or has
+        // an ability.
+        let shared = RowFlags::default();
+        let offer = AnswerActions::of(&row, &shared, true, &l10n);
+        for write in [
+            A::Regenerate,
+            A::ContinueResponse,
+            A::EditAnswer,
+            A::Merge,
+            A::Delete,
+        ] {
+            assert!(!offer.available.contains(&write), "{write:?}");
+        }
+        assert!(!offer.rate && !offer.regenerate_with);
+        for (current, stored, streaming) in [
+            (true, true, false),
+            (false, true, false),
+            (false, false, true),
+        ] {
+            let item = RowItem {
+                stored,
+                streaming,
+                ..Default::default()
+            };
+            let of = ColumnOf {
+                current,
+                message: "a1".into(),
+                versions: vec!["b0".into(), "b1".into()],
+                version: (2, 2),
+            };
+            assert_eq!(ColumnOffer::of(&shared, &item, &of), ColumnOffer::default());
+        }
+        // The same columns in the account's own chat do offer them.
+        let mine = RowFlags {
+            can_branch: true,
+            abilities: conduit_protocol::ChatAbilities {
+                branch: true,
+                stop_answer: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let other = ColumnOf {
+            current: false,
+            message: "a1".into(),
+            versions: vec!["b0".into(), "b1".into()],
+            version: (2, 2),
+        };
+        let stored = RowItem {
+            stored: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            ColumnOffer::of(&mine, &stored, &other),
+            ColumnOffer {
+                stops: false,
+                pager: true,
+                rates: true,
+                retries: true,
+                continues: true,
+            }
+        );
     }
 
     #[test]

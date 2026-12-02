@@ -440,6 +440,10 @@ abstract class ChatDetail with _$ChatDetail {
     /// A Hermes session's chat (`local:hermes_<session>`): its session, and
     /// whether this app may continue it.
     HermesChatDto? hermes,
+
+    /// A shared chat opened from its link (`chats.openShared`), shown
+    /// read-only: its link, and whether Clone Chat is offered.
+    SharedLinkChatDto? sharedLink,
   }) = _ChatDetail;
 
   factory ChatDetail.fromJson(Map<String, dynamic> json) =>
@@ -514,6 +518,11 @@ abstract class ChatAbilities with _$ChatAbilities {
     /// Context & Usage: the chat is a Hermes session whose context window
     /// and usage can be read (`hermes.context.get`).
     @Default(false) bool hermesContext,
+
+    /// Continue Response on the chat's last answer, once it has finished
+    /// (`turns.continue`): the account's own stored Open WebUI chat, with
+    /// `chat.continue_response`, never a coding agent's.
+    @Default(false) bool continueResponse,
   }) = _ChatAbilities;
 
   factory ChatAbilities.fromJson(Map<String, dynamic> json) =>
@@ -987,6 +996,69 @@ abstract class ChatRef with _$ChatRef {
 
   factory ChatRef.fromJson(Map<String, dynamic> json) =>
       _$ChatRefFromJson(json);
+}
+
+/// Params for `chats.openShared`: a link as the user pasted or clicked it.
+@freezed
+abstract class SharedLinkRef with _$SharedLinkRef {
+  const factory SharedLinkRef({required String url}) = _SharedLinkRef;
+
+  factory SharedLinkRef.fromJson(Map<String, dynamic> json) =>
+      _$SharedLinkRefFromJson(json);
+}
+
+/// What `chats.openShared` found for a link.
+enum SharedLinkOutcome {
+  /// The shared chat, read-only, under [SharedLinkOpened.chatId].
+  opened,
+
+  /// The link is to a chat of the account's own that it may write in (its
+  /// share continues the chat): [SharedLinkOpened.chatId] opens as any chat.
+  ownChat,
+
+  /// The server is one another of the user's accounts is on
+  /// ([SharedLinkOpened.accountId]); nothing was fetched.
+  otherAccount,
+
+  /// No account of the user's is on that server; nothing was fetched. The
+  /// link opens in the browser if the user asks.
+  noAccount,
+}
+
+/// Reply to `chats.openShared`.
+@freezed
+abstract class SharedLinkOpened with _$SharedLinkOpened {
+  const factory SharedLinkOpened({
+    required SharedLinkOutcome outcome,
+
+    /// The chat to open: a `shared:` id, or the account's own chat.
+    String? chatId,
+
+    /// The account on the link's server ([SharedLinkOutcome.otherAccount]).
+    String? accountId,
+
+    /// That server's address as the user knows it (its host), for the
+    /// message.
+    String? server,
+  }) = _SharedLinkOpened;
+
+  factory SharedLinkOpened.fromJson(Map<String, dynamic> json) =>
+      _$SharedLinkOpenedFromJson(json);
+}
+
+/// A shared chat opened from its link ([ChatDetail.sharedLink]).
+@freezed
+abstract class SharedLinkChatDto with _$SharedLinkChatDto {
+  const factory SharedLinkChatDto({
+    /// The link it was opened from.
+    required String url,
+
+    /// Clone Chat is offered: the account may import chats.
+    @Default(false) bool canClone,
+  }) = _SharedLinkChatDto;
+
+  factory SharedLinkChatDto.fromJson(Map<String, dynamic> json) =>
+      _$SharedLinkChatDtoFromJson(json);
 }
 
 /// Params for `chats.search`.

@@ -15,5 +15,6 @@
   "branchFromHere": true,
   "undoLastTurn": true,
   "hermesWork": true,
-  "hermesContext": true
+  "hermesContext": true,
+  "continueResponse": false
 }

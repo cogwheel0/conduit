@@ -309,6 +309,17 @@ abstract final class ConduitMethods {
   /// copy's id.
   static const String chatsClone = 'chats.clone';
 
+  /// A shared chat's link (`https://server/s/{id}`): for a server the
+  /// account in charge is on, the chat read-only under a `shared:` id
+  /// (`chats.get` reads it); otherwise what keeps it from opening here.
+  /// Nothing is fetched from a server no account is on.
+  static const String chatsOpenShared = 'chats.openShared';
+
+  /// Clone Chat on a shared chat opened with `chats.openShared`: a copy in
+  /// the account's own chats (Open WebUI's `clone/shared`); answers with the
+  /// copy's id.
+  static const String chatsCloneShared = 'chats.cloneShared';
+
   /// A chat as a file to save: a JSON backup Open WebUI imports (every
   /// branch), or a Markdown transcript of the branch shown.
   static const String chatsExport = 'chats.export';
@@ -609,6 +620,11 @@ abstract final class ConduitMethods {
   /// one stays reachable. The renderer gets the same `turn.*` events a send
   /// produces, because from its side nothing else is different.
   static const String turnsRegenerate = 'turns.regenerate';
+
+  /// Continue Response: the model keeps writing the chat's last answer in
+  /// the same message, which streams again with `turn.*` events under its
+  /// own id (Open WebUI's `assistant_message_id`).
+  static const String turnsContinue = 'turns.continue';
 
   /// Replaces one of the user's messages with new text and answers it, as
   /// a new branch.

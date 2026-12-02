@@ -872,6 +872,11 @@ void main() {
         /// it arrives.
         final endings = <String, Completer<String>>{};
 
+        /// The next `turn.completed` or `turn.failed` event of answer [id]
+        /// (a continued answer ends again under the same id).
+        Future<String> turnEnd(String id) =>
+            (endings[id] = Completer<String>()).future;
+
         setUp(() {
           events = EventBus();
           final temporary = TemporaryChats();
@@ -898,6 +903,26 @@ void main() {
           await turns.dispose();
           chats.dispose();
         });
+
+        /// Signed in to the local server, as the group's first tests leave
+        /// it, so a test run alone sets up what it needs.
+        Future<void> signedIn() async {
+          if ((await auth.status()).isAuthenticated) return;
+          if ((await accounts.list()).accounts.isEmpty) {
+            await accounts.add(
+              AddAccount(
+                server: ServerDraft(name: 'Live', url: credentials!.url),
+              ),
+            );
+          }
+          final snapshot = await auth.loginWithPassword(
+            PasswordLogin(
+              username: credentials!.email,
+              password: credentials.password,
+            ),
+          );
+          expect(snapshot.isAuthenticated, isTrue);
+        }
 
         bool ended(String messageId) => seen.any(
           (e) =>
@@ -951,6 +976,39 @@ void main() {
           },
           timeout: const Timeout(Duration(minutes: 3)),
         );
+
+        test('Continue Response goes on in the same answer', () async {
+          await signedIn();
+          final accepted = await answered('Say the word: kiln');
+          final id = accepted.assistantMessageId;
+          final opened = await reopened(accepted.chatId);
+          expect(opened.abilities.continueResponse, isTrue);
+          final count = opened.messages.length;
+          final before = opened.messages.last.content;
+
+          final end = turnEnd(id);
+          final continued = await turns.continueAnswer(
+            ContinueTurn(chatId: accepted.chatId, messageId: id),
+          );
+          expect(continued.assistantMessageId, id);
+          expect(await end, ConduitEvents.turnCompleted);
+          await turns.settled(accepted.chatId);
+
+          final after = await reopened(accepted.chatId);
+          final last = after.messages.last;
+          printOnFailure('before: $before / after: ${last.content}');
+          expect(after.messages, hasLength(count));
+          expect(last.id, id);
+          expect(last.content.length, greaterThan(before.length));
+          expect(last.content, startsWith(before.trim()));
+          // The server's own copy: no new message, the answer longer.
+          final api = runtime.container.read(apiServiceProvider)!;
+          final raw = (await api.getChatRaw(accepted.chatId))!;
+          final stored =
+              ((raw['chat'] as Map)['history'] as Map)['messages'] as Map;
+          expect(stored, hasLength(count));
+          expect((stored[id] as Map)['content'], last.content);
+        });
 
         test('compares two models: both stream under their own ids, then '
             'merge into one', () async {
@@ -1198,26 +1256,6 @@ void main() {
             <String>['Say the word: shoot', 'shoot'],
           );
         });
-
-        /// Signed in to the local server, as the group's first tests leave
-        /// it, so a test run alone sets up what it needs.
-        Future<void> signedIn() async {
-          if ((await auth.status()).isAuthenticated) return;
-          if ((await accounts.list()).accounts.isEmpty) {
-            await accounts.add(
-              AddAccount(
-                server: ServerDraft(name: 'Live', url: credentials!.url),
-              ),
-            );
-          }
-          final snapshot = await auth.loginWithPassword(
-            PasswordLogin(
-              username: credentials!.email,
-              password: credentials.password,
-            ),
-          );
-          expect(snapshot.isAuthenticated, isTrue);
-        }
 
         /// A chat as an import or another client writes it: a top-level
         /// messages list with a question and its answer, and no history
@@ -1556,10 +1594,33 @@ void main() {
         }, timeout: const Timeout(Duration(minutes: 3)));
 
         test('shares a chat, chooses who may open it, and unshares', () async {
+          await signedIn();
           final accepted = await answered('Say the word: linked');
           final shared = await chats.share(ShareChat(id: accepted.chatId));
           expect(shared.shareId, isNotEmpty);
           expect(shared.url, contains('/s/${shared.shareId}'));
+          // Its link opens the chat read-only, and Clone Chat copies it.
+          final link = await chats.openShared(SharedLinkRef(url: shared.url!));
+          expect(link.outcome, SharedLinkOutcome.opened);
+          final linked = (await chats.get(link.chatId!))!;
+          expect(linked.readOnly, isTrue);
+          expect(linked.sharedLink?.canClone, isTrue);
+          expect(
+            linked.messages.map((m) => m.content).toList(),
+            (await reopened(accepted.chatId)).messages
+                .map((m) => m.content)
+                .toList(),
+          );
+          final copy = await chats.cloneShared(link.chatId!);
+          created.add(copy.chatId);
+          final cloned = (await reopened(copy.chatId)).summary;
+          expect(cloned.title, startsWith('Clone of'));
+          expect(cloned.readOnly, isFalse);
+          // Another server: answered here, nothing asked of it.
+          final elsewhere = await chats.openShared(
+            const SharedLinkRef(url: 'https://glaze.example.invalid/s/p1'),
+          );
+          expect(elsewhere.outcome, SharedLinkOutcome.noAccount);
           final read = await chats.share(
             ShareChat(id: accepted.chatId, publish: false),
           );

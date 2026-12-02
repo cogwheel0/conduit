@@ -637,6 +637,16 @@
       "result": "ChatForked"
     },
     {
+      "name": "chats.openShared",
+      "params": "SharedLinkRef",
+      "result": "SharedLinkOpened"
+    },
+    {
+      "name": "chats.cloneShared",
+      "params": "ChatRef",
+      "result": "ChatForked"
+    },
+    {
       "name": "chats.export",
       "params": "ExportChat",
       "result": "ChatExportFile"
@@ -1014,6 +1024,11 @@
     {
       "name": "turns.regenerate",
       "params": "RegenerateTurn",
+      "result": "SendTurnAccepted"
+    },
+    {
+      "name": "turns.continue",
+      "params": "ContinueTurn",
       "result": "SendTurnAccepted"
     },
     {

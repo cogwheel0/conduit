@@ -4,8 +4,9 @@
 //! Usage, Fork Chat, Share and Delete, in that order. A Hermes chat's
 //! reply adds Branch from Here and Undo Last Turn after Fork Chat, always
 //! in More (core's `messageActionIsOverflowOnly`), and Settings never
-//! lists them. An Open WebUI answer adds Edit (Save, Save as Copy) and Save
-//! as Note in More the same way.
+//! lists them. An Open WebUI answer adds Edit (Save, Save as Copy), Save
+//! as Note and, on the chat's last answer, Continue Response in More the
+//! same way.
 //!
 //! Which show as buttons under the answer and which go in its More menu is
 //! Settings › Chat › Message Actions: Automatic (the first three that may
@@ -43,6 +44,9 @@ pub enum MessageAction {
     EditAnswer,
     /// The answer as a new note.
     SaveAsNote,
+    /// Continue Response (Open WebUI's): the model keeps writing the last
+    /// answer in the same message.
+    ContinueResponse,
     Share,
     Delete,
 }
@@ -76,6 +80,7 @@ impl MessageAction {
             Self::UndoLastTurn => "hermes-undo",
             Self::EditAnswer => "edit-answer",
             Self::SaveAsNote => "save-as-note",
+            Self::ContinueResponse => "continue-response",
             Self::Share => "share",
             Self::Delete => "delete",
         }
@@ -93,6 +98,7 @@ impl MessageAction {
                 | Self::UndoLastTurn
                 | Self::EditAnswer
                 | Self::SaveAsNote
+                | Self::ContinueResponse
         )
     }
 }
@@ -158,6 +164,8 @@ pub enum RowCommand {
     EditAnswer,
     /// Save as Note: the answer's text as a new note.
     SaveAsNote(String),
+    /// Continue Response: the model keeps writing the answer.
+    ContinueResponse,
     Share(String),
     Delete,
     /// Read Aloud, or Stop Speaking (resume, when paused) for this answer.
@@ -284,6 +292,9 @@ pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut A
         RowCommand::Delete => confirm_delete(ctx, window, cx),
         RowCommand::EditAnswer => {
             let _ = store.update(cx, |s, cx| s.open_answer_edit(&ctx.key, &ctx.target, cx));
+        }
+        RowCommand::ContinueResponse => {
+            let _ = store.update(cx, |s, cx| s.continue_response(&ctx.target, cx));
         }
         RowCommand::SaveAsNote(shown) => {
             // The answer's words as stored, not as drawn (escaped, its
