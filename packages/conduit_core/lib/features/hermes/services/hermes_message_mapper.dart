@@ -1166,8 +1166,13 @@ bool _hermesSameFiles(ChatMessage read, ChatMessage known) {
   final shown = read.files ?? const <Map<String, dynamic>>[];
   final sent = known.files ?? const <Map<String, dynamic>>[];
   if (shown.isEmpty) {
+    if (sent.isEmpty) return true;
+    // Its files are then in the references it kept after the words; more
+    // words alone are another turn.
     final words = read.content.trim();
-    return sent.isEmpty || (words.isNotEmpty && words != known.content.trim());
+    return words != known.content.trim() &&
+        hermesStoredPromptWithoutReferences(words, pathReferences: true) !=
+            words;
   }
   bool isPage(Map<String, dynamic> file) =>
       _hermesPdfPageName.hasMatch('${file['name'] ?? ''}');
@@ -1250,11 +1255,13 @@ bool _hermesSameQuestion(ChatMessage read, ChatMessage known) {
     return true;
   }
   if (!files.any(isHermesPdfFile)) return false;
-  if (typed.isNotEmpty) return stored.startsWith('$typed\n');
   // The pages read as files, or stay as lines when staged where
-  // [splitHermesStoredPrompt] does not look.
-  return attached ||
+  // [splitHermesStoredPrompt] does not look. The PDF's text alone, after
+  // the words or in their place, does not tell it from more typed words.
+  final pages =
+      attached ||
       stored.split('\n').any((line) => line.trim().startsWith('@image:'));
+  return pages && (typed.isEmpty || stored.startsWith('$typed\n'));
 }
 
 bool _hermesSaysTheSame(ChatMessage a, ChatMessage b) =>

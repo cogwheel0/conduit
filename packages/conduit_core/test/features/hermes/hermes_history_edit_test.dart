@@ -867,6 +867,21 @@ void main() {
           ),
         ).equals(row);
       }
+      // More typed after the same words, with no page after it, is another
+      // turn even for a turn sent with a PDF.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: [
+            {'id': 1, 'role': 'user', 'content': 'Summarize\nNo file'},
+            {'id': 2, 'role': 'assistant', 'content': 'Done.'},
+          ],
+          messages: [
+            _message('a', 'user', 'Summarize').copyWith(files: report),
+            _message('b', 'assistant', 'Done.'),
+          ],
+          index: 0,
+        ),
+      ).isNull();
       // The same words with more typed after them are another turn.
       check(
         hermesTranscriptUserRowIndex(

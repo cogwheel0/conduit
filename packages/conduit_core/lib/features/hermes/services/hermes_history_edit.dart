@@ -112,16 +112,15 @@ int? hermesTranscriptUserRowIndex({
       pathReferences: sentFiles,
     );
     // A legacy gateway stores a PDF as its own text after the words (or in
-    // their place), then its pages.
+    // their place), then its pages: without the pages, more text is more
+    // typed words.
     final pdf =
         (messages[message].files ?? const <Map<String, dynamic>>[]).any(
           isHermesPdfFile,
-        );
+        ) &&
+        (stored(row).attached || bare != content.text.trim());
     if (text.isEmpty) {
-      return content.hasImages ||
-          content.text.isEmpty ||
-          bare.isEmpty ||
-          (pdf && stored(row).attached);
+      return content.hasImages || content.text.isEmpty || bare.isEmpty || pdf;
     }
     // Hermes may keep more than was typed: an attached file's reference, or
     // a local document's block. Anything else is another turn.

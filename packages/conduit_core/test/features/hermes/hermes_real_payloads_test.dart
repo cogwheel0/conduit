@@ -749,6 +749,25 @@ void main() {
       );
       check(replaced.first.content).equals('Summarize');
       check(chips(replaced.first)).deepEquals(['ferries.txt']);
+      // Its row on screen is the same row, repainted: an id names a place
+      // in the chat, not an upload.
+      check(
+        replaced.map((m) => m.id),
+      ).deepEquals(['sent-q', 'sent-a', 'sent-next']);
+
+      // More typed after the same words is another turn, whatever the turn
+      // on screen was sent with.
+      final retyped = kept(
+        'Summarize\nNo file',
+        message(
+          'sent-q',
+          'user',
+          'Summarize',
+        ).copyWith(files: [sentFile('report.pdf', 'application/pdf')]),
+      );
+      check(retyped.first.content).equals('Summarize\nNo file');
+      check(retyped.first.files).isNull();
+      check(retyped.first.id).not((it) => it.equals('sent-q'));
 
       // The same words sent again without the file.
       final bare = kept(
