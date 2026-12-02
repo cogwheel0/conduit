@@ -283,7 +283,12 @@ void main() {
     await bothGoInOrder(
       hold,
       words,
-      () => scope.read(chatDraftQueueSendProvider)(null, 'and the beans', null),
+      () => scope.read(chatDraftQueueSendProvider)(
+        null,
+        'and the beans',
+        null,
+        attachmentStates: const [],
+      ),
       ['is the soil warm yet', 'and the beans'],
     );
   });
@@ -310,6 +315,7 @@ void main() {
         null,
         'and the beans',
         null,
+        attachmentStates: const [],
       );
       await deleting;
       await batch;
@@ -346,6 +352,7 @@ void main() {
         null,
         'and the beans',
         null,
+        attachmentStates: const [],
       );
       // Words talk over that answer, and theirs runs in turn.
       final tide = provider.asked('hold:surf');
@@ -430,6 +437,7 @@ void main() {
         null,
         'and the beans',
         null,
+        attachmentStates: const [],
       );
       await answerRuns;
       // Turns of the event loop only (each wait before a turn takes one on
