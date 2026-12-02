@@ -554,8 +554,8 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 97C147051CF9000F007C117D /* Build configuration list for PBXNativeTarget "Runner" */;
 			buildPhases = (
-				B4D1E6A02F8C4A1B9C0D6E01 /* Check Native Screens */,
 				DE631DFCBC56A5A8B5E0A4FD /* [CP] Check Pods Manifest.lock */,
+				B4D1E6A02F8C4A1B9C0D6E01 /* Check Native Screens */,
 				97C146EA1CF9000F007C117D /* Sources */,
 				97C146EB1CF9000F007C117D /* Frameworks */,
 				97C146EC1CF9000F007C117D /* Resources */,
