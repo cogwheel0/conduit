@@ -80,29 +80,55 @@ int? hermesTranscriptUserRowIndex({
   final ordinal = userMessages.indexOf(index);
   String typed(int message) =>
       message == index ? wanted : messages[message].content.trim();
-  // What the chat shows of a stored row once read.
-  String stored(int row) => splitHermesStoredPrompt(
-    hermesTranscriptUserContent(transcript[row])!.text,
-  ).text.trim();
+  bool withFiles(int message) =>
+      (messages[message].files?.isNotEmpty ?? false) ||
+      (messages[message].attachmentIds?.isNotEmpty ?? false);
+  // What the chat shows of a stored row once read: its words, and whether
+  // Hermes holds files with them.
+  ({String text, bool attached}) stored(int row) {
+    final content = hermesTranscriptUserContent(transcript[row])!;
+    final split = splitHermesStoredPrompt(content.text);
+    return (
+      text: split.text.trim(),
+      attached: split.files.isNotEmpty || content.hasImages,
+    );
+  }
+
+  // A stored turn that holds files is a shown turn of the same words only
+  // when that one was sent with files too.
+  bool sameWords(int message, int row, String text) {
+    final read = stored(row);
+    return read.text == text && (!read.attached || withFiles(message));
+  }
 
   bool samePlace(int message, int row) {
     final content = hermesTranscriptUserContent(transcript[row])!;
     final text = typed(message);
+    final sentFiles = withFiles(message);
     // Only a turn sent with files has references Hermes added for them: in
     // any other, a reference is the person's and part of the turn.
-    final shown = messages[message];
     final bare = hermesStoredPromptWithoutReferences(
       content.text,
-      pathReferences:
-          (shown.files?.isNotEmpty ?? false) ||
-          (shown.attachmentIds?.isNotEmpty ?? false),
+      pathReferences: sentFiles,
     );
+    // A legacy gateway stores a PDF as its own text after the words (or in
+    // their place), then its pages.
+    final pdf =
+        (messages[message].files ?? const <Map<String, dynamic>>[]).any(
+          isHermesPdfFile,
+        );
     if (text.isEmpty) {
-      return content.hasImages || content.text.isEmpty || bare.isEmpty;
+      return content.hasImages ||
+          content.text.isEmpty ||
+          bare.isEmpty ||
+          (pdf && stored(row).attached);
     }
     // Hermes may keep more than was typed: an attached file's reference, or
     // a local document's block. Anything else is another turn.
-    return content.text == text || stored(row) == text || bare == text;
+    return content.text == text ||
+        sameWords(message, row, text) ||
+        bare == text ||
+        (pdf && content.text.startsWith('$text\n'));
   }
 
   // By place, while every earlier turn matches its place too: a prompt on
@@ -137,7 +163,7 @@ int? hermesTranscriptUserRowIndex({
   ];
   final storedRows = [
     for (final row in userRows)
-      if (stored(row) == wanted) row,
+      if (sameWords(index, row, wanted)) row,
   ];
   if (storedRows.isEmpty || onScreen.length > storedRows.length) return null;
   if (onScreen.length == storedRows.length) {

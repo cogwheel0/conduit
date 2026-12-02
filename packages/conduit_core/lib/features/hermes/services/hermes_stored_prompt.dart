@@ -132,10 +132,19 @@ HermesStoredPrompt splitHermesStoredPrompt(
       if (a.kind == _AttachmentKind.image || a.kind == _AttachmentKind.page) a,
   ];
   final carried = carriedImages > 0 && carriedImages == images.length;
+  // Two pages alike are carried as one picture, so fewer may be carried
+  // than are named: when only pages are named, every carried one is a page.
+  final onlyPages =
+      hasPdf &&
+      carriedImages > 0 &&
+      carriedImages < images.length &&
+      images.every((image) => image.kind == _AttachmentKind.page);
   final pdfPageImages = <int>{
     if (carried && hasPdf)
       for (final (i, image) in images.indexed)
         if (image.kind == _AttachmentKind.page) i,
+    if (onlyPages)
+      for (var i = 0; i < carriedImages; i++) i,
   };
   final files = <Map<String, dynamic>>[
     for (final a in all)
@@ -153,6 +162,14 @@ HermesStoredPrompt splitHermesStoredPrompt(
     List.unmodifiable(files),
     Set.unmodifiable(pdfPageImages),
   );
+}
+
+/// Whether [file], a message's file, is a PDF.
+bool isHermesPdfFile(Map<String, dynamic> file) {
+  final type = file['content_type'];
+  final name = file['name'];
+  return (type is String && type.toLowerCase() == 'application/pdf') ||
+      (name is String && name.toLowerCase().endsWith('.pdf'));
 }
 
 /// Whether [line] is a reference to a file or an image by its path

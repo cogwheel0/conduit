@@ -1158,17 +1158,17 @@ ChatMessage _hermesQuestionAsSent(ChatMessage read, ChatMessage known) {
 /// Whether what [read] shows of its files can be [known]'s files. Files
 /// are told by name, as the gateway stages them under their own names (a
 /// name it already holds gets a number); pictures, which it renames, and a
-/// PDF's pages only by how many there are. A read that kept more text than
-/// was typed (a reference to a file staged where
+/// PDF's pages only by how many there are. A read that shows no file and
+/// kept more text than was typed (a reference to a file staged where
 /// [splitHermesStoredPrompt] does not look, a PDF's own text) has its
 /// files there, and nothing to compare.
 bool _hermesSameFiles(ChatMessage read, ChatMessage known) {
   final shown = read.files ?? const <Map<String, dynamic>>[];
-  if (read.content.trim() != known.content.trim()) {
-    return shown.isNotEmpty || read.content.trim().isNotEmpty;
-  }
   final sent = known.files ?? const <Map<String, dynamic>>[];
-  if (shown.isEmpty) return sent.isEmpty;
+  if (shown.isEmpty) {
+    final words = read.content.trim();
+    return sent.isEmpty || (words.isNotEmpty && words != known.content.trim());
+  }
   bool isPage(Map<String, dynamic> file) =>
       _hermesPdfPageName.hasMatch('${file['name'] ?? ''}');
   bool isPicture(Map<String, dynamic> file) {
@@ -1178,21 +1178,23 @@ bool _hermesSameFiles(ChatMessage read, ChatMessage known) {
   }
 
   // A legacy gateway shows a PDF as its pages.
-  final asPages = shown.any(isPage) && sent.any(_isHermesPdfFile);
+  final asPages = shown.any(isPage) && sent.any(isHermesPdfFile);
   List<String> names(Iterable<Map<String, dynamic>> files) => [
     for (final file in files)
       if (!isPicture(file) &&
           !isPage(file) &&
-          !(asPages && _isHermesPdfFile(file)))
-        _hermesStagedNameKey('${file['name'] ?? ''}'),
-  ]..sort();
+          !(asPages && isHermesPdfFile(file)))
+        sanitizeHermesDocumentFilename('${file['name'] ?? ''}').toLowerCase(),
+  ];
   int pictures(Iterable<Map<String, dynamic>> files) =>
       files.where((file) => isPicture(file) && !isPage(file)).length;
   final sentNames = names(sent);
   final shownNames = names(shown);
   if (sentNames.length != shownNames.length) return false;
-  for (var i = 0; i < sentNames.length; i++) {
-    if (sentNames[i] != shownNames[i]) return false;
+  for (final staged in shownNames) {
+    final own = sentNames.indexWhere((name) => _hermesStagedAs(staged, name));
+    if (own < 0) return false;
+    sentNames.removeAt(own);
   }
   final sentPictures = sent.isEmpty
       ? known.attachmentIds?.length ?? 0
@@ -1203,15 +1205,20 @@ bool _hermesSameFiles(ChatMessage read, ChatMessage known) {
 /// `pdf.attach`'s name for a rendered page.
 final RegExp _hermesPdfPageName = RegExp(r'^pdf_p\d+_');
 
-/// [name] as two stagings of one file compare: its letters and digits,
-/// without the number the gateway adds to a name it already holds.
-String _hermesStagedNameKey(String name) {
+/// Whether the gateway may have staged a file named [name] as [staged]:
+/// under its own name, or with a number after its stem when it already
+/// held that name (`tides.txt` as `tides-2.txt`).
+bool _hermesStagedAs(String staged, String name) {
+  if (staged == name) return true;
   final dot = name.lastIndexOf('.');
   final stem = dot <= 0 ? name : name.substring(0, dot);
   final extension = dot <= 0 ? '' : name.substring(dot);
-  return '${stem.replaceFirst(RegExp(r'-\d+$'), '')}$extension'
-      .toLowerCase()
-      .replaceAll(RegExp(r'[^a-z0-9.]'), '');
+  if (!staged.startsWith('$stem-') || !staged.endsWith(extension)) return false;
+  final number = staged.substring(
+    stem.length + 1,
+    staged.length - extension.length,
+  );
+  return number.isNotEmpty && int.tryParse(number) != null;
 }
 
 /// Whether [read], a question as [hermesMessagesToChatMessages] reads it,
@@ -1242,19 +1249,12 @@ bool _hermesSameQuestion(ChatMessage read, ChatMessage known) {
       (typed == kHermesDefaultImageCaption || typed == kHermesFilesOnlyPrompt)) {
     return true;
   }
-  if (!files.any(_isHermesPdfFile)) return false;
+  if (!files.any(isHermesPdfFile)) return false;
   if (typed.isNotEmpty) return stored.startsWith('$typed\n');
   // The pages read as files, or stay as lines when staged where
   // [splitHermesStoredPrompt] does not look.
   return attached ||
       stored.split('\n').any((line) => line.trim().startsWith('@image:'));
-}
-
-bool _isHermesPdfFile(Map<String, dynamic> file) {
-  final type = file['content_type'];
-  final name = file['name'];
-  return (type is String && type.toLowerCase() == 'application/pdf') ||
-      (name is String && name.toLowerCase().endsWith('.pdf'));
 }
 
 bool _hermesSaysTheSame(ChatMessage a, ChatMessage b) =>

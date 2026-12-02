@@ -790,6 +790,57 @@ void main() {
       ).deepEquals(['sent-q', 'sent-a', 'sent-next']);
       check(caption.first.content).equals('What do you see in this image?');
 
+      // A number that is part of the file's own name is not the gateway's.
+      final numbered = kept(
+        'Summarize\n@file:$home/attachments/report-2026-2.pdf',
+        message(
+          'sent-q',
+          'user',
+          'Summarize',
+        ).copyWith(files: [sentFile('report-2026.pdf', 'application/pdf')]),
+      );
+      check(chips(numbered.first)).deepEquals(['report-2026.pdf']);
+
+      // The default caption with two pictures is not the turn that was
+      // sent with one.
+      final twoPictures = kept(
+        'What do you see in this image?\n@image:$home/images/upload_ab.png\n'
+            '@image:$home/images/upload_cd.png',
+        message(
+          'sent-q',
+          'user',
+          'What do you see in this image?',
+        ).copyWith(files: [sentImage]),
+      );
+      check(
+        chips(twoPictures.first),
+      ).deepEquals(['upload_ab.png', 'upload_cd.png']);
+
+      // Two pages alike are carried as one picture: it is still a page of
+      // the PDF, not a picture beside it.
+      final pages = hermesMessagesToChatMessages([
+        {
+          'role': 'user',
+          'content': [
+            {
+              'type': 'text',
+              'text':
+                  'Summarize\n[User attached PDF: ferry.pdf (2 page(s))]\n'
+                  '@image:$home/images/pdf_p1_ab.png\n'
+                  '@image:$home/images/pdf_p2_cd.png',
+            },
+            for (var page = 0; page < 2; page++)
+              {
+                'type': 'image_url',
+                'image_url': {'url': 'data:image/png;base64,iVBORw0KGgo='},
+              },
+          ],
+        },
+      ]).single;
+      check(pages.content).equals('Summarize');
+      check(chips(pages)).deepEquals(['ferry.pdf']);
+      check(pages.attachmentIds).isNull();
+
       // A picture dropped into Hermes's own terminal with no words: its
       // caption stands for the words and is not a second file.
       final dropped = hermesMessagesToChatMessages([

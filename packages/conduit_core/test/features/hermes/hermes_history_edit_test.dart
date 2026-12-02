@@ -800,6 +800,85 @@ void main() {
         ),
       ).isNull();
 
+      // Out of place too: a turn sent without files is not a stored turn
+      // of the same words with a file.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: [
+            {'id': 1, 'role': 'user', 'content': 'Earlier, from another app'},
+            {'id': 2, 'role': 'assistant', 'content': 'Yes.'},
+            {
+              'id': 3,
+              'role': 'user',
+              'content': 'Read\n@file:/home/owl/.hermes/attachments/report.txt',
+            },
+            {'id': 4, 'role': 'assistant', 'content': 'Done.'},
+          ],
+          messages: [
+            _message('a', 'user', 'Read'),
+            _message('b', 'assistant', 'Done.'),
+          ],
+          index: 0,
+        ),
+      ).isNull();
+
+      // A legacy gateway stores a PDF as its text after the words, then its
+      // pages: the turn is found as the reader matches it.
+      const report = [
+        {
+          'type': 'file',
+          'source': 'hermes_desktop_file',
+          'name': 'report.pdf',
+          'content_type': 'application/pdf',
+        },
+      ];
+      final legacyPdf = [
+        {
+          'id': 1,
+          'role': 'user',
+          'content':
+              'Summarize\nQ3 revenue rose.\n'
+              '@image:/home/owl/.hermes/images/pdf_p1_ab.png',
+        },
+        {'id': 2, 'role': 'assistant', 'content': 'Done.'},
+        {
+          'id': 3,
+          'role': 'user',
+          'content':
+              'Q3 costs fell.\n@image:/home/owl/.hermes/images/pdf_p1_cd.png',
+        },
+        {'id': 4, 'role': 'assistant', 'content': 'Noted.'},
+        {'id': 5, 'role': 'user', 'content': 'Thanks'},
+      ];
+      final legacyChat = [
+        _message('a', 'user', 'Summarize').copyWith(files: report),
+        _message('b', 'assistant', 'Done.'),
+        _message('c', 'user', '').copyWith(files: report),
+        _message('d', 'assistant', 'Noted.'),
+        _message('e', 'user', 'Thanks'),
+      ];
+      for (final (index, row) in [(0, 0), (2, 2), (4, 4)]) {
+        check(
+          because: 'message $index',
+          hermesTranscriptUserRowIndex(
+            transcript: legacyPdf,
+            messages: legacyChat,
+            index: index,
+          ),
+        ).equals(row);
+      }
+      // The same words with more typed after them are another turn.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: legacyPdf,
+          messages: [
+            _message('a', 'user', 'Summarize'),
+            _message('b', 'assistant', 'Done.'),
+          ],
+          index: 0,
+        ),
+      ).isNull();
+
       // A file sent by reference, and one sent alone, as Hermes stores
       // them: the chat shows them as their words.
       final files = [
