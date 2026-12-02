@@ -1,19 +1,35 @@
 import 'package:conduit_core/conduit_core.dart'
     show AppLifecyclePhase, CoverableAppLifecycle;
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../shared/widgets/platform_ui/platform_ui.dart'
+    show PlatformUiCapabilities;
 import 'conduit_platform_apis.g.dart';
 
 /// A screen drawn natively over the Flutter view.
 enum NativeScreen {
-  /// Debug builds only: proves the way in and out.
-  placeholder(PlatformNativeScreen.placeholder);
+  /// Debug builds only: proves the way in and out. No Flutter screen stands
+  /// behind it, so it has no [entry] and no switch.
+  placeholder(PlatformNativeScreen.placeholder, null);
 
-  const NativeScreen(this._platform);
+  const NativeScreen(this._platform, this.entry);
 
   final PlatformNativeScreen _platform;
+
+  /// The Flutter screen this one may replace, as the core's rule knows it
+  /// ([nativeScreenEntries]).
+  final NativeScreenEntry? entry;
+
+  static NativeScreen? forEntry(NativeScreenEntry entry) {
+    for (final screen in values) {
+      if (screen.entry == entry) return screen;
+    }
+    return null;
+  }
 }
 
 /// How a native screen ended.
@@ -52,6 +68,46 @@ class NativeScreens implements NativeScreenFlutterApi {
   final NativeScreenHostApi _api;
 
   CoverableAppLifecycle? _lifecycle;
+
+  Future<bool>? _offered;
+
+  /// Whether native screens are offered on this device (the core's
+  /// [nativeScreensOffered]). Asked of iOS the first time, not at launch.
+  Future<bool> offered() {
+    if (!kNativeScreensBuilt) return SynchronousFuture(false);
+    return _offered ??= _readOffered();
+  }
+
+  Future<bool> _readOffered() async {
+    final iOS = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    String? idiom;
+    if (iOS) {
+      try {
+        idiom = await _platformEnvironment.invokeMethod<String>(
+          'userInterfaceIdiom',
+        );
+      } on Exception catch (error, stackTrace) {
+        // PlatformException, or MissingPluginException from a Swift side
+        // built without native screens: not an iPhone, as far as this knows.
+        DebugLogger.error(
+          'idiom-failed',
+          scope: 'platform/native-screens',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+    return nativeScreensOffered(
+      built: kNativeScreensBuilt,
+      iOS: iOS,
+      iPhone: idiom == 'phone',
+      iOSAppOnMac: PlatformUiCapabilities.isIOSAppOnMac,
+    );
+  }
+
+  static const _platformEnvironment = MethodChannel(
+    'app.cogwheel.conduit/platform_environment',
+  );
 
   /// Keeps [lifecycle] in front while a screen covers Flutter's view, and
   /// tells it what iOS says of the window meanwhile.
@@ -92,14 +148,17 @@ class NativeScreens implements NativeScreenFlutterApi {
   ///
   /// A chat the screen picks is looked up by [resolveChat] once the screen
   /// has gone (the core's `handedBackChat`), and opens through [openChat];
-  /// one that cannot open here goes to [cannotOpen].
+  /// one that cannot open here goes to [cannotOpen]. A screen that cannot
+  /// show runs [orElse], the Flutter screen it stands for.
   Future<NativeScreenOutcome> present(
     NativeScreen screen, {
     required Conversation? Function(String chatId) resolveChat,
     required Future<void> Function(Conversation chat) openChat,
     required void Function() cannotOpen,
+    Future<void> Function()? orElse,
   }) async {
     final outcome = await _show(screen);
+    if (outcome is NativeScreenUnavailable) await orElse?.call();
     if (outcome case NativeScreenOpensChat(:final chatId)) {
       if (resolveChat(chatId) case final chat?) {
         await openChat(chat);

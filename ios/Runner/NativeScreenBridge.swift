@@ -3,15 +3,16 @@ import UIKit
 
 /// Opens native screens over the Flutter view (`NativeScreenHostApi`).
 ///
-/// Debug builds only, for now: a release build answers every request
+/// Only in a build with native screens: any other answers every request
 /// `unavailable`, and nothing below the answer is compiled into it
-/// (docs/internals/phone-protocol-host.md).
+/// (docs/internals/phone-protocol-host.md). So is a screen the build leaves
+/// out, such as the debug placeholder in a TestFlight build.
 @MainActor
 final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
   static let shared = NativeScreenBridge()
 
   private var host: ConduitBridgeHost?
-  #if DEBUG
+  #if CONDUIT_NATIVE_SCREENS
     private weak var shown: NativeScreenNavigationController?
     private var sceneObservers: [NSObjectProtocol] = []
   #endif
@@ -27,7 +28,7 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
     request: PlatformNativeScreenRequest,
     completion: @escaping (Result<PlatformNativeScreenResult, Error>) -> Void
   ) {
-    #if DEBUG
+    #if CONDUIT_NATIVE_SCREENS
       // Pigeon calls host APIs on the platform thread, the main thread.
       MainActor.assumeIsolated { show(request.screen, completion: completion) }
     #else
@@ -35,7 +36,7 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
     #endif
   }
 
-  #if DEBUG
+  #if CONDUIT_NATIVE_SCREENS
     /// Pushes `screen` onto a cover whose root is a still picture of the
     /// window: the screen slides in as a pushed one does, with the system's
     /// back button and back swipe, and going back uncovers Flutter as it was.
@@ -49,7 +50,8 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
       completion: @escaping (Result<PlatformNativeScreenResult, Error>) -> Void
     ) {
       let unavailable = PlatformNativeScreenResult(exit: .unavailable)
-      guard shown?.presentingViewController == nil,
+      guard let make = Self.maker(of: screen),
+        shown?.presentingViewController == nil,
         let presenter = topViewController(from: host?.presentingViewController),
         let window = presenter.viewIfLoaded?.window,
         !presenter.isBeingPresented, !presenter.isBeingDismissed
@@ -64,17 +66,31 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
         self?.stopReportingScene()
         completion(.success(PlatformNativeScreenResult(exit: exit, chatId: chatId)))
       }
-      let content: UIViewController
-      switch screen {
-      case .placeholder:
-        content = NativePlaceholderScreen.make { [weak navigation] chatId in
-          navigation?.leave(openingChat: chatId)
-        }
+      let content = make { [weak navigation] chatId in
+        navigation?.leave(openingChat: chatId)
       }
+      // The app's client of the host starts with the first screen, so a
+      // launch builds nothing for screens nobody opens.
+      ProtocolProbeBridge.shared.connection?.start()
       shown = navigation
       reportScene(window.windowScene)
       presenter.present(navigation, animated: false) {
         navigation.pushViewController(content, animated: true)
+      }
+    }
+
+    /// Makes `screen`, given what hands a chat back to Flutter; nil for a
+    /// screen this build leaves out.
+    private static func maker(
+      of screen: PlatformNativeScreen
+    ) -> ((@escaping (String) -> Void) -> UIViewController)? {
+      switch screen {
+      case .placeholder:
+        #if DEBUG
+          return { openChat in NativePlaceholderScreen.make(openChat: openChat) }
+        #else
+          return nil
+        #endif
       }
     }
 
@@ -134,7 +150,7 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
   #endif
 }
 
-#if DEBUG
+#if CONDUIT_NATIVE_SCREENS
   /// The full-screen cover a native screen is pushed onto. Its root shows the
   /// window as it was when the screen opened; showing that root again, by
   /// the back button, the back swipe or `leave(openingChat:)`, takes the cover

@@ -6,3 +6,8 @@
 FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*] = $(inherited) "$(FLUTTER_ROOT)/bin/cache/artifacts/engine/ios/Flutter.xcframework/ios-arm64"
 FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*] = $(inherited) "$(FLUTTER_ROOT)/bin/cache/artifacts/engine/ios/Flutter.xcframework/ios-arm64_x86_64-simulator"
 OTHER_LDFLAGS = $(inherited) -framework Flutter
+
+// A debug build always carries the native screens' Swift; the Dart side and
+// its in-app host come with --dart-define=CONDUIT_NATIVE_SCREENS=true.
+CONDUIT_NATIVE_SCREENS = YES
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) CONDUIT_NATIVE_SCREENS

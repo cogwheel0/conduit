@@ -122,6 +122,8 @@ import 'features/notifications/services/local_notification_service.dart';
 import 'features/notifications/providers/notification_socket_listener.dart'
     show notificationRouterProvider;
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
+    show kNativeScreensBuilt;
 import 'shared/theme/theme_extensions.dart';
 import 'shared/theme/theme_providers.dart';
 import 'platform/frame_profiler.dart';
@@ -615,9 +617,9 @@ void main() {
       // install its method-channel handler before frame-scheduled startup work.
       providerContainer.read(carPlayCoordinatorProvider);
 
-      // Off by default; a const guard, so a build without the define carries
-      // none of the protocol host.
-      if (kProtocolHost) startProtocolChannelHost(providerContainer);
+      // Off by default; a const guard, so a build without native screens
+      // carries none of the protocol host.
+      if (kNativeScreensBuilt) startProtocolChannelHost(providerContainer);
 
       installConduitErrorWidgetBuilder();
 

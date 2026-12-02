@@ -513,4 +513,63 @@ void main() {
     check(parent['content']).equals('About 10 cm.');
     check(storedHistory('flat-unnamed-edited')['currentId']).equals('r2');
   });
+
+  test(
+    'a send in a chat with neither a history nor a messages list shows '
+    'from the moment it is sent, and its push gives the chat a history',
+    () async {
+      // An empty chat another client created: a title and nothing else.
+      server.seedChat(
+        id: 'bare',
+        blob: {'title': 'Seed potatoes'},
+        createdAt: 100,
+        updatedAt: 7000,
+      );
+      await pull.pullChat('bare');
+      check((await readHere('bare')).messages).isEmpty();
+
+      await send('bare', questionId: 'q1', answerId: 'r1', parentId: null);
+      Future<void> shown(String step) async {
+        check(because: step, [
+          for (final m in (await readHere('bare')).messages) m.id,
+        ]).deepEquals(['q1', 'r1']);
+        final queued = await readHere('bare', current: 'r1');
+        check(because: step, [
+          for (final m in queued.messages) m.content,
+        ]).deepEquals(['And how deep?', '']);
+      }
+
+      await shown('after the send');
+      // A pull before the push stores the server's copy as it is and keeps
+      // the unsent turn.
+      await pull.pullChat('bare');
+      check(stored('bare')).not((it) => it.containsKey('history'));
+      await shown('after a pull before the push');
+
+      await push.pushUpdateChat('bare');
+      final messages = storedMessages('bare');
+      check(messages.keys.toList()).deepEquals(['q1', 'r1']);
+      check((messages['q1'] as Map)['parentId']).isNull();
+      check((messages['r1'] as Map)['parentId']).equals('q1');
+      check(storedHistory('bare')['currentId']).equals('r1');
+      check(stored('bare')).not((it) => it.containsKey('messages'));
+
+      // The turn ends: the server stores the answer, and the pull reads it.
+      serverNow = 7100;
+      server.saveFromTask('bare', {
+        'history': {
+          'messages': {
+            ...messages,
+            'r1': {...messages['r1'] as Map, 'content': 'About 10 cm.'},
+          },
+          'currentId': 'r1',
+        },
+      });
+      final read = await pull.pullChat('bare');
+      check([for (final m in read!.messages) m.content])
+          .deepEquals(['And how deep?', 'About 10 cm.']);
+      check([for (final m in (await readHere('bare')).messages) m.content])
+          .deepEquals(['And how deep?', 'About 10 cm.']);
+    },
+  );
 }

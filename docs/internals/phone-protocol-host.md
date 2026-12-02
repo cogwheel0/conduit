@@ -130,10 +130,10 @@ read, which it never rewrites.
 ## The Flutter binding
 
 [`ProtocolChannelHost`](../../lib/platform/protocol_channel_host.dart) puts
-the host on three platform channels, and only in a build with
-`--dart-define=CONDUIT_PROTOCOL_HOST=true`, on iOS. The call in `main.dart` is
-behind that const, so a build without it does not reach the host and leaves it
-out.
+the host on three platform channels, and only in a build with native screens
+(below), on iOS. The call in `main.dart` is behind the const
+`kNativeScreensBuilt`, so a build without them does not reach the host and
+leaves it out.
 
 - **Control** (standard codec): the client's `hello`, `open` and `close`; the
   host's `ready` (with the protocol version) and `closed`. Dart sends `ready`
@@ -163,22 +163,55 @@ held and its queue grows instead. The Swift client,
 [`HostConnection`](../../ios/ConduitProtocol/Sources/ConduitProtocol/HostConnection.swift),
 answers after the message's events have been handed on on the main actor.
 
-**Debug builds only, for now.** No release configuration may contain the
-Swift packages (`ios/ConduitProtocol`, `ios/ConduitTheme`,
-`ios/ConduitStrings`) until a native screen has passed on a real device.
+**Which builds carry native screens.** One name, `CONDUIT_NATIVE_SCREENS`,
+for both sides. The Dart side is `--dart-define=CONDUIT_NATIVE_SCREENS=true`
+(the core's `kNativeScreensBuilt`). The Xcode side is the build setting of
+that name: always `YES` in `ios/Flutter/Debug.xcconfig`, and in a release or
+profile build only when `ios/Flutter/NativeScreens.xcconfig` is passed as
+`XCODE_XCCONFIG_FILE`, as a TestFlight build is (`docs/BUILDING.md`). An App
+Store build has neither, and must stay as it was before native screens: no
+package code, the same size, the same start.
+
 Xcode links a package product the Runner depends on in every configuration,
 and hands the linker each package as one object, so even an unreferenced
 package lands whole in the binary (4.9 MB of a release build for the
 protocol alone). `ios/Flutter/Release.xcconfig`, which the Runner's Release
-and Profile configurations use, therefore leaves each package's object out
-of the link (`EXCLUDED_SOURCE_FILE_NAMES`). That setting does not stop Xcode
-copying a package's resource bundle into the app, so the packages have no
-resources: the strings are generated as Swift tables, not `.lproj` files. A
-release build holds no package code or resource; what it does hold is the
-native-screen Pigeon call, which answers `unavailable` there. The packages'
-Swift users are `#if DEBUG`. Building a screen into TestFlight builds means
-choosing how Release links the packages, together with the per-screen
-switch, not only removing an `#if DEBUG`.
+and Profile configurations use, therefore turns the setting into two: without
+it each package's object is left out of the link
+(`EXCLUDED_SOURCE_FILE_NAMES`), and with it the Swift condition
+`CONDUIT_NATIVE_SCREENS` is on, which every Swift user of the packages in
+`ios/Runner` is behind. The debug placeholder is behind `DEBUG` as well, so a
+TestFlight build answers it `unavailable`. Excluding an object does not stop
+Xcode copying a package's resource bundle into the app, so the packages have
+no resources: the strings are generated as Swift tables, not `.lproj` files.
+What an App Store build does hold is the native-screen Pigeon call, which
+answers `unavailable` there.
+
+Xcode cannot read a Dart define, so the two sides are given separately, and
+the Runner's first build phase
+([`check_native_screens_build.sh`](../../tool/check_native_screens_build.sh))
+refuses a release or profile build that has one without the other. The trap
+it closes: an Xcode archive uses the defines the last `flutter build` left in
+`Generated.xcconfig`, so archiving after a TestFlight build would carry the
+Dart side without the Swift one. A debug build has the Swift side whether or
+not the define is passed, so a plain `flutter run` passes. Before an upload
+for review,
+[`check_ios_build_has_no_native_screens.dart`](../../tool/check_ios_build_has_no_native_screens.dart)
+refuses a build that holds native-screen code; the release workflow runs it
+on its build.
+
+**Where a screen is chosen.** Each native screen stands for a Flutter one,
+which stays the default. The core decides
+([`native_screen_choice.dart`](../../packages/conduit_core/lib/features/native_screens/native_screen_choice.dart)):
+native screens are offered on an iPhone in a build with them, not on an
+iPad, not to the iPhone app on a Mac, and not on Android; there a screen is
+native once the person chose it, kept device-wide in
+`PreferenceKeys.nativeScreens`. A build without them keeps that list and
+does not follow it. A call site asks `openSwitchableScreen`
+([`native_screen_launch.dart`](../../lib/platform/native_screen_launch.dart)),
+which opens the Flutter screen whenever the native one is not chosen or
+cannot show, so a tap never ends in nothing. The device's idiom is asked of
+iOS the first time, never at launch.
 
 ## Native screens over Flutter
 
@@ -225,7 +258,8 @@ gone, and publishes at once a flush that was waiting for a frame when the
 cover went up. A socket provider that rebuilds connects after a frame, so its
 new socket waits for the cover to go.
 
-Release builds and Android answer `unavailable`.
+A build without native screens, a screen the build leaves out, and Android
+answer `unavailable`.
 
 **No state restoration.** The app restores none of its own screens: after
 iOS ends it in the background, a launch starts at the splash route. A native
@@ -234,5 +268,8 @@ wherever Flutter starts.
 
 **One engine.** The window scene and CarPlay share the app's one engine, and
 CarPlay may start it with no window. Nothing is built until a client opens a
-session or a byte stream, and the debug probe opens one only once a window of
-the app is in front, so a CarPlay-only launch never builds the host.
+session or a byte stream, and the app's one client
+([`ProtocolProbeBridge`](../../ios/Runner/ProtocolProbeBridge.swift)) starts
+only when the first native screen opens, which needs a window. So neither a
+CarPlay-only launch nor a launch whose screens all stay Flutter's builds the
+host.

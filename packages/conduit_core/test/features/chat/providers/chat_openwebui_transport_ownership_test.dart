@@ -1483,6 +1483,17 @@ Future<void> _seedChat(
       );
 }
 
+/// Where a late write to the earlier account's database lands, relative to
+/// the next account's first read of its own copy of the chat.
+enum _LateWrite {
+  beforeRead('before the next account reads its copy'),
+  duringRead('while the next account reads its copy'),
+  afterRead('after the next account shows its copy');
+
+  const _LateWrite(this.label);
+  final String label;
+}
+
 /// While [holding], runs each job once [release] completes; [asked]
 /// completes as the first held job is asked for.
 final class _HeldWorker implements WorkerPort {
@@ -1626,7 +1637,7 @@ ProviderContainer _container({
   final container = ProviderContainer(
     overrides: [
       ...extraOverrides,
-      appDatabaseProvider.overrideWith((ref) => db),
+      appDatabaseProvider.overrideWithValue(db),
       activeConversationProvider.overrideWith(() => _SeededActive(active)),
       chatMessagesProvider.overrideWith(_TestMessagesNotifier.new),
       apiServiceProvider.overrideWithValue(api),
@@ -5465,12 +5476,13 @@ void main() {
       const assistantId = 'same-server-assistant-id';
       final dbB = AppDatabase(NativeDatabase.memory());
       addTearDown(dbB.close);
-      await _seedChat(db, chatId, assistantId: assistantId);
+      await _seedChat(db, chatId, assistantId: assistantId, withHistory: true);
       await _seedChat(
         dbB,
         chatId,
         assistantId: assistantId,
         assistantContent: 'B database bytes',
+        withHistory: true,
       );
 
       final releasePost = Completer<void>();
@@ -5511,7 +5523,7 @@ void main() {
         _streamingAssistant(assistantId, 'B is still streaming'),
       ];
       container.updateOverrides([
-        appDatabaseProvider.overrideWith((ref) => dbB),
+        appDatabaseProvider.overrideWithValue(dbB),
         activeConversationProvider.overrideWith(
           () => _SeededActive(
             _conversation(chatId, bMessages, ChatStorageKind.openWebUi),
@@ -5537,6 +5549,7 @@ void main() {
           const PersonalConnectionsAccess.allowed(),
         ),
       ]);
+      check(container.read(appDatabaseProvider)).identicalTo(dbB);
       final bSnapshot = _snapshot(bMessages);
       container
           .read(activeConversationProvider.notifier)
@@ -6044,7 +6057,7 @@ void main() {
       final apiB = _GatedCompletionApi(Completer<void>()..complete());
       final container = ProviderContainer(
         overrides: [
-          appDatabaseProvider.overrideWith((ref) => db),
+          appDatabaseProvider.overrideWithValue(db),
           apiServiceProvider.overrideWithValue(apiA),
         ],
       );
@@ -6057,9 +6070,10 @@ void main() {
           .mark(fromId: 'local-a', toId: 'server-id');
 
       container.updateOverrides([
-        appDatabaseProvider.overrideWith((ref) => dbB),
+        appDatabaseProvider.overrideWithValue(dbB),
         apiServiceProvider.overrideWithValue(apiB),
       ]);
+      check(container.read(appDatabaseProvider)).identicalTo(dbB);
       container
           .read(activeConversationProvider.notifier)
           .set(_conversation('server-id', const [], ChatStorageKind.openWebUi));
@@ -6172,191 +6186,173 @@ void main() {
     ).isFalse();
   });
 
-  test(
-    'same-id server switch tears down A and rejects a late A database emission',
-    () async {
-      const chatId = 'same-live-chat';
-      const assistantId = 'same-live-assistant';
-      final dbB = AppDatabase(NativeDatabase.memory());
-      addTearDown(dbB.close);
-      await _seedChat(
-        db,
-        chatId,
-        assistantId: assistantId,
-        assistantContent: 'A original',
-      );
-      await _seedChat(
-        dbB,
-        chatId,
-        assistantId: assistantId,
-        assistantContent: 'B exact bytes',
-      );
-      final apiA = _GatedCompletionApi(Completer<void>()..complete());
-      final apiB = _GatedCompletionApi(Completer<void>()..complete());
-      final container = ProviderContainer(
-        overrides: [
-          appDatabaseProvider.overrideWith((ref) => db),
-          apiServiceProvider.overrideWithValue(apiA),
-          socketServiceProvider.overrideWithValue(null),
-        ],
-      );
-      addTearDown(container.dispose);
-      container.read(openWebUiDatabaseAccessProvider.notifier).open();
-      final aMessages = <ChatMessage>[
-        _streamingAssistant(assistantId, 'A original'),
-      ];
-      container
-          .read(activeConversationProvider.notifier)
-          .set(_conversation(chatId, aMessages, ChatStorageKind.openWebUi));
-      container.read(chatMessagesProvider);
-      final notifier = container.read(chatMessagesProvider.notifier);
-      var transportDisposals = 0;
-      notifier.setSocketSubscriptions(assistantId, <void Function()>[
-        () => transportDisposals++,
-      ]);
+  // Account A and account B each hold a chat with the same id in a database
+  // of their own, each with a history, as a pulled chat has. The switch
+  // replaces A's database, API and sign-in with B's while the chat is open.
+  // Every list the open chat shows from then on is B's: a write to A's
+  // database, at any point of B's first read of its own, never appears.
+  group('a same-id server switch', () {
+    const chatId = 'same-live-chat';
+    const assistantId = 'same-live-assistant';
+    // Long enough to be assembled by the worker, so B's first read can be
+    // held while it runs.
+    final bStored =
+        'B stored bytes ${'b' * kLocalConversationWorkerPayloadThreshold}';
 
-      final bMessages = <ChatMessage>[
-        _streamingAssistant(assistantId, 'B exact bytes'),
-      ];
-      container
-          .read(activeConversationProvider.notifier)
-          .set(_conversation(chatId, bMessages, ChatStorageKind.openWebUi));
-      container.updateOverrides([
-        appDatabaseProvider.overrideWith((ref) => dbB),
-        apiServiceProvider.overrideWithValue(apiB),
-        socketServiceProvider.overrideWithValue(null),
-      ]);
-      await Future<void>.delayed(Duration.zero);
+    for (final backend in <String?>[null, kDirectTransport]) {
+      final transport = backend == null
+          ? 'same-id server switch tears down A and rejects a late A '
+                'database emission'
+          : 'direct transport in OpenWebUI storage tears down with its '
+                'account context';
+      for (final point in _LateWrite.values) {
+        test('$transport: written ${point.label}', () async {
+          final dbB = AppDatabase(NativeDatabase.memory());
+          addTearDown(dbB.close);
+          await _seedChat(
+            db,
+            chatId,
+            assistantId: assistantId,
+            assistantContent: 'A original',
+            withHistory: true,
+          );
+          await _seedChat(
+            dbB,
+            chatId,
+            assistantId: assistantId,
+            assistantContent: bStored,
+            withHistory: true,
+          );
+          final worker = _HeldWorker(holding: point == _LateWrite.duringRead);
+          final workers = WorkerManager(worker: worker);
+          final apiA = _GatedCompletionApi(Completer<void>()..complete());
+          final apiB = _GatedCompletionApi(Completer<void>()..complete());
+          final container = ProviderContainer(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              apiServiceProvider.overrideWithValue(apiA),
+              socketServiceProvider.overrideWithValue(null),
+              workerManagerProvider.overrideWithValue(workers),
+            ],
+          );
+          addTearDown(container.dispose);
+          container.read(openWebUiDatabaseAccessProvider.notifier).open();
+          container
+              .read(activeConversationProvider.notifier)
+              .set(
+                _conversation(
+                  chatId,
+                  [_streamingAssistant(assistantId, 'A original')],
+                  ChatStorageKind.openWebUi,
+                  backend: backend,
+                ),
+              );
+          final shown = <String>{};
+          final bRead = Completer<void>();
+          container.listen(chatMessagesProvider, (_, next) {
+            for (final message in next) {
+              shown.add(message.content);
+            }
+            if (next.any((m) => m.content == bStored) && !bRead.isCompleted) {
+              bRead.complete();
+            }
+          }, fireImmediately: true);
+          var transportDisposals = 0;
+          container.read(chatMessagesProvider.notifier).setSocketSubscriptions(
+            assistantId,
+            <void Function()>[() => transportDisposals++],
+          );
 
-      await db.messagesDao.upsertLocalEcho(
-        MessageRowData(
-          id: assistantId,
-          chatId: chatId,
-          role: 'assistant',
-          content: 'late A database bytes',
-          createdAt: 2,
-          orderIndex: 1,
-          payload: const <String, dynamic>{
-            'id': assistantId,
-            'role': 'assistant',
-            'content': 'late A database bytes',
-            'timestamp': 2,
-            'done': true,
-          },
-        ),
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+          container
+              .read(activeConversationProvider.notifier)
+              .set(
+                _conversation(
+                  chatId,
+                  [_streamingAssistant(assistantId, 'B exact bytes')],
+                  ChatStorageKind.openWebUi,
+                  backend: backend,
+                ),
+              );
+          container.updateOverrides([
+            appDatabaseProvider.overrideWithValue(dbB),
+            apiServiceProvider.overrideWithValue(apiB),
+            socketServiceProvider.overrideWithValue(null),
+            workerManagerProvider.overrideWithValue(workers),
+          ]);
+          check(container.read(appDatabaseProvider)).identicalTo(dbB);
 
-      check(transportDisposals).equals(1);
-      check(
-        container
-            .read(chatMessagesProvider)
-            .every((message) => message.content != 'late A database bytes'),
-      ).isTrue();
-      check(container.read(activeConversationProvider)!.messages.single.content)
-          .equals('B exact bytes');
-    },
-  );
+          Future<void> lateWriteToA(String content) =>
+              db.messagesDao.upsertLocalEcho(
+                MessageRowData(
+                  id: assistantId,
+                  chatId: chatId,
+                  role: 'assistant',
+                  content: content,
+                  createdAt: 2,
+                  orderIndex: 1,
+                  payload: <String, dynamic>{
+                    'id': assistantId,
+                    'role': 'assistant',
+                    'content': content,
+                    'timestamp': 2,
+                    'done': true,
+                  },
+                ),
+              );
+          switch (point) {
+            case _LateWrite.beforeRead:
+              await lateWriteToA('late A database bytes');
+            case _LateWrite.duringRead:
+              await worker.asked.future;
+              await lateWriteToA('late A database bytes');
+              worker.release.complete();
+            case _LateWrite.afterRead:
+              break;
+          }
+          await bRead.future;
+          check(shown).contains(bStored);
 
-  test(
-    'direct transport in OpenWebUI storage tears down with its account context',
-    () async {
-      const chatId = 'direct-in-openwebui';
-      const assistantId = 'direct-in-openwebui-assistant';
-      final dbB = AppDatabase(NativeDatabase.memory());
-      addTearDown(dbB.close);
-      await _seedChat(
-        db,
-        chatId,
-        assistantId: assistantId,
-        assistantContent: 'A direct bytes',
-      );
-      await _seedChat(
-        dbB,
-        chatId,
-        assistantId: assistantId,
-        assistantContent: 'B exact bytes',
-      );
-      final apiA = _GatedCompletionApi(Completer<void>()..complete());
-      final apiB = _GatedCompletionApi(Completer<void>()..complete());
-      final container = ProviderContainer(
-        overrides: [
-          appDatabaseProvider.overrideWith((ref) => db),
-          apiServiceProvider.overrideWithValue(apiA),
-          socketServiceProvider.overrideWithValue(null),
-        ],
-      );
-      addTearDown(container.dispose);
-      container.read(openWebUiDatabaseAccessProvider.notifier).open();
-      final aMessages = <ChatMessage>[
-        _streamingAssistant(assistantId, 'A direct bytes'),
-      ];
-      container
-          .read(activeConversationProvider.notifier)
-          .set(
-            _conversation(
-              chatId,
-              aMessages,
-              ChatStorageKind.openWebUi,
-              backend: kDirectTransport,
+          // A write to A's database after B's read, then one to B's: B's is
+          // shown, A's never is.
+          worker.holding = false;
+          await lateWriteToA('later A database bytes');
+          final bWritten = Completer<void>();
+          final sub = container.listen(chatMessagesProvider, (_, next) {
+            if (next.any((m) => m.content == 'B later bytes') &&
+                !bWritten.isCompleted) {
+              bWritten.complete();
+            }
+          });
+          addTearDown(sub.close);
+          await dbB.messagesDao.upsertLocalEcho(
+            MessageRowData(
+              id: assistantId,
+              chatId: chatId,
+              role: 'assistant',
+              content: 'B later bytes',
+              createdAt: 3,
+              orderIndex: 1,
+              payload: const <String, dynamic>{
+                'id': assistantId,
+                'role': 'assistant',
+                'content': 'B later bytes',
+                'timestamp': 3,
+                'done': true,
+              },
             ),
           );
-      container.read(chatMessagesProvider);
-      final notifier = container.read(chatMessagesProvider.notifier);
-      var transportDisposals = 0;
-      notifier.setSocketSubscriptions(assistantId, <void Function()>[
-        () => transportDisposals++,
-      ]);
+          await bWritten.future;
 
-      final bMessages = <ChatMessage>[
-        _streamingAssistant(assistantId, 'B exact bytes'),
-      ];
-      container
-          .read(activeConversationProvider.notifier)
-          .set(
-            _conversation(
-              chatId,
-              bMessages,
-              ChatStorageKind.openWebUi,
-              backend: kDirectTransport,
-            ),
-          );
-      container.updateOverrides([
-        appDatabaseProvider.overrideWith((ref) => dbB),
-        apiServiceProvider.overrideWithValue(apiB),
-        socketServiceProvider.overrideWithValue(null),
-      ]);
-      await Future<void>.delayed(Duration.zero);
-
-      await db.messagesDao.upsertLocalEcho(
-        MessageRowData(
-          id: assistantId,
-          chatId: chatId,
-          role: 'assistant',
-          content: 'late A direct bytes',
-          createdAt: 2,
-          orderIndex: 1,
-          payload: const <String, dynamic>{
-            'id': assistantId,
-            'role': 'assistant',
-            'content': 'late A direct bytes',
-            'timestamp': 2,
-            'done': true,
-          },
-        ),
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-
-      check(transportDisposals).equals(1);
-      check(
-        container
-            .read(chatMessagesProvider)
-            .every((message) => message.content != 'late A direct bytes'),
-      ).isTrue();
-      check(container.read(activeConversationProvider)!.messages.single.content)
-          .equals('B exact bytes');
-    },
-  );
+          check(transportDisposals).equals(1);
+          check(shown)
+            ..not((it) => it.contains('late A database bytes'))
+            ..not((it) => it.contains('later A database bytes'));
+          check(container.read(chatMessagesProvider).map((m) => m.content))
+              .deepEquals(['B later bytes']);
+        });
+      }
+    }
+  });
 
   test(
     'pull fallback never crosses into the API selected after its await',
