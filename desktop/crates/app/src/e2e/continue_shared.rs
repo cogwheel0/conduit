@@ -243,14 +243,46 @@ async fn scenario(
     made.push(cx.update(open_id));
 
     // A server no account is on: offered the browser, declined; nothing
-    // opens and the chat shown stays.
+    // opens and the chat shown stays. Every sheet from here to the end of
+    // the pass is declined, so a late one can never open the browser.
     let shown_before = cx.update(open_id);
     cx.update(|cx| cx.set_global(AutoAnswer(Some(false))));
-    cx.update(|cx| {
-        crate::views::shared_link::open("https://glaze.example.invalid/s/p1".into(), false, cx)
-    });
-    settle(cx, 1500).await;
-    cx.update(|cx| cx.set_global(AutoAnswer(Some(true))));
+    let elsewhere = "https://glaze.example.invalid/s/p1";
+    cx.update(|cx| crate::views::shared_link::open(elsewhere.into(), false, cx));
+    let answered: std::rc::Rc<std::cell::RefCell<Option<Option<crate::views::shared_link::Plan>>>> =
+        Default::default();
+    {
+        let answered = answered.clone();
+        let stores = cx.update(|cx| cx.global::<AppState>().stores.clone());
+        cx.update(|cx| {
+            crate::views::shared_link::resolve(
+                &stores,
+                elsewhere.into(),
+                false,
+                move |plan, _| *answered.borrow_mut() = Some(plan),
+                cx,
+            )
+        });
+    }
+    let heard = {
+        let answered = answered.clone();
+        wait_until(cx, Duration::from_secs(30), move |_| {
+            answered.borrow().is_some()
+        })
+        .await
+    };
+    settle(cx, 500).await;
+    pass &= ok(
+        "a link for a server with no account is offered the browser",
+        heard
+            && matches!(
+                answered.borrow().clone().flatten(),
+                Some(crate::views::shared_link::Plan::Browser {
+                    no_account: true,
+                    ..
+                })
+            ),
+    );
     pass &= ok(
         "a link for a server with no account opens nothing here",
         cx.update(open_id) == shown_before,

@@ -389,12 +389,14 @@ impl AnswerActions {
             available.push(A::EditAnswer);
         }
         // Open WebUI's Continue Response: the chat's last answer, once it
-        // has finished, in a chat that offers it (as the core decides).
+        // has finished, in a chat that offers it (as the core decides). An
+        // earlier sibling shown is the chat's current answer too.
+        let shown_current = kept || !item.siblings.is_empty();
         if ab.continue_response
             && flags.can_regenerate()
             && stored
             && item.last_answer
-            && kept
+            && shown_current
             && error.is_none()
             && item.columns.len() <= 1
             && !answer_markdown(item).trim().is_empty()
@@ -3406,6 +3408,19 @@ mod activity_tests {
             ..last.clone()
         };
         assert!(!offers(&earlier, &flags));
+        // An earlier sibling shown is the chat's current answer: offered.
+        // An older local version shown (no sibling) is not.
+        let sibling = RowItem {
+            version: Some((1, 2)),
+            siblings: vec!["a0".into(), "a1".into()],
+            ..last.clone()
+        };
+        assert!(offers(&sibling, &flags));
+        let version = RowItem {
+            version: Some((1, 2)),
+            ..last.clone()
+        };
+        assert!(!offers(&version, &flags));
         let writing = RowItem {
             streaming: true,
             stored: false,

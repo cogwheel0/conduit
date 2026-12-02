@@ -292,6 +292,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// next, and its database is never used after that.
   final Set<Future<void>> _syncing = <Future<void>>{};
 
+  /// Continuations not yet started, by the chat id each was asked for.
+  final Map<String, _ContinueAsk> _continueAsks = <String, _ContinueAsk>{};
+
   /// Coalescing window for `turn.delta`: a 60 Hz ceiling. A fast model emits
   /// tokens far quicker than that, and every extra frame costs a JSON
   /// encode, a socket write and a markdown parse for text nobody can read at
@@ -1165,66 +1168,95 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// windows see it stream again where it is, and a Stop ends it there.
   Future<SendTurnAccepted> continueAnswer(ContinueTurn request) async {
     final account = AccountScope.capture(_container);
-    if (_moved(request.chatId) case final moved?) {
-      request = request.copyWith(chatId: await moved);
-    }
-    _refuseTemporary(request.chatId);
-    final session = await _sessionFor(request.chatId, account: account);
-    _Claim? claim;
-    try {
-      claim = await _requireIdle(session);
-      final answer = continuableAnswer(
-        session.scope.messages,
-        request.messageId,
-      );
-      if (answer == null) {
-        final known = session.scope.messages.any(
-          (message) => message.id == request.messageId,
-        );
-        throw RpcError(
-          code: known
-              ? ConduitErrorCodes.invalidParams
-              : ConduitErrorCodes.notFound,
-          debugMessage: known
-              ? 'only the last finished answer can be continued'
-              : 'no such message in that conversation',
-        );
-      }
-      final conversation = session.scope.conversation;
-      final offered = conversation == null
-          ? null
-          : await chatActionAvailability(
-              session.scope.container,
-              conversation,
-            );
-      if (offered == null || !offered.continueResponse) {
+    // A Stop from here on is kept: one that comes before the turn has
+    // started (its chat opening, the idle wait, the model lookup) still
+    // keeps the request from going out.
+    final ask = _ContinueAsk();
+    final asked = <String>{request.chatId};
+    _continueAsks[request.chatId] = ask;
+    void requireGoing() {
+      if (ask.stopped) {
         throw const RpcError(
-          code: ConduitErrorCodes.unsupported,
-          debugMessage: 'this chat does not continue an answer',
+          code: ConduitErrorCodes.conflict,
+          args: <String, String>{'reason': 'stopped'},
+          debugMessage: 'the continuation was stopped before it went out',
         );
       }
-      final model = await _resolveModel(continuedAnswerModelId(answer));
-      await _requireBackendFor(model);
-      return await _run(
-        session,
-        account: account,
-        refuseIfBusy: true,
-        modelId: model.id,
-        userMessageId: null,
-        assistantMessageId: request.messageId,
-        continues: true,
-        start: (_) {
-          final pending = session.pending;
-          return continueOpenWebUiAnswer(
-            session.scope.container,
-            request.messageId,
-            stopped: () => pending?.dropped ?? false,
+    }
+
+    try {
+      if (_moved(request.chatId) case final moved?) {
+        request = request.copyWith(chatId: await moved);
+        asked.add(request.chatId);
+        _continueAsks[request.chatId] = ask;
+      }
+      _refuseTemporary(request.chatId);
+      final session = await _sessionFor(request.chatId, account: account);
+      _Claim? claim;
+      try {
+        requireGoing();
+        claim = await _requireIdle(session);
+        requireGoing();
+        final answer = continuableAnswer(
+          session.scope.messages,
+          request.messageId,
+        );
+        if (answer == null) {
+          final known = session.scope.messages.any(
+            (message) => message.id == request.messageId,
           );
-        },
-      );
+          throw RpcError(
+            code: known
+                ? ConduitErrorCodes.invalidParams
+                : ConduitErrorCodes.notFound,
+            debugMessage: known
+                ? 'only the last finished answer can be continued'
+                : 'no such message in that conversation',
+          );
+        }
+        final conversation = session.scope.conversation;
+        final offered = conversation == null
+            ? null
+            : await chatActionAvailability(
+                session.scope.container,
+                conversation,
+              );
+        requireGoing();
+        if (offered == null || !offered.continueResponse) {
+          throw const RpcError(
+            code: ConduitErrorCodes.unsupported,
+            debugMessage: 'this chat does not continue an answer',
+          );
+        }
+        final model = await _resolveModel(continuedAnswerModelId(answer));
+        requireGoing();
+        await _requireBackendFor(model);
+        requireGoing();
+        return await _run(
+          session,
+          account: account,
+          refuseIfBusy: true,
+          modelId: model.id,
+          userMessageId: null,
+          assistantMessageId: request.messageId,
+          continues: true,
+          start: (_) {
+            final pending = session.pending;
+            return continueOpenWebUiAnswer(
+              session.scope.container,
+              request.messageId,
+              stopped: () => ask.stopped || (pending?.dropped ?? false),
+            );
+          },
+        );
+      } finally {
+        claim?.end();
+        _release(session);
+      }
     } finally {
-      claim?.end();
-      _release(session);
+      for (final id in asked) {
+        if (identical(_continueAsks[id], ask)) _continueAsks.remove(id);
+      }
     }
   }
 
@@ -2122,9 +2154,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // The account the Stop was asked under: a stranded answer is read before
     // it is stopped, and nothing is stopped once another account is in charge.
     final account = AccountScope.capture(_container);
+    // A continuation still on its way to its turn: it sends nothing.
+    _continueAsks[chatId]?.stopped = true;
     if (_moved(chatId) case final moved?) {
       try {
         chatId = await moved;
+        _continueAsks[chatId]?.stopped = true;
       } on RpcError {
         // Another account in charge: nothing of the asker's to stop.
         return;
@@ -5724,6 +5759,12 @@ final class _SessionHolds implements ChatTurnHostHolds {
         session.saving ||
         (!ownPending && session.claims > 0);
   }
+}
+
+/// A `turns.continue` from its arrival until its turn has started: a Stop
+/// meanwhile marks it ([TurnsService.stop]).
+final class _ContinueAsk {
+  bool stopped = false;
 }
 
 final class _PendingTurn {

@@ -113,19 +113,17 @@ pub fn open(url: String, clicked: bool, cx: &mut App) {
     let Some(stores) = cx.try_global::<crate::AppState>().map(|s| s.stores.clone()) else {
         return;
     };
-    let call = stores
-        .connection
-        .read(cx)
-        .rpc()
-        .call::<methods::ChatsOpenShared>(&SharedLinkRef { url: url.clone() });
-    cx.spawn(async move |cx: &mut AsyncApp| {
-        let result = call.await;
-        if let Err(e) = &result {
-            log::warn!("chats.openShared: {e}");
-        }
-        cx.update(|cx| {
+    let toasts = stores.clone();
+    resolve(
+        &stores,
+        url.clone(),
+        clicked,
+        move |plan, cx| {
+            let Some(plan) = plan else {
+                return;
+            };
             let l = cx.l10n().clone();
-            match clicked_plan(plan(result, &l), clicked) {
+            match plan {
                 Plan::Open(id) => {
                     crate::desktop::open_request(
                         crate::shell::deep_link::OpenRequest::Chat { id },
@@ -145,9 +143,43 @@ pub fn open(url: String, clicked: bool, cx: &mut App) {
                         present_sheet(window, spec, cx).detach();
                     });
                 }
-                Plan::Failed => toast(&stores, l.desktop_action_failed(), cx),
+                Plan::Failed => toast(&toasts, l.desktop_action_failed(), cx),
                 Plan::Web => crate::views::chat::markdown::open_web_link(&url, cx),
             }
+        },
+        cx,
+    );
+}
+
+/// Asks the daemon about `url` and hands `done` what to do with its answer
+/// ([`clicked_plan`]): none once another account is in charge than the one
+/// the link was opened under, whose chat, sheet or notice it would be.
+pub fn resolve(
+    stores: &Stores,
+    url: String,
+    clicked: bool,
+    done: impl FnOnce(Option<Plan>, &mut App) + 'static,
+    cx: &mut App,
+) {
+    let call = stores
+        .connection
+        .read(cx)
+        .rpc()
+        .call::<methods::ChatsOpenShared>(&SharedLinkRef { url });
+    let stores = stores.clone();
+    let asked = stores.accounts.read(cx).scope_key();
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let result = call.await;
+        if let Err(e) = &result {
+            log::warn!("chats.openShared: {e}");
+        }
+        cx.update(|cx| {
+            if stores.accounts.read(cx).scope_key() != asked {
+                done(None, cx);
+                return;
+            }
+            let l = cx.l10n().clone();
+            done(Some(clicked_plan(plan(result, &l), clicked)), cx);
         });
     })
     .detach();
@@ -333,6 +365,67 @@ mod tests {
         held.release();
         cx.run_until_parked();
         assert_eq!(*opened.borrow(), vec![Some("c9".to_string()), None]);
+    }
+
+    /// A shared link's answer that comes once another account is in charge
+    /// is that account's no more: nothing opens and no sheet shows.
+    #[gpui_kit::test]
+    fn a_link_answered_after_an_account_change_does_nothing(cx: &mut gpui_kit::TestAppContext) {
+        use std::{cell::RefCell, rc::Rc};
+
+        use crate::stores::accounts::tests::{account, list};
+        use crate::stores::rpc::fake::FakeDaemon;
+
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsOpenShared>(SharedLinkOpened {
+            outcome: SharedLinkOutcome::Opened,
+            chat_id: Some("shared:p1".into()),
+            account_id: None,
+            server: Some("chat.example.com".into()),
+        });
+        let scratch =
+            std::env::temp_dir().join(format!("conduit-shared-open-{}", std::process::id()));
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        stores.accounts.update(cx, |a, cx| {
+            a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
+        });
+        let plans: Rc<RefCell<Vec<Option<Plan>>>> = Rc::default();
+        let start = |cx: &mut gpui_kit::TestAppContext| {
+            let plans = plans.clone();
+            cx.update(|cx| {
+                resolve(
+                    &stores,
+                    "https://chat.example.com/s/p1".into(),
+                    false,
+                    move |plan, _| plans.borrow_mut().push(plan),
+                    cx,
+                )
+            });
+        };
+
+        start(cx);
+        cx.run_until_parked();
+        let held = daemon.hold::<methods::ChatsOpenShared>();
+        start(cx);
+        cx.run_until_parked();
+        stores.accounts.update(cx, |a, cx| {
+            a.adopt(
+                list(vec![
+                    account("a", "Avery", false, true),
+                    account("b", "Blair", true, true),
+                ]),
+                cx,
+            )
+        });
+        held.release();
+        cx.run_until_parked();
+        assert_eq!(
+            *plans.borrow(),
+            vec![Some(Plan::Open("shared:p1".into())), None]
+        );
     }
 
     /// A link clicked in a chat still opens when nothing here can show it:
