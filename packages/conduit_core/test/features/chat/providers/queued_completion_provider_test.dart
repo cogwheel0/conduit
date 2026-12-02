@@ -255,6 +255,37 @@ void main() {
     ).contains(update);
   });
 
+  test('Retry read before an answer\'s blocker was refused for its gone '
+      'parent leaves the blocker parked', () async {
+    const chatId = 'c1';
+    final blocker = await enqueueCompletion(chatId, 'a0');
+    await enqueueCompletion(chatId, 'a1');
+    await db.outboxDao.markParked(blocker, error: 'Bad request');
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWith((ref) => db),
+        isOnlineProvider.overrideWith((ref) => true),
+        syncEngineProvider.overrideWith(_NoopSyncEngine.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(activeConversationProvider.notifier).set(conv(chatId));
+    final info = await firstInfo(container, 'a1');
+    check(info)
+        .isNotNull()
+        .has((i) => i.blockedBySeq, 'blockedBySeq')
+        .equals(blocker);
+    await db.outboxDao.markParked(blocker, error: kStaleParentError);
+
+    final actions = container.read(queuedCompletionActionsProvider);
+    await actions.retry(info!);
+    await actions.retryWithoutReasoningEffort(info);
+
+    final op = await db.outboxDao.opBySeq(blocker);
+    check(op?.status).equals(OutboxStatus.failed);
+    check(op?.lastError).equals(kStaleParentError);
+  });
+
   test('Retry read before the server refused a request for its gone parent '
       'does not send it again', () async {
     const chatId = 'c1';

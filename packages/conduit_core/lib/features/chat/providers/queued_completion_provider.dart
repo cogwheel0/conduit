@@ -501,18 +501,7 @@ class QueuedCompletionActions {
       database: db,
       mutation: () async {
         if (await _parentGone(db, info.seq)) return false;
-        final now = _ref.read(syncClockProvider).nowEpochSeconds();
-        // The op that holds the answer up goes first, or the answer stays
-        // behind it. Each re-arm touches the op only in the state it names.
-        if (info.blockedBySeq case final blocker?) {
-          await db.outboxDao.requeueParked(blocker, nowEpochSeconds: now);
-          await db.outboxDao.retryPendingNow(blocker, nowEpochSeconds: now);
-        }
-        if (info.phase == QueuedCompletionPhase.failed) {
-          await db.outboxDao.requeueParked(info.seq, nowEpochSeconds: now);
-        } else {
-          await db.outboxDao.retryPendingNow(info.seq, nowEpochSeconds: now);
-        }
+        await _rearm(db, info);
         return true;
       },
       afterCommit: () async {
@@ -521,6 +510,23 @@ class QueuedCompletionActions {
       },
     );
     if (!result.committed) return;
+  }
+
+  /// Re-arms [info]'s request, and first the op that holds it up: neither
+  /// one refused, as stored now, for a gone parent (sent again it would be
+  /// refused again). Each re-arm touches the op only in the state it names.
+  Future<void> _rearm(AppDatabase db, QueuedCompletionInfo info) async {
+    final now = _ref.read(syncClockProvider).nowEpochSeconds();
+    if (info.blockedBySeq case final blocker?) {
+      if (await _parentGone(db, blocker)) return;
+      await db.outboxDao.requeueParked(blocker, nowEpochSeconds: now);
+      await db.outboxDao.retryPendingNow(blocker, nowEpochSeconds: now);
+    }
+    if (info.phase == QueuedCompletionPhase.failed) {
+      await db.outboxDao.requeueParked(info.seq, nowEpochSeconds: now);
+    } else {
+      await db.outboxDao.retryPendingNow(info.seq, nowEpochSeconds: now);
+    }
   }
 
   /// Manual retry without the frozen `reasoning_effort` (issue #779
@@ -546,18 +552,7 @@ class QueuedCompletionActions {
         )) {
           return false;
         }
-        final now = _ref.read(syncClockProvider).nowEpochSeconds();
-        // The op that holds the answer up goes first, or the answer stays
-        // behind it. Each re-arm touches the op only in the state it names.
-        if (info.blockedBySeq case final blocker?) {
-          await db.outboxDao.requeueParked(blocker, nowEpochSeconds: now);
-          await db.outboxDao.retryPendingNow(blocker, nowEpochSeconds: now);
-        }
-        if (info.phase == QueuedCompletionPhase.failed) {
-          await db.outboxDao.requeueParked(info.seq, nowEpochSeconds: now);
-        } else {
-          await db.outboxDao.retryPendingNow(info.seq, nowEpochSeconds: now);
-        }
+        await _rearm(db, info);
         return true;
       },
       afterCommit: () async {

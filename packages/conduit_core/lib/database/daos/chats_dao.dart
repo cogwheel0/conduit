@@ -1048,7 +1048,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       for (final m in server.messages) m.id: m,
     };
     final order = [for (final m in server.messages) m.id];
-    String? current = server.chat.currentMessageId;
+    // What the copy shows stays current, also where it named nothing and the
+    // kept turns would have changed what is recovered.
+    String? current = shown;
     final parentsTouched = <String>{};
     for (final m in chatRowsFromDb(row, kept).messages) {
       // A first question kept beside a history the server holds follows
@@ -1104,7 +1106,11 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       historyHadMessages: true,
       historyHadCurrentId:
           server.historyHadCurrentId || current != c.currentMessageId,
-      historyExtra: server.historyExtra,
+      // A current id kept as it came (not a string) would stand in for the
+      // one set here.
+      historyExtra: current == c.currentMessageId
+          ? server.historyExtra
+          : ({...server.historyExtra}..remove('currentId')),
     );
   }
 
@@ -1201,20 +1207,27 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         }
       }
       if (kept) continue;
-      final removed = await (delete(
+      // The words are kept first: a chat that can take no draft (deleted
+      // meanwhile) keeps its request too, rather than lose both.
+      if (turn.words.trim().isNotEmpty) {
+        final drafts = attachedDatabase.composerDraftsDao;
+        final draft = (await drafts.readDraft('chat', chatId))?.content ?? '';
+        try {
+          await drafts.saveDraft(
+            scope: 'chat',
+            chatId: chatId,
+            content: draft.trim().isEmpty
+                ? turn.words
+                : '${draft.trimRight()}\n\n${turn.words}',
+            updatedAt: DateTime.now().millisecondsSinceEpoch,
+          );
+        } on StateError {
+          continue;
+        }
+      }
+      await (delete(
         _outboxDao.outboxOps,
       )..where((t) => t.seq.equals(seq))).go();
-      if (removed == 0 || turn.words.trim().isEmpty) continue;
-      final drafts = attachedDatabase.composerDraftsDao;
-      final draft = (await drafts.readDraft('chat', chatId))?.content ?? '';
-      await drafts.saveDraft(
-        scope: 'chat',
-        chatId: chatId,
-        content: draft.trim().isEmpty
-            ? turn.words
-            : '${draft.trimRight()}\n\n${turn.words}',
-        updatedAt: DateTime.now().millisecondsSinceEpoch,
-      );
     }
   }
 

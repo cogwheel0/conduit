@@ -956,6 +956,65 @@ void main() {
       });
     }
 
+    test('a copy naming no current message keeps showing what it shows when '
+        'a kept turn sits on another branch', () async {
+      server.seedChat(
+        id: 'chat-1',
+        blob: blobFor('chat-1', messageCount: 4),
+        createdAt: 100,
+        updatedAt: 150,
+      );
+      await pull.pullChat('chat-1');
+      // After the first answer, beside the second question; newer than all.
+      await queueTurn('chat-1-m2');
+      final four = blobFor('chat-1', messageCount: 4);
+      server.seedChat(
+        id: 'chat-1',
+        blob: {
+          ...four,
+          'history': {'messages': (four['history'] as Map)['messages']},
+        },
+        createdAt: 100,
+        updatedAt: 160,
+      );
+
+      final pulled = await pull.pullChat('chat-1');
+
+      check([for (final m in pulled!.messages) m.id])
+          .deepEquals(['chat-1-m1', 'chat-1-m2', 'chat-1-m3', 'chat-1-m4']);
+    });
+
+    test('a current id kept as it came, not a string, gives way to the one '
+        'the merge sets', () async {
+      server.seedChat(
+        id: 'chat-1',
+        blob: blobFor('chat-1'),
+        createdAt: 100,
+        updatedAt: 150,
+      );
+      await pull.pullChat('chat-1');
+      await queueTurn('chat-1-m2');
+      final two = blobFor('chat-1');
+      server.seedChat(
+        id: 'chat-1',
+        blob: {
+          ...two,
+          'history': {
+            'messages': (two['history'] as Map)['messages'],
+            'currentId': 42,
+          },
+        },
+        createdAt: 100,
+        updatedAt: 160,
+      );
+
+      final pulled = await pull.pullChat('chat-1');
+
+      check([for (final m in pulled!.messages) m.id])
+          .deepEquals(['chat-1-m1', 'chat-1-m2', 'qq', 'qa']);
+      check(((await storedBlob())['history'] as Map)['currentId']).equals('qa');
+    });
+
     test('a copy naming no current message: the turn follows the message '
         'it shows, not the start', () async {
       server.seedChat(
