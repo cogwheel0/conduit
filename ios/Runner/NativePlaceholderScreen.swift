@@ -1,7 +1,7 @@
-// Debug builds only: a placeholder that proves the way into a native screen
-// and back to Flutter. Its English labels are debug text, not app strings,
-// and chat titles are shown, never logged.
-#if DEBUG
+// Debug builds with native screens only: a placeholder that proves the way
+// into a native screen and back to Flutter. Its English labels are debug
+// text, not app strings, and chat titles are shown, never logged.
+#if DEBUG && CONDUIT_NATIVE_SCREENS
   import ConduitProtocol
   import ConduitStrings
   import ConduitTheme
@@ -108,7 +108,7 @@
       guard connection != nil else { return "No client: the protocol probe is not attached" }
       switch state {
       case .idle: return "Not started"
-      case .waiting: return "Waiting for the host (CONDUIT_PROTOCOL_HOST=true?)"
+      case .waiting: return "Waiting for the host (CONDUIT_NATIVE_SCREENS=true?)"
       case .opening: return "Opening"
       case .connected: return "Connected"
       case .disconnected(let reason): return "Disconnected: \(Self.name(reason))"

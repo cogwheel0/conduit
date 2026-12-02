@@ -29,12 +29,14 @@ void main() {
   late List<Conversation> listed;
   late List<String> opened;
   late int gone;
+  late int fellBack;
 
   setUp(() {
     api = _MockScreenApi();
     listed = [_chat('chat-ebb'), _chat('chat-flood')];
     opened = [];
     gone = 0;
+    fellBack = 0;
   });
 
   Future<NativeScreenOutcome> present() => NativeScreens(api: api).present(
@@ -43,6 +45,7 @@ void main() {
     resolveChat: (id) => listed.where((chat) => chat.id == id).firstOrNull,
     openChat: (chat) async => opened.add(chat.id),
     cannotOpen: () => gone++,
+    orElse: () async => fellBack++,
   );
 
   void answer(PlatformNativeScreenExit exit, {String? chatId}) {
@@ -66,6 +69,7 @@ void main() {
         .equals('chat-flood');
     check(opened).deepEquals(['chat-flood']);
     check(gone).equals(0);
+    check(fellBack).equals(0);
   });
 
   test('a chat that cannot open once the screen has gone opens nothing '
@@ -95,6 +99,7 @@ void main() {
 
       check(opened).isEmpty();
       check(gone).equals(0);
+      check(fellBack).equals(0);
     },
   );
 
@@ -142,18 +147,18 @@ void main() {
     ]);
   });
 
-  test(
-    'a build without the screen, or no platform side, is unavailable',
-    () async {
-      answer(PlatformNativeScreenExit.unavailable);
-      check(await present()).isA<NativeScreenUnavailable>();
+  test('a build without the screen, or no platform side, is unavailable, '
+      'and the Flutter screen opens instead', () async {
+    answer(PlatformNativeScreenExit.unavailable);
+    check(await present()).isA<NativeScreenUnavailable>();
+    check(fellBack).equals(1);
 
-      when(() => api.present(any()))
-          .thenThrow(PlatformException(code: 'channel-error'));
-      check(await present()).isA<NativeScreenUnavailable>();
+    when(() => api.present(any()))
+        .thenThrow(PlatformException(code: 'channel-error'));
+    check(await present()).isA<NativeScreenUnavailable>();
+    check(fellBack).equals(2);
 
-      check(opened).isEmpty();
-      check(gone).equals(0);
-    },
-  );
+    check(opened).isEmpty();
+    check(gone).equals(0);
+  });
 }
