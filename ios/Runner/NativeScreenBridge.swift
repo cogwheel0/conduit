@@ -99,6 +99,13 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
           MainActor.assumeIsolated { self?.send(activation) }
         }
       }
+      // Flutter stopped following its own lifecycle when it asked for the
+      // screen: a change since then came before these observers.
+      switch scene.activationState {
+      case .foregroundActive: send(.foregroundActive)
+      case .foregroundInactive: send(.foregroundInactive)
+      default: send(.background)
+      }
     }
 
     private func send(_ activation: PlatformSceneActivation) {
