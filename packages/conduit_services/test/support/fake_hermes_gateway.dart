@@ -168,7 +168,11 @@ final class FakeHermesGateway {
         'jsonrpc': '2.0',
         'id': id,
         if (result is FakeRpcRefusal)
-          'error': {'code': result.code, 'message': result.message}
+          'error': {
+            'code': result.code,
+            'message': result.message,
+            'data': ?result.data,
+          }
         else
           'result': result,
       }),
@@ -183,8 +187,11 @@ final class FakeHermesGateway {
 
 /// An answer that is Hermes's JSON-RPC error, not a result.
 final class FakeRpcRefusal {
-  const FakeRpcRefusal(this.code, this.message);
+  const FakeRpcRefusal(this.code, this.message, [this.data]);
 
   final int code;
   final String message;
+
+  /// The error's `data` (a session authority names its `reason` there).
+  final Map<String, Object?>? data;
 }

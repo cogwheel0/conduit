@@ -1496,6 +1496,14 @@ class RpcSession {
       (r) => _need(_hermesCards).dismiss(r),
     );
     _on(
+      ConduitMethodSpecs.hermesWorkEditQueued,
+      (r) => _need(_hermesCards).editQueued(r),
+    );
+    _on(
+      ConduitMethodSpecs.hermesWorkRemoveQueued,
+      (r) => _need(_hermesCards).removeQueued(r),
+    );
+    _on(
       ConduitMethodSpecs.hermesContextGet,
       (r) => _need(_hermesCards).context(r),
     );

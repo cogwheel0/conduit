@@ -12,6 +12,8 @@ import 'package:conduit_core/features/hermes/models/hermes_background_work.dart'
 import 'package:conduit_core/features/hermes/models/hermes_clarify_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_context_usage.dart'
     as core;
+import 'package:conduit_core/features/hermes/models/hermes_queued_turn.dart'
+    as core;
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart'
     show HermesDecisionKind;
 import 'package:conduit_core/features/hermes/models/hermes_side_task.dart'
@@ -31,6 +33,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'event_bus.dart';
+import 'hermes_connection.dart';
 import 'hermes_service.dart' show hermesSessionOf;
 import 'ui_requests_service.dart';
 
@@ -56,6 +59,11 @@ typedef ScopeRelease = void Function(String chatId);
 ///   `hermes.decisions.answer` through the core's [answerHermesDecision],
 ///   which waits for Hermes to take it. A question that goes away (answered
 ///   elsewhere, expired) settles its card.
+/// * **Queue** (`hermes.work.editQueued`, `hermes.work.removeQueued`): the
+///   turns waiting behind the running one come with the work, as the
+///   gateway lists them ([HermesDesktopQueue]); nothing is kept here in
+///   their place. An edit or a removal answers with what the gateway did,
+///   and is refused once another Hermes connection is in use.
 final class HermesCardsService {
   HermesCardsService(
     this._container,
@@ -63,15 +71,18 @@ final class HermesCardsService {
     required ScopeHold hold,
     required ScopeRelease release,
     UiRequestsService? uiRequests,
+    HermesConnectionKey? connection,
   }) : _hold = hold,
        _release = release,
-       _uiRequests = uiRequests;
+       _uiRequests = uiRequests,
+       _connection = connection ?? HermesConnectionKey(_container);
 
   final ProviderContainer _container;
   final EventBus _events;
   final ScopeHold _hold;
   final ScopeRelease _release;
   final UiRequestsService? _uiRequests;
+  final HermesConnectionKey _connection;
 
   // ---------------------------------------------------------------------------
   // hermes.work.*
@@ -124,11 +135,20 @@ final class HermesCardsService {
       // connection change replaces.
       void followSideTasks(HermesBackendService? service) {
         unawaited(watch.sideTasks?.cancel());
+        unawaited(watch.queueChanges?.cancel());
         watch.sideTasks = null;
+        watch.queueChanges = null;
+        watch.queueSettled = null;
         final sessionId = hermesSessionOf(chatId);
         if (service is HermesDesktopApiService && sessionId != null) {
           watch.sideTasks = service.sideTaskChanges.listen((changed) {
             if (service.isSameChat(sessionId, changed)) _changed(watch);
+          });
+          watch.queueChanges = service.queueChanges.listen((changed) {
+            if (!service.isSameChat(sessionId, changed)) return;
+            // Changed, or to be read again (the socket went).
+            watch.queueSettled = null;
+            _changed(watch);
           });
         }
       }
@@ -194,6 +214,7 @@ final class HermesCardsService {
     }
     watch.output?.close();
     unawaited(watch.sideTasks?.cancel());
+    unawaited(watch.queueChanges?.cancel());
     watch.closed = true;
     _release(watch.chatId);
   }
@@ -233,6 +254,40 @@ final class HermesCardsService {
     });
   }
 
+  /// Reads the chat's queue from the gateway when it is not listed on the
+  /// socket in use, once per change: a gateway that lists no queues, or a
+  /// read that failed, is not asked again until the queue or the
+  /// connection changes.
+  void _readQueue(_Watch watch, HermesBackendService? service) {
+    final sessionId = hermesSessionOf(watch.chatId);
+    if (service is! HermesDesktopApiService ||
+        sessionId == null ||
+        watch.closed ||
+        identical(watch.queueSettled, service) ||
+        identical(watch.queueReading, service) ||
+        service.queuedTurnsFor(sessionId) != null) {
+      return;
+    }
+    watch.queueReading = service;
+    unawaited(
+      service
+          .readQueue(sessionId)
+          .then<void>(
+            (_) {},
+            onError: (Object error) =>
+                DebugLogger.warning('queue-read-failed', scope: 'hermes/work'),
+          )
+          .whenComplete(() {
+            if (!identical(watch.queueReading, service)) return;
+            watch.queueReading = null;
+            if (service.queuedTurnsFor(sessionId) == null) {
+              watch.queueSettled = service;
+            }
+            _changed(watch);
+          }),
+    );
+  }
+
   HermesWork _snapshot(_Watch watch) {
     final container = watch.container;
     final work = container.read(hermesBackgroundWorkProvider);
@@ -247,6 +302,10 @@ final class HermesCardsService {
     final sideTasks = service is HermesDesktopApiService && sessionId != null
         ? service.sideTasksFor(sessionId)
         : const <core.HermesSideTask>[];
+    final queue = service is HermesDesktopApiService && sessionId != null
+        ? service.queuedTurnsFor(sessionId)
+        : null;
+    _readQueue(watch, service);
     return HermesWork(
       chatId: watch.chatId,
       loaded: work != null,
@@ -293,8 +352,89 @@ final class HermesCardsService {
       sideTasks: <HermesSideTaskDto>[
         for (final task in sideTasks) _sideTask(task),
       ],
+      queueListed: queue != null,
+      queue: <HermesQueuedTurnDto>[
+        for (final turn in queue ?? const <core.HermesQueuedTurn>[])
+          HermesQueuedTurnDto(
+            id: turn.id,
+            text: turn.text,
+            editable: turn.editable,
+          ),
+      ],
+      connection: queue != null ? _connection.current : null,
     );
   }
+
+  // ---------------------------------------------------------------------------
+  // hermes.work.editQueued, hermes.work.removeQueued
+  // ---------------------------------------------------------------------------
+
+  /// New words for a queued turn of [HermesQueuedTurnEdit.chatId].
+  Future<HermesQueueResult> editQueued(HermesQueuedTurnEdit request) async {
+    final text = request.text.trim();
+    if (text.isEmpty) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'a queued turn needs words',
+      );
+    }
+    final result = await _onConnection(
+      request.connection,
+      (service, sessionId) => service.editQueuedTurn(
+        sessionId,
+        request.turnId,
+        text,
+        submissionId: request.editId,
+      ),
+      request.chatId,
+    );
+    return HermesQueueResult(
+      outcome: _outcome(result.outcome),
+      editId: result.submissionId,
+    );
+  }
+
+  /// Takes a queued turn of [HermesQueuedTurnRef.chatId] out.
+  Future<HermesQueueResult> removeQueued(HermesQueuedTurnRef request) async {
+    final outcome = await _onConnection(
+      request.connection,
+      (service, sessionId) =>
+          service.removeQueuedTurn(sessionId, request.turnId),
+      request.chatId,
+    );
+    return HermesQueueResult(outcome: _outcome(outcome));
+  }
+
+  /// Runs [body] on the connection [asked] names (the one in use when it
+  /// names none), and refuses what it answered once another connection is
+  /// in use: that answer was another gateway's.
+  Future<T> _onConnection<T>(
+    String? asked,
+    Future<T> Function(HermesDesktopApiService service, String sessionId) body,
+    String chatId,
+  ) async {
+    _connection.require(asked);
+    final began = _connection.current;
+    final sessionId = _sessionOf(chatId);
+    final service = _desktop();
+    try {
+      final result = await _guard(() => body(service, sessionId));
+      _connection.stillCurrent(began);
+      return result;
+    } on RpcError {
+      _connection.stillCurrent(began);
+      rethrow;
+    }
+  }
+
+  static HermesQueueOutcome _outcome(core.HermesQueueOutcome outcome) =>
+      switch (outcome) {
+        core.HermesQueueOutcome.done => HermesQueueOutcome.done,
+        core.HermesQueueOutcome.started => HermesQueueOutcome.started,
+        core.HermesQueueOutcome.gone => HermesQueueOutcome.gone,
+        core.HermesQueueOutcome.unsupported => HermesQueueOutcome.unsupported,
+        core.HermesQueueOutcome.unknown => HermesQueueOutcome.unknown,
+      };
 
   static HermesSideTaskDto _sideTask(core.HermesSideTask task) =>
       HermesSideTaskDto(
@@ -926,6 +1066,15 @@ final class _Watch {
 
   /// The connection's side task changes, while it is a Desktop Gateway.
   StreamSubscription<String>? sideTasks;
+
+  /// The connection's queue changes, while it is a Desktop Gateway.
+  StreamSubscription<String>? queueChanges;
+
+  /// The connection whose queue read is out, and the one whose last read
+  /// listed nothing (an older gateway, or a failed read): not read again
+  /// until the queue or the connection changes.
+  Object? queueReading;
+  Object? queueSettled;
   HermesWork? last;
   bool scheduled = false;
   bool closed = false;
