@@ -8,7 +8,7 @@ import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/models/hermes_toolset.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
-    show kHermesModelSwitchKeptKey;
+    show kHermesModelSwitchKeptKey, kHermesRowIdMeta;
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/hermes/services/hermes_stream_parser.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -749,6 +749,11 @@ void main() {
       );
       check(replaced.first.content).equals('Summarize');
       check(chips(replaced.first)).deepEquals(['ferries.txt']);
+      // Each message remembers the row it was read from, whatever it shows.
+      check(
+        same.map((m) => m.metadata?[kHermesRowIdMeta]),
+      ).deepEquals([1, 2, 3]);
+
       // Its row on screen is the same row, repainted: an id names a place
       // in the chat, not an upload.
       check(

@@ -9,7 +9,6 @@
 library;
 
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
-import 'package:conduit_core/features/hermes/services/hermes_stored_prompt.dart';
 import 'package:conduit_core/models/chat_message.dart';
 
 /// Metadata key of the note a chat keeps where the user kept its model over
@@ -45,8 +44,18 @@ int? hermesTranscriptRowId(Map<String, dynamic> row) {
   return value is int && value > 0 ? value : null;
 }
 
+/// Where a message read from a session keeps its row's durable id
+/// ([hermesTranscriptRowId]), in its metadata.
+const String kHermesRowIdMeta = 'hermesRowId';
+
 /// The index in [transcript] of the row behind the user message
 /// [messages]`[index]`, or null when no row matches it for certain.
+///
+/// A message that was read from the session is the row it was read from,
+/// by that row's id ([kHermesRowIdMeta]), whatever either says now: the
+/// chat shows a prompt sent with files as its words, and the row holds what
+/// Hermes added. Without such a row (the message was never read, or was
+/// sent again since) the words decide, as below.
 ///
 /// [text] is the message as the transcript stores it, when the chat now
 /// shows something else (an edit replaces the text before it is sent).
@@ -71,6 +80,12 @@ int? hermesTranscriptUserRowIndex({
       if (hermesTranscriptUserContent(transcript[row]) != null) row,
   ];
   if (userRows.isEmpty) return null;
+  final readFrom = target.metadata?[kHermesRowIdMeta];
+  if (readFrom is int) {
+    for (final row in userRows) {
+      if (hermesTranscriptRowId(transcript[row]) == readFrom) return row;
+    }
+  }
   final userMessages = <int>[
     for (var message = 0; message < messages.length; message++)
       if (messages[message].role == 'user' &&
@@ -80,31 +95,15 @@ int? hermesTranscriptUserRowIndex({
   final ordinal = userMessages.indexOf(index);
   String typed(int message) =>
       message == index ? wanted : messages[message].content.trim();
-  bool withFiles(int message) =>
-      (messages[message].files?.isNotEmpty ?? false) ||
-      (messages[message].attachmentIds?.isNotEmpty ?? false);
-  // A stored turn as the chat shows it once read ([splitHermesStoredPrompt]):
-  // its words, with its files beside them. It is a shown turn of those
-  // words only when both hold files, or neither does.
-  bool sameWords(int message, int row, String text) {
-    final content = hermesTranscriptUserContent(transcript[row])!;
-    final read = splitHermesStoredPrompt(content.text);
-    return read.text.trim() == text &&
-        (read.files.isNotEmpty || content.hasImages) == withFiles(message);
-  }
+  String stored(int row) => hermesTranscriptUserContent(transcript[row])!.text;
 
   bool samePlace(int message, int row) {
     final content = hermesTranscriptUserContent(transcript[row])!;
     final text = typed(message);
-    if (text.isEmpty) {
-      return content.hasImages ||
-          content.text.isEmpty ||
-          sameWords(message, row, text);
-    }
+    if (text.isEmpty) return content.hasImages || content.text.isEmpty;
     // Hermes may keep more than was typed: an attached file's reference, or
     // a local document's block. Anything else is another turn.
     return content.text == text ||
-        sameWords(message, row, text) ||
         hermesStoredPromptWithoutReferences(content.text) == text;
   }
 
@@ -136,12 +135,11 @@ int? hermesTranscriptUserRowIndex({
   if (wanted.isEmpty || inPlaceOnly) return null;
   final onScreen = [
     for (final message in userMessages)
-      if (typed(message) == wanted && withFiles(message) == withFiles(index))
-        message,
+      if (typed(message) == wanted) message,
   ];
   final storedRows = [
     for (final row in userRows)
-      if (sameWords(index, row, wanted)) row,
+      if (stored(row) == wanted) row,
   ];
   if (storedRows.isEmpty || onScreen.length > storedRows.length) return null;
   if (onScreen.length == storedRows.length) {

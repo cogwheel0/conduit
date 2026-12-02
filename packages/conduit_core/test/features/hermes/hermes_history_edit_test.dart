@@ -874,7 +874,8 @@ void main() {
       }
 
       // A file sent by reference, and one sent alone, as Hermes stores
-      // them: the chat shows them as their words.
+      // them. The chat shows them as their words, so only the row each was
+      // read from tells which row is theirs.
       final files = [
         {
           'id': 1,
@@ -894,21 +895,47 @@ void main() {
               'ferry.txt (2 tokens)\n```\nNine.\n```',
         },
         {'id': 4, 'role': 'assistant', 'content': 'At nine.'},
-        {'id': 5, 'role': 'user', 'content': 'Thanks'},
+        // A legacy gateway's PDF: its text after the words, then its pages.
+        {
+          'id': 5,
+          'role': 'user',
+          'content':
+              'Explain\nQ3 revenue rose.\n'
+              '@image:/home/owl/.hermes/images/pdf_p1_ab.png',
+        },
+        {'id': 6, 'role': 'assistant', 'content': 'It rose.'},
+        {'id': 7, 'role': 'user', 'content': 'Thanks'},
       ];
       Map<String, dynamic> chip(String name) => {
         'type': 'file',
         'source': 'hermes_desktop_file',
         'name': name,
       };
+      ChatMessage readFrom(int row, ChatMessage message) =>
+          message.copyWith(metadata: {kHermesRowIdMeta: row});
       final shown = [
-        _message('a', 'user', 'Summarize').copyWith(files: [chip('tides.txt')]),
+        readFrom(
+          1,
+          _message('a', 'user', 'Summarize').copyWith(
+            files: [chip('tides.txt')],
+          ),
+        ),
         _message('b', 'assistant', 'Noon.'),
-        _message('c', 'user', '').copyWith(files: [chip('ferry.txt')]),
+        readFrom(
+          3,
+          _message('c', 'user', '').copyWith(files: [chip('ferry.txt')]),
+        ),
         _message('d', 'assistant', 'At nine.'),
-        _message('e', 'user', 'Thanks'),
+        readFrom(
+          5,
+          _message('e', 'user', 'Explain').copyWith(
+            files: [chip('report.pdf')],
+          ),
+        ),
+        _message('f', 'assistant', 'It rose.'),
+        readFrom(7, _message('g', 'user', 'Thanks')),
       ];
-      for (final (index, row) in [(0, 0), (2, 2), (4, 4)]) {
+      for (final (index, row) in [(0, 0), (2, 2), (4, 4), (6, 6)]) {
         check(
           because: 'message $index',
           hermesTranscriptUserRowIndex(
@@ -918,6 +945,40 @@ void main() {
           ),
         ).equals(row);
       }
+
+      // Another device removed the file turn and sent the same words with
+      // another file: the row this one was read from is gone, and the
+      // words alone do not make the new row its own.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: [
+            {
+              'id': 9,
+              'role': 'user',
+              'content':
+                  'Summarize\n@file:/home/owl/.hermes/attachments/ferries.txt',
+            },
+            {'id': 10, 'role': 'assistant', 'content': 'Noon.'},
+          ],
+          messages: shown.sublist(0, 2),
+          index: 0,
+        ),
+      ).isNull();
+
+      // Sent with a file and not read back yet: found once it is read, as
+      // before.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: files,
+          messages: [
+            _message('a', 'user', 'Summarize').copyWith(
+              files: [chip('tides.txt')],
+            ),
+            _message('b', 'assistant', 'Noon.'),
+          ],
+          index: 0,
+        ),
+      ).isNull();
     });
 
     test('an image turn is certain only with a text turn after it', () {

@@ -9,7 +9,11 @@ import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
 import 'package:conduit_core/features/hermes/utils/hermes_time_parsing.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
-    show hermesStoredPromptWithoutReferences, hermesUserTurnNeverSent;
+    show
+        hermesStoredPromptWithoutReferences,
+        hermesTranscriptRowId,
+        hermesUserTurnNeverSent,
+        kHermesRowIdMeta;
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
@@ -253,6 +257,7 @@ List<ChatMessage> hermesMessagesToChatMessages(
         'hermesRunId': runId,
       },
       'hermesSessionId': ?sessionId,
+      kHermesRowIdMeta: ?hermesTranscriptRowId(item),
       // Bound to the error it explains, as a live failure stores it.
       if (failure != null)
         kHermesErrorSurfaceMeta: {
