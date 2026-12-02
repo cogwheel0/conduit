@@ -2505,7 +2505,10 @@ impl ChatPane {
         cx: &mut Context<Self>,
     ) {
         use conduit_protocol::HermesQueueOutcome as Outcome;
-        let shown = self.hermes_shown(cx).is_some_and(|(id, _)| id == chat_id);
+        // On screen: not while another chat is shown, nor while this one is
+        // kept loaded behind another area's item or in a hidden window.
+        let shown =
+            self.chat_on_screen && self.hermes_shown(cx).is_some_and(|(id, _)| id == chat_id);
         // Cancelled while it was out: the user set it aside.
         let Some(edit) = self
             .hermes_queue_edits
@@ -2567,6 +2570,9 @@ impl ChatPane {
                 // turn is no longer queued.
                 _ => {}
             },
+            // The daemon's answer once another Hermes connection is in use
+            // (it refuses the call with this code): the edit was of that
+            // connection's turn, and goes with its queue.
             Err(e) if e.code == conduit_protocol::ErrorCode::SessionExpired => {
                 self.hermes_queue_edits.remove(chat_id);
             }
@@ -8897,6 +8903,29 @@ mod tests {
                     gpui_kit::Focusable::focus_handle(p.find_input.read(cx), cx).is_focused(window)
                 }),
                 "an answer for a chat not shown moved focus"
+            );
+
+            // The same while its chat is kept loaded behind another area's
+            // item (a note).
+            pane.update(vcx, |p, _| p.hermes_queue_edits.clear());
+            open_hermes_queue(&stores, &pane, serde_json::from_str(ONE_TURN).unwrap(), vcx);
+            let held = daemon.hold::<methods::HermesWorkEditQueued>();
+            edit_hermes_turn(&pane, "Morning ferry times", vcx);
+            stores.navigation.update(vcx, |n, cx| {
+                n.open_item(crate::stores::navigation::AreaItem::Note("n1".into()), cx)
+            });
+            vcx.run_until_parked();
+            pane.update_in(vcx, |p, window, cx| {
+                p.find_input.update(cx, |s, cx| s.focus(window, cx))
+            });
+            vcx.run_until_parked();
+            drop(held);
+            vcx.run_until_parked();
+            assert!(
+                pane.update_in(vcx, |p, window, cx| {
+                    gpui_kit::Focusable::focus_handle(p.find_input.read(cx), cx).is_focused(window)
+                }),
+                "an answer for a chat behind a note moved focus"
             );
         }
 
