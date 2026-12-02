@@ -9533,6 +9533,41 @@ void main() {
         check(message(b).isStreaming).isTrue();
       });
 
+      test('an answer the server ends while the stop is out is reported '
+          'stopped', () async {
+        final (:api, :socket, :container) = await open(account: _admin);
+        final handles = await durableCompareSend(
+          container,
+          'compare these',
+          null,
+          models: const [duplicate, duplicate],
+        );
+        final [a, b] = [for (final h in handles) h.assistantMessageId];
+        await replay(container);
+        socket.deliver(a, 'chat:completion', {'content': 'A partial'});
+        socket.deliver(b, 'chat:completion', {'content': 'B partial'});
+        ChatMessage message(String id) => container
+            .read(chatMessagesProvider)
+            .firstWhere((candidate) => candidate.id == id);
+        final acknowledge = Completer<void>();
+        api.holdStop = acknowledge;
+
+        final stopping = container.read(stopComparisonAnswerProvider)(a);
+        await Future<void>.delayed(Duration.zero);
+        // The end the stop caused reaches the socket before its reply.
+        socket.deliver(a, 'chat:completion', {
+          'content': 'A partial',
+          'done': true,
+        });
+        await Future<void>.delayed(Duration.zero);
+        check(message(a).isStreaming).isFalse();
+        acknowledge.complete();
+
+        check(await stopping).equals(ComparisonAnswerStop.stopped);
+        check(message(a).content).equals('A partial');
+        check(message(b).isStreaming).isTrue();
+      });
+
       // The second sign-in is the same account, so only the authentication
       // session tells it apart from the one that asked.
       for (final (name, signIns) in [

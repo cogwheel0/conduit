@@ -95,7 +95,7 @@ class MessageRating {
     if (score != null && !scoreFitsRating(score, rating)) {
       throw ArgumentError.value(score, 'score', 'does not fit the thumb');
     }
-    final (:raw, :chat, :history, :messages, :message) = await _open(
+    final (:raw, chat: _, history: _, :messages, :message) = await _open(
       chatId,
       messageId,
     );
@@ -158,8 +158,12 @@ class MessageRating {
       failureTrace = trace;
     }
 
-    message['annotation'] = annotation;
-    await _save(chatId, chat, history, messages, messageId, message);
+    await _setRating(
+      chatId,
+      messageId,
+      annotation: annotation,
+      feedbackId: message['feedbackId'],
+    );
 
     if (failure != null) Error.throwWithStackTrace(failure, failureTrace!);
   }
@@ -168,31 +172,36 @@ class MessageRating {
   /// what was said with it, then its evaluation. Open WebUI's client never
   /// removes a rating; this leaves the message as one never rated.
   ///
-  /// The message is cleared first, so it never names an evaluation that is
-  /// gone: a chat that cannot be written leaves both as they were. A delete
-  /// the server then refuses puts the thumb back on the message, since the
+  /// The message is cleared first, and the evaluation deleted only once the
+  /// chat reads back cleared (the server keeps an unfinished answer as it
+  /// stored it), so the message never names an evaluation that is gone. A
+  /// delete the server refuses puts the thumb back on the message, since the
   /// evaluation still holds it.
   Future<void> remove({
     required String chatId,
     required String messageId,
   }) async {
-    final (raw: _, :chat, :history, :messages, :message) = await _open(
-      chatId,
-      messageId,
-    );
-    final rated = Map<String, dynamic>.from(message);
-    final feedbackId = message['feedbackId'];
-    message
-      ..remove('annotation')
-      ..remove('feedbackId');
-    await _save(chatId, chat, history, messages, messageId, message);
+    final rated = (await _open(chatId, messageId)).message;
+    final annotation = rated['annotation'];
+    final feedbackId = rated['feedbackId'];
+    await _setRating(chatId, messageId, annotation: null, feedbackId: null);
     if (feedbackId is! String || feedbackId.isEmpty) return;
+    final cleared = (await _open(chatId, messageId)).message;
+    if (cleared.containsKey('feedbackId') ||
+        cleared.containsKey('annotation')) {
+      throw StateError('the server kept the rating on message $messageId');
+    }
     try {
       // Already gone is as good as deleted.
       await _api.deleteFeedback(feedbackId);
     } on Object {
       try {
-        await _save(chatId, chat, history, messages, messageId, rated);
+        await _setRating(
+          chatId,
+          messageId,
+          annotation: annotation,
+          feedbackId: feedbackId,
+        );
       } on Object catch (error, stackTrace) {
         DebugLogger.error(
           'rating-restore-failed',
@@ -203,6 +212,32 @@ class MessageRating {
       }
       rethrow;
     }
+  }
+
+  /// Sets [messageId]'s `annotation` and `feedbackId` (null takes one off)
+  /// on the chat as the server holds it now, read just before: never on a
+  /// copy read before another wait, which would undo what changed since.
+  Future<void> _setRating(
+    String chatId,
+    String messageId, {
+    required Object? annotation,
+    required Object? feedbackId,
+  }) async {
+    final (raw: _, :chat, :history, :messages, :message) = await _open(
+      chatId,
+      messageId,
+    );
+    if (annotation == null) {
+      message.remove('annotation');
+    } else {
+      message['annotation'] = annotation;
+    }
+    if (feedbackId == null) {
+      message.remove('feedbackId');
+    } else {
+      message['feedbackId'] = feedbackId;
+    }
+    await _save(chatId, chat, history, messages, messageId, message);
   }
 
   Future<

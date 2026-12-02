@@ -2096,8 +2096,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }
 
   /// Stop This Response: one answer of a Compare Models turn stopped, the
-  /// others running on. False when there was nothing to stop (the answer
-  /// had ended, or the account changed meanwhile); a stop the server
+  /// others running on. True once that answer has stopped, by this request
+  /// or by the end of it the server sent; false when there was nothing
+  /// running to stop (or the account changed meanwhile). A stop the server
   /// refuses is an error, the answer still running.
   Future<bool> stopAnswer(String chatId, String messageId) async {
     if (_moved(chatId) case final moved?) {
@@ -2113,10 +2114,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // server has answered, and leaves the answer alone if any changed. It
     // reads the chat's own transcript: called on the scope, not through a
     // provider the root container would build.
-    final outcome = await stopComparisonAnswer(
-      session.scope.container,
-      messageId,
-    );
+    final ComparisonAnswerStop outcome;
+    try {
+      outcome = await stopComparisonAnswer(session.scope.container, messageId);
+    } on Object {
+      // Another account took over and closed the chat's scope while the
+      // server answered: nothing of the asker's was stopped.
+      if (session.scope.isDisposed) return false;
+      rethrow;
+    }
     if (!session.scope.isDisposed) _project(session);
     return switch (outcome) {
       ComparisonAnswerStop.stopped => true,

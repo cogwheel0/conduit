@@ -1554,9 +1554,17 @@ Future<ComparisonAnswerStop> stopComparisonAnswer(
   if (!identical(ref.read(apiServiceProvider), api) ||
       !identical(authEpoch, ref.read(openWebUiAuthSessionEpochProvider)) ||
       (ref.read(currentUserProvider2) as User?)?.id != userId ||
-      current == null ||
-      !current.isStreaming ||
-      current.metadata?['taskId']?.toString() != taskId) {
+      current == null) {
+    return ComparisonAnswerStop.ignored;
+  }
+  if (!current.isStreaming) {
+    // The answer ended while the stop was out: with the server's
+    // acknowledgement, by the end the stop itself caused.
+    return acknowledged
+        ? ComparisonAnswerStop.stopped
+        : ComparisonAnswerStop.ignored;
+  }
+  if (current.metadata?['taskId']?.toString() != taskId) {
     return ComparisonAnswerStop.ignored;
   }
   if (!acknowledged) return ComparisonAnswerStop.refused;
