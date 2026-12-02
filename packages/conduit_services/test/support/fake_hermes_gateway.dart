@@ -48,6 +48,10 @@ final class FakeHermesGateway {
   holds = {};
   final List<WebSocket> _sockets = [];
 
+  /// While true, no socket opens (the upgrade answers 503), as a gateway
+  /// that is down.
+  bool refuseSockets = false;
+
   String get baseUrl => 'http://127.0.0.1:${_server.port}';
 
   static Future<FakeHermesGateway> start({int contract = 8}) async {
@@ -92,6 +96,11 @@ final class FakeHermesGateway {
   }
 
   Future<void> _handle(HttpRequest request) async {
+    if (request.uri.path == '/api/ws' && refuseSockets) {
+      request.response.statusCode = HttpStatus.serviceUnavailable;
+      await request.response.close();
+      return;
+    }
     if (request.uri.path == '/api/ws' &&
         WebSocketTransformer.isUpgradeRequest(request)) {
       final socket = await WebSocketTransformer.upgrade(request);

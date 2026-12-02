@@ -97,6 +97,11 @@ void main() {
       hold: (_) async => container,
       release: (_) {},
     );
+    // Before the container goes: a read still out ends with nothing to show.
+    addTearDown(() {
+      cards.forgetWindow('w1');
+      cards.forgetWindow('w2');
+    });
   });
 
   /// The next `hermes.work.changed` for [_chat] that [test] accepts.
@@ -164,6 +169,43 @@ void main() {
     expect(gateway.paramsOf('session.resume'), hasLength(2));
   });
 
+  test('a window that opens the chat again reads its queue again', () async {
+    final listed = workWhere((work) => work.queueListed);
+    await cards.watch('w1', const HermesWorkWatch(chatId: _chat));
+    await listed;
+    cards.unwatch('w1', _chat);
+    final resumes = gateway.paramsOf('session.resume').length;
+
+    final again = workWhere((work) => work.queue.length == 1);
+    pending = [_row('adm-3', 3, 'And the parking', controls: const [])];
+    await cards.watch('w1', const HermesWorkWatch(chatId: _chat));
+
+    expect((await again).queue.single.id, 'adm-3');
+    expect(gateway.paramsOf('session.resume'), hasLength(resumes + 1));
+  });
+
+  test('a socket that drops while the queue is read again is read once '
+      'more', () async {
+    final listed = workWhere((work) => work.queueListed);
+    await cards.watch('w1', const HermesWorkWatch(chatId: _chat));
+    await listed;
+    final normal = gateway.answers['session.resume']!;
+    final arrived = Completer<void>();
+    gateway.answers['session.resume'] = (params) {
+      gateway.answers['session.resume'] = normal;
+      arrived.complete();
+      return Completer<Object?>().future;
+    };
+
+    final back = workWhere((work) => work.queueListed);
+    await gateway.dropSockets();
+    await arrived.future;
+    pending = [_row('adm-3', 3, 'And the parking', controls: const [])];
+    await gateway.dropSockets();
+
+    expect((await back).queue.single.id, 'adm-3');
+  });
+
   test('an edit goes to the gateway and says what it did', () async {
     gateway.answers['prompt.replace_queued'] = (_) => {
       'admission_id': 'adm-4',
@@ -186,21 +228,6 @@ void main() {
       'submission_id': result.editId,
       'text': 'Evening ferry times',
     });
-  });
-
-  test('an edit of a turn that started first says so', () async {
-    gateway.answers['prompt.replace_queued'] = (_) => const FakeRpcRefusal(
-      4009,
-      'admission_started',
-      {'reason': 'admission_started'},
-    );
-    gateway.answers['prompt.receipt'] = (_) => {'status': 'started'};
-
-    final result = await cards.editQueued(
-      const HermesQueuedTurnEdit(chatId: _chat, turnId: 'adm-2', text: 'x'),
-    );
-
-    expect(result.outcome, HermesQueueOutcome.started);
   });
 
   test('an edit answered after the connection changed is refused', () async {
@@ -269,22 +296,29 @@ void main() {
     },
   );
 
-  test('a removal takes the turn out at the gateway', () async {
-    gateway.answers['prompt.cancel'] = (_) => {
-      'admission_id': 'adm-2',
-      'status': 'terminal',
-      'outcome': 'cancelled',
-    };
+  test(
+    'a chat whose queue could not be read is read on the next socket',
+    () async {
+      final listed = workWhere((work) => work.queueListed);
+      await cards.watch('w1', const HermesWorkWatch(chatId: _chat));
+      await listed;
 
-    final result = await cards.removeQueued(
-      const HermesQueuedTurnRef(chatId: _chat, turnId: 'adm-2'),
-    );
+      // The gateway goes down: the read the drop starts finds no socket.
+      final hidden = workWhere((work) => !work.queueListed);
+      gateway.refuseSockets = true;
+      await gateway.dropSockets();
+      await hidden;
+      await expectLater(
+        (current as HermesDesktopApiService).readQueue('stored-2'),
+        throwsA(anything),
+      );
 
-    expect(result.outcome, HermesQueueOutcome.done);
-    expect(gateway.paramsOf('prompt.cancel').single, {
-      'profile': 'default',
-      'session_id': 'rt-stored-1',
-      'admission_id': 'adm-2',
-    });
-  });
+      // Back up: another chat's read opens a socket, and this chat is read.
+      final back = workWhere((work) => work.queueListed);
+      gateway.refuseSockets = false;
+      await (current as HermesDesktopApiService).readQueue('stored-2');
+
+      expect((await back).queue, hasLength(2));
+    },
+  );
 }

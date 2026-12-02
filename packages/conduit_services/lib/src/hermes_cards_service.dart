@@ -96,8 +96,15 @@ final class HermesCardsService {
   Future<HermesWork> watch(String sessionId, HermesWorkWatch request) async {
     final chatId = request.chatId;
     final watch = await _watchFor(chatId);
+    // A window that starts showing the chat reads its queue again: the read
+    // attaches the chat on the gateway anew, so a queue whose changes
+    // stopped reaching this client (no error says so) is read afresh.
+    final opened = !watch.windows.containsKey(sessionId);
     watch.windows[sessionId] = request.subagentId;
     _followOutput(watch, request.subagentId);
+    if (opened) {
+      _readQueue(watch, _container.read(hermesApiServiceProvider), force: true);
+    }
     final work = _snapshot(watch);
     watch.last = work;
     return work;
@@ -148,6 +155,7 @@ final class HermesCardsService {
             if (!service.isSameChat(sessionId, changed)) return;
             // Changed, or to be read again (the socket went).
             watch.queueSettled = null;
+            watch.queueGeneration++;
             _changed(watch);
           });
         }
@@ -258,17 +266,23 @@ final class HermesCardsService {
   /// socket in use, once per change: a gateway that lists no queues, or a
   /// read that failed, is not asked again until the queue or the
   /// connection changes.
-  void _readQueue(_Watch watch, HermesBackendService? service) {
+  void _readQueue(
+    _Watch watch,
+    HermesBackendService? service, {
+    bool force = false,
+  }) {
     final sessionId = hermesSessionOf(watch.chatId);
     if (service is! HermesDesktopApiService ||
         sessionId == null ||
         watch.closed ||
-        identical(watch.queueSettled, service) ||
         identical(watch.queueReading, service) ||
-        service.queuedTurnsFor(sessionId) != null) {
+        (!force &&
+            (identical(watch.queueSettled, service) ||
+                service.queuedTurnsFor(sessionId) != null))) {
       return;
     }
     watch.queueReading = service;
+    final generation = watch.queueGeneration;
     unawaited(
       service
           .readQueue(sessionId)
@@ -280,7 +294,10 @@ final class HermesCardsService {
           .whenComplete(() {
             if (!identical(watch.queueReading, service)) return;
             watch.queueReading = null;
-            if (service.queuedTurnsFor(sessionId) == null) {
+            // A change heard while the read was out (the socket went) is
+            // newer than the read: it is read again, never settled.
+            if (service.queuedTurnsFor(sessionId) == null &&
+                generation == watch.queueGeneration) {
               watch.queueSettled = service;
             }
             _changed(watch);
@@ -1075,6 +1092,10 @@ final class _Watch {
   /// until the queue or the connection changes.
   Object? queueReading;
   Object? queueSettled;
+
+  /// Bumped by every queue change heard: a read that began before one
+  /// cannot settle the watch.
+  int queueGeneration = 0;
   HermesWork? last;
   bool scheduled = false;
   bool closed = false;
