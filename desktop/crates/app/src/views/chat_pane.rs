@@ -2612,12 +2612,16 @@ impl ChatPane {
         let chat_id = chat_id.to_string();
         let put_back = crate::stores::toasts::Retry::new(move |cx| {
             let (pane, text, chat_id) = (pane.clone(), text.clone(), chat_id.clone());
-            let _ = handle.update(cx, |_, window, cx| {
-                let _ = pane.update(cx, |p, cx| {
-                    // Only into the chat it came from.
-                    if p.hermes_shown(cx).is_some_and(|(id, _)| id == chat_id) {
-                        p.composer.update(cx, |c, cx| c.restore(&text, window, cx));
-                    }
+            // The toast's button runs this while its window handles the
+            // click: the window is reached once that is done.
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, window, cx| {
+                    let _ = pane.update(cx, |p, cx| {
+                        // Only into the chat it came from.
+                        if p.hermes_shown(cx).is_some_and(|(id, _)| id == chat_id) {
+                            p.composer.update(cx, |c, cx| c.restore(&text, window, cx));
+                        }
+                    });
                 });
             });
         });
@@ -8814,7 +8818,8 @@ mod tests {
                 .toasts
                 .read_with(vcx, |t, _| t.toasts.last().and_then(|t| t.retry.clone()));
             let put_back = put_back.expect("the words were not offered back");
-            vcx.update(|_, cx| (put_back.0)(cx));
+            // As the toast's button runs it: inside the window's click.
+            pane.update_in(vcx, |_, _, cx| (put_back.0)(cx));
             vcx.run_until_parked();
             assert_eq!(composer_text(&pane, vcx), "Ferry times\n\nTyped meanwhile");
 
