@@ -12,6 +12,7 @@ import 'package:conduit_core/models/openwebui_chat_settings.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../../sync/chat_merger.dart';
+import '../../utils/message_tree_utils.dart' as message_tree;
 import '../app_database.dart';
 import '../mappers/answer_edit.dart';
 import '../mappers/chat_blob_mapper.dart';
@@ -647,7 +648,38 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   /// Returns the [MergeOutcome] and `mustPush`. When the merged result diverges
   /// from the server, this method also reasserts a pending `updateChat` op in
   /// the SAME transaction as the dirty row writes (REQ 4 / outbox atomicity).
+  ///
+  /// A turn whose response is still queued here keeps its rows where it
+  /// can ([_withQueuedTurns]); one whose rows the merge drops all the same
+  /// leaves the outbox, and its question's words are kept for the chat's
+  /// draft ([_settleDroppedTurns]), so nothing waits behind a request no row
+  /// shows.
   Future<ChatMergeWriteResult> mergeServerChat({
+    required ChatRows server,
+    String? shareId,
+    String? userId,
+    Map<String, dynamic>? meta,
+    int? listLastReadAt,
+    int? readStateSince,
+    bool refreshWhenClean = false,
+    bool readBeforeLocalWrite = false,
+  }) => transaction(() async {
+    final queued = await _queuedTurnWords(server.chat.id);
+    final result = await _mergeServerChatRows(
+      server: server,
+      shareId: shareId,
+      userId: userId,
+      meta: meta,
+      listLastReadAt: listLastReadAt,
+      readStateSince: readStateSince,
+      refreshWhenClean: refreshWhenClean,
+      readBeforeLocalWrite: readBeforeLocalWrite,
+    );
+    await _settleDroppedTurns(server.chat.id, queued);
+    return result;
+  });
+
+  Future<ChatMergeWriteResult> _mergeServerChatRows({
     required ChatRows server,
 
     /// The server's `share_id`, as given. Authoritative: null is a deleted
@@ -682,8 +714,12 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     return transaction(() async {
       // A message whose delete has not landed yet stays out: the server's
       // copy may still hold it, such as a held question's empty answer.
-      final serverRows = server.withoutMessages(
-        await _outboxDao.unsentMessageDeletes(server.chat.id),
+      final unsentDeletes = await _outboxDao.unsentMessageDeletes(
+        server.chat.id,
+      );
+      final serverRows = await _withQueuedTurns(
+        server.withoutMessages(unsentDeletes),
+        unsentDeletes: unsentDeletes,
       );
       final serverChat = serverRows.chat;
       final existing = await getChat(serverChat.id);
@@ -944,6 +980,313 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
           );
       }
     });
+  }
+
+  /// [server], the server's copy of a chat, with each turn whose response
+  /// this device still has queued, running or failed that the copy lacks:
+  /// its question and answer stay, so the answer keeps its Remove. Another
+  /// device may have deleted the message the turn follows, and its rows with
+  /// it; a clean row the copy lacks is otherwise dropped. Dirty rows are the
+  /// merge's own, and a held turn's answers are meant to go. With no such
+  /// turn, [server] is stored as it came.
+  ///
+  /// A kept question stays under its parent while the copy has it, else it
+  /// follows the message the copy shows ([openWebUiShownMessageId]; a root
+  /// only in an empty history). Its answer becomes current only where the
+  /// turn follows that message, so nothing the server shows is hidden; any
+  /// other kept turn is another version of its question, reached by the
+  /// version arrows. Every message whose children changed lists them again.
+  Future<ChatRows> _withQueuedTurns(
+    ChatRows server, {
+    required Set<String> unsentDeletes,
+  }) async {
+    // A messages container kept as it came (null, not a map) is written back
+    // in place of the rows, which would hide a kept turn: none is kept there.
+    if (!server.blobHadHistory ||
+        !server.historyHadMessages ||
+        server.historyExtra.containsKey('messages')) {
+      return _withTurnsInFlight(server, unsentDeletes: unsentDeletes);
+    }
+    final chatId = server.chat.id;
+    final ops =
+        await (select(_outboxDao.outboxOps)..where(
+              (t) =>
+                  t.chatId.equals(chatId) &
+                  t.kind.equals(OutboxKind.requestCompletion.name),
+            ))
+            .get();
+    final have = {for (final m in server.messages) m.id};
+    final kept = <MessageRow>[];
+    for (final op in ops) {
+      if (_decodeJsonObject(op.payload)['held'] == true) continue;
+      for (final answerId in _requestCompletionAssistantIds(op.payload)) {
+        if (have.contains(answerId) || unsentDeletes.contains(answerId)) {
+          continue;
+        }
+        final answer = await attachedDatabase.messagesDao.getMessage(
+          chatId,
+          answerId,
+        );
+        if (answer == null || answer.dirty) continue;
+        final questionId = answer.parentId;
+        if (questionId != null && !have.contains(questionId)) {
+          final question = await attachedDatabase.messagesDao.getMessage(
+            chatId,
+            questionId,
+          );
+          if (question == null || question.dirty) continue;
+          kept.add(question);
+          have.add(question.id);
+        }
+        kept.add(answer);
+        have.add(answer.id);
+      }
+    }
+    final row = kept.isEmpty ? null : await getChat(chatId);
+    if (row == null) return server;
+
+    final serverById = {for (final m in server.messages) m.id: m.payload};
+    final shown = message_tree.openWebUiShownMessageId(
+      serverById,
+      server.chat.currentMessageId,
+    );
+    final byId = <String, MessageRowData>{
+      for (final m in server.messages) m.id: m,
+    };
+    final order = [for (final m in server.messages) m.id];
+    // What the copy shows stays current, also where it named nothing and the
+    // kept turns would have changed what is recovered.
+    String? current = shown;
+    final parentsTouched = <String>{};
+    for (final m in chatRowsFromDb(row, kept).messages) {
+      // A first question kept beside a history the server holds follows
+      // what it shows too: a second root is no version anywhere here.
+      final parent = m.parentId != null && have.contains(m.parentId)
+          ? m.parentId
+          : shown;
+      byId[m.id] = _withParent(m, parent);
+      order.add(m.id);
+      if (parent != null) parentsTouched.add(parent);
+      parentsTouched.add(m.id);
+      // A turn that carries on from the branch's end so far ends it: what
+      // the server shows, then each kept turn that follows on (several sent
+      // while the first still waited).
+      final question = m.role == 'user' ? null : byId[parent];
+      if (question != null &&
+          (parent == current || question.parentId == current)) {
+        current = m.id;
+      }
+    }
+    for (final id in parentsTouched) {
+      final message = byId[id];
+      if (message == null) continue;
+      // A child moved under another parent leaves; one the copy keeps no
+      // row for (an entry that is no message) stays as listed.
+      final listed = [
+        for (final child in message_tree.rawMessageChildrenIds(message.payload))
+          if (byId[child] == null || byId[child]!.parentId == id) child,
+      ];
+      for (final childId in order) {
+        if (byId[childId]!.parentId == id && !listed.contains(childId)) {
+          listed.add(childId);
+        }
+      }
+      byId[id] = _withChildren(message, listed);
+    }
+    final c = server.chat;
+    return ChatRows(
+      chat: ChatRowData(
+        id: c.id,
+        title: c.title,
+        folderId: c.folderId,
+        pinned: c.pinned,
+        archived: c.archived,
+        currentMessageId: current,
+        createdAt: c.createdAt,
+        updatedAt: c.updatedAt,
+        rawExtra: c.rawExtra,
+      ),
+      messages: [for (final id in order) byId[id]!],
+      unmappableMessages: server.unmappableMessages,
+      unmappableMessageOrder: server.unmappableMessageOrder,
+      blobHadTitle: server.blobHadTitle,
+      blobTitleValue: server.blobTitleValue,
+      blobHadHistory: true,
+      historyHadMessages: true,
+      historyHadCurrentId:
+          server.historyHadCurrentId || current != c.currentMessageId,
+      // A current id kept as it came (not a string) would stand in for the
+      // one set here.
+      historyExtra: current == c.currentMessageId
+          ? server.historyExtra
+          : ({...server.historyExtra}..remove('currentId')),
+    );
+  }
+
+  /// [server], a copy that cannot keep a turn, with the stored rows of each
+  /// turn whose request is being sent, as they are: the drainer owns that
+  /// request, and once it settles the next pull keeps or settles the turn.
+  /// A held turn's answers and those whose delete waits stay out, as in
+  /// [_withQueuedTurns].
+  Future<ChatRows> _withTurnsInFlight(
+    ChatRows server, {
+    required Set<String> unsentDeletes,
+  }) async {
+    final chatId = server.chat.id;
+    final ops =
+        await (select(_outboxDao.outboxOps)..where(
+              (t) =>
+                  t.chatId.equals(chatId) &
+                  t.kind.equals(OutboxKind.requestCompletion.name) &
+                  t.status.equals(OutboxStatus.inFlight),
+            ))
+            .get();
+    final have = {for (final m in server.messages) m.id};
+    final kept = <MessageRow>[];
+    for (final op in ops) {
+      if (_decodeJsonObject(op.payload)['held'] == true) continue;
+      for (final answerId in _requestCompletionAssistantIds(op.payload)) {
+        if (unsentDeletes.contains(answerId)) continue;
+        final answer = await attachedDatabase.messagesDao.getMessage(
+          chatId,
+          answerId,
+        );
+        if (answer == null || !have.add(answer.id)) continue;
+        final questionId = answer.parentId;
+        final question = questionId == null
+            ? null
+            : await attachedDatabase.messagesDao.getMessage(chatId, questionId);
+        if (question != null && have.add(question.id)) kept.add(question);
+        kept.add(answer);
+      }
+    }
+    final row = kept.isEmpty ? null : await getChat(chatId);
+    if (row == null) return server;
+    return ChatRows(
+      chat: server.chat,
+      messages: [...server.messages, ...chatRowsFromDb(row, kept).messages],
+      unmappableMessages: server.unmappableMessages,
+      unmappableMessageOrder: server.unmappableMessageOrder,
+      blobHadTitle: server.blobHadTitle,
+      blobTitleValue: server.blobTitleValue,
+      blobHadHistory: server.blobHadHistory,
+      historyHadMessages: server.historyHadMessages,
+      historyHadCurrentId: server.historyHadCurrentId,
+      historyExtra: server.historyExtra,
+    );
+  }
+
+  static MessageRowData _withParent(MessageRowData m, String? parentId) =>
+      m.parentId == parentId
+      ? m
+      : _messageRowWith(
+          m,
+          parentId: parentId,
+          payload: {...m.payload, 'parentId': parentId},
+        );
+
+  static MessageRowData _withChildren(MessageRowData m, List<String> ids) =>
+      const ListEquality<String>().equals(
+            message_tree.rawMessageChildrenIds(m.payload),
+            ids,
+          ) &&
+          m.payload['childrenIds'] is List
+      ? m
+      : _messageRowWith(
+          m,
+          parentId: m.parentId,
+          payload: {...m.payload, 'childrenIds': ids},
+        );
+
+  static MessageRowData _messageRowWith(
+    MessageRowData m, {
+    required String? parentId,
+    required Map<String, dynamic> payload,
+  }) => MessageRowData(
+    id: m.id,
+    chatId: m.chatId,
+    parentId: parentId,
+    role: m.role,
+    content: m.content,
+    model: m.model,
+    createdAt: m.createdAt,
+    orderIndex: m.orderIndex,
+    payload: payload,
+  );
+
+  /// Each response request of chat [chatId] queued here (not held, not
+  /// being sent): its answers, and its question's words.
+  Future<Map<int, ({List<String> answers, String words})>> _queuedTurnWords(
+    String chatId,
+  ) async {
+    final ops =
+        await (select(_outboxDao.outboxOps)..where(
+              (t) =>
+                  t.chatId.equals(chatId) &
+                  t.kind.equals(OutboxKind.requestCompletion.name) &
+                  t.status.equals(OutboxStatus.inFlight).not(),
+            ))
+            .get();
+    final queued = <int, ({List<String> answers, String words})>{};
+    for (final op in ops) {
+      if (_decodeJsonObject(op.payload)['held'] == true) continue;
+      final answers = _requestCompletionAssistantIds(op.payload).toList();
+      String? words;
+      for (final answerId in answers) {
+        final answer = await attachedDatabase.messagesDao.getMessage(
+          chatId,
+          answerId,
+        );
+        final questionId = answer?.parentId;
+        if (questionId == null) continue;
+        final question = await attachedDatabase.messagesDao.getMessage(
+          chatId,
+          questionId,
+        );
+        if (question?.role == 'user') words ??= question!.content;
+      }
+      // Only a request whose turn is stored here can lose it.
+      if (words != null) queued[op.seq] = (answers: answers, words: words);
+    }
+    return queued;
+  }
+
+  /// Settles each request in [queued] none of whose answers the merge left
+  /// a row for: a copy with no history to keep them in (written by another
+  /// client without one). The request leaves the outbox, so later sends do
+  /// not wait behind it, and its question's words are kept in storage
+  /// beside the chat's draft ([ComposerDraftsDao.appendRecovered]). Nothing
+  /// shows them yet.
+  Future<void> _settleDroppedTurns(
+    String chatId,
+    Map<int, ({List<String> answers, String words})> queued,
+  ) async {
+    for (final MapEntry(key: seq, value: turn) in queued.entries) {
+      var kept = false;
+      for (final answerId in turn.answers) {
+        if (await attachedDatabase.messagesDao.getMessage(chatId, answerId) !=
+            null) {
+          kept = true;
+        }
+      }
+      if (kept) continue;
+      // The words are kept first, apart from the draft a composer saves
+      // over: a chat that can take none (deleted meanwhile) keeps its
+      // request too, rather than lose both.
+      if (turn.words.trim().isNotEmpty) {
+        try {
+          await attachedDatabase.composerDraftsDao.appendRecovered(
+            chatId,
+            turn.words,
+          );
+        } on StateError {
+          continue;
+        }
+      }
+      await (delete(
+        _outboxDao.outboxOps,
+      )..where((t) => t.seq.equals(seq))).go();
+    }
   }
 
   /// Completes the envelope after create recovery remaps the local rows.
@@ -2033,6 +2376,19 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         dirty: const Value(true),
       ),
     );
+  }
+
+  /// Whether chat [chatId]'s stored copy has a history its message rows are
+  /// kept in. One without (another client's, written with only the
+  /// top-level `messages` list) shows none of them.
+  Future<bool> storedCopyHasHistory(String chatId) async {
+    final chat = await getChat(chatId);
+    if (chat == null) return false;
+    final blobMeta = _decodeJsonObject(chat.blobMeta);
+    final extra = blobMeta['historyExtra'];
+    return blobMeta['blobHadHistory'] == true &&
+        blobMeta['historyHadMessages'] == true &&
+        !(extra is Map && extra.containsKey('messages'));
   }
 
   /// Whether [chat]'s stored history can take a message made current here:

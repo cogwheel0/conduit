@@ -218,6 +218,7 @@ pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut A
     let store = ctx.store.clone();
     match command {
         RowCommand::Copy(text) => {
+            super::rows::take_copy_turn(cx);
             cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
             if let Some(p) = &ctx.pane {
                 let _ = p.update(cx, |p, cx| p.notify_copied(cx));
@@ -267,13 +268,18 @@ pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut A
             })
             .detach();
         }
-        RowCommand::Share(text) => {
-            crate::shell::share::share(
-                crate::shell::share::Shared::Text(text),
-                ctx.position,
-                window,
-                cx,
-            );
+        RowCommand::Share(shown) => {
+            let (handle, position) = (window.window_handle(), ctx.position);
+            with_stored_text(&ctx.store, &ctx.target, shown, cx, move |text, cx| {
+                let _ = handle.update(cx, |_, window, cx| {
+                    crate::shell::share::share(
+                        crate::shell::share::Shared::Text(text),
+                        position,
+                        window,
+                        cx,
+                    )
+                });
+            });
         }
         RowCommand::Delete => confirm_delete(ctx, window, cx),
         RowCommand::EditAnswer => {
@@ -321,6 +327,34 @@ pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut A
             });
         }
     }
+}
+
+/// Hands answer `target`'s words as stored (`messages.answerText`: its
+/// Markdown, not the drawn form, which escapes it and links its citations)
+/// to `then`; `shown` where none is stored ([`stored_or_shown`]).
+pub fn with_stored_text(
+    store: &WeakEntity<ChatStore>,
+    target: &str,
+    shown: String,
+    cx: &mut App,
+    then: impl FnOnce(String, &mut gpui_kit::AsyncApp) + 'static,
+) {
+    let read = store.update(cx, |s, cx| s.stored_answer_text(target, cx));
+    cx.spawn(async move |cx| {
+        let stored = match read {
+            Ok(read) => read.await,
+            Err(_) => None,
+        };
+        then(stored_or_shown(stored, shown), cx);
+    })
+    .detach();
+}
+
+/// An answer's `stored` words, or `shown` where it has none: another
+/// backend's answer, words split around tool calls, or a stored form with
+/// no text in it.
+pub fn stored_or_shown(stored: Option<String>, shown: String) -> String {
+    stored.filter(|s| !s.trim().is_empty()).unwrap_or(shown)
 }
 
 /// Delete…: says how many messages go (a question takes its answers with

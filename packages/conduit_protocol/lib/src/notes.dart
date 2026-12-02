@@ -266,12 +266,18 @@ abstract class NoteDetach with _$NoteDetach {
 /// -- a new note too -- is refused with `auth.sessionExpired`, `reason:
 /// account`, and nothing is written: the text stays with the editor for
 /// that account.
+///
+/// `markdown`: the text as Markdown, stored as written (Save as Note keeps
+/// an answer's words as the server stores them), in place of `ops`, which
+/// are not read when it is given. With `baseOps` too, the page also keeps
+/// the file links it gained since that snapshot, as for `ops`.
 @freezed
 abstract class NoteSave with _$NoteSave {
   const factory NoteSave({
     String? id,
     required String title,
     List<Map<String, dynamic>>? ops,
+    String? markdown,
     String? pageId,
     List<Map<String, dynamic>>? baseOps,
     String? accountId,

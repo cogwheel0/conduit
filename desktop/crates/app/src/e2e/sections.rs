@@ -484,6 +484,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
             id: None,
             title: "Kite knots".into(),
             ops: None,
+            markdown: None,
             page_id: None,
             base_ops: None,
             account_id: None,

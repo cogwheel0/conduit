@@ -102,7 +102,7 @@ import 'package:conduit_core/sync/outbox_drainer.dart'
 import 'package:conduit_core/sync/pull_sync.dart' show parseChatRowsWorker;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/sync/sync_api_client.dart'
-    show SyncTerminalException;
+    show StaleParentRefusal, SyncTerminalException;
 
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart'
     show chatSessionScopedQueuedCompletionOverrides;
