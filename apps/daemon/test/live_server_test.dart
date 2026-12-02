@@ -1199,6 +1199,26 @@ void main() {
           );
         });
 
+        /// Signed in to the local server, as the group's first tests leave
+        /// it, so a test run alone sets up what it needs.
+        Future<void> signedIn() async {
+          if ((await auth.status()).isAuthenticated) return;
+          if ((await accounts.list()).accounts.isEmpty) {
+            await accounts.add(
+              AddAccount(
+                server: ServerDraft(name: 'Live', url: credentials!.url),
+              ),
+            );
+          }
+          final snapshot = await auth.loginWithPassword(
+            PasswordLogin(
+              username: credentials!.email,
+              password: credentials.password,
+            ),
+          );
+          expect(snapshot.isAuthenticated, isTrue);
+        }
+
         /// A chat as an import or another client writes it: a top-level
         /// messages list with a question and its answer, and no history
         /// (or [history] as given). Entries carry ids unless [withIds] is
@@ -1209,6 +1229,7 @@ void main() {
           bool withIds = true,
           Object? history = const _NoHistory(),
         }) async {
+          await signedIn();
           final api = runtime.container.read(apiServiceProvider)!;
           final stamp = DateTime.now().microsecondsSinceEpoch;
           final questionId = 'flat-q-$stamp';

@@ -251,6 +251,53 @@ void main() {
     check((first['q2'] as Map)['parentId']).equals(last);
   });
 
+  test('a long imported list converts whole: each entry under the one '
+      'before it, the send under the last', () async {
+    const count = 3000;
+    server.seedChat(
+      id: 'flat-long',
+      blob: {
+        'title': 'Seed potatoes',
+        'messages': [
+          for (var i = 0; i < count; i++)
+            {
+              'id': 'm$i',
+              'role': i.isEven ? 'user' : 'assistant',
+              'content': 'Row $i of the planting plan',
+            },
+        ],
+      },
+      createdAt: 100,
+      updatedAt: 7000,
+    );
+    await pull.pullChat('flat-long');
+    await send(
+      'flat-long',
+      questionId: 'q2',
+      answerId: 'r2',
+      parentId: 'm${count - 1}',
+    );
+    await push.pushUpdateChat('flat-long');
+
+    final messages = storedMessages('flat-long');
+    check(messages.keys.toList())
+        .deepEquals([for (var i = 0; i < count; i++) 'm$i', 'q2', 'r2']);
+    for (var i = 0; i < count; i++) {
+      final message = messages['m$i'] as Map;
+      check(
+        because: 'm$i',
+        message['parentId'],
+      ).equals(i == 0 ? null : 'm${i - 1}');
+      check(
+        because: 'm$i',
+        message['childrenIds'] as List,
+      ).deepEquals([i == count - 1 ? 'q2' : 'm${i + 1}']);
+    }
+    check((messages['q2'] as Map)['childrenIds'] as List).deepEquals(['r2']);
+    check((await readHere('flat-long', current: 'r2')).messages.length)
+        .equals(count + 2);
+  });
+
   test('a queued send read back here, as the headless runner reads it, is '
       'the question just sent after the imported ones', () async {
     server.seedChat(
@@ -376,5 +423,94 @@ void main() {
     check((messages['a1'] as Map)['childrenIds'] as List)
         .deepEquals(['q-other', 'q2']);
     check(storedHistory('flat-busy')['currentId']).equals('r2');
+  });
+
+  test('an entry without an id keeps its name when another client inserts '
+      'one before it: the turn sent under it stays there', () async {
+    const plan = {'role': 'user', 'content': 'When do seed potatoes go in?'};
+    const answer = {
+      'role': 'assistant',
+      'content': 'Once the soil reaches 7 °C.',
+    };
+    server.seedChat(
+      id: 'flat-unnamed-busy',
+      blob: {
+        'title': 'Seed potatoes',
+        'messages': [plan, answer],
+      },
+      createdAt: 100,
+      updatedAt: 7000,
+    );
+    await pull.pullChat('flat-unnamed-busy');
+    final shown = (await readHere('flat-unnamed-busy')).messages;
+    await send(
+      'flat-unnamed-busy',
+      questionId: 'q2',
+      answerId: 'r2',
+      parentId: shown.last.id,
+    );
+
+    // Another client puts an entry of its own, also without an id, before
+    // the answer this device sent under.
+    serverNow = 7100;
+    server.saveFromTask('flat-unnamed-busy', {
+      'messages': [
+        plan,
+        {'role': 'user', 'content': 'Chitting first?'},
+        answer,
+      ],
+    });
+    await pull.pullChat('flat-unnamed-busy');
+    await push.pushUpdateChat('flat-unnamed-busy');
+
+    final messages = storedMessages('flat-unnamed-busy');
+    final parent = messages[(messages['q2'] as Map)['parentId']] as Map;
+    check(parent['content']).equals('Once the soil reaches 7 °C.');
+    check(messages.keys).contains(shown.last.id);
+  });
+
+  test('a turn whose unnamed parent another client rewrites follows the '
+      "list's last entry, never another message", () async {
+    server.seedChat(
+      id: 'flat-unnamed-edited',
+      blob: {
+        'title': 'Seed potatoes',
+        'messages': [
+          {'role': 'user', 'content': 'When do seed potatoes go in?'},
+          {'role': 'assistant', 'content': 'Once the soil reaches 7 °C.'},
+          {'role': 'user', 'content': 'How deep?'},
+          {'role': 'assistant', 'content': 'About 10 cm.'},
+        ],
+      },
+      createdAt: 100,
+      updatedAt: 7000,
+    );
+    await pull.pullChat('flat-unnamed-edited');
+    final shown = (await readHere('flat-unnamed-edited')).messages;
+    // Sent under the first answer, as an edit of the second question is.
+    await send(
+      'flat-unnamed-edited',
+      questionId: 'q2',
+      answerId: 'r2',
+      parentId: shown[1].id,
+    );
+
+    // Another client rewrites that answer's words.
+    serverNow = 7100;
+    server.saveFromTask('flat-unnamed-edited', {
+      'messages': [
+        {'role': 'user', 'content': 'When do seed potatoes go in?'},
+        {'role': 'assistant', 'content': 'Once the soil reaches 8 °C.'},
+        {'role': 'user', 'content': 'How deep?'},
+        {'role': 'assistant', 'content': 'About 10 cm.'},
+      ],
+    });
+    await pull.pullChat('flat-unnamed-edited');
+    await push.pushUpdateChat('flat-unnamed-edited');
+
+    final messages = storedMessages('flat-unnamed-edited');
+    final parent = messages[(messages['q2'] as Map)['parentId']] as Map;
+    check(parent['content']).equals('About 10 cm.');
+    check(storedHistory('flat-unnamed-edited')['currentId']).equals('r2');
   });
 }

@@ -141,10 +141,12 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
     if (!hasHistory && chatObject['messages'] is List) {
       // Named as a push names them, so a turn sent under one is sent under
       // the message the server is given.
+      final list = chatObject['messages'] as List;
+      final ids = ChatBlobMapper.listEntryIds(id, list);
       messagesList = [
-        for (final (index, entry) in (chatObject['messages'] as List).indexed)
-          if (entry is Map<String, dynamic>)
-            {...entry, 'id': ChatBlobMapper.listEntryId(id, index, entry)},
+        for (final (index, entry) in list.indexed)
+          if (entry is Map<String, dynamic> && ids[index] != null)
+            {...entry, 'id': ids[index]},
       ];
     }
 

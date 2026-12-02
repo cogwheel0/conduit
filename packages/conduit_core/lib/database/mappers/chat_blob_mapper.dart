@@ -413,16 +413,19 @@ class ChatRows {
       for (final entry in converted.entries) entry.key: entry.value['parentId'],
       for (final row in placed) row.id: row.parentId,
     };
+    final byParent = <Object?, List<String>>{};
+    for (final child in order) {
+      (byParent[parentOf[child]] ??= <String>[]).add(child);
+    }
     List<String> childrenOf(String id, Object? listed) {
       final children = <String>[
         if (listed is List)
           for (final child in listed)
             if (child is String && parentOf[child] == id) child,
       ];
-      for (final child in order) {
-        if (parentOf[child] == id && !children.contains(child)) {
-          children.add(child);
-        }
+      final named = children.toSet();
+      for (final child in byParent[id] ?? const <String>[]) {
+        if (!named.contains(child)) children.add(child);
       }
       return children;
     }
@@ -484,17 +487,15 @@ class ChatRows {
   bool get _hasNoHistory => !blobHadHistory && chat.rawExtra['history'] == null;
 
   /// The object entries of the top-level `messages` list, each with the id
-  /// [ChatBlobMapper.listEntryId] gives it.
+  /// [ChatBlobMapper.listEntryIds] gives it.
   List<(String, Map<String, dynamic>)> get _messagesList {
     final legacy = chat.rawExtra['messages'];
     if (legacy is! List) return const [];
+    final ids = ChatBlobMapper.listEntryIds(chat.id, legacy);
     return [
       for (final (index, entry) in legacy.indexed)
-        if (entry is Map && entry.keys.every((key) => key is String))
-          (
-            ChatBlobMapper.listEntryId(chat.id, index, entry),
-            Map<String, dynamic>.from(entry),
-          ),
+        if (ids[index] case final id?)
+          (id, Map<String, dynamic>.from(entry as Map)),
     ];
   }
 
@@ -792,19 +793,40 @@ class ChatBlobMapper {
     return blob;
   }
 
-  /// The id of [entry], the entry at [index] of chat [chatId]'s top-level
-  /// `messages` list: its own, or, where it has none, one made from the
-  /// chat's id and its place, so every read and push names it alike.
-  static String listEntryId(
+  /// The id of each entry of chat [chatId]'s top-level `messages` [list]:
+  /// its own, or, where it has none, one made from the chat's id and the
+  /// entry's role, content and timestamp, with a count telling identical
+  /// entries apart. Entries added or removed elsewhere in the list leave it
+  /// as it was; another client rewriting the entry itself names it anew.
+  /// Null for an entry that is no object with text keys.
+  static List<String?> listEntryIds(String chatId, List<dynamic> list) {
+    final seen = <String, int>{};
+    return [
+      for (final entry in list)
+        if (entry is! Map || !entry.keys.every((key) => key is String))
+          null
+        else if (entry['id'] case final String id when id.isNotEmpty)
+          id
+        else
+          _unnamedEntryId(chatId, entry, seen),
+    ];
+  }
+
+  static String _unnamedEntryId(
     String chatId,
-    int index,
     Map<dynamic, dynamic> entry,
+    Map<String, int> seen,
   ) {
-    final id = entry['id'];
-    if (id is String && id.isNotEmpty) return id;
+    String shape;
+    try {
+      shape = jsonEncode([entry['role'], entry['content'], entry['timestamp']]);
+    } on JsonUnsupportedObjectError {
+      shape = '${entry['role']}|${entry['content']}|${entry['timestamp']}';
+    }
+    final occurrence = seen[shape] = (seen[shape] ?? -1) + 1;
     return const Uuid().v5(
       Namespace.url.value,
-      'conduit:legacy-message:$chatId:$index',
+      'conduit:list-entry:$chatId:$occurrence:$shape',
     );
   }
 
