@@ -2088,11 +2088,10 @@ impl ChatPane {
         NoteSave {
             id: None,
             title: today_title(),
-            // The text as one plain run: the note keeps its markdown as
-            // typed, as mobile's does.
-            ops: Some(vec![
-                serde_json::json!({ "insert": format!("{}\n", text.trim_end()) }),
-            ]),
+            // The Markdown as it is, as mobile keeps a note's: as Quill ops
+            // each of its line ends would end a paragraph.
+            ops: None,
+            markdown: Some(text.trim_end().to_string()),
             page_id: None,
             base_ops: None,
             // Made under the account the words were written under, or
@@ -2161,7 +2160,7 @@ impl ChatPane {
     ) {
         let asked = self.stores.accounts.read(cx).scope_key();
         cx.spawn(async move |this, cx| {
-            let text = read.await.unwrap_or(shown);
+            let text = crate::views::chat::actions::stored_or_shown(read.await, shown);
             let _ = this.update(cx, |p, cx| {
                 if p.stores.accounts.read(cx).scope_key() == asked {
                     p.save_answer_as_note(text, cx);
@@ -5892,6 +5891,24 @@ mod tests {
                 saves[0]["accountId"], "a",
                 "the note was asked for under no account"
             );
+        }
+
+        /// An answer saved as a note keeps its Markdown as written: its
+        /// paragraph breaks are not doubled, nor lines added at its end.
+        #[gpui_kit::test]
+        fn save_as_note_keeps_the_answers_markdown_as_written(cx: &mut TestAppContext) {
+            let (daemon, _stores, pane, vcx) = bench(cx);
+            pane.update_in(vcx, |p, _, cx| {
+                p.save_answer_as_note("Sow basil thinly.\n\nWater from below.\n".into(), cx)
+            });
+            vcx.run_until_parked();
+            let saves = daemon.calls::<methods::NotesSave>();
+            assert_eq!(saves.len(), 1);
+            assert_eq!(
+                saves[0]["markdown"],
+                "Sow basil thinly.\n\nWater from below."
+            );
+            assert!(saves[0].get("ops").is_none(), "{:?}", saves[0]);
         }
 
         #[gpui_kit::test]

@@ -238,6 +238,19 @@ void main() {
   });
 
   test('a queued answer says what it waits for', () {
+    // Held up behind a request refused for its gone parent: shown as that
+    // request is, with Remove only.
+    expect(
+      queuedCompletionDto(
+        const QueuedCompletionDisplay(
+          assistantMessageId: 'a',
+          phase: QueuedCompletionPhase.pending,
+          isOffline: false,
+          parentGone: true,
+        ),
+      ),
+      const QueuedCompletionDto(failed: true, parentGone: true),
+    );
     expect(
       queuedCompletionDto(
         const QueuedCompletionDisplay(

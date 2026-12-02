@@ -10362,17 +10362,23 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
   /// The provider refused the reasoning effort it was sent with: Retry
   /// Without Reasoning Effort is offered.
   public var reasoningEffortRejected: Bool
+  /// The server refused it because the message it follows is no longer in
+  /// the chat (deleted here or elsewhere): sent again it would be refused
+  /// again, so only Remove is offered.
+  public var parentGone: Bool
 
   public init(
     failed: Bool = false,
     offline: Bool = false,
     error: String? = nil,
-    reasoningEffortRejected: Bool = false
+    reasoningEffortRejected: Bool = false,
+    parentGone: Bool = false
   ) {
     self.failed = failed
     self.offline = offline
     self.error = error
     self.reasoningEffortRejected = reasoningEffortRejected
+    self.parentGone = parentGone
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -10380,6 +10386,7 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
     case offline
     case error
     case reasoningEffortRejected
+    case parentGone
   }
 
   public init(from decoder: Decoder) throws {
@@ -10388,6 +10395,7 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
     self.offline = try container.decodeIfPresent(Bool.self, forKey: .offline) ?? false
     self.error = try container.decodeIfPresent(String.self, forKey: .error)
     self.reasoningEffortRejected = try container.decodeIfPresent(Bool.self, forKey: .reasoningEffortRejected) ?? false
+    self.parentGone = try container.decodeIfPresent(Bool.self, forKey: .parentGone) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -10396,6 +10404,7 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
     try container.encode(self.offline, forKey: .offline)
     try container.encodeIfPresent(self.error, forKey: .error)
     try container.encode(self.reasoningEffortRejected, forKey: .reasoningEffortRejected)
+    try container.encode(self.parentGone, forKey: .parentGone)
   }
 }
 
@@ -27626,10 +27635,16 @@ public struct NoteDetach: Codable, Equatable, Sendable {
 /// -- a new note too -- is refused with `auth.sessionExpired`, `reason:
 /// account`, and nothing is written: the text stays with the editor for
 /// that account.
+///
+/// `markdown`: the text as Markdown, stored as written (Save as Note keeps
+/// an answer's words as the server stores them), in place of `ops`, which
+/// are not read when it is given. With `baseOps` too, the page also keeps
+/// the file links it gained since that snapshot, as for `ops`.
 public struct NoteSave: Codable, Equatable, Sendable {
   public var id: String?
   public var title: String
   public var ops: [[String: JSONValue]]?
+  public var markdown: String?
   public var pageId: String?
   public var baseOps: [[String: JSONValue]]?
   public var accountId: String?
@@ -27638,6 +27653,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     id: String? = nil,
     title: String,
     ops: [[String: JSONValue]]? = nil,
+    markdown: String? = nil,
     pageId: String? = nil,
     baseOps: [[String: JSONValue]]? = nil,
     accountId: String? = nil
@@ -27645,6 +27661,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     self.id = id
     self.title = title
     self.ops = ops
+    self.markdown = markdown
     self.pageId = pageId
     self.baseOps = baseOps
     self.accountId = accountId
@@ -27654,6 +27671,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     case id
     case title
     case ops
+    case markdown
     case pageId
     case baseOps
     case accountId
@@ -27664,6 +27682,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     self.id = try container.decodeIfPresent(String.self, forKey: .id)
     self.title = try container.decode(String.self, forKey: .title)
     self.ops = try container.decodeIfPresent([[String: JSONValue]].self, forKey: .ops)
+    self.markdown = try container.decodeIfPresent(String.self, forKey: .markdown)
     self.pageId = try container.decodeIfPresent(String.self, forKey: .pageId)
     self.baseOps = try container.decodeIfPresent([[String: JSONValue]].self, forKey: .baseOps)
     self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
@@ -27674,6 +27693,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.id, forKey: .id)
     try container.encode(self.title, forKey: .title)
     try container.encodeIfPresent(self.ops, forKey: .ops)
+    try container.encodeIfPresent(self.markdown, forKey: .markdown)
     try container.encodeIfPresent(self.pageId, forKey: .pageId)
     try container.encodeIfPresent(self.baseOps, forKey: .baseOps)
     try container.encodeIfPresent(self.accountId, forKey: .accountId)

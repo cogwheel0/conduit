@@ -42,7 +42,8 @@
   "queued": {
     "failed": false,
     "offline": true,
-    "reasoningEffortRejected": false
+    "reasoningEffortRejected": false,
+    "parentGone": false
   },
   "held": false
 }

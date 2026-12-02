@@ -1,3 +1,4 @@
+import 'color_tokens.dart';
 import 'palette.dart';
 import 'registry.dart';
 
@@ -6,17 +7,23 @@ import 'registry.dart';
 const String kSwiftThemePath =
     'ios/ConduitTheme/Sources/ConduitTheme/Generated.swift';
 
-/// Every palette's colour roles in both modes, as the Swift source of the
-/// `ConduitTheme` package: a `ConduitPaletteID` per palette, a
-/// `ConduitColorRole` per colour token, and `ConduitPalette.all`.
+/// Every palette's colour roles and computed tokens in both modes, as the
+/// Swift source of the `ConduitTheme` package: a `ConduitPaletteID` per
+/// palette, a `ConduitColorRole` per colour the palette declares, a
+/// `ConduitColorToken` per colour [computedColorTokens] derives from them,
+/// and `ConduitPalette.all`.
 ///
-/// Colours are written as the palette's own `0xAARRGGBB` integers, so Swift
-/// reads exactly the components Dart declares. Roles keep the palette's
-/// token order and palettes the picker order; the output needs no
-/// formatter and only changes when a palette does.
+/// Colours are written as `0xAARRGGBB` integers: a role as the palette
+/// declares it, a token as `ColorChannels.argb` rounds it, which is the
+/// colour the Flutter app draws. Roles keep the palette's token order,
+/// tokens [kComputedColorTokens]' order and palettes the picker order; the
+/// output needs no formatter and only changes when a palette or a token's
+/// computation does.
 ///
-/// Throws an [ArgumentError] when there are no palettes, or when two palette
-/// ids, or two role names, map to the same Swift name.
+/// Throws an [ArgumentError] when there are no palettes, when two palette
+/// ids, or two role or token names, map to the same Swift name, or when a
+/// role and a token do (a shared name would make `.name` ambiguous where
+/// both are accepted).
 String swiftThemeSource({List<ThemePalette>? palettes, String? defaultId}) {
   palettes ??= kConduitPalettes;
   defaultId ??= kDefaultPalette.id;
@@ -28,6 +35,16 @@ String swiftThemeSource({List<ThemePalette>? palettes, String? defaultId}) {
   }
   final ids = _swiftNames(palettes.map((p) => p.id), 'palette id');
   final roles = _swiftNames(palettes.first.light.colors.keys, 'colour role');
+  final tokens = _swiftNames(kComputedColorTokens, 'colour token');
+  for (final token in tokens.entries) {
+    final role = roles.entries.where((r) => r.value == token.value);
+    if (role.isNotEmpty) {
+      throw ArgumentError(
+        'the colour role "${role.first.key}" and the colour token '
+        '"${token.key}" both become the Swift name ${token.value}',
+      );
+    }
+  }
 
   final out = StringBuffer()
     ..writeln(
@@ -44,8 +61,12 @@ String swiftThemeSource({List<ThemePalette>? palettes, String? defaultId}) {
     )
     ..writeln('//')
     ..writeln(
-      '// Colours are sRGB as 0xAARRGGBB, the integers the Dart palettes '
-      'declare.',
+      '// Colours are sRGB as 0xAARRGGBB: roles as the Dart palettes '
+      'declare them,',
+    )
+    ..writeln(
+      '// tokens as packages/conduit_theme/lib/src/color_tokens.dart '
+      'computes them.',
     )
     ..writeln()
     ..writeln(
@@ -75,6 +96,20 @@ String swiftThemeSource({List<ThemePalette>? palettes, String? defaultId}) {
   out
     ..writeln('}')
     ..writeln()
+    ..writeln(
+      '/// A colour the app computes from a palette\'s roles in each mode, '
+      'by its',
+    )
+    ..writeln('/// Dart token name (`AppColorTokens` in the Flutter app).')
+    ..writeln(
+      'public enum ConduitColorToken: String, CaseIterable, Sendable {',
+    );
+  for (final token in tokens.entries) {
+    out.writeln('  case ${token.value} = ${swiftStringLiteral(token.key)}');
+  }
+  out
+    ..writeln('}')
+    ..writeln()
     ..writeln('extension ConduitPalette {')
     ..writeln('  /// Every palette, in the app\'s picker order.')
     ..writeln('  public static let all: [ConduitPalette] = [');
@@ -90,7 +125,20 @@ String swiftThemeSource({List<ThemePalette>? palettes, String? defaultId}) {
       for (final entry in variant.colors.entries) {
         out.writeln('        .${roles[entry.key]}: ${_hex(entry.value)},');
       }
-      out.writeln(mode == 'light' ? '      ],' : '      ]');
+      out.writeln('      ],');
+    }
+    for (final (mode, variant) in <(String, ThemeVariant)>[
+      ('lightTokens', palette.light),
+      ('darkTokens', palette.dark),
+    ]) {
+      out.writeln('      $mode: [');
+      final computed = computedColorTokens(variant, dark: mode == 'darkTokens');
+      for (final entry in computed.entries) {
+        out.writeln(
+          '        .${tokens[entry.key]}: ${_hex(entry.value.argb)},',
+        );
+      }
+      out.writeln(mode == 'lightTokens' ? '      ],' : '      ]');
     }
     out.writeln('    ),');
   }

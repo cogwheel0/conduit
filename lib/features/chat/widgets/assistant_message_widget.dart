@@ -1691,18 +1691,20 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     final l10n = AppLocalizations.of(context)!;
     final conduitTheme = context.conduitTheme;
     final errorColor = Theme.of(context).colorScheme.error;
-    final accentColor = info.isFailed ? errorColor : conduitTheme.buttonPrimary;
-    final title = info.isFailed
+    final accentColor = info.showsFailed
+        ? errorColor
+        : conduitTheme.buttonPrimary;
+    final title = info.showsFailed
         ? l10n.chatQueuedFailedTitle
         : info.isOffline
         ? l10n.chatQueuedOfflineTitle
         : l10n.chatQueuedPendingTitle;
-    final message = info.isFailed
+    final message = info.showsFailed
         ? l10n.chatQueuedFailedMessage
         : info.isOffline
         ? l10n.chatQueuedOfflineMessage
         : l10n.chatQueuedPendingMessage;
-    final icon = info.isFailed
+    final icon = info.showsFailed
         ? (Platform.isIOS
               ? CupertinoIcons.exclamationmark_triangle
               : Icons.error_outline)
@@ -1739,12 +1741,16 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      message,
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: conduitTheme.textSecondary),
-                    ),
+                    // Its message names Retry, which a request whose parent
+                    // is gone does not offer.
+                    if (!info.parentGone) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        message,
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: conduitTheme.textSecondary),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -1755,13 +1761,16 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
             spacing: Spacing.xs,
             runSpacing: Spacing.xs,
             children: [
-              ConduitButton(
-                onPressed: () => _retryQueuedCompletion(info),
-                text: l10n.retry,
-                icon: Platform.isIOS ? CupertinoIcons.refresh : Icons.refresh,
-                isCompact: true,
-              ),
-              if (info.isFailed && _isQueuedReasoningEffortRejection(info))
+              if (!info.parentGone)
+                ConduitButton(
+                  onPressed: () => _retryQueuedCompletion(info),
+                  text: l10n.retry,
+                  icon: Platform.isIOS ? CupertinoIcons.refresh : Icons.refresh,
+                  isCompact: true,
+                ),
+              if (info.isFailed &&
+                  !info.parentGone &&
+                  _isQueuedReasoningEffortRejection(info))
                 ConduitButton(
                   onPressed: () => _retryQueuedWithoutReasoningEffort(info),
                   text: l10n.retryWithoutReasoningEffort,

@@ -111,6 +111,61 @@ void main() {
     await db.close();
   });
 
+  group('words the sync gave back to a chat\'s draft', () {
+    test('wait apart from its draft, follow a remapped chat, go with its '
+        'draft, and only into a chat that is there', () async {
+      const localId = 'local:herbs';
+      const serverId = 'srv-herbs';
+      await seedLocalChat(db, id: localId);
+      await db.composerDraftsDao.saveDraft(
+        scope: 'chat',
+        chatId: localId,
+        content: 'Typed here',
+        updatedAt: 10,
+      );
+      await db.composerDraftsDao.appendRecovered(localId, 'And the basil?');
+
+      await remapper.remapChat(
+        localId: localId,
+        serverId: serverId,
+        serverCreatedAt: 500,
+        serverUpdatedAt: 600,
+      );
+
+      check(await db.composerDraftsDao.readRecovered(serverId))
+          .equals('And the basil?');
+      check(await db.composerDraftsDao.readRecovered(localId))
+          .equals('And the basil?');
+      check((await db.composerDraftsDao.readDraft('chat', serverId))?.content)
+          .equals('Typed here');
+      check([
+        for (final row in await db.select(db.composerDrafts).get()) row.chatId,
+      ]).every((id) => id.equals(serverId));
+      await db.composerDraftsDao.deleteChatDraft(serverId);
+      check(await db.select(db.composerDrafts).get()).isEmpty();
+      await check(db.composerDraftsDao.appendRecovered('srv-gone', 'Lost?'))
+          .throws<StateError>();
+    });
+
+    for (final ending in ['', '  ', '\n']) {
+      test('are kept trimmed once and appended as they are (the words ending '
+          '${jsonEncode(ending)})', () async {
+        const chatId = 'local:mint';
+        await seedLocalChat(db, id: chatId);
+        await db.composerDraftsDao.appendRecovered(
+          chatId,
+          'And the mint?$ending',
+        );
+        await db.composerDraftsDao.appendRecovered(
+          chatId,
+          'And the sage?$ending',
+        );
+        check(await db.composerDraftsDao.readRecovered(chatId))
+            .equals('And the mint?\n\nAnd the sage?');
+      });
+    }
+  });
+
   group('IdRemapper.remapChat', () {
     test('rewrites chats.id, messages.chatId, and pending outbox.chatId in '
         'one tx', () async {

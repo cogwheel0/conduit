@@ -25,6 +25,8 @@ import 'package:conduit_core/providers/backend_mode_providers.dart'
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/src/event_bus.dart';
@@ -585,6 +587,45 @@ void main() {
     expect(firstDone, isTrue, reason: 'the second close did not wait');
     await first;
   });
+  test('a new note given as markdown is stored as written', () async {
+    // Save as Note: an answer's words as the server stores them. As Quill
+    // ops, each line end would have been a paragraph of its own.
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    await PreferencesStore.put(PreferenceKeys.activeServerId, 'server-a');
+    final api = _OfflineApi();
+    addTearDown(api.dispose);
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWith((ref) => db),
+        notesListProvider.overrideWith(_NoNotes.new),
+        apiServiceProvider.overrideWith((ref) => api),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        currentUserProvider2.overrideWithValue(_ren),
+        isOnlineProvider.overrideWith((ref) => false),
+        ..._signedIn,
+        workspaceCapabilitiesProvider.overrideWith(
+          (ref) async => throw StateError('offline'),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final notes = NotesService(container);
+    addTearDown(notes.close);
+    const words =
+        'A packet of basil seed costs about \$5 [1].\n\n'
+        'Keep the receipt in case it fails to grow.';
+
+    await notes.save(const NoteSave(title: '2026-12-01', markdown: words));
+
+    final row = await db.select(db.notes).getSingle();
+    final content = (noteRowToServer(row)['data'] as Map)['content'] as Map;
+    expect(content['md'], words);
+  });
+
   test('a recording kept while another account took charge is not this '
       'request\'s to list', () async {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;

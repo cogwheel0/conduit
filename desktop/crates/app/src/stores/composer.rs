@@ -3994,6 +3994,18 @@ pub fn placeholder_model_name(name: &str) -> Option<String> {
     Some(format!("{}\u{2026}", kept.trim_end()))
 }
 
+/// What Regenerate With offers under an answer, by id and name: the models
+/// of `list`, less the Hermes agents. An answer that offers it is not a
+/// Hermes chat's, and a regenerate runs on its chat's own server, which knows
+/// no Hermes model (the daemon refuses one there).
+pub fn regenerate_with_models(list: &ModelList) -> Vec<(String, String)> {
+    list.models
+        .iter()
+        .filter(|m| !is_hermes_agent(m))
+        .map(|m| (m.id.clone(), m.name.clone()))
+        .collect()
+}
+
 /// The model `id` among the account's models, then the coding agents.
 pub fn find_model<'a>(list: &'a ModelList, id: &str) -> Option<&'a ModelSummary> {
     list.models.iter().chain(&list.agents).find(|m| m.id == id)
@@ -4615,6 +4627,28 @@ mod tests {
         // Non-ASCII before the caret.
         assert_eq!(end("ça /tr"), t(TriggerKind::Prompt, 4, "tr"));
         assert_eq!(trigger_at("é", 1), None);
+    }
+
+    /// Regenerate With under an answer of an Open WebUI chat offers the
+    /// chat's server models, never the Hermes gateway or its models.
+    #[test]
+    fn regenerate_with_offers_no_hermes_model() {
+        let list = ModelList {
+            models: vec![
+                model("fake-model", "Fake Model"),
+                model("hermes:agent:default", "Local Gateway"),
+                model("hermes:agent:desktop:abc", "demo-model"),
+                model("fake-model-b", "Fake Model B"),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(
+            regenerate_with_models(&list),
+            vec![
+                ("fake-model".to_string(), "Fake Model".to_string()),
+                ("fake-model-b".to_string(), "Fake Model B".to_string()),
+            ]
+        );
     }
 
     fn model(id: &str, name: &str) -> ModelSummary {
