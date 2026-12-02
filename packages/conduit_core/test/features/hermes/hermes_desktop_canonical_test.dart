@@ -3056,6 +3056,8 @@ void main() {
         HermesQueueOutcome.started,
       ),
       ({'status': 'started'}, HermesQueueOutcome.started),
+      // Neither stopped nor taken out: Hermes lost track of the turn.
+      ({'status': 'unknown'}, HermesQueueOutcome.unknown),
       ({'status': 'terminal', 'outcome': 'completed'}, HermesQueueOutcome.gone),
     ]) {
       test('a removal reports what the gateway did '

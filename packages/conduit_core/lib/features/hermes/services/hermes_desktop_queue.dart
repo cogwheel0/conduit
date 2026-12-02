@@ -38,8 +38,10 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
   void _adoptQueue(
     String? runtimeId,
     Object? pending, {
+    String? storedId,
     String? epoch,
     int? sequence,
+    String from = 'event',
   }) {
     final runtime = validateHermesOpaqueIdentifier(runtimeId);
     if (runtime == null || pending is! List) return;
@@ -83,19 +85,46 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
     if (known == null ||
         known.socket != socket ||
         !_sameTurns(known.turns, turns)) {
-      _queueChanges.add(_storedIdForRuntime(runtime) ?? runtime);
+      // Names neither the session nor its words: enough to tell next time
+      // whether a session's changes stopped reaching this client.
+      DebugLogger.info(
+        'queue-adopted',
+        scope: 'hermes/queue',
+        data: {
+          'from': from,
+          'turns': turns.length,
+          'socket': socket,
+          'sequence': ?sequence,
+        },
+      );
+      _queueChanges.add(storedId ?? _storedIdForRuntime(runtime) ?? runtime);
     }
   }
 
   /// The socket went: what it listed may have changed unseen, so every
-  /// queue is read again before it is shown.
+  /// queue is read again before it is shown. Every chat this client attached hears it, a read still out on that
+  /// socket included.
   void _forgetQueuesOnDisconnect() {
-    final runtimes = _queues.keys.toList(growable: false);
     _queues.clear();
-    for (final runtime in runtimes) {
-      _queueChanges.add(_storedIdForRuntime(runtime) ?? runtime);
-    }
+    // A socket that never opened (the gateway is down) changes nothing: a
+    // read again would only fail again. The next socket that opens says so.
+    if (_queueReadySocket != _rpc.socketGeneration) return;
+    _queueReadySocket = null;
+    _queueChats().forEach(_queueChanges.add);
   }
+
+  /// A new socket is ready: a chat whose queue could not be read before
+  /// (no gateway then) is read on it.
+  void _announceQueuesOnConnect() {
+    _queueReadySocket = _rpc.socketGeneration;
+    _queueChats().forEach(_queueChanges.add);
+  }
+
+  Set<String> _queueChats() => {
+    for (final runtime in _queues.keys) _storedIdForRuntime(runtime) ?? runtime,
+    for (final binding in _bindings.values) binding.storedId,
+    ..._queueReads,
+  };
 
   static bool _sameTurns(List<HermesQueuedTurn> a, List<HermesQueuedTurn> b) {
     if (a.length != b.length) return false;
@@ -138,8 +167,9 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
     if (receipt is! Map) return HermesQueueOutcome.unknown;
     return switch ((receipt['status'], receipt['outcome'])) {
       ('terminal', 'cancelled') => HermesQueueOutcome.done,
+      // `prompt.cancel` stops a turn that started, in the same call.
       ('terminal', 'interrupted') ||
-      ('started' || 'unknown', _) => HermesQueueOutcome.started,
+      ('started', _) => HermesQueueOutcome.started,
       ('terminal', _) => HermesQueueOutcome.gone,
       _ => HermesQueueOutcome.unknown,
     };
@@ -173,6 +203,11 @@ extension HermesDesktopQueue on HermesDesktopApiService {
   /// socket so later changes come as events. Null when the gateway lists
   /// no queues.
   Future<List<HermesQueuedTurn>?> readQueue(String storedId) async {
+    _queueReads.remove(storedId);
+    if (_queueReads.length >= _kMaxHermesQueueListings) {
+      _queueReads.remove(_queueReads.first);
+    }
+    _queueReads.add(storedId);
     await _resumeSnapshot(storedId, refresh: true);
     if (!_canonical) return null;
     return queuedTurnsFor(storedId) ?? const <HermesQueuedTurn>[];
