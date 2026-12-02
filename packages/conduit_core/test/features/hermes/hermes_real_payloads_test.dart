@@ -774,6 +774,20 @@ void main() {
       check(retyped.first.files).isNull();
       check(retyped.first.id).not((it) => it.equals('sent-q'));
 
+      // And so is more typed after them with a file that is no PDF.
+      final other = kept(
+        'Summarize\nCompare these\n@file:$home/attachments/ferries.txt',
+        message(
+          'sent-q',
+          'user',
+          'Summarize',
+        ).copyWith(files: [sentFile('report.pdf', 'application/pdf')]),
+      );
+      check(other.first.content).equals('Summarize\nCompare these');
+      check(chips(other.first)).deepEquals(['ferries.txt']);
+      check(other.first.id).not((it) => it.equals('sent-q'));
+      check(other[1].id).not((it) => it.equals('sent-a'));
+
       // The same words sent again without the file.
       final bare = kept(
         'Summarize',

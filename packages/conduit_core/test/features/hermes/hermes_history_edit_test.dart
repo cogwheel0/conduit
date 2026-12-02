@@ -595,6 +595,23 @@ void main() {
       check(storedText(container)).equals('And drinks?');
     });
 
+    // The row the message was read from says which turn it is, not that
+    // the session stores what the message shows now.
+    test('the text before it stays for a message that knows its row', () async {
+      final container = _chatContainer(_service(_Gateway(), _Rest(_transcript)), [
+        for (final message in edited())
+          message.id == 'u2'
+              ? message.copyWith(
+                  metadata: {...?message.metadata, kHermesRowIdMeta: 15},
+                )
+              : message,
+      ]);
+
+      await forgetReplacedHermesStoredContent(container, messageId: 'u2');
+
+      check(storedText(container)).equals('And drinks?');
+    });
+
     // The edit's replacement failed before its cut, and another app sent
     // the edited text as a later turn: that turn matched out of place, the
     // text before the edit was dropped, and the next regenerate cut the
@@ -989,8 +1006,8 @@ void main() {
         ),
       ).equals(0);
 
-      // Sent with a file and not read back yet: found once it is read, as
-      // before.
+      // Sent with a file and not read back yet: not found until it is read,
+      // as on main, where its row never equalled the words it shows.
       check(
         hermesTranscriptUserRowIndex(
           transcript: files,
