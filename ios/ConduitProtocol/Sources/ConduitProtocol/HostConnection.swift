@@ -98,6 +98,9 @@ public final class HostConnection {
   private let rpc: any HostMessageChannel<String>
   private let identity: Identity
   private var started = false
+  /// Counts the calls of `start()`, so an answer to an earlier one's `hello`
+  /// is told from this one's.
+  private var listening = 0
   /// Names the host's current start, from its `ready`; nil until the host
   /// has answered. A new one means the Dart side started again.
   public private(set) var hostStart: String?
@@ -135,8 +138,13 @@ public final class HostConnection {
       guard let self else { return reply("") }
       self.enqueue(message, reply)
     }
+    listening += 1
+    let listening = listening
     control.send(.object(["op": .string("hello")])) { [weak self] reply in
-      self?.receiveControl(reply)
+      // An answer held past a stop and a new start names a start of the host
+      // this client has moved on from.
+      guard let self, self.listening == listening else { return }
+      self.receiveControl(reply)
     }
   }
 

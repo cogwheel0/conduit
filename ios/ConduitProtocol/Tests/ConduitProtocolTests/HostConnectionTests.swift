@@ -435,6 +435,31 @@ final class HostConnectionTests: XCTestCase {
     XCTAssertNil(host.session)
   }
 
+  func testAnAnswerToAnEarlierStartOfTheClientIsIgnored() async throws {
+    // The host holds its answer to the first hello.
+    let answer = host.control.onSend
+    var held: (@MainActor (JSONValue?) -> Void)?
+    host.control.onSend = { message, reply in
+      if held == nil, case .object(let fields) = message, fields["op"] == .string("hello") {
+        held = reply
+        return
+      }
+      answer(message, reply)
+    }
+    connection.start()
+    let late = host.readyMessage
+    connection.stop()
+
+    host.start = "start-b"
+    connection.start()
+    await connected()
+    held?(late)
+
+    XCTAssertEqual(connection.hostStart, "start-b")
+    XCTAssertEqual(host.opens.count, 1)
+    XCTAssertTrue(disconnects.isEmpty)
+  }
+
   func testASlowClientMakesTheHostHoldDeltasAndCatchesUpInOrder() async throws {
     host.limit = 2
     connection.start()
@@ -446,7 +471,9 @@ final class HostConnectionTests: XCTestCase {
       host.publishDelta(messageId: "answer-1", text: text)
     }
     XCTAssertEqual(host.mostHeld, 1)
-    await milestones.until { self.host.unacknowledged == 0 && self.deltas.count == 3 }
+    // Waits on the acknowledgements alone, so a frame acknowledged and not
+    // handed on fails the checks below and does not leave this waiting.
+    await milestones.until { self.host.unacknowledged == 0 }
 
     // The first two, then only the latest state of what was held, numbered
     // without a gap.
@@ -457,7 +484,8 @@ final class HostConnectionTests: XCTestCase {
 
     // Caught up: the next goes at once.
     host.publishDelta(messageId: "answer-1", text: "The tide turns at dusk.")
-    await milestones.until { self.deltas.count == 4 }
+    await milestones.until { self.host.unacknowledged == 0 }
+    XCTAssertEqual(deltas.count, 4)
     XCTAssertEqual(deltas.last?.seq, 4)
   }
 }

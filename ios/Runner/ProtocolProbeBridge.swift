@@ -63,13 +63,18 @@ final class ProtocolProbeBridge: ConduitBridge {
       guard start != listed else { return }
       listed = start
       Task { @MainActor in
+        let outcome: String
         do {
           let list = try await connection.call(Methods.ChatsList.self)
-          self.log("ok \(list.chats.count) chats")
+          outcome = "ok \(list.chats.count) chats"
         } catch {
           let code = (error as? RpcError)?.code
-          self.log(code == .daemonUnavailable ? "failed session gone" : "failed \(Self.name(code))")
+          outcome = code == .daemonUnavailable ? "failed session gone" : "failed \(Self.name(code))"
         }
+        // A later attach stopped this connection: its call failing is not
+        // the new probe's result.
+        guard self.connection === connection else { return }
+        self.log(outcome)
       }
     case .disconnected(.refused(let refusal)):
       log("failed open \(refusal.rawValue)")
