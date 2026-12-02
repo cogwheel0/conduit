@@ -822,8 +822,28 @@ void main() {
         ),
       ).isNull();
 
-      // A legacy gateway stores a PDF as its text after the words, then its
-      // pages: the turn is found as the reader matches it.
+      // In its place too, a staged reference is a file: a turn without one
+      // is another turn.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: [
+            {
+              'id': 1,
+              'role': 'user',
+              'content': 'Read\n@file:/home/owl/.hermes/attachments/report.txt',
+            },
+            {'id': 2, 'role': 'assistant', 'content': 'Done.'},
+          ],
+          messages: [
+            _message('a', 'user', 'Read'),
+            _message('b', 'assistant', 'Done.'),
+          ],
+          index: 0,
+        ),
+      ).isNull();
+
+      // Other words with another file are not the turn sent with a PDF, and
+      // neither are the same words with more typed after them.
       const report = [
         {
           'type': 'file',
@@ -832,67 +852,26 @@ void main() {
           'content_type': 'application/pdf',
         },
       ];
-      final legacyPdf = [
-        {
-          'id': 1,
-          'role': 'user',
-          'content':
-              'Summarize\nQ3 revenue rose.\n'
-              '@image:/home/owl/.hermes/images/pdf_p1_ab.png',
-        },
-        {'id': 2, 'role': 'assistant', 'content': 'Done.'},
-        {
-          'id': 3,
-          'role': 'user',
-          'content':
-              'Q3 costs fell.\n@image:/home/owl/.hermes/images/pdf_p1_cd.png',
-        },
-        {'id': 4, 'role': 'assistant', 'content': 'Noted.'},
-        {'id': 5, 'role': 'user', 'content': 'Thanks'},
-      ];
-      final legacyChat = [
-        _message('a', 'user', 'Summarize').copyWith(files: report),
-        _message('b', 'assistant', 'Done.'),
-        _message('c', 'user', '').copyWith(files: report),
-        _message('d', 'assistant', 'Noted.'),
-        _message('e', 'user', 'Thanks'),
-      ];
-      for (final (index, row) in [(0, 0), (2, 2), (4, 4)]) {
+      for (final stored in [
+        'Summarize\nDifferent instructions\n'
+            '@file:/home/owl/.hermes/attachments/notes.txt',
+        'Summarize\nNo file',
+      ]) {
         check(
-          because: 'message $index',
+          because: stored,
           hermesTranscriptUserRowIndex(
-            transcript: legacyPdf,
-            messages: legacyChat,
-            index: index,
+            transcript: [
+              {'id': 1, 'role': 'user', 'content': stored},
+              {'id': 2, 'role': 'assistant', 'content': 'Done.'},
+            ],
+            messages: [
+              _message('a', 'user', 'Summarize').copyWith(files: report),
+              _message('b', 'assistant', 'Done.'),
+            ],
+            index: 0,
           ),
-        ).equals(row);
+        ).isNull();
       }
-      // More typed after the same words, with no page after it, is another
-      // turn even for a turn sent with a PDF.
-      check(
-        hermesTranscriptUserRowIndex(
-          transcript: [
-            {'id': 1, 'role': 'user', 'content': 'Summarize\nNo file'},
-            {'id': 2, 'role': 'assistant', 'content': 'Done.'},
-          ],
-          messages: [
-            _message('a', 'user', 'Summarize').copyWith(files: report),
-            _message('b', 'assistant', 'Done.'),
-          ],
-          index: 0,
-        ),
-      ).isNull();
-      // The same words with more typed after them are another turn.
-      check(
-        hermesTranscriptUserRowIndex(
-          transcript: legacyPdf,
-          messages: [
-            _message('a', 'user', 'Summarize'),
-            _message('b', 'assistant', 'Done.'),
-          ],
-          index: 0,
-        ),
-      ).isNull();
 
       // A file sent by reference, and one sent alone, as Hermes stores
       // them: the chat shows them as their words.
@@ -917,10 +896,15 @@ void main() {
         {'id': 4, 'role': 'assistant', 'content': 'At nine.'},
         {'id': 5, 'role': 'user', 'content': 'Thanks'},
       ];
+      Map<String, dynamic> chip(String name) => {
+        'type': 'file',
+        'source': 'hermes_desktop_file',
+        'name': name,
+      };
       final shown = [
-        _message('a', 'user', 'Summarize'),
+        _message('a', 'user', 'Summarize').copyWith(files: [chip('tides.txt')]),
         _message('b', 'assistant', 'Noon.'),
-        _message('c', 'user', ''),
+        _message('c', 'user', '').copyWith(files: [chip('ferry.txt')]),
         _message('d', 'assistant', 'At nine.'),
         _message('e', 'user', 'Thanks'),
       ];

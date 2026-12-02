@@ -1171,8 +1171,7 @@ bool _hermesSameFiles(ChatMessage read, ChatMessage known) {
     // words alone are another turn.
     final words = read.content.trim();
     return words != known.content.trim() &&
-        hermesStoredPromptWithoutReferences(words, pathReferences: true) !=
-            words;
+        _hermesWordsBeforeReferences(words) != words;
   }
   bool isPage(Map<String, dynamic> file) =>
       _hermesPdfPageName.hasMatch('${file['name'] ?? ''}');
@@ -1242,10 +1241,7 @@ bool _hermesSameQuestion(ChatMessage read, ChatMessage known) {
   final withFiles =
       files.isNotEmpty || (known.attachmentIds?.isNotEmpty ?? false);
   if (!withFiles) return false;
-  if (hermesStoredPromptWithoutReferences(stored, pathReferences: true) ==
-      typed) {
-    return true;
-  }
+  if (_hermesWordsBeforeReferences(stored) == typed) return true;
   final attached =
       (read.files?.isNotEmpty ?? false) ||
       (read.attachmentIds?.isNotEmpty ?? false);
@@ -1259,9 +1255,27 @@ bool _hermesSameQuestion(ChatMessage read, ChatMessage known) {
   // [splitHermesStoredPrompt] does not look. The PDF's text alone, after
   // the words or in their place, does not tell it from more typed words.
   final pages =
-      attached ||
+      (read.files ?? const <Map<String, dynamic>>[]).any(
+        (file) => _hermesPdfPageName.hasMatch('${file['name'] ?? ''}'),
+      ) ||
+      (read.attachmentIds?.isNotEmpty ?? false) ||
       stored.split('\n').any((line) => line.trim().startsWith('@image:'));
   return pages && (typed.isEmpty || stored.startsWith('$typed\n'));
+}
+
+/// [read], a question as read, without the references to files by path it
+/// kept after its words: a gateway may stage a file where
+/// [splitHermesStoredPrompt] does not look.
+String _hermesWordsBeforeReferences(String read) {
+  final lines = hermesStoredPromptWithoutReferences(
+    splitHermesStoredPrompt(read).text,
+  ).split('\n');
+  while (lines.isNotEmpty &&
+      (lines.last.trim().isEmpty ||
+          isHermesPathReferenceLine(lines.last.trim()))) {
+    lines.removeLast();
+  }
+  return lines.join('\n').trim();
 }
 
 bool _hermesSaysTheSame(ChatMessage a, ChatMessage b) =>

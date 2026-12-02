@@ -83,51 +83,29 @@ int? hermesTranscriptUserRowIndex({
   bool withFiles(int message) =>
       (messages[message].files?.isNotEmpty ?? false) ||
       (messages[message].attachmentIds?.isNotEmpty ?? false);
-  // What the chat shows of a stored row once read: its words, and whether
-  // Hermes holds files with them.
-  ({String text, bool attached}) stored(int row) {
-    final content = hermesTranscriptUserContent(transcript[row])!;
-    final split = splitHermesStoredPrompt(content.text);
-    return (
-      text: split.text.trim(),
-      attached: split.files.isNotEmpty || content.hasImages,
-    );
-  }
-
-  // A stored turn that holds files is a shown turn of the same words only
-  // when that one was sent with files too.
+  // A stored turn as the chat shows it once read ([splitHermesStoredPrompt]):
+  // its words, with its files beside them. It is a shown turn of those
+  // words only when both hold files, or neither does.
   bool sameWords(int message, int row, String text) {
-    final read = stored(row);
-    return read.text == text && (!read.attached || withFiles(message));
+    final content = hermesTranscriptUserContent(transcript[row])!;
+    final read = splitHermesStoredPrompt(content.text);
+    return read.text.trim() == text &&
+        (read.files.isNotEmpty || content.hasImages) == withFiles(message);
   }
 
   bool samePlace(int message, int row) {
     final content = hermesTranscriptUserContent(transcript[row])!;
     final text = typed(message);
-    final sentFiles = withFiles(message);
-    // Only a turn sent with files has references Hermes added for them: in
-    // any other, a reference is the person's and part of the turn.
-    final bare = hermesStoredPromptWithoutReferences(
-      content.text,
-      pathReferences: sentFiles,
-    );
-    // A legacy gateway stores a PDF as its own text after the words (or in
-    // their place), then its pages: without the pages, more text is more
-    // typed words.
-    final pdf =
-        (messages[message].files ?? const <Map<String, dynamic>>[]).any(
-          isHermesPdfFile,
-        ) &&
-        (stored(row).attached || bare != content.text.trim());
     if (text.isEmpty) {
-      return content.hasImages || content.text.isEmpty || bare.isEmpty || pdf;
+      return content.hasImages ||
+          content.text.isEmpty ||
+          sameWords(message, row, text);
     }
     // Hermes may keep more than was typed: an attached file's reference, or
     // a local document's block. Anything else is another turn.
     return content.text == text ||
         sameWords(message, row, text) ||
-        bare == text ||
-        (pdf && content.text.startsWith('$text\n'));
+        hermesStoredPromptWithoutReferences(content.text) == text;
   }
 
   // By place, while every earlier turn matches its place too: a prompt on
@@ -158,7 +136,8 @@ int? hermesTranscriptUserRowIndex({
   if (wanted.isEmpty || inPlaceOnly) return null;
   final onScreen = [
     for (final message in userMessages)
-      if (typed(message) == wanted) message,
+      if (typed(message) == wanted && withFiles(message) == withFiles(index))
+        message,
   ];
   final storedRows = [
     for (final row in userRows)
@@ -174,18 +153,11 @@ int? hermesTranscriptUserRowIndex({
   return null;
 }
 
-/// A stored user prompt without what Hermes adds to the typed text: what
-/// [splitHermesStoredPrompt] takes off, the `[User attached …]` /
-/// `[User sent …]` lines of attached files, and the untrusted-reference
-/// blocks of local documents, which follow the text. With [pathReferences],
-/// for a turn known to have been sent with files, also the references to
-/// files by path after the text, wherever they point: a gateway may stage
-/// a file where [splitHermesStoredPrompt] does not look.
-String hermesStoredPromptWithoutReferences(
-  String stored, {
-  bool pathReferences = false,
-}) {
-  var text = splitHermesStoredPrompt(stored).text;
+/// A stored user prompt without what Hermes adds to the typed text: the
+/// `[User attached …]` / `[User sent …]` lines of attached files and the
+/// untrusted-reference blocks of local documents, which follow the text.
+String hermesStoredPromptWithoutReferences(String stored) {
+  var text = stored;
   for (final marker in const [
     _kHermesReferencePreamble,
     _kHermesReferenceBegin,
@@ -197,12 +169,6 @@ String hermesStoredPromptWithoutReferences(
     for (final line in text.split('\n'))
       if (!_kHermesAttachmentLine.hasMatch(line.trim())) line,
   ];
-  while (pathReferences &&
-      lines.isNotEmpty &&
-      (lines.last.trim().isEmpty ||
-          isHermesPathReferenceLine(lines.last.trim()))) {
-    lines.removeLast();
-  }
   return lines.join('\n').trim();
 }
 
