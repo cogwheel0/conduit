@@ -286,6 +286,38 @@ void main() {
       expect(described?.name, 'report.pdf');
     });
 
+    // A file sent to Hermes went to the agent, not to a server Conduit can
+    // load it from: the window draws it as a chip with its name, never an
+    // image to fetch.
+    test('a file sent to Hermes is a chip with its name', () {
+      expect(
+        chatFileDtos(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'type': 'file',
+            'source': 'hermes_desktop_file',
+            'name': 'tides.txt',
+            'content_type': 'text/plain',
+          },
+          <String, dynamic>{
+            'type': 'file',
+            'source': 'hermes_desktop_file',
+            'name': 'upload_ab12.png',
+            'content_type': 'image/png',
+          },
+          <String, dynamic>{
+            'type': 'file',
+            'source': 'hermes_responses_file',
+            'name': 'ferry.pdf',
+          },
+        ]),
+        const <ChatFileDto>[
+          ChatFileDto(name: 'tides.txt', contentType: 'text/plain'),
+          ChatFileDto(name: 'upload_ab12.png', contentType: 'image/png'),
+          ChatFileDto(name: 'ferry.pdf'),
+        ],
+      );
+    });
+
     test('a refused tool definition is flagged for the window\'s advice', () {
       final dtos = MessageBlocks().forMessage(
         answer(content: '').copyWith(

@@ -33,6 +33,8 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.d
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
+import 'package:conduit_core/features/hermes/services/hermes_stored_prompt.dart'
+    show kHermesStoredPromptMeta;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -595,6 +597,23 @@ void main() {
       check(storedText(container)).equals('And drinks?');
     });
 
+    // The row the message was read from says which turn it is, not that
+    // the session stores what the message shows now.
+    test('the text before it stays for a message that knows its row', () async {
+      final container = _chatContainer(_service(_Gateway(), _Rest(_transcript)), [
+        for (final message in edited())
+          message.id == 'u2'
+              ? message.copyWith(
+                  metadata: {...?message.metadata, kHermesRowIdMeta: 15},
+                )
+              : message,
+      ]);
+
+      await forgetReplacedHermesStoredContent(container, messageId: 'u2');
+
+      check(storedText(container)).equals('And drinks?');
+    });
+
     // The edit's replacement failed before its cut, and another app sent
     // the edited text as a later turn: that turn matched out of place, the
     // text before the edit was dropped, and the next regenerate cut the
@@ -781,6 +800,291 @@ void main() {
           transcript: transcript,
           messages: chat,
           index: 2,
+        ),
+      ).isNull();
+
+      // A reference the person typed is part of the turn: a turn without
+      // it is another turn, which must not be taken for it.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: [
+            {'id': 1, 'role': 'user', 'content': 'Read\n@file:src/main.dart'},
+            {'id': 2, 'role': 'assistant', 'content': 'Done.'},
+          ],
+          messages: [
+            _message('a', 'user', 'Read'),
+            _message('b', 'assistant', 'Done.'),
+          ],
+          index: 0,
+        ),
+      ).isNull();
+
+      // Out of place too: a turn sent without files is not a stored turn
+      // of the same words with a file.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: [
+            {'id': 1, 'role': 'user', 'content': 'Earlier, from another app'},
+            {'id': 2, 'role': 'assistant', 'content': 'Yes.'},
+            {
+              'id': 3,
+              'role': 'user',
+              'content': 'Read\n@file:/home/owl/.hermes/attachments/report.txt',
+            },
+            {'id': 4, 'role': 'assistant', 'content': 'Done.'},
+          ],
+          messages: [
+            _message('a', 'user', 'Read'),
+            _message('b', 'assistant', 'Done.'),
+          ],
+          index: 0,
+        ),
+      ).isNull();
+
+      // In its place too, a staged reference is a file: a turn without one
+      // is another turn.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: [
+            {
+              'id': 1,
+              'role': 'user',
+              'content': 'Read\n@file:/home/owl/.hermes/attachments/report.txt',
+            },
+            {'id': 2, 'role': 'assistant', 'content': 'Done.'},
+          ],
+          messages: [
+            _message('a', 'user', 'Read'),
+            _message('b', 'assistant', 'Done.'),
+          ],
+          index: 0,
+        ),
+      ).isNull();
+
+      // Other words with another file are not the turn sent with a PDF, and
+      // neither are the same words with more typed after them.
+      const report = [
+        {
+          'type': 'file',
+          'source': 'hermes_desktop_file',
+          'name': 'report.pdf',
+          'content_type': 'application/pdf',
+        },
+      ];
+      for (final stored in [
+        'Summarize\nDifferent instructions\n'
+            '@file:/home/owl/.hermes/attachments/notes.txt',
+        'Summarize\nNo file',
+      ]) {
+        check(
+          because: stored,
+          hermesTranscriptUserRowIndex(
+            transcript: [
+              {'id': 1, 'role': 'user', 'content': stored},
+              {'id': 2, 'role': 'assistant', 'content': 'Done.'},
+            ],
+            messages: [
+              _message('a', 'user', 'Summarize').copyWith(files: report),
+              _message('b', 'assistant', 'Done.'),
+            ],
+            index: 0,
+          ),
+        ).isNull();
+      }
+
+      // A file sent by reference, and one sent alone, as Hermes stores
+      // them. The chat shows them as their words, so only the row each was
+      // read from tells which row is theirs.
+      final files = [
+        {
+          'id': 1,
+          'role': 'user',
+          'content':
+              'Summarize\n@file:/home/owl/.hermes/attachments/tides.txt\n\n'
+              '--- Attached Context ---\n\n📄 @file:/home/owl/.hermes/'
+              'attachments/tides.txt (5 tokens)\n```\nHigh tide.\n```',
+        },
+        {'id': 2, 'role': 'assistant', 'content': 'Noon.'},
+        {
+          'id': 3,
+          'role': 'user',
+          'content':
+              '@file:.hermes/attachments/ferry.txt\n\n'
+              '--- Attached Context ---\n\n📄 @file:.hermes/attachments/'
+              'ferry.txt (2 tokens)\n```\nNine.\n```',
+        },
+        {'id': 4, 'role': 'assistant', 'content': 'At nine.'},
+        // A legacy gateway's PDF: its text after the words, then its pages.
+        {
+          'id': 5,
+          'role': 'user',
+          'content':
+              'Explain\nQ3 revenue rose.\n'
+              '@image:/home/owl/.hermes/images/pdf_p1_ab.png',
+        },
+        {'id': 6, 'role': 'assistant', 'content': 'It rose.'},
+        {'id': 7, 'role': 'user', 'content': 'Thanks'},
+      ];
+      Map<String, dynamic> chip(String name) => {
+        'type': 'file',
+        'source': 'hermes_desktop_file',
+        'name': name,
+      };
+      // A prompt read with a file chip shows less than its row stores, and
+      // keeps that text beside it.
+      ChatMessage readFrom(int row, ChatMessage message) => message.copyWith(
+        metadata: {
+          kHermesRowIdMeta: row,
+          if (message.files != null)
+            kHermesStoredPromptMeta: '${message.content}\n@file:stored',
+        },
+      );
+      final shown = [
+        readFrom(
+          1,
+          _message('a', 'user', 'Summarize').copyWith(
+            files: [chip('tides.txt')],
+          ),
+        ),
+        _message('b', 'assistant', 'Noon.'),
+        readFrom(
+          3,
+          _message('c', 'user', '').copyWith(files: [chip('ferry.txt')]),
+        ),
+        _message('d', 'assistant', 'At nine.'),
+        readFrom(
+          5,
+          _message('e', 'user', 'Explain').copyWith(
+            files: [chip('report.pdf')],
+          ),
+        ),
+        _message('f', 'assistant', 'It rose.'),
+        readFrom(7, _message('g', 'user', 'Thanks')),
+      ];
+      for (final (index, row) in [(0, 0), (2, 2), (4, 4), (6, 6)]) {
+        check(
+          because: 'message $index',
+          hermesTranscriptUserRowIndex(
+            transcript: files,
+            messages: shown,
+            index: index,
+          ),
+        ).equals(row);
+      }
+
+      // Another device removed the file turn and sent the same words with
+      // another file: the row this one was read from is gone, and the
+      // words alone do not make the new row its own.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: [
+            {
+              'id': 9,
+              'role': 'user',
+              'content':
+                  'Summarize\n@file:/home/owl/.hermes/attachments/ferries.txt',
+            },
+            {'id': 10, 'role': 'assistant', 'content': 'Noon.'},
+          ],
+          messages: shown.sublist(0, 2),
+          index: 0,
+        ),
+      ).isNull();
+
+      // Or sent the same words without a file: a turn read with files is
+      // the row it was read from, or none.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: [
+            {'id': 9, 'role': 'user', 'content': 'Summarize'},
+            {'id': 10, 'role': 'assistant', 'content': 'Noon.'},
+          ],
+          messages: shown.sublist(0, 2),
+          index: 0,
+        ),
+      ).isNull();
+      // A plain turn sent again here (regenerated, edited) has a new row,
+      // which its words still find.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: [
+            {'id': 11, 'role': 'user', 'content': 'Thanks'},
+          ],
+          messages: [shown.last],
+          index: 0,
+        ),
+      ).equals(0);
+
+      // A picture turn shows all its row stores. Regenerated here, it has
+      // a new row, which its words still find, as a plain turn's do.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: [
+            {'id': 21, 'role': 'user', 'content': 'What bird is this?'},
+            {'id': 22, 'role': 'assistant', 'content': 'A heron.'},
+          ],
+          messages: [
+            _message('p', 'user', 'What bird is this?').copyWith(
+              files: const [
+                {
+                  'type': 'image',
+                  'source': 'hermes_inline',
+                  'url': 'data:image/png;base64,iVBORw0KGgo=',
+                },
+              ],
+              metadata: const {kHermesRowIdMeta: 19},
+            ),
+            _message('q', 'assistant', 'A heron.'),
+          ],
+          index: 0,
+        ),
+      ).equals(0);
+
+      // A prompt that shows less than its row stored, sent again here
+      // (regenerated): its new row stores the same text again, which the
+      // text kept from the old row finds. A picture sent alone shows no
+      // words and is stored with Hermes's caption; a typed reference is
+      // stored with the context Hermes attached.
+      const context =
+          'Read @file:src/main.dart\n\n--- Attached Context ---\n\n'
+          '📄 @file:src/main.dart (3 tokens)\n```\nvoid main() {}\n```';
+      for (final (words, stored) in [
+        ('', 'What do you see in this image?'),
+        ('Read @file:src/main.dart', context),
+      ]) {
+        check(
+          because: stored,
+          hermesTranscriptUserRowIndex(
+            transcript: [
+              {'id': 21, 'role': 'user', 'content': stored},
+              {'id': 22, 'role': 'assistant', 'content': 'A heron.'},
+            ],
+            messages: [
+              _message('p', 'user', words).copyWith(
+                metadata: {
+                  kHermesRowIdMeta: 19,
+                  kHermesStoredPromptMeta: stored,
+                },
+              ),
+              _message('q', 'assistant', 'A heron.'),
+            ],
+            index: 0,
+          ),
+        ).equals(0);
+      }
+
+      // Sent with a file and not read back yet: not found until it is read,
+      // as on main, where its row never equalled the words it shows.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: files,
+          messages: [
+            _message('a', 'user', 'Summarize').copyWith(
+              files: [chip('tides.txt')],
+            ),
+            _message('b', 'assistant', 'Noon.'),
+          ],
+          index: 0,
         ),
       ).isNull();
     });
@@ -1534,6 +1838,132 @@ void main() {
 
       final submit = gateway.calls('prompt.submit').single;
       check(submit['text']).equals('Thanks');
+      check(submit['truncate_before_row_id']).equals(15);
+    });
+
+    // A prompt read from the session carries the row it was read from and
+    // the text stored there. Edited, it is that prompt no more: neither is
+    // carried into the edited message, whose own words are what a replayed
+    // history gives the model.
+    test('an edited prompt forgets the row and the text it was read with',
+        () async {
+      final gateway = _Gateway();
+      gateway.handler = (method, params) {
+        if (method == 'prompt.submit') scheduleMicrotask(gateway.finishTurn);
+        return null;
+      };
+      final container = await _turnContainer(
+        _service(gateway, _Rest(_transcript)),
+        [
+          for (final message in _chat)
+            message.id == 'u2'
+                ? message.copyWith(
+                    metadata: const {
+                      kHermesRowIdMeta: 15,
+                      kHermesStoredPromptMeta: 'And drinks?\n@file:menu.txt',
+                    },
+                  )
+                : message,
+        ],
+      );
+
+      await regenerateEditedHermesUserMessage(
+        container,
+        messageId: 'u2',
+        content: 'Snacks?',
+      );
+
+      final submit = gateway.calls('prompt.submit').single;
+      check(submit['text']).equals('Snacks?');
+      check(submit['truncate_before_row_id']).equals(15);
+      final edited = container
+          .read(chatMessagesProvider)
+          .firstWhere((message) => message.id == 'u2');
+      check(edited.content).equals('Snacks?');
+      check(edited.metadata?[kHermesStoredPromptMeta]).isNull();
+    });
+
+    // The turn before it was sent with a file: its row holds what Hermes
+    // added, the chat shows its words, and only the rows the messages were
+    // read from say which turn is which.
+    test('a prompt after a file turn is edited at its own row', () async {
+      final gateway = _Gateway();
+      gateway.handler = (method, params) {
+        if (method == 'prompt.submit') scheduleMicrotask(gateway.finishTurn);
+        return null;
+      };
+      final container = await _turnContainer(
+        _service(
+          gateway,
+          _Rest([
+            for (final row in _transcript)
+              row['id'] == 11
+                  ? {
+                      ...row,
+                      'content':
+                          'Plan a synthetic picnic\n'
+                          '@file:/home/owl/.hermes/attachments/menu.txt',
+                    }
+                  : row,
+          ]),
+        ),
+        [
+          _chat[0].copyWith(
+            files: const [
+              {
+                'type': 'file',
+                'source': 'hermes_desktop_file',
+                'name': 'menu.txt',
+              },
+            ],
+            metadata: const {kHermesRowIdMeta: 11},
+          ),
+          _chat[1],
+          _chat[2].copyWith(metadata: const {kHermesRowIdMeta: 15}),
+          _chat[3],
+        ],
+      );
+
+      await regenerateEditedHermesUserMessage(
+        container,
+        messageId: 'u2',
+        content: 'Snacks?',
+      );
+
+      final submit = gateway.calls('prompt.submit').single;
+      check(submit['text']).equals('Snacks?');
+      check(submit['truncate_before_row_id']).equals(15);
+    });
+
+    // The chat holds a question the session never stored, so the edited
+    // prompt's place in the chat is not its place in the session: the row
+    // it was read from still says where the edit cuts.
+    test('a prompt after a question the session lacks is edited at its row',
+        () async {
+      final gateway = _Gateway();
+      gateway.handler = (method, params) {
+        if (method == 'prompt.submit') scheduleMicrotask(gateway.finishTurn);
+        return null;
+      };
+      final container = await _turnContainer(
+        _service(gateway, _Rest(_transcript)),
+        [
+          ..._chat.take(2),
+          _message('x1', 'user', 'Only asked here'),
+          _message('x2', 'assistant', 'Only answered here.'),
+          _chat[2].copyWith(metadata: const {kHermesRowIdMeta: 15}),
+          _chat[3],
+        ],
+      );
+
+      await regenerateEditedHermesUserMessage(
+        container,
+        messageId: 'u2',
+        content: 'Snacks?',
+      );
+
+      final submit = gateway.calls('prompt.submit').single;
+      check(submit['text']).equals('Snacks?');
       check(submit['truncate_before_row_id']).equals(15);
     });
 
