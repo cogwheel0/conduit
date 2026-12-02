@@ -141,9 +141,10 @@ public final class HostConnection {
     listening += 1
     let listening = listening
     control.send(.object(["op": .string("hello")])) { [weak self] reply in
-      // An answer held past a stop and a new start names a start of the host
-      // this client has moved on from.
-      guard let self, self.listening == listening else { return }
+      // The answer says which start of the host was up when this client
+      // began listening. One held past a stop and a new start, or past the
+      // host's own `ready`, names a start this client has moved on from.
+      guard let self, self.listening == listening, self.hostStart == nil else { return }
       self.receiveControl(reply)
     }
   }

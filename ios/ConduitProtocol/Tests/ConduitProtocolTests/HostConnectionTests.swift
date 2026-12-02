@@ -460,6 +460,30 @@ final class HostConnectionTests: XCTestCase {
     XCTAssertTrue(disconnects.isEmpty)
   }
 
+  func testAnAnswerToHelloAfterTheHostsOwnReadyIsIgnored() async throws {
+    let answer = host.control.onSend
+    var held: (@MainActor (JSONValue?) -> Void)?
+    host.control.onSend = { message, reply in
+      if held == nil, case .object(let fields) = message, fields["op"] == .string("hello") {
+        held = reply
+        return
+      }
+      answer(message, reply)
+    }
+    connection.start()
+    let late = host.readyMessage
+
+    // The Dart side starts again and says so before the held answer lands.
+    host.start = "start-b"
+    host.sayReady()
+    await connected()
+    held?(late)
+
+    XCTAssertEqual(connection.hostStart, "start-b")
+    XCTAssertEqual(host.opens.count, 1)
+    XCTAssertTrue(disconnects.isEmpty)
+  }
+
   func testASlowClientMakesTheHostHoldDeltasAndCatchesUpInOrder() async throws {
     host.limit = 2
     connection.start()
