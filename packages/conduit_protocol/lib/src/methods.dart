@@ -1392,6 +1392,13 @@ abstract final class ConduitMethods {
   /// Puts away a side question's or background run's card.
   static const String hermesWorkDismiss = 'hermes.work.dismiss';
 
+  /// New words for a turn queued behind a Hermes chat's running turn
+  /// (`prompt.replace_queued`); the queue comes with the chat's work.
+  static const String hermesWorkEditQueued = 'hermes.work.editQueued';
+
+  /// Takes a queued turn out of a Hermes chat's queue (`prompt.cancel`).
+  static const String hermesWorkRemoveQueued = 'hermes.work.removeQueued';
+
   /// A Hermes chat's context window, token totals and plan usage.
   static const String hermesContextGet = 'hermes.context.get';
 
