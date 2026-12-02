@@ -860,6 +860,19 @@ void main() {
       check(chips(pages)).deepEquals(['ferry.pdf']);
       check(pages.attachmentIds).isNull();
 
+      // The gateway's caption for a picture sent alone, typed with a file
+      // that is no picture, is the person's words.
+      final asked = hermesMessagesToChatMessages([
+        {
+          'role': 'user',
+          'content':
+              'What do you see in this image?\n'
+              '@file:$home/attachments/tides.txt',
+        },
+      ]).single;
+      check(asked.content).equals('What do you see in this image?');
+      check(chips(asked)).deepEquals(['tides.txt']);
+
       // A picture dropped into Hermes's own terminal with no words: its
       // caption stands for the words and is not a second file.
       final dropped = hermesMessagesToChatMessages([

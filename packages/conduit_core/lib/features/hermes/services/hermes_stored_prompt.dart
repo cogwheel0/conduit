@@ -120,9 +120,13 @@ HermesStoredPrompt splitHermesStoredPrompt(
   }
 
   var text = stored.substring(begin, end).trimRight();
+  // The stand-ins for no words: the client's for any file, the gateway's
+  // for a picture. With a file that is no picture, the gateway's caption
+  // is the person's own words.
   if (all.isNotEmpty &&
       (text.trim() == kHermesFilesOnlyPrompt ||
-          text.trim() == kHermesDefaultImageCaption)) {
+          (text.trim() == kHermesDefaultImageCaption &&
+              (pictured || carriedImages > 0)))) {
     text = '';
   }
 
