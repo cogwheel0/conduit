@@ -11799,12 +11799,6 @@ pub struct Draft {
     /// account database. The composer then holds the text only while open.
     #[serde(default = "default_draft_stored")]
     pub stored: bool,
-    /// The text holds words the sync gave back to the chat (a turn it could
-    /// not keep), joined below the draft. A composer that shows this text
-    /// saves it back, which takes them; one that does not show it (typed
-    /// over, read superseded) leaves them for the next read.
-    #[serde(default)]
-    pub recovered: bool,
 }
 
 impl Default for Draft {
@@ -11812,7 +11806,6 @@ impl Default for Draft {
         Self {
             text: Default::default(),
             stored: default_draft_stored(),
-            recovered: Default::default(),
         }
     }
 }

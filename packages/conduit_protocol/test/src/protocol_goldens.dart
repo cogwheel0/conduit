@@ -5344,15 +5344,13 @@ const Map<String, String> protocolGoldens = <String, String>{
   'draft': r'''
 {
   "text": "Half a thought",
-  "stored": true,
-  "recovered": false
+  "stored": true
 }''',
 
   'draftUnstored': r'''
 {
   "text": "",
-  "stored": false,
-  "recovered": false
+  "stored": false
 }''',
 
   'queuedDraftDto': r'''

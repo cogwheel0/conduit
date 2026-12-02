@@ -10,9 +10,10 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
     with _$ComposerDraftsDaoMixin {
   ComposerDraftsDao(super.db);
 
-  /// The scope of words the sync gave back to a chat's draft (a turn it
-  /// could not keep), kept apart from the `chat` row a composer writes until
-  /// a composer opens the chat ([readDraftOnOpen]).
+  /// The scope of words the sync gave back to a chat's draft (the question
+  /// of a queued turn the server's copy of the chat could not keep), kept
+  /// apart from the `chat` row a composer reads and writes. Nothing shows
+  /// them yet: they wait in storage, following their chat.
   static const String recoveredChatScope = 'chatRecovered';
 
   /// Keeps [words] for chat [chatId]'s draft, below any kept before; a chat
@@ -29,58 +30,21 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
           ComposerDraftsCompanion.insert(
             scope: recoveredChatScope,
             chatId: resolved,
-            // Trimmed once, as kept: what a read offers is then exactly
-            // what this row begins with, whatever is kept after it.
+            // Trimmed once, as kept; what waits is never trimmed again.
             content: _below(kept?.content, words.trimRight()),
             updatedAt: DateTime.now().millisecondsSinceEpoch,
           ),
         );
       });
 
-  /// [readDraft] as a composer opening the chat reads it: with the words
-  /// the sync gave back joined as the composer's host joins them to its own
-  /// draft form ([join]: the draft stored, or null, and the words; null when
-  /// it cannot read that draft), and those words ([recovered]: null when
-  /// none were joined). Nothing is written: the words stay apart, where a
-  /// composer's own saves never touch them, until a save that holds them
-  /// takes them ([saveDraft]'s `takeRecovered`).
-  Future<({String? content, String? recovered, String? draft})>
-  readDraftOnOpen(
-    String scope,
-    String chatId, {
-    required String? Function(String? draft, String words) join,
-  }) => attachedDatabase.transaction(() async {
-    final resolved = await resolveChatId(scope, chatId);
-    final draft = (await _readExact(scope, resolved))?.content;
-    if (scope != 'chat') {
-      return (content: draft, recovered: null, draft: draft);
-    }
-    final kept = await _readExact(recoveredChatScope, resolved);
-    final joined = kept == null ? null : join(draft, kept.content);
-    if (joined == null) return (content: draft, recovered: null, draft: draft);
-    return (content: joined, recovered: kept!.content, draft: draft);
-  });
-
   /// The words given back to chat [chatId]'s draft that wait, if any.
-  Future<({String? words, String? draft})> readRecovered(String chatId) =>
+  Future<String?> readRecovered(String chatId) =>
       attachedDatabase.transaction(() async {
         final resolved = await resolveChatId('chat', chatId);
-        return (
-          words: (await _readExact(recoveredChatScope, resolved))?.content,
-          draft: (await _readExact('chat', resolved))?.content,
-        );
+        return (await _readExact(recoveredChatScope, resolved))?.content;
       });
 
-  /// [kept] less the words [taken] it began with (`''` when that was all),
-  /// or null when it does not begin with them.
-  static String? _after(String kept, String taken) {
-    if (kept == taken) return '';
-    final lead = '$taken\n\n';
-    return kept.startsWith(lead) ? kept.substring(lead.length) : null;
-  }
-
-  /// Waiting words [above] with [words] kept after them: [above] as it is,
-  /// so each offer stays the exact beginning of what waits ([_after]).
+  /// Waiting words [above] with [words] kept after them, [above] as it is.
   static String _below(String? above, String words) =>
       above == null || above.isEmpty ? words : '$above\n\n$words';
 
@@ -114,63 +78,34 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
           ))
           .getSingleOrNull();
 
-  /// [takeRecovered]: words the sync gave back that this save holds, as a
-  /// read offered them; they are dropped with it, while still exactly those
-  /// (more given back since stay). [takenFrom]: the draft that read saw. A
-  /// draft stored since then (another window's) is never replaced by this
-  /// older text: the words, if they still wait, are joined below that draft
-  /// instead ([rejoin], the host's join), and if another save took them the
-  /// stored draft is left as it is. Answers with the text now stored.
-  Future<String> saveDraft({
+  Future<void> saveDraft({
     required String scope,
     required String chatId,
     required String content,
     required int updatedAt,
-    String? takeRecovered,
-    ({String? draft})? takenFrom,
-    String? Function(String? draft, String words)? rejoin,
   }) => attachedDatabase.transaction(() async {
     final resolved = await resolveChatId(scope, chatId);
-    var stored = content;
-    if (scope == 'chat' && takeRecovered != null) {
-      // Words given back since that read stay, for the next one.
-      final kept = await _readExact(recoveredChatScope, resolved);
-      final since = kept == null ? null : _after(kept.content, takeRecovered);
-      final now = (await _readExact(scope, resolved))?.content;
-      if (takenFrom != null && now != takenFrom.draft) {
-        final joined = since == null ? null : rejoin?.call(now, takeRecovered);
-        if (joined == null) return now ?? '';
-        stored = joined;
-      }
-      if (since != null && since.isEmpty) {
-        await _deleteExact(recoveredChatScope, resolved);
-      } else if (since != null) {
-        await into(composerDrafts)
-            .insertOnConflictUpdate(kept!.copyWith(content: since));
-      }
-    }
-    if (scope == 'chat' && stored.isNotEmpty) {
+    if (scope == 'chat' && content.isNotEmpty) {
       final chat = await attachedDatabase.chatsDao.getChat(resolved);
       if (chat == null || chat.deleted) {
         throw StateError('The chat is no longer available for draft edits');
       }
     }
-    if (stored.isEmpty) {
+    if (content.isEmpty) {
       await (delete(composerDrafts)..where(
             (row) => row.scope.equals(scope) & row.chatId.equals(resolved),
           ))
           .go();
-      return stored;
+      return;
     }
     await into(composerDrafts).insertOnConflictUpdate(
       ComposerDraftsCompanion.insert(
         scope: scope,
         chatId: resolved,
-        content: stored,
+        content: content,
         updatedAt: updatedAt,
       ),
     );
-    return stored;
   });
 
   Future<void> deleteChatDraft(String chatId) => deleteDraft('chat', chatId);

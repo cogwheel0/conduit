@@ -4,8 +4,6 @@ library;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:conduit_core/database/database_provider.dart'
-    show directLocalDatabaseProvider;
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
@@ -443,40 +441,6 @@ void main() {
       final chat = await drafts.get(DraftRef(chatId: chatId));
       expect(chat.text, 'In that chat');
       expect(chat.stored, isTrue);
-      // Words the sync gave back to the chat read as plain text below its
-      // draft, once, until a save that holds them takes them: a window that
-      // kept its own typing instead leaves them waiting.
-      await runtime.container
-          .read(directLocalDatabaseProvider)
-          .composerDraftsDao
-          .appendRecovered(chatId, 'And the basil?');
-      Future<String> opened() async =>
-          (await drafts.get(DraftRef(chatId: chatId))).text;
-      expect(await opened(), 'In that chat\n\nAnd the basil?');
-      expect((await drafts.get(DraftRef(chatId: chatId))).recovered, isTrue);
-      await drafts.save(DraftSave(chatId: chatId, text: 'Typed over'));
-      expect(await opened(), 'Typed over\n\nAnd the basil?');
-      await drafts.save(
-        DraftSave(chatId: chatId, text: 'Typed over\n\nAnd the basil?'),
-      );
-      expect(await opened(), 'Typed over\n\nAnd the basil?');
-      expect((await drafts.get(DraftRef(chatId: chatId))).recovered, isFalse);
-      // Two windows read new words; the second stores its own typing before
-      // the first saves them back: that typing stays, the words below it.
-      await runtime.container
-          .read(directLocalDatabaseProvider)
-          .composerDraftsDao
-          .appendRecovered(chatId, 'And the mint?');
-      final first = await opened();
-      expect(first, 'Typed over\n\nAnd the basil?\n\nAnd the mint?');
-      expect(await opened(), first);
-      await drafts.save(DraftSave(chatId: chatId, text: 'Rows of mint'));
-      final kept = await drafts.save(DraftSave(chatId: chatId, text: first));
-      expect(kept.text, 'Rows of mint\n\nAnd the mint?');
-      expect(await opened(), 'Rows of mint\n\nAnd the mint?');
-      expect((await drafts.get(DraftRef(chatId: chatId))).recovered, isFalse);
-      await drafts.save(DraftSave(chatId: chatId, text: 'In that chat'));
-      expect(await opened(), 'In that chat');
       // Kept by the database, so a new service (a relaunch) reads it back.
       final again = DraftsService(
         runtime.container,

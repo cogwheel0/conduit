@@ -256,10 +256,37 @@ void main() {
   });
 
   test('an answer held up behind a request refused for its gone parent shows '
-      'as that one does, and goes on once that one is removed', () async {
+      'as that one does; Remove on it drops only its own request and answer, '
+      'and removing the refused one lets the next go on', () async {
     const chatId = 'c1';
+    await db
+        .into(db.chats)
+        .insert(
+          ChatsCompanion.insert(
+            id: chatId,
+            title: 'Herbs',
+            createdAt: 1,
+            updatedAt: 1,
+          ),
+        );
+    for (final (index, id) in ['a0', 'a1', 'a2'].indexed) {
+      await db
+          .into(db.messages)
+          .insert(
+            MessagesCompanion.insert(
+              id: id,
+              chatId: chatId,
+              role: 'assistant',
+              content: '',
+              createdAt: index + 1,
+              orderIndex: index,
+              payload: '{}',
+            ),
+          );
+    }
     final blocker = await enqueueCompletion(chatId, 'a0');
     await enqueueCompletion(chatId, 'a1');
+    final next = await enqueueCompletion(chatId, 'a2');
     await db.outboxDao.markParked(blocker, error: kStaleParentError);
     final container = ProviderContainer(
       overrides: [
@@ -270,19 +297,40 @@ void main() {
     );
     addTearDown(container.dispose);
     container.read(activeConversationProvider.notifier).set(conv(chatId));
-    final held = await firstInfo(container, 'a1');
-    check(held).isNotNull()
+    final heldInfo = await firstInfo(container, 'a1');
+    check(heldInfo).isNotNull()
       ..has((i) => i.parentGone, 'parentGone').isTrue()
       ..has((i) => i.showsFailed, 'showsFailed').isTrue();
 
-    // Removing the refused request lets the one behind it go.
+    Future<List<int>> ops() async => [
+      for (final op in await db.select(db.outboxOps).get())
+        if (op.kind == OutboxKind.requestCompletion.name) op.seq,
+    ];
+    Future<List<String>> answers() async => [
+      for (final m in await db.select(db.messages).get()) m.id,
+    ];
+    final blockerBefore = await db.outboxDao.opBySeq(blocker);
     final refused = await firstInfo(container, 'a0');
+
+    // Remove on the held-up answer: its own request and empty answer go;
+    // the refused request is left exactly as it was.
+    await container.read(queuedCompletionActionsProvider).cancel(heldInfo!);
+    check(await ops()).deepEquals([blocker, next]);
+    check(await answers()).unorderedEquals(['a0', 'a2']);
+    final blockerAfter = await db.outboxDao.opBySeq(blocker);
+    check(blockerAfter).isNotNull()
+      ..has((op) => op.status, 'status').equals(blockerBefore!.status)
+      ..has((op) => op.lastError, 'lastError').equals(kStaleParentError)
+      ..has((op) => op.payload, 'payload').equals(blockerBefore.payload);
+
+    // Remove on the refused one: the answer behind it goes on.
     await container.read(queuedCompletionActionsProvider).cancel(refused!);
-    final after = queuedCompletionDisplayOf(
-      (await db.outboxDao.pendingForChat(chatId)).single,
-      isOnline: true,
-    );
-    check(after).isNull();
+    check(await ops()).deepEquals([next]);
+    check(await answers()).deepEquals(['a2']);
+    // First in its chat's queue now, and still pending: nothing holds it.
+    check(
+      await db.outboxDao.opBySeq(next),
+    ).isNotNull().has((op) => op.status, 'status').equals(OutboxStatus.pending);
   });
 
   test('Retry read before an answer\'s blocker was refused for its gone '

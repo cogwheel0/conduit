@@ -587,7 +587,6 @@ impl ChatPane {
                     // The composer shows its drafts itself.
                     ComposerEvent::DraftSwitched
                     | ComposerEvent::DraftLoaded { .. }
-                    | ComposerEvent::DraftReplaced { .. }
                     | ComposerEvent::DraftReadEnded => return,
                 };
                 this.toast(NoticeLevel::Warning, text, cx);

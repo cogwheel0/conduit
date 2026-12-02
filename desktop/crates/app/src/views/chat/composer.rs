@@ -458,14 +458,6 @@ impl ChatComposer {
                             this.text_changed(cx);
                         }
                     }
-                    // The saved-back draft holds more than the field (another
-                    // window's, with the given-back words below), and nothing
-                    // was typed since: shown instead.
-                    ComposerEvent::DraftReplaced { key, text }
-                        if store.read(cx).draft_key() == Some(key) =>
-                    {
-                        this.set_text(text, window, cx);
-                    }
                     // However the read ended: what was given meanwhile goes
                     // in now, after the draft.
                     ComposerEvent::DraftReadEnded => this.give_waiting(window, cx),

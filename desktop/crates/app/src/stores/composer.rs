@@ -538,11 +538,6 @@ pub enum ComposerEvent {
     DraftSwitched,
     /// The draft for [`DraftKey`] was read: the composer shows it.
     DraftLoaded { key: DraftKey, text: String },
-    /// The draft for [`DraftKey`] the composer saved back holds more than it
-    /// shows (another window's draft, stored since this one read it, with
-    /// the given-back words below): shown instead, as nothing was typed
-    /// since.
-    DraftReplaced { key: DraftKey, text: String },
     /// The draft read ended, however it ended (read, failed, another chat
     /// or account): what waited for it goes on. After [`Self::DraftLoaded`]
     /// when it was read.
@@ -717,8 +712,6 @@ pub struct ComposerStore {
     /// shown, under whatever id that chat has by then.
     draft_reading: Option<u64>,
     _draft_read: Option<Task<()>>,
-    /// The save back of a draft holding given-back words, on its way.
-    _draft_back: Option<Task<()>>,
     draft_reads: u64,
     next_id: u64,
     /// Bumped by [`Self::reset`]: answers to an older account are dropped.
@@ -861,7 +854,6 @@ impl ComposerStore {
             draft_unknown: false,
             draft_reading: None,
             _draft_read: None,
-            _draft_back: None,
             draft_reads: 0,
             next_id: 0,
             scope: 0,
@@ -3458,12 +3450,6 @@ impl ComposerStore {
                         (Some(key), Ok(d)) if s.holds(ticket) => {
                             s.draft_unknown = false;
                             s.draft_saved = d.text.clone();
-                            // Words the sync gave back, joined to the draft:
-                            // shown, they are saved back, which takes them (a
-                            // read typed over or superseded never lands here).
-                            if d.recovered {
-                                s.save_back(key.clone(), d.text.clone(), cx);
-                            }
                             cx.emit(ComposerEvent::DraftLoaded { key, text: d.text });
                         }
                         // Never settled on absence: not an empty draft.
@@ -3531,38 +3517,6 @@ impl ComposerStore {
             self.save_now(&key, "");
         }
         self.draft_saved = String::new();
-    }
-
-    /// Saves back a draft read with words the sync gave back, which takes
-    /// them. The daemon answers with what it keeps: a draft another window
-    /// stored since that read stays, the words below it; while nothing was
-    /// typed here since, that is shown instead, so a later save of this
-    /// field never puts the older text back.
-    fn save_back(&mut self, key: DraftKey, text: String, cx: &mut Context<Self>) {
-        let call = self.rpc.call::<methods::DraftsSave>(&DraftSave {
-            chat_id: key.chat_id.clone(),
-            folder_id: key.folder_id.clone(),
-            text: text.clone(),
-        });
-        self._draft_back = Some(cx.spawn(
-            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let Ok(kept) = call.await else {
-                    return;
-                };
-                let _ = this.update(cx, |s, cx| {
-                    let untouched = s.draft.as_ref() == Some(&key)
-                        && s.draft_saved == text
-                        && s._draft.is_none();
-                    if kept.stored && kept.text != text && untouched {
-                        s.draft_saved = kept.text.clone();
-                        cx.emit(ComposerEvent::DraftReplaced {
-                            key,
-                            text: kept.text,
-                        });
-                    }
-                });
-            },
-        ));
     }
 
     fn save_now(&self, key: &DraftKey, text: &str) {
@@ -7064,71 +7018,12 @@ mod tests {
         }
     }
 
-    /// Saved back while another window had stored a newer draft: the daemon
-    /// keeps that one with the words below, and this composer, untouched
-    /// since, shows it instead of its older text.
-    #[gpui_kit::test]
-    fn a_draft_saved_back_over_a_newer_one_shows_what_was_kept(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::DraftsGet>(Draft {
-            text: "Sow the basil.\n\nAnd the mint?".into(),
-            stored: true,
-            recovered: true,
-        });
-        daemon.returns::<methods::DraftsSave>(Draft {
-            text: "Sow the basil thinly, in rows.\n\nAnd the mint?".into(),
-            ..Default::default()
-        });
-        let store = store(&daemon, Arc::default(), cx);
-        let seen = events(&store, cx);
-        store.update(cx, |s, cx| s.switch_draft(Some(key(Some("a"))), "", cx));
-        cx.run_until_parked();
-        assert!(
-            seen.lock()
-                .unwrap()
-                .contains(&ComposerEvent::DraftReplaced {
-                    key: key(Some("a")),
-                    text: "Sow the basil thinly, in rows.\n\nAnd the mint?".into(),
-                })
-        );
-    }
-
-    /// A draft read that carries words the sync gave back is saved back as
-    /// it lands, once (what takes them); an ordinary one is not.
-    #[gpui_kit::test]
-    fn only_a_draft_holding_given_back_words_is_saved_back(cx: &mut TestAppContext) {
-        for (recovered, saved_back) in [(true, 1), (false, 0)] {
-            let daemon = FakeDaemon::new();
-            daemon.returns::<methods::DraftsGet>(Draft {
-                text: "Sow the basil thinly.\n\nAnd the mint?".into(),
-                stored: true,
-                recovered,
-            });
-            daemon.returns::<methods::DraftsSave>(Draft {
-                text: "Sow the basil thinly.\n\nAnd the mint?".into(),
-                ..Default::default()
-            });
-            let store = store(&daemon, Arc::default(), cx);
-            store.update(cx, |s, cx| s.switch_draft(Some(key(Some("a"))), "", cx));
-            cx.run_until_parked();
-            assert_eq!(
-                daemon.calls::<methods::DraftsSave>(),
-                vec![
-                    json!({"chatId": "a", "text": "Sow the basil thinly.\n\nAnd the mint?"});
-                    saved_back
-                ],
-                "recovered: {recovered}"
-            );
-        }
-    }
-
     #[gpui_kit::test]
     fn a_draft_is_read_for_its_chat_and_kept_when_typing_stops(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::DraftsGet>(Draft {
             text: "kept".into(),
             stored: true,
-            ..Default::default()
         });
         daemon.returns::<methods::DraftsSave>(Draft::default());
         let store = store(&daemon, Arc::default(), cx);

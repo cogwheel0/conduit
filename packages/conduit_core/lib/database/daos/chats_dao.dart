@@ -1201,9 +1201,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   /// Settles each request in [queued] none of whose answers the merge left
   /// a row for: a copy with no history to keep them in (written by another
   /// client without one). The request leaves the outbox, so later sends do
-  /// not wait behind it, and its question's words are kept for the chat's
-  /// draft ([ComposerDraftsDao.appendRecovered]), shown below it when a
-  /// composer next opens the chat, for the user to send again.
+  /// not wait behind it, and its question's words are kept in storage
+  /// beside the chat's draft ([ComposerDraftsDao.appendRecovered]). Nothing
+  /// shows them yet.
   Future<void> _settleDroppedTurns(
     String chatId,
     Map<int, ({List<String> answers, String words})> queued,
@@ -1217,10 +1217,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         }
       }
       if (kept) continue;
-      // The words are kept first, apart from the draft an open composer
-      // saves over, until a composer opens the chat: a chat that can take
-      // none (deleted meanwhile) keeps its request too, rather than lose
-      // both.
+      // The words are kept first, apart from the draft a composer saves
+      // over: a chat that can take none (deleted meanwhile) keeps its
+      // request too, rather than lose both.
       if (turn.words.trim().isNotEmpty) {
         try {
           await attachedDatabase.composerDraftsDao.appendRecovered(

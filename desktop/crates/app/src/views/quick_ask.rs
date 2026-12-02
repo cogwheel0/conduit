@@ -247,7 +247,6 @@ impl QuickAskView {
                     // Quick Ask keeps no drafts.
                     ComposerEvent::DraftSwitched
                     | ComposerEvent::DraftLoaded { .. }
-                    | ComposerEvent::DraftReplaced { .. }
                     | ComposerEvent::DraftReadEnded => return,
                 });
                 cx.notify();
