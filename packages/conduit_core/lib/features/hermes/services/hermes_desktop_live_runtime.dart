@@ -65,6 +65,10 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       await _rpc.disconnect();
       return;
     }
+    _queueDisconnects ??= _rpc.disconnects.listen(
+      (_) => _forgetQueuesOnDisconnect(),
+    );
+    _announceQueuesOnConnect();
     _stateSubscription ??= _rpc.events.listen((event) {
       if (_rpc.sessionAuthority) _observeCanonicalEvent(event);
       final startedBuffering = _eventBuffer.add(event);
@@ -114,6 +118,15 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       if (event.type == 'session.info') {
         _adoptWorkingDirectory(event.sessionId, event.payload['cwd']);
         _adoptSessionTitle(event.sessionId, event.payload['title']);
+        // A session authority sends its whole queue with every change.
+        if (_rpc.sessionAuthority) {
+          _adoptQueue(
+            event.sessionId,
+            event.payload['pending'],
+            epoch: event.replayEpoch,
+            sequence: event.seq,
+          );
+        }
       }
       // Auto-titling names the session by its stored key in the payload.
       if (event.type == 'session.title') {
@@ -294,6 +307,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     _emitTurnState(HermesDesktopTurnState.synchronizing);
     // A prompt settled from here on is stale in the snapshot asked for now.
     final settleMark = _rpc.canonicalSettleMark;
+    final socket = _rpc.socketGeneration;
     final result = _object(
       await _rpc.request<Object?>(
         'session.resume',
@@ -315,6 +329,19 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       throw const FormatException('Hermes returned invalid session IDs.');
     }
     final info = _object(result['info']);
+    // Taken as the socket that answered lists it, before any wait: a list
+    // another socket answered is never stamped as the current one's.
+    if (_canonical && socket == _rpc.socketGeneration) {
+      final lastSequence = result['last_sequence'];
+      _adoptQueue(
+        runtime,
+        result['pending'],
+        storedId: stored,
+        from: 'resume',
+        epoch: result['replay_epoch']?.toString(),
+        sequence: lastSequence is int ? lastSequence : null,
+      );
+    }
     final running = result['running'] ?? info['running'];
     _recordDesktopContract(info);
     final binding = HermesSessionBinding(storedId: stored, runtimeId: runtime);

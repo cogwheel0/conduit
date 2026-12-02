@@ -2154,5 +2154,13 @@
   "desktopMultiModelTabs": "Ответы нескольких моделей во вкладках",
   "desktopMultiModelTabsDescription": "Показывает ответ одной модели за раз, во вкладках с названием модели, а не рядом.",
   "desktopRateThisAnswer": "Оценить этот ответ…",
-  "desktopRatingLoadFailed": "Не удалось загрузить оценку этого ответа."
+  "desktopRatingLoadFailed": "Не удалось загрузить оценку этого ответа.",
+  "desktopHermesQueueEditStarted": "Это сообщение началось раньше, чем сохранилась ваша правка. Ваш текст в поле сообщения.",
+  "desktopHermesQueueEditGone": "Этого сообщения уже не было в очереди, поэтому правка не сохранилась. Ваш текст в поле сообщения.",
+  "desktopHermesQueueEditUnsupported": "Hermes не может изменить это сообщение, поэтому правка не сохранилась. Ваш текст в поле сообщения.",
+  "desktopHermesQueueEditUnknown": "Hermes не ответил, поэтому правка, возможно, не сохранилась. Сохраните ещё раз, чтобы убедиться; дважды она не применится.",
+  "desktopHermesQueueRemoveStarted": "Это сообщение уже началось, поэтому Hermes его остановил.",
+  "desktopHermesQueueRemoveGone": "Этого сообщения уже не было в очереди.",
+  "desktopHermesQueueRemoveUnknown": "Hermes не ответил, поэтому сообщение, возможно, не удалено. Очередь показывает то, что есть на шлюзе.",
+  "desktopHermesQueueNoLongerQueued": "Уже не в очереди. При сохранении ваш текст попадёт в поле сообщения."
 }

@@ -1932,6 +1932,16 @@
       "result": "OkResult"
     },
     {
+      "name": "hermes.work.editQueued",
+      "params": "HermesQueuedTurnEdit",
+      "result": "HermesQueueResult"
+    },
+    {
+      "name": "hermes.work.removeQueued",
+      "params": "HermesQueuedTurnRef",
+      "result": "HermesQueueResult"
+    },
+    {
       "name": "hermes.context.get",
       "params": "HermesContextRef",
       "result": "HermesContextReportDto"

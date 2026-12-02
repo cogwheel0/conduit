@@ -201,6 +201,7 @@ final class ProtocolServices {
       hold: (chatId) => turns.holdScope(chatId),
       release: (chatId) => turns.releaseScope(chatId),
       uiRequests: uiRequests,
+      connection: hermes.connection,
     );
     turns.hermesCards = hermesCards;
     // A server's `chat:handoff` for a chat the user is in: one answering

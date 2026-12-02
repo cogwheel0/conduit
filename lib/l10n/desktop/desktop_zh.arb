@@ -2154,5 +2154,13 @@
   "desktopMultiModelTabs": "以标签页显示多个模型的回答",
   "desktopMultiModelTabsDescription": "每次显示一个模型的回答，放在以模型命名的标签页中，而不是并排显示。",
   "desktopRateThisAnswer": "评价这个回答…",
-  "desktopRatingLoadFailed": "无法加载这个回答的评分。"
+  "desktopRatingLoadFailed": "无法加载这个回答的评分。",
+  "desktopHermesQueueEditStarted": "在您的编辑保存之前，那条消息已经开始。您的文字在消息框中。",
+  "desktopHermesQueueEditGone": "那条消息已不在队列中，因此您的编辑未保存。您的文字在消息框中。",
+  "desktopHermesQueueEditUnsupported": "Hermes 无法更改那条消息，因此您的编辑未保存。您的文字在消息框中。",
+  "desktopHermesQueueEditUnknown": "Hermes 没有响应，您的编辑可能未保存。请再次保存以确认；不会重复执行。",
+  "desktopHermesQueueRemoveStarted": "那条消息已经开始，因此 Hermes 已将其停止。",
+  "desktopHermesQueueRemoveGone": "那条消息已不在队列中。",
+  "desktopHermesQueueRemoveUnknown": "Hermes 没有响应，消息可能未被移除。队列显示的是网关上的内容。",
+  "desktopHermesQueueNoLongerQueued": "已不在队列中。保存后，您的文字会放入消息框。"
 }

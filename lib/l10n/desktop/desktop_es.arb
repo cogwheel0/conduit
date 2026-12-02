@@ -2154,5 +2154,13 @@
   "desktopMultiModelTabs": "Respuestas de varios modelos en pestañas",
   "desktopMultiModelTabsDescription": "Muestra la respuesta de un modelo cada vez, en pestañas con el nombre de cada modelo, en lugar de una al lado de otra.",
   "desktopRateThisAnswer": "Valorar esta respuesta…",
-  "desktopRatingLoadFailed": "No se pudo cargar la valoración de esta respuesta."
+  "desktopRatingLoadFailed": "No se pudo cargar la valoración de esta respuesta.",
+  "desktopHermesQueueEditStarted": "Ese mensaje empezó antes de que se guardara tu edición. Tus palabras están en el cuadro de mensaje.",
+  "desktopHermesQueueEditGone": "Ese mensaje ya no estaba en la cola, así que tu edición no se guardó. Tus palabras están en el cuadro de mensaje.",
+  "desktopHermesQueueEditUnsupported": "Hermes no puede cambiar ese mensaje, así que tu edición no se guardó. Tus palabras están en el cuadro de mensaje.",
+  "desktopHermesQueueEditUnknown": "Hermes no respondió, así que puede que tu edición no se haya guardado. Vuelve a guardar para asegurarte; no se hará dos veces.",
+  "desktopHermesQueueRemoveStarted": "Ese mensaje ya había empezado, así que Hermes lo detuvo.",
+  "desktopHermesQueueRemoveGone": "Ese mensaje ya no estaba en la cola.",
+  "desktopHermesQueueRemoveUnknown": "Hermes no respondió, así que puede que el mensaje no se haya quitado. La cola muestra lo que tiene la pasarela.",
+  "desktopHermesQueueNoLongerQueued": "Ya no está en la cola. Al guardar, tus palabras irán al cuadro de mensaje."
 }

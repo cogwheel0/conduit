@@ -2154,5 +2154,13 @@
   "desktopMultiModelTabs": "Réponses multi-modèles dans des onglets",
   "desktopMultiModelTabsDescription": "Affiche la réponse d’un seul modèle à la fois, sous des onglets portant le nom de chaque modèle, plutôt que côte à côte.",
   "desktopRateThisAnswer": "Évaluer cette réponse…",
-  "desktopRatingLoadFailed": "Impossible de charger l’évaluation de cette réponse."
+  "desktopRatingLoadFailed": "Impossible de charger l’évaluation de cette réponse.",
+  "desktopHermesQueueEditStarted": "Ce message a commencé avant que votre modification soit enregistrée. Vos mots sont dans le champ de message.",
+  "desktopHermesQueueEditGone": "Ce message n’était plus dans la file d’attente : votre modification n’a pas été enregistrée. Vos mots sont dans le champ de message.",
+  "desktopHermesQueueEditUnsupported": "Hermes ne peut pas modifier ce message : votre modification n’a pas été enregistrée. Vos mots sont dans le champ de message.",
+  "desktopHermesQueueEditUnknown": "Hermes n’a pas répondu : votre modification n’a peut-être pas été enregistrée. Enregistrez à nouveau pour en être sûr ; elle ne sera pas appliquée deux fois.",
+  "desktopHermesQueueRemoveStarted": "Ce message avait déjà commencé : Hermes l’a arrêté.",
+  "desktopHermesQueueRemoveGone": "Ce message n’était plus dans la file d’attente.",
+  "desktopHermesQueueRemoveUnknown": "Hermes n’a pas répondu : le message n’a peut-être pas été retiré. La file d’attente affiche ce que contient la passerelle.",
+  "desktopHermesQueueNoLongerQueued": "N’est plus dans la file d’attente. L’enregistrement place vos mots dans le champ de message."
 }

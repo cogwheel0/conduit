@@ -12,12 +12,18 @@
 //! Side questions (`/btw`) and background runs (`/bg`) asked from the chat
 //! come with its work too (`HermesWork::side_tasks`), from `hermes.work.ask`
 //! until `hermes.work.dismiss` puts their card away.
+//!
+//! So does the chat's queue (`HermesWork::queue`): the turns waiting behind
+//! the running one, as the gateway lists them. Nothing here keeps a copy:
+//! an edit or a removal goes to the gateway, and the queue it leaves comes
+//! back with the work, to every window showing the chat.
 
 use std::collections::HashMap;
 
 use conduit_daemon::RpcError;
 use conduit_protocol::{
-    Event, HermesProcessKill, HermesProcessRef, HermesSideTaskDto, HermesSideTaskRef,
+    Event, HermesProcessKill, HermesProcessRef, HermesQueueResult, HermesQueuedTurnDto,
+    HermesQueuedTurnEdit, HermesQueuedTurnRef, HermesSideTaskDto, HermesSideTaskRef,
     HermesSideTaskStart, HermesSteerSubagent, HermesSubagentRef, HermesWork, HermesWorkChat,
     HermesWorkWatch, OkResult, methods,
 };
@@ -206,6 +212,9 @@ impl HermesWorkStore {
                     output: None,
                     working_directory: None,
                     side_tasks: vec![],
+                    queue_listed: false,
+                    queue: vec![],
+                    connection: None,
                 });
                 // The work may have come with it already.
                 if !work.side_tasks.iter().any(|t| t.id == task.id) {
@@ -241,6 +250,56 @@ impl HermesWorkStore {
             });
             Ok(())
         })
+    }
+
+    /// The turns queued behind the running one, when the gateway lists the
+    /// chat's queue (none for an older gateway, or before it is read).
+    pub fn queue(&self) -> Option<&[HermesQueuedTurnDto]> {
+        self.work
+            .as_ref()
+            .filter(|w| w.queue_listed)
+            .map(|w| w.queue.as_slice())
+    }
+
+    /// The Hermes connection the queue was read on.
+    pub fn queue_connection(&self) -> Option<String> {
+        self.work.as_ref().and_then(|w| w.connection.clone())
+    }
+
+    /// New words for queued turn `turn_id` of `chat_id`, on `connection`
+    /// (as the queue was read when the edit began). `edit_id` is the id an
+    /// earlier try whose outcome was not known answered with.
+    pub fn edit_queued(
+        &self,
+        chat_id: &str,
+        turn_id: &str,
+        text: &str,
+        edit_id: Option<String>,
+        connection: Option<String>,
+    ) -> impl Future<Output = Result<HermesQueueResult, RpcError>> + 'static + use<> {
+        self.rpc
+            .call::<methods::HermesWorkEditQueued>(&HermesQueuedTurnEdit {
+                chat_id: chat_id.to_string(),
+                turn_id: turn_id.to_string(),
+                text: text.to_string(),
+                edit_id,
+                connection,
+            })
+    }
+
+    /// Takes queued turn `turn_id` of `chat_id` out, on `connection`.
+    pub fn remove_queued(
+        &self,
+        chat_id: &str,
+        turn_id: &str,
+        connection: Option<String>,
+    ) -> impl Future<Output = Result<HermesQueueResult, RpcError>> + 'static + use<> {
+        self.rpc
+            .call::<methods::HermesWorkRemoveQueued>(&HermesQueuedTurnRef {
+                chat_id: chat_id.to_string(),
+                turn_id: turn_id.to_string(),
+                connection,
+            })
     }
 
     /// Kills a background process.

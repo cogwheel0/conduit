@@ -85,5 +85,7 @@
       "running": true,
       "failed": false
     }
-  ]
+  ],
+  "queueListed": false,
+  "queue": []
 }

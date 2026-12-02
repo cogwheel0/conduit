@@ -3,5 +3,7 @@
   "loaded": false,
   "subagents": [],
   "processes": [],
-  "sideTasks": []
+  "sideTasks": [],
+  "queueListed": false,
+  "queue": []
 }
