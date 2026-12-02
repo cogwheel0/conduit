@@ -27,11 +27,22 @@ void main() {
     }
   });
 
-  test('overlays and scrims keep their alpha unrounded, as Flutter does', () {
-    final tokens = computedColorTokens(kDefaultPalette.light, dark: false);
-    expect(tokens['overlayWeak']!.a, 0.08);
-    expect(tokens['overlayWeak']!.argb >> 24, 20);
-    expect(tokens['scrimStrong']!.a, 0.32);
+  test('channels Flutter holds unrounded stay as they are', () {
+    final unrounded = <String, List<double>>{};
+    for (final palette in kConduitPalettes) {
+      for (final dark in <bool>[false, true]) {
+        final tokens = computedColorTokens(
+          palette.variantFor(dark: dark),
+          dark: dark,
+        );
+        for (final MapEntry(key: token, value: colour) in tokens.entries) {
+          if (colour == ColorChannels.fromArgb(colour.argb)) continue;
+          unrounded['${palette.id}/${dark ? 'dark' : 'light'}/$token'] =
+              <double>[colour.a, colour.r, colour.g, colour.b];
+        }
+      }
+    }
+    expect(unrounded, _unrounded);
   });
 
   test('withMinContrast keeps a passing colour and moves a failing one', () {
@@ -47,6 +58,55 @@ void main() {
 }
 
 String _hex(int argb) => '0x${argb.toRadixString(16).toUpperCase()}';
+
+/// Every token that is not an exact 8-bit colour, as alpha, red, green and
+/// blue from 0 to 1: the overlays' and scrims' alphas and the tertiary text
+/// blends. The table below holds what these round to, which is not what
+/// Flutter paints and blends, so a channel rounded early would pass there
+/// and change the screen.
+const Map<String, List<double>> _unrounded = {
+  'conduit/light/overlayWeak': [0.08, 0.0, 0.0, 0.0],
+  'conduit/light/overlayMedium': [0.16, 0.0, 0.0, 0.0],
+  'conduit/light/overlayStrong': [0.32, 0.0, 0.0, 0.0],
+  'conduit/light/scrimStrong': [0.32, 0.0, 0.0, 0.0],
+  'conduit/dark/textTertiaryTone': [1.0, 0.38745098039215686, 0.38745098039215686, 0.40529411764705886],
+  'conduit/dark/overlayWeak': [0.12, 0.9254901960784314, 0.9254901960784314, 0.9254901960784314],
+  'conduit/dark/overlayStrong': [0.36, 0.9254901960784314, 0.9254901960784314, 0.9254901960784314],
+  'conduit/dark/scrimMedium': [0.5, 0.0, 0.0, 0.0],
+  'claude/light/overlayWeak': [0.08, 0.23921568627450981, 0.2235294117647059, 0.1607843137254902],
+  'claude/light/overlayMedium': [0.16, 0.23921568627450981, 0.2235294117647059, 0.1607843137254902],
+  'claude/light/overlayStrong': [0.32, 0.23921568627450981, 0.2235294117647059, 0.1607843137254902],
+  'claude/light/scrimStrong': [0.32, 0.0, 0.0, 0.0],
+  'claude/dark/textTertiaryTone': [1.0, 0.5186274509803922, 0.5135294117647059, 0.4801960784313726],
+  'claude/dark/overlayWeak': [0.12, 0.7647058823529411, 0.7529411764705882, 0.7137254901960784],
+  'claude/dark/overlayStrong': [0.36, 0.7647058823529411, 0.7529411764705882, 0.7137254901960784],
+  'claude/dark/scrimMedium': [0.5, 0.0, 0.0, 0.0],
+  't3_chat/light/textTertiaryTone': [1.0, 0.6537254901960783, 0.47764705882352937, 0.6674509803921568],
+  't3_chat/light/overlayWeak': [0.08, 0.3137254901960784, 0.09411764705882353, 0.32941176470588235],
+  't3_chat/light/overlayMedium': [0.16, 0.3137254901960784, 0.09411764705882353, 0.32941176470588235],
+  't3_chat/light/overlayStrong': [0.32, 0.3137254901960784, 0.09411764705882353, 0.32941176470588235],
+  't3_chat/light/scrimStrong': [0.32, 0.0, 0.0, 0.0],
+  't3_chat/dark/textTertiaryTone': [1.0, 0.5411764705882353, 0.5037254901960785, 0.5811764705882354],
+  't3_chat/dark/overlayWeak': [0.12, 0.8235294117647058, 0.7686274509803922, 0.8705882352941177],
+  't3_chat/dark/overlayStrong': [0.36, 0.8235294117647058, 0.7686274509803922, 0.8705882352941177],
+  't3_chat/dark/scrimMedium': [0.5, 0.0, 0.0, 0.0],
+  'catppuccin/light/overlayWeak': [0.08, 0.2980392156862745, 0.30980392156862746, 0.4117647058823529],
+  'catppuccin/light/overlayMedium': [0.16, 0.2980392156862745, 0.30980392156862746, 0.4117647058823529],
+  'catppuccin/light/overlayStrong': [0.32, 0.2980392156862745, 0.30980392156862746, 0.4117647058823529],
+  'catppuccin/light/scrimStrong': [0.32, 0.0, 0.0, 0.0],
+  'catppuccin/dark/textTertiaryTone': [1.0, 0.45607843137254905, 0.47392156862745105, 0.5605882352941176],
+  'catppuccin/dark/overlayWeak': [0.12, 0.803921568627451, 0.8392156862745098, 0.9568627450980393],
+  'catppuccin/dark/overlayStrong': [0.36, 0.803921568627451, 0.8392156862745098, 0.9568627450980393],
+  'catppuccin/dark/scrimMedium': [0.5, 0.0, 0.0, 0.0],
+  'tangerine/light/overlayWeak': [0.08, 0.2, 0.2, 0.2],
+  'tangerine/light/overlayMedium': [0.16, 0.2, 0.2, 0.2],
+  'tangerine/light/overlayStrong': [0.32, 0.2, 0.2, 0.2],
+  'tangerine/light/scrimStrong': [0.32, 0.0, 0.0, 0.0],
+  'tangerine/dark/textTertiaryTone': [1.0, 0.453921568627451, 0.4649019607843137, 0.48549019607843136],
+  'tangerine/dark/overlayWeak': [0.12, 0.8980392156862745, 0.8980392156862745, 0.8980392156862745],
+  'tangerine/dark/overlayStrong': [0.36, 0.8980392156862745, 0.8980392156862745, 0.8980392156862745],
+  'tangerine/dark/scrimMedium': [0.5, 0.0, 0.0, 0.0],
+};
 
 /// Every palette's computed tokens as `0xAARRGGBB`: the colours the phone
 /// draws, and native screens with it. A value that moves here moves on every
