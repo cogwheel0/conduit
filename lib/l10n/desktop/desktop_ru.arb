@@ -2139,10 +2139,11 @@
   "desktopRatingReasonNotCorrect": "Не соответствует фактам",
   "desktopRatingReasonNotFollowed": "Не полностью следовал инструкциям",
   "desktopRatingReasonRefused": "Необоснованный отказ",
-  "desktopRatingReasonLazy": "Лениво",
+  "desktopRatingReasonLazy": "Ленивый ответ",
   "desktopRatingComment": "Комментарий",
-  "desktopRatingCommentPlaceholder": "Не стесняйтесь добавить подробности",
+  "desktopRatingCommentPlaceholder": "Добавьте подробности (необязательно)",
   "desktopRemoveRating": "Удалить оценку",
   "desktopMultiModelTabs": "Ответы нескольких моделей во вкладках",
-  "desktopMultiModelTabsDescription": "Показывает ответ одной модели за раз, во вкладках с названием модели, а не рядом."
+  "desktopMultiModelTabsDescription": "Показывает ответ одной модели за раз, во вкладках с названием модели, а не рядом.",
+  "desktopRateThisAnswer": "Оценить этот ответ…"
 }

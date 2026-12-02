@@ -374,6 +374,10 @@ pub struct RowItem {
     pub editing: bool,
 }
 
+/// A rating's save on its way ([`ChatStore::rating_save`]): done once the
+/// daemon has answered, whatever it answered.
+pub type RatingSave = futures::future::Shared<futures::channel::oneshot::Receiver<()>>;
+
 /// One model's answer in a Compare Models row.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CompareColumn {
@@ -731,6 +735,8 @@ pub struct ChatStore {
     /// Bumped by each rating given or taken off: a refusal puts back what
     /// was shown before only if nothing newer came since.
     rating_round: u64,
+    /// Each answer's rating save still on its way, with its round.
+    rating_saves: HashMap<String, (u64, RatingSave)>,
     /// A regenerate's answer (by its new id) and the row key it keeps: the
     /// key of the answer it replaced, so the transcript's row (and what it
     /// is fading) stays one row from the first event to the stored copy.
@@ -851,6 +857,7 @@ impl ChatStore {
             versions: HashMap::new(),
             ratings: HashMap::new(),
             rating_round: 0,
+            rating_saves: HashMap::new(),
             row_keys: HashMap::new(),
             newest_for_key: HashMap::new(),
             window: PAGE,
@@ -3227,15 +3234,23 @@ impl ChatStore {
         call: impl std::future::Future<Output = Result<(), RpcError>> + 'static,
         cx: &mut Context<Self>,
     ) {
+        use futures::FutureExt as _;
         self.rating_round += 1;
         let round = self.rating_round;
         let previous = self.ratings.insert(message_id.to_string(), rating);
         self.stored_rev += 1;
         cx.notify();
         let id = message_id.to_string();
+        let (done, saved) = futures::channel::oneshot::channel::<()>();
+        self.rating_saves
+            .insert(message_id.to_string(), (round, saved.shared()));
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            if let Err(e) = call.await {
-                let _ = this.update(cx, |s, cx| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                if s.rating_saves.get(&id).is_some_and(|(r, _)| *r == round) {
+                    s.rating_saves.remove(&id);
+                }
+                if let Err(e) = result {
                     if s.rating_round == round {
                         match previous {
                             Some(p) => s.ratings.insert(id.clone(), p),
@@ -3245,10 +3260,17 @@ impl ChatStore {
                     s.stored_rev += 1;
                     s.failed(ChatAction::Rate, &e, cx);
                     cx.notify();
-                });
-            }
+                }
+            });
+            let _ = done.send(());
         })
         .detach();
+    }
+
+    /// The save of `message_id`'s rating still on its way, if one is: what
+    /// a read of the server waits for, so it never shows less than it.
+    pub fn rating_save(&self, message_id: &str) -> Option<RatingSave> {
+        self.rating_saves.get(message_id).map(|(_, s)| s.clone())
     }
 
     /// An answer's rating as the server holds it now (the rating sheet

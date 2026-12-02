@@ -2139,10 +2139,11 @@
   "desktopRatingReasonNotCorrect": "Feitelijk onjuist",
   "desktopRatingReasonNotFollowed": "Volgde de instructies niet helemaal",
   "desktopRatingReasonRefused": "Weigerde onterecht",
-  "desktopRatingReasonLazy": "Lui",
+  "desktopRatingReasonLazy": "Lui antwoord",
   "desktopRatingComment": "Opmerking",
-  "desktopRatingCommentPlaceholder": "Voeg gerust specifieke details toe",
+  "desktopRatingCommentPlaceholder": "Voeg specifieke details toe (optioneel)",
   "desktopRemoveRating": "Beoordeling verwijderen",
   "desktopMultiModelTabs": "Antwoorden van meerdere modellen in tabbladen",
-  "desktopMultiModelTabsDescription": "Toont één antwoord tegelijk, onder tabbladen met de naam van elk model, in plaats van naast elkaar."
+  "desktopMultiModelTabsDescription": "Toont één antwoord tegelijk, onder tabbladen met de naam van elk model, in plaats van naast elkaar.",
+  "desktopRateThisAnswer": "Dit antwoord beoordelen…"
 }

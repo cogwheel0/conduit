@@ -2139,10 +2139,11 @@
   "desktopRatingReasonNotCorrect": "與事實不符",
   "desktopRatingReasonNotFollowed": "未完全遵循指示",
   "desktopRatingReasonRefused": "不應拒絕時拒絕了",
-  "desktopRatingReasonLazy": "敷衍了事",
+  "desktopRatingReasonLazy": "敷衍的回答",
   "desktopRatingComment": "評論",
-  "desktopRatingCommentPlaceholder": "歡迎補充具體細節",
+  "desktopRatingCommentPlaceholder": "新增具體細節（選填）",
   "desktopRemoveRating": "移除評分",
   "desktopMultiModelTabs": "以分頁標籤顯示多個模型的回答",
-  "desktopMultiModelTabsDescription": "每次顯示一個模型的回答，放在以模型命名的分頁標籤中，而不是並排顯示。"
+  "desktopMultiModelTabsDescription": "每次顯示一個模型的回答，放在以模型命名的分頁標籤中，而不是並排顯示。",
+  "desktopRateThisAnswer": "評價這個回答…"
 }

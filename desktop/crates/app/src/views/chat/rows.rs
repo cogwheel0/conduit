@@ -201,6 +201,14 @@ pub struct RateAnswer {
     pub rating: i64,
 }
 
+/// The answer's More menu: Rate This Answer…, the full rating sheet.
+#[derive(Clone, Debug, PartialEq, gpui_kit::Action)]
+#[action(namespace = conduit_chat, no_json)]
+pub struct OpenRatingSheet {
+    pub store: WeakEntity<ChatStore>,
+    pub key: String,
+}
+
 /// The answer's More menu: copy its text with the Markdown formatting kept.
 /// Carries where to say "Copied".
 #[derive(Clone, Debug, PartialEq, gpui_kit::Action)]
@@ -216,20 +224,12 @@ pub fn register_actions(cx: &mut App) {
     super::actions::register(cx);
     super::speech_bar::register(cx);
     super::composer::register_actions(cx);
-    // The thumb is saved at once (it stands alone); the sheet then offers
-    // the rest of the rating. The thumb already shown opens it on what was
-    // saved, sending nothing.
     cx.on_action(|a: &RateAnswer, cx| {
         let (key, rating) = (a.key.clone(), a.rating);
-        let shown = a
-            .store
-            .read_with(cx, |s, _| s.rating_of(&key))
-            .ok()
-            .flatten();
-        if shown != Some(rating) {
-            let _ = a.store.update(cx, |s, cx| s.rate(&key, rating, None, cx));
-        }
-        super::rating_sheet::open(a.store.clone(), key, rating, cx);
+        let _ = a.store.update(cx, |s, cx| s.rate(&key, rating, None, cx));
+    });
+    cx.on_action(|a: &OpenRatingSheet, cx| {
+        super::rating_sheet::open(a.store.clone(), a.key.clone(), cx);
     });
     cx.on_action(|a: &CopyAnswerMarkdown, cx| {
         let sink = match (&a.pane, &a.quick_ask) {
@@ -1331,7 +1331,17 @@ impl AssistantRow {
                 .flex()
                 .flex_col()
                 .gap(px(10.))
-                .child(div().flex().child(picker))
+                // Models past the column's width scroll into view, as the
+                // web app's tab strip does.
+                .child(
+                    div()
+                        .id(ElementId::Name(
+                            format!("compare-tab-strip-{}", item.key).into(),
+                        ))
+                        .w_full()
+                        .overflow_x_scroll()
+                        .child(div().flex().flex_none().child(picker)),
+                )
                 .when_some(self.compare.get(chosen), |d, (_, view)| {
                     d.child(view.clone())
                 })
@@ -1405,6 +1415,15 @@ impl AssistantRow {
         let branch = self.flags.abilities.branch && self.flags.can_branch && item.stored;
         let continues = !of.current && branch;
         let retries = !of.current && branch && self.flags.can_regenerate();
+        // The current answer's rating is in the row's own More menu.
+        let rates = !of.current
+            && item.stored
+            && self.flags.can_branch
+            && !self.flags.hermes
+            && !item
+                .blocks
+                .iter()
+                .any(|b| b.kind == MessageBlockKind::Error);
         let (store, message, answer) = (host.store.clone(), of.message.clone(), key.clone());
         let pane = host.pane.clone();
         let (shown, total) = of.version;
@@ -1469,6 +1488,23 @@ impl AssistantRow {
                     )
                     .on_click(std::rc::Rc::new(move |_, _, cx| {
                         copy_text(&copy, &pane, cx)
+                    })),
+                )
+            })
+            // Rate This Answer… on every answer of the row: the sheet reads
+            // what the server holds for this one.
+            .when(rates, |d| {
+                let (store, answer) = (host.store.clone(), key.clone());
+                d.child(
+                    small_action(
+                        format!("rate-column-{key}"),
+                        IconName::ThumbsUp,
+                        l10n.desktop_rate_this_answer().into(),
+                        false,
+                        &t,
+                    )
+                    .on_click(Rc::new(move |_, _, cx| {
+                        super::rating_sheet::open(store.clone(), answer.clone(), cx);
                     })),
                 )
             })
@@ -1846,6 +1882,7 @@ impl AssistantRow {
                     let rating = item.rating;
                     let (store, more_key) = (host.store.clone(), key.clone());
                     let (good, bad) = (l10n.desktop_good_response(), l10n.desktop_bad_response());
+                    let rate_fully = l10n.desktop_rate_this_answer();
                     let copy_md = l10n.desktop_copy_as_markdown();
                     let markdown = answer_markdown(&item);
                     let copy_error = offer
@@ -1930,7 +1967,14 @@ impl AssistantRow {
                                 menu = menu
                                     .separator()
                                     .menu_with_check(good.clone(), rating == Some(1), rate(1))
-                                    .menu_with_check(bad.clone(), rating == Some(-1), rate(-1));
+                                    .menu_with_check(bad.clone(), rating == Some(-1), rate(-1))
+                                    .menu(
+                                        rate_fully.clone(),
+                                        Box::new(OpenRatingSheet {
+                                            store: store.clone(),
+                                            key: more_key.clone(),
+                                        }),
+                                    );
                             }
                             if let Some(label) = delete {
                                 menu = menu.separator().menu(label, run(RowCommand::Delete));

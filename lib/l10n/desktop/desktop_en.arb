@@ -7343,7 +7343,7 @@
   "@desktopRatingReasonRefused": {
     "description": "Rating sheet: a reason for a bad answer: the model refused a request it should have answered."
   },
-  "desktopRatingReasonLazy": "Being lazy",
+  "desktopRatingReasonLazy": "Lazy answer",
   "@desktopRatingReasonLazy": {
     "description": "Rating sheet: a reason for a bad answer."
   },
@@ -7351,7 +7351,7 @@
   "@desktopRatingComment": {
     "description": "Accessibility name of the rating sheet's comment field."
   },
-  "desktopRatingCommentPlaceholder": "Feel free to add specific details",
+  "desktopRatingCommentPlaceholder": "Add specific details (optional)",
   "@desktopRatingCommentPlaceholder": {
     "description": "Placeholder of the rating sheet's comment field."
   },
@@ -7366,5 +7366,9 @@
   "desktopMultiModelTabsDescription": "Show one model's answer at a time, under tabs named by model, instead of side by side.",
   "@desktopMultiModelTabsDescription": {
     "description": "Description under Multi-Model Answers in Tabs."
+  },
+  "desktopRateThisAnswer": "Rate This Answer…",
+  "@desktopRateThisAnswer": {
+    "description": "An answer's More menu, beside Good Answer and Bad Answer: opens the rating sheet (score, reason and comment)."
   }
 }

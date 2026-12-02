@@ -2139,10 +2139,11 @@
   "desktopRatingReasonNotCorrect": "사실과 다름",
   "desktopRatingReasonNotFollowed": "지시를 완전히 따르지 않음",
   "desktopRatingReasonRefused": "거절하지 말아야 할 때 거절함",
-  "desktopRatingReasonLazy": "성의 없음",
+  "desktopRatingReasonLazy": "성의 없는 답변",
   "desktopRatingComment": "의견",
-  "desktopRatingCommentPlaceholder": "구체적인 내용을 자유롭게 추가하세요",
+  "desktopRatingCommentPlaceholder": "구체적인 내용 추가(선택 사항)",
   "desktopRemoveRating": "평가 제거",
   "desktopMultiModelTabs": "여러 모델 답변을 탭으로 표시",
-  "desktopMultiModelTabsDescription": "답변을 나란히 표시하지 않고, 모델 이름의 탭으로 한 번에 하나씩 표시합니다."
+  "desktopMultiModelTabsDescription": "답변을 나란히 표시하지 않고, 모델 이름의 탭으로 한 번에 하나씩 표시합니다.",
+  "desktopRateThisAnswer": "이 답변 평가…"
 }

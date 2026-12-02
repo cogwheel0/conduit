@@ -2139,10 +2139,11 @@
   "desktopRatingReasonNotCorrect": "Fakticky nesprávné",
   "desktopRatingReasonNotFollowed": "Nedodržel plně pokyny",
   "desktopRatingReasonRefused": "Odmítl, i když neměl",
-  "desktopRatingReasonLazy": "Lenost",
+  "desktopRatingReasonLazy": "Líná odpověď",
   "desktopRatingComment": "Komentář",
-  "desktopRatingCommentPlaceholder": "Neváhejte přidat konkrétní detaily",
+  "desktopRatingCommentPlaceholder": "Přidejte konkrétní podrobnosti (volitelné)",
   "desktopRemoveRating": "Odebrat hodnocení",
   "desktopMultiModelTabs": "Odpovědi více modelů v kartách",
-  "desktopMultiModelTabsDescription": "Zobrazí vždy odpověď jednoho modelu, na kartách pojmenovaných podle modelu, místo vedle sebe."
+  "desktopMultiModelTabsDescription": "Zobrazí vždy odpověď jednoho modelu, na kartách pojmenovaných podle modelu, místo vedle sebe.",
+  "desktopRateThisAnswer": "Ohodnotit tuto odpověď…"
 }

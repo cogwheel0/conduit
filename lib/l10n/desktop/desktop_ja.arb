@@ -2139,10 +2139,11 @@
   "desktopRatingReasonNotCorrect": "事実と異なる",
   "desktopRatingReasonNotFollowed": "指示に完全には従わなかった",
   "desktopRatingReasonRefused": "拒否すべきでないのに拒否した",
-  "desktopRatingReasonLazy": "手抜き",
+  "desktopRatingReasonLazy": "手抜きの回答",
   "desktopRatingComment": "コメント",
-  "desktopRatingCommentPlaceholder": "具体的な内容を自由に追加できます",
+  "desktopRatingCommentPlaceholder": "具体的な内容を追加（任意）",
   "desktopRemoveRating": "評価を削除",
   "desktopMultiModelTabs": "複数モデルの回答をタブで表示",
-  "desktopMultiModelTabsDescription": "回答を横に並べず、モデル名のタブで1つずつ表示します。"
+  "desktopMultiModelTabsDescription": "回答を横に並べず、モデル名のタブで1つずつ表示します。",
+  "desktopRateThisAnswer": "この回答を評価…"
 }

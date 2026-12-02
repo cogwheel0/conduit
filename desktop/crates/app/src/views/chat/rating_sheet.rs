@@ -16,7 +16,7 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::a11y::A11yDisabledExt as _;
 use conduit_components::theme::with_alpha;
 use conduit_components::views::focus::ControlExt as _;
-use conduit_components::views::kit::{Button, Segment, Segmented};
+use conduit_components::views::kit::Button;
 use conduit_protocol::RatingDetailsDto;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::prelude::*;
@@ -94,19 +94,23 @@ fn reason_label(key: &str, l10n: &crate::l10n::L10n) -> String {
     }
 }
 
-/// Opens Rate This Answer for `message_id` of `store`'s chat, on `rating`
-/// (the thumb just given), over the window in front.
-pub fn open(store: WeakEntity<ChatStore>, message_id: String, rating: i64, cx: &mut App) {
+/// Opens Rate This Answer for `message_id` of `store`'s chat, over the
+/// window in front, on the thumb the chat shows (one still being saved
+/// included).
+pub fn open(store: WeakEntity<ChatStore>, message_id: String, cx: &mut App) {
     let Some(stores) = cx.try_global::<crate::AppState>().map(|s| s.stores.clone()) else {
         return;
     };
     let Some(window) = cx.active_window() else {
         return;
     };
+    let Ok(shown) = store.read_with(cx, |s, _| s.rating_of(&message_id)) else {
+        return;
+    };
     let title = cx.l10n().desktop_rating_sheet_title();
     let _ = window.update(cx, |_, window, cx| {
         super::sheets::open(window, WIDTH, HEIGHT, &title, cx, move |window, cx| {
-            RatingSheet::new(stores, store, message_id, rating, window, cx)
+            RatingSheet::new(stores, store, message_id, shown, window, cx)
         })
     });
 }
@@ -117,8 +121,11 @@ pub struct RatingSheet {
     /// The account the sheet opened under.
     account: Option<String>,
     stores: Stores,
-    /// The thumb: 1 good, -1 bad.
-    pub rating: i64,
+    /// The thumb: 1 good, -1 bad; none yet (Save needs one).
+    pub rating: Option<i64>,
+    /// The answer has a rating to remove: shown when the sheet opened, or
+    /// held by the server.
+    pub rated: bool,
     pub score: Option<i64>,
     pub reason: Option<String>,
     pub comment: Entity<TextareaState>,
@@ -134,7 +141,7 @@ impl RatingSheet {
         stores: Stores,
         store: WeakEntity<ChatStore>,
         message_id: String,
-        rating: i64,
+        rating: Option<i64>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -163,24 +170,34 @@ impl RatingSheet {
                 }
             }),
         ];
-        // What the server holds, for this thumb: a changed thumb cleared
-        // the reason and score said for the other.
-        if let Ok(read) = store.read_with(cx, |s, _| s.feedback(&message_id)) {
-            cx.spawn_in(window, async move |this, cx| {
-                let result = read.await;
-                let _ = this.update_in(cx, |s: &mut Self, window, cx| match result {
-                    Ok(saved) => s.adopt(saved, window, cx),
-                    Err(e) => log::warn!("turns.feedback: {e}"),
-                });
-            })
-            .detach();
-        }
+        // What the server holds, read once a thumb still being saved has
+        // landed: never less than what the chat shows.
+        let pending = store
+            .read_with(cx, |s, _| s.rating_save(&message_id))
+            .ok()
+            .flatten();
+        let (reader, id) = (store.clone(), message_id.clone());
+        cx.spawn_in(window, async move |this, cx| {
+            if let Some(pending) = pending {
+                let _ = pending.await;
+            }
+            let Ok(read) = reader.read_with(cx, |s, _| s.feedback(&id)) else {
+                return;
+            };
+            let result = read.await;
+            let _ = this.update_in(cx, |s: &mut Self, window, cx| match result {
+                Ok(saved) => s.adopt(saved, window, cx),
+                Err(e) => log::warn!("turns.feedback: {e}"),
+            });
+        })
+        .detach();
         Self {
             store,
             message_id,
             account,
             stores,
             rating,
+            rated: rating.is_some(),
             score: None,
             reason: None,
             comment,
@@ -194,22 +211,28 @@ impl RatingSheet {
         self.stores.accounts.read(cx).scope_key() == self.account
     }
 
-    /// The saved rating, unless it is for the other thumb, another account
-    /// is in charge, or something was chosen here meanwhile.
+    /// What the server holds, read after any save of this answer's thumb
+    /// landed, so it is never older than what the chat showed: unless
+    /// another account is in charge or something was chosen here meanwhile.
     fn adopt(
         &mut self,
         saved: conduit_protocol::TurnFeedback,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.touched || !self.same_account(cx) || saved.rating != Some(self.rating) {
+        if self.touched || !self.same_account(cx) {
             return;
         }
-        self.score = saved.details.score.filter(|s| score_fits(*s, self.rating));
-        self.reason = saved
+        self.rating = saved.rating.filter(|r| *r == 1 || *r == -1);
+        self.rated = self.rating.is_some();
+        let rating = self.rating;
+        self.score = saved
             .details
-            .reason
-            .filter(|r| r == "other" || reasons_for(self.rating).contains(&r.as_str()));
+            .score
+            .filter(|s| rating.is_some_and(|r| score_fits(*s, r)));
+        self.reason = saved.details.reason.filter(|r| {
+            r == "other" || rating.is_some_and(|t| reasons_for(t).contains(&r.as_str()))
+        });
         if let Some(text) = saved.details.comment {
             self.comment
                 .update(cx, |c, cx| c.set_value(text, window, cx));
@@ -221,10 +244,10 @@ impl RatingSheet {
 
     /// Another thumb: a score or reason said for the other one goes.
     pub fn set_rating(&mut self, rating: i64, cx: &mut Context<Self>) {
-        if self.rating == rating {
+        if self.rating == Some(rating) {
             return;
         }
-        self.rating = rating;
+        self.rating = Some(rating);
         self.touched = true;
         self.score = self.score.filter(|s| score_fits(*s, rating));
         self.reason = None;
@@ -232,7 +255,7 @@ impl RatingSheet {
     }
 
     pub fn set_score(&mut self, score: i64, cx: &mut Context<Self>) {
-        if score_fits(score, self.rating) {
+        if self.rating.is_some_and(|r| score_fits(score, r)) {
             self.touched = true;
             self.score = Some(score);
             cx.notify();
@@ -260,10 +283,14 @@ impl RatingSheet {
         }
     }
 
-    /// Saves the thumb with what was said, and the sheet goes.
+    /// Saves the thumb with what was said, and the sheet goes. Nothing
+    /// without a thumb.
     pub fn save(&mut self, cx: &mut Context<Self>) {
+        let Some(rating) = self.rating else {
+            return;
+        };
         if self.same_account(cx) {
-            let (id, rating, details) = (self.message_id.clone(), self.rating, self.details(cx));
+            let (id, details) = (self.message_id.clone(), self.details(cx));
             let _ = self
                 .store
                 .update(cx, |s, cx| s.rate(&id, rating, Some(details), cx));
@@ -349,21 +376,34 @@ impl Render for RatingSheet {
                 .child(SharedString::from(text))
         };
 
-        let thumb = {
+        // The thumb, which may be none yet: two radio buttons.
+        let mut thumbs = vec![];
+        for (value, label) in [
+            (1i64, l10n.desktop_good_response()),
+            (-1, l10n.desktop_bad_response()),
+        ] {
             let s = weak.clone();
-            Segmented::new(
-                "rating-thumb",
-                l10n.desktop_rating_sheet_title(),
-                vec![
-                    Segment::new(l10n.desktop_good_response()),
-                    Segment::new(l10n.desktop_bad_response()),
-                ],
-                if self.rating == 1 { 0 } else { 1 },
-            )
-            .on_select(Rc::new(move |i, _, cx| {
-                let _ = s.update(cx, |s, cx| s.set_rating(if i == 0 { 1 } else { -1 }, cx));
-            }))
-        };
+            let label = SharedString::from(label);
+            thumbs.push(choice(
+                ElementId::NamedInteger("rating-thumb".into(), (value + 1) as u64),
+                label.clone(),
+                label,
+                self.rating == Some(value),
+                true,
+                false,
+                move |_, cx| {
+                    let _ = s.update(cx, |s, cx| s.set_rating(value, cx));
+                },
+                cx,
+            ));
+        }
+        let thumb = div()
+            .id("rating-thumb")
+            .role(Role::RadioGroup)
+            .aria_label(SharedString::from(l10n.desktop_rating_sheet_title()))
+            .flex()
+            .gap(px(6.))
+            .children(thumbs);
 
         let mut scores = vec![];
         for score in 1..=10i64 {
@@ -373,7 +413,7 @@ impl Render for RatingSheet {
                 SharedString::from(score.to_string()),
                 SharedString::from(l10n.desktop_rating_score_of(score)),
                 self.score == Some(score),
-                score_fits(score, self.rating),
+                self.rating.is_some_and(|r| score_fits(score, r)),
                 true,
                 move |_, cx| {
                     let _ = s.update(cx, |s, cx| s.set_score(score, cx));
@@ -403,7 +443,8 @@ impl Render for RatingSheet {
             );
 
         let mut reasons = vec![];
-        for (ix, key) in reasons_for(self.rating).iter().enumerate() {
+        let reason_keys: &[&str] = self.rating.map_or(&[], reasons_for);
+        for (ix, key) in reason_keys.iter().enumerate() {
             let s = weak.clone();
             let label = SharedString::from(reason_label(key, &l10n));
             reasons.push(choice(
@@ -464,11 +505,11 @@ impl Render for RatingSheet {
             let s = weak.clone();
             button(
                 "rating-remove",
-                Button::new("rating-remove", l10n.desktop_remove_rating()).on_click(Rc::new(
-                    move |_, _, cx| {
+                Button::new("rating-remove", l10n.desktop_remove_rating())
+                    .disabled(!self.rated)
+                    .on_click(Rc::new(move |_, _, cx| {
                         let _ = s.update(cx, |s, cx| s.remove(cx));
-                    },
-                )),
+                    })),
             )
         };
         let cancel = button(
@@ -482,6 +523,7 @@ impl Render for RatingSheet {
                 "rating-save",
                 Button::new("rating-save", l10n.save())
                     .primary()
+                    .disabled(self.rating.is_none())
                     .on_click(Rc::new(move |_, _, cx| {
                         let _ = s.update(cx, |s, cx| s.save(cx));
                     })),
@@ -512,7 +554,7 @@ mod tests {
     /// sets up the daemon before it opens.
     fn bench(
         cx: &mut TestAppContext,
-        rating: i64,
+        rating: Option<i64>,
         prepare: impl FnOnce(&FakeDaemon),
     ) -> (
         FakeDaemon,
@@ -549,7 +591,7 @@ mod tests {
     /// Reopened, the sheet shows what was saved with this thumb.
     #[gpui_kit::test]
     fn it_opens_on_what_was_saved(cx: &mut TestAppContext) {
-        let (daemon, _, _store, sheet, vcx) = bench(cx, 1, |d| {
+        let (daemon, _, _store, sheet, vcx) = bench(cx, Some(1), |d| {
             d.returns::<methods::TurnsFeedback>(saved(1, 8, "thorough_explanation", "Clear steps"));
         });
         assert_eq!(
@@ -563,24 +605,70 @@ mod tests {
         });
     }
 
-    /// What was said for the other thumb does not stand for this one.
+    /// The sheet that opens right after a thumb reads the server only once
+    /// that thumb's own save has landed, so it never shows the rating from
+    /// before it (or nothing at all).
     #[gpui_kit::test]
-    fn a_rating_saved_with_the_other_thumb_is_not_shown(cx: &mut TestAppContext) {
-        let (_, _, _store, sheet, vcx) = bench(cx, 1, |d| {
-            d.returns::<methods::TurnsFeedback>(saved(-1, 3, "too_verbose", "Shorter"));
+    fn the_sheet_reads_the_server_only_after_the_thumbs_save(cx: &mut TestAppContext) {
+        let (daemon, stores, _) = crate::views::sheet::bench::bench(cx);
+        daemon.returns::<methods::TurnsFeedback>(saved(1, 7, "positive_attitude", "Kind words"));
+        let held = daemon.hold::<methods::TurnsRate>();
+        daemon.returns::<methods::TurnsRate>(RatedResult { rated: true });
+        let rpc = daemon.rpc();
+        let store = cx.new(|cx| ChatStore::new(rpc, Rc::new(|_, _| {}), "c1".into(), cx));
+        store.update(cx, |s, cx| s.rate("a1", 1, None, cx));
+        let shown = store.read_with(cx, |s, _| s.rating_of("a1"));
+        assert_eq!(shown, Some(1));
+        let (s, weak) = (stores.clone(), store.downgrade());
+        let (sheet, vcx) = cx.add_window_view(move |window, cx| {
+            RatingSheet::new(s, weak, "a1".into(), shown, window, cx)
         });
-        sheet.read_with(vcx, |s, cx| {
-            assert_eq!(s.score, None);
-            assert_eq!(s.reason, None);
-            assert!(s.comment.read(cx).value().is_empty());
+        vcx.run_until_parked();
+        assert!(
+            daemon.calls::<methods::TurnsFeedback>().is_empty(),
+            "read before the thumb was saved"
+        );
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::TurnsFeedback>().len(), 1);
+        sheet.read_with(vcx, |s, _| assert_eq!(s.score, Some(7)));
+    }
+
+    /// Opened on an answer with no rating, the sheet has no thumb, and
+    /// Save sends nothing until one is chosen.
+    #[gpui_kit::test]
+    fn with_no_thumb_save_waits_for_one(cx: &mut TestAppContext) {
+        let (daemon, _, _store, sheet, vcx) = bench(cx, None, |d| {
+            d.returns::<methods::TurnsFeedback>(TurnFeedback::default());
         });
+        sheet.update(vcx, |s, cx| {
+            assert_eq!(s.rating, None);
+            assert!(!s.rated);
+            s.set_score(3, cx);
+            assert_eq!(s.score, None, "no score without a thumb");
+            s.save(cx);
+        });
+        vcx.run_until_parked();
+        assert!(daemon.calls::<methods::TurnsRate>().is_empty());
+        sheet.update(vcx, |s, cx| {
+            s.set_rating(-1, cx);
+            s.set_score(3, cx);
+            s.save(cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::TurnsRate>(),
+            [serde_json::json!({
+                "chatId": "c1", "messageId": "a1", "rating": -1, "details": {"score": 3},
+            })]
+        );
     }
 
     /// A score or reason chosen before the saved rating arrives is kept.
     #[gpui_kit::test]
     fn a_choice_made_before_the_saved_rating_arrives_stays(cx: &mut TestAppContext) {
         let held = std::cell::RefCell::new(None);
-        let (_, _, _store, sheet, vcx) = bench(cx, 1, |d| {
+        let (_, _, _store, sheet, vcx) = bench(cx, Some(1), |d| {
             *held.borrow_mut() = Some(d.hold::<methods::TurnsFeedback>());
             d.returns::<methods::TurnsFeedback>(saved(1, 9, "other", "Old words"));
         });
@@ -597,7 +685,7 @@ mod tests {
     /// thumb has its own); Save sends the thumb with what was said.
     #[gpui_kit::test]
     fn save_sends_the_thumb_with_its_score_reason_and_comment(cx: &mut TestAppContext) {
-        let (daemon, _, _store, sheet, vcx) = bench(cx, 1, |_| {});
+        let (daemon, _, _store, sheet, vcx) = bench(cx, Some(1), |_| {});
         sheet.update(vcx, |s, cx| {
             s.set_score(8, cx);
             s.toggle_reason("accurate_information", cx);
@@ -630,7 +718,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn remove_rating_takes_it_off(cx: &mut TestAppContext) {
-        let (daemon, _, _store, sheet, vcx) = bench(cx, -1, |_| {});
+        let (daemon, _, _store, sheet, vcx) = bench(cx, Some(-1), |_| {});
         sheet.update(vcx, |s, cx| s.remove(cx));
         vcx.run_until_parked();
         assert_eq!(
@@ -643,7 +731,7 @@ mod tests {
     /// Another account taking over: nothing is saved for the first.
     #[gpui_kit::test]
     fn another_account_saves_nothing(cx: &mut TestAppContext) {
-        let (daemon, stores, _store, sheet, vcx) = bench(cx, 1, |_| {});
+        let (daemon, stores, _store, sheet, vcx) = bench(cx, Some(1), |_| {});
         sheet.update(vcx, |s, cx| s.set_score(9, cx));
         crate::views::sheet::bench::switch_account(&stores, vcx);
         sheet.update(vcx, |s, cx| {

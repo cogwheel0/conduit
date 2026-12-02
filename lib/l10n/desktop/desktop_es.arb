@@ -2139,10 +2139,11 @@
   "desktopRatingReasonNotCorrect": "No es correcta en los hechos",
   "desktopRatingReasonNotFollowed": "No siguió del todo las instrucciones",
   "desktopRatingReasonRefused": "Se negó cuando no debía",
-  "desktopRatingReasonLazy": "Poco esfuerzo",
+  "desktopRatingReasonLazy": "Respuesta perezosa",
   "desktopRatingComment": "Comentario",
-  "desktopRatingCommentPlaceholder": "Añade detalles concretos si quieres",
+  "desktopRatingCommentPlaceholder": "Añade detalles concretos (opcional)",
   "desktopRemoveRating": "Quitar valoración",
   "desktopMultiModelTabs": "Respuestas de varios modelos en pestañas",
-  "desktopMultiModelTabsDescription": "Muestra la respuesta de un modelo cada vez, en pestañas con el nombre de cada modelo, en lugar de una al lado de otra."
+  "desktopMultiModelTabsDescription": "Muestra la respuesta de un modelo cada vez, en pestañas con el nombre de cada modelo, en lugar de una al lado de otra.",
+  "desktopRateThisAnswer": "Valorar esta respuesta…"
 }
