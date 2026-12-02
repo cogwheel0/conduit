@@ -36,10 +36,10 @@ final class HermesStoredPrompt {
 /// [stored], a user row's text, as the words typed and the files attached.
 ///
 /// Only the gateway's own additions are taken off: the attached context
-/// and its warnings, references into its staging folders
-/// ([_hermesStagedFile], [_hermesStagedImage]) after the words, its
+/// and its warnings, references into folders named as its staging folders
+/// are ([_hermesStagedFile], [_hermesStagedImage]) after the words, its
 /// `[User attached …]` lines, and its stand-ins for no words. A reference
-/// the person typed elsewhere stays in the text. [carriedImages] is how
+/// the person typed to anywhere else stays in the text. [carriedImages] is how
 /// many images the row carries as data: when it is as many as the image
 /// references, those references are the carried images and add no chip.
 HermesStoredPrompt splitHermesStoredPrompt(
@@ -151,22 +151,19 @@ const String _contextWarnings = '\n\n--- Context Warnings ---\n';
 const String _defaultImageCaption = 'What do you see in this image?';
 const int _maxReferenceLine = 4096;
 
-/// Where under a Hermes home (`~/.hermes`, a profile's, a container's
-/// `/root/.hermes`, a workspace's `.hermes`, Windows' `AppData/Local/hermes`)
-/// the gateway stages what a prompt attaches: `file.attach` and the
-/// desktop's long pastes ([_hermesStagedFile]); `image.attach_bytes`,
+/// The folders the gateway stages what a prompt attaches in: `file.attach`
+/// and the desktop's long pastes ([_hermesStagedFile]); `image.attach_bytes`,
 /// `pdf.attach`'s pages, a session authority's uploads and an API turn's
-/// committed images ([_hermesStagedImage]). A path anywhere else, or under
-/// a home moved elsewhere, is not recognized.
-const String _hermesHome =
-    r'(?:^|/)(?:\.hermes|AppData/Local/hermes)(?:/profiles/[^/]+)?/';
+/// committed images ([_hermesStagedImage]). They sit under the gateway's
+/// home, a profile's, or a workspace's `.hermes`, and the home is wherever
+/// `HERMES_HOME` points (`~/.hermes`, the Docker image's `/opt/data`), so a
+/// staged file is told by its folder's name, whatever is above it.
 final RegExp _hermesStagedFile = RegExp(
-  '$_hermesHome(?:attachments|composer-pastes)/[^/]+\$',
+  r'(?:^|/)(?:attachments|composer-pastes)/[^/]+$',
   caseSensitive: false,
 );
 final RegExp _hermesStagedImage = RegExp(
-  '$_hermesHome(?:images|cache/images|image_cache|'
-  r'cache/documents/native-inputs/[^/]+)/[^/]+$',
+  r'(?:^|/)(?:images|image_cache|native-inputs/[^/]+)/[^/]+$',
   caseSensitive: false,
 );
 

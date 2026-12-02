@@ -593,6 +593,46 @@ void main() {
               ['upload_kl.png'],
               [],
             ),
+            // The home is wherever HERMES_HOME points: the Docker image's
+            // /opt/data, or any folder. The staging folder's name tells.
+            (
+              {
+                'content':
+                    'Summarize this.\n@file:/opt/data/attachments/tides.txt'
+                    '$context📄 @file:/opt/data/attachments/tides.txt '
+                    '(5 tokens)\n```\nHigh tide at noon.\n```',
+              },
+              'Summarize this.',
+              [sentFile('tides.txt', 'text/plain')],
+              'Summarize this.',
+              ['tides.txt'],
+              [],
+            ),
+            (
+              {
+                'content':
+                    '@file:/srv/agents/owl/attachments/tide-notes.txt$context'
+                    '📄 @file:/srv/agents/owl/attachments/tide-notes.txt '
+                    '(32 tokens)\n```\nLow tide at 12:50.\n\n```',
+              },
+              '',
+              [sentFile('tide-notes.txt', 'text/plain')],
+              '',
+              ['tide-notes.txt'],
+              [],
+            ),
+            (
+              {
+                'content':
+                    'What bird is this?\n'
+                    '@image:/opt/data/images/upload_cd34.png',
+              },
+              'What bird is this?',
+              [sentImage],
+              'What bird is this?',
+              ['upload_cd34.png'],
+              [],
+            ),
             // A reference outside Hermes's folders stays text, and still
             // keeps the id.
             (
