@@ -716,8 +716,12 @@ void main() {
         ]);
         s.queue.enqueue('What does the chart show?');
 
+        // The batch goes once the answer ends: refused, or (on main) sent.
+        final settled = s.reaches(
+          () => s.active == null || s.active!.admissionFailed,
+        );
         s.finishResponse();
-        await s.settle();
+        await settled;
 
         final stored = [
           for (final row in await s.db.messagesDao.getForChat(_Session.chatId))
@@ -728,7 +732,9 @@ void main() {
         check(stored).not((it) => it.contains('data:image'));
         check(await s.sentUserRows()).isEmpty();
         // Refused before anything was written: the draft and its file stay.
-        check(s.active?.drafts).isNotNull().length.equals(1);
+        check(s.active).isNotNull()
+          ..has((q) => q.admissionFailed, 'admissionFailed').isTrue()
+          ..has((q) => q.drafts, 'drafts').length.equals(1);
       },
     );
 
