@@ -950,6 +950,26 @@ void main() {
     check(await db.chatsDao.getChat('clone-1')).isNotNull();
   });
 
+  test('an account change while a shared chat\'s copy is stored never '
+      'answers with that copy', () async {
+    // The account leaves as the copy's rows are written: the new account
+    // could not open the id, so none is answered.
+    locks = _AfterExclusive(
+      chatId: 'shared-copy',
+      then: () => ownerCurrent = false,
+    );
+    await check(
+      service().cloneShared(
+        shareId: 'p1',
+        request: (_) async => _envelope(_branchedBlob(), id: 'shared-copy'),
+      ),
+    ).throws<ChatBranchException>(
+      (it) => it
+          .has((e) => e.reason, 'reason')
+          .equals(ChatBranchFailure.ownerChanged),
+    );
+  });
+
   test('an edit made while the clone is asked for waits for it', () async {
     await seed(_branchedBlob());
     final watched = _WatchedLocks();
@@ -1160,6 +1180,21 @@ void main() {
 
 /// [ChatLocks] that tells a test when the next exclusive run is asked for,
 /// and whether every lock was free then.
+/// Runs [then] once an exclusive run on [chatId] has ended.
+final class _AfterExclusive extends ChatLocks {
+  _AfterExclusive({required this.chatId, required this.then});
+
+  final String chatId;
+  final void Function() then;
+
+  @override
+  Future<T> runExclusive<T>(String id, Future<T> Function() action) async {
+    final result = await super.runExclusive(id, action);
+    if (id == chatId) then();
+    return result;
+  }
+}
+
 final class _WatchedLocks extends ChatLocks {
   Completer<bool>? _attempt;
 

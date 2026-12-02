@@ -1408,6 +1408,8 @@ final class ChatsService {
       messages = await _hermes.transcript(sessionId);
     } else if (_temporary.contains(chatId)) {
       messages = _temporary.transcript(chatId);
+    } else if (mutations.isSharedLinkChatId(chatId)) {
+      messages = _sharedMessages(chatId);
     } else {
       messages = (await _load(chatId)).messages;
     }
@@ -1665,6 +1667,19 @@ final class ChatsService {
     );
   }
 
+  /// The messages of the shared chat [chatId] opened from its link, for the
+  /// account that opened it; not found otherwise.
+  List<core.ChatMessage> _sharedMessages(String chatId) {
+    final shared = _sharedLinks.read(chatId);
+    if (shared == null) {
+      throw const RpcError(
+        code: ConduitErrorCodes.notFound,
+        debugMessage: 'no shared chat open under that id',
+      );
+    }
+    return shared.conversation.messages;
+  }
+
   /// Clone Chat on a shared chat opened from its link: a copy in the
   /// account's own chats; answers with its id.
   Future<ChatForked> cloneShared(String chatId) async {
@@ -1693,6 +1708,13 @@ final class ChatsService {
   /// The words an edit of an answer starts from, as stored on this device:
   /// the core's [editableChatAnswerText], for the account that asked.
   Future<AnswerText> answerText(AnswerRef request) async {
+    // A shared chat's words are the copy read from its link.
+    if (mutations.isSharedLinkChatId(request.chatId)) {
+      final answer = _sharedMessages(
+        request.chatId,
+      ).where((m) => m.id == request.messageId).firstOrNull;
+      return AnswerText(text: answer?.content);
+    }
     final account = AccountScope.capture(_container);
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);

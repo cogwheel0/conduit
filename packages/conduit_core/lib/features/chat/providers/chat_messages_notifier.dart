@@ -602,6 +602,26 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         );
   }
 
+  /// The answer Continue Response is marking to go on, until its stream
+  /// attaches ([holdContinuation]).
+  String? _continuationPending;
+
+  /// Keeps [messageId], marked to go on, from saved-copy updates until its
+  /// stream attaches.
+  void holdContinuation(String messageId) => _continuationPending = messageId;
+
+  /// Ends [holdContinuation]'s hold on [messageId]. [reread]: the answer was
+  /// put back as it was, so the stored copy is read again (an update it
+  /// skipped meanwhile lands now).
+  void releaseContinuation(String messageId, {bool reread = false}) {
+    if (_continuationPending != messageId) return;
+    _continuationPending = null;
+    if (reread && !_disposed) {
+      _cancelDbMessagesWatch();
+      _configureDbMessagesWatch(ref.read(activeConversationProvider));
+    }
+  }
+
   void _cancelDbMessagesWatch() {
     _dbMessagesSubscription?.cancel();
     _dbMessagesSubscription = null;
@@ -1103,6 +1123,21 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     // tags changed -- has the question and not the placeholder: adopting it
     // dropped the placeholder, and the stream that attached a moment later
     // had no answer to write into.
+    // Continue Response, until its stream attaches: the stored copy still
+    // has the answer finished, and adopting it would end the continuation
+    // before it starts.
+    final continuing = _continuationPending;
+    if (continuing != null &&
+        state.lastOrNull?.id == continuing &&
+        state.last.isStreaming) {
+      DebugLogger.log(
+        'Skipping server state adoption while an answer is being continued '
+        '(source: $source)',
+        scope: 'chat/providers',
+      );
+      return;
+    }
+
     if (_awaitsUnstoredPlaceholder(storedMessages)) {
       DebugLogger.log(
         'Skipping server state adoption while an answer is only local '

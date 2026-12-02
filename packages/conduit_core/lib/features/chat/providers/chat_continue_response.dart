@@ -41,7 +41,13 @@ String? continuedAnswerModelId(ChatMessage answer) {
 ///
 /// Throws when the chat cannot take it: nothing has changed then. A failure
 /// before the server took the request puts the answer back as it was.
-Future<void> continueOpenWebUiAnswer(dynamic ref, String messageId) async {
+/// [stopped] says a Stop came while it prepared: nothing is sent then
+/// ([ContinueAnswerStopped]).
+Future<void> continueOpenWebUiAnswer(
+  dynamic ref,
+  String messageId, {
+  bool Function()? stopped,
+}) async {
   final ApiService? api = ref.read(apiServiceProvider);
   final Conversation? conversation = ref.read(activeConversationProvider);
   if (api == null ||
@@ -91,6 +97,7 @@ Future<void> continueOpenWebUiAnswer(dynamic ref, String messageId) async {
     if (activeOpenWebUiChatIdForMutation(ref, owner) == null) {
       throw StateError('The conversation changed while continuing.');
     }
+    if (stopped?.call() ?? false) throw const ContinueAnswerStopped();
   }
 
   /// The answer as it was when it was marked to go on.
@@ -101,6 +108,8 @@ Future<void> continueOpenWebUiAnswer(dynamic ref, String messageId) async {
     final restore = before;
     if (restore == null || !ownsContinuation()) return;
     notifier.updateMessageById(messageId, (_) => restore);
+    // A saved copy that landed meanwhile was held off: it lands now.
+    notifier.releaseContinuation(messageId, reread: true);
     api.endSend(messageId);
   }
 
@@ -192,6 +201,7 @@ Future<void> continueOpenWebUiAnswer(dynamic ref, String messageId) async {
   final viaTether = answerViaTether(original);
 
   // The answer goes on in place: it streams again, keeping its words.
+  requireOwner();
   final latest = ref.read(chatMessagesProvider) as List<ChatMessage>;
   before = continuableAnswer(latest, messageId);
   if (before == null) {
@@ -206,6 +216,7 @@ Future<void> continueOpenWebUiAnswer(dynamic ref, String messageId) async {
       metadata: notifier._metadataWithoutResponseDone(m.metadata),
     ),
   );
+  notifier.holdContinuation(messageId);
 
   final bufferedChatId = owner.chatId;
   socketService?.startBuffering(
@@ -332,6 +343,8 @@ Future<void> continueOpenWebUiAnswer(dynamic ref, String messageId) async {
       }
     }
   } finally {
+    // Attached (its transport guards it now), finished, or put back.
+    notifier.releaseContinuation(messageId);
     socketService?.stopBuffering(
       bufferedChatId,
       sessionId: socketSessionId,

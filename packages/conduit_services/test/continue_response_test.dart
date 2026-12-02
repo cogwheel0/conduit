@@ -7,12 +7,14 @@ import 'dart:io';
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
+import 'package:checks/checks.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
+import 'support/window.dart';
 
 /// Continue Response, as Open WebUI's: the model keeps writing the chat's
 /// last answer in that same message, which the server appends to and keeps
@@ -25,8 +27,13 @@ void main() {
   late AccountsService accounts;
   late AuthService auth;
   late ChatsService chats;
+  late EventBus events;
 
   const chatId = 'chat-glaze';
+
+  /// Waiters for the end of a turn (`turn.completed` or `turn.failed`), by
+  /// the answer's id: the milestone a test awaits.
+  final ends = <String, List<Completer<String>>>{};
 
   setUp(() async {
     temporary = Directory.systemTemp.createTempSync('continue-response');
@@ -41,7 +48,21 @@ void main() {
     );
     addTearDown(owui.close);
     owui.models = const <String>['kiln-model'];
-    final events = EventBus();
+    events = EventBus();
+    ends.clear();
+    events.attach('probe', (envelope) {
+      final id = envelope.payload['messageId'];
+      if (id is! String) return;
+      final ended = switch (envelope.event) {
+        ConduitEvents.turnCompleted => 'completed',
+        ConduitEvents.turnFailed => 'failed',
+        _ => null,
+      };
+      if (ended == null) return;
+      for (final waiter in ends.remove(id) ?? const <Completer<String>>[]) {
+        waiter.complete(ended);
+      }
+    });
     turns = TurnsService(runtime.container, events);
     addTearDown(turns.dispose);
     accounts = AccountsService(runtime.container, events: events, turns: turns);
@@ -111,35 +132,64 @@ void main() {
           .read(syncEngineProvider.notifier)
           .pullChatNow(chatId);
     }
+    subscribeWindow(events, turns, 'probe', <String>[chatId]);
     return chat;
   }
+
+  /// How the next turn of answer [id] ends: `completed` or `failed`.
+  Future<String> ended(String id) {
+    final waiter = Completer<String>();
+    ends.putIfAbsent(id, () => <Completer<String>>[]).add(waiter);
+    return waiter.future;
+  }
+
+  Future<ChatMessageDto> shownAnswer() async =>
+      (await chats.get(chatId))!.messages.last;
 
   Map<String, dynamic> serverMessages() =>
       ((owui.chats.stored[chatId]!['chat'] as Map)['history']
               as Map)['messages']
           as Map<String, dynamic>;
 
+  const ref = ContinueTurn(chatId: chatId, messageId: 'glaze-a');
+
   test('the answer goes on in the same message, kept as one', () async {
     await signIn();
     await answeredChat();
     owui.chats.answer = 'Then fire it.';
-    final opened = await chats.get(chatId);
-    expect(opened!.abilities.continueResponse, isTrue);
+    check((await chats.get(chatId))!.abilities.continueResponse).isTrue();
 
-    final accepted = await turns.continueAnswer(
-      const ContinueTurn(chatId: chatId, messageId: 'glaze-a'),
-    );
+    final end = ended('glaze-a');
+    final accepted = await turns.continueAnswer(ref);
+    check(await end).equals('completed');
     await turns.settled(chatId);
 
-    expect(accepted.assistantMessageId, 'glaze-a');
+    check(accepted.assistantMessageId).equals('glaze-a');
     final shown = (await chats.get(chatId))!.messages;
-    expect([for (final m in shown) m.id], ['glaze-q', 'glaze-a']);
-    expect(shown.last.content, 'A day. Then fire it.');
-    expect(serverMessages().keys, unorderedEquals(['glaze-q', 'glaze-a']));
-    expect(
-      (serverMessages()['glaze-a'] as Map)['content'],
-      'A day. Then fire it.',
-    );
+    check([for (final m in shown) m.id]).deepEquals(['glaze-q', 'glaze-a']);
+    check(shown.last.content).equals('A day. Then fire it.');
+    check(serverMessages().keys).unorderedEquals(['glaze-q', 'glaze-a']);
+    check((serverMessages()['glaze-a'] as Map)['content'])
+        .equals('A day. Then fire it.');
+  });
+
+  test('the windows are told once the stored copy has the longer answer, '
+      'not the copy from before it', () async {
+    final delays = TurnsService.syncRetryDelays;
+    TurnsService.syncRetryDelays = const <Duration>[Duration.zero];
+    addTearDown(() => TurnsService.syncRetryDelays = delays);
+    await signIn();
+    await answeredChat();
+    owui.chats
+      ..answer = 'Then fire it.'
+      ..saveContinuationLate = true;
+
+    final end = ended('glaze-a');
+    await turns.continueAnswer(ref);
+    check(await end).equals('completed');
+    await turns.settled(chatId);
+
+    check((await shownAnswer()).content).equals('A day. Then fire it.');
   });
 
   test('Stop ends it where it got to, the earlier words kept', () async {
@@ -149,19 +199,75 @@ void main() {
       ..answer = 'Then fire it slowly.'
       ..holdStream = Completer<void>();
 
-    await turns.continueAnswer(
-      const ContinueTurn(chatId: chatId, messageId: 'glaze-a'),
-    );
+    final end = ended('glaze-a');
+    await turns.continueAnswer(ref);
     await owui.chats.taskStarted.future;
     await turns.stop(chatId);
+    await end;
     await turns.settled(chatId);
 
-    expect(owui.chats.stopped, isNotEmpty);
+    check(owui.chats.stopped).isNotEmpty();
     final shown = (await chats.get(chatId))!.messages;
-    expect([for (final m in shown) m.id], ['glaze-q', 'glaze-a']);
-    expect(shown.last.content, startsWith('A day.'));
-    expect(shown.last.content, isNot('A day. Then fire it slowly.'));
+    check([for (final m in shown) m.id]).deepEquals(['glaze-q', 'glaze-a']);
+    check(shown.last.content)
+      ..startsWith('A day.')
+      ..not((it) => it.equals('A day. Then fire it slowly.'));
   });
+
+  test('a Stop while it prepares keeps the request from going out', () async {
+    await signIn();
+    await answeredChat();
+    owui.holdSettings = Completer<void>();
+
+    final continuing = check(turns.continueAnswer(ref)).throws<RpcError>(
+      (it) => it.has((e) => e.args['reason'], 'reason').equals('stopped'),
+    );
+    await owui.settingsAsked.future;
+    // The Stop waits for the dropped request to settle, so the read it
+    // waits on is let go after it is asked.
+    final stopping = turns.stop(chatId);
+    owui.holdSettings!.complete();
+    await stopping;
+    await continuing;
+    check(owui.chats.completions).isEmpty();
+    final shown = await shownAnswer();
+    check(shown.content).equals('A day.');
+    check(shown.streaming).isFalse();
+  });
+
+  test(
+    'a refresh of the chat while the request is out does not cancel it',
+    () async {
+      await signIn();
+      await answeredChat();
+      owui.chats
+        ..answer = 'Then fire it.'
+        ..holdAdmission = Completer<void>();
+
+      final end = ended('glaze-a');
+      final continuing = turns.continueAnswer(ref);
+      await owui.chats.admissionAsked.future;
+      // The server's copy, still the finished answer, read while the request
+      // waits: the answer here goes on regardless.
+      final row = owui.chats.stored[chatId]!;
+      (serverMessages()['glaze-q'] as Map)['content'] =
+          'How long should the glaze dry, roughly?';
+      row['updated_at'] = (row['updated_at'] as int) + 1;
+      await runtime.container
+          .read(syncEngineProvider.notifier)
+          .pullChatNow(chatId);
+      owui.chats.holdAdmission!.complete();
+      await continuing;
+      check(await end).equals('completed');
+      await turns.settled(chatId);
+
+      check(owui.chats.stopped).isEmpty();
+      final shown = (await chats.get(chatId))!.messages;
+      check(shown.first.content)
+          .equals('How long should the glaze dry, roughly?');
+      check(shown.last.content).equals('A day. Then fire it.');
+    },
+  );
 
   test('a refused continuation leaves the answer as it was, to continue '
       'again', () async {
@@ -169,57 +275,54 @@ void main() {
     await answeredChat();
     owui.chats.refusal = <String, dynamic>{'detail': 'Synthetic refusal'};
 
-    // Refused to the caller, or taken as a turn that then fails: the
-    // refusal ends it either way.
-    await turns
-        .continueAnswer(
-          const ContinueTurn(chatId: chatId, messageId: 'glaze-a'),
-        )
-        .then<void>(
-          (_) {},
-          onError: (Object error) => expect(error, isA<RpcError>()),
-        );
+    // Refused to the caller before its turn starts, or after: then its turn
+    // fails. Either way the refusal reaches the window.
+    final end = ended('glaze-a');
+    var outcome = 'accepted';
+    try {
+      await turns.continueAnswer(ref);
+    } on RpcError catch (error) {
+      outcome = error.args['detail'] ?? error.code;
+    }
+    if (outcome == 'accepted') outcome = await end;
+    check(outcome).anyOf([
+      (it) => it.contains('Synthetic refusal'),
+      (it) => it.equals('failed'),
+    ]);
+    check(owui.chats.completions).length.equals(1);
     await turns.settled(chatId);
 
-    final shown = (await chats.get(chatId))!.messages;
-    expect([for (final m in shown) m.id], ['glaze-q', 'glaze-a']);
-    expect(shown.last.content, 'A day.');
-    expect(shown.last.streaming, isFalse);
-    expect(shown.last.errorCode, isNull);
-    expect((serverMessages()['glaze-a'] as Map)['content'], 'A day.');
+    final shown = await shownAnswer();
+    check(shown.content).equals('A day.');
+    check(shown.streaming).isFalse();
+    check(shown.errorCode).isNull();
+    check((serverMessages()['glaze-a'] as Map)['content']).equals('A day.');
 
     // The answer is finished again here, so it can be continued once the
     // server takes it.
     owui.chats
       ..refusal = null
       ..answer = 'Then fire it.';
-    await turns.continueAnswer(
-      const ContinueTurn(chatId: chatId, messageId: 'glaze-a'),
-    );
+    final again = ended('glaze-a');
+    await turns.continueAnswer(ref);
+    check(await again).equals('completed');
     await turns.settled(chatId);
-    expect(
-      (await chats.get(chatId))!.messages.last.content,
-      'A day. Then fire it.',
-    );
+    check((await shownAnswer()).content).equals('A day. Then fire it.');
   });
 
   test('only the last finished answer is continued', () async {
     await signIn();
     await answeredChat();
 
-    await expectLater(
+    await check(
       turns.continueAnswer(
         const ContinueTurn(chatId: chatId, messageId: 'glaze-q'),
       ),
-      throwsA(
-        isA<RpcError>().having(
-          (e) => e.code,
-          'code',
-          ConduitErrorCodes.invalidParams,
-        ),
-      ),
+    ).throws<RpcError>(
+      (it) =>
+          it.has((e) => e.code, 'code').equals(ConduitErrorCodes.invalidParams),
     );
-    expect(owui.chats.completions, isEmpty);
+    check(owui.chats.completions).isEmpty();
   });
 
   test('an account without chat.continue_response is not offered it, '
@@ -230,20 +333,11 @@ void main() {
     await signIn();
     await answeredChat();
 
-    final opened = await chats.get(chatId);
-    expect(opened!.abilities.continueResponse, isFalse);
-    await expectLater(
-      turns.continueAnswer(
-        const ContinueTurn(chatId: chatId, messageId: 'glaze-a'),
-      ),
-      throwsA(
-        isA<RpcError>().having(
-          (e) => e.code,
-          'code',
-          ConduitErrorCodes.unsupported,
-        ),
-      ),
+    check((await chats.get(chatId))!.abilities.continueResponse).isFalse();
+    await check(turns.continueAnswer(ref)).throws<RpcError>(
+      (it) =>
+          it.has((e) => e.code, 'code').equals(ConduitErrorCodes.unsupported),
     );
-    expect(owui.chats.completions, isEmpty);
+    check(owui.chats.completions).isEmpty();
   });
 }

@@ -56,6 +56,25 @@ pub enum Plan {
     Unavailable,
     /// Anything else went wrong (offline, the server failed).
     Failed,
+    /// Straight to the browser, as any link clicked in a chat goes.
+    Web,
+}
+
+/// [`plan`] for a link clicked in a chat (`clicked`): one for a server no
+/// account is on, or one whose lookup failed, goes to the browser as any
+/// link does (any site may have an `/s/` path); the rest as [`plan`] says.
+pub fn clicked_plan(plan: Plan, clicked: bool) -> Plan {
+    match plan {
+        Plan::Browser {
+            no_account: true, ..
+        }
+        | Plan::Failed
+            if clicked =>
+        {
+            Plan::Web
+        }
+        other => other,
+    }
 }
 
 /// The plan for `result`, the daemon's answer for a link.
@@ -88,7 +107,8 @@ pub fn plan(result: Result<SharedLinkOpened, conduit_daemon::RpcError>, l: &L10n
 
 /// Opens `url`, a shared chat's link, as [`plan`] says. `clicked`: a link
 /// clicked in a chat, which goes to the browser as any link does when no
-/// account of the user's is on its server (any site may have an `/s/` path).
+/// account of the user's is on its server, or when the lookup itself fails
+/// ([`clicked_plan`]).
 pub fn open(url: String, clicked: bool, cx: &mut App) {
     let Some(stores) = cx.try_global::<crate::AppState>().map(|s| s.stores.clone()) else {
         return;
@@ -105,16 +125,13 @@ pub fn open(url: String, clicked: bool, cx: &mut App) {
         }
         cx.update(|cx| {
             let l = cx.l10n().clone();
-            match plan(result, &l) {
+            match clicked_plan(plan(result, &l), clicked) {
                 Plan::Open(id) => {
                     crate::desktop::open_request(
                         crate::shell::deep_link::OpenRequest::Chat { id },
                         cx,
                     );
                 }
-                Plan::Browser {
-                    no_account: true, ..
-                } if clicked => crate::views::chat::markdown::open_web_link(&url, cx),
                 Plan::Browser { title, message, .. } => {
                     ask_browser(url, title, message, &l, cx);
                 }
@@ -129,6 +146,7 @@ pub fn open(url: String, clicked: bool, cx: &mut App) {
                     });
                 }
                 Plan::Failed => toast(&stores, l.desktop_action_failed(), cx),
+                Plan::Web => crate::views::chat::markdown::open_web_link(&url, cx),
             }
         });
     })
@@ -155,8 +173,8 @@ fn ask_browser(url: String, title: String, message: String, l: &L10n, cx: &mut A
 }
 
 /// Clone Chat on the shared chat `chat_id`: a copy in the account's own
-/// chats, which opens.
-pub fn clone(stores: &Stores, chat_id: &str, cx: &mut App) {
+/// chats, which opens. `done` runs once the daemon has answered.
+pub fn clone(stores: &Stores, chat_id: &str, done: impl FnOnce(&mut App) + 'static, cx: &mut App) {
     let call = stores
         .connection
         .read(cx)
@@ -167,20 +185,23 @@ pub fn clone(stores: &Stores, chat_id: &str, cx: &mut App) {
     let stores = stores.clone();
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
-        cx.update(|cx| match result {
-            Ok(copy) => crate::desktop::open_request(
-                crate::shell::deep_link::OpenRequest::Chat { id: copy.chat_id },
-                cx,
-            ),
-            Err(e) => {
-                log::warn!("chats.cloneShared: {e}");
-                let reason = e.args.get("reason").map(String::as_str);
-                let text = crate::views::chat_pane::failure_text(
-                    crate::stores::chat::ChatAction::Fork,
-                    reason,
-                    cx.l10n(),
-                );
-                toast(&stores, text, cx);
+        cx.update(|cx| {
+            done(cx);
+            match result {
+                Ok(copy) => crate::desktop::open_request(
+                    crate::shell::deep_link::OpenRequest::Chat { id: copy.chat_id },
+                    cx,
+                ),
+                Err(e) => {
+                    log::warn!("chats.cloneShared: {e}");
+                    let reason = e.args.get("reason").map(String::as_str);
+                    let text = crate::views::chat_pane::failure_text(
+                        crate::stores::chat::ChatAction::Fork,
+                        reason,
+                        cx.l10n(),
+                    );
+                    toast(&stores, text, cx);
+                }
             }
         });
     })
@@ -252,5 +273,21 @@ mod tests {
         assert_eq!(plan(Err(gone), &l), Plan::Unavailable);
         let offline = conduit_daemon::RpcError::new(ErrorCode::Offline);
         assert_eq!(plan(Err(offline), &l), Plan::Failed);
+    }
+
+    /// A link clicked in a chat still opens when nothing here can show it:
+    /// a server no account is on, or a lookup that failed. One for another
+    /// account's server, or one the server refused, still says why.
+    #[test]
+    fn a_clicked_link_opens_in_the_browser_when_it_cannot_open_here() {
+        let l = L10n::new("en");
+        let no_account = plan(Ok(opened(SharedLinkOutcome::NoAccount, None)), &l);
+        let other = plan(Ok(opened(SharedLinkOutcome::OtherAccount, None)), &l);
+        assert_eq!(clicked_plan(Plan::Failed, true), Plan::Web);
+        assert_eq!(clicked_plan(no_account.clone(), true), Plan::Web);
+        assert_eq!(clicked_plan(Plan::Failed, false), Plan::Failed);
+        assert_eq!(clicked_plan(no_account.clone(), false), no_account);
+        assert_eq!(clicked_plan(other.clone(), true), other);
+        assert_eq!(clicked_plan(Plan::Unavailable, true), Plan::Unavailable);
     }
 }

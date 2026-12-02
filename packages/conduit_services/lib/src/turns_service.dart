@@ -72,7 +72,10 @@ import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
-    show ContinueAnswerNeedsConnection, ContinueAnswerUnsupported;
+    show
+        ContinueAnswerNeedsConnection,
+        ContinueAnswerStopped,
+        ContinueAnswerUnsupported;
 import 'package:conduit_core/services/message_rating.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -1199,10 +1202,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
         modelId: model.id,
         userMessageId: null,
         assistantMessageId: request.messageId,
-        start: (_) => continueOpenWebUiAnswer(
-          session.scope.container,
-          request.messageId,
-        ),
+        continues: true,
+        start: (_) {
+          final pending = session.pending;
+          return continueOpenWebUiAnswer(
+            session.scope.container,
+            request.messageId,
+            stopped: () => pending?.dropped ?? false,
+          );
+        },
       );
     } finally {
       claim?.end();
@@ -2122,7 +2130,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       if (session != null &&
           pending != null &&
           !pending.started.isCompleted &&
-          _answersThroughAddress(session)) {
+          (pending.continues || _answersThroughAddress(session))) {
         await _dropSend(session, pending);
         return;
       }
@@ -2938,6 +2946,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     required String? userMessageId,
     bool compare = false,
     String? assistantMessageId,
+    bool continues = false,
     bool refuseIfBusy = false,
     Future<void> Function()? onAdmitted,
     required Future<void> Function(
@@ -2977,6 +2986,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         userMessageId: userMessageId,
         compare: compare,
         assistantMessageId: assistantMessageId,
+        continues: continues,
         start: start,
       );
     } finally {
@@ -2994,6 +3004,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     required String? userMessageId,
     required bool compare,
     required String? assistantMessageId,
+    bool continues = false,
     required Future<void> Function(
       void Function(ChatSendPlaceholderHandle handle) onPlaceholder,
     )
@@ -3013,6 +3024,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // An answer that goes on where it stopped (a prompt answered) is
     // known by its id from the start.
     pending.assistantMessageId = assistantMessageId;
+    pending.continues = continues;
     session.pending = pending;
 
     // A Hermes chat a restore or undo left stale is read again before any
@@ -5497,6 +5509,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
         debugMessage: 'continuing an answer needs a live connection',
       );
     }
+    if (error is ContinueAnswerStopped) {
+      return const RpcError(
+        code: ConduitErrorCodes.conflict,
+        args: <String, String>{'reason': 'stopped'},
+        debugMessage: 'the continuation was stopped before it went out',
+      );
+    }
     if (error is ContinueAnswerUnsupported) {
       return const RpcError(
         code: ConduitErrorCodes.unsupported,
@@ -5723,6 +5742,10 @@ final class _PendingTurn {
   /// Dropped by a Stop or an address change before it started
   /// ([TurnsService._dropSend]): a send still waiting to go does not.
   bool dropped = false;
+
+  /// Continue Response: a Stop while it prepares drops it, as one whose
+  /// answer comes through the address is, so its request never goes out.
+  bool continues = false;
 
   /// A batch of queued messages the core has committed: the outbox owns
   /// its turn, which starts now rather than once the request has gone out.

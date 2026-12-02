@@ -5,9 +5,14 @@ import 'account_scope.dart';
 /// Shared chats opened from their links (`chats.openShared`), in memory.
 ///
 /// One is never one of the account's chats: never stored, listed or sent
-/// to. It is kept only for the account that read it: once another account
-/// is in charge, it is as if it was never opened.
+/// to. It is kept only for the account that read it, and only the most
+/// recently used [limit] are kept. A window still showing one that was
+/// let go finds it gone (`chats.get` answers null); its link reads it again.
 final class SharedLinkChats {
+  /// How many shared chats are kept at once.
+  static const int limit = 8;
+
+  /// Least recently used first.
   final Map<String, _Kept> _kept = <String, _Kept>{};
 
   void keep(
@@ -17,19 +22,26 @@ final class SharedLinkChats {
     required bool canClone,
     required AccountScope account,
   }) {
+    _kept
+      ..removeWhere((_, kept) => !kept.account.isCurrent)
+      ..remove(chatId);
     _kept[chatId] = _Kept(conversation, url, canClone, account);
+    while (_kept.length > limit) {
+      _kept.remove(_kept.keys.first);
+    }
   }
 
   /// The shared chat [chatId], while the account that read it is in charge.
   ({Conversation conversation, String url, bool canClone})? read(
     String chatId,
   ) {
-    final kept = _kept[chatId];
+    final kept = _kept.remove(chatId);
     if (kept == null) return null;
     if (!kept.account.isCurrent) {
-      _kept.remove(chatId);
+      _kept.removeWhere((_, other) => !other.account.isCurrent);
       return null;
     }
+    _kept[chatId] = kept;
     return (
       conversation: kept.conversation,
       url: kept.url,

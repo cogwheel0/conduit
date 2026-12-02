@@ -514,6 +514,9 @@ final class ChatBranchService {
     } catch (_) {
       throw const ChatBranchException(ChatBranchFailure.forkFailed);
     }
+    // Stored for the account that asked; one in charge since could not
+    // open it.
+    _requireOwner();
     return ChatForkOutcome(chatId: forkId);
   }
 

@@ -424,6 +424,13 @@ final class FakeOwuiChats {
   /// The body of every completion request, in order.
   final List<Map<String, dynamic>> completions = <Map<String, dynamic>>[];
 
+  /// A continuation's words are stored only once the chat has been read
+  /// after it ended, as Open WebUI saves the answer after it tells the
+  /// socket the answer is done: the first read after the end still has the
+  /// answer as it was.
+  bool saveContinuationLate = false;
+  void Function()? _lateSave;
+
   /// Shared chats by share id, as `GET /api/v1/chats/share/{id}` answers
   /// them (Open WebUI's `ChatAccessResponse`); a share not here is refused
   /// with 401, as Open WebUI refuses one the user may not read.
@@ -1255,7 +1262,12 @@ final class FakeOwuiChats {
       } else {
         await request.drain<void>();
       }
-      return json(row);
+      final answered = json(row);
+      if (!post) {
+        _lateSave?.call();
+        _lateSave = null;
+      }
+      return answered;
     }
     if (post && path == '/api/chat/completions') {
       final asked = await body();
@@ -1276,10 +1288,13 @@ final class FakeOwuiChats {
           return json(<String, dynamic>{'detail': 'no such answer'}, 403);
         }
         if (refusal case final refused?) return json(refused, 400);
-        message['done'] = false;
         if (asked['session_id'] == null) {
           return json(<String, dynamic>{'detail': 'socket only here'}, 400);
         }
+        final held = holdAdmission;
+        if (!admissionAsked.isCompleted) admissionAsked.complete();
+        if (held != null) await held.future;
+        message['done'] = false;
         final task = 'task-${++_tasks}';
         _running[task] = chat;
         if (!taskStarted.isCompleted) taskStarted.complete();
@@ -1523,12 +1538,15 @@ final class FakeOwuiChats {
         ],
       },
     ];
+    final late = saveContinuationLate;
     var text = before;
     for (var i = 0; i < words.length; i++) {
       text = '$before ${words.take(i + 1).join(' ')}';
-      message
-        ..['content'] = text
-        ..['output'] = output(text, 'in_progress');
+      if (!late) {
+        message
+          ..['content'] = text
+          ..['output'] = output(text, 'in_progress');
+      }
       _event(chatId, messageId, <String, dynamic>{
         'type': 'chat:completion',
         'data': <String, dynamic>{
@@ -1542,9 +1560,16 @@ final class FakeOwuiChats {
         return;
       }
     }
-    message
+    void save() => message
       ..['done'] = true
+      ..['content'] = text
       ..['output'] = output(text, 'completed');
+    if (late) {
+      message['done'] = true;
+      _lateSave = save;
+    } else {
+      save();
+    }
     _running.remove(task);
     _holds.remove(task);
     _event(chatId, messageId, <String, dynamic>{

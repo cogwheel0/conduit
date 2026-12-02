@@ -231,6 +231,15 @@ final class ContinueAnswerNeedsConnection implements Exception {
   String toString() => 'Continuing an answer needs a live connection';
 }
 
+/// Continue Response stopped while it prepared: its request never went out
+/// and the answer is as it was.
+final class ContinueAnswerStopped implements Exception {
+  const ContinueAnswerStopped();
+
+  @override
+  String toString() => 'The continuation was stopped before it was sent';
+}
+
 /// Stored as the error of a regeneration the server held
 /// ([ChatCompletionHeld]) whose question already has an answer: Open WebUI
 /// 0.13.4 answers a held message only while nothing answers it, so it never

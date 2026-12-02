@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
+import 'package:checks/checks.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -132,29 +133,53 @@ void main() {
       final opened = await chats.openShared(
         SharedLinkRef(url: '${owui.url}/s/pond-7'),
       );
-      expect(opened.outcome, SharedLinkOutcome.opened);
+      check(opened.outcome).equals(SharedLinkOutcome.opened);
       final shown = (await chats.get(opened.chatId!))!;
-      expect(shown.readOnly, isTrue);
-      expect(shown.summary.title, 'Pond liner sizes');
-      expect(
-        [for (final m in shown.messages) m.content],
-        ['How big a liner for a 2 m pond?', 'About 3.5 m square.'],
-      );
-      expect(shown.sharedLink?.canClone, isTrue);
-      expect(
-        (await chats.list()).chats.map((c) => c.id),
-        isNot(contains(opened.chatId)),
-      );
+      check(shown.readOnly).isTrue();
+      check(shown.summary.title).equals('Pond liner sizes');
+      check([
+        for (final m in shown.messages) m.content,
+      ]).deepEquals(['How big a liner for a 2 m pond?', 'About 3.5 m square.']);
+      check(shown.sharedLink?.canClone).equals(true);
+      check((await chats.list()).chats.map((c) => c.id))
+          .not((it) => it.contains(opened.chatId!));
+
+      // Read Aloud and Save as Note read the shared copy's words.
+      check((await chats.answerFor(opened.chatId!, 'pond-a')).content)
+          .equals('About 3.5 m square.');
+      check(
+        (await chats.answerText(
+          AnswerRef(chatId: opened.chatId!, messageId: 'pond-a'),
+        )).text,
+      ).equals('About 3.5 m square.');
 
       final copy = await chats.cloneShared(opened.chatId!);
       final stored = owui.chats.stored[copy.chatId]!;
-      expect(stored['user_id'], 'user-ada');
-      expect(stored['title'], 'Clone of Pond liner sizes');
+      check(stored['user_id']).equals('user-ada');
+      check(stored['title']).equals('Clone of Pond liner sizes');
       final mine = (await chats.get(copy.chatId))!;
-      expect(mine.readOnly, isFalse);
-      expect(mine.messages.last.content, 'About 3.5 m square.');
+      check(mine.readOnly).isFalse();
+      check(mine.messages.last.content).equals('About 3.5 m square.');
     },
   );
+
+  test('only the most recently used shared chats are kept', () async {
+    await signIn();
+    final ids = <String>[];
+    for (var i = 0; i <= SharedLinkChats.limit; i++) {
+      shareOf('pond-$i');
+      final opened = await chats.openShared(
+        SharedLinkRef(url: '${owui.url}/s/pond-$i'),
+      );
+      ids.add(opened.chatId!);
+      // The first stays in use, so it is kept.
+      if (i > 0) check(await chats.get(ids.first)).isNotNull();
+    }
+
+    check(await chats.get(ids.first)).isNotNull();
+    check(await chats.get(ids[1])).isNull();
+    check(await chats.get(ids.last)).isNotNull();
+  });
 
   test('a link to a server no account is on fetches nothing', () async {
     await signIn();
@@ -164,25 +189,20 @@ void main() {
       const SharedLinkRef(url: 'https://glaze.example.invalid/s/pond-7'),
     );
 
-    expect(opened.outcome, SharedLinkOutcome.noAccount);
-    expect(opened.server, 'glaze.example.invalid');
-    expect(opened.chatId, isNull);
-    expect(owui.chats.shareReads, isEmpty);
+    check(opened.outcome).equals(SharedLinkOutcome.noAccount);
+    check(opened.server).equals('glaze.example.invalid');
+    check(opened.chatId).isNull();
+    check(owui.chats.shareReads).isEmpty();
   });
 
   test('a share the account may not read is not found', () async {
     await signIn();
 
-    await expectLater(
-      chats.openShared(SharedLinkRef(url: '${owui.url}/s/gone-1')),
-      throwsA(
-        isA<RpcError>().having(
-          (e) => e.code,
-          'code',
-          ConduitErrorCodes.notFound,
-        ),
-      ),
-    );
+    await check(chats.openShared(SharedLinkRef(url: '${owui.url}/s/gone-1')))
+        .throws<RpcError>(
+          (it) =>
+              it.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
+        );
   });
 
   test(
@@ -198,8 +218,8 @@ void main() {
         SharedLinkRef(url: '${owui.url}/s/live-1'),
       );
 
-      expect(opened.outcome, SharedLinkOutcome.ownChat);
-      expect(opened.chatId, 'chat-glaze');
+      check(opened.outcome).equals(SharedLinkOutcome.ownChat);
+      check(opened.chatId).equals('chat-glaze');
     },
   );
 
@@ -229,14 +249,14 @@ void main() {
       const PasswordLogin(username: 'cy@example.com', password: 'pw-cy'),
     );
 
-    expect(await chats.get(opened.chatId!), isNull);
+    check(await chats.get(opened.chatId!)).isNull();
     final reads = owui.chats.shareReads.length;
     final again = await chats.openShared(
       SharedLinkRef(url: '${owui.url}/s/pond-7'),
     );
-    expect(again.outcome, SharedLinkOutcome.otherAccount);
-    expect(again.accountId, first);
-    expect(owui.chats.shareReads.length, reads);
-    expect(other.chats.shareReads, isEmpty);
+    check(again.outcome).equals(SharedLinkOutcome.otherAccount);
+    check(again.accountId).equals(first);
+    check(owui.chats.shareReads.length).equals(reads);
+    check(other.chats.shareReads).isEmpty();
   });
 }

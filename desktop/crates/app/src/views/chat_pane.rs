@@ -147,6 +147,8 @@ pub struct ChatPane {
     /// The read-only notice's Continue Here or Continue in a Copy is on its
     /// way: its buttons wait.
     hermes_continuing: bool,
+    /// Clone Chat on a shared chat is on its way: one copy per press.
+    cloning_shared: bool,
     /// A new chat's first send handing over to its transcript: when it
     /// began, and the greeting that fades out (see [`Handoff`]).
     handoff: Option<Handoff>,
@@ -612,6 +614,7 @@ impl ChatPane {
             starting: None,
             account,
             hermes_continuing: false,
+            cloning_shared: false,
             handoff: None,
             handoff_ask: None,
             handoff_settled: Default::default(),
@@ -1139,6 +1142,7 @@ impl ChatPane {
                     l10n.desktop_clone_chat(),
                 )
                 .primary()
+                .disabled(self.cloning_shared)
                 .on_click(Rc::new(move |_, _, cx| {
                     let _ = pane.update(cx, |p, cx| p.clone_shared(cx));
                 })),
@@ -1147,12 +1151,30 @@ impl ChatPane {
         row.into_any_element()
     }
 
-    /// Clone Chat on the open shared chat: the copy opens.
+    /// Clone Chat on the open shared chat: the copy opens. One request at
+    /// a time: a press while one is out does nothing; after a failure the
+    /// button is back for another try.
     pub fn clone_shared(&mut self, cx: &mut Context<Self>) {
         let Some(chat_id) = self.open_chat_id(cx) else {
             return;
         };
-        crate::views::shared_link::clone(&self.stores, &chat_id, cx);
+        if self.cloning_shared {
+            return;
+        }
+        self.cloning_shared = true;
+        cx.notify();
+        let pane = cx.entity().downgrade();
+        crate::views::shared_link::clone(
+            &self.stores,
+            &chat_id,
+            move |cx| {
+                let _ = pane.update(cx, |p, cx| {
+                    p.cloning_shared = false;
+                    cx.notify();
+                });
+            },
+            cx,
+        );
     }
 
     /// Continue Here (`copy` false) or Continue in a Copy, from the open
@@ -4748,6 +4770,45 @@ mod tests {
                     .map(|a| a.name.clone())
                     .collect()
             })
+        }
+
+        /// Clone Chat sends one request per press: a second press while the
+        /// first is out sends nothing, and once it is answered (here, a
+        /// refusal) the next press tries again.
+        #[gpui_kit::test]
+        fn clone_chat_sends_one_request_until_it_is_answered(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            daemon.on::<methods::ChatsGet>(|_| {
+                Ok(serde_json::json!({"chat": {
+                    "summary": {
+                        "id": "shared:p1", "title": "Pond liner sizes",
+                        "updatedAtMs": 1, "readOnly": true
+                    },
+                    "readOnly": true,
+                    "sharedLink": {"url": "https://chat.example.com/s/p1", "canClone": true}
+                }}))
+            });
+            daemon.on::<methods::ChatsCloneShared>(|_| {
+                Err(conduit_daemon::RpcError::new(
+                    conduit_protocol::ErrorCode::ServerError,
+                ))
+            });
+            stores
+                .navigation
+                .update(vcx, |n, cx| n.open("shared:p1", cx));
+            vcx.run_until_parked();
+            let held = daemon.hold::<methods::ChatsCloneShared>();
+            pane.update(vcx, |p, cx| {
+                p.clone_shared(cx);
+                p.clone_shared(cx);
+            });
+            vcx.run_until_parked();
+            assert_eq!(daemon.calls::<methods::ChatsCloneShared>().len(), 1);
+            held.release();
+            vcx.run_until_parked();
+            pane.update(vcx, |p, cx| p.clone_shared(cx));
+            vcx.run_until_parked();
+            assert_eq!(daemon.calls::<methods::ChatsCloneShared>().len(), 2);
         }
 
         /// A chat saved with a coding agent, opened while another model is

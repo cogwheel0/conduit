@@ -2,7 +2,8 @@
 //! local Open WebUI and its fake model:
 //!
 //! * an answer's More › Continue Response: the answer goes on in the same
-//!   row, under its own id, and the stored copy is longer afterwards;
+//!   row, under its own id, and the stored copy is longer afterwards; one
+//!   the model adds nothing to settles back into its row, actions and all;
 //! * the chat's share link opened as a link clicked in a chat would be:
 //!   the shared chat read-only with Clone Chat, which opens the copy;
 //! * a link for a server no account is on: nothing opens (the browser is
@@ -50,6 +51,30 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     });
     let rpc = cx.update(|cx| cx.global::<AppState>().stores.connection.read(cx).rpc());
     let mut made: Vec<String> = vec![];
+    pass &= scenario(dir, &rpc, &mut made, cx).await;
+
+    // ── Clean up: on every way out ─────────────────────────────────────
+    let nav = cx.update(|cx| cx.global::<AppState>().stores.navigation.clone());
+    nav.update(cx, |n, cx| n.new_chat(false, cx));
+    for id in made {
+        let gone = rpc
+            .call::<methods::ChatsDelete>(&ChatRef { id })
+            .await
+            .is_ok();
+        pass &= ok("a chat this pass made is deleted", gone);
+    }
+    pass
+}
+
+/// The pass itself; every chat it makes goes in `made`, which [`run`]
+/// deletes however this ends.
+async fn scenario(
+    dir: &Path,
+    rpc: &crate::stores::rpc::Rpc,
+    made: &mut Vec<String>,
+    cx: &mut AsyncApp,
+) -> bool {
+    let mut pass = true;
 
     // ── Continue Response ──────────────────────────────────────────────
     let nav = cx.update(|cx| cx.global::<AppState>().stores.navigation.clone());
@@ -111,6 +136,41 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     pass &= ok("no new row", same_rows == rows);
     shoot_main(dir, "continue-response", cx).await;
 
+    // A continuation that adds nothing: the answer settles back into its
+    // stored row, with its actions.
+    send("Say the word: glaze, nothing to add", cx).await;
+    pass &= ok(
+        "a second question answered",
+        wait_answer(cx, Duration::from_secs(60)).await,
+    );
+    let Some(second) = cx.update(last_answer) else {
+        return ok("an answer to continue", false);
+    };
+    let ctx = RowContext {
+        store: store.downgrade(),
+        pane: cx.update(pane).map(|p| p.downgrade()),
+        key: second.key.clone(),
+        target: second.key.clone(),
+        mergeable: vec![],
+        position: point(px(400.), px(300.)),
+    };
+    in_main(cx, move |_, window, cx| {
+        crate::views::chat::actions::run(ctx, RowCommand::ContinueResponse, window, cx)
+    });
+    let unchanged = {
+        let (key, text) = (second.key.clone(), second.text.clone());
+        wait_until(cx, Duration::from_secs(60), move |cx| {
+            chat_store(cx).is_some_and(|s| s.read(cx).live.is_none() && !s.read(cx).is_streaming())
+                && last_answer(cx)
+                    .is_some_and(|a| a.key == key && a.text == text && a.stored && !a.streaming)
+        })
+        .await
+    };
+    pass &= ok(
+        "an answer continued with nothing added settles, its actions back",
+        unchanged,
+    );
+
     // ── A shared chat's link ───────────────────────────────────────────
     let share = rpc
         .call::<methods::ChatsShare>(&ShareChat {
@@ -168,14 +228,5 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         cx.update(open_id) == shown_before,
     );
 
-    // ── Clean up ───────────────────────────────────────────────────────
-    nav.update(cx, |n, cx| n.new_chat(false, cx));
-    for id in made {
-        let gone = rpc
-            .call::<methods::ChatsDelete>(&ChatRef { id })
-            .await
-            .is_ok();
-        pass &= ok("a chat this pass made is deleted", gone);
-    }
     pass
 }
