@@ -422,6 +422,19 @@ final class HostConnectionTests: XCTestCase {
     XCTAssertNil(host.rpc.handler)
   }
 
+  func testStoppingAsASessionOpensAsksTheHostForNone() async throws {
+    connection.onEvent = { [unowned self] event in
+      self.events.append(event)
+      if case .opening = event { self.connection.stop() }
+    }
+    connection.start()
+
+    // A close the host gets before the open does nothing there, so an open
+    // sent after it would stay open with nobody to end it.
+    XCTAssertTrue(host.opens.isEmpty)
+    XCTAssertNil(host.session)
+  }
+
   func testASlowClientMakesTheHostHoldDeltasAndCatchesUpInOrder() async throws {
     host.limit = 2
     connection.start()

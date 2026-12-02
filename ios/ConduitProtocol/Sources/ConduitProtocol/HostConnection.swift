@@ -218,6 +218,9 @@ public final class HostConnection {
     let session = Session(id: "phone-\(UUID().uuidString)", connection: self)
     live = session
     onEvent?(.opening)
+    // The owner may have stopped in that event. Its close reached a host
+    // that had no such session yet, so an open sent now would never end.
+    guard live === session else { return }
     control.send(.object(["op": .string("open"), "session": .string(session.id)])) {
       [weak self] reply in
       guard let self else { return }
