@@ -139,7 +139,7 @@ void main() {
             'chat',
             serverId,
             join: join,
-          ))?.content;
+          )).content;
       check(await open((_, _) => null)).equals('Typed here');
       check(await open((draft, words) => '$draft|$words'))
           .equals('Typed here|And the basil?');
