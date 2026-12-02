@@ -518,6 +518,7 @@ int _hermesEventCharacters(
   HermesLifecycle(:final status) => status.length,
   HermesFinalOutput(:final text) => text.length,
   HermesComposerPrefill(:final text) => text.length,
+  HermesPromptStored() => 0,
   HermesRunError(:final message) => message.length,
   HermesRunNotice(:final message) => message.length,
   HermesRunDone() => 0,
