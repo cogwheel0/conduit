@@ -2146,5 +2146,14 @@
   "desktopMultiModelTabs": "Odpovědi více modelů v kartách",
   "desktopMultiModelTabsDescription": "Zobrazí vždy odpověď jednoho modelu, na kartách pojmenovaných podle modelu, místo vedle sebe.",
   "desktopRateThisAnswer": "Ohodnotit tuto odpověď…",
-  "desktopRatingLoadFailed": "Hodnocení této odpovědi se nepodařilo načíst."
+  "desktopRatingLoadFailed": "Hodnocení této odpovědi se nepodařilo načíst.",
+  "desktopHermesQueueEditStarted": "Ta zpráva začala dřív, než se vaše úprava uložila. Vaše slova jsou v poli zprávy.",
+  "desktopHermesQueueEditGone": "Ta zpráva už nebyla ve frontě, takže se vaše úprava neuložila. Vaše slova jsou v poli zprávy.",
+  "desktopHermesQueueEditUnsupported": "Hermes tu zprávu nemůže změnit, takže se vaše úprava neuložila. Vaše slova jsou v poli zprávy.",
+  "desktopHermesQueueEditUnknown": "Hermes neodpověděl, takže se vaše úprava možná neuložila. Pro jistotu ji uložte znovu; neprovede se dvakrát.",
+  "desktopHermesQueueRemoveStarted": "Ta zpráva už začala, takže ji Hermes zastavil.",
+  "desktopHermesQueueRemoveGone": "Ta zpráva už nebyla ve frontě.",
+  "desktopHermesQueueRemoveUnknown": "Hermes neodpověděl, takže zpráva možná nebyla odebrána. Fronta ukazuje, co má brána.",
+  "desktopHermesQueueNoLongerQueued": "Už není ve frontě. Uložením se vaše slova vloží do pole zprávy.",
+  "desktopHermesQueuePutBack": "Vrátit zpět"
 }

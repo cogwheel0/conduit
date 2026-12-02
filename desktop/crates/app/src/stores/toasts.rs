@@ -122,13 +122,18 @@ impl ToastStore {
             return;
         }
         announce(message.clone(), priority(level), cx);
-        // The same notice twice in a row is one.
+        // The same notice twice in a row is one. One that carries an action
+        // (words offered back, Try Again) is the newer one's: it takes the
+        // older one's place, so its action is the one shown.
         if self
             .toasts
             .last()
             .is_some_and(|t| t.message == message && t.level == level)
         {
-            return;
+            if retry.is_none() {
+                return;
+            }
+            self.toasts.pop();
         }
         self.next += 1;
         let id = self.next;
@@ -196,6 +201,28 @@ mod tests {
         cx.executor().advance_clock(Duration::from_secs(3));
         cx.run_until_parked();
         assert!(store.read_with(cx, |s, _| s.toasts.is_empty()));
+    }
+
+    /// A notice shown again with an action (words offered back) keeps
+    /// that action: folding it into the one before dropped it.
+    #[gpui_kit::test]
+    fn a_repeated_notice_keeps_the_newer_action(cx: &mut TestAppContext) {
+        let store = cx.new(|_| ToastStore::new());
+        let ran = Rc::new(std::cell::Cell::new(false));
+        let offer = {
+            let ran = ran.clone();
+            Retry::new(move |_| ran.set(true))
+        };
+        store.update(cx, |s, cx| {
+            s.show(NoticeLevel::Info, "Removed", cx);
+            s.show_with_action(NoticeLevel::Info, "Removed", "Put Back", offer, cx);
+        });
+        let action = store.read_with(cx, |s, _| {
+            assert_eq!(s.toasts.len(), 1);
+            s.toasts[0].retry.clone()
+        });
+        cx.update(|cx| (action.expect("the action was dropped").0)(cx));
+        assert!(ran.get());
     }
 
     #[gpui_kit::test]

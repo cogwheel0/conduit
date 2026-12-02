@@ -2146,5 +2146,14 @@
   "desktopMultiModelTabs": "Odpowiedzi wielu modeli w kartach",
   "desktopMultiModelTabsDescription": "Pokazuje odpowiedź jednego modelu naraz, w kartach z nazwą modelu, zamiast obok siebie.",
   "desktopRateThisAnswer": "Oceń tę odpowiedź…",
-  "desktopRatingLoadFailed": "Nie udało się wczytać oceny tej odpowiedzi."
+  "desktopRatingLoadFailed": "Nie udało się wczytać oceny tej odpowiedzi.",
+  "desktopHermesQueueEditStarted": "Ta wiadomość zaczęła się, zanim Twoja edycja została zapisana. Twoje słowa są w polu wiadomości.",
+  "desktopHermesQueueEditGone": "Tej wiadomości nie było już w kolejce, więc Twoja edycja nie została zapisana. Twoje słowa są w polu wiadomości.",
+  "desktopHermesQueueEditUnsupported": "Hermes nie może zmienić tej wiadomości, więc Twoja edycja nie została zapisana. Twoje słowa są w polu wiadomości.",
+  "desktopHermesQueueEditUnknown": "Hermes nie odpowiedział, więc Twoja edycja mogła nie zostać zapisana. Zapisz ponownie, aby mieć pewność; nie zostanie wykonana dwa razy.",
+  "desktopHermesQueueRemoveStarted": "Ta wiadomość już się zaczęła, więc Hermes ją zatrzymał.",
+  "desktopHermesQueueRemoveGone": "Tej wiadomości nie było już w kolejce.",
+  "desktopHermesQueueRemoveUnknown": "Hermes nie odpowiedział, więc wiadomość mogła nie zostać usunięta. Kolejka pokazuje to, co ma brama.",
+  "desktopHermesQueueNoLongerQueued": "Nie ma już w kolejce. Zapisanie wstawi Twoje słowa do pola wiadomości.",
+  "desktopHermesQueuePutBack": "Przywróć"
 }

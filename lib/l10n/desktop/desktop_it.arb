@@ -2146,5 +2146,14 @@
   "desktopMultiModelTabs": "Risposte di più modelli in schede",
   "desktopMultiModelTabsDescription": "Mostra la risposta di un modello alla volta, in schede con il nome del modello, invece che affiancate.",
   "desktopRateThisAnswer": "Valuta questa risposta…",
-  "desktopRatingLoadFailed": "Impossibile caricare la valutazione di questa risposta."
+  "desktopRatingLoadFailed": "Impossibile caricare la valutazione di questa risposta.",
+  "desktopHermesQueueEditStarted": "Quel messaggio è partito prima che la tua modifica fosse salvata. Le tue parole sono nella casella del messaggio.",
+  "desktopHermesQueueEditGone": "Quel messaggio non era più in coda, quindi la tua modifica non è stata salvata. Le tue parole sono nella casella del messaggio.",
+  "desktopHermesQueueEditUnsupported": "Hermes non può modificare quel messaggio, quindi la tua modifica non è stata salvata. Le tue parole sono nella casella del messaggio.",
+  "desktopHermesQueueEditUnknown": "Hermes non ha risposto, quindi la tua modifica potrebbe non essere stata salvata. Salva di nuovo per sicurezza; non verrà applicata due volte.",
+  "desktopHermesQueueRemoveStarted": "Quel messaggio era già partito, quindi Hermes lo ha fermato.",
+  "desktopHermesQueueRemoveGone": "Quel messaggio non era più in coda.",
+  "desktopHermesQueueRemoveUnknown": "Hermes non ha risposto, quindi il messaggio potrebbe non essere stato rimosso. La coda mostra ciò che ha il gateway.",
+  "desktopHermesQueueNoLongerQueued": "Non è più in coda. Salvando, le tue parole vanno nella casella del messaggio.",
+  "desktopHermesQueuePutBack": "Rimetti"
 }
