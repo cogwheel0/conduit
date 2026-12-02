@@ -938,6 +938,76 @@ void main() {
           timeout: const Timeout(Duration(minutes: 3)),
         );
 
+        test(
+          'Continue Response goes on in the same answer, kept as one',
+          () async {
+            final accepted = await answered('Say the word: kiln');
+            final id = accepted.assistantMessageId;
+            final opened = await reopened(accepted.chatId);
+            expect(opened.abilities.continueResponse, isTrue);
+            final count = opened.messages.length;
+            final before = opened.messages.last.content;
+
+            seen.clear();
+            final continued = await turns.continueAnswer(
+              ContinueTurn(chatId: accepted.chatId, messageId: id),
+            );
+            expect(continued.assistantMessageId, id);
+            await _waitFor(() => ended(id), seconds: 90);
+            late ChatMessageDto last;
+            await _waitFor(() async {
+              final got = await reopened(accepted.chatId);
+              last = got.messages.last;
+              return got.messages.length == count &&
+                  last.content.length > before.length;
+            }, seconds: 60);
+            printOnFailure('before: $before / after: ${last.content}');
+            expect(last.id, id);
+            expect(last.content, startsWith(before.trim()));
+            // The server's own copy: no new message, the answer longer.
+            final api = runtime.container.read(apiServiceProvider)!;
+            final raw = (await api.getChatRaw(accepted.chatId))!;
+            final stored =
+                ((raw['chat'] as Map)['history'] as Map)['messages'] as Map;
+            expect(stored, hasLength(count));
+            expect((stored[id] as Map)['content'], last.content);
+          },
+          timeout: const Timeout(Duration(minutes: 4)),
+        );
+
+        test(
+          "a shared chat's link opens read-only, and Clone Chat copies it",
+          () async {
+            final accepted = await answered('Say the word: liner');
+            final shared = await chats.share(ShareChat(id: accepted.chatId));
+            final url = shared.url!;
+            final opened = await chats.openShared(SharedLinkRef(url: url));
+            expect(opened.outcome, SharedLinkOutcome.opened);
+            final detail = (await chats.get(opened.chatId!))!;
+            expect(detail.readOnly, isTrue);
+            expect(detail.sharedLink?.canClone, isTrue);
+            expect(
+              detail.messages.map((m) => m.content).toList(),
+              (await reopened(accepted.chatId)).messages
+                  .map((m) => m.content)
+                  .toList(),
+            );
+
+            final copy = await chats.cloneShared(opened.chatId!);
+            created.add(copy.chatId);
+            final cloned = (await reopened(copy.chatId)).summary;
+            expect(cloned.title, startsWith('Clone of'));
+            expect(cloned.readOnly, isFalse);
+
+            // Another server: answered here, nothing asked of it.
+            final elsewhere = await chats.openShared(
+              const SharedLinkRef(url: 'https://glaze.example.invalid/s/p1'),
+            );
+            expect(elsewhere.outcome, SharedLinkOutcome.noAccount);
+          },
+          timeout: const Timeout(Duration(minutes: 4)),
+        );
+
         test('compares two models: both stream under their own ids, then '
             'merge into one', () async {
           final accepted = await turns.send(
