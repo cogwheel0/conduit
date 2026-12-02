@@ -1,8 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/message_rating.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:dio/dio.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -521,17 +525,44 @@ void main() {
       expect(server.answer('a2').containsKey('annotation'), isFalse);
     });
 
-    test('a rating the server keeps out (an unfinished answer) is reported, '
-        'not shown as saved', () async {
-      serve(_chat(answerDone: false));
-      when(() => api.createFeedback(any()))
-          .thenAnswer((_) async => <String, dynamic>{'id': 'fb1'});
+    for (final (kept, before) in <(String, Map<String, dynamic>?)>[
+      ('a rating', null),
+      (
+        'what was said with the same thumb',
+        {
+          'feedbackId': 'fb1',
+          'annotation': {
+            'rating': 1,
+            'reason': 'accurate_information',
+            'comment': 'Old words',
+            'details': {'rating': 7},
+          },
+        },
+      ),
+    ]) {
+      test('$kept the server keeps out (an unfinished answer) is reported, '
+          'not shown as saved', () async {
+        serve(_chat(answerDone: false, answerExtra: before));
+        when(() => api.createFeedback(any()))
+            .thenAnswer((_) async => <String, dynamic>{'id': 'fb1'});
+        when(() => api.updateFeedback(any(), any()))
+            .thenAnswer((_) async => <String, dynamic>{'id': 'fb1'});
 
-      await expectLater(
-        MessageRating(api).rate(chatId: 'c1', messageId: 'a2', rating: 1),
-        throwsA(isA<RatingNotStored>()),
-      );
-    });
+        await expectLater(
+          MessageRating(api).rate(
+            chatId: 'c1',
+            messageId: 'a2',
+            rating: 1,
+            details: const MessageRatingDetails(
+              score: 9,
+              reason: 'showcased_creativity',
+              comment: 'New words',
+            ),
+          ),
+          throwsA(isA<RatingNotStored>()),
+        );
+      });
+    }
 
     test('a rating whose chat write fails leaves the answer unrated', () async {
       final server = serve(_chat());
@@ -628,4 +659,75 @@ void main() {
       throwsArgumentError,
     );
   });
+
+  group('an evaluation id from the server', () {
+    late List<String> paths;
+    late ApiService real;
+
+    setUp(() {
+      paths = [];
+      real = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'test',
+          name: 'Test',
+          url: 'http://localhost:0',
+        ),
+        workerManager: WorkerManager(),
+      );
+      real.dio.interceptors.clear();
+      real.dio.httpClientAdapter = _Adapter((request) {
+        paths.add(request.uri.path);
+        return ResponseBody(
+          Stream.value(Uint8List.fromList(utf8.encode('{"id": "x"}'))),
+          200,
+          headers: {
+            Headers.contentTypeHeader: [Headers.jsonContentType],
+          },
+        );
+      });
+    });
+
+    test('stays one path segment, whatever it holds', () async {
+      const id = '../../chats/c1';
+      await real.updateFeedback(id, const <String, dynamic>{});
+      await real.feedbackExists(id);
+      await real.deleteFeedback(id);
+
+      expect(paths, [
+        for (var i = 0; i < 3; i++)
+          '/api/v1/evaluations/feedback/..%2F..%2Fchats%2Fc1',
+      ]);
+    });
+
+    test(
+      'is refused when a URL would read it as no step or a step up',
+      () async {
+        for (final id in ['  ', '.', '..']) {
+          await expectLater(real.deleteFeedback(id), throwsArgumentError);
+          await expectLater(real.feedbackExists(id), throwsArgumentError);
+          await expectLater(
+            real.updateFeedback(id, const <String, dynamic>{}),
+            throwsArgumentError,
+          );
+        }
+        expect(paths, isEmpty);
+      },
+    );
+  });
+}
+
+class _Adapter implements HttpClientAdapter {
+  _Adapter(this.handler);
+
+  final ResponseBody Function(RequestOptions request) handler;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => handler(options);
+
+  @override
+  void close({bool force = false}) {}
 }

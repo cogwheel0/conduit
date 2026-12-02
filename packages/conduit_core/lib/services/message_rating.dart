@@ -1,3 +1,4 @@
+import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -107,7 +108,9 @@ class MessageRating {
   /// Rates [messageId] in [chatId]: 1 for up, -1 for down. With [details]
   /// (the rating sheet), they replace what was said before; without, a
   /// changed thumb clears the reason and score given for the old one, as
-  /// the web client does.
+  /// the web client does. A chat write that fails after the evaluation was
+  /// filed leaves that record on the server named by no message; the next
+  /// rating files another.
   Future<void> rate({
     required String chatId,
     required String messageId,
@@ -199,10 +202,13 @@ class MessageRating {
       annotation: annotation,
       feedbackId: message['feedbackId'],
     );
-    // The server keeps an unfinished answer as it stored it: a rating it
-    // kept out is not reported as saved.
+    // The server keeps an unfinished answer as it stored it: a rating, or
+    // what was said with it, that it kept out is not reported as saved.
     final stored = (await _open(chatId, messageId)).message;
-    if (_map(stored['annotation'])['rating'] != rating ||
+    if (!const DeepCollectionEquality().equals(
+          stored['annotation'],
+          annotation,
+        ) ||
         stored['feedbackId'] != message['feedbackId']) {
       throw RatingNotStored(messageId);
     }
@@ -220,8 +226,8 @@ class MessageRating {
   /// evaluation that is gone. When the delete or that read fails, the thumb
   /// goes back only on the server's word that the evaluation is still there
   /// (and only while the message is still cleared); in any doubt the answer
-  /// stays unrated. After two failures in a row one evaluation record can
-  /// stay on the server named by no message.
+  /// stays unrated. A refused delete whose restore also fails leaves one
+  /// evaluation record on the server named by no message.
   Future<void> remove({required String chatId, required String messageId}) =>
       _inTurn(chatId, () => _remove(chatId, messageId));
 
