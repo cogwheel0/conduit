@@ -652,6 +652,35 @@ void main() {
       });
     });
 
+    test('deleting the open on-device chat by the bare id a list names it '
+        'with leaves no chat open', () async {
+      final api = _MutationApi();
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(api),
+      );
+
+      await runAsync(() async {
+        await seedDirect('direct-local:chat-d', title: 'Direct');
+        await container.read(conversationsProvider.future);
+        final open = _conversation(
+          'direct-local:chat-d',
+          title: 'Direct',
+          storage: ChatStorageKind.directLocal,
+          messages: [_message('m1', 'hello')],
+        );
+        container.read(activeConversationProvider.notifier).set(open);
+        container
+            .read(chatMessagesProvider.notifier)
+            .setMessages(open.messages);
+
+        await deleteConversation(container, 'direct-local:chat-d');
+
+        expect(container.read(activeConversationProvider), isNull);
+        expect(container.read(chatMessagesProvider), isEmpty);
+      });
+    });
+
     test('an Open WebUI chat is deleted on the server by its raw id and '
         'leaves the list', () async {
       final api = _MutationApi();

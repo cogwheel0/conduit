@@ -572,6 +572,9 @@ final class ChatsService {
   /// chats deleted elsewhere, whatever pulled a moment ago.
   Future<ChatList> refresh() async {
     await _conversations.refresh(includeFolders: true);
+    // That was a pull: the list answered now asks for no other, unless it
+    // failed and the next list should try again.
+    _lastRefresh = _lastPullFailed() ? null : _now();
     return list();
   }
 

@@ -216,6 +216,9 @@ void main() {
 
       expect(sync.pulls.where((reason) => reason == 'refresh'), hasLength(2));
       expect(sync.reconciles, 2);
+      // The list each refresh answers with is as fresh as it gets: it asks
+      // for no pull of its own.
+      expect(sync.pulls.where((reason) => reason == 'chats.list'), isEmpty);
     });
 
     test('with no account to sync, pulls nothing and answers the list as '
