@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.87.0",
+  "protocolVersion": "1.88.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -16,7 +16,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.87.0",
+  "protocolVersion": "1.88.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -6078,7 +6078,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "queued": {
     "failed": false,
     "offline": true,
-    "reasoningEffortRejected": false
+    "reasoningEffortRejected": false,
+    "parentGone": false
   },
   "held": false
 }''',
@@ -7235,7 +7236,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "failed": true,
   "offline": false,
   "error": "reasoning_effort is not supported",
-  "reasoningEffortRejected": true
+  "reasoningEffortRejected": true,
+  "parentGone": false
 }''',
 
   'chatTask': r'''

@@ -390,9 +390,9 @@ final class NotesService {
     // settled they have too.
     await readSettled(_container, notesListProvider.future);
     final title = request.title.trim();
-    final markdown = request.ops == null
-        ? null
-        : markdownFromQuillOps(request.ops!);
+    final markdown =
+        request.markdown ??
+        (request.ops == null ? null : markdownFromQuillOps(request.ops!));
     final access = await _access();
     final id = request.id;
     _requireExpected(request.accountId, id);

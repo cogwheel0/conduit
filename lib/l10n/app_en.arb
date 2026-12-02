@@ -1281,7 +1281,7 @@
   "@deleteMessagesTitle": {
     "description": "Dialog title asking to confirm deletion of messages."
   },
-  "deleteMessagesMessage": "Delete {count} messages?",
+  "deleteMessagesMessage": "{count, plural, =1{Delete 1 message?} other{Delete {count} messages?}}",
   "@deleteMessagesMessage": {
     "description": "Confirmation prompt asking to delete a number of messages.",
     "placeholders": {
@@ -3857,7 +3857,7 @@
   "@sharedChatCopied": {
     "description": "Snackbar shown after copying a shared chat URL."
   },
-  "shareSystemSheet": "Share...",
+  "shareSystemSheet": "Share…",
   "@shareSystemSheet": {
     "description": "Button label to open the platform share sheet."
   },
