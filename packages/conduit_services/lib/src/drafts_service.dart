@@ -29,15 +29,38 @@ final class DraftsService {
     final context = await _context(ref.chatId, ref.folderId);
     final store = context.store;
     if (store == null) return const Draft(stored: false);
-    return Draft(text: await store.read(context.scope, context.chatId) ?? '');
+    return Draft(
+      text:
+          await store.read(
+            context.scope,
+            context.chatId,
+            joinRecovered: _joinPlain,
+          ) ??
+          '',
+    );
   }
+
+  /// The desktop's draft is plain text: words the sync gave back go below
+  /// it, after a blank line.
+  static String _joinPlain(String? draft, String words) =>
+      draft == null || draft.trim().isEmpty
+      ? words
+      : '${draft.trimRight()}\n\n$words';
 
   Future<Draft> save(DraftSave request) async {
     final context = await _context(request.chatId, request.folderId);
     final store = context.store;
     if (store == null) return Draft(text: request.text, stored: false);
+    // A save holding the words the sync gave back, as its read offered them,
+    // takes them: a window that kept its own typing instead never does.
+    final offered = store.offeredRecovered(context.scope, context.chatId);
     try {
-      await store.save(context.scope, context.chatId, request.text);
+      await store.save(
+        context.scope,
+        context.chatId,
+        request.text,
+        takesRecovered: offered != null && request.text.contains(offered),
+      );
     } on StateError {
       // The chat was deleted, here or elsewhere: nothing to keep it under.
       return Draft(text: request.text, stored: false);

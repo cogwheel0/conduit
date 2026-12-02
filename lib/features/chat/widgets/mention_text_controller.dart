@@ -70,6 +70,29 @@ class MentionTextEditingController extends TextEditingController {
           ],
         });
 
+  /// [draft], a snapshot as [snapshotDraft] writes it (or none), with
+  /// [words] the sync gave back below its text, after a blank line, its
+  /// mentions kept where they are; null for a draft no snapshot reads.
+  static String? joinRecoveredDraft(String? draft, String words) {
+    if (draft == null || draft.isEmpty) {
+      return jsonEncode({'v': 1, 'text': words, 'mentions': <Object>[]});
+    }
+    Object? decoded;
+    try {
+      decoded = jsonDecode(draft);
+    } on FormatException {
+      return null;
+    }
+    if (decoded is! Map || decoded['v'] != 1 || decoded['text'] is! String) {
+      return null;
+    }
+    final text = decoded['text'] as String;
+    return jsonEncode({
+      ...decoded,
+      'text': text.isEmpty ? words : '$text\n\n$words',
+    });
+  }
+
   bool restoreDraft(String snapshot) {
     if (snapshot.isEmpty) {
       clearMentions();

@@ -1062,9 +1062,12 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       order.add(m.id);
       if (parent != null) parentsTouched.add(parent);
       parentsTouched.add(m.id);
-      // A turn that carries on from what the server shows ends that branch.
+      // A turn that carries on from the branch's end so far ends it: what
+      // the server shows, then each kept turn that follows on (several sent
+      // while the first still waited).
       final question = m.role == 'user' ? null : byId[parent];
-      if (question != null && (parent == shown || question.parentId == shown)) {
+      if (question != null &&
+          (parent == current || question.parentId == current)) {
         current = m.id;
       }
     }

@@ -132,9 +132,20 @@ void main() {
         serverUpdatedAt: 600,
       );
 
-      check(
-        (await db.composerDraftsDao.readDraftOnOpen('chat', serverId))?.content,
-      ).equals('Typed here\n\nAnd the basil?');
+      // A host that cannot read the stored draft refuses to join: the words
+      // stay apart, the draft as it was.
+      Future<String?> open(String? Function(String?, String) join) async =>
+          (await db.composerDraftsDao.readDraftOnOpen(
+            'chat',
+            serverId,
+            join: join,
+          ))?.content;
+      check(await open((_, _) => null)).equals('Typed here');
+      check(await open((draft, words) => '$draft|$words'))
+          .equals('Typed here|And the basil?');
+      // Joined once.
+      check(await open((draft, words) => '$draft|$words'))
+          .equals('Typed here|And the basil?');
       await db.composerDraftsDao.appendRecovered(serverId, 'And the mint?');
       await db.composerDraftsDao.deleteChatDraft(serverId);
       check(await db.select(db.composerDrafts).get()).isEmpty();

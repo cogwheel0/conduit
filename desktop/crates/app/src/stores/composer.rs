@@ -3450,6 +3450,12 @@ impl ComposerStore {
                         (Some(key), Ok(d)) if s.holds(ticket) => {
                             s.draft_unknown = false;
                             s.draft_saved = d.text.clone();
+                            // Kept back as it landed: words the sync gave back
+                            // and joined to it are taken only by a save that
+                            // holds them (one read and dropped never does).
+                            if d.stored && !d.text.is_empty() {
+                                s.save_now(&key, &d.text);
+                            }
                             cx.emit(ComposerEvent::DraftLoaded { key, text: d.text });
                         }
                         // Never settled on absence: not an empty draft.
@@ -7061,8 +7067,16 @@ mod tests {
         });
         cx.executor().advance_clock(Duration::from_millis(500));
         cx.run_until_parked();
+        // The draft read is saved back as it landed (what takes words the
+        // sync gave back), then what was typed.
         let saves = daemon.calls::<methods::DraftsSave>();
-        assert_eq!(saves, vec![json!({"chatId": "a", "text": "new"})]);
+        assert_eq!(
+            saves,
+            vec![
+                json!({"chatId": "a", "text": "kept"}),
+                json!({"chatId": "a", "text": "new"})
+            ]
+        );
         // Another chat: what was typed since is kept for the chat it was
         // typed in, at once.
         store.update(cx, |s, cx| {

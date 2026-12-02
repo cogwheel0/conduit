@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/composer_drafts_dao.dart'
+    show ComposerDraftsDao;
 import 'package:conduit_core/database/daos/outbox_dao.dart'
     show OutboxKind, RequestCompletionPayload, kDeleteMessagesIdsKey;
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
@@ -958,15 +960,15 @@ void main() {
           content: 'Half a thought, then more',
           updatedAt: 2,
         );
-        // Opened again, the draft holds both, the words once.
-        for (var read = 0; read < 2; read++) {
-          check(
-            (await db.composerDraftsDao.readDraftOnOpen(
-              'chat',
-              'chat-1',
-            ))?.content,
-          ).equals('Half a thought, then more\n\nAnd the basil?');
-        }
+        // The words wait apart from the draft it saves over.
+        final rows = {
+          for (final row in await db.select(db.composerDrafts).get())
+            row.scope: row.content,
+        };
+        check(rows).deepEquals({
+          'chat': 'Half a thought, then more',
+          ComposerDraftsDao.recoveredChatScope: 'And the basil?',
+        });
       });
     }
 
@@ -1027,6 +1029,63 @@ void main() {
       check([for (final m in pulled!.messages) m.id])
           .deepEquals(['chat-1-m1', 'chat-1-m2', 'qq', 'qa']);
       check(((await storedBlob())['history'] as Map)['currentId']).equals('qa');
+    });
+
+    test('two turns queued one after the other both carry on from what the '
+        'server shows', () async {
+      server.seedChat(
+        id: 'chat-1',
+        blob: blobFor('chat-1'),
+        createdAt: 100,
+        updatedAt: 150,
+      );
+      await pull.pullChat('chat-1');
+      // Sent offline twice: the second follows the first's waiting answer.
+      for (final (q, a, parent) in [
+        ('q3', 'a3', 'chat-1-m2'),
+        ('q4', 'a4', 'a3'),
+      ]) {
+        MessageRowData row(String id, String role, String parentId) =>
+            MessageRowData(
+              id: id,
+              chatId: 'chat-1',
+              parentId: parentId,
+              role: role,
+              content: role == 'user' ? 'Question $id' : '',
+              createdAt: 2000,
+              orderIndex: 0,
+              payload: {
+                'id': id,
+                'role': role,
+                'parentId': parentId,
+                'childrenIds': <String>[],
+                'content': role == 'user' ? 'Question $id' : '',
+                'timestamp': 2000,
+              },
+            );
+        await db.chatsDao.appendMessagesWithUpdateOp(
+          chatId: 'chat-1',
+          messages: [row(q, 'user', parent), row(a, 'assistant', q)],
+          currentMessageId: a,
+          enqueueUpdate: false,
+          enqueueCompletion: true,
+          completion: RequestCompletionPayload(
+            assistantMessageId: a,
+            model: 'llama3',
+          ),
+        );
+      }
+      server.seedChat(
+        id: 'chat-1',
+        blob: blobFor('chat-1'),
+        createdAt: 100,
+        updatedAt: 160,
+      );
+
+      final pulled = await pull.pullChat('chat-1');
+
+      check([for (final m in pulled!.messages) m.id])
+          .deepEquals(['chat-1-m1', 'chat-1-m2', 'q3', 'a3', 'q4', 'a4']);
     });
 
     test('a copy naming no current message: the turn follows the message '

@@ -14,6 +14,7 @@ class ComposerDraftBinding {
   final MentionTextEditingController _controller;
   final void Function(bool loading, void Function() retry) onFailure;
   final _memory = <ComposerDraftKey, String>{};
+
   ComposerDraftContext? _context;
   ComposerDraftContext? _requested;
   String _observed = '';
@@ -100,13 +101,18 @@ class ComposerDraftBinding {
         await next.store?.remap(next.scope, previous.chatId, next.chatId);
         final saved = next.store == null
             ? snapshot
-            : await next.store!.read(next.scope, next.chatId);
+            : await next.store!.read(
+                next.scope,
+                next.chatId,
+                joinRecovered: MentionTextEditingController.joinRecoveredDraft,
+              );
         if (!_current(next, version)) return;
         _memory.remove(composerDraftKey(previous));
         if (revision == _revision && !edited) {
           if (!_restore(saved ?? '')) {
             throw const FormatException('Invalid local draft');
           }
+          await _noteRecovered(next);
           _memory[composerDraftKey(next)] = _observed;
           _queued = saved ?? '';
         }
@@ -147,12 +153,19 @@ class ComposerDraftBinding {
     final revision = _revision;
     final cached = reload ? null : _memory[composerDraftKey(next)];
     try {
-      final saved = cached ?? await next.store?.read(next.scope, next.chatId);
+      final saved =
+          cached ??
+          await next.store?.read(
+            next.scope,
+            next.chatId,
+            joinRecovered: MentionTextEditingController.joinRecoveredDraft,
+          );
       if (!_current(next, version)) return;
       if (revision == _revision) {
         if (!_restore(saved ?? '')) {
           throw const FormatException('Invalid local draft');
         }
+        if (cached == null) await _noteRecovered(next);
         if (next.store != null || cached != null) {
           _memory[composerDraftKey(next)] = _observed;
         }
@@ -186,6 +199,24 @@ class ComposerDraftBinding {
     _memory[composerDraftKey(context)] = snapshot;
     _queued = snapshot;
     if (context.store != null) await _write(context, snapshot);
+  }
+
+  /// Restored from a read that offered words the sync gave back: saved back
+  /// at once, a save that holds them and so takes them from where they wait.
+  /// A read this input did not take (typed over, superseded) never does.
+  Future<void> _noteRecovered(ComposerDraftContext context) async {
+    final store = context.store;
+    if (store?.offeredRecovered(context.scope, context.chatId) == null) return;
+    try {
+      await store!.save(
+        context.scope,
+        context.chatId,
+        _observed,
+        takesRecovered: true,
+      );
+    } catch (_) {
+      // Not saved: the words still wait, and the next open offers them.
+    }
   }
 
   Future<void> _write(ComposerDraftContext context, String snapshot) async {

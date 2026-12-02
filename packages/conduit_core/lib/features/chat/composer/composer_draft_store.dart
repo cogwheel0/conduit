@@ -14,18 +14,55 @@ class ComposerDraftStore {
   Future<void> _pending = Future<void>.value();
   int _lastUpdatedAt = 0;
 
-  Future<String?> read(String scope, String chatId) async {
+  /// The words the sync gave back that a read offered, by scope and chat,
+  /// until a save that holds them takes them ([save]'s `takesRecovered`).
+  final _offered = <String, String>{};
+
+  static String _key(String scope, String chatId) => '$scope\u0000$chatId';
+
+  /// The words given back that [read] last offered for [chatId], if any.
+  String? offeredRecovered(String scope, String chatId) =>
+      _offered[_key(scope, chatId)];
+
+  /// [chatId]'s draft. With [joinRecovered], the host's way of joining
+  /// words the sync gave back to its draft form, those words are moved into
+  /// it ([ComposerDraftsDao.readDraftOnOpen]); without, they stay apart.
+  Future<String?> read(
+    String scope,
+    String chatId, {
+    String? Function(String? draft, String words)? joinRecovered,
+  }) async {
     await _pending;
-    return (await _database.composerDraftsDao.readDraftOnOpen(
+    final drafts = _database.composerDraftsDao;
+    if (joinRecovered == null) {
+      return (await drafts.readDraft(scope, chatId))?.content;
+    }
+    final read = await drafts.readDraftOnOpen(
       scope,
       chatId,
-    ))?.content;
+      join: joinRecovered,
+    );
+    final key = _key(scope, chatId);
+    if (read.recovered == null) {
+      _offered.remove(key);
+    } else {
+      _offered[key] = read.recovered!;
+    }
+    return read.content;
   }
 
   Future<String> resolveChatId(String scope, String chatId) =>
       _database.composerDraftsDao.resolveChatId(scope, chatId);
 
-  Future<void> save(String scope, String chatId, String content) {
+  /// [takesRecovered]: this save holds the words given back that [read]
+  /// offered for the chat, which are then dropped with it.
+  Future<void> save(
+    String scope,
+    String chatId,
+    String content, {
+    bool takesRecovered = false,
+  }) {
+    final taken = takesRecovered ? _offered.remove(_key(scope, chatId)) : null;
     final updatedAt = math.max(
       DateTime.now().millisecondsSinceEpoch,
       _lastUpdatedAt + 1,
@@ -37,6 +74,7 @@ class ComposerDraftStore {
         chatId: chatId,
         content: content,
         updatedAt: updatedAt,
+        takeRecovered: taken,
       ),
     );
   }

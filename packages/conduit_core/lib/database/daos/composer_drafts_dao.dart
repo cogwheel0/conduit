@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:drift/drift.dart';
 
 import '../app_database.dart';
@@ -37,30 +35,26 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
         );
       });
 
-  /// [readDraft] as a composer opening the chat reads it: words the sync
-  /// gave back are moved into the draft, below it, once. Until then a
-  /// composer's own saves never touch them.
-  Future<ComposerDraft?> readDraftOnOpen(String scope, String chatId) =>
-      attachedDatabase.transaction(() async {
-        final resolved = await resolveChatId(scope, chatId);
-        final draft = await _readExact(scope, resolved);
-        if (scope != 'chat') return draft;
-        final kept = await _readExact(recoveredChatScope, resolved);
-        if (kept == null) return draft;
-        await into(composerDrafts).insertOnConflictUpdate(
-          ComposerDraftsCompanion.insert(
-            scope: scope,
-            chatId: resolved,
-            content: _below(draft?.content, kept.content),
-            updatedAt: math.max(
-              DateTime.now().millisecondsSinceEpoch,
-              (draft?.updatedAt ?? 0) + 1,
-            ),
-          ),
-        );
-        await _deleteExact(recoveredChatScope, resolved);
-        return _readExact(scope, resolved);
-      });
+  /// [readDraft] as a composer opening the chat reads it: with the words
+  /// the sync gave back joined as the composer's host joins them to its own
+  /// draft form ([join]: the draft stored, or null, and the words; null when
+  /// it cannot read that draft), and those words ([recovered]: null when
+  /// none were joined). Nothing is written: the words stay apart, where a
+  /// composer's own saves never touch them, until a save that holds them
+  /// takes them ([saveDraft]'s `takeRecovered`).
+  Future<({String? content, String? recovered})> readDraftOnOpen(
+    String scope,
+    String chatId, {
+    required String? Function(String? draft, String words) join,
+  }) => attachedDatabase.transaction(() async {
+    final resolved = await resolveChatId(scope, chatId);
+    final draft = (await _readExact(scope, resolved))?.content;
+    if (scope != 'chat') return (content: draft, recovered: null);
+    final kept = await _readExact(recoveredChatScope, resolved);
+    final joined = kept == null ? null : join(draft, kept.content);
+    if (joined == null) return (content: draft, recovered: null);
+    return (content: joined, recovered: kept!.content);
+  });
 
   static String _below(String? above, String words) =>
       above == null || above.trim().isEmpty
@@ -97,13 +91,26 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
           ))
           .getSingleOrNull();
 
+  /// [takeRecovered]: words the sync gave back that this save holds, as
+  /// [readDraftOnOpen] offered them; they are dropped with it, while still
+  /// exactly those (more given back since stay).
   Future<void> saveDraft({
     required String scope,
     required String chatId,
     required String content,
     required int updatedAt,
+    String? takeRecovered,
   }) => attachedDatabase.transaction(() async {
     final resolved = await resolveChatId(scope, chatId);
+    if (scope == 'chat' && takeRecovered != null) {
+      await (delete(composerDrafts)..where(
+            (row) =>
+                row.scope.equals(recoveredChatScope) &
+                row.chatId.equals(resolved) &
+                row.content.equals(takeRecovered),
+          ))
+          .go();
+    }
     if (scope == 'chat' && content.isNotEmpty) {
       final chat = await attachedDatabase.chatsDao.getChat(resolved);
       if (chat == null || chat.deleted) {
