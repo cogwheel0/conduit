@@ -224,6 +224,11 @@ final class PreferenceKeys {
   /// their sessions. The next start forgets them before any can open.
   static const String libreChatClearPending = 'librechat_clear_pending_v1';
 
+  /// The ids of the screens the person chose native in Labs
+  /// (`NativeScreenEntry.id`). Device-wide; a build that cannot show them
+  /// keeps the list and does not follow it.
+  static const String nativeScreens = 'native_screens_v1';
+
   /// Non-secret boot hint only. Direct profile contents and credentials live
   /// exclusively in SecureCredentialStorage.
   static const String directConnectionsConfigured =

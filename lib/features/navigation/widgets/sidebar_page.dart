@@ -8,15 +8,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
+    show kNativeScreensBuilt;
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
-import 'package:conduit_core/features/navigation/providers/sidebar_availability_provider.dart';
-import 'package:conduit_core/providers/app_providers.dart'
-    show conversationsProvider;
 import 'package:flutter/foundation.dart' show kDebugMode;
 
 import 'package:conduit_core/sync/sync_engine.dart';
 
 import '../../../core/services/haptic_service.dart';
+import '../../../platform/native_screen_launch.dart';
 import '../../../platform/native_screens.dart';
 import '../../../shared/services/navigation_service.dart';
 import '../../../shared/theme/theme_extensions.dart';
@@ -942,11 +942,12 @@ class _SlidingSidebarPage extends ConsumerWidget {
   }
 }
 
-/// [child]'s histories under [header], and in debug iOS builds under the
-/// native placeholder's entry first, whatever the backend.
+/// [child]'s histories under [header], and in debug iOS builds with native
+/// screens under the native placeholder's entry first, whatever the backend.
 Widget _withHistoryHeader(Widget child, [Widget? header]) {
   final rows = [
-    if (kDebugMode && Platform.isIOS) const _NativePlaceholderEntry(),
+    if (kDebugMode && kNativeScreensBuilt && Platform.isIOS)
+      const _NativePlaceholderEntry(),
     ?header,
   ];
   if (rows.isEmpty) return child;
@@ -961,7 +962,8 @@ Widget _withHistoryHeader(Widget child, [Widget? header]) {
   );
 }
 
-/// Debug builds only, on iOS: opens the native placeholder screen, which
+/// Debug builds with native screens only, on iOS: opens the native
+/// placeholder screen directly (it stands for no Flutter screen), which
 /// proves the way into a native screen and back
 /// (docs/internals/phone-protocol-host.md). Its label is debug text, not an
 /// app string.
@@ -1018,25 +1020,7 @@ class _NativePlaceholderEntry extends ConsumerWidget {
   }
 
   Future<void> _open(BuildContext context, WidgetRef ref) =>
-      NativeScreens.instance.present(
-        NativeScreen.placeholder,
-        resolveChat: (chatId) => context.mounted
-            ? handedBackChat(
-                chatId,
-                listed: ref.read(conversationsProvider).value ?? const [],
-                availability: ref.read(sidebarTabAvailabilityProvider),
-              )
-            : null,
-        openChat: (chat) => openSidebarConversation(context, ref, chat),
-        cannotOpen: () {
-          if (!context.mounted) return;
-          UiUtils.showMessage(
-            context,
-            AppLocalizations.of(context)!.errorMessage,
-            isError: true,
-          );
-        },
-      );
+      presentNativeScreen(context, ref, NativeScreen.placeholder);
 }
 
 /// Notes, Terminal and Channels, scrolling at the top of the history the
