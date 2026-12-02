@@ -17,6 +17,12 @@
       let controller = UIHostingController(
         rootView: NativePlaceholderView(model: model, openChat: openChat)
       )
+      // The app may be set to light or dark whatever the system is: the
+      // screen and the bar above it follow the app.
+      model.onAppearance = { [weak controller] style in
+        controller?.overrideUserInterfaceStyle = style
+        controller?.navigationController?.overrideUserInterfaceStyle = style
+      }
       controller.navigationItem.title = "Native placeholder"
       controller.navigationItem.largeTitleDisplayMode = .never
       return controller
@@ -33,8 +39,9 @@
     /// Hermes is the only backend (the core's sidebar rule): the app shows
     /// no chat list, so a listed chat has nowhere to open (`handedBackChat`).
     @Published private(set) var hermesOnly = false
-    /// The app's own choice of light or dark, nil to follow the system.
-    @Published private(set) var appearance: ColorScheme?
+    /// Told the app's own choice of light or dark (`.unspecified` to follow
+    /// the system) each time the settings are read.
+    var onAppearance: ((UIUserInterfaceStyle) -> Void)?
     @Published private(set) var palette = ConduitPalette.named(nil)
     @Published private(set) var strings = ConduitStrings(languageTag: nil)
 
@@ -76,9 +83,9 @@
       if let app = try? await connection.call(Methods.SettingsGetApp.self), load == loads {
         palette = ConduitPalette.named(app.themePaletteId)
         switch app.themeMode {
-        case .light: appearance = .light
-        case .dark: appearance = .dark
-        default: appearance = nil
+        case .light: onAppearance?(.light)
+        case .dark: onAppearance?(.dark)
+        default: onAppearance?(.unspecified)
         }
         strings = ConduitStrings(languageTag: app.localeCode)
       }
@@ -160,7 +167,6 @@
       .foregroundStyle(model.palette.color(.foreground))
       .tint(model.palette.color(.primary))
       .refreshable { await model.load() }
-      .preferredColorScheme(model.appearance)
     }
 
     @ViewBuilder
