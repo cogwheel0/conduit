@@ -262,6 +262,9 @@ pub struct HermesQueueEditing {
     /// The id the last save whose outcome was not known answered with: the
     /// next save goes under it, so the gateway makes the edit once.
     pub edit_id: Option<String>,
+    /// The words sent under [`Self::edit_id`]: a later save of other words
+    /// goes under a new id.
+    pub edit_text: Option<String>,
     /// A save is with the gateway.
     pub saving: bool,
 }
@@ -461,7 +464,17 @@ pub fn hermes_queue_panel(
                     )),
             )
             .child(div().h(px(1.)).bg(with_alpha(r.text, 0.06)))
-            .children(rows)
+            // However many are queued, the chat keeps its room: the rows
+            // scroll within a few rows' height.
+            .child(
+                div()
+                    .id("hermes-queued-rows")
+                    .flex()
+                    .flex_col()
+                    .max_h(px((m.row_height + 18.) * 4.5))
+                    .overflow_y_scroll()
+                    .children(rows),
+            )
             .into_any_element(),
     )
 }

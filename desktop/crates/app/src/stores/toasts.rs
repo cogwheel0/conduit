@@ -126,18 +126,15 @@ impl ToastStore {
             return;
         }
         announce(message.clone(), priority(level), cx);
-        // The same notice twice in a row is one. One that carries an action
-        // (words offered back, Try Again) is the newer one's: it takes the
-        // older one's place, so its action is the one shown.
-        if self
-            .toasts
-            .last()
-            .is_some_and(|t| t.message == message && t.level == level)
+        // The same notice twice in a row is one, unless it carries an action
+        // (words offered back, Try Again): each one's action stays reachable.
+        if retry.is_none()
+            && self
+                .toasts
+                .last()
+                .is_some_and(|t| t.message == message && t.level == level)
         {
-            if retry.is_none() {
-                return;
-            }
-            self.toasts.pop();
+            return;
         }
         let has_action = retry.is_some();
         self.next += 1;
@@ -240,26 +237,26 @@ mod tests {
         assert!(left(cx).is_empty());
     }
 
-    /// A notice shown again with an action (words offered back) keeps
-    /// that action: folding it into the one before dropped it.
+    /// Two notices alike, each with an action (words of two removed turns
+    /// offered back): both actions stay reachable, the older one's too.
     #[gpui_kit::test]
-    fn a_repeated_notice_keeps_the_newer_action(cx: &mut TestAppContext) {
+    fn repeated_notices_with_actions_keep_every_action(cx: &mut TestAppContext) {
         let store = cx.new(|_| ToastStore::new());
-        let ran = Rc::new(std::cell::Cell::new(false));
-        let offer = {
+        let ran = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let offer = |n: u8| {
             let ran = ran.clone();
-            Retry::new(move |_| ran.set(true))
+            Retry::new(move |_| ran.borrow_mut().push(n))
         };
         store.update(cx, |s, cx| {
             s.show(NoticeLevel::Info, "Removed", cx);
-            s.show_with_action(NoticeLevel::Info, "Removed", "Put Back", offer, cx);
+            s.show_with_action(NoticeLevel::Info, "Removed", "Put Back", offer(1), cx);
+            s.show_with_action(NoticeLevel::Info, "Removed", "Put Back", offer(2), cx);
         });
-        let action = store.read_with(cx, |s, _| {
-            assert_eq!(s.toasts.len(), 1);
-            s.toasts[0].retry.clone()
+        let actions: Vec<Retry> = store.read_with(cx, |s, _| {
+            s.toasts.iter().filter_map(|t| t.retry.clone()).collect()
         });
-        cx.update(|cx| (action.expect("the action was dropped").0)(cx));
-        assert!(ran.get());
+        cx.update(|cx| actions.iter().for_each(|a| (a.0)(cx)));
+        assert_eq!(*ran.borrow(), [1, 2]);
     }
 
     #[gpui_kit::test]

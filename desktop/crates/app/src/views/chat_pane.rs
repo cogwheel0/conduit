@@ -2367,6 +2367,83 @@ impl ChatPane {
         Some((chat_id, hermes))
     }
 
+    /// Drops `chat_id`'s edit when it was begun on another Hermes connection
+    /// than the one whose queue is shown: its turn is that connection's.
+    fn drop_stale_hermes_edit(&mut self, chat_id: &str, cx: &App) {
+        let Some((shown, hermes)) = self.hermes_shown(cx) else {
+            return;
+        };
+        let now = hermes.read(cx).queue_connection();
+        if shown == chat_id
+            && self
+                .hermes_queue_edits
+                .get(chat_id)
+                .is_some_and(|e| now.is_some() && e.connection.is_some() && e.connection != now)
+        {
+            self.hermes_queue_edits.remove(chat_id);
+        }
+    }
+
+    /// Keeps `words` for `chat_id` while another chat is shown, in an editor
+    /// for turn `turn_id`, which is no longer queued: it says so, and saving
+    /// it puts the words in that chat's message box. False when the chat
+    /// has an edit open already.
+    fn keep_hermes_words(
+        &mut self,
+        chat_id: &str,
+        turn_id: &str,
+        words: &str,
+        connection: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.hermes_queue_edits.contains_key(chat_id) {
+            return false;
+        }
+        let input = self.hermes_editor(words, false, window, cx);
+        self.hermes_queue_edits.insert(
+            chat_id.to_string(),
+            HermesQueueEditing {
+                turn_id: turn_id.to_string(),
+                input,
+                connection,
+                edit_id: None,
+                edit_text: None,
+                saving: false,
+            },
+        );
+        true
+    }
+
+    /// A queued turn's editor field holding `text`; Return saves it.
+    fn hermes_editor(
+        &mut self,
+        text: &str,
+        focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<InputState> {
+        let text = text.to_string();
+        let input = cx.new(|cx| {
+            let mut s = InputState::new(window, cx);
+            s.set_value(text, window, cx);
+            s
+        });
+        if focus {
+            input.update(cx, |s, cx| s.focus(window, cx));
+        }
+        self._subscriptions.push(cx.subscribe_in(
+            &input,
+            window,
+            |this, _, e: &InputEvent, window, cx| {
+                if matches!(e, InputEvent::PressEnter { .. }) {
+                    this.save_hermes_queue_edit(window, cx);
+                }
+            },
+        ));
+        input
+    }
+
     /// Edits queued turn `turn_id` in place. Only one edit at a time per
     /// chat: one already open stays.
     pub fn edit_hermes_queued(
@@ -2379,25 +2456,11 @@ impl ChatPane {
         let Some((chat_id, hermes)) = self.hermes_shown(cx) else {
             return;
         };
+        self.drop_stale_hermes_edit(&chat_id, cx);
         if self.hermes_queue_edits.contains_key(&chat_id) {
             return;
         }
-        let text = text.to_string();
-        let input = cx.new(|cx| {
-            let mut s = InputState::new(window, cx);
-            s.set_value(text, window, cx);
-            s
-        });
-        input.update(cx, |s, cx| s.focus(window, cx));
-        self._subscriptions.push(cx.subscribe_in(
-            &input,
-            window,
-            |this, _, e: &InputEvent, window, cx| {
-                if matches!(e, InputEvent::PressEnter { .. }) {
-                    this.save_hermes_queue_edit(window, cx);
-                }
-            },
-        ));
+        let input = self.hermes_editor(text, true, window, cx);
         let connection = hermes.read(cx).queue_connection();
         self.hermes_queue_edits.insert(
             chat_id,
@@ -2406,6 +2469,7 @@ impl ChatPane {
                 input,
                 connection,
                 edit_id: None,
+                edit_text: None,
                 saving: false,
             },
         );
@@ -2418,7 +2482,9 @@ impl ChatPane {
         let Some((chat_id, hermes)) = self.hermes_shown(cx) else {
             return;
         };
+        self.drop_stale_hermes_edit(&chat_id, cx);
         let Some(edit) = self.hermes_queue_edits.get_mut(&chat_id) else {
+            cx.notify();
             return;
         };
         if edit.saving {
@@ -2432,11 +2498,17 @@ impl ChatPane {
             return;
         }
         edit.saving = true;
+        // An earlier try's id goes only with the words sent under it: the
+        // gateway answers that id with the edit it made of those words.
+        let edit_id = edit
+            .edit_id
+            .clone()
+            .filter(|_| edit.edit_text.as_deref() == Some(text.as_str()));
         let call = hermes.read(cx).edit_queued(
             &chat_id,
             &edit.turn_id,
             &text,
-            edit.edit_id.clone(),
+            edit_id,
             edit.connection.clone(),
         );
         let input = edit.input.entity_id();
@@ -2488,19 +2560,24 @@ impl ChatPane {
             };
         match result {
             Ok(answer) => match answer.outcome {
+                // Words typed while the save was out were not sent: they go
+                // to the message box, or wait in this editor (its turn now
+                // replaced) while another chat is shown.
+                Outcome::Done if !shown && typed != saved => {
+                    edit.edit_id = None;
+                    edit.edit_text = None;
+                }
                 Outcome::Done => {
                     self.hermes_queue_edits.remove(chat_id);
-                    // Words typed while the save was out were not sent.
-                    if shown && typed != saved {
+                    if typed != saved {
                         self.composer
                             .update(cx, |c, cx| c.restore(&typed, window, cx));
                     }
-                    if shown {
-                        self.focus_composer(window, cx);
-                    }
+                    self.focus_composer(window, cx);
                 }
                 Outcome::Unknown => {
                     edit.edit_id = answer.edit_id;
+                    edit.edit_text = Some(saved.to_string());
                     self.toast(
                         NoticeLevel::Warning,
                         l10n.desktop_hermes_queue_edit_unknown(),
@@ -2551,29 +2628,38 @@ impl ChatPane {
         let Some((chat_id, hermes)) = self.hermes_shown(cx) else {
             return;
         };
-        let call =
-            hermes
-                .read(cx)
-                .remove_queued(&chat_id, turn_id, hermes.read(cx).queue_connection());
-        let text = text.to_string();
+        let connection = hermes.read(cx).queue_connection();
+        let call = hermes
+            .read(cx)
+            .remove_queued(&chat_id, turn_id, connection.clone());
+        let (text, turn_id) = (text.to_string(), turn_id.to_string());
         cx.spawn_in(window, async move |this, cx| {
             let result = call.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.hermes_removal_answered(&chat_id, text, result, window, cx);
+                this.hermes_removal_answered(
+                    &chat_id,
+                    (turn_id, text, connection),
+                    result,
+                    window,
+                    cx,
+                );
             });
         })
         .detach();
     }
 
+    /// `removed`: the turn's id, its words, and the connection its queue
+    /// was read on.
     fn hermes_removal_answered(
         &mut self,
         chat_id: &str,
-        text: String,
+        removed: (String, String, Option<String>),
         result: Result<conduit_protocol::HermesQueueResult, conduit_daemon::RpcError>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         use conduit_protocol::HermesQueueOutcome as Outcome;
+        let (turn_id, text, connection) = removed;
         let l10n = cx.l10n().clone();
         let outcome = match result {
             Ok(answer) => answer.outcome,
@@ -2597,6 +2683,10 @@ impl ChatPane {
             Outcome::Unsupported => (NoticeLevel::Warning, l10n.desktop_action_failed()),
         };
         let shown = self.hermes_shown(cx).is_some_and(|(id, _)| id == chat_id);
+        if outcome == Outcome::Done && !shown {
+            // Another chat is shown: the words wait in their chat's card.
+            self.keep_hermes_words(chat_id, &turn_id, &text, connection.clone(), window, cx);
+        }
         if outcome != Outcome::Done || !shown {
             self.toast(level, message, cx);
             return;
@@ -2612,15 +2702,28 @@ impl ChatPane {
         let chat_id = chat_id.to_string();
         let put_back = crate::stores::toasts::Retry::new(move |cx| {
             let (pane, text, chat_id) = (pane.clone(), text.clone(), chat_id.clone());
+            let (turn_id, connection) = (turn_id.clone(), connection.clone());
             // The toast's button runs this while its window handles the
             // click: the window is reached once that is done.
             cx.defer(move |cx| {
                 let _ = handle.update(cx, |_, window, cx| {
                     let _ = pane.update(cx, |p, cx| {
-                        // Only into the chat it came from.
-                        if p.hermes_shown(cx).is_some_and(|(id, _)| id == chat_id) {
-                            p.composer.update(cx, |c, cx| c.restore(&text, window, cx));
+                        let shown = p.hermes_shown(cx);
+                        let now = shown
+                            .as_ref()
+                            .and_then(|(_, h)| h.read(cx).queue_connection());
+                        // Another connection's words never go to this one.
+                        if now.is_some() && connection.is_some() && now != connection {
+                            return;
                         }
+                        // Only into the chat it came from; while another is
+                        // shown, they wait in their chat's card.
+                        if shown.is_some_and(|(id, _)| id == chat_id) {
+                            p.composer.update(cx, |c, cx| c.restore(&text, window, cx));
+                        } else {
+                            p.keep_hermes_words(&chat_id, &turn_id, &text, connection, window, cx);
+                        }
+                        cx.notify();
                     });
                 });
             });
@@ -3999,7 +4102,13 @@ impl ChatPane {
                 .map(<[_]>::to_vec)
                 .unwrap_or_default();
             let pane = cx.entity().downgrade();
-            let editing = self.hermes_queue_edits.get(&chat_id);
+            let now = hermes.read(cx).queue_connection();
+            // An edit begun on another connection is never shown with this
+            // one's queue.
+            let editing = self
+                .hermes_queue_edits
+                .get(&chat_id)
+                .filter(|e| now.is_none() || e.connection.is_none() || e.connection == now);
             hermes_queue_panel(&turns, editing, pane, &t, window, cx)
         });
         let queue = queue.or(hermes_queue);
@@ -8642,9 +8751,19 @@ mod tests {
             queue: serde_json::Value,
             vcx: &mut VisualTestContext,
         ) {
+            set_hermes_queue_on(pane, queue, "c:1", vcx);
+        }
+
+        /// The open Hermes chat's queue as read on `connection`.
+        fn set_hermes_queue_on(
+            pane: &Entity<ChatPane>,
+            queue: serde_json::Value,
+            connection: &str,
+            vcx: &mut VisualTestContext,
+        ) {
             let work: conduit_protocol::HermesWork = serde_json::from_value(serde_json::json!({
                 "chatId": "local:hermes_s1", "loaded": true, "queueListed": true,
-                "queue": queue, "connection": "c:1",
+                "queue": queue, "connection": connection,
             }))
             .unwrap();
             pane.update(vcx, |p, cx| {
@@ -8785,6 +8904,147 @@ mod tests {
             edit_hermes_turn(&pane, "For the old connection", vcx);
             assert_eq!(hermes_editing(&pane, vcx), None);
             assert_eq!(composer_text(&pane, vcx), "");
+        }
+
+        /// An answer that comes while another chat is shown belongs to its
+        /// chat: words typed while a save was out, and a removed turn's
+        /// words, wait there in an editor that says the turn is no longer
+        /// queued.
+        #[gpui_kit::test]
+        fn hermes_queue_words_answered_off_screen_wait_in_their_chat(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            open_hermes_queue(&stores, &pane, serde_json::from_str(ONE_TURN).unwrap(), vcx);
+            daemon.returns::<methods::HermesWorkEditQueued>(queue_result("done", Some("e1")));
+            let held = daemon.hold::<methods::HermesWorkEditQueued>();
+            edit_hermes_turn(&pane, "Evening ferry times", vcx);
+            pane.update_in(vcx, |p, window, cx| {
+                if let Some(edit) = p.hermes_queue_edits.get("local:hermes_s1") {
+                    edit.input.update(cx, |i, cx| {
+                        i.set_value("Evening ferry times, both ways", window, cx)
+                    });
+                }
+            });
+            stores.navigation.update(vcx, |n, cx| n.open("c2", cx));
+            vcx.run_until_parked();
+            drop(held);
+            vcx.run_until_parked();
+            assert_eq!(
+                hermes_editing(&pane, vcx).as_deref(),
+                Some("Evening ferry times, both ways"),
+                "words typed while the save was out were dropped"
+            );
+            pane.update(vcx, |p, _| p.hermes_queue_edits.clear());
+
+            open_hermes_queue(&stores, &pane, serde_json::from_str(ONE_TURN).unwrap(), vcx);
+            daemon.returns::<methods::HermesWorkRemoveQueued>(queue_result("done", None));
+            let held = daemon.hold::<methods::HermesWorkRemoveQueued>();
+            pane.update_in(vcx, |p, window, cx| {
+                p.remove_hermes_queued("adm-2", "Ferry times", window, cx)
+            });
+            vcx.run_until_parked();
+            stores.navigation.update(vcx, |n, cx| n.open("c2", cx));
+            vcx.run_until_parked();
+            drop(held);
+            vcx.run_until_parked();
+            assert_eq!(
+                hermes_editing(&pane, vcx).as_deref(),
+                Some("Ferry times"),
+                "the removed words were dropped"
+            );
+        }
+
+        /// An edit begun on another Hermes connection never acts on this
+        /// one's queue: it is dropped before anything is sent, and does not
+        /// hold the chat's one edit.
+        #[gpui_kit::test]
+        fn a_hermes_queue_edit_from_another_connection_is_dropped(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            open_hermes_queue(&stores, &pane, serde_json::from_str(ONE_TURN).unwrap(), vcx);
+            pane.update_in(vcx, |p, window, cx| {
+                p.edit_hermes_queued("adm-2", "Ferry times", window, cx)
+            });
+            set_hermes_queue_on(&pane, serde_json::from_str(ONE_TURN).unwrap(), "c:2", vcx);
+            pane.update_in(vcx, |p, window, cx| p.save_hermes_queue_edit(window, cx));
+            vcx.run_until_parked();
+            assert!(daemon.calls::<methods::HermesWorkEditQueued>().is_empty());
+            assert_eq!(hermes_editing(&pane, vcx), None);
+
+            set_hermes_queue_on(&pane, serde_json::from_str(ONE_TURN).unwrap(), "c:1", vcx);
+            pane.update_in(vcx, |p, window, cx| {
+                p.edit_hermes_queued("adm-2", "Ferry times", window, cx)
+            });
+            set_hermes_queue_on(&pane, serde_json::from_str(ONE_TURN).unwrap(), "c:2", vcx);
+            pane.update_in(vcx, |p, window, cx| {
+                p.edit_hermes_queued("adm-2", "Ferry times on c:2", window, cx)
+            });
+            assert_eq!(
+                hermes_editing(&pane, vcx).as_deref(),
+                Some("Ferry times on c:2")
+            );
+        }
+
+        /// An edit whose outcome was not known keeps its id only for the
+        /// words sent under it: other words go under a new id, so the
+        /// gateway never answers them with the earlier edit.
+        #[gpui_kit::test]
+        fn other_words_after_an_unknown_hermes_edit_go_under_a_new_id(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            open_hermes_queue(&stores, &pane, serde_json::from_str(ONE_TURN).unwrap(), vcx);
+            daemon.once::<methods::HermesWorkEditQueued>(Ok(queue_result("unknown", Some("e1"))));
+            edit_hermes_turn(&pane, "Evening ferry times", vcx);
+            daemon.returns::<methods::HermesWorkEditQueued>(queue_result("done", Some("e2")));
+            pane.update_in(vcx, |p, window, cx| {
+                if let Some(edit) = p.hermes_queue_edits.get("local:hermes_s1") {
+                    edit.input
+                        .update(cx, |i, cx| i.set_value("Late ferry times", window, cx));
+                }
+                p.save_hermes_queue_edit(window, cx);
+            });
+            vcx.run_until_parked();
+            let sent = daemon.calls::<methods::HermesWorkEditQueued>();
+            assert_eq!(sent[1]["text"], "Late ferry times");
+            assert!(sent[1]["editId"].is_null(), "{:?}", sent[1]);
+        }
+
+        /// Put Back, pressed while another chat is shown, keeps the words in
+        /// their chat's card; pressed after the Hermes connection changed,
+        /// it puts nothing anywhere.
+        #[gpui_kit::test]
+        fn put_back_keeps_to_its_chat_and_connection(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            let remove_with_typing = |pane: &Entity<ChatPane>, vcx: &mut VisualTestContext| {
+                pane.update_in(vcx, |p, window, cx| {
+                    p.composer
+                        .update(cx, |c, cx| c.set_text("Typed meanwhile", window, cx));
+                    p.remove_hermes_queued("adm-2", "Ferry times", window, cx)
+                });
+                vcx.run_until_parked();
+            };
+            let last_action = |vcx: &mut VisualTestContext| {
+                stores
+                    .toasts
+                    .read_with(vcx, |t, _| t.toasts.last().and_then(|t| t.retry.clone()))
+                    .expect("no Put Back")
+            };
+            open_hermes_queue(&stores, &pane, serde_json::from_str(ONE_TURN).unwrap(), vcx);
+            daemon.returns::<methods::HermesWorkRemoveQueued>(queue_result("done", None));
+            remove_with_typing(&pane, vcx);
+            let put_back = last_action(vcx);
+            stores.navigation.update(vcx, |n, cx| n.open("c2", cx));
+            vcx.run_until_parked();
+            pane.update_in(vcx, |_, _, cx| (put_back.0)(cx));
+            vcx.run_until_parked();
+            assert_eq!(hermes_editing(&pane, vcx).as_deref(), Some("Ferry times"));
+            pane.update(vcx, |p, _| p.hermes_queue_edits.clear());
+
+            open_hermes_queue(&stores, &pane, serde_json::from_str(ONE_TURN).unwrap(), vcx);
+            remove_with_typing(&pane, vcx);
+            let put_back = last_action(vcx);
+            set_hermes_queue_on(&pane, serde_json::from_str(ONE_TURN).unwrap(), "c:2", vcx);
+            pane.update_in(vcx, |_, _, cx| (put_back.0)(cx));
+            vcx.run_until_parked();
+            assert_eq!(composer_text(&pane, vcx), "Typed meanwhile");
+            assert_eq!(hermes_editing(&pane, vcx), None);
         }
 
         /// A removed turn's words come back to an empty message box; over
