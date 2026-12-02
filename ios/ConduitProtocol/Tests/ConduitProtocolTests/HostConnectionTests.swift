@@ -401,6 +401,31 @@ final class HostConnectionTests: XCTestCase {
     await connected()
   }
 
+  func testAnObserverThatReconnectsDoesNotPutLaterObserversOutOfOrder() async throws {
+    host.openError = "unavailable"
+    var reconnected = false
+    let first = connection.observe { [unowned self] event in
+      guard case .disconnected(.refused) = event, !reconnected else { return }
+      reconnected = true
+      self.host.openError = nil
+      self.connection.reconnect()
+    }
+    var heard: [String] = []
+    let second = connection.observe { event in
+      switch event {
+      case .opening: heard.append("opening")
+      case .disconnected: heard.append("disconnected")
+      case .connected: heard.append("connected")
+      default: break
+      }
+    }
+    connection.start()
+    await connected()
+
+    XCTAssertEqual(heard, ["opening", "disconnected", "opening", "connected"])
+    withExtendedLifetime((first, second)) {}
+  }
+
   func testAFailedHandshakeEndsTheSessionAndDoesNotLoop() async throws {
     host.failsHandshake = true
     connection.start()

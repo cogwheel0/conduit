@@ -33,6 +33,8 @@
     /// Hermes is the only backend (the core's sidebar rule): the app shows
     /// no chat list, so a listed chat has nowhere to open (`handedBackChat`).
     @Published private(set) var hermesOnly = false
+    /// The app's own choice of light or dark, nil to follow the system.
+    @Published private(set) var appearance: ColorScheme?
     @Published private(set) var palette = ConduitPalette.named(nil)
     @Published private(set) var strings = ConduitStrings(languageTag: nil)
 
@@ -73,6 +75,11 @@
       }
       if let app = try? await connection.call(Methods.SettingsGetApp.self), load == loads {
         palette = ConduitPalette.named(app.themePaletteId)
+        switch app.themeMode {
+        case .light: appearance = .light
+        case .dark: appearance = .dark
+        default: appearance = nil
+        }
         strings = ConduitStrings(languageTag: app.localeCode)
       }
       do {
@@ -153,6 +160,7 @@
       .foregroundStyle(model.palette.color(.foreground))
       .tint(model.palette.color(.primary))
       .refreshable { await model.load() }
+      .preferredColorScheme(model.appearance)
     }
 
     @ViewBuilder

@@ -124,6 +124,8 @@ public final class HostConnection {
 
   public private(set) var state: HostConnectionState = .idle
   private var observers: [WeakObservation] = []
+  private var undelivered: [HostConnectionEvent] = []
+  private var delivering = false
 
   private let control: any HostMessageChannel<JSONValue>
   private let rpc: any HostMessageChannel<String>
@@ -343,9 +345,18 @@ public final class HostConnection {
     case .incompatible(let hostVersion): state = .incompatible(hostVersion: hostVersion)
     case .event: break
     }
-    onEvent?(event)
-    observers.removeAll { $0.observation == nil }
-    for observer in observers { observer.observation?.handler?(event) }
+    // One event reaches everyone before the next: a listener that acts in
+    // its callback (a reconnect) raises another, which waits its turn.
+    undelivered.append(event)
+    guard !delivering else { return }
+    delivering = true
+    defer { delivering = false }
+    while !undelivered.isEmpty {
+      let next = undelivered.removeFirst()
+      onEvent?(next)
+      observers.removeAll { $0.observation == nil }
+      for observer in observers { observer.observation?.handler?(next) }
+    }
   }
 
   private func closeOnHost(_ id: String) {
