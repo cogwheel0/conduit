@@ -39,6 +39,9 @@
     /// Hermes is the only backend (the core's sidebar rule): the app shows
     /// no chat list, so a listed chat has nowhere to open (`handedBackChat`).
     @Published private(set) var hermesOnly = false
+    /// The palette and the light or dark choice as the app's settings give
+    /// them, or that they have not been read.
+    @Published private(set) var settingsLabel = "not read"
     /// Told the app's own choice of light or dark (`.unspecified` to follow
     /// the system) each time the settings are read.
     var onAppearance: ((UIUserInterfaceStyle) -> Void)?
@@ -82,6 +85,7 @@
       }
       if let app = try? await connection.call(Methods.SettingsGetApp.self), load == loads {
         palette = ConduitPalette.named(app.themePaletteId)
+        settingsLabel = "\(app.themePaletteId), \(app.themeMode.rawValue)"
         switch app.themeMode {
         case .light: onAppearance?(.light)
         case .dark: onAppearance?(.dark)
@@ -145,6 +149,7 @@
       List {
         Section("Connection") {
           LabeledContent("Host", value: model.stateLabel)
+          LabeledContent("Settings", value: model.settingsLabel)
           if model.canReconnect {
             Button("Reconnect") { model.connection?.reconnect() }
           }
