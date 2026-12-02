@@ -2,6 +2,7 @@ import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/color_tokens.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit_theme/conduit_theme.dart' as core;
 import 'package:checks/checks.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -165,6 +166,69 @@ void main() {
     check(contrastRatio(adjusted, surface)).isGreaterOrEqual(3);
     check(HSLColor.fromColor(adjusted).hue)
         .isCloseTo(HSLColor.fromColor(failing).hue, 1);
+  });
+
+  test('every token is the colour conduit_theme computes, unrounded', () {
+    // The package's golden pins the values; this pins that each field reads
+    // its own token, with Flutter's channels (an overlay's alpha is 0.08).
+    for (final definition in TweakcnThemes.all) {
+      for (final brightness in Brightness.values) {
+        final t = _tokens(definition, brightness);
+        final fields = <String, Color>{
+          'neutralTone00': t.neutralTone00,
+          'neutralTone10': t.neutralTone10,
+          'neutralTone20': t.neutralTone20,
+          'neutralTone40': t.neutralTone40,
+          'neutralTone60': t.neutralTone60,
+          'neutralTone80': t.neutralTone80,
+          'neutralOnSurface': t.neutralOnSurface,
+          'textSecondaryTone': t.textSecondaryTone,
+          'textTertiaryTone': t.textTertiaryTone,
+          'brandTone60': t.brandTone60,
+          'brandOn60': t.brandOn60,
+          'brandOn90': t.brandOn90,
+          'accentIndigo60': t.accentIndigo60,
+          'accentOnIndigo60': t.accentOnIndigo60,
+          'accentTeal60': t.accentTeal60,
+          'statusSuccess60': t.statusSuccess60,
+          'statusOnSuccess60': t.statusOnSuccess60,
+          'statusWarning60': t.statusWarning60,
+          'statusOnWarning60': t.statusOnWarning60,
+          'statusError60': t.statusError60,
+          'statusOnError60': t.statusOnError60,
+          'statusInfo60': t.statusInfo60,
+          'statusOnInfo60': t.statusOnInfo60,
+          'overlayWeak': t.overlayWeak,
+          'overlayMedium': t.overlayMedium,
+          'overlayStrong': t.overlayStrong,
+          'scrimMedium': t.scrimMedium,
+          'scrimStrong': t.scrimStrong,
+          'codeBackground': t.codeBackground,
+          'codeBorder': t.codeBorder,
+          'codeText': t.codeText,
+          'codeAccent': t.codeAccent,
+        };
+        final dark = brightness == Brightness.dark;
+        final computed = core.computedColorTokens(
+          core.paletteById(definition.id).variantFor(dark: dark),
+          dark: dark,
+        );
+        check(fields.keys).deepEquals(core.kComputedColorTokens);
+        for (final MapEntry(:key, :value) in computed.entries) {
+          check(
+            because: '${definition.id} $brightness $key',
+            fields[key],
+          ).equals(
+            Color.from(
+              alpha: value.a,
+              red: value.r,
+              green: value.g,
+              blue: value.b,
+            ),
+          );
+        }
+      }
+    }
   });
 
   test('product typography uses one ramp on Android and iOS', () {

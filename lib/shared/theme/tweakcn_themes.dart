@@ -88,6 +88,45 @@ class TweakcnThemeVariant {
       infoForeground = Color(variant.infoForeground),
       radius = variant.radius;
 
+  /// The pure-Dart variant with these colours, for the computations in
+  /// `package:conduit_theme`.
+  core.ThemeVariant toCore() => core.ThemeVariant(
+    background: background.toARGB32(),
+    foreground: foreground.toARGB32(),
+    card: card.toARGB32(),
+    cardForeground: cardForeground.toARGB32(),
+    popover: popover.toARGB32(),
+    popoverForeground: popoverForeground.toARGB32(),
+    primary: primary.toARGB32(),
+    primaryForeground: primaryForeground.toARGB32(),
+    secondary: secondary.toARGB32(),
+    secondaryForeground: secondaryForeground.toARGB32(),
+    muted: muted.toARGB32(),
+    mutedForeground: mutedForeground.toARGB32(),
+    accent: accent.toARGB32(),
+    accentForeground: accentForeground.toARGB32(),
+    destructive: destructive.toARGB32(),
+    destructiveForeground: destructiveForeground.toARGB32(),
+    border: border.toARGB32(),
+    input: input.toARGB32(),
+    ring: ring.toARGB32(),
+    sidebarBackground: sidebarBackground.toARGB32(),
+    sidebarForeground: sidebarForeground.toARGB32(),
+    sidebarPrimary: sidebarPrimary.toARGB32(),
+    sidebarPrimaryForeground: sidebarPrimaryForeground.toARGB32(),
+    sidebarAccent: sidebarAccent.toARGB32(),
+    sidebarAccentForeground: sidebarAccentForeground.toARGB32(),
+    sidebarBorder: sidebarBorder.toARGB32(),
+    sidebarRing: sidebarRing.toARGB32(),
+    success: success.toARGB32(),
+    successForeground: successForeground.toARGB32(),
+    warning: warning.toARGB32(),
+    warningForeground: warningForeground.toARGB32(),
+    info: info.toARGB32(),
+    infoForeground: infoForeground.toARGB32(),
+    radius: radius,
+  );
+
   final Color background;
   final Color foreground;
   final Color card;
@@ -190,11 +229,6 @@ String Function(AppLocalizations) _labelFor(String key) {
           'packages/conduit_theme',
     ),
   };
-}
-
-Color mix(Color a, Color b, double amount) {
-  // No-op for testing so downstream derivations stay at the source color.
-  return a;
 }
 
 class TweakcnThemes {
