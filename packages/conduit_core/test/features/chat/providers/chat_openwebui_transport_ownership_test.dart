@@ -9332,10 +9332,23 @@ void main() {
       ).deepEquals([0, 1, 2]);
       final ops = await db.outboxDao.pendingForChat(chatId);
       check(ops.where((op) => op.kind == 'requestCompletion')).length.equals(1);
+      final ids = [for (final handle in handles) handle.assistantMessageId];
       check(
         completionOf(ops).comparison!.slots
             .map((slot) => slot.assistantMessageId),
-      ).deepEquals([for (final handle in handles) handle.assistantMessageId]);
+      ).deepEquals(ids);
+
+      // The queued turn, sent: one request naming each answer with its own
+      // column, under its own question (the server reads the history from
+      // that question's parent).
+      await replay(container);
+      final request = api.requests.single;
+      check(request.messageIds!.map((t) => t.messageId)).deepEquals(ids);
+      check(request.messageIds!.map((t) => t.modelIdx)).deepEquals([0, 1, 2]);
+      final question = request.userMessage!;
+      check(question['content']).equals('compare these');
+      check(question['parentId']).equals('u0');
+      check(question['childrenIds']).isA<List<Object?>>().deepEquals(ids);
     });
 
     test('refuses one model alone, writing nothing', () async {
