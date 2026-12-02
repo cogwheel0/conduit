@@ -19,8 +19,9 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:conduit_core/providers/host_ports.dart' show appLifecycleProvider;
 import 'package:conduit_core/ports/app_lifecycle.dart';
+import 'package:conduit_core/providers/host_ports.dart'
+    show appLifecycleProvider;
 
 import 'package:conduit_core/sync/sync_triggers.dart';
 
