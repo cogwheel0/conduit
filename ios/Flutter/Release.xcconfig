@@ -6,3 +6,9 @@
 FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*] = $(inherited) "$(FLUTTER_ROOT)/bin/cache/artifacts/engine/ios-release/Flutter.xcframework/ios-arm64"
 FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*] = $(inherited) "$(FLUTTER_ROOT)/bin/cache/artifacts/engine/ios-release/Flutter.xcframework/ios-arm64_x86_64-simulator"
 OTHER_LDFLAGS = $(inherited) -framework Flutter
+
+// Xcode links a Swift package product into the app in every configuration.
+// The protocol kit (ios/ConduitProtocol) is for debug builds only, so its
+// object is left out of the release and profile link: those binaries stay
+// byte for byte what they were without the package.
+EXCLUDED_SOURCE_FILE_NAMES = $(inherited) ConduitProtocol.o

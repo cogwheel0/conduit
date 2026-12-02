@@ -2,12 +2,13 @@
 
 // The protocol's types for Swift: the DTOs, enums, error codes and method and
 // event tables `packages/conduit_protocol/tool/generate_swift.dart` writes
-// into `Generated.swift`, and a JSON-RPC client over a transport the host
-// supplies.
+// into `Generated.swift`, a JSON-RPC client over a transport the host
+// supplies, and `HostConnection`, the client of the phone app's in-app host.
 //
-// Nothing links this package yet. It exists so the types can be checked with
-// `swift test --package-path ios/ConduitProtocol` against the protocol's
-// goldens in `packages/conduit_protocol/goldens`.
+// The iOS app links it in debug builds only (ios/Flutter/Release.xcconfig).
+// `swift test --package-path ios/ConduitProtocol` checks the types against
+// the protocol's goldens in `packages/conduit_protocol/goldens`, and the
+// connection against a fake host.
 
 import PackageDescription
 
