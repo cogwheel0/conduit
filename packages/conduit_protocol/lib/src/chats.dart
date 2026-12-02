@@ -527,6 +527,11 @@ abstract class QueuedCompletionDto with _$QueuedCompletionDto {
     /// The provider refused the reasoning effort it was sent with: Retry
     /// Without Reasoning Effort is offered.
     @Default(false) bool reasoningEffortRejected,
+
+    /// The server refused it because the message it follows is no longer in
+    /// the chat (deleted here or elsewhere): sent again it would be refused
+    /// again, so only Remove is offered.
+    @Default(false) bool parentGone,
   }) = _QueuedCompletionDto;
 
   factory QueuedCompletionDto.fromJson(Map<String, dynamic> json) =>

@@ -1105,6 +1105,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
       final model = await _resolveModel(
         request.model ?? column ?? await selectedNow?.call(),
       );
+      if (!modelCanRegenerateIn(
+        session.scope.container.read(activeConversationProvider),
+        model,
+      )) {
+        throw RpcError(
+          code: ConduitErrorCodes.unsupported,
+          args: <String, String>{'model': model.id},
+          debugMessage: 'that model cannot answer in this chat',
+        );
+      }
       await _requireBackendFor(model);
       _choose(
         session.scope.container,

@@ -523,11 +523,16 @@ pub enum QueuedState {
     Pending,
     /// Sending it failed: Retry or Remove.
     Failed,
+    /// Sending it failed because the message it follows is gone from the
+    /// server: sent again it fails again, so only Remove.
+    ParentGone,
 }
 
 impl QueuedState {
     pub fn of(queued: &QueuedCompletionDto) -> Self {
-        if queued.failed {
+        if queued.failed && queued.parent_gone {
+            Self::ParentGone
+        } else if queued.failed {
             Self::Failed
         } else if queued.offline {
             Self::Offline

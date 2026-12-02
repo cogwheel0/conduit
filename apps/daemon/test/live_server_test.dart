@@ -1193,6 +1193,42 @@ void main() {
           expect(messages.keys, isNot(contains(second.assistantMessageId)));
         }, timeout: const Timeout(Duration(minutes: 5)));
 
+        test('deletes a chat\'s first question: the chat reads empty, and '
+            'the next message sends', () async {
+          final first = await answered('Say the word: sprout');
+          // Saved as Open WebUI's web app saves a chat: with its messages
+          // as a list beside the history.
+          final api = runtime.container.read(apiServiceProvider)!;
+          final chat = Map<String, dynamic>.from(
+            (await api.getChatRaw(first.chatId))!['chat'] as Map,
+          );
+          chat['messages'] = <Object?>[
+            ...((chat['history'] as Map)['messages'] as Map).values,
+          ];
+          await api.dio.post<Object?>(
+            '/api/v1/chats/${first.chatId}',
+            data: <String, Object?>{'chat': chat},
+          );
+          expect((await reopened(first.chatId)).messages, hasLength(2));
+          expect(
+            await turns.deleteMessages(
+              DeleteMessages(
+                chatId: first.chatId,
+                messageIds: <String>[first.userMessageId],
+              ),
+            ),
+            2,
+          );
+          // Open WebUI empties the chat's history and keeps the message
+          // list it was last written with: that list is not the chat.
+          expect((await reopened(first.chatId)).messages, isEmpty);
+          await answered('Say the word: shoot', chatId: first.chatId);
+          expect(
+            (await reopened(first.chatId)).messages.map((m) => m.content),
+            <String>['Say the word: shoot', 'shoot'],
+          );
+        });
+
         test('forks a chat at an answer, and exports it both ways', () async {
           final first = await answered('Say the word: trunk');
           await answered('Say the word: branch', chatId: first.chatId);

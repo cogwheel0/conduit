@@ -344,17 +344,19 @@ impl Render for ShareSheet {
                             }
                         })),
                     )
-                    .child(
-                        Button::new("share-system", l10n.share_system_sheet())
-                            .disabled(self.busy)
-                            .on_click(std::rc::Rc::new({
-                                let s = weak.clone();
-                                move |e, window, cx| {
-                                    let at = e.position();
-                                    let _ = s.update(cx, |s, cx| s.share_link(at, window, cx));
-                                }
-                            })),
-                    ),
+                    .when(crate::shell::share::OFFERED, |d| {
+                        d.child(
+                            Button::new("share-system", l10n.share_system_sheet())
+                                .disabled(self.busy)
+                                .on_click(std::rc::Rc::new({
+                                    let s = weak.clone();
+                                    move |e, window, cx| {
+                                        let at = e.position();
+                                        let _ = s.update(cx, |s, cx| s.share_link(at, window, cx));
+                                    }
+                                })),
+                        )
+                    }),
             )
             .when(linked, |d| d.child(div().h(px(1.)).bg(r.border)))
             // Who may open it: Open WebUI's access grants. A LibreChat link

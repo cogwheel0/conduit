@@ -2011,6 +2011,61 @@ void main() {
       check(await db.outboxDao.pendingForChat('c1')).isEmpty();
     });
 
+    for (final (label, leftOut) in <(String, Future<void> Function())>[
+      (
+        'held',
+        () => db.chatsDao.recordHeldTurn(
+          'c1',
+          questionId: 'u1',
+          assistantMessageIds: ['a1'],
+        ),
+      ),
+      (
+        'whose delete waits',
+        () => db.outboxDao.enqueue(
+          kind: OutboxKind.deleteMessages,
+          chatId: 'c1',
+          payload: {
+            kDeleteMessagesIdsKey: ['a1'],
+          },
+        ),
+      ),
+    ]) {
+      test('a pull of a copy with no history while the request is out leaves '
+          'an answer $label out', () async {
+        await seedHeldTurn();
+        final seq = await db.outboxDao.enqueue(
+          kind: OutboxKind.requestCompletion,
+          chatId: 'c1',
+          payload: const RequestCompletionPayload(
+            assistantMessageId: 'a1',
+            model: 'model-1',
+          ).toJson(),
+        );
+        await (db.update(db.outboxOps)..where((t) => t.seq.equals(seq))).write(
+          const OutboxOpsCompanion(status: Value(OutboxStatus.inFlight)),
+        );
+        await leftOut();
+
+        await db.chatsDao.mergeServerChat(
+          server: ChatBlobMapper.blobToRows(
+            chatId: 'c1',
+            title: 'Pantry',
+            createdAt: 1,
+            updatedAt: 2,
+            blob: <String, dynamic>{
+              'title': 'Pantry',
+              'messages': <Map<String, dynamic>>[
+                {'id': 'u1', 'role': 'user', 'content': 'And the pantry?'},
+              ],
+            },
+          ),
+        );
+
+        check(await db.messagesDao.getMessage('c1', 'a1')).isNull();
+      });
+    }
+
     test('a pull while its delete waits does not bring the empty answer '
         'back', () async {
       await seedHeldTurn();
