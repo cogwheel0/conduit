@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
+import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -42,6 +45,42 @@ void main() {
         );
         expect(error.code, ConduitErrorCodes.internal, reason: '$data');
       }
+    });
+  });
+
+  group('registerSpecMethod', () {
+    /// A window may show an error's message: one a handler threw that is no
+    /// RpcError crosses as its text alone, and its stack trace goes to the
+    /// host's log.
+    test('an unexpected error crosses as its text, never its stack', () async {
+      final pipe = StreamChannelController<String>(sync: true);
+      final server = json_rpc.Peer(pipe.local);
+      final told = <StackTrace>[];
+      final spec = ConduitMethodSpecs.all.firstWhere((s) => s.params == null);
+      registerSpecMethod(
+        server,
+        spec,
+        (_) => throw StateError('Synthetic failure'),
+        onUnexpected: (_, stack) => told.add(stack),
+      );
+      unawaited(server.listen());
+      final client = json_rpc.Peer(pipe.foreign);
+      unawaited(client.listen());
+      addTearDown(() async {
+        await client.close();
+        await server.close();
+      });
+
+      RpcError? error;
+      try {
+        await client.sendRequest(spec.name, <String, dynamic>{});
+      } on json_rpc.RpcException catch (e) {
+        error = RpcError.fromException(e);
+      }
+
+      expect(error?.code, ConduitErrorCodes.internal);
+      expect(error?.debugMessage, 'Bad state: Synthetic failure');
+      expect(told, hasLength(1));
     });
   });
 }

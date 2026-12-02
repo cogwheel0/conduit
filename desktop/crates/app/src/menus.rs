@@ -601,6 +601,12 @@ pub struct MenuState {
     pub save_chat: bool,
     /// The open chat is a Hermes session: Chat › Context & Usage….
     pub hermes_context: bool,
+    /// The open Hermes chat's checkpoints can be looked at and restored:
+    /// Chat › Checkpoints….
+    pub hermes_checkpoints: bool,
+    /// The Hermes connection in use is a Desktop Gateway: its sessions
+    /// offer Export Chat….
+    pub hermes_gateway: bool,
     /// The composer is dictating: Chat › Stop Dictation.
     pub dictating: bool,
     /// The main window shows a chat whose composer takes Chat › Ask
@@ -636,6 +642,8 @@ impl Default for MenuState {
             tool_settings: false,
             save_chat: false,
             hermes_context: false,
+            hermes_checkpoints: false,
+            hermes_gateway: false,
             dictating: false,
             ask_conduit: false,
             read_aloud: false,
@@ -773,6 +781,12 @@ pub fn menu_state(cx: &App) -> MenuState {
             .as_ref()
             .filter(|_| main)
             .is_some_and(|v| v.read(cx).chat_pane.read(cx).hermes_context(cx)),
+        hermes_checkpoints: state
+            .main_view
+            .as_ref()
+            .filter(|_| main)
+            .is_some_and(|v| v.read(cx).chat_pane.read(cx).hermes_checkpoints(cx)),
+        hermes_gateway: crate::views::sidebar::hermes_gateway(&state.stores, cx),
         dictating,
         ask_conduit: state
             .main_view
@@ -1287,7 +1301,7 @@ fn chat_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
     let hermes = state.hermes.as_ref().map(|session| {
         (
             session.id.clone(),
-            crate::views::hermes_sessions::commands(session),
+            crate::views::hermes_sessions::commands(session, state.hermes_gateway),
         )
     });
     for slot in CHAT_COMMAND_ORDER {
@@ -1298,13 +1312,19 @@ fn chat_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
                     // The open session's own sheet, as the toolbar's More
                     // has it before Delete….
                     if state.hermes_context {
-                        items.extend([
-                            MenuItem::action(
-                                l10n.desktop_hermes_context_usage_menu(),
-                                crate::actions::ShowContextUsage,
-                            ),
-                            MenuItem::separator(),
-                        ]);
+                        items.push(MenuItem::action(
+                            l10n.desktop_hermes_context_usage_menu(),
+                            crate::actions::ShowContextUsage,
+                        ));
+                    }
+                    if state.hermes_checkpoints {
+                        items.push(MenuItem::action(
+                            l10n.desktop_hermes_checkpoints_menu(),
+                            crate::actions::ShowCheckpoints,
+                        ));
+                    }
+                    if state.hermes_context || state.hermes_checkpoints {
+                        items.push(MenuItem::separator());
                     }
                 }
                 items.push(MenuItem::action(
@@ -1430,11 +1450,18 @@ fn chat_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
                     MenuItem::action(l10n.desktop_menu_show_branches(), ShowBranches)
                         .disabled(!chat.as_ref().is_some_and(|c| c.branches)),
                 ]);
-                // Only a Hermes chat has a context window to show.
+                // Only a Hermes chat has a context window to show, and
+                // checkpoints.
                 if state.hermes_context {
                     items.push(MenuItem::action(
                         l10n.desktop_hermes_context_usage_menu(),
                         crate::actions::ShowContextUsage,
+                    ));
+                }
+                if state.hermes_checkpoints {
+                    items.push(MenuItem::action(
+                        l10n.desktop_hermes_checkpoints_menu(),
+                        crate::actions::ShowCheckpoints,
                     ));
                 }
                 items.extend([
@@ -2055,6 +2082,7 @@ mod tests {
                     hidden: false,
                     source: None,
                     running: false,
+                    unread: None,
                 }),
                 hermes_context: true,
                 ..MenuState::default()
@@ -2110,6 +2138,50 @@ mod tests {
         };
         let items = titles(menu(&build_menus(&l, &state), "Chat"));
         assert!(!items.iter().any(|t| t == "Context & Usage…"));
+    }
+
+    #[test]
+    fn a_gateways_session_adds_read_state_export_and_checkpoints() {
+        let l = L10n::new("en");
+        let session: conduit_protocol::HermesSessionDto =
+            serde_json::from_value(serde_json::json!({
+                "id": "s1",
+                "chatId": "local:hermes_s1",
+                "title": "Tide tables",
+                "unread": true,
+            }))
+            .expect("a session");
+        let state = MenuState {
+            hermes: Some(session),
+            hermes_context: true,
+            hermes_checkpoints: true,
+            hermes_gateway: true,
+            ..open_chat(None)
+        };
+        let items = titles(menu(&build_menus(&l, &state), "Chat"));
+        let head: Vec<&str> = items
+            .iter()
+            .take_while(|t| *t != "Previous Chat")
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            head,
+            [
+                "Pin",
+                "Mark as Read",
+                "Rename…",
+                "Export Chat…",
+                "Fork",
+                "Archive",
+                "Hide",
+                "—",
+                "Context & Usage…",
+                "Checkpoints…",
+                "—",
+                "Delete…",
+                "—"
+            ]
+        );
     }
 
     #[test]

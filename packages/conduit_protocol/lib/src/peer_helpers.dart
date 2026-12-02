@@ -35,14 +35,17 @@ Map<String, dynamic> paramsToMap(json_rpc.Parameters params) {
 ///
 /// * an [RpcError] thrown by the handler goes out verbatim;
 /// * an [json_rpc.RpcException] (usually from a nested call) is passed through;
-/// * anything else becomes [ConduitErrorCodes.internal] with the original
-///   text in `debugMessage`, which lands in the local log and never in the UI.
+/// * anything else becomes [ConduitErrorCodes.internal] with the error's own
+///   text in `debugMessage`. Its stack trace never crosses the socket (a
+///   window may show `debugMessage`); [onUnexpected] is told of both, for
+///   the local log.
 void registerTypedMethod<P, R>(
   json_rpc.Peer peer,
   String name, {
   required ParamsDecoder<P> decodeParams,
   required ResultEncoder<R> encodeResult,
   required FutureOr<R> Function(P params) handler,
+  UnexpectedError? onUnexpected,
 }) {
   peer.registerMethod(name, (json_rpc.Parameters params) async {
     try {
@@ -52,10 +55,7 @@ void registerTypedMethod<P, R>(
     } on json_rpc.RpcException {
       rethrow;
     } catch (error, stack) {
-      throw RpcError(
-        code: ConduitErrorCodes.internal,
-        debugMessage: '$error\n$stack',
-      ).toException();
+      throw _unexpected(error, stack, onUnexpected);
     }
   });
 }
@@ -67,6 +67,7 @@ void registerTypedMethodNoParams<R>(
   String name, {
   required ResultEncoder<R> encodeResult,
   required FutureOr<R> Function() handler,
+  UnexpectedError? onUnexpected,
 }) {
   peer.registerMethod(name, (json_rpc.Parameters params) async {
     try {
@@ -76,10 +77,7 @@ void registerTypedMethodNoParams<R>(
     } on json_rpc.RpcException {
       rethrow;
     } catch (error, stack) {
-      throw RpcError(
-        code: ConduitErrorCodes.internal,
-        debugMessage: '$error\n$stack',
-      ).toException();
+      throw _unexpected(error, stack, onUnexpected);
     }
   });
 }
@@ -94,8 +92,9 @@ void registerTypedMethodNoParams<R>(
 void registerSpecMethod<P, R>(
   json_rpc.Peer peer,
   ConduitMethodSpec<P, R> spec,
-  FutureOr<R> Function(P params) handler,
-) {
+  FutureOr<R> Function(P params) handler, {
+  UnexpectedError? onUnexpected,
+}) {
   final decode = spec.params;
   peer.registerMethod(spec.name, (json_rpc.Parameters params) async {
     final P decoded;
@@ -119,12 +118,26 @@ void registerSpecMethod<P, R>(
     } on json_rpc.RpcException {
       rethrow;
     } catch (error, stack) {
-      throw RpcError(
-        code: ConduitErrorCodes.internal,
-        debugMessage: '$error\n$stack',
-      ).toException();
+      throw _unexpected(error, stack, onUnexpected);
     }
   });
+}
+
+/// Told of an error a handler threw that is not an [RpcError], with its
+/// stack trace, before the caller is answered with its text alone.
+typedef UnexpectedError = void Function(Object error, StackTrace stack);
+
+/// The wire form of [error], an unexpected one: its text, never its stack.
+json_rpc.RpcException _unexpected(
+  Object error,
+  StackTrace stack,
+  UnexpectedError? onUnexpected,
+) {
+  onUnexpected?.call(error, stack);
+  return RpcError(
+    code: ConduitErrorCodes.internal,
+    debugMessage: '$error',
+  ).toException();
 }
 
 /// Encodes a protocol DTO: every one has a `toJson` returning plain JSON.

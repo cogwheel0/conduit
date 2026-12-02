@@ -1,6 +1,8 @@
 {
   "fork": true,
   "export": true,
+  "exportJsonOnly": false,
+  "rollback": false,
   "merge": true,
   "branch": true,
   "deleteMessages": true,

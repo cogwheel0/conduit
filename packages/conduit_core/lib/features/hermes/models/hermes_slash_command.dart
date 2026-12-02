@@ -36,6 +36,9 @@ enum HermesSlashAction {
 
   /// `/compress [focus]`: summarizes the chat's older messages.
   compress,
+
+  /// `/rollback`: the chat's checkpoints, to look at and restore.
+  rollback,
 }
 
 /// One row of a Hermes chat's `/` menu.
@@ -113,6 +116,7 @@ const Map<String, HermesSlashAction> _kActions = {
   'queue': HermesSlashAction.queue,
   'agents': HermesSlashAction.agents,
   'compress': HermesSlashAction.compress,
+  'rollback': HermesSlashAction.rollback,
 };
 
 const Map<String, List<String>> _kLocalAliases = {
@@ -123,7 +127,7 @@ const Map<String, List<String>> _kLocalAliases = {
 /// has none of, or has as its own control (the model picker, Reasoning
 /// Effort, approval mode, Rename, Branch from Here): run on the gateway
 /// they would act on the gateway's terminal session, not this chat, so
-/// they are not offered. `/rollback` waits for the checkpoint view.
+/// they are not offered.
 const Set<String> kHermesWindowOnlySlashCommands = {
   'model',
   'reasoning',
@@ -148,7 +152,6 @@ const Set<String> kHermesWindowOnlySlashCommands = {
   'export',
   'import',
   'timestamps',
-  'rollback',
 };
 
 /// The most rows a catalog gives the menu.

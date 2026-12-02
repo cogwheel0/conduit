@@ -156,7 +156,24 @@ out.
 
 Every send is answered: the reply is the acknowledgement the hold counts. A
 reply that never comes from a handler arrives as `null`, which the binding
-treats as a failed send, so the session ends and the client is told.
+treats as a failed send, so the session ends and the client is told. A
+client answers a message once it has handled it, not when it arrives: one
+that answers at once and queues the work never looks behind, so nothing is
+held and its queue grows instead. The Swift client,
+[`HostConnection`](../../ios/ConduitProtocol/Sources/ConduitProtocol/HostConnection.swift),
+answers after the message's events have been handed on on the main actor.
+
+**Debug builds only, for now.** No release configuration may contain the
+Swift package until a native screen has passed on a real device. Xcode links
+a package product the Runner depends on in every configuration, and hands the
+linker the package as one object, so even an unreferenced package lands whole
+in the binary (4.9 MB of a release build). `ios/Flutter/Release.xcconfig`,
+which the Runner's Release and Profile configurations use, therefore leaves
+that object out of the link (`EXCLUDED_SOURCE_FILE_NAMES`); a second package
+needs its own object named there. The package's Swift users are `#if DEBUG`.
+Building a screen into TestFlight builds means choosing how Release links
+the package, together with the per-screen switch, not only removing an
+`#if DEBUG`.
 
 **One engine.** The window scene and CarPlay share the app's one engine, and
 CarPlay may start it with no window. Nothing is built until a client opens a

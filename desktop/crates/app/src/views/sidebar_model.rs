@@ -317,6 +317,8 @@ pub enum Hint {
     NoResults,
     /// The search index may still be missing chats.
     SearchIncomplete,
+    /// The Hermes sessions could not be searched.
+    HermesSearchFailed,
     /// The list or the search could not be had.
     Failed,
 }
@@ -1692,6 +1694,7 @@ mod tests {
             hidden: false,
             source: None,
             running: false,
+            unread: None,
         };
         let hermes = HermesSessions {
             sessions: vec![session("s1", false)],
@@ -1813,6 +1816,7 @@ mod tests {
             hidden: false,
             source: None,
             running: false,
+            unread: None,
         };
         let hermes = HermesSessions {
             sessions: vec![session("s1")],

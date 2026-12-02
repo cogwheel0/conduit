@@ -129,7 +129,10 @@ actions!(
         ShowBranches,
         SaveTemporaryChat,
         // Chat › Context & Usage… (a Hermes chat's context window).
-        ShowContextUsage
+        ShowContextUsage,
+        // Chat › Checkpoints… (a Hermes chat's working-directory
+        // checkpoints, to look at and restore).
+        ShowCheckpoints
     ]
 );
 
