@@ -386,6 +386,17 @@ class _SeededMessages extends ChatMessagesNotifier {
   }
 }
 
+/// [_SeededMessages] whose [setMessages] is the app's own, which brings
+/// back the replies of runs this chat still holds.
+class _SeededRunMessages extends ChatMessagesNotifier {
+  _SeededRunMessages(this.initial);
+
+  final List<ChatMessage> initial;
+
+  @override
+  List<ChatMessage> build() => initial;
+}
+
 /// An API server holding [_transcript] that records the sessions it makes.
 class _RestTranscript extends HermesApiService {
   _RestTranscript([this.rows = _transcript])
@@ -525,6 +536,7 @@ Future<ProviderContainer> _turnContainer(
   HermesDesktopApiService service,
   List<ChatMessage> messages, {
   bool inputImages = false,
+  bool runMessages = false,
 }) async {
   final container = ProviderContainer(
     overrides: [
@@ -548,7 +560,11 @@ Future<ProviderContainer> _turnContainer(
       activeConversationProvider.overrideWith(
         () => _SeededConversation(_picnic),
       ),
-      chatMessagesProvider.overrideWith(() => _SeededMessages(messages)),
+      chatMessagesProvider.overrideWith(
+        () => runMessages
+            ? _SeededRunMessages(messages)
+            : _SeededMessages(messages),
+      ),
     ],
   );
   addTearDown(container.dispose);
@@ -2547,6 +2563,35 @@ void main() {
       check(
         container.read(activeConversationProvider)!.messages.length,
       ).equals(2);
+    });
+
+    // Hermes keeps a reply run here as a recovery bridge, and setting the
+    // chat's messages brings back any reply of its runs they lack.
+    test('the only turn, answered here, leaves the chat empty', () async {
+      final gateway = _Gateway();
+      gateway.handler = (method, params) {
+        if (method == 'prompt.submit') scheduleMicrotask(gateway.finishTurn);
+        return null;
+      };
+      final rest = _Rest(_transcript.take(4).toList());
+      final service = _service(gateway, rest);
+      final container = await _turnContainer(
+        service,
+        _chat.take(2).toList(),
+        runMessages: true,
+      );
+      await regenerateMessage(container, 'Plan a synthetic picnic', null);
+      check(container.read(chatMessagesProvider)).length.equals(2);
+      rest.transcript = [
+        _transcript[0],
+        {'id': 17, 'role': 'assistant', 'content': 'Synthetic reply.'},
+      ];
+
+      check(await undoLastHermesTurn(container)).isTrue();
+
+      check(gateway.calls('session.undo')).length.equals(1);
+      check(container.read(chatMessagesProvider)).isEmpty();
+      check(container.read(activeConversationProvider)!.messages).isEmpty();
     });
 
     test('a last turn that never reached the session leaves only the '
