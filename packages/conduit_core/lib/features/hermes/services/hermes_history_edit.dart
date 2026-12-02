@@ -9,6 +9,7 @@
 library;
 
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
+import 'package:conduit_core/features/hermes/services/hermes_stored_prompt.dart';
 import 'package:conduit_core/models/chat_message.dart';
 
 /// Metadata key of the note a chat keeps where the user kept its model over
@@ -79,16 +80,21 @@ int? hermesTranscriptUserRowIndex({
   final ordinal = userMessages.indexOf(index);
   String typed(int message) =>
       message == index ? wanted : messages[message].content.trim();
-  String stored(int row) => hermesTranscriptUserContent(transcript[row])!.text;
+  // What the chat shows of a stored row once read.
+  String stored(int row) => splitHermesStoredPrompt(
+    hermesTranscriptUserContent(transcript[row])!.text,
+  ).text.trim();
 
   bool samePlace(int message, int row) {
     final content = hermesTranscriptUserContent(transcript[row])!;
     final text = typed(message);
-    if (text.isEmpty) return content.hasImages || content.text.isEmpty;
+    final bare = hermesStoredPromptWithoutReferences(content.text);
+    if (text.isEmpty) {
+      return content.hasImages || content.text.isEmpty || bare.isEmpty;
+    }
     // Hermes may keep more than was typed: an attached file's reference, or
     // a local document's block. Anything else is another turn.
-    return content.text == text ||
-        hermesStoredPromptWithoutReferences(content.text) == text;
+    return content.text == text || stored(row) == text || bare == text;
   }
 
   // By place, while every earlier turn matches its place too: a prompt on
@@ -135,11 +141,13 @@ int? hermesTranscriptUserRowIndex({
   return null;
 }
 
-/// A stored user prompt without what Hermes adds to the typed text: the
-/// `[User attached …]` / `[User sent …]` lines of attached files and the
-/// untrusted-reference blocks of local documents, which follow the text.
+/// A stored user prompt without what Hermes adds to the typed text: what
+/// [splitHermesStoredPrompt] takes off, the `[User attached …]` /
+/// `[User sent …]` lines of attached files, the untrusted-reference blocks
+/// of local documents, which follow the text, and the references to files
+/// by path after it, wherever they point.
 String hermesStoredPromptWithoutReferences(String stored) {
-  var text = stored;
+  var text = splitHermesStoredPrompt(stored).text;
   for (final marker in const [
     _kHermesReferencePreamble,
     _kHermesReferenceBegin,
@@ -151,13 +159,13 @@ String hermesStoredPromptWithoutReferences(String stored) {
     for (final line in text.split('\n'))
       if (!_kHermesAttachmentLine.hasMatch(line.trim())) line,
   ];
+  while (lines.isNotEmpty &&
+      (lines.last.trim().isEmpty ||
+          isHermesPathReferenceLine(lines.last.trim()))) {
+    lines.removeLast();
+  }
   return lines.join('\n').trim();
 }
-
-/// Whether [line] is one Hermes writes for an attached file, image or other
-/// upload (`[User attached …]`, `[User sent …]`).
-bool isHermesAttachmentLine(String line) =>
-    _kHermesAttachmentLine.hasMatch(line.trim());
 
 /// How a local document's block opens in a prompt.
 const String _kHermesReferencePreamble =

@@ -9,12 +9,13 @@ import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
 import 'package:conduit_core/features/hermes/utils/hermes_time_parsing.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
-    show hermesUserTurnNeverSent, isHermesAttachmentLine;
+    show hermesStoredPromptWithoutReferences, hermesUserTurnNeverSent;
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesRunNoticeAction;
+import 'package:conduit_core/features/hermes/services/hermes_stored_prompt.dart';
 import 'package:conduit_core/utils/sensitive_value_utils.dart';
 
 const int kHermesMaxHistoryMessageTextCharacters = 512 * 1024;
@@ -172,10 +173,23 @@ List<ChatMessage> hermesMessagesToChatMessages(
             trustedDocumentKeys: trustedLocalDocumentKeys,
           )
         : _RestoredHermesLocalDocuments.withoutDocuments(extracted.text);
-    final content = restoredDocuments.visibleText.trim();
+    final stored = acceptedRole == 'user'
+        ? splitHermesStoredPrompt(
+            restoredDocuments.visibleText,
+            carriedImages: extracted.images.length,
+          )
+        : null;
+    final content = (stored?.text ?? restoredDocuments.visibleText).trim();
+    final images = stored == null || stored.pdfPageImages.isEmpty
+        ? extracted.images
+        : List<String>.unmodifiable([
+            for (final (index, image) in extracted.images.indexed)
+              if (!stored.pdfPageImages.contains(index)) image,
+          ]);
     final files = <Map<String, dynamic>>[
-      ...extracted.images.map<Map<String, dynamic>>(_imageFileDescriptor),
+      ...images.map<Map<String, dynamic>>(_imageFileDescriptor),
       ...restoredDocuments.files,
+      ...?stored?.files,
     ];
     final statusHistory = acceptedRole == 'assistant'
         ? _persistedHermesToolStarts(
@@ -256,7 +270,7 @@ List<ChatMessage> hermesMessagesToChatMessages(
             parseHermesTimestamp(item['created_at'] ?? item['timestamp']) ??
             DateTime.fromMillisecondsSinceEpoch(i * 1000),
         model: acceptedRole == 'assistant' ? modelId : null,
-        attachmentIds: extracted.images.isEmpty ? null : extracted.images,
+        attachmentIds: images.isEmpty ? null : images,
         files: files.isEmpty ? null : List.unmodifiable(files),
         metadata: transportMetadata.isEmpty ? null : transportMetadata,
         statusHistory: shownStatuses,
@@ -1061,7 +1075,9 @@ List<ChatMessage> keepShownHermesMessageIds(
 ///   Branch from Here), and keeps the answer's name;
 /// * in turns of as many rows, the earlier rows keep theirs where they
 ///   say the same (or both are failed answers: the scope's carries the
-///   live failure, Hermes's record its own notice).
+///   live failure, Hermes's record its own notice);
+/// * a question sent with files keeps them, and its words, as it was
+///   sent: Hermes's record keeps no file's own name or picture.
 ///
 /// A name the read already uses is never given to another message.
 List<ChatMessage> keepHermesMessageIds(
@@ -1095,19 +1111,20 @@ List<ChatMessage> keepHermesMessageIds(
       for (final (here, there, strict) in pairs) {
         if (named.contains(here)) continue;
         final name = source[there].id;
-        if (out[here].id == name) {
-          named.add(here);
-          continue;
+        if (out[here].id != name) {
+          if (taken.contains(name) || out[here].role != source[there].role) {
+            continue;
+          }
+          if (strict && !_hermesSaysTheSame(out[here], source[there])) {
+            continue;
+          }
+          out[here] = out[here].copyWith(id: name);
+          taken.add(name);
         }
-        if (taken.contains(name) || out[here].role != source[there].role) {
-          continue;
-        }
-        if (strict && !_hermesSaysTheSame(out[here], source[there])) {
-          continue;
-        }
-        out[here] = out[here].copyWith(id: name);
-        taken.add(name);
         named.add(here);
+        if (here == askedHere) {
+          out[here] = _hermesQuestionAsSent(out[here], source[there]);
+        }
       }
     }
   }
@@ -1121,13 +1138,27 @@ List<ChatMessage> keepHermesMessageIds(
 /// as.
 const String kHermesFilesOnlyPrompt = '[User attached a file]';
 
-/// Whether [read], a question as Hermes stores it, is [known]. A question
-/// sent with files is stored as its words (or [kHermesFilesOnlyPrompt] for
-/// none) with what the files add after them. A PDF whose pages Hermes
-/// renders adds its own text, then its pages' `@image:` lines; every other
-/// file adds a line of its own first: a file's `@file:` reference
-/// (`file.attach`'s `ref_text`), an image's `@image:` line, or a
-/// `[User attached …]` line.
+/// [read] with what [known], the same question as sent, holds of the files
+/// sent with it, when it holds any.
+ChatMessage _hermesQuestionAsSent(ChatMessage read, ChatMessage known) {
+  if ((known.files?.isEmpty ?? true) &&
+      (known.attachmentIds?.isEmpty ?? true)) {
+    return read;
+  }
+  return read.copyWith(
+    content: known.content,
+    files: known.files,
+    attachmentIds: known.attachmentIds,
+  );
+}
+
+/// Whether [read], a question as [hermesMessagesToChatMessages] reads it,
+/// is [known]. A question sent with files reads as its words
+/// ([splitHermesStoredPrompt]) unless a file's reference points outside
+/// the gateway's own folders, which is still a reference
+/// ([hermesStoredPromptWithoutReferences]). A legacy gateway that renders
+/// a PDF's pages adds the PDF's text after the words (or in their place),
+/// then the pages' `@image:` lines.
 bool _hermesSameQuestion(ChatMessage read, ChatMessage known) {
   final stored = read.content.trim();
   final typed = known.content.trim();
@@ -1136,28 +1167,11 @@ bool _hermesSameQuestion(ChatMessage read, ChatMessage known) {
   final withFiles =
       files.isNotEmpty || (known.attachmentIds?.isNotEmpty ?? false);
   if (!withFiles) return false;
-  final withPdf = files.any(_isHermesPdfFile);
-  final String added;
-  if (typed.isEmpty) {
-    added = stored;
-  } else if (stored.startsWith('$typed\n')) {
-    if (withPdf) return true;
-    added = stored.substring(typed.length + 1);
-  } else {
-    return false;
-  }
-  final lines = added.trimLeft().split('\n');
-  final first = lines.first.trim();
-  if (first == kHermesFilesOnlyPrompt ||
-      first.startsWith('@file:') ||
-      first.startsWith('@image:') ||
-      isHermesAttachmentLine(first)) {
-    return true;
-  }
-  // A PDF sent without words: its text, then its pages.
-  return withPdf &&
-      typed.isEmpty &&
-      lines.any((line) => line.trim().startsWith('@image:'));
+  if (hermesStoredPromptWithoutReferences(stored) == typed) return true;
+  if (!files.any(_isHermesPdfFile)) return false;
+  return typed.isEmpty
+      ? stored.split('\n').any((line) => line.trim().startsWith('@image:'))
+      : stored.startsWith('$typed\n');
 }
 
 bool _isHermesPdfFile(Map<String, dynamic> file) {

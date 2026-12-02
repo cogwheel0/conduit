@@ -380,49 +380,327 @@ void main() {
 
     // What Hermes stores for a prompt sent with files is the typed words
     // with what the files add after them (a file's `@file:` reference and
-    // the context it attaches, an image's `@image:` line), or a placeholder
-    // for files sent without words.
-    test('a prompt sent with files keeps its id', () {
-      Map<String, dynamic> row(int id, String role, String text) => {
-        'id': id,
-        'role': role,
-        'content': text,
+    // the context it attaches, an image's `@image:` line or hint, a PDF's
+    // `[User attached PDF: …]` line), or a placeholder for files sent
+    // without words. Read again, the bubble shows the words with the files
+    // as chips; read while the chat shows the prompt as sent, it keeps
+    // that prompt, its id and its files.
+    test('a prompt sent with files keeps its id, its words and its files', () {
+      const png = 'data:image/png;base64,iVBORw0KGgo=';
+      const page2 = 'data:image/png;base64,iVBORw0KGgA=';
+      const home = '/home/owl/.hermes';
+      const context = '\n\n--- Attached Context ---\n\n';
+      Map<String, dynamic> sentFile(String name, String type) => {
+        'type': 'file',
+        'source': 'hermes_desktop_file',
+        'name': name,
+        'content_type': type,
       };
-      final read = hermesMessagesToChatMessages([
-        row(
-          41,
-          'user',
-          'Summarize this.\n@file:/staged/report.pdf\n\n'
-              '--- Attached Context ---\n\nQuarterly numbers are up.',
-        ),
-        row(42, 'assistant', 'Numbers rose this quarter.'),
-        row(43, 'user', '$kHermesFilesOnlyPrompt\n@image:/staged/photo.png'),
-        row(44, 'assistant', 'A tide pool at dusk.'),
-        row(45, 'user', 'What bird is this?\n@image:/staged/bird.png'),
-        row(46, 'assistant', 'A heron.'),
-        row(47, 'user', 'Thanks'),
-        row(48, 'assistant', 'Any time.'),
-      ]);
-      const report = [
-        {'type': 'file', 'name': 'report.pdf'},
-      ];
-      const photo = [
-        {'type': 'image', 'url': 'data:image/png;base64,AAAA'},
-      ];
-      final shown = <ChatMessage>[
-        message('sent-q1', 'user', 'Summarize this.').copyWith(files: report),
-        message('sent-a1', 'assistant', 'Numbers rose this quarter.'),
-        message('sent-q2', 'user', '').copyWith(files: photo),
-        message('sent-a2', 'assistant', 'A tide pool at dusk.'),
-        message('sent-q3', 'user', 'What bird is this?').copyWith(files: photo),
-        message('sent-a3', 'assistant', 'A heron.'),
-        message('sent-q4', 'user', 'Thanks'),
-        message('sent-a4', 'assistant', 'Any time.'),
-      ];
+      const sentImage = {
+        'type': 'image',
+        'source': 'hermes_inline',
+        'url': png,
+      };
+      Map<String, dynamic> withImages(String text, List<String> urls) => {
+        'content': [
+          {'type': 'text', 'text': text},
+          for (final url in urls)
+            {
+              'type': 'image_url',
+              'image_url': {'url': url},
+            },
+        ],
+      };
+      // (stored row, what was typed, the files sent, what the bubble shows
+      // after a read, the chips it shows by name, its pictures).
+      final cases =
+          <
+            (
+              Map<String, dynamic>,
+              String,
+              List<Map<String, dynamic>>,
+              String,
+              List<String>,
+              List<String>,
+            )
+          >[
+            // A text file with words.
+            (
+              {
+                'content':
+                    'Summarize this.\n@file:$home/attachments/tides.txt'
+                    '$context📄 @file:$home/attachments/tides.txt (5 tokens)\n'
+                    '```\nHigh tide at noon.\n```',
+              },
+              'Summarize this.',
+              [sentFile('tides.txt', 'text/plain')],
+              'Summarize this.',
+              ['tides.txt'],
+              [],
+            ),
+            // A text file alone, staged in the workspace.
+            (
+              {
+                'content':
+                    '@file:.hermes/attachments/tides.txt$context'
+                    '📄 @file:.hermes/attachments/tides.txt (5 tokens)\n'
+                    '```\nHigh tide at noon.\n```',
+              },
+              '',
+              [sentFile('tides.txt', 'text/plain')],
+              '',
+              ['tides.txt'],
+              [],
+            ),
+            // An image the model reads by its path.
+            (
+              {
+                'content':
+                    'What bird is this?\n@image:$home/images/upload_ab12.png',
+              },
+              'What bird is this?',
+              [sentImage],
+              'What bird is this?',
+              ['upload_ab12.png'],
+              [],
+            ),
+            // An image the model sees: the row carries it.
+            (
+              withImages(
+                'What bird is this?\n@image:$home/images/upload_cd.png',
+                [png],
+              ),
+              'What bird is this?',
+              [sentImage],
+              'What bird is this?',
+              [],
+              [png],
+            ),
+            // An image alone.
+            (
+              {
+                'content':
+                    '$kHermesFilesOnlyPrompt\n@image:$home/images/upload_ef.png',
+              },
+              '',
+              [sentImage],
+              '',
+              ['upload_ef.png'],
+              [],
+            ),
+            // A PDF sent as its pages: one chip, named by Hermes's line.
+            (
+              {
+                'content':
+                    'Summarize this.\n[User attached PDF: ferry.pdf (2 page(s))]'
+                    '\n@image:$home/images/pdf_p1_x1.png'
+                    '\n@image:$home/images/pdf_p2_x2.png',
+              },
+              'Summarize this.',
+              [sentFile('ferry.pdf', 'application/pdf')],
+              'Summarize this.',
+              ['ferry.pdf'],
+              [],
+            ),
+            // The same, its pages carried for a model that sees them.
+            (
+              withImages(
+                'Summarize that.\n[User attached PDF: ferry.pdf (2 page(s))]'
+                '\n@image:$home/images/pdf_p1_x1.png'
+                '\n@image:$home/images/pdf_p2_x2.png',
+                [png, page2],
+              ),
+              'Summarize that.',
+              [sentFile('ferry.pdf', 'application/pdf')],
+              'Summarize that.',
+              ['ferry.pdf'],
+              [],
+            ),
+            // A PDF sent as a file (a gateway without `pdftoppm`).
+            (
+              {
+                'content':
+                    'Summarize it.\n@file:$home/attachments/ferry.pdf$context'
+                    '📎 @file:$home/attachments/ferry.pdf (application/pdf, '
+                    '12.0 KB) — binary file, not inlined as text.',
+              },
+              'Summarize it.',
+              [sentFile('ferry.pdf', 'application/pdf')],
+              'Summarize it.',
+              ['ferry.pdf'],
+              [],
+            ),
+            // Several files, and an image after their context.
+            (
+              {
+                'content':
+                    'Compare them.\n@file:$home/attachments/a.txt\n'
+                    '@file:$home/attachments/b.csv$context'
+                    '📄 @file:$home/attachments/a.txt (2 tokens)\n```\nalpha\n```'
+                    '\n\n📄 @file:$home/attachments/b.csv (2 tokens)\n```csv\n'
+                    'x,y\n```\n@image:$home/images/upload_gh.png',
+              },
+              'Compare them.',
+              [
+                sentFile('a.txt', 'text/plain'),
+                sentFile('b.csv', 'text/csv'),
+                sentImage,
+              ],
+              'Compare them.',
+              ['a.txt', 'b.csv', 'upload_gh.png'],
+              [],
+            ),
+            // A long paste sent as a file, its path quoted.
+            (
+              {
+                'content':
+                    'Tidy this up.\n'
+                    '@file:`/Users/owl/.hermes/attachments/Pasted text.txt`'
+                    '$context📄 @file:`/Users/owl/.hermes/attachments/Pasted '
+                    'text.txt` (9 tokens)\n```\nlorem ipsum dolor\n```',
+              },
+              'Tidy this up.',
+              [sentFile('Pasted text.txt', 'text/plain')],
+              'Tidy this up.',
+              ['Pasted text.txt'],
+              [],
+            ),
+            // A session authority's image hint, the image carried.
+            (
+              withImages(
+                'Which heron?\n\n'
+                '[Image attached at: $home/cache/images/upload_ij.png]',
+                [page2],
+              ),
+              'Which heron?',
+              [sentImage],
+              'Which heron?',
+              [],
+              [page2],
+            ),
+            // The same, stored as text: Hermes's caption for no words, and
+            // its stand-in for the picture.
+            (
+              {
+                'text':
+                    'What do you see in this image?\n\n'
+                    '[Image attached at: $home/cache/images/upload_kl.png]\n'
+                    '[screenshot]',
+              },
+              '',
+              [sentImage],
+              '',
+              ['upload_kl.png'],
+              [],
+            ),
+            // A reference outside Hermes's folders stays text, and still
+            // keeps the id.
+            (
+              {
+                'content':
+                    'Check this.\n@file:/staged/report.pdf$context'
+                    'Quarterly numbers are up.',
+              },
+              'Check this.',
+              [sentFile('report.pdf', 'application/pdf')],
+              'Check this.\n@file:/staged/report.pdf',
+              [],
+              [],
+            ),
+          ];
 
-      check(
-        keepShownHermesMessageIds(read, shown).map((m) => m.id),
-      ).deepEquals([for (final m in shown) m.id]);
+      final rows = <Map<String, dynamic>>[];
+      final shown = <ChatMessage>[];
+      for (final (i, (stored, typed, sent, _, _, _)) in cases.indexed) {
+        rows
+          ..add({'id': 100 + 2 * i, 'role': 'user', ...stored})
+          ..add({'id': 101 + 2 * i, 'role': 'assistant', 'content': 'A$i'});
+        shown
+          ..add(message('sent-q$i', 'user', typed).copyWith(files: sent))
+          ..add(message('sent-a$i', 'assistant', 'A$i'));
+      }
+      rows.add({'id': 99, 'role': 'user', 'content': 'Thanks'});
+      shown.add(message('sent-q', 'user', 'Thanks'));
+
+      final read = hermesMessagesToChatMessages(rows);
+      check(read).length.equals(shown.length);
+      for (final (i, (_, _, _, shows, chips, images)) in cases.indexed) {
+        final question = read[2 * i];
+        check(because: 'case $i', question.content).equals(shows);
+        final files = question.files ?? const <Map<String, dynamic>>[];
+        check(because: 'case $i', [
+          for (final file in files)
+            if (file['source'] == 'hermes_desktop_file') file['name'],
+        ]).deepEquals(chips);
+        check(because: 'case $i', [
+          for (final file in files)
+            if (file['type'] == 'image') file['url'],
+        ]).deepEquals(images);
+        check(
+          because: 'case $i',
+          question.attachmentIds ?? const <String>[],
+        ).deepEquals(images);
+      }
+      check(read.last.content).equals('Thanks');
+
+      final kept = keepShownHermesMessageIds(read, shown);
+      check(kept.map((m) => m.id)).deepEquals([for (final m in shown) m.id]);
+      for (final (i, message) in shown.indexed) {
+        if (message.role != 'user') continue;
+        check(because: 'message $i', kept[i].content).equals(message.content);
+        check(because: 'message $i', kept[i].files).equals(message.files);
+      }
+    });
+
+    // Only Hermes's own attachment paths become chips: a reference the
+    // person typed as the last line, and the gateway's delimiter typed in
+    // a prompt with no reference before it, stay as written. A prompt
+    // without files reads as it always did.
+    test('a prompt Hermes added nothing to reads as it was typed', () {
+      const typed = [
+        'Look at\n@image:/tmp/cat.png',
+        'Read\n@file:src/main.dart',
+        'Notes\n\n--- Attached Context ---\n\nmore notes',
+        kHermesFilesOnlyPrompt,
+        'What do you see in this image?',
+        '## Plan\n- [ ] ferry at nine\n\n```dart\nfinal a = 1;\n```',
+        'Mail ana@example.org\n[User sent a note]',
+      ];
+      final read = hermesMessagesToChatMessages([
+        for (final (i, text) in typed.indexed)
+          {'id': i + 1, 'role': 'user', 'content': text},
+      ]);
+      check(read.map((m) => m.content)).deepEquals(typed);
+      check(read.every((m) => m.files == null)).isTrue();
+
+      // A workspace file the person referenced: its context is Hermes's.
+      final referenced = hermesMessagesToChatMessages([
+        {
+          'role': 'user',
+          'content':
+              'Read\n@file:src/main.dart\n\n--- Context Warnings ---\n'
+              '- @file:gone.txt: not found\n\n--- Attached Context ---\n\n'
+              '📄 @file:src/main.dart (3 tokens)\n```\nvoid main() {}\n```',
+        },
+      ]).single;
+      check(referenced.content).equals('Read\n@file:src/main.dart');
+      check(referenced.files).isNull();
+
+      // The delimiter typed before any reference stays the person's: the
+      // gateway's own comes after the reference.
+      final delimited = hermesMessagesToChatMessages([
+        {
+          'role': 'user',
+          'content':
+              'Notes\n\n--- Attached Context ---\n\nmore notes\n'
+              '@file:/home/owl/.hermes/attachments/a.txt\n\n'
+              '--- Attached Context ---\n\n📄 @file:/home/owl/.hermes/'
+              'attachments/a.txt (2 tokens)\n```\nalpha\n```',
+        },
+      ]).single;
+      check(delimited.content)
+          .equals('Notes\n\n--- Attached Context ---\n\nmore notes');
+      check(delimited.files!.map((f) => f['name'])).deepEquals(['a.txt']);
     });
 
     test('a different question still stops the matching', () {

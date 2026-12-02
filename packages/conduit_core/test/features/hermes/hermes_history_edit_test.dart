@@ -783,6 +783,47 @@ void main() {
           index: 2,
         ),
       ).isNull();
+
+      // A file sent by reference, and one sent alone, as Hermes stores
+      // them: the chat shows them as their words.
+      final files = [
+        {
+          'id': 1,
+          'role': 'user',
+          'content':
+              'Summarize\n@file:/home/owl/.hermes/attachments/tides.txt\n\n'
+              '--- Attached Context ---\n\n📄 @file:/home/owl/.hermes/'
+              'attachments/tides.txt (5 tokens)\n```\nHigh tide.\n```',
+        },
+        {'id': 2, 'role': 'assistant', 'content': 'Noon.'},
+        {
+          'id': 3,
+          'role': 'user',
+          'content':
+              '@file:.hermes/attachments/ferry.txt\n\n'
+              '--- Attached Context ---\n\n📄 @file:.hermes/attachments/'
+              'ferry.txt (2 tokens)\n```\nNine.\n```',
+        },
+        {'id': 4, 'role': 'assistant', 'content': 'At nine.'},
+        {'id': 5, 'role': 'user', 'content': 'Thanks'},
+      ];
+      final shown = [
+        _message('a', 'user', 'Summarize'),
+        _message('b', 'assistant', 'Noon.'),
+        _message('c', 'user', ''),
+        _message('d', 'assistant', 'At nine.'),
+        _message('e', 'user', 'Thanks'),
+      ];
+      for (final (index, row) in [(0, 0), (2, 2), (4, 4)]) {
+        check(
+          because: 'message $index',
+          hermesTranscriptUserRowIndex(
+            transcript: files,
+            messages: shown,
+            index: index,
+          ),
+        ).equals(row);
+      }
     });
 
     test('an image turn is certain only with a text turn after it', () {
