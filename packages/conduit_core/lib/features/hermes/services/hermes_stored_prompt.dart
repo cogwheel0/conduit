@@ -71,8 +71,9 @@ HermesStoredPrompt splitHermesStoredPrompt(
     changed = false;
   }
 
-  // The gateway writes these after a prompt that references something.
-  final reference = stored.indexOf('@');
+  // The gateway writes these only after a prompt that references
+  // something, so one typed after an address, or after nothing, is typed.
+  final reference = _contextReference.firstMatch(stored)?.start ?? -1;
   for (final delimiter in const [_attachedContext, _contextWarnings]) {
     final at = reference < 0 ? -1 : stored.indexOf(delimiter, reference);
     if (at >= 0 && at < end) {
@@ -101,7 +102,19 @@ HermesStoredPrompt splitHermesStoredPrompt(
     leading.add(attachment);
     begin = lineEnd == end ? end : lineEnd + 1;
   }
-  final all = [...leading, ...attachments, ...tailImages];
+  final found = [...leading, ...attachments, ...tailImages];
+  // A picture's caption stands for the words of a prompt that had none;
+  // the picture itself is the reference after it.
+  final pictured = found.any(
+    (a) => a.kind == _AttachmentKind.image || a.kind == _AttachmentKind.page,
+  );
+  final all = [
+    for (final a in found)
+      if (a.kind != _AttachmentKind.caption)
+        a
+      else if (!pictured)
+        _Attachment(_AttachmentKind.file, a.name),
+  ];
   if (all.isEmpty && !changed) {
     return HermesStoredPrompt._(stored, const [], const {});
   }
@@ -109,7 +122,7 @@ HermesStoredPrompt splitHermesStoredPrompt(
   var text = stored.substring(begin, end).trimRight();
   if (all.isNotEmpty &&
       (text.trim() == kHermesFilesOnlyPrompt ||
-          text.trim() == _defaultImageCaption)) {
+          text.trim() == kHermesDefaultImageCaption)) {
     text = '';
   }
 
@@ -127,7 +140,9 @@ HermesStoredPrompt splitHermesStoredPrompt(
   final files = <Map<String, dynamic>>[
     for (final a in all)
       if (switch (a.kind) {
-        _AttachmentKind.file || _AttachmentKind.pdf => true,
+        _AttachmentKind.file ||
+        _AttachmentKind.pdf ||
+        _AttachmentKind.caption => true,
         _AttachmentKind.image => !carried,
         _AttachmentKind.page => !carried && !hasPdf,
       })
@@ -148,7 +163,17 @@ bool isHermesPathReferenceLine(String line) =>
 
 const String _attachedContext = '\n\n--- Attached Context ---\n\n';
 const String _contextWarnings = '\n\n--- Context Warnings ---\n';
-const String _defaultImageCaption = 'What do you see in this image?';
+
+/// What the gateway stores as the words of a picture sent with none.
+const String kHermesDefaultImageCaption = 'What do you see in this image?';
+
+/// A context reference as the gateway reads one in a prompt
+/// (`REFERENCE_PATTERN` and its plugin fallback in
+/// `agent/context_references.py`): `@diff`, `@staged`, or `@kind:value`,
+/// not preceded by a word character, so not the `@` of an address.
+final RegExp _contextReference = RegExp(
+  r'(?<![\w/])@(?:(?:diff|staged)\b|[a-zA-Z][a-zA-Z0-9_-]*:\S)',
+);
 const int _maxReferenceLine = 4096;
 
 /// The folders the gateway stages what a prompt attaches in: `file.attach`
@@ -179,7 +204,7 @@ final RegExp _imagePlaceholder = RegExp(
   r'^\[screenshot(?: detail=(?:low|high|auto))?\]$',
 );
 
-enum _AttachmentKind { file, image, page, pdf }
+enum _AttachmentKind { file, image, page, pdf, caption }
 
 final class _Attachment {
   const _Attachment(this.kind, this.name);
@@ -266,7 +291,7 @@ _Attachment? _attachedLine(String line, {required bool leadingOnly}) {
   final other = _attachedImageOrFile.firstMatch(line);
   if (other == null) return null;
   return _Attachment(
-    _AttachmentKind.file,
+    other.group(1) == 'image' ? _AttachmentKind.caption : _AttachmentKind.file,
     sanitizeHermesDocumentFilename(other.group(2)!),
   );
 }

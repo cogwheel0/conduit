@@ -692,6 +692,118 @@ void main() {
       }
     });
 
+    // The files a question was sent with are kept over a read only while
+    // the read shows the same files: another device may have replaced the
+    // turn with the same words and other files, or none.
+    test('a question read again keeps its files only when they are the same', () {
+      const home = '/home/owl/.hermes';
+      Map<String, dynamic> sentFile(String name, String type) => {
+        'type': 'file',
+        'source': 'hermes_desktop_file',
+        'name': name,
+        'content_type': type,
+      };
+      const sentImage = {
+        'type': 'image',
+        'source': 'hermes_inline',
+        'url': 'data:image/png;base64,iVBORw0KGgo=',
+      };
+      List<ChatMessage> kept(String stored, ChatMessage shown) =>
+          keepShownHermesMessageIds(
+            hermesMessagesToChatMessages([
+              {'id': 1, 'role': 'user', 'content': stored},
+              {'id': 2, 'role': 'assistant', 'content': 'Done.'},
+              {'id': 3, 'role': 'user', 'content': 'Thanks'},
+            ]),
+            [
+              shown,
+              message('sent-a', 'assistant', 'Done.'),
+              message('sent-next', 'user', 'Thanks'),
+            ],
+          );
+      List<Object?> chips(ChatMessage question) => [
+        for (final file in question.files ?? const <Map<String, dynamic>>[])
+          file['name'],
+      ];
+
+      // The same file, renamed by the gateway on a name it already held.
+      final same = kept(
+        'Summarize\n@file:$home/attachments/tides-2.txt',
+        message(
+          'sent-q',
+          'user',
+          'Summarize',
+        ).copyWith(files: [sentFile('tides.txt', 'text/plain')]),
+      );
+      check(same.map((m) => m.id)).deepEquals(['sent-q', 'sent-a', 'sent-next']);
+      check(chips(same.first)).deepEquals(['tides.txt']);
+
+      // Another file under the same words.
+      final replaced = kept(
+        'Summarize\n@file:$home/attachments/ferries.txt',
+        message(
+          'sent-q',
+          'user',
+          'Summarize',
+        ).copyWith(files: [sentFile('tides.txt', 'text/plain')]),
+      );
+      check(replaced.first.content).equals('Summarize');
+      check(chips(replaced.first)).deepEquals(['ferries.txt']);
+
+      // The same words sent again without the file.
+      final bare = kept(
+        'Summarize',
+        message(
+          'sent-q',
+          'user',
+          'Summarize',
+        ).copyWith(files: [sentFile('tides.txt', 'text/plain')]),
+      );
+      check(bare.first.files).isNull();
+
+      // A legacy gateway stores a PDF sent without words as its text, then
+      // its pages: the chat still shows the PDF, and later turns keep their
+      // ids.
+      final pdf = kept(
+        'Q3 revenue rose.\n@image:$home/images/pdf_p1_ab.png',
+        message(
+          'sent-q',
+          'user',
+          '',
+        ).copyWith(files: [sentFile('report.pdf', 'application/pdf')]),
+      );
+      check(pdf.map((m) => m.id)).deepEquals(['sent-q', 'sent-a', 'sent-next']);
+      check(pdf.first.content).equals('');
+      check(chips(pdf.first)).deepEquals(['report.pdf']);
+
+      // The gateway's default caption, typed by the person with a picture.
+      final caption = kept(
+        'What do you see in this image?\n@image:$home/images/upload_ab.png',
+        message(
+          'sent-q',
+          'user',
+          'What do you see in this image?',
+        ).copyWith(files: [sentImage]),
+      );
+      check(
+        caption.map((m) => m.id),
+      ).deepEquals(['sent-q', 'sent-a', 'sent-next']);
+      check(caption.first.content).equals('What do you see in this image?');
+
+      // A picture dropped into Hermes's own terminal with no words: its
+      // caption stands for the words and is not a second file.
+      final dropped = hermesMessagesToChatMessages([
+        {
+          'role': 'user',
+          'content':
+              '[User attached image: cat.png]\n'
+              '@image:$home/images/upload_cd.png',
+        },
+      ]).single;
+      check(dropped.content).equals('');
+      check(chips(dropped)).deepEquals(['upload_cd.png']);
+    });
+
     // Only Hermes's own attachment paths become chips: a reference the
     // person typed as the last line, and the gateway's delimiter typed in
     // a prompt with no reference before it, stay as written. A prompt
@@ -705,6 +817,8 @@ void main() {
         'What do you see in this image?',
         '## Plan\n- [ ] ferry at nine\n\n```dart\nfinal a = 1;\n```',
         'Mail ana@example.org\n[User sent a note]',
+        // An address is no reference: the delimiter after it is typed.
+        'Mail ana@example.org\n\n--- Attached Context ---\n\nKeep these notes',
       ];
       final read = hermesMessagesToChatMessages([
         for (final (i, text) in typed.indexed)

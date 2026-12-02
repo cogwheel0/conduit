@@ -784,6 +784,22 @@ void main() {
         ),
       ).isNull();
 
+      // A reference the person typed is part of the turn: a turn without
+      // it is another turn, which must not be taken for it.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: [
+            {'id': 1, 'role': 'user', 'content': 'Read\n@file:src/main.dart'},
+            {'id': 2, 'role': 'assistant', 'content': 'Done.'},
+          ],
+          messages: [
+            _message('a', 'user', 'Read'),
+            _message('b', 'assistant', 'Done.'),
+          ],
+          index: 0,
+        ),
+      ).isNull();
+
       // A file sent by reference, and one sent alone, as Hermes stores
       // them: the chat shows them as their words.
       final files = [

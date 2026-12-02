@@ -88,7 +88,15 @@ int? hermesTranscriptUserRowIndex({
   bool samePlace(int message, int row) {
     final content = hermesTranscriptUserContent(transcript[row])!;
     final text = typed(message);
-    final bare = hermesStoredPromptWithoutReferences(content.text);
+    // Only a turn sent with files has references Hermes added for them: in
+    // any other, a reference is the person's and part of the turn.
+    final shown = messages[message];
+    final bare = hermesStoredPromptWithoutReferences(
+      content.text,
+      pathReferences:
+          (shown.files?.isNotEmpty ?? false) ||
+          (shown.attachmentIds?.isNotEmpty ?? false),
+    );
     if (text.isEmpty) {
       return content.hasImages || content.text.isEmpty || bare.isEmpty;
     }
@@ -143,10 +151,15 @@ int? hermesTranscriptUserRowIndex({
 
 /// A stored user prompt without what Hermes adds to the typed text: what
 /// [splitHermesStoredPrompt] takes off, the `[User attached …]` /
-/// `[User sent …]` lines of attached files, the untrusted-reference blocks
-/// of local documents, which follow the text, and the references to files
-/// by path after it, wherever they point.
-String hermesStoredPromptWithoutReferences(String stored) {
+/// `[User sent …]` lines of attached files, and the untrusted-reference
+/// blocks of local documents, which follow the text. With [pathReferences],
+/// for a turn known to have been sent with files, also the references to
+/// files by path after the text, wherever they point: a gateway may stage
+/// a file where [splitHermesStoredPrompt] does not look.
+String hermesStoredPromptWithoutReferences(
+  String stored, {
+  bool pathReferences = false,
+}) {
   var text = splitHermesStoredPrompt(stored).text;
   for (final marker in const [
     _kHermesReferencePreamble,
@@ -159,7 +172,8 @@ String hermesStoredPromptWithoutReferences(String stored) {
     for (final line in text.split('\n'))
       if (!_kHermesAttachmentLine.hasMatch(line.trim())) line,
   ];
-  while (lines.isNotEmpty &&
+  while (pathReferences &&
+      lines.isNotEmpty &&
       (lines.last.trim().isEmpty ||
           isHermesPathReferenceLine(lines.last.trim()))) {
     lines.removeLast();

@@ -1139,12 +1139,15 @@ List<ChatMessage> keepHermesMessageIds(
 const String kHermesFilesOnlyPrompt = '[User attached a file]';
 
 /// [read] with what [known], the same question as sent, holds of the files
-/// sent with it, when it holds any.
+/// sent with it, when the read shows those files: Hermes's record keeps no
+/// file's own name or picture, but another device may have put a turn of
+/// the same words and other files, or none, in this one's place.
 ChatMessage _hermesQuestionAsSent(ChatMessage read, ChatMessage known) {
   if ((known.files?.isEmpty ?? true) &&
       (known.attachmentIds?.isEmpty ?? true)) {
     return read;
   }
+  if (!_hermesSameFiles(read, known)) return read;
   return read.copyWith(
     content: known.content,
     files: known.files,
@@ -1152,13 +1155,73 @@ ChatMessage _hermesQuestionAsSent(ChatMessage read, ChatMessage known) {
   );
 }
 
+/// Whether what [read] shows of its files can be [known]'s files. Files
+/// are told by name, as the gateway stages them under their own names (a
+/// name it already holds gets a number); pictures, which it renames, and a
+/// PDF's pages only by how many there are. A read that kept more text than
+/// was typed (a reference to a file staged where
+/// [splitHermesStoredPrompt] does not look, a PDF's own text) has its
+/// files there, and nothing to compare.
+bool _hermesSameFiles(ChatMessage read, ChatMessage known) {
+  final shown = read.files ?? const <Map<String, dynamic>>[];
+  if (read.content.trim() != known.content.trim()) {
+    return shown.isNotEmpty || read.content.trim().isNotEmpty;
+  }
+  final sent = known.files ?? const <Map<String, dynamic>>[];
+  if (shown.isEmpty) return sent.isEmpty;
+  bool isPage(Map<String, dynamic> file) =>
+      _hermesPdfPageName.hasMatch('${file['name'] ?? ''}');
+  bool isPicture(Map<String, dynamic> file) {
+    final type = file['content_type'];
+    return file['type'] == 'image' ||
+        (type is String && type.toLowerCase().startsWith('image/'));
+  }
+
+  // A legacy gateway shows a PDF as its pages.
+  final asPages = shown.any(isPage) && sent.any(_isHermesPdfFile);
+  List<String> names(Iterable<Map<String, dynamic>> files) => [
+    for (final file in files)
+      if (!isPicture(file) &&
+          !isPage(file) &&
+          !(asPages && _isHermesPdfFile(file)))
+        _hermesStagedNameKey('${file['name'] ?? ''}'),
+  ]..sort();
+  int pictures(Iterable<Map<String, dynamic>> files) =>
+      files.where((file) => isPicture(file) && !isPage(file)).length;
+  final sentNames = names(sent);
+  final shownNames = names(shown);
+  if (sentNames.length != shownNames.length) return false;
+  for (var i = 0; i < sentNames.length; i++) {
+    if (sentNames[i] != shownNames[i]) return false;
+  }
+  final sentPictures = sent.isEmpty
+      ? known.attachmentIds?.length ?? 0
+      : pictures(sent);
+  return sentPictures == pictures(shown);
+}
+
+/// `pdf.attach`'s name for a rendered page.
+final RegExp _hermesPdfPageName = RegExp(r'^pdf_p\d+_');
+
+/// [name] as two stagings of one file compare: its letters and digits,
+/// without the number the gateway adds to a name it already holds.
+String _hermesStagedNameKey(String name) {
+  final dot = name.lastIndexOf('.');
+  final stem = dot <= 0 ? name : name.substring(0, dot);
+  final extension = dot <= 0 ? '' : name.substring(dot);
+  return '${stem.replaceFirst(RegExp(r'-\d+$'), '')}$extension'
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9.]'), '');
+}
+
 /// Whether [read], a question as [hermesMessagesToChatMessages] reads it,
 /// is [known]. A question sent with files reads as its words
 /// ([splitHermesStoredPrompt]) unless a file's reference points outside
 /// the gateway's own folders, which is still a reference
-/// ([hermesStoredPromptWithoutReferences]). A legacy gateway that renders
-/// a PDF's pages adds the PDF's text after the words (or in their place),
-/// then the pages' `@image:` lines.
+/// ([hermesStoredPromptWithoutReferences]). Words that are one of the
+/// gateway's stand-ins for none read as none. A legacy gateway that
+/// renders a PDF's pages adds the PDF's text after the words (or in their
+/// place), then the pages.
 bool _hermesSameQuestion(ChatMessage read, ChatMessage known) {
   final stored = read.content.trim();
   final typed = known.content.trim();
@@ -1167,11 +1230,24 @@ bool _hermesSameQuestion(ChatMessage read, ChatMessage known) {
   final withFiles =
       files.isNotEmpty || (known.attachmentIds?.isNotEmpty ?? false);
   if (!withFiles) return false;
-  if (hermesStoredPromptWithoutReferences(stored) == typed) return true;
+  if (hermesStoredPromptWithoutReferences(stored, pathReferences: true) ==
+      typed) {
+    return true;
+  }
+  final attached =
+      (read.files?.isNotEmpty ?? false) ||
+      (read.attachmentIds?.isNotEmpty ?? false);
+  if (stored.isEmpty &&
+      attached &&
+      (typed == kHermesDefaultImageCaption || typed == kHermesFilesOnlyPrompt)) {
+    return true;
+  }
   if (!files.any(_isHermesPdfFile)) return false;
-  return typed.isEmpty
-      ? stored.split('\n').any((line) => line.trim().startsWith('@image:'))
-      : stored.startsWith('$typed\n');
+  if (typed.isNotEmpty) return stored.startsWith('$typed\n');
+  // The pages read as files, or stay as lines when staged where
+  // [splitHermesStoredPrompt] does not look.
+  return attached ||
+      stored.split('\n').any((line) => line.trim().startsWith('@image:'));
 }
 
 bool _isHermesPdfFile(Map<String, dynamic> file) {
