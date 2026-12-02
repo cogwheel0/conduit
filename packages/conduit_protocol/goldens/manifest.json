@@ -46,6 +46,7 @@
   "appleReportToolCall": "AppleReport",
   "appleToolDefinition": "AppleToolDefinition",
   "archivedVisibility": "ArchivedVisibility",
+  "artifactDto": "ArtifactDto",
   "attachmentAvailability": "AttachmentAvailability",
   "authSnapshotConnectionIssue": "AuthSnapshot",
   "authSnapshotError": "AuthSnapshot",

@@ -3285,6 +3285,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       chatId: turn.chatId,
       messageId: id,
       blocks: companion.lastBlocks,
+      artifacts: MessageBlocks.artifacts(companion.text),
     );
   }
 
@@ -3786,6 +3787,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       chatId: turn.chatId,
       messageId: turn.messageId,
       blocks: turn.lastBlocks,
+      artifacts: MessageBlocks.artifacts(turn.text),
       // The checklist as the turn left it, once it has one.
       tasks: metadata?.containsKey(kOpenWebUiTasksMetadataKey) ?? false
           ? chatTaskDtos(metadata)

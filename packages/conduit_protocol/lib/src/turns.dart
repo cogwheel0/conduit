@@ -269,6 +269,10 @@ abstract class TurnBlocks with _$TurnBlocks {
     /// The answer's blocks, in order (see [MessageBlockKind]).
     @Default(<MessageBlockDto>[]) List<MessageBlockDto> blocks,
 
+    /// The answer's artifacts so far ([ChatMessageDto.artifacts]): a block
+    /// counts once its closing fence has come.
+    @Default(<ArtifactDto>[]) List<ArtifactDto> artifacts,
+
     /// The chat's task checklist as the turn left it ([ChatDetail.tasks]);
     /// null when the turn has not touched it.
     List<ChatTaskDto>? tasks,

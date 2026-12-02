@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_markdown/conduit_markdown.dart' as md;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -286,6 +287,38 @@ void main() {
           .blocks,
       answer.blocks,
     );
+  });
+
+  test('an answer\'s artifacts come with its frames once a block is closed, '
+      'and chats.get carries them too', () async {
+    provider.answerTail = '\n\n```html\n<p>Tide chart</p>\n```';
+    addTearDown(() => provider.answerTail = '');
+    open('chat-window');
+    final accepted = await turns.send(
+      SendTurn(model: model, text: 'Chart the tide?', toolIds: [toolId]),
+    );
+    subscribeWindow(events, turns, 'chat-window', <String>[accepted.chatId]);
+    await until(() => ended('chat-window', accepted.assistantMessageId));
+    await until(() => turns.activeChatIds.isEmpty);
+
+    final page = ArtifactDto(
+      kind: ArtifactKindDto.html,
+      content: md.artifactPage((html: '<p>Tide chart</p>', css: '', js: '')),
+    );
+    final seen = frames('chat-window');
+    expect(seen.last.artifacts, [page]);
+    // The block opened a word before it closed: no frame showed it half.
+    for (final frame in seen) {
+      expect(frame.artifacts, anyOf(isEmpty, [page]));
+    }
+
+    final detail = (await chats.get(accepted.chatId))!;
+    final question = detail.messages.firstWhere((m) => m.role == 'user');
+    final answer = detail.messages.firstWhere(
+      (m) => m.id == accepted.assistantMessageId,
+    );
+    expect(question.artifacts, isEmpty);
+    expect(answer.artifacts, [page]);
   });
 
   test('a failed turn tells every window, with its code', () async {

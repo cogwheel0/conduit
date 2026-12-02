@@ -2385,6 +2385,9 @@ final class ChatsService {
             blocks: assistant
                 ? blocks.forVersion(message, version)
                 : const <MessageBlockDto>[],
+            artifacts: assistant
+                ? MessageBlocks.artifacts(version.content)
+                : const <ArtifactDto>[],
             slot: compared ? (version.modelIdx ?? 0) : null,
             merged: _mergedText(version.merged),
             streaming: unfinished.contains(version.id),
@@ -2404,6 +2407,9 @@ final class ChatsService {
       },
       files: chatFileDtos(message.files),
       blocks: blocks.forMessage(message),
+      artifacts: assistant
+          ? MessageBlocks.artifacts(message.content)
+          : const <ArtifactDto>[],
       parentId: message.metadata?['parentId']?.toString(),
       slot: compared ? message.modelSlot : null,
       merged: merged == null || merged.isEmpty ? null : merged,

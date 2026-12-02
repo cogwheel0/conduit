@@ -201,6 +201,10 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     /// [MessageBlockKind] gives. Empty for the user's messages.
     @Default(<MessageBlockDto>[]) List<MessageBlockDto> blocks,
 
+    /// An assistant message's artifacts, in order; empty for the user's
+    /// messages and for answers without any.
+    @Default(<ArtifactDto>[]) List<ArtifactDto> artifacts,
+
     /// The message this one answers or follows; null for the first.
     String? parentId,
 
@@ -375,6 +379,9 @@ abstract class ChatMessageVersionDto with _$ChatMessageVersionDto {
     /// This answer, ready to draw, as [ChatMessageDto.blocks]. A version
     /// keeps no status timeline.
     @Default(<MessageBlockDto>[]) List<MessageBlockDto> blocks,
+
+    /// This answer's artifacts, as [ChatMessageDto.artifacts].
+    @Default(<ArtifactDto>[]) List<ArtifactDto> artifacts,
 
     /// Its model column, as [ChatMessageDto.slot].
     int? slot,
