@@ -19,6 +19,7 @@ pub mod folder_settings;
 pub mod forms;
 pub mod hermes;
 pub mod hermes_cards;
+pub mod hermes_checkpoints_sheet;
 pub mod hermes_connection;
 pub mod hermes_context_sheet;
 pub mod hermes_diff_sheet;

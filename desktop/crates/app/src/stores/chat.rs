@@ -1316,6 +1316,14 @@ impl ChatStore {
             },
             Err(e) => {
                 log::warn!("chats.get: {e}");
+                // A Hermes chat whose history may have changed on the
+                // gateway, which could not be read: what it showed before is
+                // not shown as current.
+                if e.args.get("reason").map(String::as_str) == Some("staleNotRead")
+                    && let Some(detail) = self.detail.as_mut()
+                {
+                    detail.messages.clear();
+                }
                 cx.emit(ChatStoreEvent::Failed {
                     action: ChatAction::Load,
                     error: e.to_string(),
@@ -3679,6 +3687,42 @@ mod tests {
         store.read_with(cx, |s, _| {
             assert!(s.prompt.is_none(), "the answered card came back")
         });
+    }
+
+    /// A Hermes chat whose history may have changed on the gateway and
+    /// could not be read again (`reason: staleNotRead`) shows none of what
+    /// it showed before; any other failed read keeps it.
+    #[gpui_kit::test]
+    fn a_stale_chat_that_could_not_be_read_shows_nothing_of_before(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(chat(
+            "c1",
+            vec![message("m1", "user", "Draft the harbour notice")],
+        ));
+        let (store, _) = open(&daemon, "c1", cx);
+        let shown = |store: &Entity<ChatStore>, cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| s.messages().len())
+        };
+        assert_eq!(shown(&store, cx), 1);
+
+        daemon.on::<methods::ChatsGet>(|_| {
+            Err(conduit_daemon::RpcError::new(
+                conduit_protocol::ErrorCode::ConnectionFailed,
+            ))
+        });
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        assert_eq!(shown(&store, cx), 1);
+
+        daemon.on::<methods::ChatsGet>(|_| {
+            let mut e =
+                conduit_daemon::RpcError::new(conduit_protocol::ErrorCode::ConnectionFailed);
+            e.args.insert("reason".into(), "staleNotRead".into());
+            Err(e)
+        });
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        assert_eq!(shown(&store, cx), 0);
     }
 
     #[gpui_kit::test]

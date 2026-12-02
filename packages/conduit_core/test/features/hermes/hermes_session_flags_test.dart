@@ -7,6 +7,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
+import 'package:conduit_core/features/hermes/models/hermes_session_tools.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
@@ -1203,6 +1204,191 @@ void main() {
           hermesSetAsideScope(config(profile: 'research')),
         ),
       ).isEmpty();
+    });
+  });
+
+  group('read state', () {
+    test('a row says unread only where the gateway keeps read state', () {
+      bool? unread(Map<String, Object?> row) =>
+          HermesSessionSummary.fromJson({'id': 'local-1', ...row})!.unread;
+      check(unread({'unread': true})).equals(true);
+      check(unread({'unread': false})).equals(false);
+      check(unread({})).isNull();
+    });
+
+    test('Mark as Read is kept on the gateway, fenced like the other '
+        'flags, and the list follows', () async {
+      final routes = _Routes({
+        'GET /api/sessions': (_) => (
+          200,
+          {
+            'sessions': [
+              {'id': 'local-1', 'title': 'Ferry times', 'unread': true},
+            ],
+          },
+        ),
+        'GET /api/sessions/local-1/mutation-snapshot': (_) => (
+          200,
+          {'exists': true, 'runtime_revision': 4, 'runtime_generation': 2},
+        ),
+      });
+      final container = _container(_desktop(routes));
+      final session = (await container.read(
+        hermesSessionsProvider.future,
+      )).single;
+
+      await container
+          .read(hermesSessionsProvider.notifier)
+          .setUnread(session, false);
+
+      final body = routes.called('PATCH', '/api/sessions/local-1').single.body
+          as Map;
+      check(body['unread']).equals(false);
+      check(body['expected_revision']).equals(4);
+      check(body.containsKey('pinned')).isFalse();
+      check(
+        container.read(hermesSessionsProvider).value!.single.unread,
+      ).equals(false);
+    });
+
+    test('a server that keeps no read state is not asked', () async {
+      final routes = _Routes();
+      final container = _container(_desktop(routes));
+      await check(
+        container
+            .read(hermesSessionsProvider.notifier)
+            .setUnread(
+              const HermesSessionSummary(id: 'local-1', title: 'Ferry'),
+              false,
+            ),
+      ).throws<StateError>();
+      check(routes.called('PATCH', '/api/sessions/local-1')).isEmpty();
+    });
+  });
+
+  group('search', () {
+    test('asks the gateway, one hit per conversation', () async {
+      final routes = _Routes({
+        'GET /api/sessions/search': (_) => (
+          200,
+          {
+            'results': [
+              {
+                'session_id': 'tip-2',
+                'lineage_root': 'root-1',
+                'title': 'Ferry times',
+                'snippet': 'the >>>ferry<<< leaves at nine',
+                'last_active': 1764498000,
+              },
+              {'session_id': 'tip-2', 'snippet': 'again'},
+              {'snippet': 'no id'},
+            ],
+          },
+        ),
+      });
+
+      final hits = await _desktop(routes).searchSessions('  ferry ');
+
+      check(hits.map((h) => (h.sessionId, h.snippet))).deepEquals([
+        ('tip-2', 'the \u2068ferry\u2069 leaves at nine'),
+      ]);
+      final asked = routes.called('GET', '/api/sessions/search').single;
+      check(asked.query['q']).equals('ferry');
+      check(asked.query['limit']).equals('20');
+    });
+
+    test('a gateway without it says search is not there', () async {
+      final routes = _Routes({
+        'GET /api/sessions/search': (_) => (404, {'detail': 'Not Found'}),
+      });
+      await check(
+        _desktop(routes).searchSessions('ferry'),
+      ).throws<HermesSessionSearchUnavailable>();
+    });
+  });
+
+  group('export', () {
+    test('writes the session and every message, oldest first, as Hermes '
+        'Desktop exports them', () async {
+      final messages = [
+        for (var i = 0; i < 3; i++)
+          {
+            'id': i + 1,
+            'role': i.isEven ? 'user' : 'assistant',
+            'content': 'Synthetic line $i',
+          },
+      ];
+      final routes = _Routes({
+        'GET /api/sessions/local-1': (_) => (
+          200,
+          {'id': 'local-1', 'title': 'Ferry times', 'source': 'desktop'},
+        ),
+        'GET /api/sessions/local-1/messages': (options) {
+          final offset = int.parse(options.uri.queryParameters['offset']!);
+          final limit = int.parse(options.uri.queryParameters['limit']!);
+          return (
+            200,
+            {'messages': messages.skip(offset).take(limit).toList()},
+          );
+        },
+      });
+
+      final file = jsonDecode(
+        await _desktop(
+          routes,
+        ).exportSession('local-1', now: DateTime.utc(2026, 11, 30, 12)),
+      ) as Map;
+
+      check(file['exported_at']).equals('2026-11-30T12:00:00.000Z');
+      check(file['session_id']).equals('local-1');
+      check(file['title']).equals('Ferry times');
+      check((file['session'] as Map)['source']).equals('desktop');
+      check(file['message_count']).equals(3);
+      check(file['messages'] as List).deepEquals(messages);
+      final read = routes.called('GET', '/api/sessions/local-1/messages').first;
+      check(read.query['order']).equals('oldest');
+      check(read.query['include_compacted']).equals('true');
+    });
+
+    test('pages of large tool outputs shrink until each fits', () async {
+      // Three fit in the transport's limit; twenty-five do not.
+      final output = 'x' * 600000;
+      final messages = [
+        for (var i = 0; i < 5; i++)
+          {'id': i + 1, 'role': 'tool', 'content': output},
+      ];
+      final routes = _Routes({
+        'GET /api/sessions/local-1/messages': (options) {
+          final offset = int.parse(options.uri.queryParameters['offset']!);
+          final limit = int.parse(options.uri.queryParameters['limit']!);
+          return (
+            200,
+            {'messages': messages.skip(offset).take(limit).toList()},
+          );
+        },
+      });
+
+      final file =
+          jsonDecode(await _desktop(routes).exportSession('local-1')) as Map;
+
+      check(file['message_count']).equals(5);
+    });
+
+    /// A page answered 200 without a list of messages (null, or rows that
+    /// are not messages) fails the export, never read as the last page.
+    test('a page that is not a list of messages fails the export', () async {
+      for (final page in <Object?>[
+        {'messages': null},
+        {
+          'messages': ['Synthetic line'],
+        },
+      ]) {
+        final routes = _Routes({
+          'GET /api/sessions/local-1/messages': (_) => (200, page),
+        });
+        await check(_desktop(routes).exportSession('local-1'))
+            .throws<StateError>();
+      }
     });
   });
 }

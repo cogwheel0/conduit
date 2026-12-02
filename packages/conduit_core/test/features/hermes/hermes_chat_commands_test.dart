@@ -238,6 +238,13 @@ void main() {
           name: 'status',
           description: 'Show session status',
         ),
+        // Opens the chat's checkpoints.
+        const HermesSlashCommand(
+          name: 'rollback',
+          description: 'List or restore filesystem checkpoints',
+          action: HermesSlashAction.rollback,
+          argumentMode: 'text',
+        ),
         const HermesSlashCommand(
           name: 'harbour-notice',
           description: 'Drafts a harbour notice',
@@ -277,6 +284,7 @@ void main() {
         'btw',
         'bg',
         'status',
+        'rollback',
         'harbour-notice',
         'packing-list',
         'tide-tables',

@@ -716,6 +716,47 @@ void main() {
       check(events.last).isA<HermesRunDone>();
     });
 
+    /// Ordering: the socket drops mid-turn; the reconnect asks for the
+    /// prompt's receipt, and the socket drops again under that request.
+    /// Another pass follows, as for a drop anywhere else in the pass: it
+    /// resumes and asks again, and the turn ends by the receipt it gets,
+    /// not with "could not say".
+    test('a socket that drops again during the receipt is reconciled again',
+        () async {
+      var dropped = false;
+      var resumesAfterDrop = 0;
+      var receipts = 0;
+      gateway.handler = (method, params) {
+        if (method == 'session.resume' && dropped) {
+          resumesAfterDrop++;
+          return {...gateway.snapshot('local-1'), 'running': true};
+        }
+        if (method == 'prompt.receipt') {
+          if (++receipts == 1) {
+            scheduleMicrotask(
+              () => gateway.incoming.addError(StateError('gone again')),
+            );
+            return _Authority.silent;
+          }
+          // Hermes answers only on a session resumed since the second drop.
+          if (resumesAfterDrop < 2) {
+            throw const _Refusal(-32000, 'storage_unavailable');
+          }
+          return {'admission_id': params['admission_id'], 'status': 'terminal'};
+        }
+        return gateway.defaults(method, params);
+      };
+      final events = await stream(() {
+        gateway.event('message.start', {}, admission: 'adm-1');
+        dropped = true;
+        gateway.incoming.addError(StateError('gone'));
+      });
+
+      check(resumesAfterDrop).isGreaterOrEqual(2);
+      check(events.whereType<HermesRunError>()).isEmpty();
+      check(events.last).isA<HermesRunDone>();
+    });
+
     // A receipt Hermes cannot give left the turn open for good: the idle of
     // the prompt running ahead cannot end it.
     test('a receipt Hermes cannot give is asked again, then reported',

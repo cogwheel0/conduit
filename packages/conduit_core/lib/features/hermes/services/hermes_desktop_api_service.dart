@@ -31,6 +31,7 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
+import 'package:conduit_core/features/hermes/models/hermes_session_tools.dart';
 import 'package:conduit_core/features/hermes/models/hermes_side_task.dart';
 import 'package:conduit_core/features/hermes/models/hermes_slash_command.dart';
 import 'package:conduit_core/features/hermes/models/hermes_todo.dart';
@@ -60,6 +61,7 @@ part 'hermes_desktop_live_runtime.dart';
 part 'hermes_desktop_raw_rest.dart';
 part 'hermes_desktop_rooms.dart';
 part 'hermes_desktop_session_titles.dart';
+part 'hermes_desktop_session_tools.dart';
 part 'hermes_desktop_todos.dart';
 part 'hermes_desktop_turn_runtime.dart';
 part 'hermes_desktop_working_directories.dart';
@@ -212,6 +214,42 @@ Future<List<Map<String, dynamic>>> loadHermesDesktopTranscriptPages(
     );
   }
   return messages;
+}
+
+/// Each session's last usable transcript. Forgetting one ([remove],
+/// [clear]) also fences the reads already out: what one that began before
+/// read may hold turns since taken off, so it is never kept, nor preferred
+/// to a later read ([markOf]).
+final class _LastTranscripts
+    extends MapBase<String, List<Map<String, dynamic>>> {
+  final Map<String, List<Map<String, dynamic>>> _rows = {};
+  final Map<String, int> _forgotten = {};
+  var _cleared = 0;
+
+  /// Unchanged for as long as nothing forgets [id]'s transcript.
+  (int, int) markOf(String id) => (_cleared, _forgotten[id] ?? 0);
+
+  @override
+  List<Map<String, dynamic>>? operator [](Object? key) => _rows[key];
+
+  @override
+  void operator []=(String key, List<Map<String, dynamic>> value) =>
+      _rows[key] = value;
+
+  @override
+  Iterable<String> get keys => _rows.keys;
+
+  @override
+  List<Map<String, dynamic>>? remove(Object? key) {
+    if (key is String) _forgotten[key] = (_forgotten[key] ?? 0) + 1;
+    return _rows.remove(key);
+  }
+
+  @override
+  void clear() {
+    _cleared++;
+    _rows.clear();
+  }
 }
 
 @visibleForTesting
@@ -375,7 +413,7 @@ final class HermesDesktopApiService
   final Map<String, HermesSessionBinding> _bindings = {};
   final Map<String, int> _bindingSocketGenerations = {};
   final Set<String> _freshSessionIds = {};
-  final Map<String, List<Map<String, dynamic>>> _lastTranscripts = {};
+  final _LastTranscripts _lastTranscripts = _LastTranscripts();
 
   /// Chats whose next transcript may be shorter than the one shown.
   final Set<String> _shortenedTranscripts = {};
@@ -665,11 +703,13 @@ final class HermesDesktopApiService
     bool? pinned,
     bool? archived,
     bool? hidden,
+    bool? unread,
   }) => _runtimeSetSessionFlags(
     id,
     pinned: pinned,
     archived: archived,
     hidden: hidden,
+    unread: unread,
   );
   @override
   Future<List<Map<String, dynamic>>?> listArchivedSessions() =>

@@ -20,7 +20,7 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
-    show undoLastHermesTurn;
+    show resendEditedUserMessage, undoLastHermesTurn;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
@@ -2430,6 +2430,34 @@ void main() {
       await check(undoLastHermesTurn(container)).throws<StateError>();
       check(gateway.calls('session.undo')).isEmpty();
       check(container.read(chatMessagesProvider)).length.equals(4);
+    });
+  });
+  group('Edit, as a window sends it', () {
+    // The desktop's Edit is `turns.edit`, which runs the phone's own
+    // resendEditedUserMessage in the chat's scope.
+    test('cuts a Hermes chat before the edited turn and sends the new text '
+        'in its place', () async {
+      final gateway = _Gateway();
+      gateway.handler = (method, params) {
+        if (method == 'prompt.submit') scheduleMicrotask(gateway.finishTurn);
+        return null;
+      };
+      final container = await _turnContainer(
+        _service(gateway, _Rest(_transcript)),
+        _chat,
+      );
+
+      final sent = await resendEditedUserMessage(
+        container,
+        messageId: 'u2',
+        newText: 'And snacks?',
+      );
+
+      check(sent).isTrue();
+      final submit = gateway.calls('prompt.submit').single;
+      check(submit['text']).equals('And snacks?');
+      check(submit['truncate_before_row_id']).equals(15);
+      check(gateway.calls('session.undo')).isEmpty();
     });
   });
 }

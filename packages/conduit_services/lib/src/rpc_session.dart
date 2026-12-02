@@ -364,19 +364,31 @@ class RpcSession {
     final namespace = HostNamespace.values
         .where((n) => spec.name.startsWith('${n.name}.'))
         .firstOrNull;
-    registerSpecMethod<P, R>(_peer, spec, (params) {
-      if (!beforeHandshake) _requireHandshake();
-      // Refused exactly when the capabilities say so: one list, read here.
-      if (namespace != null &&
-          _system.capabilities.notOffered.contains(namespace)) {
-        throw RpcError(
-          code: ConduitErrorCodes.unsupported,
-          args: <String, String>{'namespace': namespace.name},
-          debugMessage: '${namespace.name}.* is not offered by this host',
-        );
-      }
-      return handler(params);
-    });
+    registerSpecMethod<P, R>(
+      _peer,
+      spec,
+      (params) {
+        if (!beforeHandshake) _requireHandshake();
+        // Refused exactly when the capabilities say so: one list, read here.
+        if (namespace != null &&
+            _system.capabilities.notOffered.contains(namespace)) {
+          throw RpcError(
+            code: ConduitErrorCodes.unsupported,
+            args: <String, String>{'namespace': namespace.name},
+            debugMessage: '${namespace.name}.* is not offered by this host',
+          );
+        }
+        return handler(params);
+      },
+      // The window is told only the error's text; the trace stays here.
+      onUnexpected: (error, stack) => DebugLogger.error(
+        'handler-failed',
+        scope: 'daemon/rpc',
+        error: error,
+        stackTrace: stack,
+        data: {'method': spec.name},
+      ),
+    );
   }
 
   void _register() {
@@ -1299,6 +1311,22 @@ class RpcSession {
       (p) => _requireHermes().continueChat(p),
     );
     _on(ConduitMethodSpecs.hermesHiddenList, (_) => _requireHermes().hidden());
+    _on(
+      ConduitMethodSpecs.hermesSessionsSearch,
+      (p) => _requireHermes().search(p),
+    );
+    _on(
+      ConduitMethodSpecs.hermesRollbackList,
+      (p) => _requireHermes().checkpoints(p),
+    );
+    _on(
+      ConduitMethodSpecs.hermesRollbackDiff,
+      (p) => _requireHermes().checkpointDiff(p),
+    );
+    _on(
+      ConduitMethodSpecs.hermesRollbackRestore,
+      (p) => _requireTurns().restoreHermesCheckpoint(p),
+    );
     _on(
       ConduitMethodSpecs.hermesHistoryBranch,
       (p) => _requireTurns().branchHermes(p),

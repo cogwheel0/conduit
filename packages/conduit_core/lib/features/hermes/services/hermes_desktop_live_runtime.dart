@@ -519,6 +519,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     CancelToken? cancelToken,
     bool current = false,
   }) async {
+    final mark = _lastTranscripts.markOf(id);
     // Hermes persists session.create lazily; resume fails until the first prompt.
     if (_freshSessionIds.contains(id) &&
         _bindings.containsKey(id) &&
@@ -610,6 +611,9 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     // A failed resume left the connection state at "synchronizing"; the
     // transcript is loaded, and no turn is known to be running.
     if (binding == null) _emitTurnState(HermesDesktopTurnState.idle);
+    // Forgotten while this read was out (a restore or an undo took turns
+    // off): returned to its caller, never kept for the next read.
+    if (_lastTranscripts.markOf(id) != mark) return messages;
     final usable = current
         ? messages
         : preferLastUsableHermesTranscript(
@@ -746,11 +750,13 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     bool? pinned,
     bool? archived,
     bool? hidden,
+    bool? unread,
   }) async {
     final flags = <String, Object?>{
       'pinned': ?pinned,
       'archived': ?archived,
       'hidden': ?hidden,
+      'unread': ?unread,
     };
     if (flags.isEmpty) return;
     await _fencedSessionWrite(
@@ -971,6 +977,25 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
 
   Future<bool> _runtimeUndoLastTurn(String id, {int? rowId}) async {
     final binding = await _resume(id);
+    try {
+      return await _undoLastTurnOf(binding, id, rowId: rowId);
+    } on HermesDesktopRpcException catch (error) {
+      // Sent, with no answer back: it may have taken the turn off. A read
+      // of the session out meanwhile is not kept.
+      if (error.deliveryAmbiguous) {
+        _lastTranscripts
+          ..remove(id)
+          ..remove(binding.storedId);
+      }
+      rethrow;
+    }
+  }
+
+  Future<bool> _undoLastTurnOf(
+    HermesSessionBinding binding,
+    String id, {
+    int? rowId,
+  }) async {
     _lastTranscripts
       ..remove(id)
       ..remove(binding.storedId);

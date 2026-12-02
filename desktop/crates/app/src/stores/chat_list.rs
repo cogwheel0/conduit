@@ -28,10 +28,11 @@ use std::time::Duration;
 
 use conduit_daemon::{RpcError, RpcMethod};
 use conduit_protocol::{
-    ArchivedVisibility, BulkChatAction, BulkChats, ChatList, ChatRef, ChatSearchQuery,
-    ChatSearchResults, ChatShare, ChatSummary, ChatTree, ChatView, CreateFolder, Event, FolderRef,
-    FolderSummary, ModelListQuery, ModelSummary, MoveChat, NoParams, RenameChat, RenameFolder,
-    SetChatFlag, SharedChatList, ShownChat, SyncState, TagList, events, methods,
+    ArchivedVisibility, BulkChatAction, BulkChats, ChatList, ChatRef, ChatSearchHit,
+    ChatSearchQuery, ChatSearchResults, ChatShare, ChatSummary, ChatTree, ChatView, CreateFolder,
+    Event, FolderRef, FolderSummary, HermesSessionSearch, HermesSessionSearchResults,
+    ModelListQuery, ModelSummary, MoveChat, NoParams, RenameChat, RenameFolder, SetChatFlag,
+    SharedChatList, ShownChat, SyncState, TagList, events, methods,
 };
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
@@ -48,6 +49,45 @@ use crate::views::sidebar_model::{
 pub const SEARCH_DEBOUNCE: Duration = Duration::from_millis(200);
 /// How many hits sidebar search asks for.
 pub const SEARCH_LIMIT: i64 = 50;
+
+/// The most Hermes sessions a search lists (the gateway's own default).
+pub const HERMES_SEARCH_LIMIT: i64 = 20;
+
+/// What a search shows of the parts that have answered: the account's
+/// hits, then the Hermes sessions found, as chats to open
+/// (`local:hermes_<session>`). Nothing until the account has answered;
+/// with its search failed, the sessions found still show.
+fn merged_search(
+    account: &Option<Result<ChatSearchResults, RpcError>>,
+    hermes: &Option<Result<HermesSessionSearchResults, RpcError>>,
+) -> Option<Result<ChatSearchResults, RpcError>> {
+    let hits: Vec<ChatSearchHit> = match hermes {
+        Some(Ok(found)) if found.offered => found
+            .hits
+            .iter()
+            .map(|hit| ChatSearchHit {
+                chat_id: hit.chat_id.clone(),
+                title: hit.title.clone(),
+                snippet: hit.snippet.clone(),
+                updated_at_ms: hit.updated_at_ms.unwrap_or(0),
+            })
+            .collect(),
+        _ => vec![],
+    };
+    match account.as_ref()? {
+        Ok(results) => {
+            let mut results = results.clone();
+            results.hits.extend(hits);
+            Some(Ok(results))
+        }
+        Err(_) if !hits.is_empty() => Some(Ok(ChatSearchResults {
+            hits,
+            complete: false,
+        })),
+        Err(_) if hermes.is_none() => None,
+        Err(e) => Some(Err(e.clone())),
+    }
+}
 
 /// A chat's read as the app quits ([`ChatListStore::mark_left_on_quit`]).
 pub type QuitRead = futures::future::BoxFuture<'static, Result<(), RpcError>>;
@@ -125,6 +165,16 @@ pub struct ChatListStore {
     pub search_error: Option<RpcError>,
     searched: String,
     pub searching: bool,
+    /// The search in progress, part by part as each answers: the
+    /// account's chats, and the Hermes connection's sessions.
+    search_account: Option<Result<ChatSearchResults, RpcError>>,
+    search_hermes: Option<Result<HermesSessionSearchResults, RpcError>>,
+    /// The Hermes sessions could not be searched (the account's hits still
+    /// show).
+    pub hermes_search_failed: bool,
+    /// The Hermes connection the shown Hermes hits came from
+    /// (`hermes.changed`): another one searches again.
+    hermes_connection: Option<String>,
     /// Bumped whenever anything the sidebar draws from changes.
     revision: u64,
     generation: u64,
@@ -164,6 +214,10 @@ impl ChatListStore {
             search_error: None,
             searched: String::new(),
             searching: false,
+            search_account: None,
+            search_hermes: None,
+            hermes_search_failed: false,
+            hermes_connection: None,
             revision: 0,
             generation: 0,
             account: 0,
@@ -548,6 +602,7 @@ impl ChatListStore {
             self._search = None;
             self.results = None;
             self.search_error = None;
+            self.hermes_search_failed = false;
             self.searched.clear();
             self.searching = false;
         } else {
@@ -562,8 +617,27 @@ impl ChatListStore {
         if trimmed.is_empty() {
             return;
         }
+        // Out again: "No results" waits for its answer.
+        self.searching = true;
         self.search_generation += 1;
         self._search = Some(self.spawn_search(trimmed, None, cx));
+    }
+
+    /// `hermes.changed`: another Hermes connection in use searches again,
+    /// so no hit names the last one's session.
+    pub fn on_hermes_changed(&mut self, connection: Option<String>, cx: &mut Context<Self>) {
+        if connection != self.hermes_connection {
+            self.hermes_connection = connection;
+            if let Some(results) = &mut self.results {
+                results
+                    .hits
+                    .retain(|hit| !crate::stores::areas::is_hermes_chat(&hit.chat_id));
+            }
+        }
+        // Any change of the sessions (a title, a rename) shows in a search
+        // that is up.
+        self.search_again(cx);
+        self.changed(cx);
     }
 
     fn spawn_search(
@@ -573,37 +647,84 @@ impl ChatListStore {
         cx: &mut Context<Self>,
     ) -> Task<()> {
         let generation = self.search_generation;
+        self.search_account = None;
+        self.search_hermes = None;
         let rpc = self.rpc.clone();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if let Some(delay) = delay {
                 cx.background_executor().timer(delay).await;
             }
-            let result = rpc
-                .call::<methods::ChatsSearch>(&ChatSearchQuery {
-                    query: query.clone(),
-                    limit: SEARCH_LIMIT,
+            // The Hermes connection's sessions in the same list: asked at
+            // once, under the same pause, and shown after the account's own
+            // hits; each part shows as it answers, so a slow gateway holds
+            // nothing back.
+            let chats = rpc.call::<methods::ChatsSearch>(&ChatSearchQuery {
+                query: query.clone(),
+                limit: SEARCH_LIMIT,
+            });
+            let hermes = rpc.call::<methods::HermesSessionsSearch>(&HermesSessionSearch {
+                query: query.clone(),
+                limit: HERMES_SEARCH_LIMIT,
+            });
+            let account = {
+                let (this, query) = (this.clone(), query.clone());
+                cx.spawn(async move |cx: &mut AsyncApp| {
+                    let result = chats.await;
+                    this.update(cx, |s, cx| {
+                        s.search_part(generation, &query, Some(result), None, cx)
+                    })
+                    .ok();
                 })
-                .await;
-            this.update(cx, |s, cx| {
-                if s.search_generation != generation {
-                    return;
-                }
-                s.searching = false;
-                match result {
-                    Ok(results) => {
-                        s.results = Some(results);
-                        s.search_error = None;
-                        s.searched = query;
-                    }
-                    Err(e) => {
-                        log::warn!("chats.search: {e}");
-                        s.search_error = Some(e);
-                    }
-                }
-                s.changed(cx);
-            })
-            .ok();
+            };
+            let sessions = cx.spawn(async move |cx: &mut AsyncApp| {
+                let result = hermes.await;
+                this.update(cx, |s, cx| {
+                    s.search_part(generation, &query, None, Some(result), cx)
+                })
+                .ok();
+            });
+            account.await;
+            sessions.await;
         })
+    }
+
+    /// One part of search `generation` answered: what the sidebar shows is
+    /// what has answered so far.
+    fn search_part(
+        &mut self,
+        generation: u64,
+        query: &str,
+        account: Option<Result<ChatSearchResults, RpcError>>,
+        hermes: Option<Result<HermesSessionSearchResults, RpcError>>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.search_generation != generation {
+            return;
+        }
+        if let Some(account) = account {
+            if let Err(e) = &account {
+                log::warn!("chats.search: {e}");
+            }
+            self.search_account = Some(account);
+        }
+        if let Some(hermes) = hermes {
+            if let Err(e) = &hermes {
+                log::warn!("hermes.sessions.search: {e}");
+            }
+            self.search_hermes = Some(hermes);
+        }
+        self.searching = self.search_account.is_none() || self.search_hermes.is_none();
+        self.hermes_search_failed = matches!(self.search_hermes, Some(Err(_)));
+        match merged_search(&self.search_account, &self.search_hermes) {
+            Some(Ok(results)) => {
+                self.results = Some(results);
+                self.search_error = None;
+                self.searched = query.to_string();
+            }
+            Some(Err(e)) => self.search_error = Some(e),
+            None => {}
+        }
+        self.changed(cx);
     }
 
     // Changes.
@@ -1316,6 +1437,7 @@ pub fn wire(stores: &Stores, cx: &mut App) {
                 events::CHATS_CHANGED,
                 events::SYNC_STATUS,
                 events::MODELS_CHANGED,
+                events::HERMES_CHANGED,
             ],
             vec![],
         )
@@ -1337,6 +1459,11 @@ pub fn wire(stores: &Stores, cx: &mut App) {
                 }
                 Event::ChatsChanged(_) if main(&s, cx) => {
                     s.chat_list.update(cx, |c, cx| c.on_chats_changed(cx))
+                }
+                Event::HermesChanged(changed) if main(&s, cx) => {
+                    let connection = changed.connection.clone();
+                    s.chat_list
+                        .update(cx, |c, cx| c.on_hermes_changed(connection, cx))
                 }
                 Event::SyncStatus(state) => {
                     let state = state.clone();
@@ -1585,6 +1712,126 @@ mod tests {
         store.read_with(cx, |s, _| {
             assert!(!s.is_searching());
             assert!(s.results.is_none());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn search_lists_the_hermes_sessions_found_after_the_accounts_chats(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.on::<methods::ChatsSearch>(|_| {
+            Ok(json!({
+                "hits": [{"chatId": "c1", "title": "Ferry notes", "updatedAtMs": 9}],
+                "complete": true,
+            }))
+        });
+        daemon.on::<methods::HermesSessionsSearch>(|p| {
+            assert_eq!(p["query"], "ferry");
+            Ok(json!({
+                "offered": true,
+                "hits": [{
+                    "sessionId": "s2",
+                    "chatId": "local:hermes_s2",
+                    "title": "Ferry times",
+                    "snippet": "the \u{2068}ferry\u{2069} leaves at nine",
+                    "updatedAtMs": 7,
+                }],
+            }))
+        });
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| s.set_query("ferry", cx));
+        cx.executor().advance_clock(SEARCH_DEBOUNCE);
+        cx.run_until_parked();
+
+        assert_eq!(daemon.calls::<methods::HermesSessionsSearch>().len(), 1);
+        store.read_with(cx, |s, _| {
+            let hits = &s.results.as_ref().unwrap().hits;
+            assert_eq!(
+                hits.iter().map(|h| h.chat_id.as_str()).collect::<Vec<_>>(),
+                ["c1", "local:hermes_s2"]
+            );
+            assert_eq!(hits[1].updated_at_ms, 7);
+        });
+
+        // A gateway that cannot search adds nothing.
+        daemon.on::<methods::HermesSessionsSearch>(|_| Ok(json!({"offered": false})));
+        store.update(cx, |s, cx| s.set_query("ferries", cx));
+        cx.executor().advance_clock(SEARCH_DEBOUNCE);
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            let hits = &s.results.as_ref().unwrap().hits;
+            assert_eq!(hits.len(), 1);
+            assert_eq!(hits[0].chat_id, "c1");
+        });
+    }
+
+    /// The account's hits show while the Hermes sessions are still being
+    /// searched; a failed Hermes search is said, not taken for "nothing";
+    /// another Hermes connection searches again, without the last one's
+    /// sessions.
+    #[gpui_kit::test]
+    fn each_part_of_a_search_shows_as_it_answers(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.on::<methods::ChatsSearch>(|_| Ok(json!({"hits": [], "complete": true})));
+        daemon.on::<methods::HermesSessionsSearch>(|_| {
+            Ok(json!({
+                "offered": true,
+                "hits": [{"sessionId": "s2", "chatId": "local:hermes_s2", "title": "Ferry times"}],
+            }))
+        });
+        let held = daemon.hold::<methods::HermesSessionsSearch>();
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| s.set_query("ferry", cx));
+        cx.executor().advance_clock(SEARCH_DEBOUNCE);
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(
+                s.results.is_some(),
+                "the account's answer waited for Hermes"
+            );
+            assert!(s.searching, "the search ended with Hermes still out");
+        });
+        held.release();
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(!s.searching);
+            assert_eq!(s.results.as_ref().unwrap().hits.len(), 1);
+        });
+
+        // A change on the same connection (a session renamed) searches
+        // again too, and "No results" waits for it.
+        store.update(cx, |s, cx| s.on_hermes_changed(None, cx));
+        store.read_with(cx, |s, _| assert!(s.searching));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesSessionsSearch>().len(), 2);
+
+        // Another Hermes connection: its sessions are searched anew.
+        store.update(cx, |s, cx| s.on_hermes_changed(Some("run:1".into()), cx));
+        cx.run_until_parked();
+        let asked = daemon.calls::<methods::HermesSessionsSearch>().len();
+        daemon.on::<methods::HermesSessionsSearch>(|_| {
+            Err(conduit_daemon::protocol::error(
+                "rpc.connectionFailed",
+                "away",
+            ))
+        });
+        store.update(cx, |s, cx| s.on_hermes_changed(Some("run:2".into()), cx));
+        store.read_with(cx, |s, _| {
+            assert!(
+                s.results.as_ref().unwrap().hits.is_empty(),
+                "the last connection's sessions stayed"
+            );
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::HermesSessionsSearch>().len(),
+            asked + 1
+        );
+        store.read_with(cx, |s, _| {
+            assert!(
+                s.hermes_search_failed,
+                "a failed Hermes search read as none"
+            );
+            assert!(s.results.as_ref().unwrap().hits.is_empty());
         });
     }
 

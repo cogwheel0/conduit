@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.86.0",
+  "protocolVersion": "1.87.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -1665,6 +1665,26 @@
       "name": "hermes.history.branch",
       "params": "HermesBranch",
       "result": "HermesSessionDto"
+    },
+    {
+      "name": "hermes.sessions.search",
+      "params": "HermesSessionSearch",
+      "result": "HermesSessionSearchResults"
+    },
+    {
+      "name": "hermes.rollback.list",
+      "params": "HermesCheckpointsQuery",
+      "result": "HermesCheckpointList"
+    },
+    {
+      "name": "hermes.rollback.diff",
+      "params": "HermesCheckpointRef",
+      "result": "HermesCheckpointDiffDto"
+    },
+    {
+      "name": "hermes.rollback.restore",
+      "params": "HermesCheckpointRef",
+      "result": "HermesCheckpointRestored"
     },
     {
       "name": "hermes.history.undo",

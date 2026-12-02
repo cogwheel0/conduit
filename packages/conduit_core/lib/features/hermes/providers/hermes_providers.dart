@@ -2873,6 +2873,36 @@ class HermesSessionsController
         pinned: hidden && session.pinned ? false : null,
       );
 
+  /// Marks [session] read or [unread] on the gateway, which keeps read
+  /// state for every app that shows the session. Refused for a session whose
+  /// server keeps none ([HermesSessionSummary.unread] is null).
+  Future<void> setUnread(HermesSessionSummary session, bool unread) async {
+    if (session.unread == null) {
+      throw StateError('This Hermes server does not keep read state.');
+    }
+    final configController = ref.read(hermesConfigProvider.notifier);
+    final admission = configController.captureSessionActionAdmission();
+    if (admission == null) {
+      throw StateError('Hermes connection is changing. Try again.');
+    }
+    final service = _service;
+    if (service == null) return;
+    await service.setSessionFlags(session.id, unread: unread);
+    // Another connection since: its list is not this one's.
+    if (!configController.sessionActionAdmissionIsCurrent(admission) ||
+        !identical(ref.read(hermesApiServiceProvider), service)) {
+      return;
+    }
+    final current = state.asData?.value;
+    if (current == null) return;
+    state = AsyncData([
+      for (final candidate in current)
+        candidate.id == session.id
+            ? candidate.copyWith(unread: unread)
+            : candidate,
+    ]);
+  }
+
   Future<void> _setFlags(
     HermesSessionSummary session, {
     bool? pinned,
