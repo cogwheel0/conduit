@@ -1636,7 +1636,7 @@ ProviderContainer _container({
   final container = ProviderContainer(
     overrides: [
       ...extraOverrides,
-      appDatabaseProvider.overrideWith((ref) => db),
+      appDatabaseProvider.overrideWithValue(db),
       activeConversationProvider.overrideWith(() => _SeededActive(active)),
       chatMessagesProvider.overrideWith(_TestMessagesNotifier.new),
       apiServiceProvider.overrideWithValue(api),
@@ -5475,12 +5475,13 @@ void main() {
       const assistantId = 'same-server-assistant-id';
       final dbB = AppDatabase(NativeDatabase.memory());
       addTearDown(dbB.close);
-      await _seedChat(db, chatId, assistantId: assistantId);
+      await _seedChat(db, chatId, assistantId: assistantId, withHistory: true);
       await _seedChat(
         dbB,
         chatId,
         assistantId: assistantId,
         assistantContent: 'B database bytes',
+        withHistory: true,
       );
 
       final releasePost = Completer<void>();
@@ -5521,7 +5522,7 @@ void main() {
         _streamingAssistant(assistantId, 'B is still streaming'),
       ];
       container.updateOverrides([
-        appDatabaseProvider.overrideWith((ref) => dbB),
+        appDatabaseProvider.overrideWithValue(dbB),
         activeConversationProvider.overrideWith(
           () => _SeededActive(
             _conversation(chatId, bMessages, ChatStorageKind.openWebUi),
@@ -5547,6 +5548,7 @@ void main() {
           const PersonalConnectionsAccess.allowed(),
         ),
       ]);
+      check(container.read(appDatabaseProvider)).identicalTo(dbB);
       final bSnapshot = _snapshot(bMessages);
       container
           .read(activeConversationProvider.notifier)
@@ -6054,7 +6056,7 @@ void main() {
       final apiB = _GatedCompletionApi(Completer<void>()..complete());
       final container = ProviderContainer(
         overrides: [
-          appDatabaseProvider.overrideWith((ref) => db),
+          appDatabaseProvider.overrideWithValue(db),
           apiServiceProvider.overrideWithValue(apiA),
         ],
       );
@@ -6067,9 +6069,10 @@ void main() {
           .mark(fromId: 'local-a', toId: 'server-id');
 
       container.updateOverrides([
-        appDatabaseProvider.overrideWith((ref) => dbB),
+        appDatabaseProvider.overrideWithValue(dbB),
         apiServiceProvider.overrideWithValue(apiB),
       ]);
+      check(container.read(appDatabaseProvider)).identicalTo(dbB);
       container
           .read(activeConversationProvider.notifier)
           .set(_conversation('server-id', const [], ChatStorageKind.openWebUi));
