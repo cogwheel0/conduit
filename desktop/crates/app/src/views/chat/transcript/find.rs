@@ -518,6 +518,9 @@ mod tests {
                 read_only: false,
                 summary: ChatSummary {
                     unread: false,
+                    on_device: false,
+                    answering: false,
+                    awaiting_approval: false,
                     read_only: false,
                     id: "c1".into(),
                     title: "A chat".into(),

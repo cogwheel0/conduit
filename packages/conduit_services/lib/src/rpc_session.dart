@@ -795,6 +795,11 @@ class RpcSession {
   void _registerChats() {
     _on(ConduitMethodSpecs.chatsList, (_) => _requireChats().list());
     _on(ConduitMethodSpecs.chatsLoadMore, (_) => _requireChats().loadMore());
+    _on(
+      ConduitMethodSpecs.chatsLoadMoreArchived,
+      (_) => _requireChats().loadMoreArchived(),
+    );
+    _on(ConduitMethodSpecs.chatsRefresh, (_) => _requireChats().refresh());
 
     // A null chat travels as data rather than as an error: opening a chat
     // that was deleted on another device is ordinary.

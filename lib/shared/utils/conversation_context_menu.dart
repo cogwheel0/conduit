@@ -957,12 +957,6 @@ Future<void> _confirmAndDeleteConversation(
   }
 
   final deleteError = l10n.failedToDeleteChat;
-  // Read before deleting: the LibreChat delete closes the chat itself, which
-  // would hide that it was the open one.
-  final initiallyActive = ref.read(activeConversationProvider);
-  final wasActive =
-      initiallyActive != null &&
-      conversationMatchesScopedId(initiallyActive, conversationId);
   try {
     await chat.deleteConversation(
       ref,
@@ -976,18 +970,6 @@ Future<void> _confirmAndDeleteConversation(
       return;
     }
     ConduitHaptics.mediumImpact();
-    // Reset only while the deleted chat is still the one shown, or nothing
-    // is after the delete closed it: another chat opened while the delete
-    // ran keeps its messages and model.
-    final active = ref.read(activeConversationProvider);
-    if ((wasActive && active == null) ||
-        (active != null && conversationMatchesScopedId(active, conversationId))) {
-      chat.clearSelectedFiltersForConversationBoundary(ref);
-      ref.read(activeConversationProvider.notifier).clear();
-      ref.read(chat.chatMessagesProvider.notifier).clearMessages();
-      // Reset to default model for new conversations (fixes #296)
-      chat.restoreDefaultModel(ref);
-    }
     refreshConversationsCache(ref);
   } catch (_) {
     if (!context.mounted) return;

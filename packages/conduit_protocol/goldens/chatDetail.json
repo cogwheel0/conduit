@@ -9,6 +9,9 @@
     "shared": false,
     "readOnly": true,
     "unread": false,
+    "onDevice": false,
+    "answering": false,
+    "awaitingApproval": false,
     "menu": {
       "share": false,
       "duplicate": false,

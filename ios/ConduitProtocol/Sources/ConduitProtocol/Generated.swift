@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.89.0"
+public let protocolVersion = "1.90.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -9245,6 +9245,17 @@ public struct ChatSummary: Codable, Equatable, Sendable {
   /// unread (the core's `isConversationUnread`). Never true while the chat
   /// is answering; a window draws no dot on the chat it shows.
   public var unread: Bool
+  /// Kept on this device only: a Direct or Apple chat with no account
+  /// behind it (the core's `isDirectLocalConversation`), which a list
+  /// marks "On device".
+  public var onDevice: Bool
+  /// An answer is being written in it, by this host or, for a chat a
+  /// server holds, anywhere the server reports. `chats.changed` is
+  /// announced again when it starts or stops.
+  public var answering: Bool
+  /// It waits for the user to approve a tool call. `chats.changed` is
+  /// announced again when that changes.
+  public var awaitingApproval: Bool
   /// What its menus offer (the sidebar's context menu, the Chat menu), by
   /// the core's rule for the chat's backend: an Open WebUI chat, a
   /// LibreChat one, an on-device Direct one.
@@ -9262,6 +9273,9 @@ public struct ChatSummary: Codable, Equatable, Sendable {
     shared: Bool = false,
     readOnly: Bool = false,
     unread: Bool = false,
+    onDevice: Bool = false,
+    answering: Bool = false,
+    awaitingApproval: Bool = false,
     menu: ChatMenuAbilities = ChatMenuAbilities()
   ) {
     self.id = id
@@ -9275,6 +9289,9 @@ public struct ChatSummary: Codable, Equatable, Sendable {
     self.shared = shared
     self.readOnly = readOnly
     self.unread = unread
+    self.onDevice = onDevice
+    self.answering = answering
+    self.awaitingApproval = awaitingApproval
     self.menu = menu
   }
 
@@ -9290,6 +9307,9 @@ public struct ChatSummary: Codable, Equatable, Sendable {
     case shared
     case readOnly
     case unread
+    case onDevice
+    case answering
+    case awaitingApproval
     case menu
   }
 
@@ -9306,6 +9326,9 @@ public struct ChatSummary: Codable, Equatable, Sendable {
     self.shared = try container.decodeIfPresent(Bool.self, forKey: .shared) ?? false
     self.readOnly = try container.decodeIfPresent(Bool.self, forKey: .readOnly) ?? false
     self.unread = try container.decodeIfPresent(Bool.self, forKey: .unread) ?? false
+    self.onDevice = try container.decodeIfPresent(Bool.self, forKey: .onDevice) ?? false
+    self.answering = try container.decodeIfPresent(Bool.self, forKey: .answering) ?? false
+    self.awaitingApproval = try container.decodeIfPresent(Bool.self, forKey: .awaitingApproval) ?? false
     self.menu = try container.decodeIfPresent(ChatMenuAbilities.self, forKey: .menu) ?? ChatMenuAbilities()
   }
 
@@ -9322,6 +9345,9 @@ public struct ChatSummary: Codable, Equatable, Sendable {
     try container.encode(self.shared, forKey: .shared)
     try container.encode(self.readOnly, forKey: .readOnly)
     try container.encode(self.unread, forKey: .unread)
+    try container.encode(self.onDevice, forKey: .onDevice)
+    try container.encode(self.answering, forKey: .answering)
+    try container.encode(self.awaitingApproval, forKey: .awaitingApproval)
     try container.encode(self.menu, forKey: .menu)
   }
 }
@@ -40247,6 +40273,36 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ChatList
   }
 
+  /// Extends the archived chats in the list by the next page, as the
+  /// phone's Load More under Archived does. Does nothing until
+  /// `chats.setArchivedVisible` has included them, or while a page is still
+  /// loading. Returns the whole list again. More remain while
+  /// `ChatList.archivedCount` is above the number of listed chats that are
+  /// archived and not pinned: a pinned chat is listed with the pinned ones
+  /// and never counted as archived.
+  ///
+  /// `chats.loadMoreArchived`: no params -> ChatList.
+  public enum ChatsLoadMoreArchived: ConduitMethod {
+    public static let name = "chats.loadMoreArchived"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.ChatList
+  }
+
+  /// Pulls the chats now and removes those deleted elsewhere, as the phone's
+  /// pull to refresh does, then lists them. Unlike `chats.list` it is never
+  /// skipped for a pull that ran moments before. It pulls for the account in
+  /// charge, Open WebUI's or the LibreChat account's; Direct and Apple chats
+  /// are kept on this device and need none. With no account, or offline,
+  /// nothing is pulled or the pull fails: the list is answered as this
+  /// device has it, and a failed pull shows in `sync.status`.
+  ///
+  /// `chats.refresh`: no params -> ChatList.
+  public enum ChatsRefresh: ConduitMethod {
+    public static let name = "chats.refresh"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.ChatList
+  }
+
   /// One conversation with its transcript.
   ///
   /// `chats.get`: ChatRef -> ChatResult.
@@ -43493,6 +43549,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "data.reconnect", params: nil, result: "ConnectionHealth"),
   MethodSpec(name: "chats.list", params: nil, result: "ChatList"),
   MethodSpec(name: "chats.loadMore", params: nil, result: "ChatList"),
+  MethodSpec(name: "chats.loadMoreArchived", params: nil, result: "ChatList"),
+  MethodSpec(name: "chats.refresh", params: nil, result: "ChatList"),
   MethodSpec(name: "chats.get", params: "ChatRef", result: "ChatResult"),
   MethodSpec(name: "chats.search", params: "ChatSearchQuery", result: "ChatSearchResults"),
   MethodSpec(name: "chats.move", params: "MoveChat", result: "ChatList"),

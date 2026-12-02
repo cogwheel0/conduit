@@ -595,7 +595,58 @@ Future<void> deleteDirectLocalConversation(
 ///
 /// [conversation] is the chat as the caller shows it, when it has one;
 /// otherwise it is found in the list or the open chat by [conversationId].
+///
+/// The chat on screen, when it is the one deleted, is closed and the next
+/// chat starts on the default model, whoever asked: a native screen over
+/// Flutter deletes through the protocol while Flutter keeps the chat open
+/// underneath. Only while it is still the one shown, or nothing is after the
+/// delete closed it: another chat opened meanwhile keeps its messages and
+/// model, and so does one of another LibreChat account that took over.
 Future<void> deleteConversation(
+  dynamic ref,
+  String conversationId, {
+  Conversation? conversation,
+}) async {
+  final wasOpen = _activeConversationMatchesSelection(
+    _readProvider(ref, activeConversationProvider),
+    conversationId,
+  );
+  final libreChat = _isLibreChatSelection(
+    conversationId,
+    conversation ?? _listedConversationForSelection(ref, conversationId),
+  );
+  final libreChatAccount = _readProvider(ref, activeLibreChatAccountProvider);
+  await _deleteStoredConversation(
+    ref,
+    conversationId,
+    conversation: conversation,
+  );
+  if (libreChat &&
+      _readProvider(ref, activeLibreChatAccountProvider)?.id !=
+          libreChatAccount?.id) {
+    return;
+  }
+  final active = _readProvider(ref, activeConversationProvider);
+  if ((wasOpen && active == null) ||
+      _activeConversationMatchesSelection(active, conversationId)) {
+    clearSelectedFiltersForConversationBoundary(ref);
+    _readProvider(ref, activeConversationProvider.notifier).clear();
+    _readProvider(ref, chatMessagesProvider.notifier).clearMessages();
+    // Reset to default model for new conversations (fixes #296)
+    unawaited(
+      restoreDefaultModel(ref).catchError((Object error, StackTrace stack) {
+        DebugLogger.error(
+          'restore-default-failed',
+          scope: 'chat/delete',
+          error: error,
+          stackTrace: stack,
+        );
+      }),
+    );
+  }
+}
+
+Future<void> _deleteStoredConversation(
   dynamic ref,
   String conversationId, {
   Conversation? conversation,

@@ -212,6 +212,7 @@
   "chatSourceFile": "ChatSourceDto",
   "chatSummary": "ChatSummary",
   "chatSummaryMenu": "ChatSummary",
+  "chatSummaryStates": "ChatSummary",
   "chatSummaryUnread": "ChatSummary",
   "chatSystemPrompt": "ChatSystemPrompt",
   "chatTagEdit": "ChatTagEdit",

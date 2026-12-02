@@ -674,6 +674,74 @@ void main() {
       });
     });
 
+    // Whoever asks: the sidebar's menu, or a native screen over Flutter
+    // through the protocol, which names the chat by its bare id.
+    for (final selection in <String>['chat-s', _openWebUiScoped('chat-s')]) {
+      test('deleting the open chat ($selection) leaves it: no chat open '
+          'and no transcript', () async {
+        final api = _MutationApi();
+        final container = containerWith(
+          pulls: <String>[],
+          apiOverride: apiServiceProvider.overrideWithValue(api),
+        );
+
+        await runAsync(() async {
+          await seedServer('chat-s', title: 'Server');
+          await container.read(conversationsProvider.future);
+          final open = _conversation(
+            'chat-s',
+            title: 'Server',
+            storage: ChatStorageKind.openWebUi,
+            messages: [_message('m1', 'hello')],
+          );
+          container.read(activeConversationProvider.notifier).set(open);
+          container
+              .read(chatMessagesProvider.notifier)
+              .setMessages(open.messages);
+
+          await deleteConversation(container, selection);
+
+          expect(container.read(activeConversationProvider), isNull);
+          expect(container.read(chatMessagesProvider), isEmpty);
+        });
+      });
+    }
+
+    test('another chat opened while the delete ran stays open', () async {
+      final api = _MutationApi()
+        ..gate = Completer<void>()
+        ..callStarted = Completer<void>();
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(api),
+      );
+
+      await runAsync(() async {
+        await seedServer('chat-s', title: 'Server');
+        await container.read(conversationsProvider.future);
+        container
+            .read(activeConversationProvider.notifier)
+            .set(_conversation('chat-s', storage: ChatStorageKind.openWebUi));
+
+        final deleting = deleteConversation(container, 'chat-s');
+        await api.callStarted!.future;
+        final other = _conversation(
+          'chat-t',
+          storage: ChatStorageKind.openWebUi,
+          messages: [_message('m2', 'still here')],
+        );
+        container.read(activeConversationProvider.notifier).set(other);
+        container
+            .read(chatMessagesProvider.notifier)
+            .setMessages(other.messages);
+        api.gate!.complete();
+        await deleting;
+
+        expect(container.read(activeConversationProvider)?.id, 'chat-t');
+        expect(container.read(chatMessagesProvider), hasLength(1));
+      });
+    });
+
     test('a refused server delete keeps the chat listed', () async {
       final api = _MutationApi()..failure = Exception('offline');
       final container = containerWith(
