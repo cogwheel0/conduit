@@ -313,6 +313,7 @@ class _RecordingCompletionApi extends ApiService {
     List<ChatCompletionTarget>? messageIds,
     bool viaTether = false,
     String? regenerationMessageId,
+    bool continueAnswer = false,
     ApiAuthSnapshot? authSnapshot,
   }) async {
     completionCalls += 1;

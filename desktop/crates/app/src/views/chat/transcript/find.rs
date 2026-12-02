@@ -511,6 +511,7 @@ mod tests {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::ChatsGet>(ChatResult {
             chat: Some(ChatDetail {
+                shared_link: None,
                 hermes: None,
                 abilities: Default::default(),
                 temporary: false,

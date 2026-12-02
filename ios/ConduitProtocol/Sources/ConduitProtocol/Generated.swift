@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.89.0"
+public let protocolVersion = "1.90.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -10136,6 +10136,9 @@ public struct ChatDetail: Codable, Equatable, Sendable {
   /// A Hermes session's chat (`local:hermes_<session>`): its session, and
   /// whether this app may continue it.
   public var hermes: HermesChatDto?
+  /// A shared chat opened from its link (`chats.openShared`), shown
+  /// read-only: its link, and whether Clone Chat is offered.
+  public var sharedLink: SharedLinkChatDto?
 
   public init(
     summary: ChatSummary,
@@ -10146,7 +10149,8 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     temporary: Bool = false,
     shareId: String? = nil,
     tasks: [ChatTaskDto] = [],
-    hermes: HermesChatDto? = nil
+    hermes: HermesChatDto? = nil,
+    sharedLink: SharedLinkChatDto? = nil
   ) {
     self.summary = summary
     self.messages = messages
@@ -10157,6 +10161,7 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     self.shareId = shareId
     self.tasks = tasks
     self.hermes = hermes
+    self.sharedLink = sharedLink
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -10169,6 +10174,7 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     case shareId
     case tasks
     case hermes
+    case sharedLink
   }
 
   public init(from decoder: Decoder) throws {
@@ -10182,6 +10188,7 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     self.shareId = try container.decodeIfPresent(String.self, forKey: .shareId)
     self.tasks = try container.decodeIfPresent([ChatTaskDto].self, forKey: .tasks) ?? []
     self.hermes = try container.decodeIfPresent(HermesChatDto.self, forKey: .hermes)
+    self.sharedLink = try container.decodeIfPresent(SharedLinkChatDto.self, forKey: .sharedLink)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -10195,6 +10202,7 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.shareId, forKey: .shareId)
     try container.encode(self.tasks, forKey: .tasks)
     try container.encodeIfPresent(self.hermes, forKey: .hermes)
+    try container.encodeIfPresent(self.sharedLink, forKey: .sharedLink)
   }
 }
 
@@ -10248,6 +10256,10 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
   /// Context & Usage: the chat is a Hermes session whose context window
   /// and usage can be read (`hermes.context.get`).
   public var hermesContext: Bool
+  /// Continue Response on the chat's last answer, once it has finished
+  /// (`turns.continue`): the account's own stored Open WebUI chat, with
+  /// `chat.continue_response`, never a coding agent's.
+  public var continueResponse: Bool
 
   public init(
     fork: Bool = false,
@@ -10266,7 +10278,8 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     branchFromHere: Bool = false,
     undoLastTurn: Bool = false,
     hermesWork: Bool = false,
-    hermesContext: Bool = false
+    hermesContext: Bool = false,
+    continueResponse: Bool = false
   ) {
     self.fork = fork
     self.export = export
@@ -10285,6 +10298,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     self.undoLastTurn = undoLastTurn
     self.hermesWork = hermesWork
     self.hermesContext = hermesContext
+    self.continueResponse = continueResponse
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -10305,6 +10319,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     case undoLastTurn
     case hermesWork
     case hermesContext
+    case continueResponse
   }
 
   public init(from decoder: Decoder) throws {
@@ -10326,6 +10341,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     self.undoLastTurn = try container.decodeIfPresent(Bool.self, forKey: .undoLastTurn) ?? false
     self.hermesWork = try container.decodeIfPresent(Bool.self, forKey: .hermesWork) ?? false
     self.hermesContext = try container.decodeIfPresent(Bool.self, forKey: .hermesContext) ?? false
+    self.continueResponse = try container.decodeIfPresent(Bool.self, forKey: .continueResponse) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -10347,6 +10363,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     try container.encode(self.undoLastTurn, forKey: .undoLastTurn)
     try container.encode(self.hermesWork, forKey: .hermesWork)
     try container.encode(self.hermesContext, forKey: .hermesContext)
+    try container.encode(self.continueResponse, forKey: .continueResponse)
   }
 }
 
@@ -11573,6 +11590,158 @@ public struct ChatRef: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.id, forKey: .id)
+  }
+}
+
+/// Params for `chats.openShared`: a link as the user pasted or clicked it.
+public struct SharedLinkRef: Codable, Equatable, Sendable {
+  public var url: String
+
+  public init(
+    url: String
+  ) {
+    self.url = url
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case url
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.url = try container.decode(String.self, forKey: .url)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.url, forKey: .url)
+  }
+}
+
+/// What `chats.openShared` found for a link.
+public enum SharedLinkOutcome: Codable, Hashable, Sendable {
+  /// The shared chat, read-only, under [SharedLinkOpened.chatId].
+  case opened
+  /// The link is to a chat of the account's own that it may write in (its
+  /// share continues the chat): [SharedLinkOpened.chatId] opens as any chat.
+  case ownChat
+  /// The server is one another of the user's accounts is on
+  /// ([SharedLinkOpened.accountId]); nothing was fetched.
+  case otherAccount
+  /// No account of the user's is on that server; nothing was fetched. The
+  /// link opens in the browser if the user asks.
+  case noAccount
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "opened": self = .opened
+    case "ownChat": self = .ownChat
+    case "otherAccount": self = .otherAccount
+    case "noAccount": self = .noAccount
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .opened: return "opened"
+    case .ownChat: return "ownChat"
+    case .otherAccount: return "otherAccount"
+    case .noAccount: return "noAccount"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Reply to `chats.openShared`.
+public struct SharedLinkOpened: Codable, Equatable, Sendable {
+  public var outcome: SharedLinkOutcome
+  /// The chat to open: a `shared:` id, or the account's own chat.
+  public var chatId: String?
+  /// The account on the link's server ([SharedLinkOutcome.otherAccount]).
+  public var accountId: String?
+  /// That server's address as the user knows it (its host), for the
+  /// message.
+  public var server: String?
+
+  public init(
+    outcome: SharedLinkOutcome,
+    chatId: String? = nil,
+    accountId: String? = nil,
+    server: String? = nil
+  ) {
+    self.outcome = outcome
+    self.chatId = chatId
+    self.accountId = accountId
+    self.server = server
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case outcome
+    case chatId
+    case accountId
+    case server
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.outcome = try container.decode(SharedLinkOutcome.self, forKey: .outcome)
+    self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
+    self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
+    self.server = try container.decodeIfPresent(String.self, forKey: .server)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.outcome, forKey: .outcome)
+    try container.encodeIfPresent(self.chatId, forKey: .chatId)
+    try container.encodeIfPresent(self.accountId, forKey: .accountId)
+    try container.encodeIfPresent(self.server, forKey: .server)
+  }
+}
+
+/// A shared chat opened from its link ([ChatDetail.sharedLink]).
+public struct SharedLinkChatDto: Codable, Equatable, Sendable {
+  /// The link it was opened from.
+  public var url: String
+  /// Clone Chat is offered: the account may import chats.
+  public var canClone: Bool
+
+  public init(
+    url: String,
+    canClone: Bool = false
+  ) {
+    self.url = url
+    self.canClone = canClone
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case url
+    case canClone
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.url = try container.decode(String.self, forKey: .url)
+    self.canClone = try container.decodeIfPresent(Bool.self, forKey: .canClone) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.url, forKey: .url)
+    try container.encode(self.canClone, forKey: .canClone)
   }
 }
 
@@ -34605,6 +34774,38 @@ public struct SendTurnAccepted: Codable, Equatable, Sendable {
   }
 }
 
+/// Params for `turns.continue`: Continue Response, the model keeps writing
+/// [messageId], the chat's last answer, in that same message (Open WebUI's).
+public struct ContinueTurn: Codable, Equatable, Sendable {
+  public var chatId: String
+  public var messageId: String
+
+  public init(
+    chatId: String,
+    messageId: String
+  ) {
+    self.chatId = chatId
+    self.messageId = messageId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case messageId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.messageId = try container.decode(String.self, forKey: .messageId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.messageId, forKey: .messageId)
+  }
+}
+
 /// Params for `turns.regenerate`.
 ///
 /// Addresses the *assistant* message being replaced, not the user message
@@ -40529,6 +40730,29 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ChatForked
   }
 
+  /// A shared chat's link (`https://server/s/{id}`): for a server the
+  /// account in charge is on, the chat read-only under a `shared:` id
+  /// (`chats.get` reads it); otherwise what keeps it from opening here.
+  /// Nothing is fetched from a server no account is on.
+  ///
+  /// `chats.openShared`: SharedLinkRef -> SharedLinkOpened.
+  public enum ChatsOpenShared: ConduitMethod {
+    public static let name = "chats.openShared"
+    public typealias Params = ConduitProtocol.SharedLinkRef
+    public typealias Result = ConduitProtocol.SharedLinkOpened
+  }
+
+  /// Clone Chat on a shared chat opened with `chats.openShared`: a copy in
+  /// the account's own chats (Open WebUI's `clone/shared`); answers with the
+  /// copy's id.
+  ///
+  /// `chats.cloneShared`: ChatRef -> ChatForked.
+  public enum ChatsCloneShared: ConduitMethod {
+    public static let name = "chats.cloneShared"
+    public typealias Params = ConduitProtocol.ChatRef
+    public typealias Result = ConduitProtocol.ChatForked
+  }
+
   /// A chat as a file to save: a JSON backup Open WebUI imports (every
   /// branch), or a Markdown transcript of the branch shown.
   ///
@@ -41239,6 +41463,17 @@ public enum Methods {
   public enum TurnsRegenerate: ConduitMethod {
     public static let name = "turns.regenerate"
     public typealias Params = ConduitProtocol.RegenerateTurn
+    public typealias Result = ConduitProtocol.SendTurnAccepted
+  }
+
+  /// Continue Response: the model keeps writing the chat's last answer in
+  /// the same message, which streams again with `turn.*` events under its
+  /// own id (Open WebUI's `assistant_message_id`).
+  ///
+  /// `turns.continue`: ContinueTurn -> SendTurnAccepted.
+  public enum TurnsContinue: ConduitMethod {
+    public static let name = "turns.continue"
+    public typealias Params = ConduitProtocol.ContinueTurn
     public typealias Result = ConduitProtocol.SendTurnAccepted
   }
 
@@ -43523,6 +43758,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "chats.shared", params: nil, result: "SharedChatList"),
   MethodSpec(name: "chats.fork", params: "ForkChat", result: "ChatForked"),
   MethodSpec(name: "chats.clone", params: "ChatRef", result: "ChatForked"),
+  MethodSpec(name: "chats.openShared", params: "SharedLinkRef", result: "SharedLinkOpened"),
+  MethodSpec(name: "chats.cloneShared", params: "ChatRef", result: "ChatForked"),
   MethodSpec(name: "chats.export", params: "ExportChat", result: "ChatExportFile"),
   MethodSpec(name: "chats.generateTitle", params: "ChatRef", result: "GeneratedTitle"),
   MethodSpec(name: "chats.markUnread", params: "MarkUnread", result: "ChatList"),
@@ -43599,6 +43836,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "turns.send", params: "SendTurn", result: "SendTurnAccepted"),
   MethodSpec(name: "turns.stop", params: "StopTurn", result: "StoppedResult"),
   MethodSpec(name: "turns.regenerate", params: "RegenerateTurn", result: "SendTurnAccepted"),
+  MethodSpec(name: "turns.continue", params: "ContinueTurn", result: "SendTurnAccepted"),
   MethodSpec(name: "turns.edit", params: "EditTurn", result: "SendTurnAccepted"),
   MethodSpec(name: "turns.steer", params: "SteerTurn", result: "SteerResult"),
   MethodSpec(name: "turns.rate", params: "RateTurn", result: "RatedResult"),
@@ -44710,6 +44948,7 @@ public enum Conformance {
     "ContextAttachmentDto",
     "ContextSuggestion",
     "ContextSuggestions",
+    "ContinueTurn",
     "CreateFolder",
     "DaemonPaths",
     "DataActionResult",
@@ -45088,6 +45327,9 @@ public enum Conformance {
     "ShareChat",
     "SharedChatDto",
     "SharedChatList",
+    "SharedLinkChatDto",
+    "SharedLinkOpened",
+    "SharedLinkRef",
     "ShownChat",
     "ShutdownResult",
     "SignOutAll",
@@ -45411,6 +45653,7 @@ public enum Conformance {
     case "ContextAttachmentDto": return try json.roundTrip(ContextAttachmentDto.self)
     case "ContextSuggestion": return try json.roundTrip(ContextSuggestion.self)
     case "ContextSuggestions": return try json.roundTrip(ContextSuggestions.self)
+    case "ContinueTurn": return try json.roundTrip(ContinueTurn.self)
     case "CreateFolder": return try json.roundTrip(CreateFolder.self)
     case "DaemonPaths": return try json.roundTrip(DaemonPaths.self)
     case "DataActionResult": return try json.roundTrip(DataActionResult.self)
@@ -45789,6 +46032,9 @@ public enum Conformance {
     case "ShareChat": return try json.roundTrip(ShareChat.self)
     case "SharedChatDto": return try json.roundTrip(SharedChatDto.self)
     case "SharedChatList": return try json.roundTrip(SharedChatList.self)
+    case "SharedLinkChatDto": return try json.roundTrip(SharedLinkChatDto.self)
+    case "SharedLinkOpened": return try json.roundTrip(SharedLinkOpened.self)
+    case "SharedLinkRef": return try json.roundTrip(SharedLinkRef.self)
     case "ShownChat": return try json.roundTrip(ShownChat.self)
     case "ShutdownResult": return try json.roundTrip(ShutdownResult.self)
     case "SignOutAll": return try json.roundTrip(SignOutAll.self)

@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.89.0",
+  "protocolVersion": "1.90.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -16,7 +16,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.89.0",
+  "protocolVersion": "1.90.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -5930,6 +5930,12 @@ const Map<String, String> protocolGoldens = <String, String>{
   "rating": -1
 }''',
 
+  'continueTurn': r'''
+{
+  "chatId": "chat-7c1f0b2a",
+  "messageId": "msg-2f9d4c17"
+}''',
+
   'rateTurnWithDetails': r'''
 {
   "chatId": "chat-7c1f0b2a",
@@ -6180,7 +6186,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "branchFromHere": false,
     "undoLastTurn": false,
     "hermesWork": false,
-    "hermesContext": false
+    "hermesContext": false,
+    "continueResponse": false
   },
   "temporary": false,
   "tasks": [
@@ -6546,7 +6553,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "branchFromHere": false,
       "undoLastTurn": false,
       "hermesWork": false,
-      "hermesContext": false
+      "hermesContext": false,
+      "continueResponse": false
     },
     "temporary": false,
     "tasks": []
@@ -8249,7 +8257,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "branchFromHere": true,
   "undoLastTurn": true,
   "hermesWork": false,
-  "hermesContext": false
+  "hermesContext": false,
+  "continueResponse": true
 }''',
 
   'chatAbilitiesHermes': r'''
@@ -8270,7 +8279,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "branchFromHere": true,
   "undoLastTurn": true,
   "hermesWork": true,
-  "hermesContext": true
+  "hermesContext": true,
+  "continueResponse": false
 }''',
 
   'chatDetailHermes': r'''
@@ -8314,7 +8324,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "branchFromHere": true,
     "undoLastTurn": false,
     "hermesWork": false,
-    "hermesContext": false
+    "hermesContext": false,
+    "continueResponse": false
   },
   "temporary": false,
   "tasks": [],
@@ -8366,7 +8377,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "branchFromHere": false,
     "undoLastTurn": false,
     "hermesWork": false,
-    "hermesContext": false
+    "hermesContext": false,
+    "continueResponse": false
   },
   "temporary": false,
   "shareId": "b5c6d7e8-1f2a-4b3c-9d0e-6a7b8c9d0e1f",
@@ -8404,6 +8416,83 @@ const Map<String, String> protocolGoldens = <String, String>{
   'chatForked': r'''
 {
   "chatId": "chat-3c4d5e6f"
+}''',
+
+  'sharedLinkRef': r'''
+{
+  "url": "https://studio.example.com/s/5b1e0c2d-pond"
+}''',
+
+  'sharedLinkOpened': r'''
+{
+  "outcome": "opened",
+  "chatId": "shared:5b1e0c2d-pond",
+  "server": "studio.example.com"
+}''',
+
+  'sharedLinkOtherAccount': r'''
+{
+  "outcome": "otherAccount",
+  "accountId": "acct-2b7f",
+  "server": "kiln.example.org"
+}''',
+
+  'sharedLinkChatDto': r'''
+{
+  "url": "https://studio.example.com/s/5b1e0c2d-pond",
+  "canClone": false
+}''',
+
+  'chatDetailSharedLink': r'''
+{
+  "summary": {
+    "id": "shared:5b1e0c2d-pond",
+    "title": "Pond liner sizes",
+    "updatedAtMs": 1758412800000,
+    "pinned": false,
+    "archived": false,
+    "tags": [],
+    "shared": false,
+    "readOnly": true,
+    "unread": false,
+    "menu": {
+      "share": false,
+      "duplicate": false,
+      "move": false,
+      "markUnread": false,
+      "generateTitle": false,
+      "export": false,
+      "tags": false
+    }
+  },
+  "messages": [],
+  "readOnly": true,
+  "abilities": {
+    "fork": false,
+    "export": false,
+    "exportJsonOnly": false,
+    "rollback": false,
+    "merge": false,
+    "branch": false,
+    "deleteMessages": false,
+    "markUnread": false,
+    "generateTitle": false,
+    "share": false,
+    "saveTemporary": false,
+    "compare": false,
+    "stopAnswer": false,
+    "branchFromHere": false,
+    "undoLastTurn": false,
+    "hermesWork": false,
+    "hermesContext": false,
+    "continueResponse": false
+  },
+  "temporary": false,
+  "tasks": [],
+  "sharedLink": {
+    "url": "https://studio.example.com/s/5b1e0c2d-pond",
+    "canClone": true
+  }
 }''',
 
   'exportChat': r'''
@@ -8514,7 +8603,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "branchFromHere": false,
       "undoLastTurn": false,
       "hermesWork": false,
-      "hermesContext": false
+      "hermesContext": false,
+      "continueResponse": false
     },
     "temporary": false,
     "tasks": []
@@ -8604,7 +8694,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "branchFromHere": false,
       "undoLastTurn": false,
       "hermesWork": false,
-      "hermesContext": false
+      "hermesContext": false,
+      "continueResponse": false
     },
     "temporary": false,
     "tasks": []

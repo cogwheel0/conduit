@@ -92,6 +92,9 @@ pub fn cite_numbers(target: &str) -> Vec<usize> {
 pub fn open_link(key: &str, url: &str, position: Point<Pixels>, window: &mut Window, cx: &mut App) {
     if let Some(target) = url.strip_prefix(CITE_SCHEME) {
         show_citation(key, cite_numbers(target), position, window, cx);
+    } else if crate::views::shared_link::is_shared_chat_link(url) {
+        // A shared chat's link opens here when it is on the user's server.
+        crate::views::shared_link::open(url.to_string(), true, cx);
     } else {
         open_web_link(url, cx);
     }

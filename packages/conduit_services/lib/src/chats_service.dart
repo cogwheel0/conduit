@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart' show DioException, DioExceptionType;
+
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         archiveConversation,
@@ -94,6 +96,7 @@ import 'event_bus.dart';
 import 'message_blocks.dart';
 import 'queued_completions_service.dart';
 import 'settled.dart';
+import 'shared_link_chats.dart';
 import 'temporary_chats.dart';
 import 'hermes_service.dart';
 
@@ -432,6 +435,9 @@ final class ChatsService {
   /// The same memory `TurnsService` writes temporary conversations to.
   final TemporaryChats _temporary;
 
+  /// Shared chats opened from their links, read-only.
+  final SharedLinkChats _sharedLinks = SharedLinkChats();
+
   Conversations get _conversations =>
       _container.read(conversationsProvider.notifier);
 
@@ -557,6 +563,26 @@ final class ChatsService {
   /// onto a chat that has since been deleted elsewhere is an ordinary thing,
   /// not an error worth a banner.
   Future<ChatDetail?> get(String id) async {
+    // A shared chat opened from its link: what was read then, read-only.
+    if (mutations.isSharedLinkChatId(id)) {
+      final shared = _sharedLinks.read(id);
+      if (shared == null) return null;
+      final conversation = shared.conversation;
+      return ChatDetail(
+        summary: ChatSummary(
+          id: id,
+          title: conversation.title,
+          updatedAtMs: conversation.updatedAt.millisecondsSinceEpoch,
+          readOnly: true,
+        ),
+        messages: _messages(conversation.messages, conversation: conversation),
+        readOnly: true,
+        sharedLink: SharedLinkChatDto(
+          url: shared.url,
+          canClone: shared.canClone,
+        ),
+      );
+    }
     if (_moved(id) case final moved?) id = await moved;
     // A Hermes session: its transcript is Hermes's, not the database's.
     if (hermesSessionOf(id) case final sessionId? when _hermes != null) {
@@ -751,6 +777,7 @@ final class ChatsService {
         share: offered.share,
         saveTemporary: offered.saveTemporary,
         compare: offered.compare,
+        continueResponse: offered.continueResponse,
         stopAnswer: offered.stopAnswer,
         hermesWork: hermesWork,
         hermesContext: hermesContext,
@@ -1382,6 +1409,8 @@ final class ChatsService {
       messages = await _hermes.transcript(sessionId);
     } else if (_temporary.contains(chatId)) {
       messages = _temporary.transcript(chatId);
+    } else if (mutations.isSharedLinkChatId(chatId)) {
+      messages = _sharedMessages(chatId);
     } else {
       messages = (await _load(chatId)).messages;
     }
@@ -1556,9 +1585,143 @@ final class ChatsService {
     return ChatForked(chatId: copyId);
   }
 
+  /// A shared chat's link: read through the account in charge when its
+  /// server is that account's, and kept to show read-only. A link to
+  /// another account's server, or to one no account is on, is answered
+  /// with that, and nothing is fetched.
+  Future<SharedLinkOpened> openShared(SharedLinkRef request) async {
+    final link = mutations.parseSharedChatLink(request.url);
+    if (link == null) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'not a shared chat link',
+      );
+    }
+    final account = AccountScope.capture(_container);
+    final match = await mutations.sharedChatLinkAccount(_container, link);
+    account.require('reading the link');
+    final server = link.server.host;
+    switch (match.kind) {
+      case mutations.SharedLinkAccountKind.other:
+        return SharedLinkOpened(
+          outcome: SharedLinkOutcome.otherAccount,
+          accountId: match.accountId,
+          server: server,
+        );
+      case mutations.SharedLinkAccountKind.none:
+        return SharedLinkOpened(
+          outcome: SharedLinkOutcome.noAccount,
+          server: server,
+        );
+      case mutations.SharedLinkAccountKind.inCharge:
+        break;
+    }
+    final mutations.SharedChatRead read;
+    try {
+      read = await mutations.readSharedChatLink(_container, link);
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      if (status == 401 || status == 403 || status == 404) {
+        throw const RpcError(
+          code: ConduitErrorCodes.notFound,
+          debugMessage: 'no shared chat this account may read at that link',
+        );
+      }
+      final offline =
+          error.type == DioExceptionType.connectionError ||
+          error.type == DioExceptionType.connectionTimeout;
+      throw RpcError(
+        code: offline
+            ? ConduitErrorCodes.offline
+            : ConduitErrorCodes.serverError,
+        debugMessage: 'the shared chat could not be read',
+      );
+    }
+    account.require('opening the shared chat');
+    if (read.ownChatId case final own?) {
+      return SharedLinkOpened(
+        outcome: SharedLinkOutcome.ownChat,
+        chatId: own,
+        server: server,
+      );
+    }
+    bool canClone;
+    try {
+      canClone = await _container.read(
+        mutations.openWebUiChatImportAllowedProvider.future,
+      );
+    } on Object {
+      canClone = false;
+    }
+    account.require('opening the shared chat');
+    _sharedLinks.keep(
+      link.chatId,
+      read.conversation!,
+      url: link.url.toString(),
+      canClone: canClone,
+      account: account,
+      storedWords: read.storedWords,
+    );
+    return SharedLinkOpened(
+      outcome: SharedLinkOutcome.opened,
+      chatId: link.chatId,
+      server: server,
+    );
+  }
+
+  /// The messages of the shared chat [chatId] opened from its link, for the
+  /// account that opened it; not found otherwise.
+  List<core.ChatMessage> _sharedMessages(String chatId) {
+    final shared = _sharedLinks.read(chatId);
+    if (shared == null) {
+      throw const RpcError(
+        code: ConduitErrorCodes.notFound,
+        debugMessage: 'no shared chat open under that id',
+      );
+    }
+    return shared.conversation.messages;
+  }
+
+  /// Clone Chat on a shared chat opened from its link: a copy in the
+  /// account's own chats; answers with its id.
+  Future<ChatForked> cloneShared(String chatId) async {
+    final account = AccountScope.capture(_container);
+    if (_sharedLinks.read(chatId) == null) {
+      throw const RpcError(
+        code: ConduitErrorCodes.notFound,
+        debugMessage: 'no shared chat open under that id',
+      );
+    }
+    final shareId = chatId.substring(mutations.kSharedLinkChatIdPrefix.length);
+    final String copyId;
+    try {
+      copyId = await mutations.cloneSharedChatOnServer(_container, shareId);
+    } on ChatBranchException catch (error) {
+      throw branchError(error);
+    }
+    // The copy is the asking account's: another in charge since hears
+    // nothing of it.
+    if (account.isCurrent) {
+      _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
+    }
+    return ChatForked(chatId: copyId);
+  }
+
   /// The words an edit of an answer starts from, as stored on this device:
   /// the core's [editableChatAnswerText], for the account that asked.
   Future<AnswerText> answerText(AnswerRef request) async {
+    // A shared chat's words as its share stores them (never as drawn);
+    // null leaves the window its own fallback.
+    if (mutations.isSharedLinkChatId(request.chatId)) {
+      final shared = _sharedLinks.read(request.chatId);
+      if (shared == null) {
+        throw const RpcError(
+          code: ConduitErrorCodes.notFound,
+          debugMessage: 'no shared chat open under that id',
+        );
+      }
+      return AnswerText(text: shared.storedWords[request.messageId]);
+    }
     final account = AccountScope.capture(_container);
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
