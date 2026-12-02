@@ -20,9 +20,11 @@ while [ -n "$remaining" ]; do
     *,*) entry="${remaining%%,*}"; remaining="${remaining#*,}" ;;
     *) entry="$remaining"; remaining="" ;;
   esac
-  if [ "$(printf '%s' "$entry" | base64 --decode 2>/dev/null)" = "CONDUIT_NATIVE_SCREENS=true" ]; then
-    defined=yes
-  fi
+  # A define given twice has its last value, as the Dart compiler takes it.
+  case "$(printf '%s' "$entry" | base64 --decode 2>/dev/null)" in
+    CONDUIT_NATIVE_SCREENS=true) defined=yes ;;
+    CONDUIT_NATIVE_SCREENS=*) defined=no ;;
+  esac
 done
 
 if [ "$defined" = yes ] && [ "${CONDUIT_NATIVE_SCREENS:-NO}" != YES ]; then

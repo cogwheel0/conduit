@@ -85,4 +85,28 @@ void main() {
     ).equals(0);
     check(_phase(configuration: 'Release')).equals(0);
   });
+
+  test('a define given twice counts as its last value, as Dart takes it', () {
+    const off = 'CONDUIT_NATIVE_SCREENS=false';
+    check(
+      because: 'true then false is off',
+      _phase(configuration: 'Release', defines: [define, off], xcodeSide: 'NO'),
+    ).equals(0);
+    check(
+      because: 'true then false with the xcconfig is a mismatch',
+      _phase(
+        configuration: 'Release',
+        defines: [define, off],
+        xcodeSide: 'YES',
+      ),
+    ).equals(1);
+    check(
+      because: 'false then true is on',
+      _phase(
+        configuration: 'Release',
+        defines: [off, define],
+        xcodeSide: 'YES',
+      ),
+    ).equals(0);
+  });
 }
