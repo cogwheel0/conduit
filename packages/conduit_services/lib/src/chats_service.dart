@@ -778,6 +778,7 @@ final class ChatsService {
         saveTemporary: offered.saveTemporary,
         compare: offered.compare,
         continueResponse: offered.continueResponse,
+        stopAnswer: offered.stopAnswer,
         hermesWork: hermesWork,
         hermesContext: hermesContext,
       );

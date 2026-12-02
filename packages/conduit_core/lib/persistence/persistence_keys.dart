@@ -275,6 +275,23 @@ final class PreferenceKeys {
   static const String transportOptionsPrefix = 'transport_options';
 }
 
+/// The light or dark choice stored under [PreferenceKeys.themeMode].
+enum StoredThemeMode {
+  light,
+  dark,
+  system;
+
+  /// The phone app stores Flutter's `ThemeMode.dark` and the shared settings
+  /// service stores `dark`; on the phone both share one store, so either
+  /// form reads the same. Anything else, a newer build's mode or a corrupted
+  /// value, is [system] rather than an error.
+  static StoredThemeMode parse(String? stored) => switch (stored) {
+    'light' || 'ThemeMode.light' => light,
+    'dark' || 'ThemeMode.dark' => dark,
+    _ => system,
+  };
+}
+
 final class LegacyPreferenceKeys {
   static const String attachmentUploadQueue = 'attachment_upload_queue';
   static const String taskQueue = 'outbound_task_queue_v1';

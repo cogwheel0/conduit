@@ -480,9 +480,14 @@ abstract class ChatAbilities with _$ChatAbilities {
     /// normal one.
     @Default(false) bool saveTemporary,
 
-    /// Compare Models: one question to two models side by side (Advanced is
-    /// on, a stored Open WebUI chat).
+    /// Compare Models: one question to two or more models side by side
+    /// (Advanced is on, a stored Open WebUI chat).
     @Default(false) bool compare,
+
+    /// Stop This Response: one answer of a Compare Models turn stopped
+    /// while the others run on (`turns.stop` with a message id). Open
+    /// WebUI stops one task for an admin only.
+    @Default(false) bool stopAnswer,
 
     /// Branch from Here on a reply of a Hermes chat this app may continue:
     /// a new session with the chat up to that reply (`hermes.history.branch`).

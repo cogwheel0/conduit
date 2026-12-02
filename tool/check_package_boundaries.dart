@@ -134,6 +134,8 @@ const List<String> _iosHostAgnosticSwift = <String>[
   'ios/Runner/NativeDropdownBridge.swift',
   'ios/Runner/NativeImageViewerBridge.swift',
   'ios/Runner/NativeIosTtsBridge.swift',
+  'ios/Runner/NativePlaceholderScreen.swift',
+  'ios/Runner/NativeScreenBridge.swift',
   'ios/Runner/NativeSheetBridge.swift',
   'ios/Runner/NativeSheetUIFoundation.swift',
   'ios/Runner/NativeSttBridge.swift',

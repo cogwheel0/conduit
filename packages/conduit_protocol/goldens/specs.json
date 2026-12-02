@@ -1037,6 +1037,16 @@
       "result": "RatedResult"
     },
     {
+      "name": "turns.unrate",
+      "params": "AnswerRef",
+      "result": "RatedResult"
+    },
+    {
+      "name": "turns.feedback",
+      "params": "AnswerRef",
+      "result": "TurnFeedback"
+    },
+    {
       "name": "turns.merge",
       "params": "MergeTurn",
       "result": "MergeStarted"

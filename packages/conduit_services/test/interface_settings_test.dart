@@ -63,6 +63,7 @@ void main() {
       const InterfaceSettingsPatch(
         autoTags: false,
         widescreenMode: true,
+        multiModelTabs: true,
         chatDirection: ChatTextDirectionDto.rightToLeft,
         responseAutoPlayback: true,
         setImageCompressionSize: true,
@@ -78,6 +79,7 @@ void main() {
         'title': <String, dynamic>{'auto': false},
         'autoTags': false,
         'widescreenMode': true,
+        'displayMultiModelResponsesInTabs': true,
         'chatDirection': 'RTL',
         'responseAutoPlayback': true,
         'imageCompressionSize': <String, dynamic>{'width': 1024, 'height': ''},
@@ -85,6 +87,7 @@ void main() {
     );
     check(saved.autoTags).isFalse();
     check(saved.widescreenMode).isTrue();
+    check(saved.multiModelTabs).isTrue();
     check(saved.chatDirection).equals(ChatTextDirectionDto.rightToLeft);
     check(saved.imageCompressionWidth).equals(1024);
     check(saved.imageCompressionHeight).isNull();

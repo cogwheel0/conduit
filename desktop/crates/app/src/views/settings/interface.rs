@@ -552,6 +552,18 @@ fn appearance_switches(
                     },
                     cx,
                 ),
+                switch(
+                    store,
+                    "multi-model-tabs",
+                    l10n.desktop_multi_model_tabs(),
+                    l10n.desktop_multi_model_tabs_description(),
+                    s.multi_model_tabs,
+                    |v| InterfaceSettingsPatch {
+                        multi_model_tabs: Some(v),
+                        ..Default::default()
+                    },
+                    cx,
+                ),
                 setting_row(l10n.desktop_text_direction(), None, direction, cx).into_any_element(),
             ],
             cx,

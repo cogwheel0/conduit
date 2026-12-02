@@ -18,6 +18,7 @@ enum InterfaceSwitch {
   chatBubble('chatBubble', true),
   widescreenMode('widescreenMode', false),
   showUsername('showUsername', false),
+  multiModelTabs('displayMultiModelResponsesInTabs', false),
 
   // Rendering.
   renderMarkdownInUserMessages('renderMarkdownInUserMessages', true),

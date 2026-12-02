@@ -9308,6 +9308,68 @@ void main() {
       check(api.requests).isEmpty();
     });
 
+    test('admits any number of models: three answers, one column each, in '
+        'ONE completion op', () async {
+      final (:api, :socket, :container) = await open();
+
+      final handles = await durableCompareSend(
+        container,
+        'compare these',
+        null,
+        models: const [duplicate, duplicate, duplicate],
+      );
+
+      check(handles).length.equals(3);
+      final assistants =
+          (await db.messagesDao.getForChat(chatId))
+              .where((row) => row.role == 'assistant')
+              .toList()
+            ..sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
+      check(
+        assistants.map(
+          (row) =>
+              (jsonDecode(row.payload) as Map<String, dynamic>)['modelIdx'],
+        ),
+      ).deepEquals([0, 1, 2]);
+      final ops = await db.outboxDao.pendingForChat(chatId);
+      check(ops.where((op) => op.kind == 'requestCompletion')).length.equals(1);
+      final ids = [for (final handle in handles) handle.assistantMessageId];
+      check(
+        completionOf(ops).comparison!.slots
+            .map((slot) => slot.assistantMessageId),
+      ).deepEquals(ids);
+
+      // The queued turn, sent: one request naming each answer with its own
+      // column, under its own question (the server reads the history from
+      // that question's parent).
+      await replay(container);
+      final request = api.requests.single;
+      check(request.messageIds!.map((t) => t.messageId)).deepEquals(ids);
+      check(request.messageIds!.map((t) => t.modelIdx)).deepEquals([0, 1, 2]);
+      final question = request.userMessage!;
+      check(question['content']).equals('compare these');
+      check(question['parentId']).equals('u0');
+      check(question['childrenIds']).isA<List<Object?>>().deepEquals(ids);
+    });
+
+    test('refuses one model alone, writing nothing', () async {
+      final (:api, :socket, :container) = await open();
+
+      await check(
+        durableCompareSend(
+          container,
+          'compare these',
+          null,
+          models: const [duplicate],
+        ),
+      ).throws<ComparisonAdmissionException>(
+        (it) => it
+            .has((e) => e.reason, 'reason')
+            .equals(ComparisonAdmissionFailure.wrongModelCount),
+      );
+      check(await db.messagesDao.getForChat(chatId)).isEmpty();
+    });
+
     test('replay sends ONE request that names every answer and binds each '
         'task to its own message', () async {
       final (:api, :socket, :container) = await open();
@@ -9841,6 +9903,45 @@ void main() {
         check(message(a).content).equals('A partial');
         check(message(b).isStreaming).isTrue();
       });
+
+      // Whether its reply then comes back or is lost.
+      for (final replyLost in [false, true]) {
+        test('an answer the server ends while the stop is out is reported '
+            'stopped (reply lost: $replyLost)', () async {
+          final (:api, :socket, :container) = await open(account: _admin);
+          final handles = await durableCompareSend(
+            container,
+            'compare these',
+            null,
+            models: const [duplicate, duplicate],
+          );
+          final [a, b] = [for (final h in handles) h.assistantMessageId];
+          await replay(container);
+          socket.deliver(a, 'chat:completion', {'content': 'A partial'});
+          socket.deliver(b, 'chat:completion', {'content': 'B partial'});
+          ChatMessage message(String id) => container
+              .read(chatMessagesProvider)
+              .firstWhere((candidate) => candidate.id == id);
+          final acknowledge = Completer<void>();
+          api.holdStop = acknowledge;
+
+          final stopping = container.read(stopComparisonAnswerProvider)(a);
+          // The stop is out (its reply held).
+          check(api.stoppedTasks).deepEquals(['task-0']);
+          // The end the stop caused reaches the socket before its reply.
+          socket.deliver(a, 'chat:completion', {
+            'content': 'A partial',
+            'done': true,
+          });
+          check(message(a).isStreaming).isFalse();
+          if (replyLost) api.stopFailure = StateError('no reply');
+          acknowledge.complete();
+
+          check(await stopping).equals(ComparisonAnswerStop.stopped);
+          check(message(a).content).equals('A partial');
+          check(message(b).isStreaming).isTrue();
+        });
+      }
 
       // The second sign-in is the same account, so only the authentication
       // session tells it apart from the one that asked.

@@ -164,16 +164,53 @@ held and its queue grows instead. The Swift client,
 answers after the message's events have been handed on on the main actor.
 
 **Debug builds only, for now.** No release configuration may contain the
-Swift package until a native screen has passed on a real device. Xcode links
-a package product the Runner depends on in every configuration, and hands the
-linker the package as one object, so even an unreferenced package lands whole
-in the binary (4.9 MB of a release build). `ios/Flutter/Release.xcconfig`,
-which the Runner's Release and Profile configurations use, therefore leaves
-that object out of the link (`EXCLUDED_SOURCE_FILE_NAMES`); a second package
-needs its own object named there. The package's Swift users are `#if DEBUG`.
-Building a screen into TestFlight builds means choosing how Release links
-the package, together with the per-screen switch, not only removing an
-`#if DEBUG`.
+Swift packages (`ios/ConduitProtocol`, `ios/ConduitTheme`,
+`ios/ConduitStrings`) until a native screen has passed on a real device.
+Xcode links a package product the Runner depends on in every configuration,
+and hands the linker each package as one object, so even an unreferenced
+package lands whole in the binary (4.9 MB of a release build for the
+protocol alone). `ios/Flutter/Release.xcconfig`, which the Runner's Release
+and Profile configurations use, therefore leaves each package's object out
+of the link (`EXCLUDED_SOURCE_FILE_NAMES`). That setting does not stop Xcode
+copying a package's resource bundle into the app, so the packages have no
+resources: the strings are generated as Swift tables, not `.lproj` files. A
+release build holds no package code or resource; what it does hold is the
+native-screen Pigeon call, which answers `unavailable` there. The packages'
+Swift users are `#if DEBUG`. Building a screen into TestFlight builds means
+choosing how Release links the packages, together with the per-screen
+switch, not only removing an `#if DEBUG`.
+
+## Native screens over Flutter
+
+Flutter opens a native screen with `NativeScreenHostApi.present`
+([`native_screens.dart`](../../lib/platform/native_screens.dart)), naming the
+screen and nothing else; the screen fetches what it shows over the host.
+[`NativeScreenBridge`](../../ios/Runner/NativeScreenBridge.swift) covers the
+window full screen with a navigation controller whose root is a still
+picture of the window, and pushes the screen onto it. That gives the
+system's push, back button and interruptible back swipe without moving
+Flutter's view, which the window keeps as its root. Showing the picture
+again takes the cover away, and only then does `present` complete, so
+Flutter acts on a screen already gone.
+
+A screen hands work back to Flutter as the answer to `present`, not through
+a second router: "open this chat" goes back, and Flutter opens the chat as
+the sidebar's Chats list does. That list is `chats.list`'s: the account's
+chats (Open WebUI or LibreChat) and the device's Direct and Apple ones, which
+it opens alike. Hermes sessions are not in it. The core's `handedBackChat`
+decides: while Hermes is the only backend there is no Chats list, so no
+listed chat opens (a native screen shows that from `Capabilities.hermesOnly`),
+and a chat deleted or left with another account while the screen was up no
+longer opens either; Flutter says so.
+
+While the cover is up, Flutter's view is out of the window: Flutter draws
+nothing, and its lifecycle leaves `resumed` although the app is in front.
+Release builds and Android answer `unavailable`.
+
+**No state restoration.** The app restores none of its own screens: after
+iOS ends it in the background, a launch starts at the splash route. A native
+screen saves nothing either, so it does not come back; the person returns to
+wherever Flutter starts.
 
 **One engine.** The window scene and CarPlay share the app's one engine, and
 CarPlay may start it with no window. Nothing is built until a client opens a

@@ -11,6 +11,7 @@
   "share": true,
   "saveTemporary": true,
   "compare": true,
+  "stopAnswer": true,
   "branchFromHere": true,
   "undoLastTurn": true,
   "hermesWork": false,

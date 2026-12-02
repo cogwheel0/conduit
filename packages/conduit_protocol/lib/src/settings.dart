@@ -427,6 +427,10 @@ abstract class InterfaceSettingsDto with _$InterfaceSettingsDto {
 
     /// Your messages are signed with your name rather than "You".
     @Default(false) bool showUsername,
+
+    /// A Compare Models answer shows one model's answer at a time, under
+    /// tabs named by model, rather than side by side.
+    @Default(false) bool multiModelTabs,
     @Default(ChatTextDirectionDto.auto) ChatTextDirectionDto chatDirection,
 
     // Rendering.
@@ -485,6 +489,7 @@ abstract class InterfaceSettingsPatch with _$InterfaceSettingsPatch {
     bool? chatBubble,
     bool? widescreenMode,
     bool? showUsername,
+    bool? multiModelTabs,
     ChatTextDirectionDto? chatDirection,
     bool? renderMarkdownInUserMessages,
     bool? collapseCodeBlocks,

@@ -2123,6 +2123,69 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
   }
 
+  /// An answer's rating as the server holds it: what the rating sheet
+  /// opens on.
+  Future<TurnFeedback> feedback(AnswerRef request) async {
+    if (_moved(request.chatId) case final moved?) {
+      request = request.copyWith(chatId: await moved);
+    }
+    _refuseTemporaryRating(request.chatId);
+    final MessageRatingState saved;
+    try {
+      saved = await MessageRating(_requireOpenWebUi())
+          .read(chatId: request.chatId, messageId: request.messageId);
+    } on StateError catch (error) {
+      throw RpcError(
+        code: ConduitErrorCodes.notFound,
+        debugMessage: error.message,
+      );
+    }
+    return TurnFeedback(
+      rating: saved.rating,
+      details: RatingDetailsDto(
+        score: saved.details.score,
+        reason: saved.details.reason,
+        comment: saved.details.comment,
+      ),
+    );
+  }
+
+  /// Takes an answer's rating off, its evaluation with it, and tells the
+  /// windows once the stored copy has caught up.
+  Future<void> unrate(AnswerRef request) async {
+    final switches = _container.read(accountSwitchCountProvider);
+    if (_moved(request.chatId) case final moved?) {
+      request = request.copyWith(chatId: await moved);
+    }
+    _refuseTemporaryRating(request.chatId);
+    try {
+      await MessageRating(_requireOpenWebUi())
+          .remove(chatId: request.chatId, messageId: request.messageId);
+    } on RatingNotStored catch (error) {
+      // The answer is there; the server kept its rating (it is unfinished).
+      throw RpcError(
+        code: ConduitErrorCodes.conflict,
+        debugMessage: error.message,
+      );
+    } on StateError catch (error) {
+      throw RpcError(
+        code: ConduitErrorCodes.notFound,
+        debugMessage: error.message,
+      );
+    } finally {
+      unawaited(_announceWhenSynced(() => request.chatId, switches: switches));
+    }
+  }
+
+  void _refuseTemporaryRating(String chatId) {
+    if (TemporaryChats.isTemporary(chatId)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'a temporary chat is not stored, so it cannot be rated',
+      );
+    }
+  }
+
   /// Rates an answer up or down.
   ///
   /// The core's `MessageRating` does what Open WebUI's client does; this
@@ -2139,17 +2202,33 @@ final class TurnsService implements ChatTurns, AddressReplies {
         debugMessage: 'a rating is 1 or -1',
       );
     }
-    if (TemporaryChats.isTemporary(request.chatId)) {
+    final details = request.details;
+    final score = details?.score;
+    if (score != null && !scoreFitsRating(score, request.rating)) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
-        debugMessage: 'a temporary chat is not stored, so it cannot be rated',
+        debugMessage: 'a score is 6 to 10 with a thumb up, 1 to 5 down',
       );
     }
+    _refuseTemporaryRating(request.chatId);
     try {
       await MessageRating(_requireOpenWebUi()).rate(
         chatId: request.chatId,
         messageId: request.messageId,
         rating: request.rating,
+        details: details == null
+            ? null
+            : MessageRatingDetails(
+                score: details.score,
+                reason: details.reason,
+                comment: details.comment,
+              ),
+      );
+    } on RatingNotStored catch (error) {
+      // The answer is there; the server kept its own copy (unfinished).
+      throw RpcError(
+        code: ConduitErrorCodes.conflict,
+        debugMessage: error.message,
       );
     } on StateError catch (error) {
       throw RpcError(
@@ -2160,6 +2239,45 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // Rated only on the server's copy, so by its id, which never moves.
       unawaited(_announceWhenSynced(() => request.chatId, switches: switches));
     }
+  }
+
+  /// Stop This Response: one answer of a Compare Models turn stopped, the
+  /// others running on. True once that answer has stopped, by this request
+  /// or by the end of it the server sent; false when there was nothing
+  /// running to stop (or the account changed meanwhile). A stop the server
+  /// refuses is an error, the answer still running.
+  Future<bool> stopAnswer(String chatId, String messageId) async {
+    if (_moved(chatId) case final moved?) {
+      try {
+        chatId = await moved;
+      } on RpcError {
+        return false;
+      }
+    }
+    final session = _sessionOf(chatId);
+    if (session == null || session.scope.isDisposed) return false;
+    // The core checks the account, the answer and its task again once the
+    // server has answered, and leaves the answer alone if any changed. It
+    // reads the chat's own transcript: called on the scope, not through a
+    // provider the root container would build.
+    final ComparisonAnswerStop outcome;
+    try {
+      outcome = await stopComparisonAnswer(session.scope.container, messageId);
+    } on Object {
+      // Another account took over and closed the chat's scope while the
+      // server answered: nothing of the asker's was stopped.
+      if (session.scope.isDisposed) return false;
+      rethrow;
+    }
+    if (!session.scope.isDisposed) _project(session);
+    return switch (outcome) {
+      ComparisonAnswerStop.stopped => true,
+      ComparisonAnswerStop.ignored => false,
+      ComparisonAnswerStop.refused => throw const RpcError(
+        code: ConduitErrorCodes.serverError,
+        debugMessage: 'the server did not stop the answer',
+      ),
+    };
   }
 
   /// Stops generation, keeping what has arrived.
