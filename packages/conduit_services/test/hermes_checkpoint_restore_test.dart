@@ -763,6 +763,53 @@ void main() {
     await openThenEdit(held);
   });
 
+  /// Ordering: an Undo is cut off after the gateway made it, and the chat
+  /// is read again (held here); another request for the chat arrives while
+  /// that read is out. It is refused, as during a restore's reload, or the
+  /// read would replace the turn it starts with the older transcript.
+  test('nothing else changes the chat while an undo cut off reloads '
+      'it', () async {
+    final held = await heldWithFourTurns('stored-39');
+    final key = 'GET /api/sessions/${held.id}/messages';
+    final reload = (
+      matches: (Object? _) => true,
+      arrived: Completer<void>(),
+      release: Completer<void>(),
+    );
+    addTearDown(() {
+      gateway.holds.remove(key);
+      if (!reload.release.isCompleted) reload.release.complete();
+    });
+    // Held once the undo went out (it reads the chat first itself).
+    applyThenDrop(
+      'session.undo',
+      held,
+      then: () => gateway.holds[key] = reload,
+    );
+
+    final undoing = expectLater(
+      turns.undoHermes(ChatRef(id: held.chat)),
+      cutOff(),
+    );
+    await reload.arrived.future;
+    await expectLater(
+      turns.edit(
+        EditTurn(chatId: held.chat, messageId: 'gone', text: 'Ferry notice'),
+      ),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.conflict,
+        ),
+      ),
+    );
+    reload.release.complete();
+    await undoing;
+    expect(held.scope.read(chatMessagesProvider), hasLength(2));
+    await openThenEdit(held);
+  });
+
   /// A stale chat read while Hermes is off is no read. It stays
   /// stale, shows nothing it held, and once Hermes is on again its next
   /// read is the gateway's, and an Edit goes out on it.
@@ -1095,14 +1142,60 @@ void main() {
     failMessages();
     final second = await turns.restoreHermesCheckpoint(ref());
     expect(second.refreshed, isFalse);
-    // The first read answers with what the gateway held before.
-    gateway.rest['GET /api/sessions/stored-1/messages'] = (_, _) =>
-        (200, {'messages': beforeSecond});
+    // The first read answers with what the gateway held before; a read
+    // after it, with what it holds now.
+    var answered = 0;
+    gateway.rest['GET /api/sessions/stored-1/messages'] = (uri, _) => (
+      200,
+      {
+        'messages': uri.queryParameters['offset'] != '0'
+            ? <Object?>[]
+            : answered++ == 0
+            ? beforeSecond
+            : rows,
+      },
+    );
     read.release.complete();
-    await opening;
+    final opened = await opening;
 
-    expect(scope.read(chatMessagesProvider), isEmpty);
-    expect(turns.openMessages(_chat), isNull);
+    // Nor is it what the window is given: the chat is read again, as the
+    // second restore left it.
+    expect(
+      [for (final message in opened!.messages) message.content],
+      ['Draft the harbour notice'],
+    );
+    expect(
+      [for (final message in scope.read(chatMessagesProvider)) message.content],
+      ['Draft the harbour notice'],
+    );
+  });
+
+  /// Ordering: the restore is out at the gateway when the service shuts
+  /// down, which closes the chat's scope; the gateway then answers that it
+  /// took turns off. The restore stands, and is reported as made (with no
+  /// open chat left to refresh), never as failed.
+  test('a restore made while its chat closes is reported as made', () async {
+    rows = [
+      {'id': 11, 'role': 'user', 'content': 'Draft the harbour notice'},
+      {'id': 12, 'role': 'assistant', 'content': 'Drafted.'},
+      {'id': 13, 'role': 'user', 'content': 'Now add the tide times'},
+      {'id': 14, 'role': 'assistant', 'content': 'Added.'},
+    ];
+    final closing = TurnsService(runtime.container, events, hermes: hermes);
+    addTearDown(closing.dispose);
+    await closing.holdScope(_chat);
+    gateway.answers['rollback.restore'] = (_) async {
+      rows = rows.take(2).toList();
+      await closing.dispose();
+      return {'success': true, 'history_removed': 2};
+    };
+
+    final restored = await closing.restoreHermesCheckpoint(ref());
+
+    expect(closing.scopeOf(_chat), isNull);
+    expect(restored.success, isTrue);
+    expect(restored.historyRemoved, 2);
+    expect(restored.refreshed, isFalse);
   });
 
   /// Ordering: the restore lands on the gateway, then the chat's

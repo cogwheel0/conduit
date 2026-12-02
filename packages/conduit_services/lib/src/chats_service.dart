@@ -566,35 +566,42 @@ final class ChatsService {
       // turn, with all it showed, under the names the scope answers to.
       // Hermes's record has a row a tool step, which a turn's last row
       // only partly says.
-      final open = turns?.openMessages(id);
-      final List<core.ChatMessage> messages;
-      if (open != null && open.isNotEmpty) {
-        messages = open;
-      } else {
+      List<core.ChatMessage>? shown;
+      while (shown == null) {
+        final open = turns?.openMessages(id);
+        if (open != null && open.isNotEmpty) {
+          shown = open;
+          break;
+        }
         final connection = hermes.connection.gateway;
         final revision = turns?.staleHermesRevision(id);
         if (revision == null) {
-          messages = await hermes.transcript(sessionId);
-        } else {
-          // A chat a restore or undo left stale is shown only as the
-          // gateway has it: a read that failed, or one no client was there
-          // to make, shows nothing of what it held before.
-          final List<core.ChatMessage>? read;
-          try {
-            read = await hermes.gatewayTranscript(sessionId);
-          } on Object catch (error) {
-            throw _staleNotRead(error);
-          }
-          if (read == null) throw _staleNotRead(null);
-          messages = read;
-          turns?.adoptHermesRead(
-            id,
-            messages,
-            connection: connection,
-            revision: revision,
-          );
+          shown = await hermes.transcript(sessionId);
+          break;
         }
+        // A chat a restore or undo left stale is shown only as the
+        // gateway has it: a read that failed, or one no client was there
+        // to make, shows nothing of what it held before.
+        final List<core.ChatMessage>? read;
+        try {
+          read = await hermes.gatewayTranscript(sessionId);
+        } on Object catch (error) {
+          throw _staleNotRead(error);
+        }
+        if (read == null) throw _staleNotRead(null);
+        // Another restore or undo since this read began: it may hold turns
+        // that one took off, so it is neither installed nor shown. The chat
+        // is read again as it is now.
+        if (turns?.staleHermesRevision(id) != revision) continue;
+        shown = read;
+        turns?.adoptHermesRead(
+          id,
+          read,
+          connection: connection,
+          revision: revision,
+        );
       }
+      final messages = shown;
       return ChatDetail(
         summary: ChatSummary(
           id: id,

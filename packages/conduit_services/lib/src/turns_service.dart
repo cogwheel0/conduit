@@ -1328,10 +1328,21 @@ final class TurnsService implements ChatTurns, AddressReplies {
       );
     }
     final session = await _sessionFor(request.id, account: account);
+    var reserved = false;
     _Claim? claim;
     try {
       _refuseReadOnlyHermes(_hermes, sessionId);
-      claim = await _requireIdle(session);
+      if (session.deleting) {
+        throw const RpcError(
+          code: ConduitErrorCodes.conflict,
+          debugMessage: 'that chat is changing',
+        );
+      }
+      // Reserved, as a restore is, until the chat shows what the undo left:
+      // a request admitted while the undo is out, or while the chat is read
+      // again after one cut off, would have its turn replaced by that read.
+      session.deleting = reserved = true;
+      claim = await _requireIdle(session, deleting: true);
       account.require('the last turn was undone');
       final began = _hermes.connection.gateway;
       final bool undone;
@@ -1366,6 +1377,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       );
     } finally {
       claim?.end();
+      if (reserved) session.deleting = false;
       _release(session);
     }
   }
@@ -1544,7 +1556,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
         // The answer that ended here last is gone on the gateway: never
         // replayed to a window that opens the chat now.
         session.ended = null;
-        hermes.forget(sessionId, latest: session.scope.messages);
+        // Its scope may have closed while the restore was out: the restore
+        // stands all the same.
+        hermes.forget(
+          sessionId,
+          latest: session.scope.isDisposed ? null : session.scope.messages,
+        );
         var refreshed = false;
         if (hermes.connection.gateway == began) {
           try {
