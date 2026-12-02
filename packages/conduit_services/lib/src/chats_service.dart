@@ -167,6 +167,20 @@ abstract interface class ChatTurns {
   /// The messages of [chatId]'s open scope, as its turns left them; null
   /// when it has none.
   List<core.ChatMessage>? openMessages(String chatId);
+
+  /// The mark a restore left on Hermes chat [chatId]'s stale scope (null
+  /// when it is current): a read is adopted only under the mark it began
+  /// under.
+  int? staleHermesRevision(String chatId);
+
+  /// [messages], Hermes chat [chatId]'s transcript as read from
+  /// [connection], for a scope whose copy a restore left stale.
+  void adoptHermesRead(
+    String chatId,
+    List<core.ChatMessage> messages, {
+    required String connection,
+    required int revision,
+  });
 }
 
 /// [folder] as the sidebar shows it, with whose it is when it is another
@@ -552,10 +566,47 @@ final class ChatsService {
       // turn, with all it showed, under the names the scope answers to.
       // Hermes's record has a row a tool step, which a turn's last row
       // only partly says.
-      final open = turns?.openMessages(id);
-      final messages = open != null && open.isNotEmpty
-          ? open
-          : await hermes.transcript(sessionId);
+      List<core.ChatMessage>? shown;
+      while (shown == null) {
+        final open = turns?.openMessages(id);
+        if (open != null && open.isNotEmpty) {
+          shown = open;
+          break;
+        }
+        final connection = hermes.connection.gateway;
+        final revision = turns?.staleHermesRevision(id);
+        if (revision == null) {
+          final forgotten = hermes.forgets(sessionId);
+          final read = await hermes.transcript(sessionId);
+          // A restore or undo while this read was out: it may hold turns
+          // that one took off. The chat is read again as it is now.
+          if (hermes.forgets(sessionId) != forgotten) continue;
+          shown = read;
+          break;
+        }
+        // A chat a restore or undo left stale is shown only as the
+        // gateway has it: a read that failed, or one no client was there
+        // to make, shows nothing of what it held before.
+        final List<core.ChatMessage>? read;
+        try {
+          read = await hermes.gatewayTranscript(sessionId);
+        } on Object catch (error) {
+          throw _staleNotRead(error);
+        }
+        if (read == null) throw _staleNotRead(null);
+        // Another restore or undo since this read began: it may hold turns
+        // that one took off, so it is neither installed nor shown. The chat
+        // is read again as it is now.
+        if (turns?.staleHermesRevision(id) != revision) continue;
+        shown = read;
+        turns?.adoptHermesRead(
+          id,
+          read,
+          connection: connection,
+          revision: revision,
+        );
+      }
+      final messages = shown;
       return ChatDetail(
         summary: ChatSummary(
           id: id,
@@ -1307,6 +1358,16 @@ final class ChatsService {
     }
   }
 
+  /// A stale Hermes chat whose gateway read failed (or found no client):
+  /// the window clears what it showed of it (`reason: staleNotRead`).
+  static RpcError _staleNotRead(Object? error) => RpcError(
+    code: ConduitErrorCodes.connectionFailed,
+    args: const <String, String>{'reason': 'staleNotRead'},
+    debugMessage: error == null
+        ? 'Hermes is off; this chat could not be read again'
+        : 'this chat could not be read again: $error',
+  );
+
   /// The text of answer [messageId] in [chatId] (or of the version with
   /// that id), with the model that wrote it: what Read Aloud reads. Read
   /// where `chats.get` reads it: a Hermes session's transcript is Hermes's,
@@ -1610,6 +1671,18 @@ final class ChatsService {
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
     }
+    // A Hermes session: the gateway's every message, as Hermes Desktop
+    // exports it. It has no Markdown transcript.
+    if (hermesSessionOf(request.chatId) case final sessionId?
+        when _hermes != null) {
+      if (request.format != ChatExportFormat.json) {
+        throw const RpcError(
+          code: ConduitErrorCodes.unsupported,
+          debugMessage: 'a Hermes chat exports as JSON only',
+        );
+      }
+      return _hermes.export(sessionId, now: _now());
+    }
     final conversation = await _load(request.chatId);
     final owner = captureChatMutationOwner(_container, conversation);
     final now = _now();
@@ -1731,9 +1804,9 @@ final class ChatsService {
   /// none: the core reads each change of its stored copy while it shows
   /// ([ShownChats]).
   void setShown(String window, ShownChat request) {
-    _container
-        .read(shownChatsProvider.notifier)
-        .show('$window/${request.view.name}', request.chatId);
+    final view = '$window/${request.view.name}';
+    _container.read(shownChatsProvider.notifier).show(view, request.chatId);
+    _hermes?.setShown(view, request.chatId);
   }
 
   /// A message on one line, without its reasoning and tool-call markup,

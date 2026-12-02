@@ -6920,6 +6920,135 @@
     "description": "Accessible name of a pinned model in the desktop sidebar: clicking it starts a new chat with that model.",
     "placeholders": {"model": {"type": "String", "example": "Llama 3.1"}}
   },
+  "desktopHermesCheckpoints": "Checkpoints",
+  "@desktopHermesCheckpoints": {
+    "description": "Title of the sheet listing a Hermes chat's checkpoints: snapshots the Hermes gateway takes of the chat's working directory before the agent changes files, which can be looked at and restored (Hermes Desktop's /rollback)."
+  },
+  "desktopHermesCheckpointsMenu": "Checkpoints…",
+  "@desktopHermesCheckpointsMenu": {
+    "description": "Menu item (Chat menu and the open Hermes chat's More menu) that opens the Checkpoints sheet. Ends with an ellipsis because it opens a sheet."
+  },
+  "desktopHermesCheckpointsOff": "Checkpoints are not enabled for this chat. Turn them on with checkpoints.enabled in the gateway's config.yaml.",
+  "@desktopHermesCheckpointsOff": {
+    "description": "Checkpoints sheet: the Hermes gateway takes no checkpoints. 'checkpoints.enabled' and 'config.yaml' are literal names, not translated."
+  },
+  "desktopHermesCheckpointsEmpty": "No checkpoints yet for this working directory.",
+  "@desktopHermesCheckpointsEmpty": {
+    "description": "Checkpoints sheet: the gateway takes checkpoints, but none has been taken for this chat's working directory yet."
+  },
+  "desktopHermesCheckpointsFailed": "Couldn't load the checkpoints.",
+  "@desktopHermesCheckpointsFailed": {
+    "description": "Checkpoints sheet: reading the list from the Hermes gateway failed."
+  },
+  "desktopHermesCheckpointChanges": "Changes since this checkpoint",
+  "@desktopHermesCheckpointChanges": {
+    "description": "Checkpoints sheet: heading over the files and the diff that restoring the chosen checkpoint would change back."
+  },
+  "desktopHermesCheckpointNoChanges": "No changes since that checkpoint.",
+  "@desktopHermesCheckpointNoChanges": {
+    "description": "Checkpoints sheet: the working directory is as it was at the chosen checkpoint, so a restore would change nothing."
+  },
+  "desktopHermesCheckpointDiffFailed": "Couldn't load the changes.",
+  "@desktopHermesCheckpointDiffFailed": {
+    "description": "Checkpoints sheet: reading what changed since the chosen checkpoint failed."
+  },
+  "desktopHermesCheckpointRestore": "Restore…",
+  "@desktopHermesCheckpointRestore": {
+    "description": "Checkpoints sheet: button that asks to restore the chosen checkpoint (a confirmation follows, so it ends with an ellipsis)."
+  },
+  "desktopHermesCheckpointRestoreTitle": "Restore This Checkpoint?",
+  "@desktopHermesCheckpointRestoreTitle": {
+    "description": "Title of the confirmation before restoring a Hermes checkpoint, which changes files on the gateway's machine."
+  },
+  "desktopHermesCheckpointRestoreMessage": "On the gateway's machine, these files go back to how they were at the checkpoint: {files}. Files you have edited yourself since then are kept. If the latest turn came at or after this checkpoint, it is taken off the chat too.",
+  "@desktopHermesCheckpointRestoreMessage": {
+    "description": "Message of the confirmation before restoring a Hermes checkpoint. {files} is the list of file paths the restore changes, separated by commas. Its last sentence states Hermes's rule: a whole restore also takes the newest turn off the chat when that turn made the checkpoint or came after it.",
+    "placeholders": {
+      "files": {
+        "type": "String",
+        "example": "notes.md, src/tide.py"
+      }
+    }
+  },
+  "desktopHermesCheckpointRestoreConfirm": "Restore",
+  "@desktopHermesCheckpointRestoreConfirm": {
+    "description": "Confirm button of the Restore This Checkpoint? confirmation."
+  },
+  "desktopHermesCheckpointRestored": "Restored checkpoint {hash}.",
+  "@desktopHermesCheckpointRestored": {
+    "description": "Notice after a Hermes checkpoint was restored. {hash} is the checkpoint's short commit hash.",
+    "placeholders": {
+      "hash": {
+        "type": "String",
+        "example": "b2c3d4e5"
+      }
+    }
+  },
+  "desktopHermesCheckpointRewound": "{count, plural, =1{Took 1 message off this chat.} other{Took {count} messages off this chat.}}",
+  "@desktopHermesCheckpointRewound": {
+    "description": "Notice after a restore that also rewound the chat: Hermes took the turn that made the restored changes off the conversation.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopHermesCheckpointKeptEdits": "Kept your own edits to {files}.",
+  "@desktopHermesCheckpointKeptEdits": {
+    "description": "Notice after a restore that left files the user had edited by hand as they were. {files} is the list of those paths, separated by commas.",
+    "placeholders": {
+      "files": {
+        "type": "String",
+        "example": "draft.txt"
+      }
+    }
+  },
+  "desktopHermesCheckpointRestoreFailed": "Couldn't restore the checkpoint: {error}",
+  "@desktopHermesCheckpointRestoreFailed": {
+    "description": "Notice when a Hermes checkpoint restore failed. {error} is the gateway's own explanation, in English.",
+    "placeholders": {
+      "error": {
+        "type": "String",
+        "example": "checkpoint not found"
+      }
+    }
+  },
+  "desktopHermesCheckpointRestoredNotRefreshed": "Restored checkpoint {hash}, but this chat couldn't be refreshed. Open it again to see the restored conversation.",
+  "@desktopHermesCheckpointRestoredNotRefreshed": {
+    "description": "Notice after a Hermes checkpoint was restored on the gateway but the chat could not be read again afterwards. {hash} is the checkpoint's short commit hash.",
+    "placeholders": {
+      "hash": {
+        "type": "String",
+        "example": "b2c3d4e5"
+      }
+    }
+  },
+  "desktopHermesCheckpointRestoreUnknown": "Hermes didn't answer, so the checkpoint may have been restored. The chat now shows what the gateway has.",
+  "@desktopHermesCheckpointRestoreUnknown": {
+    "description": "Notice after restoring a Hermes checkpoint when Hermes did not answer (the connection dropped, or the request timed out, after it was sent), so the restore may or may not have been made. Shown instead of the failure notice; the chat is read again from the gateway."
+  },
+  "desktopHermesCheckpointRestoreUnknownNotRefreshed": "Hermes didn't answer, so the checkpoint may have been restored, and this chat couldn't be refreshed. Open it again to see what the gateway has.",
+  "@desktopHermesCheckpointRestoreUnknownNotRefreshed": {
+    "description": "Notice after restoring a Hermes checkpoint when Hermes did not answer (the connection dropped, or the request timed out, after it was sent), so the restore may or may not have been made, and the chat could not be read again from the gateway either. Shown instead of the failure notice; the chat shows nothing of what it held before until it is opened again."
+  },
+  "desktopHermesUndoUnknown": "Hermes didn't answer, so the last turn may have been undone. The chat now shows what the gateway has.",
+  "@desktopHermesUndoUnknown": {
+    "description": "Notice after Undo Last Turn in a Hermes chat when Hermes did not answer (the connection dropped, or the request timed out, after it was sent), so the turn may or may not have been undone. Shown instead of the failure notice, which asks to try again (that could undo a second turn); the chat is read again from the gateway."
+  },
+  "desktopHermesUndoUnknownNotRefreshed": "Hermes didn't answer, so the last turn may have been undone, and this chat couldn't be refreshed. Open it again to see what the gateway has.",
+  "@desktopHermesUndoUnknownNotRefreshed": {
+    "description": "Notice after Undo Last Turn in a Hermes chat when Hermes did not answer, so the turn may or may not have been undone, and the chat could not be read again from the gateway either. Shown instead of the failure notice; the chat shows nothing of what it held before until it is opened again."
+  },
+  "desktopHermesCheckpointDiffMore": "{count, plural, =1{1 more line not shown} other{{count} more lines not shown}}",
+  "@desktopHermesCheckpointDiffMore": {
+    "description": "Line under a Hermes checkpoint's diff when the diff is longer than the sheet shows. {count} is how many lines are left out.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "12"
+      }
+    }
+  },
   "desktopInterfaceFooter": "Saved to your Open WebUI account, so they also apply on the web and on your phone.",
   "@desktopInterfaceFooter": {
     "description": "Footer under the desktop Settings groups whose switches are kept in the user's Open WebUI account (Auto-Generation, Chat display, Voice): they apply on the web and on the phone too."

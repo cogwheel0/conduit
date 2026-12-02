@@ -445,6 +445,14 @@ abstract class ChatAbilities with _$ChatAbilities {
     /// Export: a JSON backup or a Markdown transcript (`chat.export`).
     @Default(false) bool export,
 
+    /// Export offers the JSON backup only (a Hermes chat's file, as Hermes
+    /// Desktop exports it).
+    @Default(false) bool exportJsonOnly,
+
+    /// Checkpoints: a Hermes chat's working-directory checkpoints, to look
+    /// at and restore (`hermes.rollback.*`).
+    @Default(false) bool rollback,
+
     /// Merge Responses on a Compare Models answer (Advanced is on).
     @Default(false) bool merge,
 

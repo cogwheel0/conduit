@@ -1667,6 +1667,26 @@
       "result": "HermesSessionDto"
     },
     {
+      "name": "hermes.sessions.search",
+      "params": "HermesSessionSearch",
+      "result": "HermesSessionSearchResults"
+    },
+    {
+      "name": "hermes.rollback.list",
+      "params": "HermesCheckpointsQuery",
+      "result": "HermesCheckpointList"
+    },
+    {
+      "name": "hermes.rollback.diff",
+      "params": "HermesCheckpointRef",
+      "result": "HermesCheckpointDiffDto"
+    },
+    {
+      "name": "hermes.rollback.restore",
+      "params": "HermesCheckpointRef",
+      "result": "HermesCheckpointRestored"
+    },
+    {
       "name": "hermes.history.undo",
       "params": "ChatRef",
       "result": "OkResult"

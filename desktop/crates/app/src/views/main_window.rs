@@ -967,6 +967,13 @@ impl Render for MainWindow {
                             });
                         },
                     ))
+                    .on_action(cx.listener(
+                        |this, _: &crate::actions::ShowCheckpoints, window, cx| {
+                            this.chat_pane.update(cx, |p, cx| {
+                                p.show_checkpoints(window, cx);
+                            });
+                        },
+                    ))
                     .on_action(cx.listener(|this, _: &NextChat, _, cx| this.step_chat(true, cx)))
                     .on_action(
                         cx.listener(|this, _: &PreviousChat, _, cx| this.step_chat(false, cx)),

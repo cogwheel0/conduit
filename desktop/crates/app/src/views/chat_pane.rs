@@ -185,6 +185,10 @@ pub struct ChatPane {
     /// Chat › Context & Usage… was last offered (the menus refresh when it
     /// changes).
     context_offered: std::cell::Cell<bool>,
+    /// A command kept in the draft until the chat's details are read
+    /// (`/rollback`), with the window it was given in: run once they are,
+    /// unless the draft changed meanwhile.
+    held_command: Option<(String, gpui_kit::AnyWindowHandle)>,
     settings_key: Option<OfferKey>,
     _offer: Option<gpui_kit::Task<()>>,
     /// Whether the header offers Computer for the open chat, and what the
@@ -622,6 +626,7 @@ impl ChatPane {
             temporary_hand_chosen: false,
             settings_offer: SettingsOffer::default(),
             context_offered: std::cell::Cell::new(false),
+            held_command: None,
             settings_key: None,
             _offer: None,
             computer: None,
@@ -1258,6 +1263,8 @@ impl ChatPane {
     /// the window shows it, and the chat left is read up to now.
     fn open_chat(&mut self, id: String, cx: &mut Context<Self>) -> Entity<ChatStore> {
         self.forget_context_offer(cx);
+        // A command held for the last chat's details is not this chat's.
+        self.held_command = None;
         // The menus were built for this selection before the pane opened
         // the chat: Read Aloud follows it now.
         cx.defer(crate::menus::refresh_menus);
@@ -1311,6 +1318,17 @@ impl ChatPane {
                 if !this.playback.waiting.is_empty() {
                     this.play_next(cx);
                 }
+                // The details a held command waited for are in.
+                if store.read(cx).detail.is_some()
+                    && let Some((text, window)) = this.held_command.take()
+                {
+                    let pane = cx.entity().downgrade();
+                    cx.defer(move |cx| {
+                        let _ = window.update(cx, |_, window, cx| {
+                            let _ = pane.update(cx, |p, cx| p.run_held_command(&text, window, cx));
+                        });
+                    });
+                }
                 // Chat › Context & Usage… comes with a Hermes chat.
                 let context = store
                     .read(cx)
@@ -1361,6 +1379,10 @@ impl ChatPane {
                             ..
                         } => {}
                         ChatStoreEvent::Failed { action, reason, .. } => {
+                            // Not read again: a held command stays in the draft.
+                            if *action == ChatAction::Load {
+                                this.held_command = None;
+                            }
                             let text = failure_text(*action, reason.as_deref(), &l10n);
                             this.toast(NoticeLevel::Warning, text, cx);
                         }
@@ -1800,6 +1822,7 @@ impl ChatPane {
                 | "compress"
                 | "steer"
                 | "queue"
+                | "rollback"
         ) {
             return false;
         }
@@ -1815,9 +1838,39 @@ impl ChatPane {
         // message goes as typed.
         let needs_chat = matches!(
             action.as_str(),
-            "btw" | "background" | "undo" | "agents" | "compress"
+            "btw" | "background" | "undo" | "agents" | "compress" | "rollback"
         );
         if needs_chat && chat_id.is_none() {
+            return false;
+        }
+        // Whether the chat has checkpoints is not known until its details
+        // are in: the command stays in the draft, never sent as words.
+        let details_pending = self
+            .chat
+            .as_ref()
+            .is_some_and(|c| c.store.read(cx).detail.is_none());
+        if action == "rollback" && details_pending {
+            // A read that failed is asked again; the command runs once it
+            // answers, or stays in the draft if that read fails too.
+            if let Some(chat) = &self.chat
+                && !chat.store.read(cx).loading
+            {
+                chat.store.update(cx, |s, cx| s.fetch(cx));
+            }
+            self.held_command = Some((text.to_string(), window.window_handle()));
+            let held = self.composer.update(cx, |c, _| c.take_sent_recordings());
+            let used = self
+                .composer_store
+                .read(cx)
+                .text_only()
+                .with_recordings(held);
+            self.composer
+                .update(cx, |c, cx| c.give_back(text, used, window, cx));
+            return true;
+        }
+        // Another app's session has no checkpoints view here: the gateway
+        // answers the command itself.
+        if action == "rollback" && !self.hermes_checkpoints(cx) {
             return false;
         }
         // `/steer` and `/queue` hand their words on, which take the
@@ -1895,6 +1948,9 @@ impl ChatPane {
                     self.compress(chat_id, arg, window, cx);
                 }
             }
+            // Hermes Desktop's `/rollback` words (diff, a number) are the
+            // view's own choices here.
+            "rollback" => self.show_checkpoints(window, cx),
             _ => {}
         }
         self.composer
@@ -3024,7 +3080,48 @@ impl ChatPane {
                 Box::new(crate::actions::ShowContextUsage),
             ));
         }
+        if self.hermes_checkpoints(cx) {
+            items.push((
+                l10n.desktop_hermes_checkpoints_menu(),
+                Box::new(crate::actions::ShowCheckpoints),
+            ));
+        }
         items
+    }
+
+    /// Runs `text`, a command kept in the draft until the chat's details
+    /// were read, if the draft still holds it as it was.
+    fn run_held_command(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.composer.read(cx).text(cx).trim() != text.trim() {
+            return;
+        }
+        let (text, mentions) = self.composer.update(cx, |c, cx| c.take_text(window, cx));
+        self.send_text(text, mentions, window, cx);
+    }
+
+    /// The open chat is a Hermes session whose checkpoints can be looked at
+    /// and restored (a Desktop Gateway's, owned by this app).
+    pub fn hermes_checkpoints(&self, cx: &App) -> bool {
+        self.chat.as_ref().is_some_and(|chat| {
+            chat.store
+                .read(cx)
+                .detail
+                .as_ref()
+                .is_some_and(|d| d.abilities.rollback)
+        })
+    }
+
+    /// Chat › Checkpoints… and `/rollback`: the open Hermes chat's
+    /// checkpoints.
+    pub fn show_checkpoints(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.hermes_checkpoints(cx) {
+            return;
+        }
+        let Some(chat) = self.chat.as_ref() else {
+            return;
+        };
+        let chat_id = chat.store.read(cx).chat_id().to_string();
+        crate::views::hermes_checkpoints_sheet::open(chat_id, window, cx);
     }
 
     /// The open chat is a Hermes session whose context window can be read.
@@ -7700,6 +7797,7 @@ mod tests {
                     {"name": "btw", "action": "btw"},
                     {"name": "queue", "action": "queue"},
                     {"name": "stop", "action": "stop"},
+                    {"name": "rollback", "action": "rollback"},
                 ]}))
             });
             daemon.on::<methods::HermesWorkAsk>(|_| {
@@ -7746,6 +7844,78 @@ mod tests {
             let sent = daemon.calls::<methods::TurnsSend>();
             assert_eq!(sent.len(), 1);
             assert_eq!(sent[0]["text"], "/stop");
+
+            // `/rollback` before the chat's details say whether it has
+            // checkpoints: kept in the draft, never sent to the model.
+            let details = daemon.hold::<methods::ChatsGet>();
+            stores
+                .navigation
+                .update(vcx, |n, cx| n.open("local:hermes_s2", cx));
+            vcx.run_until_parked();
+            pane.update_in(vcx, |p, window, cx| {
+                p.send_text("/rollback".into(), vec![], window, cx)
+            });
+            vcx.run_until_parked();
+            assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 1);
+            assert_eq!(
+                pane.read_with(vcx, |p, cx| p.composer.read(cx).text(cx)),
+                "/rollback"
+            );
+            drop(details);
+        }
+
+        /// `/rollback` held for the chat's details, whose read failed: the
+        /// details are asked for again. That read failing too, the command
+        /// stays in the draft; once a read answers, it runs (as the
+        /// checkpoints view's), never sent to the model.
+        #[gpui_kit::test]
+        fn a_held_rollback_reads_the_chat_again_and_runs_once_it_can(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            daemon.on::<methods::HermesCatalog>(|_| {
+                Ok(serde_json::json!({"commands": [
+                    {"name": "rollback", "action": "rollback"},
+                ]}))
+            });
+            daemon.on::<methods::ChatsGet>(|_| {
+                Err(conduit_daemon::RpcError::new(
+                    conduit_protocol::ErrorCode::Internal,
+                ))
+            });
+            stores
+                .navigation
+                .update(vcx, |n, cx| n.open("local:hermes_s1", cx));
+            vcx.run_until_parked();
+            let reads = daemon.calls::<methods::ChatsGet>().len();
+            let text = |pane: &Entity<ChatPane>, vcx: &mut VisualTestContext| {
+                pane.read_with(vcx, |p, cx| p.composer.read(cx).text(cx))
+            };
+
+            pane.update_in(vcx, |p, window, cx| {
+                p.send_text("/rollback".into(), vec![], window, cx)
+            });
+            vcx.run_until_parked();
+            assert_eq!(daemon.calls::<methods::ChatsGet>().len(), reads + 1);
+            assert_eq!(text(&pane, vcx), "/rollback");
+
+            daemon.on::<methods::ChatsGet>(|_| {
+                Ok(serde_json::json!({"chat": {
+                    "summary": {"id": "local:hermes_s1", "title": "Ferry times",
+                        "updatedAtMs": 1, "pinned": false, "archived": false,
+                        "tags": [], "shared": false, "readOnly": false},
+                    "messages": [],
+                    "readOnly": false,
+                    "abilities": {"rollback": true},
+                }}))
+            });
+            // Sent again from the draft, as Return sends it.
+            pane.update_in(vcx, |p, window, cx| {
+                let (text, mentions) = p.composer.update(cx, |c, cx| c.take_text(window, cx));
+                p.send_text(text, mentions, window, cx)
+            });
+            vcx.run_until_parked();
+            // Run: taken from the draft, as the checkpoints view's, never sent.
+            assert_eq!(text(&pane, vcx), "");
+            assert!(daemon.calls::<methods::TurnsSend>().is_empty());
         }
 
         /// The approval mode is the gateway's, and another window or Hermes

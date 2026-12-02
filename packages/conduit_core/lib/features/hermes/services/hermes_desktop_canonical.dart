@@ -450,7 +450,10 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
         },
       );
       return receipt is Map ? receipt['status']?.toString() : null;
-    } on HermesDesktopRpcException {
+    } on HermesDesktopRpcException catch (error) {
+      // The socket dropped under it: the caller reconciles again, as for a
+      // drop anywhere else, rather than read it as no answer.
+      if (error.disconnected) rethrow;
       return null;
     }
   }

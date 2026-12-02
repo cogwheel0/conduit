@@ -43,6 +43,8 @@ import 'package:conduit_core/features/hermes/models/hermes_approval_cost.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart'
     show HermesSteerUncertain;
+import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
+    show HermesDesktopRpcException;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesApprovalMeta, kHermesTransport;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -87,6 +89,7 @@ import 'account_scope.dart';
 import 'event_bus.dart';
 import 'files_service.dart';
 import 'hermes_cards_service.dart';
+import 'hermes_connection.dart' show HermesConnectionKey;
 import 'hermes_files_service.dart';
 import 'hermes_service.dart';
 import 'librechat_pauses.dart';
@@ -502,8 +505,81 @@ final class TurnsService implements ChatTurns, AddressReplies {
   @override
   List<ChatMessage>? openMessages(String chatId) {
     final session = _sessionOf(chatId);
-    if (session == null || session.scope.isDisposed) return null;
+    if (session == null ||
+        session.scope.isDisposed ||
+        session.staleHermes != null) {
+      return null;
+    }
     return List<ChatMessage>.of(session.scope.messages);
+  }
+
+  @override
+  int? staleHermesRevision(String chatId) =>
+      _sessionOf(chatId)?.staleHermes?.revision;
+
+  /// Bumped by each restore that leaves a scope stale: a read is installed
+  /// only under the mark it started under.
+  var _staleRevision = 0;
+
+  @override
+  void adoptHermesRead(
+    String chatId,
+    List<ChatMessage> messages, {
+    required String connection,
+    required int revision,
+  }) {
+    final session = _sessionOf(chatId);
+    final stale = session?.staleHermes;
+    if (session == null ||
+        stale == null ||
+        stale.revision != revision ||
+        stale.connection != connection ||
+        _hermes?.connection.gateway != connection ||
+        session.scope.isDisposed ||
+        session.claims > 0 ||
+        session.deleting ||
+        _busy(session)) {
+      return;
+    }
+    session.scope.container
+        .read(chatMessagesProvider.notifier)
+        .setMessages(messages);
+    session.staleHermes = null;
+  }
+
+  /// Reads a stale Hermes scope's transcript again before a turn acts on
+  /// it, under the turn's claim (no queued send is admitted meanwhile);
+  /// refused when it cannot be read, or the connection is another.
+  Future<void> _refreshStaleHermes(_ChatSession session) async {
+    final stale = session.staleHermes;
+    final hermes = _hermes;
+    if (stale == null || hermes == null) return;
+    if (hermes.connection.gateway != stale.connection) {
+      throw HermesConnectionKey.otherGateway();
+    }
+    final List<ChatMessage> read;
+    try {
+      // No client (Hermes off) is no read: the chat stays stale.
+      read =
+          await hermes.gatewayTranscript(stale.sessionId, reload: true) ??
+          (throw StateError('no Hermes client to read the chat from'));
+    } on Object {
+      throw const RpcError(
+        code: ConduitErrorCodes.conflict,
+        retryable: true,
+        debugMessage: 'this Hermes chat could not be read again',
+      );
+    }
+    if (session.staleHermes != stale) return;
+    if (hermes.connection.gateway != stale.connection) {
+      throw HermesConnectionKey.otherGateway();
+    }
+    if (!session.scope.isDisposed) {
+      session.scope.container
+          .read(chatMessagesProvider.notifier)
+          .setMessages(read);
+    }
+    session.staleHermes = null;
   }
 
   /// Lets go of [chatId]'s scope when nothing runs in it: its transcript was
@@ -1262,12 +1338,48 @@ final class TurnsService implements ChatTurns, AddressReplies {
       );
     }
     final session = await _sessionFor(request.id, account: account);
+    var reserved = false;
     _Claim? claim;
     try {
       _refuseReadOnlyHermes(_hermes, sessionId);
-      claim = await _requireIdle(session);
+      // As for a restore: another request holding the chat (an edit, a
+      // regenerate, a send or queued batch still on its way to its turn)
+      // would write into a transcript the undo then cuts, or its reload
+      // replaces.
+      if (isRunning(request.id) ||
+          _busy(session) ||
+          session.claims > 0 ||
+          session.admitting != null ||
+          session.merge != null ||
+          session.saving ||
+          session.deleting) {
+        throw const RpcError(
+          code: ConduitErrorCodes.conflict,
+          debugMessage: 'that chat is answering or changing',
+        );
+      }
+      // Reserved, as a restore is, until the chat shows what the undo left:
+      // a request admitted while the undo is out, or while the chat is read
+      // again after one cut off, would have its turn replaced by that read.
+      session.deleting = reserved = true;
+      claim = await _requireIdle(session, deleting: true);
       account.require('the last turn was undone');
-      final undone = await undoLastHermesTurn(session.scope.container);
+      final began = _hermes.connection.gateway;
+      final bool undone;
+      try {
+        undone = await undoLastHermesTurn(session.scope.container);
+      } on Object catch (error) {
+        if (_hermesOutcomeUnknown(error)) {
+          final refreshed = await _hermesHistoryMayHaveChanged(
+            session,
+            chatId: request.id,
+            sessionId: sessionId,
+            began: began,
+          );
+          throw _hermesOutcomeUnknownError(error, refreshed: refreshed);
+        }
+        rethrow;
+      }
       if (undone) {
         // The undone answer must not come back as the turn a window that
         // subscribes is caught up on.
@@ -1285,6 +1397,239 @@ final class TurnsService implements ChatTurns, AddressReplies {
       );
     } finally {
       claim?.end();
+      if (reserved) session.deleting = false;
+      _release(session);
+    }
+  }
+
+  /// Whether [error] leaves it unknown if the gateway made the change it
+  /// was asked for: the request went out and no answer came back (it timed
+  /// out, or the connection dropped or changed meanwhile). A refusal Hermes
+  /// sent, or a failure before the request went, changed nothing.
+  static bool _hermesOutcomeUnknown(Object error) =>
+      error is HermesDesktopRpcException && error.deliveryAmbiguous;
+
+  /// What the window is told of [error], an outcome not known
+  /// ([_hermesOutcomeUnknown]): marked so (`reason: outcomeUnknown`), so it
+  /// says the change may have been made rather than that it failed.
+  /// [refreshed]: whether the chat was then read again from the gateway,
+  /// so the window says what it shows now.
+  static RpcError _hermesOutcomeUnknownError(
+    Object error, {
+    required bool refreshed,
+  }) => RpcError(
+    code: ConduitErrorCodes.connectionFailed,
+    args: <String, String>{
+      'reason': 'outcomeUnknown',
+      'refreshed': '$refreshed',
+    },
+    debugMessage: error is HermesDesktopRpcException ? error.message : '$error',
+  );
+
+  /// A change to the history of Hermes chat [chatId] (session [sessionId]),
+  /// asked of connection [began], that the gateway may have made: what the
+  /// chat holds is no longer current. The scope is stale, as after a
+  /// restore whose reload failed: its next read from [began] installs the
+  /// gateway's transcript, and a turn reads it first. Of that connection
+  /// still, what was read of the session is forgotten and the chat is read
+  /// again from it (the chat still held, so nothing is admitted meanwhile):
+  /// whether that read succeeded, so the window can say so. Either way the
+  /// windows are told; another connection's is left alone.
+  Future<bool> _hermesHistoryMayHaveChanged(
+    _ChatSession session, {
+    required String chatId,
+    required String sessionId,
+    required String began,
+  }) async {
+    final hermes = _hermes;
+    if (hermes == null) return false;
+    final current = hermes.connection.gateway == began;
+    if (current) {
+      session.ended = null;
+      hermes.forget(
+        sessionId,
+        latest: session.scope.isDisposed ? null : session.scope.messages,
+      );
+      List<ChatMessage>? read;
+      try {
+        read = await hermes.gatewayTranscript(sessionId, reload: true);
+      } on Object catch (error) {
+        DebugLogger.warning(
+          'outcome-unknown-reload-failed',
+          scope: 'hermes/history',
+          data: {'errorType': error.runtimeType.toString()},
+        );
+      }
+      if (read != null &&
+          hermes.connection.gateway == began &&
+          !session.scope.isDisposed) {
+        session.scope.container
+            .read(chatMessagesProvider.notifier)
+            .setMessages(read);
+        session.staleHermes = null;
+        hermes.announceSessions();
+        _announce(chatId);
+        return true;
+      }
+    }
+    if (!session.scope.isDisposed) {
+      session.scope.container
+          .read(chatMessagesProvider.notifier)
+          .setMessages(const <ChatMessage>[]);
+      session.staleHermes = (
+        sessionId: sessionId,
+        connection: began,
+        revision: ++_staleRevision,
+      );
+    }
+    if (current) {
+      hermes.announceSessions();
+      _announce(chatId);
+    }
+    return false;
+  }
+
+  /// Restores a checkpoint of Hermes chat [request.chatId] on the gateway's
+  /// machine (`HermesService.restoreCheckpoint`), with the chat idle: Hermes
+  /// refuses a whole restore mid-turn, and one that also took the last turn
+  /// off the chat would race the answer. When it did take turns off, the
+  /// chat shows the gateway's transcript from then on, also while a window
+  /// holds its scope.
+  Future<HermesCheckpointRestored> restoreHermesCheckpoint(
+    HermesCheckpointRef request,
+  ) async {
+    final account = AccountScope.capture(_container);
+    final hermes = _hermes;
+    final sessionId = hermesSessionOf(request.chatId);
+    if (hermes == null || sessionId == null) {
+      throw RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        args: <String, String>{'chatId': request.chatId},
+        debugMessage: 'not a Hermes chat',
+      );
+    }
+    hermes.connection.require(request.connection);
+    final session = await _sessionFor(request.chatId, account: account);
+    var reserved = false;
+    _Claim? claim;
+    try {
+      // Another request holding the chat (an edit, a regenerate, a send
+      // or queued batch still on its way to its turn) would write a
+      // transcript the restore's reload then replaces: the restore is
+      // refused instead.
+      if (isRunning(request.chatId) ||
+          _busy(session) ||
+          session.claims > 0 ||
+          session.admitting != null ||
+          session.merge != null ||
+          session.saving ||
+          session.deleting) {
+        throw const RpcError(
+          code: ConduitErrorCodes.conflict,
+          debugMessage: 'that chat is answering or changing',
+        );
+      }
+      // Reserved, as a delete is, in the same moment, until the chat shows
+      // the restored transcript: a send meanwhile is refused (and the
+      // core's own sends wait), so the reload never replaces a turn started
+      // after it.
+      session.deleting = reserved = true;
+      // Its own reload replaces a stale copy: not read again first.
+      claim = await _requireIdle(session, deleting: true, refreshStale: false);
+      account.require('the checkpoint was restored');
+      // The connection the restore went to: the chat is read again only
+      // from it.
+      final began = hermes.connection.gateway;
+      final HermesCheckpointRestored result;
+      try {
+        result = await hermes.restoreCheckpoint(request);
+      } on Object catch (error) {
+        if (_hermesOutcomeUnknown(error)) {
+          final refreshed = await _hermesHistoryMayHaveChanged(
+            session,
+            chatId: request.chatId,
+            sessionId: sessionId,
+            began: began,
+          );
+          throw _hermesOutcomeUnknownError(error, refreshed: refreshed);
+        }
+        rethrow;
+      }
+      if (result.success &&
+          result.historyRemoved > 0 &&
+          hermes.connection.gateway != began) {
+        // Another connection since: nothing of its is forgotten or
+        // announced. This scope's copy is its own connection's, and stale.
+        if (!session.scope.isDisposed) {
+          session.scope.container
+              .read(chatMessagesProvider.notifier)
+              .setMessages(const <ChatMessage>[]);
+          session.staleHermes = (
+            sessionId: sessionId,
+            connection: began,
+            revision: ++_staleRevision,
+          );
+        }
+        return result.copyWith(refreshed: false);
+      }
+      if (result.success && result.historyRemoved > 0) {
+        // The answer that ended here last is gone on the gateway: never
+        // replayed to a window that opens the chat now.
+        session.ended = null;
+        // Its scope may have closed while the restore was out: the restore
+        // stands all the same.
+        hermes.forget(
+          sessionId,
+          latest: session.scope.isDisposed ? null : session.scope.messages,
+        );
+        var refreshed = false;
+        if (hermes.connection.gateway == began) {
+          try {
+            final read = await hermes.gatewayTranscript(
+              sessionId,
+              reload: true,
+            );
+            if (read != null &&
+                hermes.connection.gateway == began &&
+                !session.scope.isDisposed) {
+              session.scope.container
+                  .read(chatMessagesProvider.notifier)
+                  .setMessages(read);
+              // Current again: a read that began before this restore is
+              // never installed (only a stale scope adopts a read).
+              session.staleHermes = null;
+              refreshed = true;
+            }
+          } on Object catch (error) {
+            DebugLogger.warning(
+              'restore-reload-failed',
+              scope: 'hermes/rollback',
+              data: {'errorType': error.runtimeType.toString()},
+            );
+          }
+        }
+        // The restore stands; only the reading failed. The copy held here
+        // shows turns the gateway took off, so it is not current: the
+        // chat's next read from this connection installs the gateway's, and
+        // a turn on it reads it first.
+        if (!refreshed && !session.scope.isDisposed) {
+          session.scope.container
+              .read(chatMessagesProvider.notifier)
+              .setMessages(const <ChatMessage>[]);
+          session.staleHermes = (
+            sessionId: sessionId,
+            connection: began,
+            revision: ++_staleRevision,
+          );
+        }
+        hermes.announceSessions();
+        _announce(request.chatId);
+        return result.copyWith(refreshed: refreshed);
+      }
+      return result;
+    } finally {
+      claim?.end();
+      if (reserved) session.deleting = false;
       _release(session);
     }
   }
@@ -2370,14 +2715,18 @@ final class TurnsService implements ChatTurns, AddressReplies {
           // as every turn the core sends waits ([_untilQuiet]); this turn is
           // admitted already, so a window's request waits for it, not it
           // for the request.
-          await _untilQuiet(session, ownPending: true);
-          if (session.pending?.dropped ?? false) {
-            throw const RpcError(
-              code: ConduitErrorCodes.conflict,
-              args: <String, String>{'reason': 'stopped'},
-              debugMessage: 'the words were stopped before they went out',
-            );
+          void refuseIfStopped() {
+            if (session.pending?.dropped ?? false) {
+              throw const RpcError(
+                code: ConduitErrorCodes.conflict,
+                args: <String, String>{'reason': 'stopped'},
+                debugMessage: 'the words were stopped before they went out',
+              );
+            }
           }
+
+          await _untilQuiet(session, ownPending: true);
+          refuseIfStopped();
           // The call's first turn makes its chat: temporary or not, and in
           // the folder, as the window chose, whatever the call's start reset.
           if (choice != null && !session.scope.isDisposed) {
@@ -2608,9 +2957,35 @@ final class TurnsService implements ChatTurns, AddressReplies {
     pending.assistantMessageId = assistantMessageId;
     session.pending = pending;
 
+    // A Hermes chat a restore or undo left stale is read again before any
+    // turn starts on it, however it came (typed, said in a call, a queued
+    // batch): the pending turn holds the chat meanwhile, and a Stop then
+    // still drops it.
+    Future<void> begin(
+      void Function(ChatSendPlaceholderHandle handle) onPlaceholder,
+    ) async {
+      if (session.staleHermes != null) {
+        await _refreshStaleHermes(session);
+        pending.baseline
+          ..clear()
+          ..addAll(<String, ChatMessage>{
+            for (final message in session.scope.messages)
+              if (message.role == 'assistant') message.id: message,
+          });
+        if (pending.dropped) {
+          throw const RpcError(
+            code: ConduitErrorCodes.conflict,
+            args: <String, String>{'reason': 'stopped'},
+            debugMessage: 'the words were stopped before they went out',
+          );
+        }
+      }
+      return start(onPlaceholder);
+    }
+
     Future<void> sending;
     try {
-      sending = start((handle) {
+      sending = begin((handle) {
         pending.assistantMessageId = handle.assistantMessageId;
         pending.userMessageId ??= handle.userMessageId;
         _project(session);
@@ -3970,15 +4345,59 @@ final class TurnsService implements ChatTurns, AddressReplies {
       if (_moved(chatId) case final moved?) chatId = await moved;
     }
     _refuseDeleted(chatId);
-    if (chatId != null) {
-      final existing = _sessionOf(chatId);
-      if (existing != null) {
-        // Held by this request until it has started its turn or failed.
-        existing.linger?.cancel();
-        existing.holds++;
-        return existing;
-      }
+    if (chatId == null) return _openSession(null, account);
+    final existing = _sessionOf(chatId);
+    if (existing != null) {
+      // Held by this request until it has started its turn or failed.
+      existing.linger?.cancel();
+      existing.holds++;
+      return existing;
     }
+    // Another request is opening this chat, for the account still in
+    // charge: one scope, held by both, so a window and a change to the chat
+    // (a restore) act on the same copy. One opened for an account no longer
+    // in charge is never joined: its outcome is that account's.
+    if (_opening[chatId] case final opening? when opening.account.isCurrent) {
+      final _ChatSession session;
+      try {
+        session = await opening.open;
+      } on Object {
+        // Refused for the opener's account, gone since: this request, of
+        // the account in charge now, opens the chat itself. Any other
+        // failure (the chat could not be read) is this request's too.
+        if (!opening.account.isCurrent && account.isCurrent) {
+          return _sessionFor(chatId, account: account, follow: false);
+        }
+        rethrow;
+      }
+      account.require('the chat opened');
+      if (session.scope.isDisposed) {
+        return _sessionFor(chatId, account: account, follow: false);
+      }
+      session.linger?.cancel();
+      session.holds++;
+      return session;
+    }
+    final open = _openSession(chatId, account);
+    final opening = (open: open, account: account);
+    _opening[chatId] = opening;
+    try {
+      return await open;
+    } finally {
+      if (identical(_opening[chatId], opening)) _opening.remove(chatId);
+    }
+  }
+
+  /// Chats a scope is being opened for now, by the id they were asked by,
+  /// with the account each is opened for.
+  final Map<String, ({Future<_ChatSession> open, AccountScope account})>
+  _opening = <String, ({Future<_ChatSession> open, AccountScope account})>{};
+
+  /// Opens [chatId]'s scope ([_sessionFor]), held once by the caller.
+  Future<_ChatSession> _openSession(
+    String? chatId,
+    AccountScope account,
+  ) async {
     // Loaded under one account, a chat is not opened under the next: an
     // account change while it loads closes only the sessions already open.
     final conversation = chatId == null ? null : await _conversation(chatId);
@@ -4688,6 +5107,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _Merge? admitting,
     bool saving = false,
     bool deleting = false,
+    bool refreshStale = true,
   }) async {
     void refuse() => throw const RpcError(
       code: ConduitErrorCodes.conflict,
@@ -4718,6 +5138,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (_busy(session) || merging()) refuse();
     final claim = _Claim(session);
     try {
+      // A Hermes chat whose restore could not be read again: read it now,
+      // with the claim held so nothing is admitted over the read, and a
+      // turn acts on the messages the window shows.
+      if (refreshStale && session.staleHermes != null) {
+        await _refreshStaleHermes(session);
+        refuseWhileReserved();
+        if (_busy(session) || merging()) refuse();
+      }
       // The last turn's stored copy first: until it has the answer, the
       // pulls that bring it keep replacing the transcript a new turn reads.
       final settling = session.settling;
@@ -5040,6 +5468,12 @@ final class _ChatSession {
 
   /// Messages in this chat are being deleted.
   bool deleting = false;
+
+  /// A Hermes restore took turns off this chat but its transcript could
+  /// not be read again: the scope's messages are not current until a read
+  /// from the same connection ([TurnsService.adoptHermesRead]) installs
+  /// the gateway's.
+  ({String sessionId, String connection, int revision})? staleHermes;
 
   /// Requests preparing a turn in this chat; it is not let go meanwhile.
   int holds = 0;

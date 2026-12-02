@@ -4343,6 +4343,14 @@ pub struct ChatAbilities {
     /// Export: a JSON backup or a Markdown transcript (`chat.export`).
     #[serde(default)]
     pub export: bool,
+    /// Export offers the JSON backup only (a Hermes chat's file, as Hermes
+    /// Desktop exports it).
+    #[serde(default)]
+    pub export_json_only: bool,
+    /// Checkpoints: a Hermes chat's working-directory checkpoints, to look
+    /// at and restore (`hermes.rollback.*`).
+    #[serde(default)]
+    pub rollback: bool,
     /// Merge Responses on a Compare Models answer (Advanced is on).
     #[serde(default)]
     pub merge: bool,
@@ -6754,6 +6762,11 @@ pub struct HermesSessionDto {
     /// A reply is being written in it now.
     #[serde(default)]
     pub running: bool,
+    /// Has news since it was last read, as the gateway keeps it for every
+    /// app. Null where the gateway keeps no read state: Mark as Read and
+    /// Mark as Unread are not offered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<bool>,
 }
 
 /// Reply to `hermes.sessions`.
@@ -6831,6 +6844,160 @@ pub struct HermesSessionUpdate {
     pub archived: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hidden: Option<bool>,
+    /// Mark as Unread (true) or Mark as Read (false), kept on the gateway.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<bool>,
+}
+
+/// Params for `hermes.sessions.search`: the gateway's full-text search of
+/// its sessions, by id first, then the messages' text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesSessionSearch {
+    pub query: String,
+    #[serde(default = "default_hermes_session_search_limit")]
+    pub limit: i64,
+}
+
+fn default_hermes_session_search_limit() -> i64 {
+    20
+}
+
+/// One conversation a Hermes session search found.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesSessionSearchHitDto {
+    /// The session to open: the conversation's latest, when Hermes carried
+    /// it on in another after compressing it.
+    pub session_id: String,
+    pub chat_id: String,
+    #[serde(default)]
+    pub title: String,
+    /// The words around the match, as the gateway's index produced them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snippet: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at_ms: Option<i64>,
+}
+
+/// Reply to `hermes.sessions.search`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesSessionSearchResults {
+    #[serde(default)]
+    pub hits: Vec<HermesSessionSearchHitDto>,
+    /// False when no Hermes connection in use can search its sessions (none
+    /// is set up, or its gateway has no search): the hits say nothing.
+    #[serde(default)]
+    pub offered: bool,
+}
+
+/// One checkpoint of a Hermes chat's working directory, which the gateway
+/// takes before the agent changes files.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesCheckpointDto {
+    pub hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken_at_ms: Option<i64>,
+    /// Why it was taken, as Hermes wrote it.
+    #[serde(default)]
+    pub message: String,
+}
+
+/// Reply to `hermes.rollback.list`: a Hermes chat's checkpoints, newest
+/// first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesCheckpointList {
+    /// The gateway takes checkpoints (`checkpoints.enabled` in its config).
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub checkpoints: Vec<HermesCheckpointDto>,
+}
+
+/// Params for `hermes.rollback.list`: Hermes chat `chatId`'s checkpoints,
+/// on the connection the window shows them for.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesCheckpointsQuery {
+    pub chat_id: String,
+    /// The Hermes connection the window asks under
+    /// (`HermesChanged.connection`): refused once it is another.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+}
+
+/// Params for `hermes.rollback.diff` and `hermes.rollback.restore`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesCheckpointRef {
+    pub chat_id: String,
+    pub hash: String,
+    /// The Hermes connection the checkpoint was shown for. A restore
+    /// changes files on that connection's machine: it is refused without
+    /// one, and once the connection in use is another.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+}
+
+/// Reply to `hermes.rollback.diff`: what a restore of the checkpoint would
+/// change in the working directory on the gateway's machine.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesCheckpointDiffDto {
+    /// The summary of changed files (`git diff --stat`).
+    #[serde(default)]
+    pub stat: String,
+    /// The diff, as much of it as Hermes sends (4,000 characters).
+    #[serde(default)]
+    pub diff: String,
+    /// The files the summary names: what a restore puts back.
+    #[serde(default)]
+    pub files: Vec<String>,
+}
+
+/// Reply to `hermes.rollback.restore`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesCheckpointRestored {
+    #[serde(default)]
+    pub success: bool,
+    /// Why it failed, as Hermes said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub restored_files: Vec<String>,
+    /// Files edited by hand since the checkpoint, left as they are.
+    #[serde(default)]
+    pub skipped_user_edits: Vec<String>,
+    /// Messages the restore also took off the chat (the turn that made the
+    /// changes).
+    #[serde(default)]
+    pub history_removed: i64,
+    /// The chat shows the transcript the restore left. False when the
+    /// gateway restored and took turns off, but the chat could not be read
+    /// again: its earlier copy is no longer shown as current.
+    #[serde(default = "default_hermes_checkpoint_restored_refreshed")]
+    pub refreshed: bool,
+}
+
+impl Default for HermesCheckpointRestored {
+    fn default() -> Self {
+        Self {
+            success: Default::default(),
+            error: None,
+            restored_files: Default::default(),
+            skipped_user_edits: Default::default(),
+            history_removed: Default::default(),
+            refreshed: default_hermes_checkpoint_restored_refreshed(),
+        }
+    }
+}
+
+fn default_hermes_checkpoint_restored_refreshed() -> bool {
+    true
 }
 
 /// Params for `hermes.sessions.continue`: a read-only session's chat
@@ -20072,6 +20239,51 @@ pub mod methods {
         type Result = super::HermesSessionDto;
     }
 
+    /// The gateway's full-text search of its sessions.
+    ///
+    /// `hermes.sessions.search`: HermesSessionSearch -> HermesSessionSearchResults.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesSessionsSearch;
+
+    impl RpcMethod for HermesSessionsSearch {
+        const NAME: &'static str = "hermes.sessions.search";
+        type Params = super::HermesSessionSearch;
+        type Result = super::HermesSessionSearchResults;
+    }
+
+    /// A Hermes chat's checkpoints; what restoring one would change; the
+    /// restore, which changes files on the gateway's machine.
+    ///
+    /// `hermes.rollback.list`: HermesCheckpointsQuery -> HermesCheckpointList.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesRollbackList;
+
+    impl RpcMethod for HermesRollbackList {
+        const NAME: &'static str = "hermes.rollback.list";
+        type Params = super::HermesCheckpointsQuery;
+        type Result = super::HermesCheckpointList;
+    }
+
+    /// `hermes.rollback.diff`: HermesCheckpointRef -> HermesCheckpointDiffDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesRollbackDiff;
+
+    impl RpcMethod for HermesRollbackDiff {
+        const NAME: &'static str = "hermes.rollback.diff";
+        type Params = super::HermesCheckpointRef;
+        type Result = super::HermesCheckpointDiffDto;
+    }
+
+    /// `hermes.rollback.restore`: HermesCheckpointRef -> HermesCheckpointRestored.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesRollbackRestore;
+
+    impl RpcMethod for HermesRollbackRestore {
+        const NAME: &'static str = "hermes.rollback.restore";
+        type Params = super::HermesCheckpointRef;
+        type Result = super::HermesCheckpointRestored;
+    }
+
     /// Undo Last Turn of a Desktop Gateway chat, there and in the chat.
     ///
     /// `hermes.history.undo`: ChatRef -> OkResult.
@@ -22965,6 +23177,26 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("HermesSessionDto"),
     },
     MethodSpec {
+        name: "hermes.sessions.search",
+        params: Some("HermesSessionSearch"),
+        result: Some("HermesSessionSearchResults"),
+    },
+    MethodSpec {
+        name: "hermes.rollback.list",
+        params: Some("HermesCheckpointsQuery"),
+        result: Some("HermesCheckpointList"),
+    },
+    MethodSpec {
+        name: "hermes.rollback.diff",
+        params: Some("HermesCheckpointRef"),
+        result: Some("HermesCheckpointDiffDto"),
+    },
+    MethodSpec {
+        name: "hermes.rollback.restore",
+        params: Some("HermesCheckpointRef"),
+        result: Some("HermesCheckpointRestored"),
+    },
+    MethodSpec {
         name: "hermes.history.undo",
         params: Some("ChatRef"),
         result: Some("OkResult"),
@@ -24663,6 +24895,12 @@ pub mod conformance {
         "HermesCatalog",
         "HermesChanged",
         "HermesChatDto",
+        "HermesCheckpointDiffDto",
+        "HermesCheckpointDto",
+        "HermesCheckpointList",
+        "HermesCheckpointRef",
+        "HermesCheckpointRestored",
+        "HermesCheckpointsQuery",
         "HermesClarifyAnswer",
         "HermesCommandDto",
         "HermesCompact",
@@ -24737,6 +24975,9 @@ pub mod conformance {
         "HermesRoomView",
         "HermesRooms",
         "HermesSessionDto",
+        "HermesSessionSearch",
+        "HermesSessionSearchHitDto",
+        "HermesSessionSearchResults",
         "HermesSessionUpdate",
         "HermesSessions",
         "HermesSettings",
@@ -25363,6 +25604,12 @@ pub mod conformance {
             "HermesCatalog" => roundtrip::<super::HermesCatalog>(json),
             "HermesChanged" => roundtrip::<super::HermesChanged>(json),
             "HermesChatDto" => roundtrip::<super::HermesChatDto>(json),
+            "HermesCheckpointDiffDto" => roundtrip::<super::HermesCheckpointDiffDto>(json),
+            "HermesCheckpointDto" => roundtrip::<super::HermesCheckpointDto>(json),
+            "HermesCheckpointList" => roundtrip::<super::HermesCheckpointList>(json),
+            "HermesCheckpointRef" => roundtrip::<super::HermesCheckpointRef>(json),
+            "HermesCheckpointRestored" => roundtrip::<super::HermesCheckpointRestored>(json),
+            "HermesCheckpointsQuery" => roundtrip::<super::HermesCheckpointsQuery>(json),
             "HermesClarifyAnswer" => roundtrip::<super::HermesClarifyAnswer>(json),
             "HermesCommandDto" => roundtrip::<super::HermesCommandDto>(json),
             "HermesCompact" => roundtrip::<super::HermesCompact>(json),
@@ -25439,6 +25686,9 @@ pub mod conformance {
             "HermesRoomView" => roundtrip::<super::HermesRoomView>(json),
             "HermesRooms" => roundtrip::<super::HermesRooms>(json),
             "HermesSessionDto" => roundtrip::<super::HermesSessionDto>(json),
+            "HermesSessionSearch" => roundtrip::<super::HermesSessionSearch>(json),
+            "HermesSessionSearchHitDto" => roundtrip::<super::HermesSessionSearchHitDto>(json),
+            "HermesSessionSearchResults" => roundtrip::<super::HermesSessionSearchResults>(json),
             "HermesSessionUpdate" => roundtrip::<super::HermesSessionUpdate>(json),
             "HermesSessions" => roundtrip::<super::HermesSessions>(json),
             "HermesSettings" => roundtrip::<super::HermesSettings>(json),
