@@ -150,6 +150,14 @@ final class HermesFinalOutput extends HermesRunEvent {
   final String text;
 }
 
+/// The stored row of the turn's prompt (`messages.id`), as the Desktop
+/// Gateway's receipt names it (`message.complete.persisted_turn`).
+final class HermesPromptStored extends HermesRunEvent {
+  const HermesPromptStored(this.rowId);
+
+  final int rowId;
+}
+
 /// Text returned by a Desktop slash command that belongs back in the composer.
 final class HermesComposerPrefill extends HermesRunEvent {
   const HermesComposerPrefill(this.text);
