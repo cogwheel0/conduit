@@ -2738,7 +2738,7 @@ void main() {
             await api.updateUserSettings(<String, dynamic>{
               ...settings,
               'ui': ui,
-            });
+            }, edited: settings);
           });
           addTearDown(() async {
             try {

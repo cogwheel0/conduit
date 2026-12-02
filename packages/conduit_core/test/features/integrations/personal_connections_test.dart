@@ -186,8 +186,17 @@ void main() {
         connectionEdit,
       ]);
 
-      check(server.log.map((r) => r.method))
-          .deepEquals(<String>['GET', 'POST', 'GET', 'POST']);
+      // Each write: what it starts from, the write, the settings in effect
+      // read again. The edit reads the list in effect and its own settings.
+      check(server.log.map((r) => r.method)).deepEquals(<String>[
+        'GET',
+        'POST',
+        'GET',
+        'GET',
+        'GET',
+        'POST',
+        'GET',
+      ]);
       check(server.maximumConcurrentRequests).equals(1);
       final ui = server.settings['ui'] as Map<String, dynamic>;
       check(ui['system']).equals('new prompt');

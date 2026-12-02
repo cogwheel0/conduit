@@ -34,8 +34,8 @@ class ServerUserSettings {
 
   factory ServerUserSettings.fromJson(Map<String, dynamic> json) {
     final ui = _coerceJsonMap(json['ui']);
-    final uiSystem = _normalizeString(ui?['system']);
-    final rootSystem = _normalizeString(json['system']);
+    final uiSystem = normalizeServerSettingText(ui?['system']);
+    final rootSystem = normalizeServerSettingText(json['system']);
     final params = _coerceJsonMap(json['params']);
 
     return ServerUserSettings(
@@ -43,7 +43,7 @@ class ServerUserSettings {
       memoryEnabled: _coerceBool(ui?['memory']) ?? false,
       defaultModelIds: _coerceStringList(ui?['models']),
       pinnedModelIds: _coerceUniqueStringList(ui?['pinnedModels']),
-      reasoningEffort: _normalizeString(params?['reasoning_effort']),
+      reasoningEffort: normalizeServerSettingText(params?['reasoning_effort']),
       notificationEnabled:
           _coerceBool(ui?['notificationEnabled']) ??
           _coerceBool(json['notificationEnabled']),
@@ -96,7 +96,9 @@ Map<String, dynamic>? _coerceJsonMap(dynamic value) {
   return null;
 }
 
-String? _normalizeString(dynamic value) {
+/// A text setting (the system prompt, the reasoning effort) as it is saved
+/// and read: trimmed, and null when empty or not text.
+String? normalizeServerSettingText(Object? value) {
   if (value is! String) {
     return null;
   }

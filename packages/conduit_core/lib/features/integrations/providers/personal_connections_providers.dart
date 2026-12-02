@@ -439,7 +439,30 @@ class PersonalConnectionsController
       );
     }
 
-    state = AsyncData(_snapshot(owner, write.settings));
+    final settings = write.settings;
+    final shown = state.value;
+    state = AsyncData(
+      settings != null || shown == null
+          ? _snapshot(
+              owner,
+              settings ??
+                  <String, dynamic>{
+                    'ui': <String, dynamic>{kind.settingsKey: write.after},
+                  },
+            )
+          // Saved but not read back: only the edited list changes.
+          : PersonalConnectionsSnapshot(
+              session: owner,
+              serverId: shown.serverId,
+              accountName: shown.accountName,
+              toolServers: kind == PersonalConnectionKind.toolServer
+                  ? _entries(kind, write.after)
+                  : shown.toolServers,
+              terminals: kind == PersonalConnectionKind.terminal
+                  ? _entries(kind, write.after)
+                  : shown.terminals,
+            ),
+    );
     ref.invalidate(rawUserSettingsProvider);
     ref.invalidate(userSettingsProvider);
     final cleared = switch (kind) {

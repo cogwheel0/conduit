@@ -184,6 +184,16 @@ impl QuickAskView {
             cx.subscribe(&stores.connection, |this, _, event, cx| {
                 this.on_connection(event, cx)
             }),
+            // Another gateway: files it held for the last one are held again.
+            cx.subscribe(
+                &stores.hermes_admin,
+                |this, _, event: &crate::stores::hermes_admin::HermesAdminEvent, cx| {
+                    if let crate::stores::hermes_admin::HermesAdminEvent::Switched { .. } = event {
+                        this.composer_store
+                            .update(cx, |c, cx| c.hermes_connection_changed(cx));
+                    }
+                },
+            ),
             cx.subscribe(&stores.router, |this, _, event: &RouterEvent, cx| {
                 let RouterEvent::Remapped { from, to } = event;
                 if let Some(chat) = &this.chat {
@@ -229,6 +239,9 @@ impl QuickAskView {
                         l10n.desktop_attachment_failed(name)
                     }
                     ComposerEvent::HermesFilesRefused => l10n.desktop_hermes_files_unavailable(),
+                    ComposerEvent::HermesFilesOnlyInHermesChats => {
+                        l10n.desktop_hermes_files_only_in_hermes_chats()
+                    }
                     ComposerEvent::ModelNotSelected(_) => l10n.desktop_model_not_selected(),
                     ComposerEvent::ControlNotSaved(_) => l10n.desktop_model_control_not_saved(),
                     // Quick Ask keeps no drafts.

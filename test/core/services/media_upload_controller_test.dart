@@ -3979,7 +3979,7 @@ void main() {
         );
         addTearDown(() => directory.delete(recursive: true));
         final image = File('${directory.path}/$name');
-        await _truncate(image, kHermesMaxDecodedImageBytes + 1);
+        await _truncate(image, kHermesApiServerMaxImageBytes + 1);
         var conversions = 0;
         var encodeCalls = 0;
         final container = await _hermesContainer(
@@ -4004,7 +4004,7 @@ void main() {
             isA<HermesChatInputException>().having(
               (error) => error.message,
               'message',
-              'Hermes images must be 6 MB or less in total.',
+              kHermesApiServerImagesTooLargeMessage,
             ),
           ),
         );

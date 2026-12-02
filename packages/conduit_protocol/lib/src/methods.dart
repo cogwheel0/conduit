@@ -1717,6 +1717,25 @@ abstract final class ConduitHttpRoutes {
   /// to Open WebUI. Same body as [upload].
   static const String terminalUpload = '/terminal-upload';
 
+  /// `POST`, the file's bytes as the raw body: a file or image for a
+  /// message to the Hermes gateway in use, kept on this computer until that
+  /// message is sent (`turns.send` names it by the id this answers, as an
+  /// `UploadedFile`). Never sent to Open WebUI: a turn to any other model
+  /// that names it is refused. Refused (400) while the connection takes no
+  /// files (`ComposerOptions.hermesFiles`), and past the Hermes limits.
+  ///
+  /// Headers: `authorization` (the bearer token); `x-conduit-filename`,
+  /// the file's name, percent-encoded (required); `content-type`, the
+  /// file's type (optional: an image is also known by its name);
+  /// `content-length` (optional: one that declares a body past the
+  /// per-file limit is refused before the body is read; without it the body
+  /// is read until it passes that limit, then refused);
+  /// `x-conduit-hold-key`, the composer's file, and
+  /// `x-conduit-hold-sequence`, this try of it (optional: one copy is held
+  /// per key, the newest try's, and a newer try lets the older copy go
+  /// before it is counted).
+  static const String hermesFiles = '/hermes-files';
+
   /// `GET /media/image?url=` and `GET /media/pdf?url=` -- a picture or a
   /// PDF an answer links to on another site, fetched for the window: no
   /// cookies or credentials, no `Referer`, never retried, and refused past

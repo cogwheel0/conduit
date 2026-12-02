@@ -1,0 +1,11 @@
+# Invented strings for the package's Swift tests, written by
+# tool/generate_ios_strings.dart like the real ones.
+boxTitle
+quotedNote
+greeting
+shelfPosition
+itemByOwner
+boxCount
+boxesInRoom
+placedOn
+petsAndHats

@@ -4701,6 +4701,8 @@ impl Render for ChatComposer {
             .map(|(d, n)| dictation_view::notice_banner(&me, &d, &n, cx));
 
         let paste_store = composer.clone();
+        let paste_streaming = self.streaming;
+        let paste_input = self.input.clone();
         // No input while dictating, nor while the chat's draft is read:
         // what was typed then would be neither the draft nor kept apart
         // from it.
@@ -4728,11 +4730,24 @@ impl Render for ChatComposer {
                             paste_store.update(cx, |c, cx| c.add_paths(&paths, cx));
                             used = true;
                         }
+                        // A long paste goes as a text file: in a Hermes chat
+                        // to its gateway, as Hermes Desktop sends it; in an
+                        // Open WebUI chat by the account's Paste Large Text
+                        // as File.
                         ClipboardEntry::String(text) => {
                             let (text, name) = (text.text().to_string(), file_name.clone());
-                            if paste_store
-                                .update(cx, |c, cx| c.paste_text(&text, &interface, name, cx))
-                            {
+                            let input = paste_input.read(cx);
+                            let field = input.value().to_string();
+                            let after = text_after_paste(input, &text);
+                            if paste_store.update(cx, |c, cx| {
+                                c.paste_to_hermes(
+                                    &text,
+                                    (&field, &after),
+                                    paste_streaming,
+                                    name.clone(),
+                                    cx,
+                                ) || c.paste_text(&text, &interface, name, cx)
+                            }) {
                                 used = true;
                             }
                         }
@@ -5262,6 +5277,19 @@ fn content_with_mentions(text: &str, mentions: &[ComposerMentionDto]) -> InputCo
         };
     }
     out
+}
+
+/// What the field holds once `pasted` replaces its selection: the paste
+/// rule reads the words the field would hold, not the ones it is losing.
+fn text_after_paste(input: &TextareaState, pasted: &str) -> String {
+    replace_selection(input.value().as_ref(), input.selected_range(), pasted)
+}
+
+fn replace_selection(value: &str, range: std::ops::Range<usize>, pasted: &str) -> String {
+    match (value.get(..range.start), value.get(range.end..)) {
+        (Some(before), Some(after)) => format!("{before}{pasted}{after}"),
+        _ => pasted.to_string(),
+    }
 }
 
 /// Whether a dictation that just ended sends its message (Auto-Send): it
@@ -7111,5 +7139,31 @@ mod tests {
             "Next one",
             "the text was taken and lost"
         );
+    }
+
+    /// A long `/` command pasted over the whole draft is a command: the rule
+    /// reads what the field will hold, not the draft being replaced.
+    #[test]
+    fn a_long_paste_before_a_command_stays_text() {
+        let long = "a".repeat(3_001);
+        let field = "/btw explain tides";
+        let after = replace_selection(field, 0..0, &long);
+        assert!(!crate::stores::composer::hermes_pastes_as_file(
+            false, field, &after, &long
+        ));
+    }
+
+    #[test]
+    fn a_long_command_pasted_over_a_draft_stays_text() {
+        let command = format!("/btw {}", "a".repeat(3_001));
+        let draft = "Low tide at 06:12";
+        let after = replace_selection(draft, 0..draft.len(), &command);
+        assert!(!crate::stores::composer::hermes_pastes_as_file(
+            false, draft, &after, &command
+        ));
+        let typed = replace_selection(draft, draft.len()..draft.len(), &command);
+        assert!(crate::stores::composer::hermes_pastes_as_file(
+            false, draft, &typed, &command
+        ));
     }
 }

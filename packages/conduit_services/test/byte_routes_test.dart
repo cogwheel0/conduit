@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:io';
 
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -11,6 +12,7 @@ import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
+import 'support/fake_hermes_gateway.dart';
 
 /// The byte routes and tunnels with no HTTP server: what each answers, as
 /// the daemon's shelf adapter passes it on. The token and origin gate is
@@ -105,6 +107,7 @@ void main() {
       'core is starting', () async {
     for (final (method, path) in <(String, String)>[
       ('POST', ConduitHttpRoutes.upload),
+      ('POST', ConduitHttpRoutes.hermesFiles),
       ('POST', ConduitHttpRoutes.terminalUpload),
       ('GET', ConduitHttpRoutes.file('s1', 'f1')),
       ('POST', ConduitHttpRoutes.transcribe),
@@ -125,10 +128,89 @@ void main() {
     );
   });
 
+  test('a file for Hermes is refused, unread, where no gateway takes '
+      'files, and past the Hermes limit by its length alone', () async {
+    build();
+    Future<ByteResponse> hold(Map<String, String> headers) {
+      final answer = routes.handle(
+        ByteRequest(
+          method: 'POST',
+          url: Uri.parse(ConduitHttpRoutes.hermesFiles.substring(1)),
+          headers: headers,
+          read: () => throw StateError('the body was read'),
+        ),
+      );
+      return answer!;
+    }
+
+    expectProblem(
+      await hold(const {'x-conduit-filename': 'tides.txt'}),
+      400,
+      ConduitErrorCodes.invalidParams,
+    );
+    final big = await hold(<String, String>{
+      'x-conduit-filename': 'tides.txt',
+      'content-length': '${HermesFilesService.largestFile + 1}',
+    });
+    expectProblem(big, 400, ConduitErrorCodes.invalidParams);
+    expect(jsonDecode(big.body! as String)['args'], {
+      'limit': '${HermesFilesService.largestFile}',
+    });
+  });
+
+  test('a file for Hermes with a malformed name is refused', () async {
+    build();
+    expectProblem(
+      await ask(
+        'POST',
+        ConduitHttpRoutes.hermesFiles,
+        headers: const {'x-conduit-filename': 'tides%'},
+      ),
+      400,
+      ConduitErrorCodes.invalidParams,
+    );
+  });
+
+  test('a file for Hermes sent with no length is read no further than the '
+      'limit', () async {
+    build();
+    final gateway = await FakeHermesGateway.start();
+    addTearDown(gateway.close);
+    await services.hermes.saveSettings(
+      HermesSettingsEdit(
+        baseUrl: gateway.baseUrl,
+        mode: 'desktop',
+        desktopAuthKind: 'legacyToken',
+        legacyToken: 'token',
+      ),
+    );
+    var pulled = 0;
+    final chunk = Uint8List(1024 * 1024);
+    Stream<List<int>> body() async* {
+      for (var i = 0; i < 64; i++) {
+        pulled++;
+        yield chunk;
+      }
+    }
+
+    final answer = await routes.handle(
+      ByteRequest(
+        method: 'POST',
+        url: Uri.parse(ConduitHttpRoutes.hermesFiles.substring(1)),
+        headers: const {'x-conduit-filename': 'chart.bin'},
+        read: body,
+      ),
+    )!;
+    expectProblem(answer, 400, ConduitErrorCodes.invalidParams);
+    // Read through the first chunk past the limit, and no further.
+    expect(pulled, HermesFilesService.largestFile ~/ chunk.length + 1);
+  });
+
   test('each route takes only its own method', () async {
     build();
     for (final (method, path, allowed) in <(String, String, String)>[
       ('GET', ConduitHttpRoutes.upload, 'POST only'),
+      ('GET', ConduitHttpRoutes.hermesFiles, 'POST only'),
       ('GET', ConduitHttpRoutes.terminalUpload, 'POST only'),
       ('GET', ConduitHttpRoutes.transcribe, 'POST only'),
       ('POST', ConduitHttpRoutes.file('s1', 'f1'), 'GET only'),

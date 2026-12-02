@@ -11,6 +11,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         openWebUiChatSettingsAccessProvider,
         openWebUiChatSettingsMenuEntryFor,
         recordChatSettingsReasoningPick,
+        rememberSavedOpenWebUiParamsEdit,
         rememberSavedOpenWebUiUserSettings,
         saveOpenWebUiChatSettings;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
@@ -139,9 +140,9 @@ final class ChatSettingsService {
     } on Object {
       access = OpenWebUiChatSettingsAccess.denied;
     }
+    final current = await api.getUserSettings();
     final stored = Map<String, dynamic>.of(
-      openWebUiGlobalParamsFromSettings(await api.getUserSettings()) ??
-          const <String, dynamic>{},
+      openWebUiGlobalParamsFromSettings(current) ?? const <String, dynamic>{},
     )..remove(kChatParamSystem);
     sameAccount();
     ChatSettingsForm formFor(Map<String, dynamic> saved) =>
@@ -163,24 +164,42 @@ final class ChatSettingsService {
         if (!access.canEditParameters) {
           throw _failure(OpenWebUiChatSettingsFailure.permissionDenied);
         }
+        final set = <String, dynamic>{
+          for (final MapEntry(:key, :value) in patch.set.entries) key: ?value,
+        };
+        final remove = <String>[
+          ...patch.remove,
+          for (final MapEntry(:key, :value) in patch.set.entries)
+            if (value == null) key,
+        ];
         final document = await api.updateUserDefaultParams(
-          set: <String, dynamic>{
-            for (final MapEntry(:key, :value) in patch.set.entries) key: ?value,
-          },
-          remove: <String>[
-            ...patch.remove,
-            for (final MapEntry(:key, :value) in patch.set.entries)
-              if (value == null) key,
-          ],
+          set: set,
+          remove: remove,
         );
         sameAccount();
-        // Turns admitted offline carry the account's last-seen defaults:
-        // these, from now on.
-        rememberSavedOpenWebUiUserSettings(_container, api, document);
-        saved = Map<String, dynamic>.of(
-          openWebUiGlobalParamsFromSettings(document) ??
-              const <String, dynamic>{},
-        )..remove(kChatParamSystem);
+        if (document == null) {
+          // Saved but not read back: this edit over what was shown, and over
+          // the copy turns admitted offline carry.
+          saved = <String, dynamic>{...saved, ...set};
+          for (final key in remove) {
+            saved.remove(key);
+          }
+          rememberSavedOpenWebUiParamsEdit(
+            _container,
+            api,
+            from: current,
+            set: set,
+            remove: remove,
+          );
+        } else {
+          // Turns admitted offline carry the account's last-seen defaults:
+          // these, from now on.
+          rememberSavedOpenWebUiUserSettings(_container, api, document);
+          saved = Map<String, dynamic>.of(
+            openWebUiGlobalParamsFromSettings(document) ??
+                const <String, dynamic>{},
+          )..remove(kChatParamSystem);
+        }
       }
       form = formFor(saved);
       wrote = true;

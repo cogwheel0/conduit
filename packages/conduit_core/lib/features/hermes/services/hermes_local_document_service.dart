@@ -1,11 +1,40 @@
 import 'dart:convert';
 
+import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart'
+    show kHermesMaxAttachmentBytes, kHermesMaxInlineImages;
 import 'package:conduit_core/services/local_document_extraction_service.dart';
 
-const int kHermesMaxLocalDocuments = kLocalDocumentDefaultMaxFiles;
-const int kHermesMaxLocalDocumentBytes = kLocalDocumentDefaultMaxSourceBytes;
+/// Files in one message to a Desktop Gateway: the gateway's count for a
+/// prompt's attachments, as for images ([kHermesMaxInlineImages]).
+const int kHermesMaxLocalDocuments = kHermesMaxInlineImages;
+
+/// Hermes Desktop's cap on one file ([kHermesMaxAttachmentBytes]).
+const int kHermesMaxLocalDocumentBytes = kHermesMaxAttachmentBytes;
+
+/// File bytes in one message to a Desktop Gateway: no total of Hermes
+/// Desktop's own, each file at its cap.
 const int kHermesMaxAggregateLocalDocumentBytes =
+    kHermesMaxLocalDocuments * kHermesMaxLocalDocumentBytes;
+
+/// Files in one message to the API server, each one's bytes and all of
+/// theirs: the local reader's limits, as before the Desktop Gateway's.
+const int kHermesApiServerMaxDocuments = kLocalDocumentDefaultMaxFiles;
+const int kHermesApiServerMaxDocumentBytes =
+    kLocalDocumentDefaultMaxSourceBytes;
+const int kHermesApiServerMaxAggregateDocumentBytes =
     kLocalDocumentDefaultMaxAggregateSourceBytes;
+const String kHermesApiServerTooManyFilesMessage =
+    'Hermes supports up to 4 local documents per message.';
+const String kHermesApiServerFileTooLargeMessage =
+    'This file exceeds the Hermes attachment size limit.';
+const String kHermesApiServerFilesTooLargeMessage =
+    'Hermes files exceed the 16 MB aggregate limit.';
+const String kHermesFilesTooLargeMessage =
+    'Hermes takes files of up to '
+    '${kHermesMaxLocalDocumentBytes ~/ (1024 * 1024)} MB.';
+const String kHermesTooManyFilesMessage =
+    'Hermes takes up to $kHermesMaxLocalDocuments files in a message.';
+
 const int kHermesMaxLocalDocumentPdfPages = kLocalDocumentDefaultMaxPdfPages;
 const int kHermesMaxLocalDocumentCharacters =
     kLocalDocumentDefaultMaxCharacters;
