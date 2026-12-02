@@ -6,8 +6,8 @@
 // `Generated.swift` from the Dart palettes, and the few lines that turn a
 // role or a token into a colour that follows the system's appearance.
 //
-// Nothing links this package yet. It is checked with
-// `swift test --package-path ios/ConduitTheme`.
+// The iOS app links it in debug builds only (ios/Flutter/Release.xcconfig).
+// It is checked with `swift test --package-path ios/ConduitTheme`.
 
 import PackageDescription
 

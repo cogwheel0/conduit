@@ -1,0 +1,210 @@
+import Flutter
+import UIKit
+
+/// Opens native screens over the Flutter view (`NativeScreenHostApi`).
+///
+/// Debug builds only, for now: a release build answers every request
+/// `unavailable`, and nothing below the answer is compiled into it
+/// (docs/internals/phone-protocol-host.md).
+@MainActor
+final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
+  static let shared = NativeScreenBridge()
+
+  private var host: ConduitBridgeHost?
+  #if DEBUG
+    private weak var shown: NativeScreenNavigationController?
+  #endif
+
+  private init() {}
+
+  func attach(to host: ConduitBridgeHost) {
+    self.host = host
+    NativeScreenHostApiSetup.setUp(binaryMessenger: host.messenger, api: self)
+  }
+
+  nonisolated func present(
+    request: PlatformNativeScreenRequest,
+    completion: @escaping (Result<PlatformNativeScreenResult, Error>) -> Void
+  ) {
+    #if DEBUG
+      // Pigeon calls host APIs on the platform thread, the main thread.
+      MainActor.assumeIsolated { show(request.screen, completion: completion) }
+    #else
+      completion(.success(PlatformNativeScreenResult(exit: .unavailable)))
+    #endif
+  }
+
+  #if DEBUG
+    /// Pushes `screen` onto a cover whose root is a still picture of the
+    /// window: the screen slides in as a pushed one does, with the system's
+    /// back button and back swipe, and going back uncovers Flutter as it was.
+    /// Flutter hears how it ended once the cover is gone.
+    ///
+    /// No state is saved for restoration: the app restores none of its own
+    /// screens, so after iOS ends it in the background a launch starts
+    /// Flutter afresh and no native screen comes back.
+    private func show(
+      _ screen: PlatformNativeScreen,
+      completion: @escaping (Result<PlatformNativeScreenResult, Error>) -> Void
+    ) {
+      let unavailable = PlatformNativeScreenResult(exit: .unavailable)
+      guard shown?.presentingViewController == nil,
+        let presenter = topViewController(from: host?.presentingViewController),
+        let window = presenter.viewIfLoaded?.window,
+        !presenter.isBeingPresented, !presenter.isBeingDismissed
+      else {
+        completion(.success(unavailable))
+        return
+      }
+      let navigation = NativeScreenNavigationController(
+        picture: window.snapshotView(afterScreenUpdates: false),
+        statusBarStyle: presenter.preferredStatusBarStyle
+      ) { exit, chatId in
+        completion(.success(PlatformNativeScreenResult(exit: exit, chatId: chatId)))
+      }
+      let content: UIViewController
+      switch screen {
+      case .placeholder:
+        content = NativePlaceholderScreen.make { [weak navigation] chatId in
+          navigation?.leave(openingChat: chatId)
+        }
+      }
+      shown = navigation
+      presenter.present(navigation, animated: false) {
+        navigation.pushViewController(content, animated: true)
+      }
+    }
+
+    private func topViewController(from root: UIViewController?) -> UIViewController? {
+      if let navigation = root as? UINavigationController {
+        return topViewController(from: navigation.visibleViewController)
+      }
+      if let tab = root as? UITabBarController {
+        return topViewController(from: tab.selectedViewController)
+      }
+      if let presented = root?.presentedViewController {
+        return topViewController(from: presented)
+      }
+      return root
+    }
+  #endif
+}
+
+#if DEBUG
+  /// The full-screen cover a native screen is pushed onto. Its root shows the
+  /// window as it was when the screen opened; showing that root again, by
+  /// the back button, the back swipe or `leave(openingChat:)`, takes the cover
+  /// away.
+  private final class NativeScreenNavigationController: UINavigationController,
+    UINavigationControllerDelegate
+  {
+    private let backdrop: NativeScreenBackdrop
+    private var report: ((PlatformNativeScreenExit, String?) -> Void)?
+    private var outcome: PlatformNativeScreenExit = .closed
+    private var chatId: String?
+    private var contentShown = false
+
+    init(
+      picture: UIView?,
+      statusBarStyle: UIStatusBarStyle,
+      report: @escaping (PlatformNativeScreenExit, String?) -> Void
+    ) {
+      backdrop = NativeScreenBackdrop(picture: picture, statusBarStyle: statusBarStyle)
+      self.report = report
+      super.init(nibName: nil, bundle: nil)
+      viewControllers = [backdrop]
+      modalPresentationStyle = .fullScreen
+      isNavigationBarHidden = true
+      delegate = self
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override var childForStatusBarStyle: UIViewController? { topViewController }
+
+    /// Goes back, then tells Flutter to open `chatId`.
+    func leave(openingChat chatId: String) {
+      guard report != nil, outcome == .closed, topViewController !== backdrop else { return }
+      outcome = .openChat
+      self.chatId = chatId
+      popToRootViewController(animated: true)
+    }
+
+    func navigationController(
+      _ navigationController: UINavigationController,
+      didShow viewController: UIViewController,
+      animated: Bool
+    ) {
+      guard viewController === backdrop else {
+        contentShown = true
+        return
+      }
+      // The root shows once before the screen is pushed.
+      guard contentShown else { return }
+      presentingViewController?.dismiss(animated: false) { [weak self] in self?.finish() }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+      super.viewDidDisappear(animated)
+      // Gone some other way, such as with its window: Flutter still hears.
+      if isBeingDismissed || presentingViewController == nil { finish() }
+    }
+
+    private func finish() {
+      guard let report else { return }
+      self.report = nil
+      report(outcome, chatId)
+    }
+  }
+
+  /// The picture of the window under a native screen. It hides the bar while
+  /// it shows, so the bar comes and goes with the screen, an interrupted back
+  /// swipe included.
+  private final class NativeScreenBackdrop: UIViewController {
+    private let picture: UIView?
+    private let statusBarStyle: UIStatusBarStyle
+
+    init(picture: UIView?, statusBarStyle: UIStatusBarStyle) {
+      self.picture = picture
+      self.statusBarStyle = statusBarStyle
+      super.init(nibName: nil, bundle: nil)
+      navigationItem.backButtonDisplayMode = .minimal
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override var preferredStatusBarStyle: UIStatusBarStyle { statusBarStyle }
+
+    override func loadView() {
+      let view = UIView()
+      view.backgroundColor = .systemBackground
+      view.accessibilityElementsHidden = true
+      if let picture {
+        picture.frame = CGRect(origin: .zero, size: picture.bounds.size)
+        view.addSubview(picture)
+      }
+      self.view = view
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+      super.viewWillAppear(animated)
+      navigationController?.setNavigationBarHidden(true, animated: animated)
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+      super.viewWillDisappear(animated)
+      navigationController?.setNavigationBarHidden(false, animated: animated)
+    }
+
+    override func viewWillTransition(
+      to size: CGSize,
+      with coordinator: UIViewControllerTransitionCoordinator
+    ) {
+      super.viewWillTransition(to: size, with: coordinator)
+      // The picture no longer matches the window; a plain background does.
+      picture?.removeFromSuperview()
+    }
+  }
+#endif

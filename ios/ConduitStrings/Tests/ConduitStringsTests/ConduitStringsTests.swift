@@ -7,9 +7,9 @@ struct FixtureStrings {
 
   init(_ languageTag: String) {
     table = StringTable(
-      bundle: .module,
       localizations: Self.localizations,
-      preferredLanguages: [languageTag]
+      preferredLanguages: [languageTag],
+      table: Self.table
     )
   }
 }
@@ -39,41 +39,65 @@ final class ConduitStringsTests: XCTestCase {
     XCTAssertEqual(ConduitStrings(languageTag: "pl").unarchive, "Przywróć z archiwum")
   }
 
-  // A string English also satisfies cannot tell a found folder from the
-  // English fallback, so this asserts on the folder itself.
-  func testEveryLocalizationResolvesToItsOwnFolder() {
-    for localization in ConduitStrings.localizations {
-      let table = ConduitStrings(languageTag: localization, preferredLanguages: []).table
-      XCTAssertEqual(table.folder?.lowercased(), "\(localization.lowercased()).lproj", localization)
+  // A localization the generated switch did not name would get English's
+  // table: each other one has a string of its own.
+  func testEveryLocalizationHasATableOfItsOwn() {
+    func differsFromEnglish(_ table: StringTable, _ english: StringTable, _ keys: [String]) -> Bool {
+      keys.contains { table.text($0) != english.text($0) }
     }
-    for localization in FixtureStrings.localizations {
-      XCTAssertEqual(
-        FixtureStrings(localization).table.folder?.lowercased(),
-        "\(localization.lowercased()).lproj", localization)
+    let keys = ConduitStrings.textAccessors.map(\.key)
+    let english = ConduitStrings(languageTag: "en", preferredLanguages: []).table
+    for localization in ConduitStrings.localizations where localization != "en" {
+      let table = ConduitStrings(languageTag: localization, preferredLanguages: []).table
+      XCTAssertTrue(differsFromEnglish(table, english, keys), localization)
+    }
+    let fixtureKeys = FixtureStrings.textAccessors.map(\.key)
+    for localization in FixtureStrings.localizations where localization != "en" {
+      XCTAssertTrue(
+        differsFromEnglish(FixtureStrings(localization).table, FixtureStrings("en").table, fixtureKeys),
+        localization)
     }
   }
 
-  // SwiftPM's native build system writes `zh-hant.lproj`: a bundle laid out
-  // that way, whichever build system runs this test.
-  func testFoldersAreFoundWhateverTheirCaseAndAMissingOneIsRecorded() throws {
+  func testAKeyTheTableLacksReadsAsTheKey() {
+    let table = FixtureStrings("pl").table
+    XCTAssertEqual(table.text("noSuchKey"), "noSuchKey")
+    XCTAssertEqual(table.format("noSuchKey", [1]), "noSuchKey")
+  }
+
+  // The rules stand in for a `.stringsdict`: for every localization, the
+  // case they pick is the one Foundation picks from a `.stringsdict` with the
+  // same cases, for the counts where the languages differ.
+  func testPluralRulesPickWhatFoundationPicks() throws {
     let files = FileManager.default
-    let root = files.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).bundle")
+    let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? files.removeItem(at: root) }
-    for (folder, text) in [("en", "Boxes"), ("zh-hant", "箱子")] {
-      let dir = root.appendingPathComponent("\(folder).lproj")
-      try files.createDirectory(at: dir, withIntermediateDirectories: true)
-      try "\"boxTitle\" = \"\(text)\";\n".write(
-        to: dir.appendingPathComponent("Localizable.strings"), atomically: true, encoding: .utf8)
+    let caseSets: [[PluralCategory]] = [
+      PluralCategory.allCases, [.one, .other], [.zero, .other], [.zero, .one, .few, .many, .other],
+      [.few, .many, .other],
+    ]
+    let counts = Array(-25...130) + [1000, 1001, 1002, 1011, 1021, 100_000, 1_000_000, 1_000_001, 2_000_000]
+    for localization in ConduitStrings.localizations {
+      let rule = ConduitStrings.table(localization).rule
+      for (index, categories) in caseSets.enumerated() {
+        let dir = root.appendingPathComponent("\(localization)-\(index)/\(localization).lproj")
+        try files.createDirectory(at: dir, withIntermediateDirectories: true)
+        var variable: [String: String] = [
+          "NSStringFormatSpecTypeKey": "NSStringPluralRuleType", "NSStringFormatValueTypeKey": "ld",
+        ]
+        for category in categories { variable["\(category)"] = "\(category)" }
+        let dict: [String: Any] = ["count": ["NSStringLocalizedFormatKey": "%#@n@", "n": variable]]
+        try PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0)
+          .write(to: dir.appendingPathComponent("Localizable.stringsdict"))
+        let bundle = try XCTUnwrap(Bundle(path: dir.path))
+        let format = bundle.localizedString(forKey: "count", value: nil, table: nil)
+        let cases = Dictionary(uniqueKeysWithValues: categories.map { ($0, "\($0)") })
+        for count in counts {
+          let foundation = String(format: format, locale: Locale(identifier: localization), arguments: [count])
+          XCTAssertEqual(rule.pick(count, from: cases), foundation, "\(localization) \(count) \(categories)")
+        }
+      }
     }
-    let bundle = try XCTUnwrap(Bundle(path: root.path))
-    let localizations = ["en", "pl", "zh-Hant"]
-    let zh = StringTable(bundle: bundle, localizations: localizations, preferredLanguages: ["zh-Hant"])
-    XCTAssertEqual(zh.folder, "zh-hant.lproj")
-    XCTAssertEqual(zh.text("boxTitle"), "箱子")
-    let pl = StringTable(bundle: bundle, localizations: localizations, preferredLanguages: ["pl"])
-    XCTAssertEqual(pl.localization, "pl")
-    XCTAssertNil(pl.folder)
-    XCTAssertEqual(pl.text("boxTitle"), "Boxes")
   }
 
   func testTheAppLanguageWinsOverTheSystemAndUnknownOnesFallBack() {

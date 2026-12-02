@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:checks/checks.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -25,7 +23,7 @@ Map<String, Object?> _en(Map<String, Object?> messages) => {
 };
 
 void main() {
-  test('a plain string, escaped for .strings and for Swift', () {
+  test('a plain string, escaped for Swift, in each locale\'s table', () {
     final out = _generate(
       {
         'en': _en({'note': 'Say "hi" \\ 100% done\nnext'}),
@@ -35,20 +33,22 @@ void main() {
       },
       ['note'],
     );
-    check(out.keys).unorderedEquals([
-      'en.lproj/Localizable.strings',
-      'pl.lproj/Localizable.strings',
-      'zh-Hans.lproj/Localizable.strings',
-      'zh-Hant.lproj/Localizable.strings',
-      'Strings.generated.swift',
-    ]);
+    // The package has no resources: the Swift file is all there is.
+    check(out.keys).deepEquals(['Strings.generated.swift']);
     // No format is applied to a string without placeholders, so % stays.
-    check(out['en.lproj/Localizable.strings']!)
-      ..contains('/* Invented note. */')
-      ..contains(r'"note" = "Say \"hi\" \\ 100% done\nnext";');
-    check(out['pl.lproj/Localizable.strings']!)
-        .contains(r'"note" = "Powiedz \"cześć\"";');
     check(out['Strings.generated.swift']!)
+      ..contains(
+        '    default:\n'
+        '      return (.oneOther, [\n'
+        '        "note": .text("Say \\"hi\\" \\\\ 100% done\\nnext"),',
+      )
+      ..contains(
+        '    case "pl":\n'
+        '      return (.polish, [\n'
+        '        "note": .text("Powiedz \\"cześć\\""),',
+      )
+      ..contains('    case "zh-Hans":\n      return (.otherOnly, [')
+      ..contains('    case "zh-Hant":\n      return (.otherOnly, [')
       ..contains(
         'public static let localizations: [String] = '
         '["en", "pl", "zh-Hans", "zh-Hant"]',
@@ -74,11 +74,9 @@ void main() {
       },
       ['byOwner'],
     );
-    check(out['en.lproj/Localizable.strings']!)
-        .contains(r'"byOwner" = "%1$@ by %2$@, %3$ld left (5%%)";');
-    check(out['de.lproj/Localizable.strings']!)
-        .contains(r'"byOwner" = "%2$@: %1$@ (%3$ld)";');
     check(out['Strings.generated.swift']!)
+      ..contains(r'"byOwner": .format("%1$@ by %2$@, %3$ld left (5%%)"),')
+      ..contains(r'"byOwner": .format("%2$@: %1$@ (%3$ld)"),')
       ..contains(
         'public func byOwner(item a1: String, owner a2: String, count a3: Int) '
         '-> String {',
@@ -88,7 +86,7 @@ void main() {
       );
   });
 
-  test('a plural becomes a stringsdict entry with every category', () {
+  test('a plural keeps its format and every category it has', () {
     final out = _generate(
       {
         'en': _en({
@@ -108,19 +106,19 @@ void main() {
       },
       ['boxes'],
     );
-    check(out['en.lproj/Localizable.strings']!)
-        .not((it) => it.contains('"boxes"'));
-    check(out['en.lproj/Localizable.stringsdict']!)
-      ..contains('<string>%1\$@: %2\$#@count_1@</string>')
-      ..contains('<key>zero</key>\n\t\t\t<string>none</string>')
-      ..contains('<key>one</key>\n\t\t\t<string>%2\$ld box</string>')
-      ..contains('<key>other</key>\n\t\t\t<string>%2\$ld boxes</string>');
-    check(out['pl.lproj/Localizable.stringsdict']!)
-      ..contains('<key>few</key>\n\t\t\t<string>%2\$ld pudełka</string>')
-      ..contains('<key>many</key>\n\t\t\t<string>%2\$ld pudełek</string>');
-    check(
-      out['Strings.generated.swift']!,
-    ).contains('public func boxes(room a1: String, count a2: Int) -> String {');
+    check(out['Strings.generated.swift']!)
+      ..contains(
+        r'"boxes": .plural("%1$@: %2$#@count_1@", [.init(name: "count_1", '
+        r'argument: 2, cases: [.zero: "none", .one: "%2$ld box", '
+        r'.other: "%2$ld boxes"])]),',
+      )
+      ..contains(
+        r'cases: [.one: "%2$ld pudełko", .few: "%2$ld pudełka", '
+        r'.many: "%2$ld pudełek", .other: "%2$ld pudełka"]',
+      )
+      ..contains(
+        'public func boxes(room a1: String, count a2: Int) -> String {',
+      );
   });
 
   test('a listed key missing from the template or a locale fails', () {
@@ -247,7 +245,7 @@ void main() {
   });
 
   test('every plural of a message gets its own variable', () {
-    final dict = _generate(
+    final swift = _generate(
       {
         'en': _en({
           'pets': (
@@ -261,60 +259,46 @@ void main() {
         }),
       },
       ['pets'],
-    )['en.lproj/Localizable.stringsdict']!;
-    check(dict).contains('<string>%1\$#@n_1@ %1\$#@n_2@ %2\$#@n1_3@</string>');
-    for (final variable in ['n_1', 'n_2', 'n1_3']) {
-      check('<key>$variable</key>'.allMatches(dict).length).equals(1);
+    )['Strings.generated.swift']!;
+    check(swift).contains(r'.plural("%1$#@n_1@ %1$#@n_2@ %2$#@n1_3@", [');
+    for (final (variable, argument) in [('n_1', 1), ('n_2', 1), ('n1_3', 2)]) {
+      check('name: "$variable", argument: $argument,'.allMatches(swift).length)
+          .equals(1);
     }
   });
 
-  test('descriptions cannot end their comments early', () {
-    const description = 'A---B */ ends with a hyphen -';
-    final out = generateStrings(
-      StringsInput(
-        arbs: {
-          'en': {
-            'plain': 'Plain',
-            '@plain': {'description': description},
-            'count': '{n, plural, other{# items}}',
-            '@count': {
-              'description': description,
-              'placeholders': {
-                'n': {'type': 'int'},
-              },
+  test('a locale without a plural rule fails, naming it', () {
+    check(
+          () => _generate(
+            {
+              'en': _en({'hello': 'Hello'}),
+              'pt': {'hello': 'Olá'},
             },
+            ['hello'],
+          ),
+        )
+        .throws<StringsException>()
+        .has((e) => e.message, 'message')
+        .contains('No plural rule for "pt"');
+  });
+
+  test(
+    'a description or a message on several lines stays one comment line',
+    () {
+      final swift = _generate(
+        {
+          'en': {
+            'plain': 'Line one\nline two',
+            '@plain': {'description': 'Spans\ntwo lines.'},
           },
         },
-        keys: ['plain', 'count'],
-        typeName: 'Strings',
-        access: '',
-      ),
-      swiftFile: 'Strings.generated.swift',
-    );
-    final strings = out['en.lproj/Localizable.strings']!;
-    final dict = out['en.lproj/Localizable.stringsdict']!;
-    check(strings).contains('/* A---B * / ends with a hyphen - */');
-    // XML: no `--` inside a comment, and no `-` right before its `-->`.
-    for (final match in RegExp(r'<!--(.*?)-->').allMatches(dict)) {
-      check(match[1]!)
-        ..not((it) => it.contains('--'))
-        ..not((it) => it.endsWith('-'));
-    }
-    check(dict).contains('<!-- A- - -B */ ends with a hyphen -  -->');
-
-    if (Platform.isMacOS) {
-      final dir = Directory.systemTemp.createTempSync('ios_strings_test');
-      addTearDown(() => dir.deleteSync(recursive: true));
-      for (final (name, text) in [
-        ('Localizable.strings', strings),
-        ('Localizable.stringsdict', dict),
-      ]) {
-        final file = File('${dir.path}/$name')..writeAsStringSync(text);
-        final lint = Process.runSync('plutil', ['-lint', file.path]);
-        check(lint.exitCode).equals(0);
-      }
-    }
-  });
+        ['plain'],
+      )['Strings.generated.swift']!;
+      check(swift)
+        ..contains('  /// Line one\\nline two\n')
+        ..contains('  /// Spans two lines.\n');
+    },
+  );
 
   test('the key list skips comments and blank lines', () {
     check(parseKeyList('# head\n\none\n  two  # why\n#three\n'))
