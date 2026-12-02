@@ -760,6 +760,17 @@ abstract final class ConduitMethodSpecs {
     params: ChatRef.fromJson,
     result: ChatForked.fromJson,
   );
+  static const chatsOpenShared =
+      ConduitMethodSpec<SharedLinkRef, SharedLinkOpened>(
+        ConduitMethods.chatsOpenShared,
+        params: SharedLinkRef.fromJson,
+        result: SharedLinkOpened.fromJson,
+      );
+  static const chatsCloneShared = ConduitMethodSpec<ChatRef, ChatForked>(
+    ConduitMethods.chatsCloneShared,
+    params: ChatRef.fromJson,
+    result: ChatForked.fromJson,
+  );
   static const chatsExport = ConduitMethodSpec<ExportChat, ChatExportFile>(
     ConduitMethods.chatsExport,
     params: ExportChat.fromJson,
@@ -1190,6 +1201,12 @@ abstract final class ConduitMethodSpecs {
       ConduitMethodSpec<RegenerateTurn, SendTurnAccepted>(
         ConduitMethods.turnsRegenerate,
         params: RegenerateTurn.fromJson,
+        result: SendTurnAccepted.fromJson,
+      );
+  static const turnsContinue =
+      ConduitMethodSpec<ContinueTurn, SendTurnAccepted>(
+        ConduitMethods.turnsContinue,
+        params: ContinueTurn.fromJson,
         result: SendTurnAccepted.fromJson,
       );
   static const turnsEdit = ConduitMethodSpec<EditTurn, SendTurnAccepted>(
@@ -2211,6 +2228,18 @@ abstract final class ConduitMethodSpecs {
         params: HermesSideTaskRef.fromJson,
         result: OkResult.fromJson,
       );
+  static const hermesWorkEditQueued =
+      ConduitMethodSpec<HermesQueuedTurnEdit, HermesQueueResult>(
+        ConduitMethods.hermesWorkEditQueued,
+        params: HermesQueuedTurnEdit.fromJson,
+        result: HermesQueueResult.fromJson,
+      );
+  static const hermesWorkRemoveQueued =
+      ConduitMethodSpec<HermesQueuedTurnRef, HermesQueueResult>(
+        ConduitMethods.hermesWorkRemoveQueued,
+        params: HermesQueuedTurnRef.fromJson,
+        result: HermesQueueResult.fromJson,
+      );
   static const hermesContextGet =
       ConduitMethodSpec<HermesContextRef, HermesContextReportDto>(
         ConduitMethods.hermesContextGet,
@@ -2711,6 +2740,8 @@ abstract final class ConduitMethodSpecs {
         chatsShared,
         chatsFork,
         chatsClone,
+        chatsOpenShared,
+        chatsCloneShared,
         chatsExport,
         chatsGenerateTitle,
         chatsMarkUnread,
@@ -2787,6 +2818,7 @@ abstract final class ConduitMethodSpecs {
         turnsSend,
         turnsStop,
         turnsRegenerate,
+        turnsContinue,
         turnsEdit,
         turnsSteer,
         turnsRate,
@@ -2967,6 +2999,8 @@ abstract final class ConduitMethodSpecs {
         hermesWorkKill,
         hermesWorkAsk,
         hermesWorkDismiss,
+        hermesWorkEditQueued,
+        hermesWorkRemoveQueued,
         hermesContextGet,
         hermesContextCompact,
         hermesDecisionsAnswer,

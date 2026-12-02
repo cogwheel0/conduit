@@ -627,6 +627,16 @@
       "result": "ChatForked"
     },
     {
+      "name": "chats.openShared",
+      "params": "SharedLinkRef",
+      "result": "SharedLinkOpened"
+    },
+    {
+      "name": "chats.cloneShared",
+      "params": "ChatRef",
+      "result": "ChatForked"
+    },
+    {
       "name": "chats.export",
       "params": "ExportChat",
       "result": "ChatExportFile"
@@ -1004,6 +1014,11 @@
     {
       "name": "turns.regenerate",
       "params": "RegenerateTurn",
+      "result": "SendTurnAccepted"
+    },
+    {
+      "name": "turns.continue",
+      "params": "ContinueTurn",
       "result": "SendTurnAccepted"
     },
     {
@@ -1905,6 +1920,16 @@
       "name": "hermes.work.dismiss",
       "params": "HermesSideTaskRef",
       "result": "OkResult"
+    },
+    {
+      "name": "hermes.work.editQueued",
+      "params": "HermesQueuedTurnEdit",
+      "result": "HermesQueueResult"
+    },
+    {
+      "name": "hermes.work.removeQueued",
+      "params": "HermesQueuedTurnRef",
+      "result": "HermesQueueResult"
     },
     {
       "name": "hermes.context.get",

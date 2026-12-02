@@ -318,6 +318,25 @@ void main() {
             },
             ['q1', 'a1', 'q2', 'a2'],
           ),
+          // A message is the one its key names, whatever `id` it carries.
+          '6. an entry with no id, and one with another\'s: each by its key': (
+            {
+              'history': {
+                'currentId': 'a2',
+                'messages': {
+                  'q1': message('q1', 'user', null, ['a1'], 100),
+                  'a1': message('a1', 'assistant', 'q1', ['q2'], 101)
+                    ..remove('id'),
+                  'q2': message('q2', 'user', 'a1', ['a2'], 102),
+                  'a2': {
+                    ...message('a2', 'assistant', 'q2', [], 103),
+                    'id': 'a1',
+                  },
+                },
+              },
+            },
+            ['q1', 'a1', 'q2', 'a2'],
+          ),
         };
         for (final MapEntry(key: name, value: (blob, shown))
             in shapes.entries) {
@@ -326,6 +345,15 @@ void main() {
             final read = parseFullConversation(response);
             check([for (final m in read['messages'] as List) (m as Map)['id']])
                 .deepEquals(shown);
+            // A reader of the stored words names each message as the
+            // parser does: every message shown has its own words there.
+            final words = storedMessagesById(response);
+            check([
+              for (final m in read['messages'] as List)
+                words[(m as Map)['id']]?['content'],
+            ]).deepEquals([
+              for (final m in read['messages'] as List) (m as Map)['content'],
+            ]);
             // The copy this device stores reads the same.
             final rows = ChatBlobMapper.blobToRows(
               chatId: 'conv-1',

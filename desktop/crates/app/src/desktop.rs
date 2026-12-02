@@ -329,6 +329,7 @@ fn describe(request: &OpenRequest) -> &'static str {
     match request {
         OpenRequest::Share { .. } => "share",
         OpenRequest::Clipboard => "clipboard",
+        OpenRequest::SharedLink { .. } => "shared chat link",
         OpenRequest::Compose(_) => "new chat with content",
         OpenRequest::Chat { .. } => "chat",
         OpenRequest::NewChat { files, .. } if !files.is_empty() => "new chat with files",
@@ -375,6 +376,10 @@ fn dispatch(request: OpenRequest, cx: &mut App) {
                 log::info!("link to an unknown Settings tab; opening Settings");
             }
             crate::open_settings(resolved, cx);
+        }
+        OpenRequest::SharedLink { url } => {
+            show_main(cx);
+            crate::views::shared_link::open(url, false, cx);
         }
         OpenRequest::Chat { id } => {
             show_main(cx);

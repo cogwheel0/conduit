@@ -10221,6 +10221,9 @@ public struct ChatDetail: Codable, Equatable, Sendable {
   /// A Hermes session's chat (`local:hermes_<session>`): its session, and
   /// whether this app may continue it.
   public var hermes: HermesChatDto?
+  /// A shared chat opened from its link (`chats.openShared`), shown
+  /// read-only: its link, and whether Clone Chat is offered.
+  public var sharedLink: SharedLinkChatDto?
 
   public init(
     summary: ChatSummary,
@@ -10231,7 +10234,8 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     temporary: Bool = false,
     shareId: String? = nil,
     tasks: [ChatTaskDto] = [],
-    hermes: HermesChatDto? = nil
+    hermes: HermesChatDto? = nil,
+    sharedLink: SharedLinkChatDto? = nil
   ) {
     self.summary = summary
     self.messages = messages
@@ -10242,6 +10246,7 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     self.shareId = shareId
     self.tasks = tasks
     self.hermes = hermes
+    self.sharedLink = sharedLink
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -10254,6 +10259,7 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     case shareId
     case tasks
     case hermes
+    case sharedLink
   }
 
   public init(from decoder: Decoder) throws {
@@ -10267,6 +10273,7 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     self.shareId = try container.decodeIfPresent(String.self, forKey: .shareId)
     self.tasks = try container.decodeIfPresent([ChatTaskDto].self, forKey: .tasks) ?? []
     self.hermes = try container.decodeIfPresent(HermesChatDto.self, forKey: .hermes)
+    self.sharedLink = try container.decodeIfPresent(SharedLinkChatDto.self, forKey: .sharedLink)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -10280,6 +10287,7 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.shareId, forKey: .shareId)
     try container.encode(self.tasks, forKey: .tasks)
     try container.encodeIfPresent(self.hermes, forKey: .hermes)
+    try container.encodeIfPresent(self.sharedLink, forKey: .sharedLink)
   }
 }
 
@@ -10337,6 +10345,10 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
   /// Context & Usage: the chat is a Hermes session whose context window
   /// and usage can be read (`hermes.context.get`).
   public var hermesContext: Bool
+  /// Continue Response on the chat's last answer, once it has finished
+  /// (`turns.continue`): the account's own stored Open WebUI chat, with
+  /// `chat.continue_response`, never a coding agent's.
+  public var continueResponse: Bool
 
   public init(
     fork: Bool = false,
@@ -10356,7 +10368,8 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     branchFromHere: Bool = false,
     undoLastTurn: Bool = false,
     hermesWork: Bool = false,
-    hermesContext: Bool = false
+    hermesContext: Bool = false,
+    continueResponse: Bool = false
   ) {
     self.fork = fork
     self.openWebUi = openWebUi
@@ -10376,6 +10389,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     self.undoLastTurn = undoLastTurn
     self.hermesWork = hermesWork
     self.hermesContext = hermesContext
+    self.continueResponse = continueResponse
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -10397,6 +10411,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     case undoLastTurn
     case hermesWork
     case hermesContext
+    case continueResponse
   }
 
   public init(from decoder: Decoder) throws {
@@ -10419,6 +10434,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     self.undoLastTurn = try container.decodeIfPresent(Bool.self, forKey: .undoLastTurn) ?? false
     self.hermesWork = try container.decodeIfPresent(Bool.self, forKey: .hermesWork) ?? false
     self.hermesContext = try container.decodeIfPresent(Bool.self, forKey: .hermesContext) ?? false
+    self.continueResponse = try container.decodeIfPresent(Bool.self, forKey: .continueResponse) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -10441,6 +10457,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     try container.encode(self.undoLastTurn, forKey: .undoLastTurn)
     try container.encode(self.hermesWork, forKey: .hermesWork)
     try container.encode(self.hermesContext, forKey: .hermesContext)
+    try container.encode(self.continueResponse, forKey: .continueResponse)
   }
 }
 
@@ -11667,6 +11684,158 @@ public struct ChatRef: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.id, forKey: .id)
+  }
+}
+
+/// Params for `chats.openShared`: a link as the user pasted or clicked it.
+public struct SharedLinkRef: Codable, Equatable, Sendable {
+  public var url: String
+
+  public init(
+    url: String
+  ) {
+    self.url = url
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case url
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.url = try container.decode(String.self, forKey: .url)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.url, forKey: .url)
+  }
+}
+
+/// What `chats.openShared` found for a link.
+public enum SharedLinkOutcome: Codable, Hashable, Sendable {
+  /// The shared chat, read-only, under [SharedLinkOpened.chatId].
+  case opened
+  /// The link is to a chat of the account's own that it may write in (its
+  /// share continues the chat): [SharedLinkOpened.chatId] opens as any chat.
+  case ownChat
+  /// The server is one another of the user's accounts is on
+  /// ([SharedLinkOpened.accountId]); nothing was fetched.
+  case otherAccount
+  /// No account of the user's is on that server; nothing was fetched. The
+  /// link opens in the browser if the user asks.
+  case noAccount
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "opened": self = .opened
+    case "ownChat": self = .ownChat
+    case "otherAccount": self = .otherAccount
+    case "noAccount": self = .noAccount
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .opened: return "opened"
+    case .ownChat: return "ownChat"
+    case .otherAccount: return "otherAccount"
+    case .noAccount: return "noAccount"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Reply to `chats.openShared`.
+public struct SharedLinkOpened: Codable, Equatable, Sendable {
+  public var outcome: SharedLinkOutcome
+  /// The chat to open: a `shared:` id, or the account's own chat.
+  public var chatId: String?
+  /// The account on the link's server ([SharedLinkOutcome.otherAccount]).
+  public var accountId: String?
+  /// That server's address as the user knows it (its host), for the
+  /// message.
+  public var server: String?
+
+  public init(
+    outcome: SharedLinkOutcome,
+    chatId: String? = nil,
+    accountId: String? = nil,
+    server: String? = nil
+  ) {
+    self.outcome = outcome
+    self.chatId = chatId
+    self.accountId = accountId
+    self.server = server
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case outcome
+    case chatId
+    case accountId
+    case server
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.outcome = try container.decode(SharedLinkOutcome.self, forKey: .outcome)
+    self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
+    self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
+    self.server = try container.decodeIfPresent(String.self, forKey: .server)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.outcome, forKey: .outcome)
+    try container.encodeIfPresent(self.chatId, forKey: .chatId)
+    try container.encodeIfPresent(self.accountId, forKey: .accountId)
+    try container.encodeIfPresent(self.server, forKey: .server)
+  }
+}
+
+/// A shared chat opened from its link ([ChatDetail.sharedLink]).
+public struct SharedLinkChatDto: Codable, Equatable, Sendable {
+  /// The link it was opened from.
+  public var url: String
+  /// Clone Chat is offered: the account may import chats.
+  public var canClone: Bool
+
+  public init(
+    url: String,
+    canClone: Bool = false
+  ) {
+    self.url = url
+    self.canClone = canClone
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case url
+    case canClone
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.url = try container.decode(String.self, forKey: .url)
+    self.canClone = try container.decodeIfPresent(Bool.self, forKey: .canClone) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.url, forKey: .url)
+    try container.encode(self.canClone, forKey: .canClone)
   }
 }
 
@@ -20778,6 +20947,17 @@ public struct HermesWork: Codable, Equatable, Sendable {
   /// Side questions (`/btw`) and background runs (`/bg`) asked from this
   /// chat on this connection, oldest first, until dismissed.
   public var sideTasks: [HermesSideTaskDto]
+  /// The gateway lists this chat's queue: a Desktop Gateway's session
+  /// authority does. False for an older gateway (Send Next and Steer
+  /// still work there; no queue is shown) and until the list is read.
+  public var queueListed: Bool
+  /// The turns waiting behind the running one, in the order the gateway
+  /// runs them, as the gateway lists them (other clients' too).
+  public var queue: [HermesQueuedTurnDto]
+  /// The Hermes connection [queue] was read on. `hermes.work.editQueued`
+  /// and `hermes.work.removeQueued` name it, and are refused once another
+  /// connection is in use.
+  public var connection: String?
 
   public init(
     chatId: String,
@@ -20787,7 +20967,10 @@ public struct HermesWork: Codable, Equatable, Sendable {
     plan: HermesPlanDto? = nil,
     output: HermesSubagentOutputDto? = nil,
     workingDirectory: String? = nil,
-    sideTasks: [HermesSideTaskDto] = []
+    sideTasks: [HermesSideTaskDto] = [],
+    queueListed: Bool = false,
+    queue: [HermesQueuedTurnDto] = [],
+    connection: String? = nil
   ) {
     self.chatId = chatId
     self.loaded = loaded
@@ -20797,6 +20980,9 @@ public struct HermesWork: Codable, Equatable, Sendable {
     self.output = output
     self.workingDirectory = workingDirectory
     self.sideTasks = sideTasks
+    self.queueListed = queueListed
+    self.queue = queue
+    self.connection = connection
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -20808,6 +20994,9 @@ public struct HermesWork: Codable, Equatable, Sendable {
     case output
     case workingDirectory
     case sideTasks
+    case queueListed
+    case queue
+    case connection
   }
 
   public init(from decoder: Decoder) throws {
@@ -20820,6 +21009,9 @@ public struct HermesWork: Codable, Equatable, Sendable {
     self.output = try container.decodeIfPresent(HermesSubagentOutputDto.self, forKey: .output)
     self.workingDirectory = try container.decodeIfPresent(String.self, forKey: .workingDirectory)
     self.sideTasks = try container.decodeIfPresent([HermesSideTaskDto].self, forKey: .sideTasks) ?? []
+    self.queueListed = try container.decodeIfPresent(Bool.self, forKey: .queueListed) ?? false
+    self.queue = try container.decodeIfPresent([HermesQueuedTurnDto].self, forKey: .queue) ?? []
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -20832,6 +21024,9 @@ public struct HermesWork: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.output, forKey: .output)
     try container.encodeIfPresent(self.workingDirectory, forKey: .workingDirectory)
     try container.encode(self.sideTasks, forKey: .sideTasks)
+    try container.encode(self.queueListed, forKey: .queueListed)
+    try container.encode(self.queue, forKey: .queue)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
   }
 }
 
@@ -21297,6 +21492,221 @@ public struct HermesWorkChat: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.chatId, forKey: .chatId)
+  }
+}
+
+/// A turn queued behind a Hermes chat's running turn.
+public struct HermesQueuedTurnDto: Codable, Equatable, Sendable {
+  /// The gateway's id for it (its admission).
+  public var id: String
+  /// Its words.
+  public var text: String
+  /// The gateway takes new words for it (`prompt.replace_queued`): a
+  /// text-only turn typed in a chat app. Any queued turn can be removed.
+  public var editable: Bool
+
+  public init(
+    id: String,
+    text: String = "",
+    editable: Bool = false
+  ) {
+    self.id = id
+    self.text = text
+    self.editable = editable
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case text
+    case editable
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
+    self.editable = try container.decodeIfPresent(Bool.self, forKey: .editable) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.text, forKey: .text)
+    try container.encode(self.editable, forKey: .editable)
+  }
+}
+
+/// Params for `hermes.work.editQueued`: new words for a queued turn.
+///
+/// The gateway takes the old turn out and queues the new words last, under
+/// a new id. [editId] names the edit: an edit whose outcome was not known
+/// is sent again under the same one, and the gateway applies it once.
+public struct HermesQueuedTurnEdit: Codable, Equatable, Sendable {
+  public var chatId: String
+  public var turnId: String
+  public var text: String
+  /// The id an earlier try of this edit answered with; none for a first
+  /// try.
+  public var editId: String?
+  /// [HermesWork.connection] as the window read it.
+  public var connection: String?
+
+  public init(
+    chatId: String,
+    turnId: String,
+    text: String,
+    editId: String? = nil,
+    connection: String? = nil
+  ) {
+    self.chatId = chatId
+    self.turnId = turnId
+    self.text = text
+    self.editId = editId
+    self.connection = connection
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case turnId
+    case text
+    case editId
+    case connection
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.turnId = try container.decode(String.self, forKey: .turnId)
+    self.text = try container.decode(String.self, forKey: .text)
+    self.editId = try container.decodeIfPresent(String.self, forKey: .editId)
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.turnId, forKey: .turnId)
+    try container.encode(self.text, forKey: .text)
+    try container.encodeIfPresent(self.editId, forKey: .editId)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
+  }
+}
+
+/// Params for `hermes.work.removeQueued`: takes a queued turn out.
+public struct HermesQueuedTurnRef: Codable, Equatable, Sendable {
+  public var chatId: String
+  public var turnId: String
+  /// [HermesWork.connection] as the window read it.
+  public var connection: String?
+
+  public init(
+    chatId: String,
+    turnId: String,
+    connection: String? = nil
+  ) {
+    self.chatId = chatId
+    self.turnId = turnId
+    self.connection = connection
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case turnId
+    case connection
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.turnId = try container.decode(String.self, forKey: .turnId)
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.turnId, forKey: .turnId)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
+  }
+}
+
+/// What became of an edit or a removal of a queued turn.
+public enum HermesQueueOutcome: Codable, Hashable, Sendable {
+  /// Saved, or taken out of the queue.
+  case done
+  /// The turn had started before the gateway took the change: an edit was
+  /// not used; a removal stopped it.
+  case started
+  /// The turn was no longer queued: taken out, or edited, elsewhere.
+  case gone
+  /// The gateway does not take new words for this turn.
+  case unsupported
+  /// Hermes didn't answer, so the change may or may not have been made.
+  /// The queue was read again and shows what the gateway has.
+  ///
+  /// Also what a value this build does not know decodes as, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "done": self = .done
+    case "started": self = .started
+    case "gone": self = .gone
+    case "unsupported": self = .unsupported
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .done: return "done"
+    case .started: return "started"
+    case .gone: return "gone"
+    case .unsupported: return "unsupported"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Reply to `hermes.work.editQueued` and `hermes.work.removeQueued`.
+public struct HermesQueueResult: Codable, Equatable, Sendable {
+  public var outcome: HermesQueueOutcome
+  /// For an edit: the id to send it again under.
+  public var editId: String?
+
+  public init(
+    outcome: HermesQueueOutcome,
+    editId: String? = nil
+  ) {
+    self.outcome = outcome
+    self.editId = editId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case outcome
+    case editId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.outcome = try container.decode(HermesQueueOutcome.self, forKey: .outcome)
+    self.editId = try container.decodeIfPresent(String.self, forKey: .editId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.outcome, forKey: .outcome)
+    try container.encodeIfPresent(self.editId, forKey: .editId)
   }
 }
 
@@ -34713,6 +35123,38 @@ public struct SendTurnAccepted: Codable, Equatable, Sendable {
   }
 }
 
+/// Params for `turns.continue`: Continue Response, the model keeps writing
+/// [messageId], the chat's last answer, in that same message (Open WebUI's).
+public struct ContinueTurn: Codable, Equatable, Sendable {
+  public var chatId: String
+  public var messageId: String
+
+  public init(
+    chatId: String,
+    messageId: String
+  ) {
+    self.chatId = chatId
+    self.messageId = messageId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case messageId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.messageId = try container.decode(String.self, forKey: .messageId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.messageId, forKey: .messageId)
+  }
+}
+
 /// Params for `turns.regenerate`.
 ///
 /// Addresses the *assistant* message being replaced, not the user message
@@ -40645,6 +41087,29 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ChatForked
   }
 
+  /// A shared chat's link (`https://server/s/{id}`): for a server the
+  /// account in charge is on, the chat read-only under a `shared:` id
+  /// (`chats.get` reads it); otherwise what keeps it from opening here.
+  /// Nothing is fetched from a server no account is on.
+  ///
+  /// `chats.openShared`: SharedLinkRef -> SharedLinkOpened.
+  public enum ChatsOpenShared: ConduitMethod {
+    public static let name = "chats.openShared"
+    public typealias Params = ConduitProtocol.SharedLinkRef
+    public typealias Result = ConduitProtocol.SharedLinkOpened
+  }
+
+  /// Clone Chat on a shared chat opened with `chats.openShared`: a copy in
+  /// the account's own chats (Open WebUI's `clone/shared`); answers with the
+  /// copy's id.
+  ///
+  /// `chats.cloneShared`: ChatRef -> ChatForked.
+  public enum ChatsCloneShared: ConduitMethod {
+    public static let name = "chats.cloneShared"
+    public typealias Params = ConduitProtocol.ChatRef
+    public typealias Result = ConduitProtocol.ChatForked
+  }
+
   /// A chat as a file to save: a JSON backup Open WebUI imports (every
   /// branch), or a Markdown transcript of the branch shown.
   ///
@@ -41355,6 +41820,17 @@ public enum Methods {
   public enum TurnsRegenerate: ConduitMethod {
     public static let name = "turns.regenerate"
     public typealias Params = ConduitProtocol.RegenerateTurn
+    public typealias Result = ConduitProtocol.SendTurnAccepted
+  }
+
+  /// Continue Response: the model keeps writing the chat's last answer in
+  /// the same message, which streams again with `turn.*` events under its
+  /// own id (Open WebUI's `assistant_message_id`).
+  ///
+  /// `turns.continue`: ContinueTurn -> SendTurnAccepted.
+  public enum TurnsContinue: ConduitMethod {
+    public static let name = "turns.continue"
+    public typealias Params = ConduitProtocol.ContinueTurn
     public typealias Result = ConduitProtocol.SendTurnAccepted
   }
 
@@ -42958,6 +43434,25 @@ public enum Methods {
     public typealias Result = ConduitProtocol.OkResult
   }
 
+  /// New words for a turn queued behind a Hermes chat's running turn
+  /// (`prompt.replace_queued`); the queue comes with the chat's work.
+  ///
+  /// `hermes.work.editQueued`: HermesQueuedTurnEdit -> HermesQueueResult.
+  public enum HermesWorkEditQueued: ConduitMethod {
+    public static let name = "hermes.work.editQueued"
+    public typealias Params = ConduitProtocol.HermesQueuedTurnEdit
+    public typealias Result = ConduitProtocol.HermesQueueResult
+  }
+
+  /// Takes a queued turn out of a Hermes chat's queue (`prompt.cancel`).
+  ///
+  /// `hermes.work.removeQueued`: HermesQueuedTurnRef -> HermesQueueResult.
+  public enum HermesWorkRemoveQueued: ConduitMethod {
+    public static let name = "hermes.work.removeQueued"
+    public typealias Params = ConduitProtocol.HermesQueuedTurnRef
+    public typealias Result = ConduitProtocol.HermesQueueResult
+  }
+
   /// A Hermes chat's context window, token totals and plan usage.
   ///
   /// `hermes.context.get`: HermesContextRef -> HermesContextReportDto.
@@ -43639,6 +44134,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "chats.shared", params: nil, result: "SharedChatList"),
   MethodSpec(name: "chats.fork", params: "ForkChat", result: "ChatForked"),
   MethodSpec(name: "chats.clone", params: "ChatRef", result: "ChatForked"),
+  MethodSpec(name: "chats.openShared", params: "SharedLinkRef", result: "SharedLinkOpened"),
+  MethodSpec(name: "chats.cloneShared", params: "ChatRef", result: "ChatForked"),
   MethodSpec(name: "chats.export", params: "ExportChat", result: "ChatExportFile"),
   MethodSpec(name: "chats.generateTitle", params: "ChatRef", result: "GeneratedTitle"),
   MethodSpec(name: "chats.markUnread", params: "MarkUnread", result: "ChatList"),
@@ -43715,6 +44212,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "turns.send", params: "SendTurn", result: "SendTurnAccepted"),
   MethodSpec(name: "turns.stop", params: "StopTurn", result: "StoppedResult"),
   MethodSpec(name: "turns.regenerate", params: "RegenerateTurn", result: "SendTurnAccepted"),
+  MethodSpec(name: "turns.continue", params: "ContinueTurn", result: "SendTurnAccepted"),
   MethodSpec(name: "turns.edit", params: "EditTurn", result: "SendTurnAccepted"),
   MethodSpec(name: "turns.steer", params: "SteerTurn", result: "SteerResult"),
   MethodSpec(name: "turns.rate", params: "RateTurn", result: "RatedResult"),
@@ -43895,6 +44393,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "hermes.work.kill", params: "HermesProcessRef", result: "HermesProcessKill"),
   MethodSpec(name: "hermes.work.ask", params: "HermesSideTaskStart", result: "HermesSideTaskDto"),
   MethodSpec(name: "hermes.work.dismiss", params: "HermesSideTaskRef", result: "OkResult"),
+  MethodSpec(name: "hermes.work.editQueued", params: "HermesQueuedTurnEdit", result: "HermesQueueResult"),
+  MethodSpec(name: "hermes.work.removeQueued", params: "HermesQueuedTurnRef", result: "HermesQueueResult"),
   MethodSpec(name: "hermes.context.get", params: "HermesContextRef", result: "HermesContextReportDto"),
   MethodSpec(name: "hermes.context.compact", params: "HermesCompact", result: "HermesCompactResultDto"),
   MethodSpec(name: "hermes.decisions.answer", params: "HermesDecisionAnswer", result: "HermesDecisionResult"),
@@ -44827,6 +45327,7 @@ public enum Conformance {
     "ContextAttachmentDto",
     "ContextSuggestion",
     "ContextSuggestions",
+    "ContinueTurn",
     "CreateFolder",
     "DaemonPaths",
     "DataActionResult",
@@ -44959,6 +45460,10 @@ public enum Conformance {
     "HermesProcessRef",
     "HermesProfiles",
     "HermesProviderPlanDto",
+    "HermesQueueResult",
+    "HermesQueuedTurnDto",
+    "HermesQueuedTurnEdit",
+    "HermesQueuedTurnRef",
     "HermesRef",
     "HermesRename",
     "HermesRoomActionDto",
@@ -45205,6 +45710,9 @@ public enum Conformance {
     "ShareChat",
     "SharedChatDto",
     "SharedChatList",
+    "SharedLinkChatDto",
+    "SharedLinkOpened",
+    "SharedLinkRef",
     "ShownChat",
     "ShutdownResult",
     "SignOutAll",
@@ -45529,6 +46037,7 @@ public enum Conformance {
     case "ContextAttachmentDto": return try json.roundTrip(ContextAttachmentDto.self)
     case "ContextSuggestion": return try json.roundTrip(ContextSuggestion.self)
     case "ContextSuggestions": return try json.roundTrip(ContextSuggestions.self)
+    case "ContinueTurn": return try json.roundTrip(ContinueTurn.self)
     case "CreateFolder": return try json.roundTrip(CreateFolder.self)
     case "DaemonPaths": return try json.roundTrip(DaemonPaths.self)
     case "DataActionResult": return try json.roundTrip(DataActionResult.self)
@@ -45661,6 +46170,10 @@ public enum Conformance {
     case "HermesProcessRef": return try json.roundTrip(HermesProcessRef.self)
     case "HermesProfiles": return try json.roundTrip(HermesProfiles.self)
     case "HermesProviderPlanDto": return try json.roundTrip(HermesProviderPlanDto.self)
+    case "HermesQueueResult": return try json.roundTrip(HermesQueueResult.self)
+    case "HermesQueuedTurnDto": return try json.roundTrip(HermesQueuedTurnDto.self)
+    case "HermesQueuedTurnEdit": return try json.roundTrip(HermesQueuedTurnEdit.self)
+    case "HermesQueuedTurnRef": return try json.roundTrip(HermesQueuedTurnRef.self)
     case "HermesRef": return try json.roundTrip(HermesRef.self)
     case "HermesRename": return try json.roundTrip(HermesRename.self)
     case "HermesRoomActionDto": return try json.roundTrip(HermesRoomActionDto.self)
@@ -45907,6 +46420,9 @@ public enum Conformance {
     case "ShareChat": return try json.roundTrip(ShareChat.self)
     case "SharedChatDto": return try json.roundTrip(SharedChatDto.self)
     case "SharedChatList": return try json.roundTrip(SharedChatList.self)
+    case "SharedLinkChatDto": return try json.roundTrip(SharedLinkChatDto.self)
+    case "SharedLinkOpened": return try json.roundTrip(SharedLinkOpened.self)
+    case "SharedLinkRef": return try json.roundTrip(SharedLinkRef.self)
     case "ShownChat": return try json.roundTrip(ShownChat.self)
     case "ShutdownResult": return try json.roundTrip(ShutdownResult.self)
     case "SignOutAll": return try json.roundTrip(SignOutAll.self)

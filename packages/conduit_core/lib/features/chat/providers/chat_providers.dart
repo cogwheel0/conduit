@@ -85,6 +85,8 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 
 import 'package:conduit_core/database/local_conversation_loader.dart';
 
+import 'package:conduit_core/database/mappers/answer_edit.dart'
+    show editableAnswerText;
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 
@@ -240,6 +242,7 @@ part 'chat_capability_providers.dart';
 part 'chat_comparison_controller.dart';
 part 'chat_composer_providers.dart';
 part 'chat_context_readers.dart';
+part 'chat_continue_response.dart';
 part 'chat_conversation_mutations.dart';
 part 'chat_data_controls_controller.dart';
 part 'chat_direct_routing.dart';
@@ -264,6 +267,7 @@ part 'chat_regeneration.dart';
 part 'chat_send_message.dart';
 part 'chat_send_placeholder.dart';
 part 'chat_session_scope.dart';
+part 'chat_shared_links.dart';
 part 'chat_session_lifecycle.dart';
 part 'chat_terminal_agents.dart';
 part 'chat_streaming_content.dart';

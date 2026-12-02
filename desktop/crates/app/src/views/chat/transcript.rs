@@ -2128,6 +2128,7 @@ mod tests {
     fn chat_result(messages: Vec<ChatMessageDto>) -> ChatResult {
         ChatResult {
             chat: Some(ChatDetail {
+                shared_link: None,
                 hermes: None,
                 abilities: Default::default(),
                 temporary: false,

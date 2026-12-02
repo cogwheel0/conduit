@@ -826,6 +826,14 @@ class RpcSession {
     _on(ConduitMethodSpecs.chatsShare, (r) => _requireChats().share(r));
     _on(ConduitMethodSpecs.chatsFork, (r) => _requireChats().fork(r));
     _on(ConduitMethodSpecs.chatsClone, (r) => _requireChats().clone(r.id));
+    _on(
+      ConduitMethodSpecs.chatsOpenShared,
+      (r) => _requireChats().openShared(r),
+    );
+    _on(
+      ConduitMethodSpecs.chatsCloneShared,
+      (r) => _requireChats().cloneShared(r.id),
+    );
     _on(ConduitMethodSpecs.chatsExport, (r) => _requireChats().export(r));
     _on(
       ConduitMethodSpecs.chatsGenerateTitle,
@@ -954,6 +962,10 @@ class RpcSession {
         r,
         selectedNow: () async => _models?.modelFor(r.chatId),
       ),
+    );
+    _on(
+      ConduitMethodSpecs.turnsContinue,
+      (r) => _requireTurns().continueAnswer(r),
     );
     _on(
       ConduitMethodSpecs.turnsEdit,
@@ -1494,6 +1506,14 @@ class RpcSession {
     _on(
       ConduitMethodSpecs.hermesWorkDismiss,
       (r) => _need(_hermesCards).dismiss(r),
+    );
+    _on(
+      ConduitMethodSpecs.hermesWorkEditQueued,
+      (r) => _need(_hermesCards).editQueued(r),
+    );
+    _on(
+      ConduitMethodSpecs.hermesWorkRemoveQueued,
+      (r) => _need(_hermesCards).removeQueued(r),
     );
     _on(
       ConduitMethodSpecs.hermesContextGet,

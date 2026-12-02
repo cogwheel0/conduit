@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show continuableAnswer;
 import 'package:conduit_core/features/chat/services/chat_comparison_service.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -81,6 +83,15 @@ void main() {
       check(group.isComparison).isFalse();
       check(conversation.metadata.containsKey(kConversationModelsMetadataKey))
           .isFalse();
+    });
+
+    test('Continue Response takes a lone answer, never a comparison', () {
+      final single = _parseFixture('02_linear_multi_turn').messages;
+      check(continuableAnswer(single, single.last.id)).isNotNull();
+      // One message id continued would leave the other columns behind.
+      final compared = _parseFixture('13_duplicate_model_comparison').messages;
+      check(compared.last.role).equals('assistant');
+      check(continuableAnswer(compared, compared.last.id)).isNull();
     });
 
     test('reads the arena fixture without losing the merge or the errors', () {

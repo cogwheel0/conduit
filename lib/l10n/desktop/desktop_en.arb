@@ -7261,6 +7261,50 @@
       }
     }
   },
+  "desktopContinueResponse": "Continue Response",
+  "@desktopContinueResponse": {
+    "description": "Item in an answer's More menu on the desktop: the model keeps writing the chat's last answer in that same message (Open WebUI's Continue Response)."
+  },
+  "desktopCloneChat": "Clone Chat",
+  "@desktopCloneChat": {
+    "description": "Button under a shared chat opened from its link on the desktop: copies it into the user's own chats (Open WebUI's Clone Chat)."
+  },
+  "desktopSharedLinkNoAccountTitle": "No Account on {server}",
+  "@desktopSharedLinkNoAccountTitle": {
+    "description": "Title of the sheet shown on the desktop when a shared chat's link is for a server none of the user's accounts is on. {server} is that server's address.",
+    "placeholders": {
+      "server": {
+        "type": "String",
+        "example": "chat.example.com"
+      }
+    }
+  },
+  "desktopSharedLinkNoAccountMessage": "Conduit opens a shared chat only from a server you’re signed in to. You can open this one in your browser.",
+  "@desktopSharedLinkNoAccountMessage": {
+    "description": "Message of that sheet: nothing is fetched from that server; the link can be opened in the browser."
+  },
+  "desktopSharedLinkOtherAccountTitle": "Shared Chat on Another Account",
+  "@desktopSharedLinkOtherAccountTitle": {
+    "description": "Title of the sheet shown on the desktop when a shared chat's link is for a server the user uses with another, not active, account."
+  },
+  "desktopSharedLinkOtherAccountMessage": "This chat is on {server}, where you use another account. Switch to it in Settings › Accounts to open the chat here, or open it in your browser.",
+  "@desktopSharedLinkOtherAccountMessage": {
+    "description": "Message of that sheet. {server} is the link's server address. Settings › Accounts is the desktop app's Settings tab.",
+    "placeholders": {
+      "server": {
+        "type": "String",
+        "example": "chat.example.com"
+      }
+    }
+  },
+  "desktopSharedLinkUnavailableTitle": "Can’t Open Shared Chat",
+  "@desktopSharedLinkUnavailableTitle": {
+    "description": "Title of the notice shown on the desktop when the server refuses a shared chat's link (deleted, or not shared with this account)."
+  },
+  "desktopSharedLinkUnavailableMessage": "It may have been deleted, or it isn’t shared with you.",
+  "@desktopSharedLinkUnavailableMessage": {
+    "description": "Message of that notice."
+  },
   "desktopRatingSheetTitle": "Rate This Answer",
   "@desktopRatingSheetTitle": {
     "description": "Title of the sheet that opens after a thumb on an answer (More › Good Answer or Bad Answer): the full rating, as Open WebUI's rating panel."
@@ -7374,6 +7418,38 @@
   "desktopRatingLoadFailed": "Couldn’t load this answer’s rating.",
   "@desktopRatingLoadFailed": {
     "description": "In the rating sheet, when the answer's saved rating could not be read; shown with Try Again, which reads it again. Save and Remove Rating wait until a read succeeds."
+  },
+  "desktopHermesQueueEditStarted": "That message started before your edit was saved. Your words are in the message box.",
+  "@desktopHermesQueueEditStarted": {
+    "description": "Notice when an edit of a message queued in a Hermes chat could not be saved because the message started running first. The edited words are put in the message box (before anything typed there), so nothing is lost."
+  },
+  "desktopHermesQueueEditGone": "That message was no longer queued, so your edit wasn't saved. Your words are in the message box.",
+  "@desktopHermesQueueEditGone": {
+    "description": "Notice when an edit of a message queued in a Hermes chat could not be saved because the message was no longer queued (removed or edited from another window or Hermes client). The edited words are put in the message box."
+  },
+  "desktopHermesQueueEditUnsupported": "Hermes can't change that message, so your edit wasn't saved. Your words are in the message box.",
+  "@desktopHermesQueueEditUnsupported": {
+    "description": "Notice when the Hermes gateway does not take new words for a queued message (for example one with files, queued by another client). The edited words are put in the message box."
+  },
+  "desktopHermesQueueEditUnknown": "Hermes didn't answer, so your edit may not have been saved. Save again to make sure; it won't be made twice.",
+  "@desktopHermesQueueEditUnknown": {
+    "description": "Notice when Hermes did not answer an edit of a queued message (the connection dropped twice), so it may or may not have been saved. The editor stays open; saving again is applied once by the gateway, never twice."
+  },
+  "desktopHermesQueueRemoveStarted": "That message had already started, so Hermes stopped it.",
+  "@desktopHermesQueueRemoveStarted": {
+    "description": "Notice after Remove from Queue in a Hermes chat when the message had started running before the gateway took the removal; the gateway stopped it instead."
+  },
+  "desktopHermesQueueRemoveGone": "That message was no longer queued.",
+  "@desktopHermesQueueRemoveGone": {
+    "description": "Notice after Remove from Queue in a Hermes chat when the message was no longer queued (it had already run, or was removed elsewhere)."
+  },
+  "desktopHermesQueueRemoveUnknown": "Hermes didn't answer, so the message may not have been removed. The queue shows what the gateway has.",
+  "@desktopHermesQueueRemoveUnknown": {
+    "description": "Notice after Remove from Queue in a Hermes chat when Hermes did not answer (the connection dropped twice), so the message may or may not have been removed; the queue card shows what the gateway lists."
+  },
+  "desktopHermesQueueNoLongerQueued": "No longer queued. Saving puts your words in the message box.",
+  "@desktopHermesQueueNoLongerQueued": {
+    "description": "Caption under the editor of a queued Hermes message that is no longer in the queue (it started, or another client changed it) while it was being edited. Saving puts the edited words in the message box."
   },
   "desktopMenuShowSidePane": "Show Side Pane",
   "@desktopMenuShowSidePane": {

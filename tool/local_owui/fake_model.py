@@ -8,7 +8,9 @@ offers three models:
 
 - "fake-model" answers from the last *user* message (Open WebUI puts
   hidden tool results after it), case-insensitive, first match wins:
-  - "... the word: X", "... just: X": the word X;
+  - "... the word: X", "... just: X": the word X; asked to continue that
+    answer (the conversation ends with it), a message that also says
+    "nothing to add" gets an empty reply;
   - "what is my favourite colour": the colour an earlier message named;
   - "fail": HTTP 500; "refuse": HTTP 400 with a reason;
   - "time": a call to `get_current_timestamp` (with `__labels__`, and
@@ -1078,6 +1080,9 @@ class Handler(BaseHTTPRequestHandler):
             text = 'The page was not fetched, as expected: it was not in your message.'
         elif clock_answered:
             text = 'It is time for a test. The clock said so.'
+        elif 'nothing to add' in lower and messages and messages[-1].get('role') == 'assistant':
+            # Continue Response asked of an answer whose question says so.
+            text = ''
         elif word:
             text = word.group(1)
         elif COLOUR_QUESTION.search(user_text):

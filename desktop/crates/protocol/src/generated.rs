@@ -4361,6 +4361,10 @@ pub struct ChatDetail {
     /// whether this app may continue it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hermes: Option<HermesChatDto>,
+    /// A shared chat opened from its link (`chats.openShared`), shown
+    /// read-only: its link, and whether Clone Chat is offered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_link: Option<SharedLinkChatDto>,
 }
 
 /// What one open chat offers right now, from the core's own rules (the
@@ -4437,6 +4441,11 @@ pub struct ChatAbilities {
     /// and usage can be read (`hermes.context.get`).
     #[serde(default)]
     pub hermes_context: bool,
+    /// Continue Response on the chat's last answer, once it has finished
+    /// (`turns.continue`): the account's own stored Open WebUI chat, with
+    /// `chat.continue_response`, never a coding agent's.
+    #[serde(default)]
+    pub continue_response: bool,
 }
 
 /// What a queued answer is waiting for.
@@ -4858,6 +4867,65 @@ pub struct ChatTagEdit {
 #[serde(rename_all = "camelCase")]
 pub struct ChatRef {
     pub id: String,
+}
+
+/// Params for `chats.openShared`: a link as the user pasted or clicked it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedLinkRef {
+    pub url: String,
+}
+
+/// What `chats.openShared` found for a link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SharedLinkOutcome {
+    /// The shared chat, read-only, under `SharedLinkOpened.chatId`.
+    #[serde(rename = "opened")]
+    Opened,
+    /// The link is to a chat of the account's own that it may write in (its
+    /// share continues the chat): `SharedLinkOpened.chatId` opens as any chat.
+    #[serde(rename = "ownChat")]
+    OwnChat,
+    /// The server is one another of the user's accounts is on
+    /// (`SharedLinkOpened.accountId`); nothing was fetched.
+    #[serde(rename = "otherAccount")]
+    OtherAccount,
+    /// No account of the user's is on that server; nothing was fetched. The
+    /// link opens in the browser if the user asks.
+    #[serde(rename = "noAccount")]
+    NoAccount,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Reply to `chats.openShared`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedLinkOpened {
+    pub outcome: SharedLinkOutcome,
+    /// The chat to open: a `shared:` id, or the account's own chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
+    /// The account on the link's server (`SharedLinkOutcome.otherAccount`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+    /// That server's address as the user knows it (its host), for the
+    /// message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+}
+
+/// A shared chat opened from its link (`ChatDetail.sharedLink`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedLinkChatDto {
+    /// The link it was opened from.
+    pub url: String,
+    /// Clone Chat is offered: the account may import chats.
+    #[serde(default)]
+    pub can_clone: bool,
 }
 
 /// Params for `chats.search`.
@@ -8618,6 +8686,20 @@ pub struct HermesWork {
     /// chat on this connection, oldest first, until dismissed.
     #[serde(default)]
     pub side_tasks: Vec<HermesSideTaskDto>,
+    /// The gateway lists this chat's queue: a Desktop Gateway's session
+    /// authority does. False for an older gateway (Send Next and Steer
+    /// still work there; no queue is shown) and until the list is read.
+    #[serde(default)]
+    pub queue_listed: bool,
+    /// The turns waiting behind the running one, in the order the gateway
+    /// runs them, as the gateway lists them (other clients' too).
+    #[serde(default)]
+    pub queue: Vec<HermesQueuedTurnDto>,
+    /// The Hermes connection `queue` was read on. `hermes.work.editQueued`
+    /// and `hermes.work.removeQueued` name it, and are refused once another
+    /// connection is in use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
 }
 
 /// A child agent the chat's agent delegated a task to.
@@ -8795,6 +8877,86 @@ pub struct HermesSideTaskRef {
 #[serde(rename_all = "camelCase")]
 pub struct HermesWorkChat {
     pub chat_id: String,
+}
+
+/// A turn queued behind a Hermes chat's running turn.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesQueuedTurnDto {
+    /// The gateway's id for it (its admission).
+    pub id: String,
+    /// Its words.
+    #[serde(default)]
+    pub text: String,
+    /// The gateway takes new words for it (`prompt.replace_queued`): a
+    /// text-only turn typed in a chat app. Any queued turn can be removed.
+    #[serde(default)]
+    pub editable: bool,
+}
+
+/// Params for `hermes.work.editQueued`: new words for a queued turn.
+///
+/// The gateway takes the old turn out and queues the new words last, under
+/// a new id. `editId` names the edit: an edit whose outcome was not known
+/// is sent again under the same one, and the gateway applies it once.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesQueuedTurnEdit {
+    pub chat_id: String,
+    pub turn_id: String,
+    pub text: String,
+    /// The id an earlier try of this edit answered with; none for a first
+    /// try.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit_id: Option<String>,
+    /// `HermesWork.connection` as the window read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+}
+
+/// Params for `hermes.work.removeQueued`: takes a queued turn out.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesQueuedTurnRef {
+    pub chat_id: String,
+    pub turn_id: String,
+    /// `HermesWork.connection` as the window read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+}
+
+/// What became of an edit or a removal of a queued turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum HermesQueueOutcome {
+    /// Saved, or taken out of the queue.
+    #[serde(rename = "done")]
+    Done,
+    /// The turn had started before the gateway took the change: an edit was
+    /// not used; a removal stopped it.
+    #[serde(rename = "started")]
+    Started,
+    /// The turn was no longer queued: taken out, or edited, elsewhere.
+    #[serde(rename = "gone")]
+    Gone,
+    /// The gateway does not take new words for this turn.
+    #[serde(rename = "unsupported")]
+    Unsupported,
+    /// Hermes didn't answer, so the change may or may not have been made.
+    /// The queue was read again and shows what the gateway has.
+    ///
+    /// Also what a value this build does not know decodes as.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Reply to `hermes.work.editQueued` and `hermes.work.removeQueued`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesQueueResult {
+    pub outcome: HermesQueueOutcome,
+    /// For an edit: the id to send it again under.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit_id: Option<String>,
 }
 
 /// Params for `hermes.work.steer`: new instructions for a running
@@ -14361,6 +14523,15 @@ pub struct SendTurnAccepted {
     pub assistant_message_id: String,
 }
 
+/// Params for `turns.continue`: Continue Response, the model keeps writing
+/// `messageId`, the chat's last answer, in that same message (Open WebUI's).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContinueTurn {
+    pub chat_id: String,
+    pub message_id: String,
+}
+
 /// Params for `turns.regenerate`.
 ///
 /// Addresses the *assistant* message being replaced, not the user message
@@ -17834,6 +18005,35 @@ pub mod methods {
         type Result = super::ChatForked;
     }
 
+    /// A shared chat's link (`https://server/s/{id}`): for a server the
+    /// account in charge is on, the chat read-only under a `shared:` id
+    /// (`chats.get` reads it); otherwise what keeps it from opening here.
+    /// Nothing is fetched from a server no account is on.
+    ///
+    /// `chats.openShared`: SharedLinkRef -> SharedLinkOpened.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ChatsOpenShared;
+
+    impl RpcMethod for ChatsOpenShared {
+        const NAME: &'static str = "chats.openShared";
+        type Params = super::SharedLinkRef;
+        type Result = super::SharedLinkOpened;
+    }
+
+    /// Clone Chat on a shared chat opened with `chats.openShared`: a copy in
+    /// the account's own chats (Open WebUI's `clone/shared`); answers with the
+    /// copy's id.
+    ///
+    /// `chats.cloneShared`: ChatRef -> ChatForked.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ChatsCloneShared;
+
+    impl RpcMethod for ChatsCloneShared {
+        const NAME: &'static str = "chats.cloneShared";
+        type Params = super::ChatRef;
+        type Result = super::ChatForked;
+    }
+
     /// A chat as a file to save: a JSON backup Open WebUI imports (every
     /// branch), or a Markdown transcript of the branch shown.
     ///
@@ -18772,6 +18972,20 @@ pub mod methods {
     impl RpcMethod for TurnsRegenerate {
         const NAME: &'static str = "turns.regenerate";
         type Params = super::RegenerateTurn;
+        type Result = super::SendTurnAccepted;
+    }
+
+    /// Continue Response: the model keeps writing the chat's last answer in
+    /// the same message, which streams again with `turn.*` events under its
+    /// own id (Open WebUI's `assistant_message_id`).
+    ///
+    /// `turns.continue`: ContinueTurn -> SendTurnAccepted.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct TurnsContinue;
+
+    impl RpcMethod for TurnsContinue {
+        const NAME: &'static str = "turns.continue";
+        type Params = super::ContinueTurn;
         type Result = super::SendTurnAccepted;
     }
 
@@ -20915,6 +21129,31 @@ pub mod methods {
         type Result = super::OkResult;
     }
 
+    /// New words for a turn queued behind a Hermes chat's running turn
+    /// (`prompt.replace_queued`); the queue comes with the chat's work.
+    ///
+    /// `hermes.work.editQueued`: HermesQueuedTurnEdit -> HermesQueueResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesWorkEditQueued;
+
+    impl RpcMethod for HermesWorkEditQueued {
+        const NAME: &'static str = "hermes.work.editQueued";
+        type Params = super::HermesQueuedTurnEdit;
+        type Result = super::HermesQueueResult;
+    }
+
+    /// Takes a queued turn out of a Hermes chat's queue (`prompt.cancel`).
+    ///
+    /// `hermes.work.removeQueued`: HermesQueuedTurnRef -> HermesQueueResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesWorkRemoveQueued;
+
+    impl RpcMethod for HermesWorkRemoveQueued {
+        const NAME: &'static str = "hermes.work.removeQueued";
+        type Params = super::HermesQueuedTurnRef;
+        type Result = super::HermesQueueResult;
+    }
+
     /// A Hermes chat's context window, token totals and plan usage.
     ///
     /// `hermes.context.get`: HermesContextRef -> HermesContextReportDto.
@@ -22269,6 +22508,16 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("ChatForked"),
     },
     MethodSpec {
+        name: "chats.openShared",
+        params: Some("SharedLinkRef"),
+        result: Some("SharedLinkOpened"),
+    },
+    MethodSpec {
+        name: "chats.cloneShared",
+        params: Some("ChatRef"),
+        result: Some("ChatForked"),
+    },
+    MethodSpec {
         name: "chats.export",
         params: Some("ExportChat"),
         result: Some("ChatExportFile"),
@@ -22646,6 +22895,11 @@ pub const METHODS: &[MethodSpec] = &[
     MethodSpec {
         name: "turns.regenerate",
         params: Some("RegenerateTurn"),
+        result: Some("SendTurnAccepted"),
+    },
+    MethodSpec {
+        name: "turns.continue",
+        params: Some("ContinueTurn"),
         result: Some("SendTurnAccepted"),
     },
     MethodSpec {
@@ -23547,6 +23801,16 @@ pub const METHODS: &[MethodSpec] = &[
         name: "hermes.work.dismiss",
         params: Some("HermesSideTaskRef"),
         result: Some("OkResult"),
+    },
+    MethodSpec {
+        name: "hermes.work.editQueued",
+        params: Some("HermesQueuedTurnEdit"),
+        result: Some("HermesQueueResult"),
+    },
+    MethodSpec {
+        name: "hermes.work.removeQueued",
+        params: Some("HermesQueuedTurnRef"),
+        result: Some("HermesQueueResult"),
     },
     MethodSpec {
         name: "hermes.context.get",
@@ -24966,6 +25230,7 @@ pub mod conformance {
         "ContextAttachmentDto",
         "ContextSuggestion",
         "ContextSuggestions",
+        "ContinueTurn",
         "CreateFolder",
         "DaemonPaths",
         "DataActionResult",
@@ -25098,6 +25363,10 @@ pub mod conformance {
         "HermesProcessRef",
         "HermesProfiles",
         "HermesProviderPlanDto",
+        "HermesQueueResult",
+        "HermesQueuedTurnDto",
+        "HermesQueuedTurnEdit",
+        "HermesQueuedTurnRef",
         "HermesRef",
         "HermesRename",
         "HermesRoomActionDto",
@@ -25344,6 +25613,9 @@ pub mod conformance {
         "ShareChat",
         "SharedChatDto",
         "SharedChatList",
+        "SharedLinkChatDto",
+        "SharedLinkOpened",
+        "SharedLinkRef",
         "ShownChat",
         "ShutdownResult",
         "SignOutAll",
@@ -25678,6 +25950,7 @@ pub mod conformance {
             "ContextAttachmentDto" => roundtrip::<super::ContextAttachmentDto>(json),
             "ContextSuggestion" => roundtrip::<super::ContextSuggestion>(json),
             "ContextSuggestions" => roundtrip::<super::ContextSuggestions>(json),
+            "ContinueTurn" => roundtrip::<super::ContinueTurn>(json),
             "CreateFolder" => roundtrip::<super::CreateFolder>(json),
             "DaemonPaths" => roundtrip::<super::DaemonPaths>(json),
             "DataActionResult" => roundtrip::<super::DataActionResult>(json),
@@ -25812,6 +26085,10 @@ pub mod conformance {
             "HermesProcessRef" => roundtrip::<super::HermesProcessRef>(json),
             "HermesProfiles" => roundtrip::<super::HermesProfiles>(json),
             "HermesProviderPlanDto" => roundtrip::<super::HermesProviderPlanDto>(json),
+            "HermesQueueResult" => roundtrip::<super::HermesQueueResult>(json),
+            "HermesQueuedTurnDto" => roundtrip::<super::HermesQueuedTurnDto>(json),
+            "HermesQueuedTurnEdit" => roundtrip::<super::HermesQueuedTurnEdit>(json),
+            "HermesQueuedTurnRef" => roundtrip::<super::HermesQueuedTurnRef>(json),
             "HermesRef" => roundtrip::<super::HermesRef>(json),
             "HermesRename" => roundtrip::<super::HermesRename>(json),
             "HermesRoomActionDto" => roundtrip::<super::HermesRoomActionDto>(json),
@@ -26060,6 +26337,9 @@ pub mod conformance {
             "ShareChat" => roundtrip::<super::ShareChat>(json),
             "SharedChatDto" => roundtrip::<super::SharedChatDto>(json),
             "SharedChatList" => roundtrip::<super::SharedChatList>(json),
+            "SharedLinkChatDto" => roundtrip::<super::SharedLinkChatDto>(json),
+            "SharedLinkOpened" => roundtrip::<super::SharedLinkOpened>(json),
+            "SharedLinkRef" => roundtrip::<super::SharedLinkRef>(json),
             "ShownChat" => roundtrip::<super::ShownChat>(json),
             "ShutdownResult" => roundtrip::<super::ShutdownResult>(json),
             "SignOutAll" => roundtrip::<super::SignOutAll>(json),

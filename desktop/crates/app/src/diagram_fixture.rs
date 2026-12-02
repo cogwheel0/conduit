@@ -94,6 +94,7 @@ fn chat_value() -> Value {
     serde_json::to_value(ChatResult {
         chat: Some(ChatDetail {
             hermes: None,
+            shared_link: None,
             abilities: Default::default(),
             temporary: false,
             share_id: None,

@@ -71,6 +71,11 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/chat_completion_transport.dart'
+    show
+        ContinueAnswerNeedsConnection,
+        ContinueAnswerStopped,
+        ContinueAnswerUnsupported;
 import 'package:conduit_core/services/message_rating.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -286,6 +291,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// ([_announceWhenSynced]). [dispose] waits for them: the core is disposed
   /// next, and its database is never used after that.
   final Set<Future<void>> _syncing = <Future<void>>{};
+
+  /// Continuations not yet started, by the chat id each was asked for.
+  final Map<String, _ContinueAsk> _continueAsks = <String, _ContinueAsk>{};
 
   /// Coalescing window for `turn.delta`: a 60 Hz ceiling. A fast model emits
   /// tokens far quicker than that, and every extra frame costs a JSON
@@ -1149,6 +1157,118 @@ final class TurnsService implements ChatTurns, AddressReplies {
     } finally {
       claim?.end();
       _release(session);
+    }
+  }
+
+  /// Continue Response: the model keeps writing [ContinueTurn.messageId],
+  /// the chat's last answer, in that same message (Open WebUI's).
+  ///
+  /// Offered as the chat's abilities say ([ChatAbilities.continueResponse]),
+  /// and refused otherwise. The turn runs under the answer's own id: the
+  /// windows see it stream again where it is, and a Stop ends it there.
+  Future<SendTurnAccepted> continueAnswer(ContinueTurn request) async {
+    final account = AccountScope.capture(_container);
+    // A Stop from here on is kept: one that comes before the turn has
+    // started (its chat opening, the idle wait, the model lookup) still
+    // keeps the request from going out.
+    // One continuation prepares per chat, so a Stop always has the one to
+    // mark: another asked meanwhile would be refused at the idle wait once
+    // the first starts, and is refused now.
+    if (_continueAsks.containsKey(request.chatId)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.conflict,
+        debugMessage: 'that chat is already generating',
+      );
+    }
+    final ask = _ContinueAsk(request.messageId);
+    _continueAsks[request.chatId] = ask;
+    void requireGoing() {
+      if (ask.stopped) {
+        throw const RpcError(
+          code: ConduitErrorCodes.conflict,
+          args: <String, String>{'reason': 'stopped'},
+          debugMessage: 'the continuation was stopped before it went out',
+        );
+      }
+    }
+
+    try {
+      if (_moved(request.chatId) case final moved?) {
+        request = request.copyWith(chatId: await moved);
+        if (_continueAsks.containsKey(request.chatId) &&
+            !identical(_continueAsks[request.chatId], ask)) {
+          throw const RpcError(
+            code: ConduitErrorCodes.conflict,
+            debugMessage: 'that chat is already generating',
+          );
+        }
+        _continueAsks[request.chatId] = ask;
+      }
+      _refuseTemporary(request.chatId);
+      final session = await _sessionFor(request.chatId, account: account);
+      _Claim? claim;
+      try {
+        requireGoing();
+        claim = await _requireIdle(session);
+        requireGoing();
+        final answer = continuableAnswer(
+          session.scope.messages,
+          request.messageId,
+        );
+        if (answer == null) {
+          final known = session.scope.messages.any(
+            (message) => message.id == request.messageId,
+          );
+          throw RpcError(
+            code: known
+                ? ConduitErrorCodes.invalidParams
+                : ConduitErrorCodes.notFound,
+            debugMessage: known
+                ? 'only the last finished answer can be continued'
+                : 'no such message in that conversation',
+          );
+        }
+        final conversation = session.scope.conversation;
+        final offered = conversation == null
+            ? null
+            : await chatActionAvailability(
+                session.scope.container,
+                conversation,
+              );
+        requireGoing();
+        if (offered == null || !offered.continueResponse) {
+          throw const RpcError(
+            code: ConduitErrorCodes.unsupported,
+            debugMessage: 'this chat does not continue an answer',
+          );
+        }
+        final model = await _resolveModel(continuedAnswerModelId(answer));
+        requireGoing();
+        await _requireBackendFor(model);
+        requireGoing();
+        return await _run(
+          session,
+          account: account,
+          refuseIfBusy: true,
+          modelId: model.id,
+          userMessageId: null,
+          assistantMessageId: request.messageId,
+          continues: true,
+          start: (_) {
+            final pending = session.pending;
+            return continueOpenWebUiAnswer(
+              session.scope.container,
+              request.messageId,
+              stopped: () => ask.stopped || (pending?.dropped ?? false),
+            );
+          },
+        );
+      } finally {
+        claim?.end();
+        _release(session);
+      }
+    } finally {
+      _continueAsks.removeWhere((_, value) => identical(value, ask));
     }
   }
 
@@ -2123,12 +2243,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// running to stop (or the account changed meanwhile). A stop the server
   /// refuses is an error, the answer still running.
   Future<bool> stopAnswer(String chatId, String messageId) async {
+    if (await _stopContinuation(chatId, messageId)) return true;
     if (_moved(chatId) case final moved?) {
       try {
         chatId = await moved;
       } on RpcError {
         return false;
       }
+      if (await _stopContinuation(chatId, messageId)) return true;
     }
     final session = _sessionOf(chatId);
     if (session == null || session.scope.isDisposed) return false;
@@ -2156,6 +2278,28 @@ final class TurnsService implements ChatTurns, AddressReplies {
     };
   }
 
+  /// A Stop naming [messageId] while its continuation prepares: that
+  /// continuation sends nothing, and only its own turn, once it has one, is
+  /// stopped. Another turn in the chat (a claim does not keep one out) runs
+  /// on. False when no continuation of that answer is on its way.
+  Future<bool> _stopContinuation(String chatId, String messageId) async {
+    final ask = _continueAsks[chatId];
+    if (ask == null || ask.messageId != messageId) return false;
+    ask.stopped = true;
+    final session = _sessionOf(chatId);
+    if (session == null) return true;
+    final pending = session.pending;
+    if (pending != null && pending.continues && !pending.started.isCompleted) {
+      await _dropSend(session, pending);
+      return true;
+    }
+    final turn = session.turn;
+    if (turn != null && !turn.finished && turn.messageId == messageId) {
+      await _stopTurn(session, turn);
+    }
+    return true;
+  }
+
   /// Stops generation, keeping what has arrived.
   ///
   /// Not an error when nothing is running: a stop button pressed as the last
@@ -2164,9 +2308,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // The account the Stop was asked under: a stranded answer is read before
     // it is stopped, and nothing is stopped once another account is in charge.
     final account = AccountScope.capture(_container);
+    // A continuation still on its way to its turn: it sends nothing.
+    _continueAsks[chatId]?.stopped = true;
     if (_moved(chatId) case final moved?) {
       try {
         chatId = await moved;
+        _continueAsks[chatId]?.stopped = true;
       } on RpcError {
         // Another account in charge: nothing of the asker's to stop.
         return;
@@ -2182,7 +2329,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       if (session != null &&
           pending != null &&
           !pending.started.isCompleted &&
-          _answersThroughAddress(session)) {
+          (pending.continues || _answersThroughAddress(session))) {
         await _dropSend(session, pending);
         return;
       }
@@ -2998,6 +3145,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     required String? userMessageId,
     bool compare = false,
     String? assistantMessageId,
+    bool continues = false,
     bool refuseIfBusy = false,
     Future<void> Function()? onAdmitted,
     required Future<void> Function(
@@ -3037,6 +3185,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         userMessageId: userMessageId,
         compare: compare,
         assistantMessageId: assistantMessageId,
+        continues: continues,
         start: start,
       );
     } finally {
@@ -3054,6 +3203,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     required String? userMessageId,
     required bool compare,
     required String? assistantMessageId,
+    bool continues = false,
     required Future<void> Function(
       void Function(ChatSendPlaceholderHandle handle) onPlaceholder,
     )
@@ -3073,6 +3223,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // An answer that goes on where it stopped (a prompt answered) is
     // known by its id from the start.
     pending.assistantMessageId = assistantMessageId;
+    pending.continues = continues;
     session.pending = pending;
 
     // A Hermes chat a restore or undo left stale is read again before any
@@ -4749,6 +4900,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   void _followRemap(String fromId, String toId) {
     _chatPrompts?.remap(fromId, toId);
+    // A continuation preparing in the chat: a Stop under the new id finds it.
+    if (_continueAsks.remove(fromId) case final ask?) {
+      _continueAsks[toId] = ask;
+    }
     for (final session in _sessions) {
       if (session.turn case final turn? when turn.chatId == fromId) {
         turn.chatId = toId;
@@ -5553,6 +5708,25 @@ final class TurnsService implements ChatTurns, AddressReplies {
         debugMessage: 'LibreChat keeps every chat; temporary chat is on',
       );
     }
+    if (error is ContinueAnswerNeedsConnection) {
+      return const RpcError(
+        code: ConduitErrorCodes.offline,
+        debugMessage: 'continuing an answer needs a live connection',
+      );
+    }
+    if (error is ContinueAnswerStopped) {
+      return const RpcError(
+        code: ConduitErrorCodes.conflict,
+        args: <String, String>{'reason': 'stopped'},
+        debugMessage: 'the continuation was stopped before it went out',
+      );
+    }
+    if (error is ContinueAnswerUnsupported) {
+      return const RpcError(
+        code: ConduitErrorCodes.unsupported,
+        debugMessage: 'this server cannot continue a stored answer',
+      );
+    }
     final detail = _describe(error);
     return RpcError(
       code: ConduitErrorCodes.serverError,
@@ -5747,6 +5921,15 @@ final class _SessionHolds implements ChatTurnHostHolds {
   }
 }
 
+/// A `turns.continue` from its arrival until its turn has started: a Stop
+/// meanwhile marks it ([TurnsService.stop]).
+final class _ContinueAsk {
+  _ContinueAsk(this.messageId);
+
+  final String messageId;
+  bool stopped = false;
+}
+
 final class _PendingTurn {
   _PendingTurn({
     required this.model,
@@ -5773,6 +5956,10 @@ final class _PendingTurn {
   /// Dropped by a Stop or an address change before it started
   /// ([TurnsService._dropSend]): a send still waiting to go does not.
   bool dropped = false;
+
+  /// Continue Response: a Stop while it prepares drops it, as one whose
+  /// answer comes through the address is, so its request never goes out.
+  bool continues = false;
 
   /// A batch of queued messages the core has committed: the outbox owns
   /// its turn, which starts now rather than once the request has gone out.

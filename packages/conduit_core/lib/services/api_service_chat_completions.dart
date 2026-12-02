@@ -135,12 +135,27 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     /// behind. Sent only to a server known to read it.
     String? regenerationMessageId,
 
+    /// Asks the model to keep writing the answer [responseMessageId] already
+    /// is (Open WebUI's Continue Response): the request names it as
+    /// `assistant_message_id`, and the server appends to its stored output
+    /// rather than starting a new answer. Only a saved chat on a server that
+    /// stores its turns (0.9 and later) takes it, so it is never sent in the
+    /// older request shape.
+    bool continueAnswer = false,
+
     /// The session every request of this send goes as, captured here when
     /// null. Once another session has replaced it, nothing more is sent and
     /// the send ends as a stopped one does ([ChatCompletionStopped]).
     ApiAuthSnapshot? authSnapshot,
   }) async {
     final sender = authSnapshot ?? captureAuthSnapshot();
+    if (continueAnswer &&
+        (responseMessageId == null ||
+            responseMessageId.isEmpty ||
+            _chatRequestMetadataFormat ==
+                _ChatRequestMetadataFormat.legacyPreV09)) {
+      throw const ContinueAnswerUnsupported();
+    }
     // Generate unique IDs
     final messageId =
         (responseMessageId != null && responseMessageId.isNotEmpty)
@@ -286,6 +301,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
         regenerationMessageId: _holdsMessages == true
             ? regenerationMessageId
             : null,
+        continuedMessageId: continueAnswer ? messageId : null,
         metadataFormat: metadataFormat,
         includeClientModelFields: includeClientModelFields,
       );
@@ -368,6 +384,12 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
       final shouldRetryWithLegacy =
           metadataFormat == _ChatRequestMetadataFormat.modernV09 &&
           _refusesRequestField(error, const ['user_message']);
+      // An older server has nothing stored to append to: the answer it
+      // would write in the older shape is a new one.
+      if (shouldRetryWithLegacy && continueAnswer) {
+        _chatRequestMetadataFormat = _ChatRequestMetadataFormat.legacyPreV09;
+        throw const ContinueAnswerUnsupported();
+      }
       // A server whose version is not known yet may be one that passes these
       // on to a provider that refuses them.
       final shouldRetryWithoutClientModelFields =
@@ -376,6 +398,11 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
           versionUnknown &&
           _refusesRequestField(error, const ['model_item', 'tool_servers']);
 
+      // A continued answer's saved copy is the answer as it was before, and
+      // finished: never a reply to recover. The refusal is the outcome.
+      if (continueAnswer && !shouldRetryWithoutClientModelFields) {
+        throw ChatCompletionHttpException(status, error, viaTether: viaTether);
+      }
       if (!shouldRetryWithLegacy && !shouldRetryWithoutClientModelFields) {
         return _recoverSavedReplyOrThrow(
           status: status,
@@ -412,6 +439,13 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
 
       if (status < 200 || status >= 300) {
         final retryError = await _decodeChatCompletionError(resp);
+        if (continueAnswer) {
+          throw ChatCompletionHttpException(
+            status,
+            retryError,
+            viaTether: viaTether,
+          );
+        }
         return _recoverSavedReplyOrThrow(
           status: status,
           error: retryError,

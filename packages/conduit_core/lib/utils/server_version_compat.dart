@@ -37,6 +37,10 @@ class ServerVersionCompat {
   /// Convenience inverse of [isSupported] for readable call sites.
   static bool isUnsupported(String? rawVersion) => !isSupported(rawVersion);
 
+  /// The first Open WebUI release that stores a chat's turns itself, and so
+  /// can continue a stored answer (`assistant_message_id`) where it ended.
+  static const String continueResponseVersion = '0.9.0';
+
   /// The first Open WebUI release that can mark a chat unread.
   static const String markChatUnreadVersion = '0.11.0';
 
