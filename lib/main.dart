@@ -35,6 +35,7 @@ import 'platform/flutter_post_frame_scheduler.dart';
 import 'platform/ios_display_boost.dart';
 import 'platform/mobile_background_execution.dart';
 import 'platform/mobile_push_platform.dart';
+import 'platform/native_screens.dart';
 
 import 'package:conduit_core/services/share_staging_cleanup.dart'
     show shareStagingDirectoryName;
@@ -353,8 +354,18 @@ void main() {
       });
 
       // One WidgetsBindingObserver for the whole app; every engine that
-      // cares about foreground/background now shares it.
-      final appLifecycle = FlutterAppLifecycle();
+      // cares about foreground/background now shares it. Flutter's follows
+      // its view, which a native screen on iOS covers while the app stays in
+      // front: the app's lifecycle is kept in front under one.
+      final viewLifecycle = FlutterAppLifecycle();
+      final AppLifecyclePort appLifecycle;
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+        final coverable = CoverableAppLifecycle(viewLifecycle);
+        NativeScreens.instance.attach(coverable);
+        appLifecycle = coverable;
+      } else {
+        appLifecycle = viewLifecycle;
+      }
 
       final providerContainer = ProviderContainer(
         overrides: [
@@ -364,6 +375,7 @@ void main() {
             const FlutterDatabaseOpener(),
           ),
           appLifecycleProvider.overrideWithValue(appLifecycle),
+          viewLifecycleProvider.overrideWithValue(viewLifecycle),
           workerPortProvider.overrideWithValue(const FlutterWorkerPort()),
           connectivityPortProvider.overrideWithValue(FlutterConnectivityPort()),
           cookieJarProvider.overrideWithValue(const FlutterCookieJar()),

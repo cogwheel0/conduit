@@ -1,3 +1,5 @@
+import 'package:conduit_core/conduit_core.dart'
+    show AppLifecyclePhase, CoverableAppLifecycle;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/services.dart';
@@ -41,13 +43,50 @@ final class NativeScreenOpensChat extends NativeScreenOutcome {
 /// Opens native screens over Flutter (`NativeScreenHostApi`). Flutter stays
 /// underneath, as it was, and acts on what the screen hands back once the
 /// screen is gone.
-class NativeScreens {
+class NativeScreens implements NativeScreenFlutterApi {
   NativeScreens({NativeScreenHostApi? api})
     : _api = api ?? NativeScreenHostApi();
 
   static final NativeScreens instance = NativeScreens();
 
   final NativeScreenHostApi _api;
+
+  CoverableAppLifecycle? _lifecycle;
+
+  /// Keeps [lifecycle] in front while a screen covers Flutter's view, and
+  /// tells it what iOS says of the window meanwhile.
+  void attach(CoverableAppLifecycle lifecycle) {
+    _lifecycle = lifecycle;
+    NativeScreenFlutterApi.setUp(this);
+  }
+
+  @override
+  void sceneActivationChanged(PlatformSceneActivation activation) {
+    final lifecycle = _lifecycle;
+    if (lifecycle == null) return;
+    lifecycle.coveredSceneChanged(switch (activation) {
+      PlatformSceneActivation.foregroundActive => AppLifecyclePhase.resumed,
+      PlatformSceneActivation.foregroundInactive => AppLifecyclePhase.inactive,
+      PlatformSceneActivation.background => AppLifecyclePhase.paused,
+    });
+    _logLifecycle('scene', lifecycle, {'activation': activation.name});
+  }
+
+  void _logLifecycle(
+    String event,
+    CoverableAppLifecycle lifecycle, [
+    Map<String, Object?> data = const {},
+  ]) {
+    DebugLogger.log(
+      event,
+      scope: 'platform/native-screens',
+      data: {
+        ...data,
+        'covered': lifecycle.isCovered,
+        'phase': lifecycle.current?.name,
+      },
+    );
+  }
 
   /// Shows [screen] and completes once it has gone, saying how.
   ///
@@ -73,6 +112,11 @@ class NativeScreens {
 
   Future<NativeScreenOutcome> _show(NativeScreen screen) async {
     final PlatformNativeScreenResult result;
+    final lifecycle = _lifecycle;
+    if (lifecycle != null) {
+      lifecycle.cover();
+      _logLifecycle('cover', lifecycle, {'screen': screen.name});
+    }
     try {
       result = await _api.present(
         PlatformNativeScreenRequest(screen: screen._platform),
@@ -87,6 +131,12 @@ class NativeScreens {
         data: {'screen': screen.name},
       );
       return const NativeScreenUnavailable();
+    } finally {
+      // iOS answers once Flutter's view is back, after telling Flutter so.
+      if (lifecycle != null) {
+        lifecycle.uncover();
+        _logLifecycle('uncover', lifecycle, {'screen': screen.name});
+      }
     }
     return switch (result.exit) {
       PlatformNativeScreenExit.unavailable => const NativeScreenUnavailable(),
