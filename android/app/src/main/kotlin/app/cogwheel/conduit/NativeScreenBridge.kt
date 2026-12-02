@@ -26,4 +26,7 @@ class NativeScreenBridge : NativeScreenHostApi {
         val unavailable = PlatformNativeScreenResult(exit = PlatformNativeScreenExit.UNAVAILABLE)
         callback(Result.success(unavailable))
     }
+
+    /** Nothing is ever shown here, so there is nothing to take away. */
+    override fun dismiss() {}
 }

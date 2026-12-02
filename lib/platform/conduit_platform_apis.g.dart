@@ -175,6 +175,9 @@ enum PlatformKeyboardAttachmentActionKind { toggle, command }
 enum PlatformNativeScreen {
   /// Debug builds only: proves the way in and out.
   placeholder,
+
+  /// The sidebar's archived chats, as a screen of their own.
+  archivedChats,
 }
 
 /// How a native screen ended.
@@ -188,6 +191,10 @@ enum PlatformNativeScreenExit {
 
   /// The person picked a chat for Flutter to open, named by `chatId`.
   openChat,
+
+  /// The person asked to share the chat named by `chatId`: Flutter shows its
+  /// share sheet for it.
+  shareChat,
 }
 
 /// The activation of the window a native screen covers, as iOS reports it.
@@ -4739,8 +4746,9 @@ class PlatformNativeScreenResult {
 
   PlatformNativeScreenExit exit;
 
-  /// The chat to open, for [PlatformNativeScreenExit.openChat]: an id as the
-  /// protocol's `chats.list` gives it.
+  /// The chat to open, for [PlatformNativeScreenExit.openChat], or to share,
+  /// for [PlatformNativeScreenExit.shareChat]: an id as the protocol's
+  /// `chats.list` gives it.
   String? chatId;
 
   List<Object?> _toList() {
@@ -6796,6 +6804,26 @@ class NativeScreenHostApi {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as PlatformNativeScreenResult;
+  }
+
+  /// Takes the screen shown away at once, if there is one: Flutter has gone
+  /// somewhere else underneath. Its `present` then completes as closed.
+  Future<void> dismiss() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.NativeScreenHostApi.dismiss$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
   }
 }
 
