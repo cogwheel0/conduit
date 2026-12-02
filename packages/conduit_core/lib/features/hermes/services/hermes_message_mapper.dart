@@ -184,12 +184,7 @@ List<ChatMessage> hermesMessagesToChatMessages(
           )
         : null;
     final content = (stored?.text ?? restoredDocuments.visibleText).trim();
-    final images = stored == null || stored.pdfPageImages.isEmpty
-        ? extracted.images
-        : List<String>.unmodifiable([
-            for (final (index, image) in extracted.images.indexed)
-              if (!stored.pdfPageImages.contains(index)) image,
-          ]);
+    final images = extracted.images;
     final files = <Map<String, dynamic>>[
       ...images.map<Map<String, dynamic>>(_imageFileDescriptor),
       ...restoredDocuments.files,

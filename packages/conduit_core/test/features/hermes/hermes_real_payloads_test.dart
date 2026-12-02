@@ -502,20 +502,6 @@ void main() {
               ['ferry.pdf'],
               [],
             ),
-            // The same, its pages carried for a model that sees them.
-            (
-              withImages(
-                'Summarize that.\n[User attached PDF: ferry.pdf (2 page(s))]'
-                '\n@image:$home/images/pdf_p1_x1.png'
-                '\n@image:$home/images/pdf_p2_x2.png',
-                [png, page2],
-              ),
-              'Summarize that.',
-              [sentFile('ferry.pdf', 'application/pdf')],
-              'Summarize that.',
-              ['ferry.pdf'],
-              [],
-            ),
             // A PDF sent as a file (a gateway without `pdftoppm`).
             (
               {
@@ -854,8 +840,10 @@ void main() {
         chips(twoPictures.first),
       ).deepEquals(['upload_ab.png', 'upload_cd.png']);
 
-      // Two pages alike are carried as one picture: it is still a page of
-      // the PDF, not a picture beside it.
+      // A PDF's pages carried for a model that sees them stay pictures
+      // beside the PDF's chip: they are what a replayed history gives the
+      // model, so a read keeps them and is not replaced by the prompt as
+      // sent, which held the PDF alone.
       final pages = hermesMessagesToChatMessages([
         {
           'role': 'user',
@@ -876,8 +864,24 @@ void main() {
         },
       ]).single;
       check(pages.content).equals('Summarize');
-      check(chips(pages)).deepEquals(['ferry.pdf']);
-      check(pages.attachmentIds).isNull();
+      check(chips(pages).whereType<String>()).deepEquals(['ferry.pdf']);
+      check(
+        pages.attachmentIds,
+      ).isNotNull().deepEquals(['data:image/png;base64,iVBORw0KGgo=']);
+      final carried = keepShownHermesMessageIds(
+        [pages.copyWith(id: 'read-q')],
+        [
+          message(
+            'sent-q',
+            'user',
+            'Summarize',
+          ).copyWith(files: [sentFile('ferry.pdf', 'application/pdf')]),
+        ],
+      ).single;
+      check(carried.id).equals('sent-q');
+      check(
+        carried.attachmentIds,
+      ).isNotNull().deepEquals(['data:image/png;base64,iVBORw0KGgo=']);
 
       // The gateway's caption for a picture sent alone, typed with a file
       // that is no picture, is the person's words.

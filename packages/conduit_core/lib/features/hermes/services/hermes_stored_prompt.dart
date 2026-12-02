@@ -18,7 +18,7 @@ import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart
 
 /// A stored user prompt split by [splitHermesStoredPrompt].
 final class HermesStoredPrompt {
-  const HermesStoredPrompt._(this.text, this.files, this.pdfPageImages);
+  const HermesStoredPrompt._(this.text, this.files);
 
   /// What the person typed. The stored text itself when the gateway added
   /// nothing this recognizes.
@@ -27,10 +27,6 @@ final class HermesStoredPrompt {
   /// A metadata-only descriptor (source `hermes_desktop_file`, a display
   /// name, no address) per file the gateway attached, in stored order.
   final List<Map<String, dynamic>> files;
-
-  /// Indices of the row's carried images that are pages of a PDF in
-  /// [files], shown as that PDF.
-  final Set<int> pdfPageImages;
 }
 
 /// [stored], a user row's text, as the words typed and the files attached.
@@ -42,6 +38,8 @@ final class HermesStoredPrompt {
 /// the person typed to anywhere else stays in the text. [carriedImages] is how
 /// many images the row carries as data: when it is as many as the image
 /// references, those references are the carried images and add no chip.
+/// Carried images stay the row's pictures, a PDF's pages included: they
+/// are what the model was shown, and what a replayed history shows it.
 HermesStoredPrompt splitHermesStoredPrompt(
   String stored, {
   int carriedImages = 0,
@@ -116,7 +114,7 @@ HermesStoredPrompt splitHermesStoredPrompt(
         _Attachment(_AttachmentKind.file, a.name),
   ];
   if (all.isEmpty && !changed) {
-    return HermesStoredPrompt._(stored, const [], const {});
+    return HermesStoredPrompt._(stored, const []);
   }
 
   var text = stored.substring(begin, end).trimRight();
@@ -136,20 +134,6 @@ HermesStoredPrompt splitHermesStoredPrompt(
       if (a.kind == _AttachmentKind.image || a.kind == _AttachmentKind.page) a,
   ];
   final carried = carriedImages > 0 && carriedImages == images.length;
-  // Two pages alike are carried as one picture, so fewer may be carried
-  // than are named: when only pages are named, every carried one is a page.
-  final onlyPages =
-      hasPdf &&
-      carriedImages > 0 &&
-      carriedImages < images.length &&
-      images.every((image) => image.kind == _AttachmentKind.page);
-  final pdfPageImages = <int>{
-    if (carried && hasPdf)
-      for (final (i, image) in images.indexed)
-        if (image.kind == _AttachmentKind.page) i,
-    if (onlyPages)
-      for (var i = 0; i < carriedImages; i++) i,
-  };
   final files = <Map<String, dynamic>>[
     for (final a in all)
       if (switch (a.kind) {
@@ -161,11 +145,7 @@ HermesStoredPrompt splitHermesStoredPrompt(
       })
         a.descriptor(),
   ];
-  return HermesStoredPrompt._(
-    text,
-    List.unmodifiable(files),
-    Set.unmodifiable(pdfPageImages),
-  );
+  return HermesStoredPrompt._(text, List.unmodifiable(files));
 }
 
 /// Whether [file], a message's file, is a PDF.
