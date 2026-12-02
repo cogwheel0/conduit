@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.90.0",
+  "protocolVersion": "1.91.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -1920,6 +1920,16 @@
       "name": "hermes.work.dismiss",
       "params": "HermesSideTaskRef",
       "result": "OkResult"
+    },
+    {
+      "name": "hermes.work.editQueued",
+      "params": "HermesQueuedTurnEdit",
+      "result": "HermesQueueResult"
+    },
+    {
+      "name": "hermes.work.removeQueued",
+      "params": "HermesQueuedTurnRef",
+      "result": "HermesQueueResult"
     },
     {
       "name": "hermes.context.get",

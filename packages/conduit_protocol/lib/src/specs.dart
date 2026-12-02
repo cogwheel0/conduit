@@ -2228,6 +2228,18 @@ abstract final class ConduitMethodSpecs {
         params: HermesSideTaskRef.fromJson,
         result: OkResult.fromJson,
       );
+  static const hermesWorkEditQueued =
+      ConduitMethodSpec<HermesQueuedTurnEdit, HermesQueueResult>(
+        ConduitMethods.hermesWorkEditQueued,
+        params: HermesQueuedTurnEdit.fromJson,
+        result: HermesQueueResult.fromJson,
+      );
+  static const hermesWorkRemoveQueued =
+      ConduitMethodSpec<HermesQueuedTurnRef, HermesQueueResult>(
+        ConduitMethods.hermesWorkRemoveQueued,
+        params: HermesQueuedTurnRef.fromJson,
+        result: HermesQueueResult.fromJson,
+      );
   static const hermesContextGet =
       ConduitMethodSpec<HermesContextRef, HermesContextReportDto>(
         ConduitMethods.hermesContextGet,
@@ -2987,6 +2999,8 @@ abstract final class ConduitMethodSpecs {
         hermesWorkKill,
         hermesWorkAsk,
         hermesWorkDismiss,
+        hermesWorkEditQueued,
+        hermesWorkRemoveQueued,
         hermesContextGet,
         hermesContextCompact,
         hermesDecisionsAnswer,

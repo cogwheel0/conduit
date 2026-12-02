@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.90.0";
+pub const PROTOCOL_VERSION: &str = "1.91.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -8648,6 +8648,20 @@ pub struct HermesWork {
     /// chat on this connection, oldest first, until dismissed.
     #[serde(default)]
     pub side_tasks: Vec<HermesSideTaskDto>,
+    /// The gateway lists this chat's queue: a Desktop Gateway's session
+    /// authority does. False for an older gateway (Send Next and Steer
+    /// still work there; no queue is shown) and until the list is read.
+    #[serde(default)]
+    pub queue_listed: bool,
+    /// The turns waiting behind the running one, in the order the gateway
+    /// runs them, as the gateway lists them (other clients' too).
+    #[serde(default)]
+    pub queue: Vec<HermesQueuedTurnDto>,
+    /// The Hermes connection `queue` was read on. `hermes.work.editQueued`
+    /// and `hermes.work.removeQueued` name it, and are refused once another
+    /// connection is in use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
 }
 
 /// A child agent the chat's agent delegated a task to.
@@ -8825,6 +8839,86 @@ pub struct HermesSideTaskRef {
 #[serde(rename_all = "camelCase")]
 pub struct HermesWorkChat {
     pub chat_id: String,
+}
+
+/// A turn queued behind a Hermes chat's running turn.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesQueuedTurnDto {
+    /// The gateway's id for it (its admission).
+    pub id: String,
+    /// Its words.
+    #[serde(default)]
+    pub text: String,
+    /// The gateway takes new words for it (`prompt.replace_queued`): a
+    /// text-only turn typed in a chat app. Any queued turn can be removed.
+    #[serde(default)]
+    pub editable: bool,
+}
+
+/// Params for `hermes.work.editQueued`: new words for a queued turn.
+///
+/// The gateway takes the old turn out and queues the new words last, under
+/// a new id. `editId` names the edit: an edit whose outcome was not known
+/// is sent again under the same one, and the gateway applies it once.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesQueuedTurnEdit {
+    pub chat_id: String,
+    pub turn_id: String,
+    pub text: String,
+    /// The id an earlier try of this edit answered with; none for a first
+    /// try.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit_id: Option<String>,
+    /// `HermesWork.connection` as the window read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+}
+
+/// Params for `hermes.work.removeQueued`: takes a queued turn out.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesQueuedTurnRef {
+    pub chat_id: String,
+    pub turn_id: String,
+    /// `HermesWork.connection` as the window read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+}
+
+/// What became of an edit or a removal of a queued turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum HermesQueueOutcome {
+    /// Saved, or taken out of the queue.
+    #[serde(rename = "done")]
+    Done,
+    /// The turn had started before the gateway took the change: an edit was
+    /// not used; a removal stopped it.
+    #[serde(rename = "started")]
+    Started,
+    /// The turn was no longer queued: taken out, or edited, elsewhere.
+    #[serde(rename = "gone")]
+    Gone,
+    /// The gateway does not take new words for this turn.
+    #[serde(rename = "unsupported")]
+    Unsupported,
+    /// Hermes didn't answer, so the change may or may not have been made.
+    /// The queue was read again and shows what the gateway has.
+    ///
+    /// Also what a value this build does not know decodes as.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Reply to `hermes.work.editQueued` and `hermes.work.removeQueued`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesQueueResult {
+    pub outcome: HermesQueueOutcome,
+    /// For an edit: the id to send it again under.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit_id: Option<String>,
 }
 
 /// Params for `hermes.work.steer`: new instructions for a running
@@ -20982,6 +21076,31 @@ pub mod methods {
         type Result = super::OkResult;
     }
 
+    /// New words for a turn queued behind a Hermes chat's running turn
+    /// (`prompt.replace_queued`); the queue comes with the chat's work.
+    ///
+    /// `hermes.work.editQueued`: HermesQueuedTurnEdit -> HermesQueueResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesWorkEditQueued;
+
+    impl RpcMethod for HermesWorkEditQueued {
+        const NAME: &'static str = "hermes.work.editQueued";
+        type Params = super::HermesQueuedTurnEdit;
+        type Result = super::HermesQueueResult;
+    }
+
+    /// Takes a queued turn out of a Hermes chat's queue (`prompt.cancel`).
+    ///
+    /// `hermes.work.removeQueued`: HermesQueuedTurnRef -> HermesQueueResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesWorkRemoveQueued;
+
+    impl RpcMethod for HermesWorkRemoveQueued {
+        const NAME: &'static str = "hermes.work.removeQueued";
+        type Params = super::HermesQueuedTurnRef;
+        type Result = super::HermesQueueResult;
+    }
+
     /// A Hermes chat's context window, token totals and plan usage.
     ///
     /// `hermes.context.get`: HermesContextRef -> HermesContextReportDto.
@@ -23631,6 +23750,16 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("OkResult"),
     },
     MethodSpec {
+        name: "hermes.work.editQueued",
+        params: Some("HermesQueuedTurnEdit"),
+        result: Some("HermesQueueResult"),
+    },
+    MethodSpec {
+        name: "hermes.work.removeQueued",
+        params: Some("HermesQueuedTurnRef"),
+        result: Some("HermesQueueResult"),
+    },
+    MethodSpec {
         name: "hermes.context.get",
         params: Some("HermesContextRef"),
         result: Some("HermesContextReportDto"),
@@ -25180,6 +25309,10 @@ pub mod conformance {
         "HermesProcessRef",
         "HermesProfiles",
         "HermesProviderPlanDto",
+        "HermesQueueResult",
+        "HermesQueuedTurnDto",
+        "HermesQueuedTurnEdit",
+        "HermesQueuedTurnRef",
         "HermesRef",
         "HermesRename",
         "HermesRoomActionDto",
@@ -25897,6 +26030,10 @@ pub mod conformance {
             "HermesProcessRef" => roundtrip::<super::HermesProcessRef>(json),
             "HermesProfiles" => roundtrip::<super::HermesProfiles>(json),
             "HermesProviderPlanDto" => roundtrip::<super::HermesProviderPlanDto>(json),
+            "HermesQueueResult" => roundtrip::<super::HermesQueueResult>(json),
+            "HermesQueuedTurnDto" => roundtrip::<super::HermesQueuedTurnDto>(json),
+            "HermesQueuedTurnEdit" => roundtrip::<super::HermesQueuedTurnEdit>(json),
+            "HermesQueuedTurnRef" => roundtrip::<super::HermesQueuedTurnRef>(json),
             "HermesRef" => roundtrip::<super::HermesRef>(json),
             "HermesRename" => roundtrip::<super::HermesRename>(json),
             "HermesRoomActionDto" => roundtrip::<super::HermesRoomActionDto>(json),

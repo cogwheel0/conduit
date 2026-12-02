@@ -4605,6 +4605,39 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     ],
   ),
   'hermesWorkEmpty': const HermesWork(chatId: 'local:hermes_s-4f2a'),
+  'hermesWorkQueued': const HermesWork(
+    chatId: 'local:hermes_s-4f2a',
+    loaded: true,
+    queueListed: true,
+    queue: <HermesQueuedTurnDto>[
+      HermesQueuedTurnDto(
+        id: 'adm-7c1d',
+        text: 'Then list the ferry times',
+        editable: true,
+      ),
+      HermesQueuedTurnDto(id: 'adm-8e2f', text: 'And the parking'),
+    ],
+    connection: '9a3f02c1:2',
+  ),
+  'hermesQueuedTurn': const HermesQueuedTurnDto(id: 'adm-8e2f'),
+  'hermesQueuedTurnEdit': const HermesQueuedTurnEdit(
+    chatId: 'local:hermes_s-4f2a',
+    turnId: 'adm-7c1d',
+    text: 'Then list the evening ferry times',
+    editId: 'b6f0e2a4-5d1c-4e8f-9a7b-3c2d1e0f9a8b',
+    connection: '9a3f02c1:2',
+  ),
+  'hermesQueuedTurnRef': const HermesQueuedTurnRef(
+    chatId: 'local:hermes_s-4f2a',
+    turnId: 'adm-8e2f',
+  ),
+  'hermesQueueResult': const HermesQueueResult(
+    outcome: HermesQueueOutcome.unknown,
+    editId: 'b6f0e2a4-5d1c-4e8f-9a7b-3c2d1e0f9a8b',
+  ),
+  'hermesQueueResultDone': const HermesQueueResult(
+    outcome: HermesQueueOutcome.done,
+  ),
   'hermesSideTaskFailed': const HermesSideTaskDto(
     id: 'bg_7a8b9c',
     kind: 'background',
@@ -6098,6 +6131,12 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'hermesSideTaskStart': HermesSideTaskStart.fromJson,
       'hermesSideTaskRef': HermesSideTaskRef.fromJson,
       'hermesWorkEmpty': HermesWork.fromJson,
+      'hermesWorkQueued': HermesWork.fromJson,
+      'hermesQueuedTurn': HermesQueuedTurnDto.fromJson,
+      'hermesQueuedTurnEdit': HermesQueuedTurnEdit.fromJson,
+      'hermesQueuedTurnRef': HermesQueuedTurnRef.fromJson,
+      'hermesQueueResult': HermesQueueResult.fromJson,
+      'hermesQueueResultDone': HermesQueueResult.fromJson,
       'hermesSubagent': HermesSubagentDto.fromJson,
       'hermesProcess': HermesProcessDto.fromJson,
       'hermesPlan': HermesPlanDto.fromJson,
