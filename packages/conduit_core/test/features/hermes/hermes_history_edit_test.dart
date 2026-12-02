@@ -1040,6 +1040,39 @@ void main() {
         ),
       ).equals(0);
 
+      // A prompt that shows less than its row stored, sent again here
+      // (regenerated): its new row stores the same text again, which the
+      // text kept from the old row finds. A picture sent alone shows no
+      // words and is stored with Hermes's caption; a typed reference is
+      // stored with the context Hermes attached.
+      const context =
+          'Read @file:src/main.dart\n\n--- Attached Context ---\n\n'
+          '📄 @file:src/main.dart (3 tokens)\n```\nvoid main() {}\n```';
+      for (final (words, stored) in [
+        ('', 'What do you see in this image?'),
+        ('Read @file:src/main.dart', context),
+      ]) {
+        check(
+          because: stored,
+          hermesTranscriptUserRowIndex(
+            transcript: [
+              {'id': 21, 'role': 'user', 'content': stored},
+              {'id': 22, 'role': 'assistant', 'content': 'A heron.'},
+            ],
+            messages: [
+              _message('p', 'user', words).copyWith(
+                metadata: {
+                  kHermesRowIdMeta: 19,
+                  kHermesStoredPromptMeta: stored,
+                },
+              ),
+              _message('q', 'assistant', 'A heron.'),
+            ],
+            index: 0,
+          ),
+        ).equals(0);
+      }
+
       // Sent with a file and not read back yet: not found until it is read,
       // as on main, where its row never equalled the words it shows.
       check(

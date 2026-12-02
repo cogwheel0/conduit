@@ -56,9 +56,10 @@ const String kHermesRowIdMeta = 'hermesRowId';
 /// A message that was read from the session is the row it was read from,
 /// by that row's id ([kHermesRowIdMeta]), whatever either says now: the
 /// chat shows a prompt sent with files as its words, and the row holds what
-/// Hermes added. Without such a row the words decide, as below, for a
-/// message that was never read or that was sent again since; a prompt
-/// that shows less than was stored for it has no row then.
+/// Hermes added. Without such a row the text decides, as below, for a
+/// message that was never read or that was sent again since: for a prompt
+/// that shows less than was stored for it, the text its row stored
+/// ([kHermesStoredPromptMeta]), which a plain turn of its words is not.
 ///
 /// [text] is the message as the transcript stores it, when the chat now
 /// shows something else (an edit replaces the text before it is sent).
@@ -77,7 +78,14 @@ int? hermesTranscriptUserRowIndex({
   if (target.role != 'user' || hermesUserTurnNeverSent(messages, index)) {
     return null;
   }
-  final wanted = (text ?? target.content).trim();
+  // A prompt read with files shows its words: its row held the text kept
+  // beside them, and a row it is sent again as holds that text again.
+  String asStored(ChatMessage message) {
+    final stored = message.metadata?[kHermesStoredPromptMeta];
+    return (stored is String ? stored : message.content).trim();
+  }
+
+  final wanted = text?.trim() ?? asStored(target);
   final userRows = <int>[
     for (var row = 0; row < transcript.length; row++)
       if (hermesTranscriptUserContent(transcript[row]) != null) row,
@@ -88,10 +96,6 @@ int? hermesTranscriptUserRowIndex({
     for (final row in userRows) {
       if (hermesTranscriptRowId(transcript[row]) == readFrom) return row;
     }
-    // Its row is gone. A prompt that shows less than Hermes stored for it
-    // (its files' references are chips) has only its words left, which
-    // would also match a plain turn another device sent in its place.
-    if (target.metadata?[kHermesStoredPromptMeta] != null) return null;
   }
   final userMessages = <int>[
     for (var message = 0; message < messages.length; message++)
@@ -101,7 +105,7 @@ int? hermesTranscriptUserRowIndex({
   ];
   final ordinal = userMessages.indexOf(index);
   String typed(int message) =>
-      message == index ? wanted : messages[message].content.trim();
+      message == index ? wanted : asStored(messages[message]);
   String stored(int row) => hermesTranscriptUserContent(transcript[row])!.text;
 
   bool samePlace(int message, int row) {

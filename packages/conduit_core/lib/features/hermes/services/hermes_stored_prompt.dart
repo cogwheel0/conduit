@@ -59,7 +59,7 @@ HermesStoredPrompt splitHermesStoredPrompt(
   for (var line = _lastLine(stored, end); ; line = _lastLine(stored, end)) {
     final image = _stagedImage(line.text);
     if (image == null) break;
-    tailImages.insert(0, image);
+    tailImages.add(image);
     end = line.start;
   }
   var changed = tailImages.isNotEmpty || placeholders > 0;
@@ -84,7 +84,7 @@ HermesStoredPrompt splitHermesStoredPrompt(
   for (var line = _lastLine(stored, end); ; line = _lastLine(stored, end)) {
     final attachment = _stagedAttachment(line.text);
     if (attachment == null) break;
-    attachments.insert(0, attachment);
+    attachments.add(attachment);
     end = line.start;
   }
   final leading = <_Attachment>[];
@@ -100,7 +100,8 @@ HermesStoredPrompt splitHermesStoredPrompt(
     leading.add(attachment);
     begin = lineEnd == end ? end : lineEnd + 1;
   }
-  final found = [...leading, ...attachments, ...tailImages];
+  // Both were read from the last line back.
+  final found = [...leading, ...attachments.reversed, ...tailImages.reversed];
   // A picture's caption stands for the words of a prompt that had none;
   // the picture itself is the reference after it.
   final pictured = found.any(
