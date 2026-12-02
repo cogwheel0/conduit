@@ -111,6 +111,38 @@ void main() {
     await db.close();
   });
 
+  group('words the sync gave back to a chat\'s draft', () {
+    test('follow a remapped chat, go with its draft, and only into a chat '
+        'that is there', () async {
+      const localId = 'local:herbs';
+      const serverId = 'srv-herbs';
+      await seedLocalChat(db, id: localId);
+      await db.composerDraftsDao.saveDraft(
+        scope: 'chat',
+        chatId: localId,
+        content: 'Typed here',
+        updatedAt: 10,
+      );
+      await db.composerDraftsDao.appendRecovered(localId, 'And the basil?');
+
+      await remapper.remapChat(
+        localId: localId,
+        serverId: serverId,
+        serverCreatedAt: 500,
+        serverUpdatedAt: 600,
+      );
+
+      check(
+        (await db.composerDraftsDao.readDraftOnOpen('chat', serverId))?.content,
+      ).equals('Typed here\n\nAnd the basil?');
+      await db.composerDraftsDao.appendRecovered(serverId, 'And the mint?');
+      await db.composerDraftsDao.deleteChatDraft(serverId);
+      check(await db.select(db.composerDrafts).get()).isEmpty();
+      await check(db.composerDraftsDao.appendRecovered('srv-gone', 'Lost?'))
+          .throws<StateError>();
+    });
+  });
+
   group('IdRemapper.remapChat', () {
     test('rewrites chats.id, messages.chatId, and pending outbox.chatId in '
         'one tx', () async {

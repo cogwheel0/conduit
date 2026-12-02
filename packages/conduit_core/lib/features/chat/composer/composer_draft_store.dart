@@ -16,7 +16,7 @@ class ComposerDraftStore {
 
   Future<String?> read(String scope, String chatId) async {
     await _pending;
-    return (await _database.composerDraftsDao.readDraft(
+    return (await _database.composerDraftsDao.readDraftOnOpen(
       scope,
       chatId,
     ))?.content;

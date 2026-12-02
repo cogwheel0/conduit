@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:drift/drift.dart';
 
 import '../app_database.dart';
@@ -9,6 +11,65 @@ part 'composer_drafts_dao.g.dart';
 class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
     with _$ComposerDraftsDaoMixin {
   ComposerDraftsDao(super.db);
+
+  /// The scope of words the sync gave back to a chat's draft (a turn it
+  /// could not keep), kept apart from the `chat` row a composer writes until
+  /// a composer opens the chat ([readDraftOnOpen]).
+  static const String recoveredChatScope = 'chatRecovered';
+
+  /// Keeps [words] for chat [chatId]'s draft, below any kept before; a chat
+  /// gone or deleted takes none ([StateError]).
+  Future<void> appendRecovered(String chatId, String words) =>
+      attachedDatabase.transaction(() async {
+        final resolved = await resolveChatId('chat', chatId);
+        final chat = await attachedDatabase.chatsDao.getChat(resolved);
+        if (chat == null || chat.deleted) {
+          throw StateError('The chat is no longer available for draft edits');
+        }
+        final kept = await _readExact(recoveredChatScope, resolved);
+        await into(composerDrafts).insertOnConflictUpdate(
+          ComposerDraftsCompanion.insert(
+            scope: recoveredChatScope,
+            chatId: resolved,
+            content: _below(kept?.content, words),
+            updatedAt: DateTime.now().millisecondsSinceEpoch,
+          ),
+        );
+      });
+
+  /// [readDraft] as a composer opening the chat reads it: words the sync
+  /// gave back are moved into the draft, below it, once. Until then a
+  /// composer's own saves never touch them.
+  Future<ComposerDraft?> readDraftOnOpen(String scope, String chatId) =>
+      attachedDatabase.transaction(() async {
+        final resolved = await resolveChatId(scope, chatId);
+        final draft = await _readExact(scope, resolved);
+        if (scope != 'chat') return draft;
+        final kept = await _readExact(recoveredChatScope, resolved);
+        if (kept == null) return draft;
+        await into(composerDrafts).insertOnConflictUpdate(
+          ComposerDraftsCompanion.insert(
+            scope: scope,
+            chatId: resolved,
+            content: _below(draft?.content, kept.content),
+            updatedAt: math.max(
+              DateTime.now().millisecondsSinceEpoch,
+              (draft?.updatedAt ?? 0) + 1,
+            ),
+          ),
+        );
+        await _deleteExact(recoveredChatScope, resolved);
+        return _readExact(scope, resolved);
+      });
+
+  static String _below(String? above, String words) =>
+      above == null || above.trim().isEmpty
+      ? words
+      : '${above.trimRight()}\n\n$words';
+
+  Future<void> _deleteExact(String scope, String chatId) => (delete(
+    composerDrafts,
+  )..where((row) => row.scope.equals(scope) & row.chatId.equals(chatId))).go();
 
   Future<ComposerDraft?> readDraft(String scope, String chatId) =>
       attachedDatabase.transaction(() async {
@@ -74,6 +135,7 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
     await (delete(composerDrafts)..where(
       (row) => row.scope.equals(scope) & row.chatId.equals(resolved),
     )).go();
+    if (scope == 'chat') await _deleteExact(recoveredChatScope, resolved);
   });
 
   /// Runs inside the owning remap's transaction. Keep the newest input if
@@ -84,6 +146,21 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
       localId,
       serverId,
     );
+    if (scope == 'chat') {
+      final recovered = await _readExact(recoveredChatScope, localId);
+      if (recovered != null) {
+        final there = await _readExact(recoveredChatScope, serverId);
+        await into(composerDrafts).insertOnConflictUpdate(
+          ComposerDraftsCompanion.insert(
+            scope: recoveredChatScope,
+            chatId: serverId,
+            content: _below(there?.content, recovered.content),
+            updatedAt: recovered.updatedAt,
+          ),
+        );
+        await _deleteExact(recoveredChatScope, localId);
+      }
+    }
     final source = await _readExact(scope, localId);
     if (source == null) return;
     final destination = await _readExact(scope, serverId);

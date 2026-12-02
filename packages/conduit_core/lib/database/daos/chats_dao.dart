@@ -651,8 +651,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   ///
   /// A turn whose response is still queued here keeps its rows where it
   /// can ([_withQueuedTurns]); one whose rows the merge drops all the same
-  /// leaves the outbox, and its question's words go to the chat's draft
-  /// ([_settleDroppedTurns]), so nothing waits behind a request no row
+  /// leaves the outbox, and its question's words are kept for the chat's
+  /// draft ([_settleDroppedTurns]), so nothing waits behind a request no row
   /// shows.
   Future<ChatMergeWriteResult> mergeServerChat({
     required ChatRows server,
@@ -1192,8 +1192,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   /// Settles each request in [queued] none of whose answers the merge left
   /// a row for: a copy with no history to keep them in (written by another
   /// client without one). The request leaves the outbox, so later sends do
-  /// not wait behind it, and its question's words go to the chat's draft,
-  /// after any draft there, for the user to send again.
+  /// not wait behind it, and its question's words are kept for the chat's
+  /// draft ([ComposerDraftsDao.appendRecovered]), shown below it when a
+  /// composer next opens the chat, for the user to send again.
   Future<void> _settleDroppedTurns(
     String chatId,
     Map<int, ({List<String> answers, String words})> queued,
@@ -1207,19 +1208,15 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         }
       }
       if (kept) continue;
-      // The words are kept first: a chat that can take no draft (deleted
-      // meanwhile) keeps its request too, rather than lose both.
+      // The words are kept first, apart from the draft an open composer
+      // saves over, until a composer opens the chat: a chat that can take
+      // none (deleted meanwhile) keeps its request too, rather than lose
+      // both.
       if (turn.words.trim().isNotEmpty) {
-        final drafts = attachedDatabase.composerDraftsDao;
-        final draft = (await drafts.readDraft('chat', chatId))?.content ?? '';
         try {
-          await drafts.saveDraft(
-            scope: 'chat',
-            chatId: chatId,
-            content: draft.trim().isEmpty
-                ? turn.words
-                : '${draft.trimRight()}\n\n${turn.words}',
-            updatedAt: DateTime.now().millisecondsSinceEpoch,
+          await attachedDatabase.composerDraftsDao.appendRecovered(
+            chatId,
+            turn.words,
           );
         } on StateError {
           continue;

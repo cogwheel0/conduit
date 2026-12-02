@@ -951,8 +951,22 @@ void main() {
         await pull.pullChat('chat-1');
 
         check(await db.select(db.outboxOps).get()).isEmpty();
-        check((await db.composerDraftsDao.readDraft('chat', 'chat-1'))?.content)
-            .equals('Half a thought\n\nAnd the basil?');
+        // The chat was open: its composer saves what it holds, unaware.
+        await db.composerDraftsDao.saveDraft(
+          scope: 'chat',
+          chatId: 'chat-1',
+          content: 'Half a thought, then more',
+          updatedAt: 2,
+        );
+        // Opened again, the draft holds both, the words once.
+        for (var read = 0; read < 2; read++) {
+          check(
+            (await db.composerDraftsDao.readDraftOnOpen(
+              'chat',
+              'chat-1',
+            ))?.content,
+          ).equals('Half a thought, then more\n\nAnd the basil?');
+        }
       });
     }
 
