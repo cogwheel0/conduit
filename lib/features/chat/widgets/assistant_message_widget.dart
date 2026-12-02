@@ -1691,18 +1691,20 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     final l10n = AppLocalizations.of(context)!;
     final conduitTheme = context.conduitTheme;
     final errorColor = Theme.of(context).colorScheme.error;
-    final accentColor = info.isFailed ? errorColor : conduitTheme.buttonPrimary;
-    final title = info.isFailed
+    final accentColor = info.showsFailed
+        ? errorColor
+        : conduitTheme.buttonPrimary;
+    final title = info.showsFailed
         ? l10n.chatQueuedFailedTitle
         : info.isOffline
         ? l10n.chatQueuedOfflineTitle
         : l10n.chatQueuedPendingTitle;
-    final message = info.isFailed
+    final message = info.showsFailed
         ? l10n.chatQueuedFailedMessage
         : info.isOffline
         ? l10n.chatQueuedOfflineMessage
         : l10n.chatQueuedPendingMessage;
-    final icon = info.isFailed
+    final icon = info.showsFailed
         ? (Platform.isIOS
               ? CupertinoIcons.exclamationmark_triangle
               : Icons.error_outline)

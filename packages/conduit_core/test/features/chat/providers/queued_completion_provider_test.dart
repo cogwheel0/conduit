@@ -255,6 +255,36 @@ void main() {
     ).contains(update);
   });
 
+  test('an answer held up behind a request refused for its gone parent shows '
+      'as that one does, and goes on once that one is removed', () async {
+    const chatId = 'c1';
+    final blocker = await enqueueCompletion(chatId, 'a0');
+    await enqueueCompletion(chatId, 'a1');
+    await db.outboxDao.markParked(blocker, error: kStaleParentError);
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWith((ref) => db),
+        isOnlineProvider.overrideWith((ref) => true),
+        syncEngineProvider.overrideWith(_NoopSyncEngine.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(activeConversationProvider.notifier).set(conv(chatId));
+    final held = await firstInfo(container, 'a1');
+    check(held).isNotNull()
+      ..has((i) => i.parentGone, 'parentGone').isTrue()
+      ..has((i) => i.showsFailed, 'showsFailed').isTrue();
+
+    // Removing the refused request lets the one behind it go.
+    final refused = await firstInfo(container, 'a0');
+    await container.read(queuedCompletionActionsProvider).cancel(refused!);
+    final after = queuedCompletionDisplayOf(
+      (await db.outboxDao.pendingForChat(chatId)).single,
+      isOnline: true,
+    );
+    check(after).isNull();
+  });
+
   test('Retry read before an answer\'s blocker was refused for its gone '
       'parent leaves the blocker parked', () async {
     const chatId = 'c1';

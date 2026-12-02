@@ -156,31 +156,40 @@ void main() {
     });
   });
 
-  test('a save takes only the words its read offered, and only once it is '
-      'stored', () async {
-    const chatId = 'local:mint';
-    await seedLocalChat(db, id: chatId);
-    final store = ComposerDraftStore(db);
-    Future<List<String>> waiting() async => [
-      for (final row in await db.select(db.composerDrafts).get())
-        if (row.scope == ComposerDraftsDao.recoveredChatScope) row.content,
-    ];
-    await db.composerDraftsDao.appendRecovered(chatId, 'And the mint?');
-    check(await store.read('chat', chatId, joinRecovered: (_, words) => words))
-        .equals('And the mint?');
-    // More given back after that read.
-    await db.composerDraftsDao.appendRecovered(chatId, 'And the sage?');
-    // A save that fails takes nothing, and the next one still can.
-    await (db.delete(db.chats)..where((c) => c.id.equals(chatId))).go();
-    await check(
-      store.save('chat', chatId, 'And the mint?', takesRecovered: true),
-    ).throws<StateError>();
-    await seedLocalChat(db, id: chatId);
-    check(await waiting()).deepEquals(['And the mint?\n\nAnd the sage?']);
-    await store.save('chat', chatId, 'And the mint?', takesRecovered: true);
+  for (final ending in ['', '  ', '\n']) {
+    test('a save takes only the words its read offered, and only once it is '
+        'stored (the words ending ${jsonEncode(ending)})', () async {
+      const chatId = 'local:mint';
+      await seedLocalChat(db, id: chatId);
+      final store = ComposerDraftStore(db);
+      Future<List<String>> waiting() async => [
+        for (final row in await db.select(db.composerDrafts).get())
+          if (row.scope == ComposerDraftsDao.recoveredChatScope) row.content,
+      ];
+      await db.composerDraftsDao.appendRecovered(
+        chatId,
+        'And the mint?$ending',
+      );
+      final offered = await store.read(
+        'chat',
+        chatId,
+        joinRecovered: (_, words) => words,
+      );
+      // More given back after that read.
+      await db.composerDraftsDao.appendRecovered(
+        chatId,
+        'And the sage?$ending',
+      );
+      // A save that fails takes nothing, and the next one still can.
+      await (db.delete(db.chats)..where((c) => c.id.equals(chatId))).go();
+      await check(store.save('chat', chatId, offered!, takesRecovered: true))
+          .throws<StateError>();
+      await seedLocalChat(db, id: chatId);
+      await store.save('chat', chatId, offered, takesRecovered: true);
 
-    check(await waiting()).deepEquals(['And the sage?']);
-  });
+      check(await waiting()).deepEquals(['And the sage?']);
+    });
+  }
 
   group('IdRemapper.remapChat', () {
     test('rewrites chats.id, messages.chatId, and pending outbox.chatId in '

@@ -918,6 +918,10 @@ void main() {
     for (final (shape, history) in <(String, Object?)>[
       ('no history', null),
       ('a history without messages', <String, dynamic>{'currentId': null}),
+      (
+        'a history whose messages are null',
+        <String, dynamic>{'messages': null, 'currentId': null},
+      ),
     ]) {
       test('a copy with $shape keeps no turn: its request leaves the outbox, '
           'and its words go to the chat\'s draft', () async {

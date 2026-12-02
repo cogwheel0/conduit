@@ -117,6 +117,10 @@ class QueuedCompletionInfo {
 
   bool get isFailed => phase == QueuedCompletionPhase.failed;
 
+  /// Shown as failed: failed itself, or held up behind a request refused
+  /// for its gone parent, which is not sent again (only Remove is offered).
+  bool get showsFailed => isFailed || parentGone;
+
   bool _isCurrent(dynamic ref) {
     final ownership = _ownership;
     return ownership != null && ownership.sessionIsCurrent(ref);
@@ -433,6 +437,10 @@ final class QueuedCompletionDisplay {
   final bool parentGone;
 
   bool get isFailed => phase == QueuedCompletionPhase.failed;
+
+  /// Shown as failed: failed itself, or held up behind a request refused
+  /// for its gone parent, which is not sent again (only Remove is offered).
+  bool get showsFailed => isFailed || parentGone;
 }
 
 /// A chat session scope's own queued-completion state and actions, so they

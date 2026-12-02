@@ -28,20 +28,23 @@ class _Store extends ComposerDraftStore {
     String scope,
     String chatId, {
     String? Function(String? draft, String words)? joinRecovered,
+    Object? writer,
   }) async {
     if (failRead) throw StateError('Synthetic disk failure');
     return pendingRead?.future ?? values[chatId];
   }
 
   @override
-  Future<void> save(
+  Future<String> save(
     String scope,
     String chatId,
     String content, {
     bool takesRecovered = false,
+    Object? writer,
   }) async {
     if (failWrite) throw StateError('Synthetic disk failure');
     values[chatId] = content;
+    return content;
   }
 
   @override
@@ -63,20 +66,29 @@ class _Store extends ComposerDraftStore {
   Future<void> flush() async {}
 }
 
-/// The real store, its reads held until [gate] opens.
+/// The real store, its reads held until [gate] opens ([readStarted] says
+/// one began).
 class _HeldStore extends ComposerDraftStore {
   _HeldStore(super.database, this.gate);
 
   final Completer<void> gate;
+  final readStarted = Completer<void>();
 
   @override
   Future<String?> read(
     String scope,
     String chatId, {
     String? Function(String? draft, String words)? joinRecovered,
+    Object? writer,
   }) async {
+    if (!readStarted.isCompleted) readStarted.complete();
     await gate.future;
-    return super.read(scope, chatId, joinRecovered: joinRecovered);
+    return super.read(
+      scope,
+      chatId,
+      joinRecovered: joinRecovered,
+      writer: writer,
+    );
   }
 }
 
@@ -89,17 +101,52 @@ class _SlowTakeStore extends ComposerDraftStore {
   final gate = Completer<void>();
 
   @override
-  Future<void> save(
+  Future<String> save(
     String scope,
     String chatId,
     String content, {
     bool takesRecovered = false,
+    Object? writer,
   }) async {
     if (takesRecovered) {
       if (!started.isCompleted) started.complete();
       await gate.future;
     }
-    return super.save(scope, chatId, content, takesRecovered: takesRecovered);
+    return super.save(
+      scope,
+      chatId,
+      content,
+      takesRecovered: takesRecovered,
+      writer: writer,
+    );
+  }
+}
+
+/// The real store, whose first save that takes given-back words fails.
+class _FailFirstTakeStore extends ComposerDraftStore {
+  _FailFirstTakeStore(super.database);
+
+  bool failed = false;
+
+  @override
+  Future<String> save(
+    String scope,
+    String chatId,
+    String content, {
+    bool takesRecovered = false,
+    Object? writer,
+  }) async {
+    if (takesRecovered && !failed) {
+      failed = true;
+      throw StateError('Synthetic disk failure');
+    }
+    return super.save(
+      scope,
+      chatId,
+      content,
+      takesRecovered: takesRecovered,
+      writer: writer,
+    );
   }
 }
 
@@ -337,8 +384,8 @@ void main() {
     await database.composerDraftsDao.appendRecovered('birch', 'And the basil?');
 
     final opening = binding.bind(chat(held));
+    await held.readStarted.future;
     controller.text = 'Typed first';
-    await tick();
     gate.complete();
     await opening;
 
@@ -388,6 +435,84 @@ void main() {
 
     await binding.bind(chat('birch'));
     expect(controller.text, 'And the basil?');
+  });
+
+  test('a chat reopened from the input\'s own copy shows words given back '
+      'meanwhile below that copy, its mention kept, and takes them', () async {
+    final stored = ComposerDraftStore(database);
+    ComposerDraftContext chat(String id) => (
+      owner: context(id).owner,
+      scope: 'chat',
+      chatId: id,
+      store: stored,
+      temporary: false,
+    );
+    for (final id in ['birch', 'cedar']) {
+      await database
+          .into(database.chats)
+          .insert(
+            ChatsCompanion.insert(
+              id: id,
+              title: 'Garden $id',
+              createdAt: 1,
+              updatedAt: 1,
+            ),
+          );
+    }
+    await binding.bind(chat('birch'));
+    controller.text = '@Kestrel check the soil';
+    controller.addMention(0, 8, id: 'kestrel', label: 'Kestrel');
+    await binding.flush();
+    await binding.bind(chat('cedar'));
+    await database.composerDraftsDao.appendRecovered('birch', 'And the basil?');
+
+    await binding.bind(chat('birch'));
+
+    expect(controller.text, '@Kestrel check the soil\n\nAnd the basil?');
+    expect(controller.toWireFormat(), startsWith('<@M:kestrel|Kestrel>'));
+    expect(await recovered(), isEmpty);
+  });
+
+  test('given-back words whose first save failed are taken by the next one, '
+      'and read once', () async {
+    final stored = _FailFirstTakeStore(database);
+    ComposerDraftContext chat(ComposerDraftStore store) => (
+      owner: context('birch').owner,
+      scope: 'chat',
+      chatId: 'birch',
+      store: store,
+      temporary: false,
+    );
+    await database
+        .into(database.chats)
+        .insert(
+          ChatsCompanion.insert(
+            id: 'birch',
+            title: 'Garden birch',
+            createdAt: 1,
+            updatedAt: 1,
+          ),
+        );
+    await database.composerDraftsDao.appendRecovered('birch', 'And the basil?');
+    await binding.bind(chat(stored));
+    expect(stored.failed, isTrue);
+    expect(await recovered(), ['And the basil?']);
+
+    // A save whose text no longer holds them leaves them waiting.
+    controller.text = 'Thinly.';
+    await binding.flush();
+    expect(await recovered(), ['And the basil?']);
+
+    controller.text = 'And the basil? Thinly.';
+    await binding.flush();
+
+    expect(await recovered(), isEmpty);
+    final again = MentionTextEditingController();
+    final second = ComposerDraftBinding(again, onFailure: (_, _) {});
+    await second.bind(chat(ComposerDraftStore(database)));
+    expect(again.text, 'And the basil? Thinly.');
+    await second.dispose();
+    again.dispose();
   });
 
   test('chat and account switches restore only their own input', () async {

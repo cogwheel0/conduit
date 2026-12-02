@@ -1000,7 +1000,13 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     ChatRows server, {
     required Set<String> unsentDeletes,
   }) async {
-    if (!server.blobHadHistory || !server.historyHadMessages) return server;
+    // A messages container kept as it came (null, not a map) is written back
+    // in place of the rows, which would hide a kept turn: none is kept there.
+    if (!server.blobHadHistory ||
+        !server.historyHadMessages ||
+        server.historyExtra.containsKey('messages')) {
+      return server;
+    }
     final chatId = server.chat.id;
     final ops =
         await (select(_outboxDao.outboxOps)..where(

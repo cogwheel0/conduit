@@ -56,8 +56,9 @@ final class DraftsService {
     // A save holding the words the sync gave back, as its read offered them,
     // takes them: a window that kept its own typing instead never does.
     final offered = store.offeredRecovered(context.scope, context.chatId);
+    final String stored;
     try {
-      await store.save(
+      stored = await store.save(
         context.scope,
         context.chatId,
         request.text,
@@ -67,7 +68,9 @@ final class DraftsService {
       // The chat was deleted, here or elsewhere: nothing to keep it under.
       return Draft(text: request.text, stored: false);
     }
-    return Draft(text: request.text);
+    // What is kept now: a draft another window stored since this one read
+    // the words stays, with them below it.
+    return Draft(text: stored);
   }
 
   /// Where [chatId]'s draft (a new chat's in [folderId]) lives, for what

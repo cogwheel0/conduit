@@ -77,20 +77,30 @@ class MentionTextEditingController extends TextEditingController {
     if (draft == null || draft.isEmpty) {
       return jsonEncode({'v': 1, 'text': words, 'mentions': <Object>[]});
     }
-    Object? decoded;
-    try {
-      decoded = jsonDecode(draft);
-    } on FormatException {
-      return null;
-    }
-    if (decoded is! Map || decoded['v'] != 1 || decoded['text'] is! String) {
-      return null;
-    }
+    final decoded = _decodeSnapshot(draft);
+    if (decoded == null) return null;
     final text = decoded['text'] as String;
     return jsonEncode({
       ...decoded,
       'text': text.isEmpty ? words : '$text\n\n$words',
     });
+  }
+
+  /// The visible text of [snapshot], as [snapshotDraft] writes it; null for
+  /// one no snapshot reads.
+  static String? snapshotText(String snapshot) =>
+      snapshot.isEmpty ? '' : _decodeSnapshot(snapshot)?['text'] as String?;
+
+  static Map<dynamic, dynamic>? _decodeSnapshot(String snapshot) {
+    Object? decoded;
+    try {
+      decoded = jsonDecode(snapshot);
+    } on FormatException {
+      return null;
+    }
+    return decoded is Map && decoded['v'] == 1 && decoded['text'] is String
+        ? decoded
+        : null;
   }
 
   bool restoreDraft(String snapshot) {

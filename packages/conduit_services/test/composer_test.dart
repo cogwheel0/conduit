@@ -461,6 +461,20 @@ void main() {
       );
       expect(await opened(), 'Typed over\n\nAnd the basil?');
       expect((await drafts.get(DraftRef(chatId: chatId))).recovered, isFalse);
+      // Two windows read new words; the second stores its own typing before
+      // the first saves them back: that typing stays, the words below it.
+      await runtime.container
+          .read(directLocalDatabaseProvider)
+          .composerDraftsDao
+          .appendRecovered(chatId, 'And the mint?');
+      final first = await opened();
+      expect(first, 'Typed over\n\nAnd the basil?\n\nAnd the mint?');
+      expect(await opened(), first);
+      await drafts.save(DraftSave(chatId: chatId, text: 'Rows of mint'));
+      final kept = await drafts.save(DraftSave(chatId: chatId, text: first));
+      expect(kept.text, 'Rows of mint\n\nAnd the mint?');
+      expect(await opened(), 'Rows of mint\n\nAnd the mint?');
+      expect((await drafts.get(DraftRef(chatId: chatId))).recovered, isFalse);
       await drafts.save(DraftSave(chatId: chatId, text: 'In that chat'));
       expect(await opened(), 'In that chat');
       // Kept by the database, so a new service (a relaunch) reads it back.
