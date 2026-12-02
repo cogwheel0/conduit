@@ -163,6 +163,46 @@ void main() {
     expect(shown.last.content, isNot('A day. Then fire it slowly.'));
   });
 
+  test('a refused continuation leaves the answer as it was, to continue '
+      'again', () async {
+    await signIn();
+    await answeredChat();
+    owui.chats.refusal = <String, dynamic>{'detail': 'Synthetic refusal'};
+
+    // Refused to the caller, or taken as a turn that then fails: the
+    // refusal ends it either way.
+    await turns
+        .continueAnswer(
+          const ContinueTurn(chatId: chatId, messageId: 'glaze-a'),
+        )
+        .then<void>(
+          (_) {},
+          onError: (Object error) => expect(error, isA<RpcError>()),
+        );
+    await turns.settled(chatId);
+
+    final shown = (await chats.get(chatId))!.messages;
+    expect([for (final m in shown) m.id], ['glaze-q', 'glaze-a']);
+    expect(shown.last.content, 'A day.');
+    expect(shown.last.streaming, isFalse);
+    expect(shown.last.errorCode, isNull);
+    expect((serverMessages()['glaze-a'] as Map)['content'], 'A day.');
+
+    // The answer is finished again here, so it can be continued once the
+    // server takes it.
+    owui.chats
+      ..refusal = null
+      ..answer = 'Then fire it.';
+    await turns.continueAnswer(
+      const ContinueTurn(chatId: chatId, messageId: 'glaze-a'),
+    );
+    await turns.settled(chatId);
+    expect(
+      (await chats.get(chatId))!.messages.last.content,
+      'A day. Then fire it.',
+    );
+  });
+
   test('only the last finished answer is continued', () async {
     await signIn();
     await answeredChat();

@@ -398,6 +398,11 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
           versionUnknown &&
           _refusesRequestField(error, const ['model_item', 'tool_servers']);
 
+      // A continued answer's saved copy is the answer as it was before, and
+      // finished: never a reply to recover. The refusal is the outcome.
+      if (continueAnswer && !shouldRetryWithoutClientModelFields) {
+        throw ChatCompletionHttpException(status, error, viaTether: viaTether);
+      }
       if (!shouldRetryWithLegacy && !shouldRetryWithoutClientModelFields) {
         return _recoverSavedReplyOrThrow(
           status: status,
@@ -434,6 +439,13 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
 
       if (status < 200 || status >= 300) {
         final retryError = await _decodeChatCompletionError(resp);
+        if (continueAnswer) {
+          throw ChatCompletionHttpException(
+            status,
+            retryError,
+            viaTether: viaTether,
+          );
+        }
         return _recoverSavedReplyOrThrow(
           status: status,
           error: retryError,

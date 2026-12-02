@@ -1275,6 +1275,7 @@ final class FakeOwuiChats {
         if (message is! Map<String, dynamic> || continued != id) {
           return json(<String, dynamic>{'detail': 'no such answer'}, 403);
         }
+        if (refusal case final refused?) return json(refused, 400);
         message['done'] = false;
         if (asked['session_id'] == null) {
           return json(<String, dynamic>{'detail': 'socket only here'}, 400);

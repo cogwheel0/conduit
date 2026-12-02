@@ -93,10 +93,14 @@ Future<void> continueOpenWebUiAnswer(dynamic ref, String messageId) async {
     }
   }
 
+  /// The answer as it was when it was marked to go on.
+  ChatMessage? before;
+
   /// Nothing reached the server: the answer is shown as it was.
   void putBack() {
-    if (!ownsContinuation()) return;
-    notifier.updateMessageById(messageId, (_) => original);
+    final restore = before;
+    if (restore == null || !ownsContinuation()) return;
+    notifier.updateMessageById(messageId, (_) => restore);
     api.endSend(messageId);
   }
 
@@ -189,7 +193,8 @@ Future<void> continueOpenWebUiAnswer(dynamic ref, String messageId) async {
 
   // The answer goes on in place: it streams again, keeping its words.
   final latest = ref.read(chatMessagesProvider) as List<ChatMessage>;
-  if (continuableAnswer(latest, messageId) == null) {
+  before = continuableAnswer(latest, messageId);
+  if (before == null) {
     throw StateError('Only the last finished answer can be continued.');
   }
   // A new attempt for this answer: a Stop of an earlier one is over.
