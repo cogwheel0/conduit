@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:conduit/shared/theme/theme_providers.dart';
+import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart'
+    show ThemeMode;
 
 class _MockOptimizedStorageService extends Mock
     implements OptimizedStorageService {}
@@ -38,6 +40,29 @@ void main() {
     check(() => container.read(appThemePaletteProvider)).returnsNormally();
     check(() => container.read(appLocaleProvider)).returnsNormally();
     check(() => container.read(reviewerModeProvider)).returnsNormally();
+  });
+
+  test('the theme mode reads what the app stores and what the shared '
+      'settings store', () {
+    final storage = _MockOptimizedStorageService();
+    final container = ProviderContainer(
+      overrides: [optimizedStorageServiceProvider.overrideWithValue(storage)],
+    );
+    addTearDown(container.dispose);
+
+    for (final (stored, expected) in [
+      ('ThemeMode.dark', ThemeMode.dark),
+      ('dark', ThemeMode.dark),
+      ('light', ThemeMode.light),
+      ('system', ThemeMode.system),
+    ]) {
+      when(storage.getThemeMode).thenReturn(stored);
+      container.invalidate(appThemeModeProvider);
+      check(
+        because: stored,
+        container.read(appThemeModeProvider),
+      ).equals(expected);
+    }
   });
 
   test('stale reviewer-mode load cannot restore cleared preference', () async {
