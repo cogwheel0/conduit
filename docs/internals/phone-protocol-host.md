@@ -207,8 +207,9 @@ While the cover is up, Flutter's view is out of the window: Flutter draws
 nothing, and its lifecycle follows the view, not the app. It reports
 `paused` although the app is in front, and while the view is out of the
 window it hears nothing of the app going to the background and back. So on
-iOS the app's lifecycle (`appLifecycleProvider`, which the socket, sync and
-the rest of the core follow) is a
+iOS the app's lifecycle (`appLifecycleProvider`, which the socket, sync, the
+rest of the core, the app's resume refresh and its pause checkpoint follow)
+is a
 [`CoverableAppLifecycle`](../../packages/conduit_core/lib/ports/coverable_app_lifecycle.dart)
 over Flutter's: while a screen opened through `NativeScreens.present` is up,
 Flutter's own changes are not passed on, and the bridge reports the window
@@ -217,10 +218,12 @@ background leaves it there until Flutter reports `resumed`. A widget that asks
 whether it is seen, such as the chat page keeping its chat read, follows
 Flutter's view instead (`viewLifecycleProvider`).
 
-No frame comes while covered. Work queued for a frame waits for the cover to
-go: the app's own chat publishes streamed text on a frame callback while in
-front (the protocol's chats flush on microtasks), and a socket provider that
-rebuilds connects after a frame.
+No frame comes while covered. `FlutterFlushScheduler` therefore publishes
+streamed text on a microtask while Flutter's frames are off, so the app's own
+chat keeps up as the protocol's chats do; a flush that asked for a frame just
+before the cover went up still waits for the cover to go, and holds back the
+ones after it. A socket provider that rebuilds connects after a frame, so its
+new socket waits for the cover to go too.
 
 Release builds and Android answer `unavailable`.
 

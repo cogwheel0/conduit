@@ -27,6 +27,22 @@ void main() {
     check(log).deepEquals(['caller', 'flushed']);
   });
 
+  testWidgets('a flush runs without a frame while Flutter draws none, as '
+      'under a native screen', (tester) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    addTearDown(
+      () => tester.binding.handleAppLifecycleStateChanged(
+        AppLifecycleState.resumed,
+      ),
+    );
+    final log = <String>[];
+    const FlutterFlushScheduler().scheduleFlush(() => log.add('flushed'));
+    log.add('caller');
+
+    await tester.idle();
+    check(log).deepEquals(['caller', 'flushed']);
+  });
+
   testWidgets('post-frame work waits for the frame to finish', (tester) async {
     // A post-frame callback runs only when a frame is actually produced, and
     // registering one does not by itself ask for a frame. Verified: without
