@@ -105,6 +105,12 @@ int? hermesTranscriptUserRowIndex({
   String stored(int row) => hermesTranscriptUserContent(transcript[row])!.text;
 
   bool samePlace(int message, int row) {
+    // A message read from this row is in its place, whatever it shows: a
+    // prompt sent with files shows its words, and its row what Hermes added.
+    final from = messages[message].metadata?[kHermesRowIdMeta];
+    if (from is int && hermesTranscriptRowId(transcript[row]) == from) {
+      return true;
+    }
     final content = hermesTranscriptUserContent(transcript[row])!;
     final text = typed(message);
     if (text.isEmpty) return content.hasImages || content.text.isEmpty;

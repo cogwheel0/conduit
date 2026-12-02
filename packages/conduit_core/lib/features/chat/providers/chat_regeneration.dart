@@ -761,16 +761,14 @@ Future<void> regenerateEditedHermesUserMessage(
   };
   final edited = original.copyWith(
     content: content,
-    // An edited prompt is no longer what was read from the session: the row
-    // it was read from and the text stored there are the old prompt's.
-    metadata:
-        <String, dynamic>{
-            ...?original.metadata,
-            'childrenIds': const <String>[],
-            if (!neverSent) kHermesStoredUserContentKey: storedContent,
-          }
-          ..remove(kHermesRowIdMeta)
-          ..remove(kHermesStoredPromptMeta),
+    // The text Hermes stored for the prompt as read is the old prompt's: a
+    // replayed history gives the model the edited words. The row it was
+    // read from stays, and is where the edit cuts.
+    metadata: <String, dynamic>{
+      ...?original.metadata,
+      'childrenIds': const <String>[],
+      if (!neverSent) kHermesStoredUserContentKey: storedContent,
+    }..remove(kHermesStoredPromptMeta),
   );
   final notifier =
       ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;

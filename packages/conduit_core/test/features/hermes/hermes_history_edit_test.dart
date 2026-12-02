@@ -1815,8 +1815,59 @@ void main() {
           .read(chatMessagesProvider)
           .firstWhere((message) => message.id == 'u2');
       check(edited.content).equals('Snacks?');
-      check(edited.metadata?[kHermesRowIdMeta]).isNull();
       check(edited.metadata?[kHermesStoredPromptMeta]).isNull();
+    });
+
+    // The turn before it was sent with a file: its row holds what Hermes
+    // added, the chat shows its words, and only the rows the messages were
+    // read from say which turn is which.
+    test('a prompt after a file turn is edited at its own row', () async {
+      final gateway = _Gateway();
+      gateway.handler = (method, params) {
+        if (method == 'prompt.submit') scheduleMicrotask(gateway.finishTurn);
+        return null;
+      };
+      final container = await _turnContainer(
+        _service(
+          gateway,
+          _Rest([
+            for (final row in _transcript)
+              row['id'] == 11
+                  ? {
+                      ...row,
+                      'content':
+                          'Plan a synthetic picnic\n'
+                          '@file:/home/owl/.hermes/attachments/menu.txt',
+                    }
+                  : row,
+          ]),
+        ),
+        [
+          _chat[0].copyWith(
+            files: const [
+              {
+                'type': 'file',
+                'source': 'hermes_desktop_file',
+                'name': 'menu.txt',
+              },
+            ],
+            metadata: const {kHermesRowIdMeta: 11},
+          ),
+          _chat[1],
+          _chat[2].copyWith(metadata: const {kHermesRowIdMeta: 15}),
+          _chat[3],
+        ],
+      );
+
+      await regenerateEditedHermesUserMessage(
+        container,
+        messageId: 'u2',
+        content: 'Snacks?',
+      );
+
+      final submit = gateway.calls('prompt.submit').single;
+      check(submit['text']).equals('Snacks?');
+      check(submit['truncate_before_row_id']).equals(15);
     });
 
     test('a stored turn that cannot be told apart is not sent uncut', () async {
