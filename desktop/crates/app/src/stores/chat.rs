@@ -732,8 +732,7 @@ pub struct ChatStore {
     /// Ratings given (`Some`) or taken off (`None`) here, until the stored
     /// copy agrees.
     ratings: HashMap<String, Option<i64>>,
-    /// Bumped by each rating given or taken off: a refusal puts back what
-    /// was shown before only if nothing newer came since.
+    /// Numbers each rating given or taken off ([`Self::rating_saves`]).
     rating_round: u64,
     /// Each answer's rating save still on its way, with its round.
     rating_saves: HashMap<String, (u64, RatingSave)>,
@@ -3218,15 +3217,28 @@ impl ChatStore {
         if self.temporary {
             return;
         }
-        let call = self.rpc.call::<methods::TurnsUnrate>(&AnswerRef {
-            chat_id: self.chat_id.clone(),
-            message_id: message_id.to_string(),
-        });
-        self.show_rating(message_id, None, async move { call.await.map(|_| ()) }, cx);
+        // Sent once a thumb still on its way has landed: the server never
+        // applies that thumb after the removal.
+        let pending = self.rating_save(message_id);
+        let (rpc, params) = (
+            self.rpc.clone(),
+            AnswerRef {
+                chat_id: self.chat_id.clone(),
+                message_id: message_id.to_string(),
+            },
+        );
+        let call = async move {
+            if let Some(pending) = pending {
+                let _ = pending.await;
+            }
+            rpc.call::<methods::TurnsUnrate>(&params).await.map(|_| ())
+        };
+        self.show_rating(message_id, None, call, cx);
     }
 
     /// Shows `rating` on `message_id` while `call` saves it; a refusal
-    /// puts back what was shown before, unless a newer rating replaced it.
+    /// puts back what was shown before, unless a newer rating of the same
+    /// answer replaced it.
     fn show_rating(
         &mut self,
         message_id: &str,
@@ -3247,11 +3259,14 @@ impl ChatStore {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
-                if s.rating_saves.get(&id).is_some_and(|(r, _)| *r == round) {
+                // Still this answer's newest rating: a later one of its own
+                // (not another answer's) supersedes it.
+                let newest = s.rating_saves.get(&id).is_some_and(|(r, _)| *r == round);
+                if newest {
                     s.rating_saves.remove(&id);
                 }
                 if let Err(e) = result {
-                    if s.rating_round == round {
+                    if newest {
                         match previous {
                             Some(p) => s.ratings.insert(id.clone(), p),
                             None => s.ratings.remove(&id),
@@ -3517,18 +3532,27 @@ pub fn stored_merged(messages: &[ChatMessageDto], id: &str) -> Option<String> {
 
 /// A stored Compare Models answer's columns: in the column of the answer
 /// the chat goes on from, that answer; in each other, the model's newest
-/// answer, from the message's versions.
+/// answer, from the message's versions. Each pages its answers oldest
+/// first.
 pub fn compare_columns(m: &ChatMessageDto) -> Vec<CompareColumn> {
     m.comparison
         .iter()
         .filter_map(|slot| {
-            let at = slot
-                .answer_ids
+            // Oldest first: the slot lists the answer the message shows last,
+            // and the server's order (its siblings) is the order they came.
+            let mut answers = slot.answer_ids.clone();
+            answers.sort_by_key(|id| {
+                m.sibling_ids
+                    .iter()
+                    .position(|s| s == id)
+                    .unwrap_or(usize::MAX)
+            });
+            let at = answers
                 .iter()
                 .position(|id| *id == m.id)
-                .or_else(|| slot.answer_ids.len().checked_sub(1))?;
-            let id = &slot.answer_ids[at];
-            let version = (at + 1, slot.answer_ids.len());
+                .or_else(|| answers.len().checked_sub(1))?;
+            let id = &answers[at];
+            let version = (at + 1, answers.len());
             if *id == m.id {
                 return Some(CompareColumn {
                     answer_id: m.id.clone(),
@@ -3537,7 +3561,7 @@ pub fn compare_columns(m: &ChatMessageDto) -> Vec<CompareColumn> {
                     blocks: known_blocks(&m.blocks),
                     streaming: m.streaming,
                     current: true,
-                    versions: slot.answer_ids.clone(),
+                    versions: answers.clone(),
                     version,
                 });
             }
@@ -3549,7 +3573,7 @@ pub fn compare_columns(m: &ChatMessageDto) -> Vec<CompareColumn> {
                 blocks: known_blocks(&v.blocks),
                 streaming: v.streaming,
                 current: false,
-                versions: slot.answer_ids.clone(),
+                versions: answers.clone(),
                 version,
             })
         })
@@ -3690,10 +3714,11 @@ mod tests {
         }
     }
 
-    /// A three-model answer: each model's column, in order, with its own
-    /// versions; the chat goes on from an older answer of the first
-    /// column, which that column shows (marked as the one the chat goes on
-    /// from) and pages from.
+    /// A three-model answer as the daemon sends it: each column's answers
+    /// with the one the message shows last (the core's order), and the
+    /// message's siblings in the server's order. The chat goes on from an
+    /// older answer of the first column, which that column shows (marked
+    /// as the one the chat goes on from) and pages from, oldest first.
     #[test]
     fn every_column_shows_its_own_answer_and_versions() {
         let slot = |index: i64, ids: &[&str], model: &str| conduit_protocol::ComparisonSlotDto {
@@ -3703,10 +3728,14 @@ mod tests {
         };
         let mut m = message("a0", "assistant", "a0 text");
         m.comparison = vec![
-            slot(0, &["a0", "a1"], "m"),
+            slot(0, &["a1", "a0"], "m"),
             slot(1, &["b0"], "n"),
             slot(2, &["c0", "c1"], "o"),
         ];
+        m.sibling_ids = ["a0", "b0", "c0", "a1", "c1"]
+            .iter()
+            .map(|id| id.to_string())
+            .collect();
         m.versions = vec![
             column_version("a1", 0, "m"),
             column_version("b0", 1, "n"),
@@ -5927,6 +5956,40 @@ mod tests {
         );
     }
 
+    /// A refused thumb goes back even when another answer was rated while
+    /// it was on its way: each answer's save is its own.
+    #[gpui_kit::test]
+    fn a_refused_thumb_goes_back_whatever_was_rated_meanwhile(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(chat(
+            "c1",
+            vec![
+                message("u1", "user", "q"),
+                message("a1", "assistant", "a"),
+                message("u2", "user", "q2"),
+                message("a2", "assistant", "b"),
+            ],
+        ));
+        let held = daemon.hold::<methods::TurnsRate>();
+        daemon.once::<methods::TurnsRate>(Err(conduit_daemon::protocol::error(
+            "server.error",
+            "refused",
+        )));
+        daemon.once::<methods::TurnsRate>(Ok(RatedResult { rated: true }));
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| {
+            s.rate("a1", 1, None, cx);
+            s.rate("a2", -1, None, cx);
+        });
+        cx.run_until_parked();
+        held.release();
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.rating_of("a1"), None, "the refused thumb stayed");
+            assert_eq!(s.rating_of("a2"), Some(-1));
+        });
+    }
+
     /// Remove Rating shows the answer unrated at once; refused, the thumb
     /// comes back. Taken off, the stored copy's thumb no longer shows.
     #[gpui_kit::test]
@@ -5957,6 +6020,34 @@ mod tests {
             daemon.calls::<methods::TurnsUnrate>()[1],
             json!({"chatId": "c1", "messageId": "a1"})
         );
+    }
+
+    /// Remove Rating right after a thumb waits for that thumb's save, so
+    /// the server never applies the thumb after the removal.
+    #[gpui_kit::test]
+    fn remove_rating_waits_for_the_thumbs_save(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(chat(
+            "c1",
+            vec![message("u1", "user", "q"), message("a1", "assistant", "a")],
+        ));
+        let held = daemon.hold::<methods::TurnsRate>();
+        daemon.returns::<methods::TurnsRate>(RatedResult { rated: true });
+        daemon.returns::<methods::TurnsUnrate>(RatedResult { rated: false });
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| {
+            s.rate("a1", 1, None, cx);
+            s.unrate("a1", cx);
+        });
+        cx.run_until_parked();
+        assert!(
+            daemon.calls::<methods::TurnsUnrate>().is_empty(),
+            "sent while the thumb was on its way"
+        );
+        held.release();
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::TurnsUnrate>().len(), 1);
+        assert_eq!(store.read_with(cx, |s, _| s.rating_of("a1")), None);
     }
 
     /// Stop This Response names its one answer; Stop names none.

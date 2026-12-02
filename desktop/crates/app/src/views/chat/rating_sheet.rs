@@ -1,11 +1,13 @@
-//! Rate This Answer: an answer's full rating, as Open WebUI's rating panel
-//! (`RateComment.svelte`) saves it. It opens after a thumb (More › Good
-//! Answer or Bad Answer), which is saved first and stands on its own: the
-//! sheet adds a score out of ten (6 to 10 for a good answer, 1 to 5 for a
-//! bad one, the other half dimmed as the web app has it), one reason and a
-//! comment. It opens on what the server holds (`turns.feedback`); Save
-//! sends the thumb with them (`turns.rate`), which updates the same
-//! evaluation; Remove Rating takes the rating off (`turns.unrate`).
+//! Rate This Answer (More › Rate This Answer…, and each column of a
+//! comparison): an answer's full rating, as Open WebUI's rating panel
+//! (`RateComment.svelte`) saves it. Beside the thumb (Good Answer or Bad
+//! Answer, which More also saves alone), a score out of ten (6 to 10 for a
+//! good answer, 1 to 5 for a bad one, the other half dimmed as the web app
+//! has it), one reason and a comment. It reads what the server holds
+//! (`turns.feedback`) once a thumb still being saved has landed, and fills
+//! every field the user has not set; Save and Remove Rating wait for that
+//! read. Save sends the thumb with the rest (`turns.rate`), updating the
+//! same evaluation; Remove Rating takes the rating off (`turns.unrate`).
 //!
 //! The sheet belongs to the account it opened under: another account taking
 //! over closes it, and nothing is saved for the first.
@@ -15,14 +17,14 @@ use std::rc::Rc;
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::a11y::A11yDisabledExt as _;
 use conduit_components::theme::with_alpha;
-use conduit_components::views::focus::ControlExt as _;
+use conduit_components::views::focus::{RadioGroupExt as _, radio_option_id};
 use conduit_components::views::kit::Button;
 use conduit_protocol::RatingDetailsDto;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Context, ElementId, Entity, FocusHandle, Focusable, Role, SharedString, Subscription,
-    Toggled, WeakEntity, Window, div, px, relative,
+    App, Context, Entity, FocusHandle, Focusable, Role, SharedString, Subscription, Toggled,
+    WeakEntity, Window, div, px, relative,
 };
 
 use crate::l10n::ActiveL10n as _;
@@ -98,6 +100,12 @@ fn reason_label(key: &str, l10n: &crate::l10n::L10n) -> String {
 /// window in front, on the thumb the chat shows (one still being saved
 /// included).
 pub fn open(store: WeakEntity<ChatStore>, message_id: String, cx: &mut App) {
+    // Deferred: a menu's action or a row's button runs while its window is
+    // being updated, and the sheet hangs from that window.
+    cx.defer(move |cx| open_now(store, message_id, cx));
+}
+
+fn open_now(store: WeakEntity<ChatStore>, message_id: String, cx: &mut App) {
     let Some(stores) = cx.try_global::<crate::AppState>().map(|s| s.stores.clone()) else {
         return;
     };
@@ -123,17 +131,32 @@ pub struct RatingSheet {
     stores: Stores,
     /// The thumb: 1 good, -1 bad; none yet (Save needs one).
     pub rating: Option<i64>,
-    /// The answer has a rating to remove: shown when the sheet opened, or
-    /// held by the server.
+    /// The server holds a rating to remove.
     pub rated: bool,
     pub score: Option<i64>,
+    /// Open WebUI's reason key, kept as saved even when the sheet does not
+    /// list it.
     pub reason: Option<String>,
     pub comment: Entity<TextareaState>,
-    /// Something was chosen or typed here: the saved rating, read late,
-    /// does not replace it.
-    touched: bool,
+    /// The server's rating has been read: until then Save and Remove Rating
+    /// wait, since a Save would replace a score, reason and comment it never
+    /// read.
+    pub loaded: bool,
+    /// What the user chose or typed here, field by field: the server's
+    /// rating, read late, fills only the others.
+    edited: Edited,
+    /// The comment is being set from the server's rating, not typed.
+    filling: bool,
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Edited {
+    rating: bool,
+    score: bool,
+    reason: bool,
+    comment: bool,
 }
 
 impl RatingSheet {
@@ -157,8 +180,8 @@ impl RatingSheet {
                 &comment,
                 window,
                 |this: &mut Self, _, e: &InputEvent, _, cx| {
-                    if matches!(e, InputEvent::Change) {
-                        this.touched = true;
+                    if matches!(e, InputEvent::Change) && !this.filling {
+                        this.edited.comment = true;
                         cx.notify();
                     }
                 },
@@ -191,18 +214,24 @@ impl RatingSheet {
             });
         })
         .detach();
+        // Focus starts in the sheet, so Tab, the arrows and Esc reach it at
+        // once.
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
         Self {
             store,
             message_id,
             account,
             stores,
             rating,
-            rated: rating.is_some(),
+            rated: false,
             score: None,
             reason: None,
             comment,
-            touched: false,
-            focus: cx.focus_handle(),
+            loaded: false,
+            edited: Edited::default(),
+            filling: false,
+            focus,
             _subscriptions: subscriptions,
         }
     }
@@ -212,33 +241,45 @@ impl RatingSheet {
     }
 
     /// What the server holds, read after any save of this answer's thumb
-    /// landed, so it is never older than what the chat showed: unless
-    /// another account is in charge or something was chosen here meanwhile.
+    /// landed (so it is never older than what the chat showed): it fills
+    /// every field the user has not set here, and says whether there is a
+    /// rating to remove.
     fn adopt(
         &mut self,
         saved: conduit_protocol::TurnFeedback,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.touched || !self.same_account(cx) {
+        if !self.same_account(cx) {
             return;
         }
-        self.rating = saved.rating.filter(|r| *r == 1 || *r == -1);
-        self.rated = self.rating.is_some();
+        let server_rating = saved.rating.filter(|r| *r == 1 || *r == -1);
+        self.rated = server_rating.is_some();
+        self.loaded = true;
+        if !self.edited.rating {
+            self.rating = server_rating;
+        }
+        // A score and reason saved for the other thumb do not stand for the
+        // one chosen here.
+        let same_thumb = self.rating == server_rating;
         let rating = self.rating;
-        self.score = saved
-            .details
-            .score
-            .filter(|s| rating.is_some_and(|r| score_fits(*s, r)));
-        self.reason = saved.details.reason.filter(|r| {
-            r == "other" || rating.is_some_and(|t| reasons_for(t).contains(&r.as_str()))
-        });
-        if let Some(text) = saved.details.comment {
+        if !self.edited.score && same_thumb {
+            self.score = saved
+                .details
+                .score
+                .filter(|s| rating.is_some_and(|r| score_fits(*s, r)));
+        }
+        if !self.edited.reason && same_thumb {
+            self.reason = saved.details.reason;
+        }
+        if !self.edited.comment
+            && let Some(text) = saved.details.comment
+        {
+            self.filling = true;
             self.comment
                 .update(cx, |c, cx| c.set_value(text, window, cx));
+            self.filling = false;
         }
-        // Setting the text is no choice of the user's.
-        self.touched = false;
         cx.notify();
     }
 
@@ -247,16 +288,25 @@ impl RatingSheet {
         if self.rating == Some(rating) {
             return;
         }
+        let changed = self.rating.is_some();
         self.rating = Some(rating);
-        self.touched = true;
-        self.score = self.score.filter(|s| score_fits(*s, rating));
-        self.reason = None;
+        self.edited.rating = true;
+        // A thumb changed (not the first one chosen) takes what was said for
+        // the other one with it.
+        if changed {
+            if self.score.is_some_and(|s| !score_fits(s, rating)) {
+                self.score = None;
+                self.edited.score = true;
+            }
+            self.reason = None;
+            self.edited.reason = true;
+        }
         cx.notify();
     }
 
     pub fn set_score(&mut self, score: i64, cx: &mut Context<Self>) {
         if self.rating.is_some_and(|r| score_fits(score, r)) {
-            self.touched = true;
+            self.edited.score = true;
             self.score = Some(score);
             cx.notify();
         }
@@ -264,7 +314,7 @@ impl RatingSheet {
 
     /// Chooses `reason`, or (chosen again) no reason.
     pub fn toggle_reason(&mut self, reason: &str, cx: &mut Context<Self>) {
-        self.touched = true;
+        self.edited.reason = true;
         self.reason = if self.reason.as_deref() == Some(reason) {
             None
         } else {
@@ -283,10 +333,15 @@ impl RatingSheet {
         }
     }
 
+    /// Save is offered: the server's rating was read, and a thumb chosen.
+    pub fn can_save(&self) -> bool {
+        self.loaded && self.rating.is_some()
+    }
+
     /// Saves the thumb with what was said, and the sheet goes. Nothing
-    /// without a thumb.
+    /// without a thumb, or before the server's rating was read.
     pub fn save(&mut self, cx: &mut Context<Self>) {
-        let Some(rating) = self.rating else {
+        let Some(rating) = self.rating.filter(|_| self.loaded) else {
             return;
         };
         if self.same_account(cx) {
@@ -300,6 +355,9 @@ impl RatingSheet {
 
     /// Takes the rating off, and the sheet goes.
     pub fn remove(&mut self, cx: &mut Context<Self>) {
+        if !(self.loaded && self.rated) {
+            return;
+        }
         if self.same_account(cx) {
             let id = self.message_id.clone();
             let _ = self.store.update(cx, |s, cx| s.unrate(&id, cx));
@@ -314,14 +372,17 @@ impl Focusable for RatingSheet {
     }
 }
 
-/// One choice of a row (a score, a reason): a radio button, dimmed when
-/// the thumb does not allow it.
+/// One option of a radio group (the thumb, a score, a reason): dimmed when
+/// the thumb does not allow it. `stop` is the group's one key-view stop:
+/// the chosen option, else the first that can be chosen.
 #[allow(clippy::too_many_arguments)]
 fn choice(
-    id: ElementId,
+    group: &str,
+    index: usize,
     label: SharedString,
     spoken: SharedString,
     on: bool,
+    stop: bool,
     enabled: bool,
     square: bool,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
@@ -334,11 +395,7 @@ fn choice(
     } else {
         gpui_kit::Hsla::transparent_black()
     };
-    div()
-        .id(id)
-        .role(Role::RadioButton)
-        .aria_label(spoken)
-        .aria_toggled(if on { Toggled::True } else { Toggled::False })
+    let chip = div()
         .h(px(26.))
         .when(square, |d| d.w(px(30.)).justify_center())
         .when(!square, |d| d.px(px(10.)))
@@ -350,15 +407,85 @@ fn choice(
         .bg(fill)
         .text_size(px(m.small))
         .text_color(if on { r.text } else { r.text_subtle })
-        .child(label)
+        .when(enabled, |d| d.hover(|s| s.bg(r.hover)))
+        .child(label);
+    div()
+        .id(radio_option_id(group, index, stop))
+        .role(Role::RadioButton)
+        .aria_label(spoken)
+        .aria_toggled(if on { Toggled::True } else { Toggled::False })
+        .rounded_full()
+        .child(chip)
         .when(!enabled, |d| d.opacity(0.4))
         .when(enabled, |d| {
             d.cursor_pointer()
-                .hover(|s| s.bg(r.hover))
                 .on_click(move |_, window, cx| on_click(window, cx))
-                .keyboard_border(cx)
+                .radio_option_outline(stop, 13., cx)
         })
         .a11y_disabled(!enabled)
+        .into_any_element()
+}
+
+/// What choosing an option of a [`radio_row`] does with its value.
+type Pick<T> = Rc<dyn Fn(T, &mut Window, &mut App)>;
+
+/// A radio group of `values` (one per option, in order), its options drawn
+/// by `option`: one key-view stop, whose arrows choose among the options
+/// that can be chosen (stopping at the ends of that range), and Space
+/// chooses the stop when nothing is chosen yet.
+#[allow(clippy::too_many_arguments)]
+fn radio_row<T: Clone + PartialEq + 'static>(
+    id: &'static str,
+    label: String,
+    values: Vec<T>,
+    chosen: Option<T>,
+    enabled: impl Fn(&T) -> bool,
+    pick: Pick<T>,
+    option: impl Fn(usize, &T, bool, bool, bool) -> gpui_kit::AnyElement,
+    wrap: bool,
+    cx: &App,
+) -> gpui_kit::AnyElement {
+    let open: Vec<usize> = (0..values.len()).filter(|i| enabled(&values[*i])).collect();
+    let on = chosen
+        .as_ref()
+        .and_then(|c| values.iter().position(|v| v == c));
+    let stop = on.or_else(|| open.first().copied());
+    let options: Vec<_> = values
+        .iter()
+        .enumerate()
+        .map(|(i, v)| option(i, v, Some(i) == on, Some(i) == stop, open.contains(&i)))
+        .collect();
+    let row = div()
+        .id(id)
+        .role(Role::RadioGroup)
+        .aria_label(SharedString::from(label))
+        .flex()
+        .when(wrap, |d| d.flex_wrap())
+        .gap(px(6.))
+        .children(options);
+    let Some(stop) = stop else {
+        return row.into_any_element();
+    };
+    // The arrows step through the options that can be chosen only.
+    let at = open.iter().position(|i| *i == stop).unwrap_or(0);
+    let step = {
+        let (open, values, pick) = (open.clone(), values.clone(), pick.clone());
+        Rc::new(move |i: usize, window: &mut Window, cx: &mut App| {
+            if let Some(v) = open.get(i).and_then(|o| values.get(*o)) {
+                pick(v.clone(), window, cx);
+            }
+        }) as conduit_components::views::kit::SelectHandler
+    };
+    let first = values[stop].clone();
+    let none_chosen = on.is_none();
+    row.radio_group(at, open.len(), Some(step), cx)
+        .on_key_down(move |e: &gpui_kit::KeyDownEvent, window, cx| {
+            let k = &e.keystroke;
+            if none_chosen && k.key == "space" && !k.modifiers.modified() {
+                pick(first.clone(), window, cx);
+                cx.stop_propagation();
+            }
+        })
         .into_any_element()
 }
 
@@ -376,90 +503,140 @@ impl Render for RatingSheet {
                 .child(SharedString::from(text))
         };
 
-        // The thumb, which may be none yet: two radio buttons.
-        let mut thumbs = vec![];
-        for (value, label) in [
-            (1i64, l10n.desktop_good_response()),
-            (-1, l10n.desktop_bad_response()),
-        ] {
+        // The thumb, which may be none yet.
+        let thumb = {
             let s = weak.clone();
-            let label = SharedString::from(label);
-            thumbs.push(choice(
-                ElementId::NamedInteger("rating-thumb".into(), (value + 1) as u64),
-                label.clone(),
-                label,
-                self.rating == Some(value),
-                true,
+            let pick: Pick<i64> = Rc::new(move |v, _, cx| {
+                let _ = s.update(cx, |s, cx| s.set_rating(v, cx));
+            });
+            let names = [l10n.desktop_good_response(), l10n.desktop_bad_response()];
+            let click = pick.clone();
+            radio_row(
+                "rating-thumb",
+                l10n.desktop_rating_sheet_title(),
+                vec![1i64, -1],
+                self.rating,
+                |_| true,
+                pick,
+                |i, v, on, stop, enabled| {
+                    let (v, click) = (*v, click.clone());
+                    let label = SharedString::from(names[i].clone());
+                    choice(
+                        "rating-thumb",
+                        i,
+                        label.clone(),
+                        label,
+                        on,
+                        stop,
+                        enabled,
+                        false,
+                        move |window, cx| click(v, window, cx),
+                        cx,
+                    )
+                },
                 false,
-                move |_, cx| {
-                    let _ = s.update(cx, |s, cx| s.set_rating(value, cx));
-                },
                 cx,
-            ));
-        }
-        let thumb = div()
-            .id("rating-thumb")
-            .role(Role::RadioGroup)
-            .aria_label(SharedString::from(l10n.desktop_rating_sheet_title()))
-            .flex()
-            .gap(px(6.))
-            .children(thumbs);
-
-        let mut scores = vec![];
-        for score in 1..=10i64 {
-            let s = weak.clone();
-            scores.push(choice(
-                ElementId::NamedInteger("rating-score".into(), score as u64),
-                SharedString::from(score.to_string()),
-                SharedString::from(l10n.desktop_rating_score_of(score)),
-                self.score == Some(score),
-                self.rating.is_some_and(|r| score_fits(score, r)),
-                true,
-                move |_, cx| {
-                    let _ = s.update(cx, |s, cx| s.set_score(score, cx));
-                },
-                cx,
-            ));
-        }
-        let score_row = div()
-            .flex()
-            .flex_col()
-            .gap(px(4.))
-            .child(
-                div()
-                    .id("rating-scores")
-                    .role(Role::RadioGroup)
-                    .aria_label(SharedString::from(l10n.desktop_rating_score()))
-                    .flex()
-                    .gap(px(5.))
-                    .children(scores),
             )
-            .child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .child(caption(l10n.desktop_rating_awful()))
-                    .child(caption(l10n.desktop_rating_amazing())),
-            );
+        };
 
-        let mut reasons = vec![];
-        let reason_keys: &[&str] = self.rating.map_or(&[], reasons_for);
-        for (ix, key) in reason_keys.iter().enumerate() {
+        let rating = self.rating;
+        let scores = {
             let s = weak.clone();
-            let label = SharedString::from(reason_label(key, &l10n));
-            reasons.push(choice(
-                ElementId::NamedInteger("rating-reason".into(), ix as u64),
-                label.clone(),
-                label,
-                self.reason.as_deref() == Some(*key),
-                true,
-                false,
-                move |_, cx| {
-                    let _ = s.update(cx, |s, cx| s.toggle_reason(key, cx));
+            let pick: Pick<i64> = Rc::new(move |v, _, cx| {
+                let _ = s.update(cx, |s, cx| s.set_score(v, cx));
+            });
+            let click = pick.clone();
+            let l = l10n.clone();
+            radio_row(
+                "rating-scores",
+                l10n.desktop_rating_score(),
+                (1..=10i64).collect(),
+                self.score,
+                move |v| rating.is_some_and(|r| score_fits(*v, r)),
+                pick,
+                |i, v, on, stop, enabled| {
+                    let (v, click) = (*v, click.clone());
+                    choice(
+                        "rating-score",
+                        i,
+                        SharedString::from(v.to_string()),
+                        SharedString::from(l.desktop_rating_score_of(v)),
+                        on,
+                        stop,
+                        enabled,
+                        true,
+                        move |window, cx| click(v, window, cx),
+                        cx,
+                    )
                 },
+                false,
                 cx,
-            ));
+            )
+        };
+        let score_row = div().flex().flex_col().gap(px(4.)).child(scores).child(
+            div()
+                .flex()
+                .justify_between()
+                .child(caption(l10n.desktop_rating_awful()))
+                .child(caption(l10n.desktop_rating_amazing())),
+        );
+
+        // The thumb's reasons, and a saved reason the sheet does not list.
+        let mut keys: Vec<String> = self
+            .rating
+            .map_or(&[][..], reasons_for)
+            .iter()
+            .map(|k| k.to_string())
+            .collect();
+        if let Some(saved) = &self.reason
+            && !keys.contains(saved)
+        {
+            keys.push(saved.clone());
         }
+        let reasons = {
+            let s = weak.clone();
+            let click: Pick<String> = Rc::new(move |v, _, cx| {
+                let _ = s.update(cx, |s, cx| s.toggle_reason(&v, cx));
+            });
+            let l = l10n.clone();
+            // An arrow chooses a reason; it never clears one.
+            let choose: Pick<String> = {
+                let s = weak.clone();
+                Rc::new(move |v, _, cx| {
+                    let _ = s.update(cx, |s, cx| {
+                        if s.reason.as_deref() != Some(v.as_str()) {
+                            s.toggle_reason(&v, cx);
+                        }
+                    });
+                })
+            };
+            radio_row(
+                "rating-reasons",
+                l10n.desktop_rating_why(),
+                keys,
+                self.reason.clone(),
+                |_| true,
+                choose,
+                |i, v, on, stop, enabled| {
+                    let (v, click) = (v.clone(), click.clone());
+                    let label = SharedString::from(reason_label(&v, &l));
+                    choice(
+                        "rating-reason",
+                        i,
+                        label.clone(),
+                        label,
+                        on,
+                        stop,
+                        enabled,
+                        false,
+                        move |window, cx| click(v.clone(), window, cx),
+                        cx,
+                    )
+                },
+                true,
+                cx,
+            )
+        };
 
         let body = div()
             .id("rating-body")
@@ -477,16 +654,7 @@ impl Render for RatingSheet {
                     .flex_col()
                     .gap(px(6.))
                     .child(caption(l10n.desktop_rating_why()))
-                    .child(
-                        div()
-                            .id("rating-reasons")
-                            .role(Role::RadioGroup)
-                            .aria_label(SharedString::from(l10n.desktop_rating_why()))
-                            .flex()
-                            .flex_wrap()
-                            .gap(px(6.))
-                            .children(reasons),
-                    ),
+                    .child(reasons),
             )
             .child(
                 div()
@@ -506,7 +674,7 @@ impl Render for RatingSheet {
             button(
                 "rating-remove",
                 Button::new("rating-remove", l10n.desktop_remove_rating())
-                    .disabled(!self.rated)
+                    .disabled(!(self.loaded && self.rated))
                     .on_click(Rc::new(move |_, _, cx| {
                         let _ = s.update(cx, |s, cx| s.remove(cx));
                     })),
@@ -523,7 +691,7 @@ impl Render for RatingSheet {
                 "rating-save",
                 Button::new("rating-save", l10n.save())
                     .primary()
-                    .disabled(self.rating.is_none())
+                    .disabled(!self.can_save())
                     .on_click(Rc::new(move |_, _, cx| {
                         let _ = s.update(cx, |s, cx| s.save(cx));
                     })),
@@ -575,6 +743,14 @@ mod tests {
         });
         vcx.run_until_parked();
         (daemon, stores, store, sheet, vcx)
+    }
+
+    /// A thumb saved with nothing said.
+    fn rated(rating: i64) -> TurnFeedback {
+        TurnFeedback {
+            rating: Some(rating),
+            details: RatingDetailsDto::default(),
+        }
     }
 
     fn saved(rating: i64, score: i64, reason: &str, comment: &str) -> TurnFeedback {
@@ -664,28 +840,103 @@ mod tests {
         );
     }
 
-    /// A score or reason chosen before the saved rating arrives is kept.
+    /// What is chosen before the saved rating arrives is kept; the rest is
+    /// filled from it, and the answer counts as rated (Remove Rating).
     #[gpui_kit::test]
     fn a_choice_made_before_the_saved_rating_arrives_stays(cx: &mut TestAppContext) {
+        let held = std::cell::RefCell::new(None);
+        let (_, _, _store, sheet, vcx) = bench(cx, None, |d| {
+            *held.borrow_mut() = Some(d.hold::<methods::TurnsFeedback>());
+            d.returns::<methods::TurnsFeedback>(saved(1, 9, "other", "Old words"));
+        });
+        sheet.update(vcx, |s, cx| {
+            s.set_rating(1, cx);
+            s.set_score(7, cx);
+        });
+        held.take().unwrap().release();
+        vcx.run_until_parked();
+        sheet.read_with(vcx, |s, cx| {
+            assert_eq!(s.score, Some(7));
+            assert_eq!(s.reason.as_deref(), Some("other"));
+            assert_eq!(s.comment.read(cx).value(), "Old words");
+            assert!(s.rated, "the server's rating was dropped");
+        });
+    }
+
+    /// A reason saved by another client that the sheet does not list is
+    /// kept, shown, and sent back unless the user picks another.
+    #[gpui_kit::test]
+    fn a_reason_the_sheet_does_not_list_is_kept(cx: &mut TestAppContext) {
+        let (daemon, _, _store, sheet, vcx) = bench(cx, Some(1), |d| {
+            d.returns::<methods::TurnsFeedback>(saved(1, 9, "custom_reason", "Kept"));
+        });
+        sheet.update(vcx, |s, cx| {
+            assert_eq!(s.reason.as_deref(), Some("custom_reason"));
+            s.set_score(8, cx);
+            s.save(cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::TurnsRate>()[0]["details"]["reason"],
+            "custom_reason"
+        );
+    }
+
+    /// Another thumb chosen before the saved rating arrives keeps it; the
+    /// score and reason saved for the other thumb are not taken, the
+    /// comment is.
+    #[gpui_kit::test]
+    fn another_thumb_chosen_first_takes_no_reason_of_the_other(cx: &mut TestAppContext) {
         let held = std::cell::RefCell::new(None);
         let (_, _, _store, sheet, vcx) = bench(cx, Some(1), |d| {
             *held.borrow_mut() = Some(d.hold::<methods::TurnsFeedback>());
             d.returns::<methods::TurnsFeedback>(saved(1, 9, "other", "Old words"));
         });
-        sheet.update(vcx, |s, cx| s.set_score(7, cx));
+        sheet.update(vcx, |s, cx| s.set_rating(-1, cx));
         held.take().unwrap().release();
         vcx.run_until_parked();
         sheet.read_with(vcx, |s, cx| {
-            assert_eq!(s.score, Some(7));
-            assert!(s.comment.read(cx).value().is_empty());
+            assert_eq!(s.rating, Some(-1));
+            assert_eq!(s.score, None);
+            assert_eq!(s.reason, None);
+            assert_eq!(s.comment.read(cx).value(), "Old words");
+            assert!(s.rated);
         });
+    }
+
+    /// Save waits for the saved rating: before it arrives (or if it never
+    /// does) a Save would replace a score, reason and comment it never
+    /// read, so nothing is sent.
+    #[gpui_kit::test]
+    fn save_sends_nothing_before_the_saved_rating_is_read(cx: &mut TestAppContext) {
+        let held = std::cell::RefCell::new(None);
+        let (daemon, _, _store, sheet, vcx) = bench(cx, Some(1), |d| {
+            *held.borrow_mut() = Some(d.hold::<methods::TurnsFeedback>());
+            d.returns::<methods::TurnsFeedback>(saved(1, 9, "other", "Old words"));
+        });
+        sheet.update(vcx, |s, cx| s.save(cx));
+        vcx.run_until_parked();
+        assert!(daemon.calls::<methods::TurnsRate>().is_empty());
+        held.take().unwrap().release();
+        vcx.run_until_parked();
+        sheet.update(vcx, |s, cx| s.save(cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::TurnsRate>(),
+            [serde_json::json!({
+                "chatId": "c1", "messageId": "a1", "rating": 1,
+                "details": {"score": 9, "reason": "other", "comment": "Old words"},
+            })]
+        );
     }
 
     /// Another thumb drops a score it does not allow and the reason (each
     /// thumb has its own); Save sends the thumb with what was said.
     #[gpui_kit::test]
     fn save_sends_the_thumb_with_its_score_reason_and_comment(cx: &mut TestAppContext) {
-        let (daemon, _, _store, sheet, vcx) = bench(cx, Some(1), |_| {});
+        let (daemon, _, _store, sheet, vcx) = bench(cx, Some(1), |d| {
+            d.returns::<methods::TurnsFeedback>(rated(1));
+        });
         sheet.update(vcx, |s, cx| {
             s.set_score(8, cx);
             s.toggle_reason("accurate_information", cx);
@@ -718,7 +969,9 @@ mod tests {
 
     #[gpui_kit::test]
     fn remove_rating_takes_it_off(cx: &mut TestAppContext) {
-        let (daemon, _, _store, sheet, vcx) = bench(cx, Some(-1), |_| {});
+        let (daemon, _, _store, sheet, vcx) = bench(cx, Some(-1), |d| {
+            d.returns::<methods::TurnsFeedback>(rated(-1));
+        });
         sheet.update(vcx, |s, cx| s.remove(cx));
         vcx.run_until_parked();
         assert_eq!(
@@ -731,7 +984,9 @@ mod tests {
     /// Another account taking over: nothing is saved for the first.
     #[gpui_kit::test]
     fn another_account_saves_nothing(cx: &mut TestAppContext) {
-        let (daemon, stores, _store, sheet, vcx) = bench(cx, Some(1), |_| {});
+        let (daemon, stores, _store, sheet, vcx) = bench(cx, Some(1), |d| {
+            d.returns::<methods::TurnsFeedback>(rated(1));
+        });
         sheet.update(vcx, |s, cx| s.set_score(9, cx));
         crate::views::sheet::bench::switch_account(&stores, vcx);
         sheet.update(vcx, |s, cx| {

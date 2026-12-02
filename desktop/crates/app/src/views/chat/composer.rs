@@ -4641,14 +4641,17 @@ impl Render for ChatComposer {
             for other in composer.read(cx).compare_with.clone() {
                 let composer = composer.clone();
                 let id = other.id.clone();
+                let label = l10n.desktop_compare_with_chip(&model_label(&other));
+                // Each chip's × names its model: "Also B, Don't Compare".
+                let remove = format!("{label}, {}", l10n.desktop_stop_comparing());
                 chips.push(chip(
                     format!("compare-with-{id}"),
-                    l10n.desktop_compare_with_chip(&model_label(&other)),
+                    label,
                     &t,
                     Rc::new(move |_, cx| {
                         composer.update(cx, |c, cx| c.remove_compare_with(&id, cx))
                     }),
-                    l10n.desktop_stop_comparing(),
+                    remove,
                 ));
             }
         }

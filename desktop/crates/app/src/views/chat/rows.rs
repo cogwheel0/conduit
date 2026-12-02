@@ -27,8 +27,8 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::motion::{self, Crossfade, Reduced, Reveal, Tween, specs};
 use conduit_components::theme::{ConduitTheme, with_alpha};
-use conduit_components::views::focus::ControlExt as _;
-use conduit_components::views::kit::{IconButton, Segment, Segmented};
+use conduit_components::views::focus::{ControlExt as _, RadioGroupExt as _, radio_option_id};
+use conduit_components::views::kit::IconButton;
 use conduit_protocol::{ChatSourceDto, MessageBlockKind};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::text::TextViewState;
@@ -602,6 +602,10 @@ pub struct AssistantRow {
     compare_width: Rc<std::cell::Cell<Option<f32>>>,
     /// The tab chosen, by answer id, while the columns are tabs.
     compare_tab: Option<String>,
+    /// The columns are tabs and the one shown is not the answer the chat
+    /// goes on from: the row's own actions (which act on that answer) wait
+    /// for its tab.
+    tab_off_current: bool,
     /// Rich content in the answer, by its place (kept across frames, so
     /// an opened page stays open).
     embeds: HashMap<String, Entity<super::embed::EmbedView>>,
@@ -634,7 +638,7 @@ struct ColumnOf {
 
 /// The least width a Compare Models column is drawn at side by side; with
 /// less, the answers are tabs.
-pub const COMPARE_COLUMN_MIN: f32 = 260.;
+pub const COMPARE_COLUMN_MIN: f32 = 220.;
 
 /// Whether `count` columns fit side by side in `width` (each with its
 /// hairline gap).
@@ -692,6 +696,7 @@ impl AssistantRow {
             column_of: None,
             compare_width: Rc::default(),
             compare_tab: None,
+            tab_off_current: false,
             embeds: HashMap::new(),
             places: HashMap::new(),
             revealing_until: None,
@@ -1303,50 +1308,90 @@ impl AssistantRow {
                 .and_then(|id| item.columns.iter().position(|c| &c.answer_id == id))
                 .or_else(|| item.columns.iter().position(|c| c.current))
                 .unwrap_or(0);
-            let names: Vec<Segment> = item
-                .columns
-                .iter()
-                .map(|c| {
-                    let model = c.model.as_deref().unwrap_or_default();
-                    Segment::new(self.host.model_name(model, None, cx))
-                })
-                .collect();
             let ids: Vec<String> = item.columns.iter().map(|c| c.answer_id.clone()).collect();
+            // A column behind another tab holds no words back: its text shows
+            // whole when it is chosen, and the row's end does not wait on it.
+            for (i, (_, view)) in self.compare.iter().enumerate() {
+                if i != chosen {
+                    view.update(cx, |row, cx| {
+                        if !row.paces.is_empty() {
+                            row.paces.clear();
+                            cx.notify();
+                        }
+                    });
+                }
+            }
+            self.tab_off_current = item.columns.get(chosen).is_some_and(|c| !c.current);
             let row = cx.entity().downgrade();
-            let picker = Segmented::new(
-                format!("compare-tabs-{}", item.key),
-                group.clone(),
-                names,
-                chosen,
-            )
-            .on_select(Rc::new(move |i, _, cx| {
+            let choose: conduit_components::views::kit::SelectHandler = Rc::new(move |i, _, cx| {
                 let id = ids.get(i).cloned();
                 let _ = row.update(cx, |row, cx| {
                     row.compare_tab = id;
                     cx.notify();
                 });
-            }));
+            });
+            let t = cx.conduit().clone();
+            let group_id = format!("compare-tab-{}", item.key);
+            // One tab per model, wrapping onto more lines rather than running
+            // past the column: every model stays in reach, by pointer and by
+            // the arrows (one key-view stop, as AppKit's radio groups).
+            let tabs_row = div()
+                .id(ElementId::Name(format!("compare-tabs-{}", item.key).into()))
+                .role(Role::RadioGroup)
+                .aria_label(group.clone())
+                .flex()
+                .flex_wrap()
+                .gap(px(4.))
+                .children(item.columns.iter().enumerate().map(|(i, c)| {
+                    let on = i == chosen;
+                    let model = c.model.as_deref().unwrap_or_default();
+                    let name = SharedString::from(self.host.model_name(model, None, cx));
+                    let pick = choose.clone();
+                    div()
+                        .id(radio_option_id(&group_id, i, on))
+                        .role(Role::RadioButton)
+                        .aria_label(name.clone())
+                        .aria_toggled(if on {
+                            gpui_kit::Toggled::True
+                        } else {
+                            gpui_kit::Toggled::False
+                        })
+                        .rounded(px(6.))
+                        .child(
+                            div()
+                                .h(px(24.))
+                                .px(px(10.))
+                                .flex()
+                                .items_center()
+                                .rounded(px(6.))
+                                .text_size(px(t.metrics.control - 0.5))
+                                .when(on, |d| {
+                                    d.bg(r.selected)
+                                        .text_color(r.text)
+                                        .font_weight(FontWeight::MEDIUM)
+                                })
+                                .when(!on, |d| {
+                                    d.text_color(r.text_subtle).hover(|s| s.bg(r.hover))
+                                })
+                                .child(name),
+                        )
+                        .cursor_pointer()
+                        .on_click(move |_, window, cx| pick(i, window, cx))
+                        .radio_option_outline(on, 6., cx)
+                }))
+                .radio_group(chosen, item.columns.len(), Some(choose), cx);
             div()
                 .w_full()
                 .flex()
                 .flex_col()
                 .gap(px(10.))
-                // Models past the column's width scroll into view, as the
-                // web app's tab strip does.
-                .child(
-                    div()
-                        .id(ElementId::Name(
-                            format!("compare-tab-strip-{}", item.key).into(),
-                        ))
-                        .w_full()
-                        .overflow_x_scroll()
-                        .child(div().flex().flex_none().child(picker)),
-                )
+                .child(tabs_row)
                 .when_some(self.compare.get(chosen), |d, (_, view)| {
                     d.child(view.clone())
                 })
                 .into_any_element()
         } else {
+            self.tab_off_current = false;
             div()
                 .w_full()
                 .flex()
@@ -1383,15 +1428,19 @@ impl AssistantRow {
         let (r, m) = (t.roles, t.metrics);
         let key = item.key.clone();
         let host = self.host.clone();
+        // Wraps in a narrow column rather than running into the next one.
         let row = div()
             .ml(px(-6.))
             .mt(px(rhythm::ACTIONS_GAP - 10.))
-            .h(px(rhythm::ACTIONS_HEIGHT))
+            .min_h(px(rhythm::ACTIONS_HEIGHT))
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(4.));
         if item.streaming {
-            let stoppable = self.flags.abilities.stop_answer && item.stored;
+            // The chat offers it (an admin's stored chat); the live row's
+            // columns are not drawn from storage, but their answers are.
+            let stoppable = self.flags.abilities.stop_answer;
             let store = host.store.clone();
             let answer = key.clone();
             return row
@@ -1827,7 +1876,7 @@ impl AssistantRow {
             .clone()
             .filter(|_| !leaving)
             .map(|of| self.column_actions(&item, &of, cx));
-        let show_actions = show_actions && self.column_of.is_none();
+        let show_actions = show_actions && self.column_of.is_none() && !self.tab_off_current;
         let actions = show_actions.then(|| {
             div()
                 .track_focus(&actions_focus)
@@ -3649,6 +3698,58 @@ mod embed_tests {
             embeds: Some(sources.iter().map(|s| page(s)).collect()),
             ..empty_block(MessageBlockKind::Embeds)
         }]
+    }
+
+    /// A comparison shown as tabs: a column behind another tab drops the
+    /// words it was still releasing (they show whole when it is chosen),
+    /// so the row no longer counts as writing because of it.
+    #[gpui_kit::test]
+    fn a_column_behind_another_tab_holds_no_words_back(cx: &mut TestAppContext) {
+        cx.update(crate::views::test_globals);
+        let daemon = FakeDaemon::new();
+        let subscribe: Subscribe = std::rc::Rc::new(|_, _| {});
+        let rpc = daemon.rpc();
+        let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+        let host = RowHost {
+            store: store.downgrade(),
+            pane: RowSink::None,
+            server_id: None,
+            composer: None,
+        };
+        let column = |id: &str, current: bool| crate::stores::chat::CompareColumn {
+            answer_id: id.into(),
+            model: Some("m".into()),
+            current,
+            ..Default::default()
+        };
+        let item = RowItem {
+            key: "a1".into(),
+            role: crate::stores::chat::Role::Assistant,
+            columns: vec![column("a1", true), column("b1", false)],
+            ..Default::default()
+        };
+        let mut flags = RowFlags::default();
+        flags.interface.multi_model_tabs = true;
+        let vcx = cx.add_empty_window();
+        let row = vcx.update(|_, cx| cx.new(|_| AssistantRow::new(host, item.clone(), flags)));
+        vcx.update(|window, cx| {
+            row.update(cx, |r, cx| {
+                r.columns(&item, window, cx);
+            })
+        });
+        let hidden = row.read_with(vcx, |r, _| r.compare[1].1.clone());
+        hidden.update(vcx, |r, _| {
+            r.paces.insert(
+                0,
+                super::super::pace::Pace::new("Still writing", 1, Instant::now()),
+            );
+        });
+        vcx.update(|window, cx| {
+            row.update(cx, |r, cx| {
+                r.columns(&item, window, cx);
+            })
+        });
+        assert!(row.read_with(vcx, |r, cx| r.text_out(cx)));
     }
 
     /// Edit again (↑ in the empty message box, or the Edit button) while
