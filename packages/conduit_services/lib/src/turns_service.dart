@@ -2110,10 +2110,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
     final session = _sessionOf(chatId);
     if (session == null || session.scope.isDisposed) return false;
     // The core checks the account, the answer and its task again once the
-    // server has answered, and leaves the answer alone if any changed.
-    final outcome = await session.scope.container.read(
-      stopComparisonAnswerProvider,
-    )(messageId);
+    // server has answered, and leaves the answer alone if any changed. It
+    // reads the chat's own transcript: called on the scope, not through a
+    // provider the root container would build.
+    final outcome = await stopComparisonAnswer(
+      session.scope.container,
+      messageId,
+    );
     if (!session.scope.isDisposed) _project(session);
     return switch (outcome) {
       ComparisonAnswerStop.stopped => true,

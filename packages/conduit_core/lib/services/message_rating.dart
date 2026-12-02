@@ -1,5 +1,7 @@
 import 'package:meta/meta.dart';
 
+import 'package:conduit_core/utils/debug_logger.dart';
+
 import 'api_service.dart';
 
 /// What a rating says beyond the thumb, as Open WebUI's rating panel
@@ -162,10 +164,14 @@ class MessageRating {
     if (failure != null) Error.throwWithStackTrace(failure, failureTrace!);
   }
 
-  /// Takes the rating off [messageId] in [chatId]: its evaluation is
-  /// deleted, then the message's thumb and what was said with it. Open
-  /// WebUI's client never removes a rating; this leaves the message as one
-  /// never rated. A delete the server refuses leaves both as they were.
+  /// Takes the rating off [messageId] in [chatId]: the message's thumb and
+  /// what was said with it, then its evaluation. Open WebUI's client never
+  /// removes a rating; this leaves the message as one never rated.
+  ///
+  /// The message is cleared first, so it never names an evaluation that is
+  /// gone: a chat that cannot be written leaves both as they were. A delete
+  /// the server then refuses puts the thumb back on the message, since the
+  /// evaluation still holds it.
   Future<void> remove({
     required String chatId,
     required String messageId,
@@ -174,15 +180,29 @@ class MessageRating {
       chatId,
       messageId,
     );
+    final rated = Map<String, dynamic>.from(message);
     final feedbackId = message['feedbackId'];
-    if (feedbackId is String && feedbackId.isNotEmpty) {
-      // Already gone is as good as deleted.
-      await _api.deleteFeedback(feedbackId);
-    }
     message
       ..remove('annotation')
       ..remove('feedbackId');
     await _save(chatId, chat, history, messages, messageId, message);
+    if (feedbackId is! String || feedbackId.isEmpty) return;
+    try {
+      // Already gone is as good as deleted.
+      await _api.deleteFeedback(feedbackId);
+    } on Object {
+      try {
+        await _save(chatId, chat, history, messages, messageId, rated);
+      } on Object catch (error, stackTrace) {
+        DebugLogger.error(
+          'rating-restore-failed',
+          scope: 'chat/rating',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+      rethrow;
+    }
   }
 
   Future<

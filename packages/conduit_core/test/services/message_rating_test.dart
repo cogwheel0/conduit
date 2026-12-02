@@ -250,11 +250,6 @@ void main() {
     test(
       'a refused delete leaves the rating on the message as it was',
       () async {
-        var chatSaved = false;
-        when(() => api.updateChatRaw(any(), any())).thenAnswer((_) async {
-          chatSaved = true;
-          return <String, dynamic>{};
-        });
         when(() => api.getChatRaw('c1')).thenAnswer(
           (_) async => _chat(
             answerExtra: {
@@ -269,7 +264,36 @@ void main() {
           MessageRating(api).remove(chatId: 'c1', messageId: 'a2'),
           throwsStateError,
         );
-        expect(chatSaved, isFalse);
+        expect(savedAnswer()['feedbackId'], 'fb1');
+        expect(savedAnswer()['annotation'], {'rating': 1});
+      },
+    );
+
+    test(
+      'a chat that cannot be written keeps its evaluation: the message never '
+      'names a deleted one',
+      () async {
+        final deleted = <String>[];
+        when(() => api.getChatRaw('c1')).thenAnswer(
+          (_) async => _chat(
+            answerExtra: {
+              'feedbackId': 'fb1',
+              'annotation': {'rating': 1},
+            },
+          ),
+        );
+        when(() => api.updateChatRaw(any(), any()))
+            .thenThrow(StateError('chat not saved'));
+        when(() => api.deleteFeedback(any())).thenAnswer((call) async {
+          deleted.add(call.positionalArguments.single as String);
+          return true;
+        });
+
+        await expectLater(
+          MessageRating(api).remove(chatId: 'c1', messageId: 'a2'),
+          throwsStateError,
+        );
+        expect(deleted, isEmpty);
       },
     );
   });
