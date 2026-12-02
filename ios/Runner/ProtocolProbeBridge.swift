@@ -71,9 +71,9 @@ final class ProtocolProbeBridge: ConduitBridge {
           let code = (error as? RpcError)?.code
           outcome = code == .daemonUnavailable ? "failed session gone" : "failed \(Self.name(code))"
         }
-        // A later attach stopped this connection: its call failing is not
-        // the new probe's result.
-        guard self.connection === connection else { return }
+        // A later attach stopped this connection, or the Dart side started
+        // again under it: this call's result is not the new probe's.
+        guard self.connection === connection, connection.hostStart == start else { return }
         self.log(outcome)
       }
     case .disconnected(.refused(let refusal)):
