@@ -34,6 +34,7 @@
     "share": false,
     "saveTemporary": false,
     "compare": false,
+    "stopAnswer": false,
     "branchFromHere": true,
     "undoLastTurn": false,
     "hermesWork": false,

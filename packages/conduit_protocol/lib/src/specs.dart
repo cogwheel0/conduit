@@ -1207,6 +1207,16 @@ abstract final class ConduitMethodSpecs {
     params: RateTurn.fromJson,
     result: RatedResult.fromJson,
   );
+  static const turnsUnrate = ConduitMethodSpec<AnswerRef, RatedResult>(
+    ConduitMethods.turnsUnrate,
+    params: AnswerRef.fromJson,
+    result: RatedResult.fromJson,
+  );
+  static const turnsFeedback = ConduitMethodSpec<AnswerRef, TurnFeedback>(
+    ConduitMethods.turnsFeedback,
+    params: AnswerRef.fromJson,
+    result: TurnFeedback.fromJson,
+  );
   static const turnsMerge = ConduitMethodSpec<MergeTurn, MergeStarted>(
     ConduitMethods.turnsMerge,
     params: MergeTurn.fromJson,
@@ -2780,6 +2790,8 @@ abstract final class ConduitMethodSpecs {
         turnsEdit,
         turnsSteer,
         turnsRate,
+        turnsUnrate,
+        turnsFeedback,
         turnsMerge,
         handoffAnswer,
         turnsRetryQueued,

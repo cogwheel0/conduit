@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.88.0"
+public let protocolVersion = "1.89.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -10229,9 +10229,13 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
   /// Save Chat: a temporary chat with messages, which can become a
   /// normal one.
   public var saveTemporary: Bool
-  /// Compare Models: one question to two models side by side (Advanced is
-  /// on, a stored Open WebUI chat).
+  /// Compare Models: one question to two or more models side by side
+  /// (Advanced is on, a stored Open WebUI chat).
   public var compare: Bool
+  /// Stop This Response: one answer of a Compare Models turn stopped
+  /// while the others run on (`turns.stop` with a message id). Open
+  /// WebUI stops one task for an admin only.
+  public var stopAnswer: Bool
   /// Branch from Here on a reply of a Hermes chat this app may continue:
   /// a new session with the chat up to that reply (`hermes.history.branch`).
   public var branchFromHere: Bool
@@ -10258,6 +10262,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     share: Bool = false,
     saveTemporary: Bool = false,
     compare: Bool = false,
+    stopAnswer: Bool = false,
     branchFromHere: Bool = false,
     undoLastTurn: Bool = false,
     hermesWork: Bool = false,
@@ -10275,6 +10280,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     self.share = share
     self.saveTemporary = saveTemporary
     self.compare = compare
+    self.stopAnswer = stopAnswer
     self.branchFromHere = branchFromHere
     self.undoLastTurn = undoLastTurn
     self.hermesWork = hermesWork
@@ -10294,6 +10300,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     case share
     case saveTemporary
     case compare
+    case stopAnswer
     case branchFromHere
     case undoLastTurn
     case hermesWork
@@ -10314,6 +10321,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     self.share = try container.decodeIfPresent(Bool.self, forKey: .share) ?? false
     self.saveTemporary = try container.decodeIfPresent(Bool.self, forKey: .saveTemporary) ?? false
     self.compare = try container.decodeIfPresent(Bool.self, forKey: .compare) ?? false
+    self.stopAnswer = try container.decodeIfPresent(Bool.self, forKey: .stopAnswer) ?? false
     self.branchFromHere = try container.decodeIfPresent(Bool.self, forKey: .branchFromHere) ?? false
     self.undoLastTurn = try container.decodeIfPresent(Bool.self, forKey: .undoLastTurn) ?? false
     self.hermesWork = try container.decodeIfPresent(Bool.self, forKey: .hermesWork) ?? false
@@ -10334,6 +10342,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     try container.encode(self.share, forKey: .share)
     try container.encode(self.saveTemporary, forKey: .saveTemporary)
     try container.encode(self.compare, forKey: .compare)
+    try container.encode(self.stopAnswer, forKey: .stopAnswer)
     try container.encode(self.branchFromHere, forKey: .branchFromHere)
     try container.encode(self.undoLastTurn, forKey: .undoLastTurn)
     try container.encode(self.hermesWork, forKey: .hermesWork)
@@ -25832,7 +25841,8 @@ public struct EditAnswer: Codable, Equatable, Sendable {
   }
 }
 
-/// Params for `messages.answerText`: which answer an edit opens on.
+/// One answer of a chat: params for `messages.answerText` (which answer an
+/// edit opens on), `turns.unrate` and `turns.feedback`.
 public struct AnswerRef: Codable, Equatable, Sendable {
   public var chatId: String
   /// The answer edited: the one the window shows (a version's id while
@@ -31941,6 +31951,9 @@ public struct InterfaceSettingsDto: Codable, Equatable, Sendable {
   public var widescreenMode: Bool
   /// Your messages are signed with your name rather than "You".
   public var showUsername: Bool
+  /// A Compare Models answer shows one model's answer at a time, under
+  /// tabs named by model, rather than side by side.
+  public var multiModelTabs: Bool
   public var chatDirection: ChatTextDirectionDto
   public var renderMarkdownInUserMessages: Bool
   public var collapseCodeBlocks: Bool
@@ -31977,6 +31990,7 @@ public struct InterfaceSettingsDto: Codable, Equatable, Sendable {
     chatBubble: Bool = true,
     widescreenMode: Bool = false,
     showUsername: Bool = false,
+    multiModelTabs: Bool = false,
     chatDirection: ChatTextDirectionDto = .auto,
     renderMarkdownInUserMessages: Bool = true,
     collapseCodeBlocks: Bool = false,
@@ -32001,6 +32015,7 @@ public struct InterfaceSettingsDto: Codable, Equatable, Sendable {
     self.chatBubble = chatBubble
     self.widescreenMode = widescreenMode
     self.showUsername = showUsername
+    self.multiModelTabs = multiModelTabs
     self.chatDirection = chatDirection
     self.renderMarkdownInUserMessages = renderMarkdownInUserMessages
     self.collapseCodeBlocks = collapseCodeBlocks
@@ -32027,6 +32042,7 @@ public struct InterfaceSettingsDto: Codable, Equatable, Sendable {
     case chatBubble
     case widescreenMode
     case showUsername
+    case multiModelTabs
     case chatDirection
     case renderMarkdownInUserMessages
     case collapseCodeBlocks
@@ -32054,6 +32070,7 @@ public struct InterfaceSettingsDto: Codable, Equatable, Sendable {
     self.chatBubble = try container.decodeIfPresent(Bool.self, forKey: .chatBubble) ?? true
     self.widescreenMode = try container.decodeIfPresent(Bool.self, forKey: .widescreenMode) ?? false
     self.showUsername = try container.decodeIfPresent(Bool.self, forKey: .showUsername) ?? false
+    self.multiModelTabs = try container.decodeIfPresent(Bool.self, forKey: .multiModelTabs) ?? false
     self.chatDirection = try container.decodeIfPresent(ChatTextDirectionDto.self, forKey: .chatDirection) ?? .auto
     self.renderMarkdownInUserMessages = try container.decodeIfPresent(Bool.self, forKey: .renderMarkdownInUserMessages) ?? true
     self.collapseCodeBlocks = try container.decodeIfPresent(Bool.self, forKey: .collapseCodeBlocks) ?? false
@@ -32081,6 +32098,7 @@ public struct InterfaceSettingsDto: Codable, Equatable, Sendable {
     try container.encode(self.chatBubble, forKey: .chatBubble)
     try container.encode(self.widescreenMode, forKey: .widescreenMode)
     try container.encode(self.showUsername, forKey: .showUsername)
+    try container.encode(self.multiModelTabs, forKey: .multiModelTabs)
     try container.encode(self.chatDirection, forKey: .chatDirection)
     try container.encode(self.renderMarkdownInUserMessages, forKey: .renderMarkdownInUserMessages)
     try container.encode(self.collapseCodeBlocks, forKey: .collapseCodeBlocks)
@@ -32111,6 +32129,7 @@ public struct InterfaceSettingsPatch: Codable, Equatable, Sendable {
   public var chatBubble: Bool?
   public var widescreenMode: Bool?
   public var showUsername: Bool?
+  public var multiModelTabs: Bool?
   public var chatDirection: ChatTextDirectionDto?
   public var renderMarkdownInUserMessages: Bool?
   public var collapseCodeBlocks: Bool?
@@ -32135,6 +32154,7 @@ public struct InterfaceSettingsPatch: Codable, Equatable, Sendable {
     chatBubble: Bool? = nil,
     widescreenMode: Bool? = nil,
     showUsername: Bool? = nil,
+    multiModelTabs: Bool? = nil,
     chatDirection: ChatTextDirectionDto? = nil,
     renderMarkdownInUserMessages: Bool? = nil,
     collapseCodeBlocks: Bool? = nil,
@@ -32158,6 +32178,7 @@ public struct InterfaceSettingsPatch: Codable, Equatable, Sendable {
     self.chatBubble = chatBubble
     self.widescreenMode = widescreenMode
     self.showUsername = showUsername
+    self.multiModelTabs = multiModelTabs
     self.chatDirection = chatDirection
     self.renderMarkdownInUserMessages = renderMarkdownInUserMessages
     self.collapseCodeBlocks = collapseCodeBlocks
@@ -32183,6 +32204,7 @@ public struct InterfaceSettingsPatch: Codable, Equatable, Sendable {
     case chatBubble
     case widescreenMode
     case showUsername
+    case multiModelTabs
     case chatDirection
     case renderMarkdownInUserMessages
     case collapseCodeBlocks
@@ -32209,6 +32231,7 @@ public struct InterfaceSettingsPatch: Codable, Equatable, Sendable {
     self.chatBubble = try container.decodeIfPresent(Bool.self, forKey: .chatBubble)
     self.widescreenMode = try container.decodeIfPresent(Bool.self, forKey: .widescreenMode)
     self.showUsername = try container.decodeIfPresent(Bool.self, forKey: .showUsername)
+    self.multiModelTabs = try container.decodeIfPresent(Bool.self, forKey: .multiModelTabs)
     self.chatDirection = try container.decodeIfPresent(ChatTextDirectionDto.self, forKey: .chatDirection)
     self.renderMarkdownInUserMessages = try container.decodeIfPresent(Bool.self, forKey: .renderMarkdownInUserMessages)
     self.collapseCodeBlocks = try container.decodeIfPresent(Bool.self, forKey: .collapseCodeBlocks)
@@ -32235,6 +32258,7 @@ public struct InterfaceSettingsPatch: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.chatBubble, forKey: .chatBubble)
     try container.encodeIfPresent(self.widescreenMode, forKey: .widescreenMode)
     try container.encodeIfPresent(self.showUsername, forKey: .showUsername)
+    try container.encodeIfPresent(self.multiModelTabs, forKey: .multiModelTabs)
     try container.encodeIfPresent(self.chatDirection, forKey: .chatDirection)
     try container.encodeIfPresent(self.renderMarkdownInUserMessages, forKey: .renderMarkdownInUserMessages)
     try container.encodeIfPresent(self.collapseCodeBlocks, forKey: .collapseCodeBlocks)
@@ -34666,24 +34690,30 @@ public struct RateTurn: Codable, Equatable, Sendable {
   public var chatId: String
   /// The assistant message being rated.
   public var messageId: String
-  /// 1 for up, -1 for down. Open WebUI has no "unrate"; a rating is
-  /// changed, not removed.
+  /// 1 for up, -1 for down. Taken off with `turns.unrate`.
   public var rating: Int
+  /// What the rating sheet says with the thumb, replacing what was said
+  /// before; null keeps it, or clears it when the thumb changed (as Open
+  /// WebUI's client does).
+  public var details: RatingDetailsDto?
 
   public init(
     chatId: String,
     messageId: String,
-    rating: Int
+    rating: Int,
+    details: RatingDetailsDto? = nil
   ) {
     self.chatId = chatId
     self.messageId = messageId
     self.rating = rating
+    self.details = details
   }
 
   private enum CodingKeys: String, CodingKey {
     case chatId
     case messageId
     case rating
+    case details
   }
 
   public init(from decoder: Decoder) throws {
@@ -34691,6 +34721,7 @@ public struct RateTurn: Codable, Equatable, Sendable {
     self.chatId = try container.decode(String.self, forKey: .chatId)
     self.messageId = try container.decode(String.self, forKey: .messageId)
     self.rating = try container.decode(Int.self, forKey: .rating)
+    self.details = try container.decodeIfPresent(RatingDetailsDto.self, forKey: .details)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -34698,6 +34729,83 @@ public struct RateTurn: Codable, Equatable, Sendable {
     try container.encode(self.chatId, forKey: .chatId)
     try container.encode(self.messageId, forKey: .messageId)
     try container.encode(self.rating, forKey: .rating)
+    try container.encodeIfPresent(self.details, forKey: .details)
+  }
+}
+
+/// What a rating says beyond the thumb (Open WebUI's rating panel).
+public struct RatingDetailsDto: Codable, Equatable, Sendable {
+  /// 1 to 10: 6 to 10 with a thumb up, 1 to 5 with a thumb down.
+  public var score: Int?
+  /// Open WebUI's reason key: `accurate_information`,
+  /// `followed_instructions_perfectly`, `showcased_creativity`,
+  /// `positive_attitude`, `attention_to_detail`, `thorough_explanation`
+  /// (up); `dont_like_the_style`, `too_verbose`, `not_helpful`,
+  /// `not_factually_correct`, `didnt_fully_follow_instructions`,
+  /// `refused_when_it_shouldnt_have`, `being_lazy` (down); `other`.
+  public var reason: String?
+  public var comment: String?
+
+  public init(
+    score: Int? = nil,
+    reason: String? = nil,
+    comment: String? = nil
+  ) {
+    self.score = score
+    self.reason = reason
+    self.comment = comment
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case score
+    case reason
+    case comment
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.score = try container.decodeIfPresent(Int.self, forKey: .score)
+    self.reason = try container.decodeIfPresent(String.self, forKey: .reason)
+    self.comment = try container.decodeIfPresent(String.self, forKey: .comment)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.score, forKey: .score)
+    try container.encodeIfPresent(self.reason, forKey: .reason)
+    try container.encodeIfPresent(self.comment, forKey: .comment)
+  }
+}
+
+/// Reply to `turns.feedback`: an answer's rating as the server holds it.
+public struct TurnFeedback: Codable, Equatable, Sendable {
+  /// 1 up, -1 down, null unrated.
+  public var rating: Int?
+  public var details: RatingDetailsDto
+
+  public init(
+    rating: Int? = nil,
+    details: RatingDetailsDto = RatingDetailsDto()
+  ) {
+    self.rating = rating
+    self.details = details
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case rating
+    case details
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.rating = try container.decodeIfPresent(Int.self, forKey: .rating)
+    self.details = try container.decodeIfPresent(RatingDetailsDto.self, forKey: .details) ?? RatingDetailsDto()
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.rating, forKey: .rating)
+    try container.encode(self.details, forKey: .details)
   }
 }
 
@@ -35101,25 +35209,34 @@ public struct TurnFailed: Codable, Equatable, Sendable {
 /// Params for `turns.stop`.
 public struct StopTurn: Codable, Equatable, Sendable {
   public var chatId: String
+  /// One answer of a Compare Models turn to stop, leaving the others
+  /// running (offered where [ChatAbilities.stopAnswer] says); null stops
+  /// everything the chat is generating.
+  public var messageId: String?
 
   public init(
-    chatId: String
+    chatId: String,
+    messageId: String? = nil
   ) {
     self.chatId = chatId
+    self.messageId = messageId
   }
 
   private enum CodingKeys: String, CodingKey {
     case chatId
+    case messageId
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.messageId = try container.decodeIfPresent(String.self, forKey: .messageId)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.chatId, forKey: .chatId)
+    try container.encodeIfPresent(self.messageId, forKey: .messageId)
   }
 }
 
@@ -41101,7 +41218,8 @@ public enum Methods {
     public typealias Result = ConduitProtocol.SendTurnAccepted
   }
 
-  /// Stops generation for a chat, keeping whatever has arrived.
+  /// Stops generation for a chat, keeping whatever has arrived; or, with a
+  /// message id, one answer of a Compare Models turn.
   ///
   /// `turns.stop`: StopTurn -> StoppedResult.
   public enum TurnsStop: ConduitMethod {
@@ -41153,6 +41271,26 @@ public enum Methods {
     public static let name = "turns.rate"
     public typealias Params = ConduitProtocol.RateTurn
     public typealias Result = ConduitProtocol.RatedResult
+  }
+
+  /// Takes an answer's rating off: its evaluation record and the thumb on
+  /// the message, with what was said with it.
+  ///
+  /// `turns.unrate`: AnswerRef -> RatedResult.
+  public enum TurnsUnrate: ConduitMethod {
+    public static let name = "turns.unrate"
+    public typealias Params = ConduitProtocol.AnswerRef
+    public typealias Result = ConduitProtocol.RatedResult
+  }
+
+  /// An answer's rating as the server holds it now: the thumb, score,
+  /// reason and comment (the rating sheet opens on it).
+  ///
+  /// `turns.feedback`: AnswerRef -> TurnFeedback.
+  public enum TurnsFeedback: ConduitMethod {
+    public static let name = "turns.feedback"
+    public typealias Params = ConduitProtocol.AnswerRef
+    public typealias Result = ConduitProtocol.TurnFeedback
   }
 
   /// Merge Responses: the answers of a Compare Models turn merged into one,
@@ -43464,6 +43602,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "turns.edit", params: "EditTurn", result: "SendTurnAccepted"),
   MethodSpec(name: "turns.steer", params: "SteerTurn", result: "SteerResult"),
   MethodSpec(name: "turns.rate", params: "RateTurn", result: "RatedResult"),
+  MethodSpec(name: "turns.unrate", params: "AnswerRef", result: "RatedResult"),
+  MethodSpec(name: "turns.feedback", params: "AnswerRef", result: "TurnFeedback"),
   MethodSpec(name: "turns.merge", params: "MergeTurn", result: "MergeStarted"),
   MethodSpec(name: "handoff.answer", params: "HandoffAnswer", result: "HandoffAnswered"),
   MethodSpec(name: "turns.retryQueued", params: "QueuedTurnRef", result: "OkResult"),
@@ -44896,6 +45036,7 @@ public enum Conformance {
     "QuickPillOptions",
     "RateTurn",
     "RatedResult",
+    "RatingDetailsDto",
     "ReasoningOptions",
     "RecordingChunk",
     "RecordingDto",
@@ -44994,6 +45135,7 @@ public enum Conformance {
     "TurnCompleted",
     "TurnDelta",
     "TurnFailed",
+    "TurnFeedback",
     "TurnFinished",
     "TurnStarted",
     "TwoStepChallenge",
@@ -45595,6 +45737,7 @@ public enum Conformance {
     case "QuickPillOptions": return try json.roundTrip(QuickPillOptions.self)
     case "RateTurn": return try json.roundTrip(RateTurn.self)
     case "RatedResult": return try json.roundTrip(RatedResult.self)
+    case "RatingDetailsDto": return try json.roundTrip(RatingDetailsDto.self)
     case "ReasoningOptions": return try json.roundTrip(ReasoningOptions.self)
     case "RecordingChunk": return try json.roundTrip(RecordingChunk.self)
     case "RecordingDto": return try json.roundTrip(RecordingDto.self)
@@ -45693,6 +45836,7 @@ public enum Conformance {
     case "TurnCompleted": return try json.roundTrip(TurnCompleted.self)
     case "TurnDelta": return try json.roundTrip(TurnDelta.self)
     case "TurnFailed": return try json.roundTrip(TurnFailed.self)
+    case "TurnFeedback": return try json.roundTrip(TurnFeedback.self)
     case "TurnFinished": return try json.roundTrip(TurnFinished.self)
     case "TurnStarted": return try json.roundTrip(TurnStarted.self)
     case "TwoStepChallenge": return try json.roundTrip(TwoStepChallenge.self)

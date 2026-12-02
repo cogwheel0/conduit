@@ -343,7 +343,8 @@ pub struct ChatComposer {
 
 impl EventEmitter<ChatComposerEvent> for ChatComposer {}
 
-/// Compare Models' menu chose `model` to answer beside the first.
+/// Compare Models' menu chose `model` to answer beside the first, or (chosen
+/// again) not to.
 #[derive(Clone, Debug, PartialEq, gpui_kit::Action)]
 #[action(namespace = conduit_composer, no_json)]
 pub struct CompareWith {
@@ -357,7 +358,7 @@ pub fn register_actions(cx: &mut App) {
         let model = a.model.clone();
         let _ = a
             .composer
-            .update(cx, |c, cx| c.set_compare_with(Some(model), cx));
+            .update(cx, |c, cx| c.toggle_compare_with(model, cx));
     });
 }
 
@@ -2876,8 +2877,9 @@ impl ChatComposer {
         }
     }
 
-    /// Compare Models…: a menu of the other models, from the + button; the
-    /// one chosen answers the next message too, side by side.
+    /// Compare Models…: a menu of the other models, from the + button; each
+    /// one checked answers the next message too, side by side (as many as
+    /// are chosen), and choosing a checked one unchecks it.
     fn choose_compare_model(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let store = self.composer.read(cx);
         let first = store.next_model().map(|m| m.id.clone());
@@ -2895,13 +2897,13 @@ impl ChatComposer {
         if others.is_empty() {
             return;
         }
-        let chosen = store.compare_with.as_ref().map(|m| m.id.clone());
+        let chosen: Vec<String> = store.compare_with.iter().map(|m| m.id.clone()).collect();
         let weak = self.composer.downgrade();
         let mut menu = gpui_kit::component::native_menu::NativeMenu::new();
         for m in others {
             menu = menu.menu_with_check(
                 model_label(&m),
-                chosen.as_deref() == Some(m.id.as_str()),
+                chosen.contains(&m.id),
                 Box::new(CompareWith {
                     composer: weak.clone(),
                     model: m.clone(),
@@ -4635,20 +4637,23 @@ impl Render for ChatComposer {
         // `#` knowledge.
         let mut chips: Vec<AnyElement> = vec![];
         // Not in a temporary chat, which is never compared.
-        if let Some(other) = composer
-            .read(cx)
-            .compare_with
-            .clone()
-            .filter(|_| !self.temporary)
-        {
-            let composer = composer.clone();
-            chips.push(chip(
-                "compare-with".into(),
-                l10n.desktop_compare_with_chip(&model_label(&other)),
-                &t,
-                Rc::new(move |_, cx| composer.update(cx, |c, cx| c.set_compare_with(None, cx))),
-                l10n.desktop_stop_comparing(),
-            ));
+        if !self.temporary {
+            for other in composer.read(cx).compare_with.clone() {
+                let composer = composer.clone();
+                let id = other.id.clone();
+                let label = l10n.desktop_compare_with_chip(&model_label(&other));
+                // Each chip's × names its model: "Also B, Don't Compare".
+                let remove = format!("{label}, {}", l10n.desktop_stop_comparing());
+                chips.push(chip(
+                    format!("compare-with-{id}"),
+                    label,
+                    &t,
+                    Rc::new(move |_, cx| {
+                        composer.update(cx, |c, cx| c.remove_compare_with(&id, cx))
+                    }),
+                    remove,
+                ));
+            }
         }
         if let Some(model) = &mention {
             let composer = composer.clone();

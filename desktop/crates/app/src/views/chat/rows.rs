@@ -27,7 +27,7 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::motion::{self, Crossfade, Reduced, Reveal, Tween, specs};
 use conduit_components::theme::{ConduitTheme, with_alpha};
-use conduit_components::views::focus::ControlExt as _;
+use conduit_components::views::focus::{ControlExt as _, RadioGroupExt as _, radio_option_id};
 use conduit_components::views::kit::IconButton;
 use conduit_protocol::{ChatSourceDto, MessageBlockKind};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
@@ -199,6 +199,14 @@ pub struct RateAnswer {
     pub rating: i64,
 }
 
+/// The answer's More menu: Rate This Answer…, the full rating sheet.
+#[derive(Clone, Debug, PartialEq, gpui_kit::Action)]
+#[action(namespace = conduit_chat, no_json)]
+pub struct OpenRatingSheet {
+    pub store: WeakEntity<ChatStore>,
+    pub key: String,
+}
+
 /// The answer's More menu: copy its text with the Markdown formatting kept.
 /// Carries where to say "Copied".
 #[derive(Clone, Debug, PartialEq, gpui_kit::Action)]
@@ -220,7 +228,10 @@ pub fn register_actions(cx: &mut App) {
     super::composer::register_actions(cx);
     cx.on_action(|a: &RateAnswer, cx| {
         let (key, rating) = (a.key.clone(), a.rating);
-        let _ = a.store.update(cx, |s, cx| s.rate(&key, rating, cx));
+        let _ = a.store.update(cx, |s, cx| s.rate(&key, rating, None, cx));
+    });
+    cx.on_action(|a: &OpenRatingSheet, cx| {
+        super::rating_sheet::open(a.store.clone(), a.key.clone(), cx);
     });
     cx.on_action(|a: &CopyAnswerMarkdown, cx| {
         let sink = match (&a.pane, &a.quick_ask) {
@@ -482,6 +493,29 @@ fn action_command(a: MessageAction, item: &RowItem) -> RowCommand {
     }
 }
 
+/// The More menu's Good Answer, Bad Answer and Rate This Answer… for the
+/// answer on screen: a version the arrows chose is rated, even while the
+/// chat is still being moved onto it.
+fn rate_actions(
+    store: &WeakEntity<ChatStore>,
+    item: &RowItem,
+) -> (RateAnswer, RateAnswer, OpenRatingSheet) {
+    let key = shown_answer_id(item);
+    let rate = |rating| RateAnswer {
+        store: store.clone(),
+        key: key.clone(),
+        rating,
+    };
+    (
+        rate(1),
+        rate(-1),
+        OpenRatingSheet {
+            store: store.clone(),
+            key: key.clone(),
+        },
+    )
+}
+
 /// Whether Regenerate With has somewhere to go: a model offered other than
 /// the answer's own (`answer`), even when that one is no longer listed.
 fn regenerate_with_offered(models: &[(String, String)], answer: Option<&str>) -> bool {
@@ -637,6 +671,17 @@ pub struct AssistantRow {
     compare: Vec<(String, Entity<AssistantRow>)>,
     /// This view draws one column of a comparison.
     column_of: Option<ColumnOf>,
+    /// The width the columns last had (for side by side or tabs).
+    compare_width: Rc<std::cell::Cell<Option<f32>>>,
+    /// The tab chosen, by answer id, while the columns are tabs.
+    compare_tab: Option<String>,
+    /// The one column shown while they are tabs (by its place); the others
+    /// keep what they have released and do not hold the row's end back.
+    compare_shown: Option<usize>,
+    /// The columns are tabs and the one shown is not the answer the chat
+    /// goes on from: the row's own actions (which act on that answer) wait
+    /// for its tab.
+    tab_off_current: bool,
     /// Rich content in the answer, by its place (kept across frames, so
     /// an opened page stays open).
     embeds: HashMap<String, Entity<super::embed::EmbedView>>,
@@ -661,6 +706,21 @@ struct ColumnOf {
     current: bool,
     /// The message the comparison belongs to.
     message: String,
+    /// The column's answers, oldest first.
+    versions: Vec<String>,
+    /// Where the answer shown stands among them: `(n, N)`.
+    version: (usize, usize),
+}
+
+/// The least width a Compare Models column is drawn at side by side; with
+/// less, the answers are tabs.
+pub const COMPARE_COLUMN_MIN: f32 = 220.;
+
+/// Whether `count` columns fit side by side in `width` (each with its
+/// hairline gap).
+pub fn compare_columns_fit(count: usize, width: f32) -> bool {
+    let gaps = count.saturating_sub(1) as f32 * 28.;
+    count as f32 * COMPARE_COLUMN_MIN + gaps <= width
 }
 
 /// What a regenerate's old answer showed, drawn while it crossfades into
@@ -710,6 +770,10 @@ impl AssistantRow {
             row_focus: None,
             compare: vec![],
             column_of: None,
+            compare_width: Rc::default(),
+            compare_tab: None,
+            compare_shown: None,
+            tab_off_current: false,
             embeds: HashMap::new(),
             places: HashMap::new(),
             revealing_until: None,
@@ -913,7 +977,9 @@ impl AssistantRow {
             && self
                 .compare
                 .iter()
-                .all(|(_, column)| column.read(cx).text_out(cx))
+                .enumerate()
+                .filter(|(i, _)| self.compare_shown.is_none_or(|shown| shown == *i))
+                .all(|(_, (_, column))| column.read(cx).text_out(cx))
     }
 
     /// The newest answer, just finished, whose suggestions may still come
@@ -1236,10 +1302,41 @@ impl AssistantRow {
             .into_any_element()
     }
 
-    /// A Compare Models answer's columns, side by side: each model's answer
-    /// in a view of its own (so its text, disclosures and pace are its
-    /// own), a hairline between them.
-    fn columns(&mut self, item: &RowItem, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    /// How a Compare Models answer's columns are laid out now: as tabs (and
+    /// which one is chosen), or side by side. Decided before the row's own
+    /// actions, which show only on the current answer's tab.
+    fn compare_layout(&mut self, item: &RowItem) -> (bool, usize) {
+        let count = item.columns.len();
+        let tabs = self.flags.interface.multi_model_tabs
+            || self
+                .compare_width
+                .get()
+                .is_some_and(|w| !compare_columns_fit(count, w));
+        // The tab chosen here, else the answer the chat goes on from.
+        let chosen = self
+            .compare_tab
+            .as_ref()
+            .and_then(|id| item.columns.iter().position(|c| &c.answer_id == id))
+            .or_else(|| item.columns.iter().position(|c| c.current))
+            .unwrap_or(0);
+        self.tab_off_current = tabs && item.columns.get(chosen).is_some_and(|c| !c.current);
+        self.compare_shown = tabs.then_some(chosen);
+        (tabs, chosen)
+    }
+
+    /// A Compare Models answer's columns: each model's answer in a view of
+    /// its own (so its text, disclosures and pace are its own). Side by
+    /// side, a hairline between them, while each has room
+    /// ([`COMPARE_COLUMN_MIN`]); otherwise, or when Settings › Interface
+    /// says so (Open WebUI's "Display Multi-model Responses in Tabs"), one
+    /// at a time under tabs named by model.
+    fn columns(
+        &mut self,
+        item: &RowItem,
+        (tabs, chosen): (bool, usize),
+        current_actions: Option<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let r = cx.conduit().roles;
         let mut next = vec![];
         for col in &item.columns {
@@ -1258,6 +1355,8 @@ impl AssistantRow {
             let of = ColumnOf {
                 current: col.current,
                 message: item.key.clone(),
+                versions: col.versions.clone(),
+                version: col.version,
             };
             let view = match self.compare.iter().find(|(id, _)| *id == col.answer_id) {
                 Some((_, view)) => {
@@ -1282,46 +1381,247 @@ impl AssistantRow {
             next.push((col.answer_id.clone(), view));
         }
         self.compare = next;
+        let count = self.compare.len();
+        // The room the columns have, measured as they are drawn: a window
+        // made narrow enough turns them into tabs, and back.
+        let measure = {
+            let at = self.compare_width.clone();
+            gpui_kit::canvas(
+                move |b, window, _| {
+                    let w = f32::from(b.size.width);
+                    let before = at.replace(Some(w));
+                    if before.is_none_or(|was| {
+                        compare_columns_fit(count, was) != compare_columns_fit(count, w)
+                    }) {
+                        window.refresh();
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+        };
+        let group = SharedString::from(cx.l10n().chat_compare_models_action());
+        let body = if tabs {
+            let ids: Vec<String> = item.columns.iter().map(|c| c.answer_id.clone()).collect();
+            let row = cx.entity().downgrade();
+            let choose: conduit_components::views::kit::SelectHandler = Rc::new(move |i, _, cx| {
+                let id = ids.get(i).cloned();
+                let _ = row.update(cx, |row, cx| {
+                    row.compare_tab = id;
+                    cx.notify();
+                });
+            });
+            let t = cx.conduit().clone();
+            let group_id = format!("compare-tab-{}", item.key);
+            // One tab per model, wrapping onto more lines rather than running
+            // past the column: every model stays in reach, by pointer and by
+            // the arrows (one key-view stop, as AppKit's radio groups).
+            let tabs_row = div()
+                .id(ElementId::Name(format!("compare-tabs-{}", item.key).into()))
+                .role(Role::RadioGroup)
+                .aria_label(group.clone())
+                .flex()
+                .flex_wrap()
+                .gap(px(4.))
+                .children(item.columns.iter().enumerate().map(|(i, c)| {
+                    let on = i == chosen;
+                    let model = c.model.as_deref().unwrap_or_default();
+                    let name = SharedString::from(self.host.model_name(model, None, cx));
+                    let pick = choose.clone();
+                    div()
+                        .id(radio_option_id(&group_id, i, on))
+                        .role(Role::RadioButton)
+                        .aria_label(name.clone())
+                        .aria_toggled(if on {
+                            gpui_kit::Toggled::True
+                        } else {
+                            gpui_kit::Toggled::False
+                        })
+                        .rounded(px(6.))
+                        .child(
+                            div()
+                                .h(px(24.))
+                                .px(px(10.))
+                                .flex()
+                                .items_center()
+                                .rounded(px(6.))
+                                .text_size(px(t.metrics.control - 0.5))
+                                .when(on, |d| {
+                                    d.bg(r.selected)
+                                        .text_color(r.text)
+                                        .font_weight(FontWeight::MEDIUM)
+                                })
+                                .when(!on, |d| {
+                                    d.text_color(r.text_subtle).hover(|s| s.bg(r.hover))
+                                })
+                                .child(name),
+                        )
+                        .cursor_pointer()
+                        .on_click(move |_, window, cx| pick(i, window, cx))
+                        .radio_option_outline(on, 6., cx)
+                }))
+                .radio_group(chosen, item.columns.len(), Some(choose), cx);
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(10.))
+                .child(tabs_row)
+                .when_some(self.compare.get(chosen), |d, (_, view)| {
+                    d.child(view.clone())
+                })
+                .into_any_element()
+        } else {
+            // The row's own actions (they act on the answer the chat goes on
+            // from) sit under that answer, in its column: every column's
+            // actions are its own, and Tab reaches them column by column.
+            let mut current_actions = current_actions;
+            let mut cols = Vec::with_capacity(self.compare.len());
+            for (i, (_, view)) in self.compare.iter().enumerate() {
+                let current = item.columns.get(i).is_some_and(|c| c.current);
+                cols.push(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .when(i > 0, |d| d.pl(px(14.)).border_l_1().border_color(r.border))
+                        .child(view.clone())
+                        .children(if current {
+                            current_actions.take()
+                        } else {
+                            None
+                        }),
+                );
+            }
+            div()
+                .w_full()
+                .flex()
+                .gap(px(14.))
+                .children(cols)
+                .into_any_element()
+        };
         div()
             .id(ElementId::Name(format!("compare-{}", item.key).into()))
             .role(Role::Group)
-            .aria_label(SharedString::from(cx.l10n().chat_compare_models_action()))
+            .aria_label(group)
+            .relative()
             .w_full()
-            .flex()
-            .gap(px(14.))
-            .children(self.compare.iter().enumerate().map(|(i, (_, view))| {
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .when(i > 0, |d| d.pl(px(14.)).border_l_1().border_color(r.border))
-                    .child(view.clone())
-            }))
+            .child(measure)
+            .child(body)
             .into_any_element()
     }
 
-    /// A column's own actions: Copy, and Continue from Here on an answer
-    /// the chat does not go on from.
+    /// A column's own actions: its versions' arrows (each makes that
+    /// answer the one the chat goes on from, as Open WebUI's do), Copy and
+    /// Regenerate (the current answer's are the row's own, under the
+    /// columns), and Continue from Here on an answer the chat does not go
+    /// on from. While it is written, Stop This Response, where one answer
+    /// can be stopped alone.
     fn column_actions(&self, item: &RowItem, of: &ColumnOf, cx: &App) -> AnyElement {
         let t = cx.conduit().clone();
         let l10n = cx.l10n().clone();
         let (r, m) = (t.roles, t.metrics);
         let key = item.key.clone();
-        let copy = item.text.clone();
         let host = self.host.clone();
-        let continues = !of.current
-            && self.flags.abilities.branch
-            && self.flags.can_branch
-            && item.stored
-            && !item.streaming;
-        let (store, message, answer) = (host.store.clone(), of.message.clone(), key.clone());
-        let pane = host.pane.clone();
-        div()
+        // Wraps in a narrow column rather than running into the next one.
+        let row = div()
             .ml(px(-6.))
             .mt(px(rhythm::ACTIONS_GAP - 10.))
-            .h(px(rhythm::ACTIONS_HEIGHT))
+            .min_h(px(rhythm::ACTIONS_HEIGHT))
             .flex()
+            .flex_wrap()
             .items_center()
-            .gap(px(4.))
+            .gap(px(4.));
+        if item.streaming {
+            let stoppable = stops_alone(&self.flags, item);
+            let store = host.store.clone();
+            let answer = key.clone();
+            return row
+                .when(stoppable, |d| {
+                    d.child(
+                        small_action(
+                            format!("stop-answer-{key}"),
+                            IconName::Square,
+                            l10n.chat_comparison_stop_answer_action().into(),
+                            false,
+                            &t,
+                        )
+                        .on_click(Rc::new(move |_, _, cx| {
+                            let _ = store.update(cx, |s, cx| s.stop_answer(&answer, cx));
+                        })),
+                    )
+                })
+                .into_any_element();
+        }
+        let copy = item.text.clone();
+        let branch = self.flags.abilities.branch && self.flags.can_branch && item.stored;
+        let continues = !of.current && branch;
+        let retries = !of.current && branch && self.flags.can_regenerate();
+        // The current answer's rating is in the row's own More menu.
+        let rates = !of.current
+            && item.stored
+            && self.flags.can_branch
+            && !self.flags.hermes
+            && !item
+                .blocks
+                .iter()
+                .any(|b| b.kind == MessageBlockKind::Error);
+        let (store, message, answer) = (host.store.clone(), of.message.clone(), key.clone());
+        let pane = host.pane.clone();
+        let (shown, total) = of.version;
+        let pager = (branch && total > 1).then(|| {
+            let step = |delta: isize| -> Option<String> {
+                let at = (shown as isize - 1 + delta).clamp(0, total as isize - 1) as usize;
+                (at + 1 != shown)
+                    .then(|| of.versions.get(at).cloned())
+                    .flatten()
+            };
+            let arrow = |id: String, ic: IconName, label: String, to: Option<String>| {
+                let (store, message) = (host.store.clone(), of.message.clone());
+                IconButton::new(ElementId::Name(id.into()), ic, label)
+                    .size(24., 14.)
+                    .color(r.text_faint)
+                    .disabled(to.is_none())
+                    .on_click(Rc::new(move |_, _, cx| {
+                        if let Some(to) = &to {
+                            let _ = store.update(cx, |s, cx| {
+                                s.choose_version(&message, to, cx);
+                            });
+                        }
+                    }))
+            };
+            let label = l10n.desktop_version_of(shown as i64, total as i64);
+            div()
+                .id(ElementId::Name(format!("column-versions-{key}").into()))
+                .role(Role::Group)
+                .aria_label(SharedString::from(label))
+                .flex()
+                .items_center()
+                .gap(px(1.))
+                .child(arrow(
+                    format!("column-prev-{key}"),
+                    IconName::ChevronLeft,
+                    l10n.desktop_previous_answer(),
+                    step(-1),
+                ))
+                .child(
+                    div()
+                        .text_size(px(m.small))
+                        .text_color(r.text_subtle)
+                        .child(SharedString::from(format!("{shown} / {total}"))),
+                )
+                .child(arrow(
+                    format!("column-next-{key}"),
+                    IconName::ChevronRight,
+                    l10n.desktop_next_answer(),
+                    step(1),
+                ))
+        });
+        row.children(pager)
             // The current answer's Copy is the row's own, under the columns.
             .when(!of.current, |d| {
                 d.child(
@@ -1334,6 +1634,41 @@ impl AssistantRow {
                     )
                     .on_click(std::rc::Rc::new(move |_, _, cx| {
                         copy_text(&copy, &pane, cx)
+                    })),
+                )
+            })
+            // Rate This Answer… on every answer of the row: the sheet reads
+            // what the server holds for this one.
+            .when(rates, |d| {
+                let (store, answer) = (host.store.clone(), key.clone());
+                d.child(
+                    small_action(
+                        format!("rate-column-{key}"),
+                        IconName::ThumbsUp,
+                        l10n.desktop_rate_this_answer().into(),
+                        false,
+                        &t,
+                    )
+                    .on_click(Rc::new(move |_, _, cx| {
+                        super::rating_sheet::open(store.clone(), answer.clone(), cx);
+                    })),
+                )
+            })
+            .when(retries, |d| {
+                let (store, message, answer) =
+                    (host.store.clone(), of.message.clone(), key.clone());
+                d.child(
+                    small_action(
+                        format!("regenerate-column-{key}"),
+                        IconName::RotateCcw,
+                        l10n.regenerate().into(),
+                        false,
+                        &t,
+                    )
+                    .on_click(Rc::new(move |_, _, cx| {
+                        let _ = store.update(cx, |s, cx| {
+                            s.regenerate_column(&answer, &message, cx);
+                        });
                     })),
                 )
             })
@@ -1498,9 +1833,12 @@ impl AssistantRow {
             }
         }
         let mut body: Vec<AnyElement> = group_activity(parts);
-        if !leaving && item.columns.len() > 1 {
-            body = vec![self.columns(&item, window, cx)];
-        }
+        // A comparison's columns are built once the row's own actions are,
+        // which go into the current answer's column.
+        let compare_layout = (!leaving && item.columns.len() > 1).then(|| {
+            body.clear();
+            self.compare_layout(&item)
+        });
         // A regenerate's old answer dims while the new one is on its way.
         let dim = if leaving {
             0.35
@@ -1636,9 +1974,9 @@ impl AssistantRow {
         let column_actions = self
             .column_of
             .clone()
-            .filter(|_| show_actions && !item.streaming)
+            .filter(|_| !leaving)
             .map(|of| self.column_actions(&item, &of, cx));
-        let show_actions = show_actions && self.column_of.is_none();
+        let show_actions = show_actions && self.column_of.is_none() && !self.tab_off_current;
         let actions = show_actions.then(|| {
             div()
                 .track_focus(&actions_focus)
@@ -1649,8 +1987,10 @@ impl AssistantRow {
                 // Close under the answer (the column's 10 pt gap less 8): its
                 // room is kept whether or not it shows, inside the turn gap.
                 .mt(px(rhythm::ACTIONS_GAP - 10.))
-                .h(px(rhythm::ACTIONS_HEIGHT))
+                // Wraps inside a narrow comparison column.
+                .min_h(px(rhythm::ACTIONS_HEIGHT))
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .gap(px(2.))
                 .opacity(if actions_visible { actions_in } else { 0. })
@@ -1691,8 +2031,9 @@ impl AssistantRow {
                 // and the rating, then Delete… on its own.
                 .child({
                     let rating = item.rating;
-                    let (store, more_key) = (host.store.clone(), key.clone());
+                    let store = host.store.clone();
                     let (good, bad) = (l10n.desktop_good_response(), l10n.desktop_bad_response());
+                    let rate_fully = l10n.desktop_rate_this_answer();
                     let copy_md = l10n.desktop_copy_as_markdown();
                     let markdown = answer_markdown(&item);
                     let copy_error = offer
@@ -1730,13 +2071,7 @@ impl AssistantRow {
                                     command,
                                 })
                             };
-                            let rate = |value: i64| -> Box<dyn gpui_kit::Action> {
-                                Box::new(RateAnswer {
-                                    store: store.clone(),
-                                    key: more_key.clone(),
-                                    rating: value,
-                                })
-                            };
+                            let (rate_up, rate_down, rate_sheet) = rate_actions(&store, &it);
                             let copy = |markdown: String,
                                         stored: Option<(WeakEntity<ChatStore>, String)>|
                              -> Box<dyn gpui_kit::Action> {
@@ -1782,8 +2117,17 @@ impl AssistantRow {
                             if offer.rate {
                                 menu = menu
                                     .separator()
-                                    .menu_with_check(good.clone(), rating == Some(1), rate(1))
-                                    .menu_with_check(bad.clone(), rating == Some(-1), rate(-1));
+                                    .menu_with_check(
+                                        good.clone(),
+                                        rating == Some(1),
+                                        Box::new(rate_up),
+                                    )
+                                    .menu_with_check(
+                                        bad.clone(),
+                                        rating == Some(-1),
+                                        Box::new(rate_down),
+                                    )
+                                    .menu(rate_fully.clone(), Box::new(rate_sheet));
                             }
                             if let Some(label) = delete {
                                 menu = menu.separator().menu(label, run(RowCommand::Delete));
@@ -1825,7 +2169,20 @@ impl AssistantRow {
             .then(|| item.queued.clone())
             .flatten()
             .map(|q| self.queued_banner(&key, &q, &t, cx));
-        let actions = if queued.is_some() { None } else { actions };
+        let mut actions = if queued.is_some() { None } else { actions };
+        if let Some(layout) = compare_layout {
+            let in_column = if layout.0 {
+                None
+            } else {
+                actions.take().map(IntoElement::into_any_element)
+            };
+            let columns = self.columns(&item, layout, in_column, cx);
+            body = vec![if dim < 1. {
+                div().opacity(dim).child(columns).into_any_element()
+            } else {
+                columns
+            }];
+        }
         let measure = self.suggestions_height.clone();
         if follow_ups.is_none() {
             measure.set(px(0.));
@@ -3170,9 +3527,38 @@ fn queued_actions(
     actions
 }
 
+/// Whether a column's answer can be stopped alone here: the chat offers it
+/// (an admin's Open WebUI chat) and this window is writing it. The server
+/// names an unfinished stored answer's task by chat only, so a column
+/// written elsewhere has no task this window can stop.
+fn stops_alone(flags: &RowFlags, item: &RowItem) -> bool {
+    flags.abilities.stop_answer && !item.stored
+}
+
 #[cfg(test)]
 mod activity_tests {
     use super::*;
+
+    /// Stop This Response shows on a column this window is writing, where
+    /// the chat offers it; a column written elsewhere (a stored answer
+    /// still unfinished) has no task here to stop.
+    #[test]
+    fn only_a_column_written_here_stops_alone() {
+        let mut flags = RowFlags::default();
+        flags.abilities.stop_answer = true;
+        let live = RowItem {
+            streaming: true,
+            ..Default::default()
+        };
+        let stored = RowItem {
+            stored: true,
+            ..live.clone()
+        };
+        assert!(stops_alone(&flags, &live));
+        assert!(!stops_alone(&flags, &stored));
+        flags.abilities.stop_answer = false;
+        assert!(!stops_alone(&flags, &live));
+    }
 
     /// Regenerate With shows while one listed model differs from the
     /// answer's own, also when its own is no longer listed.
@@ -3226,6 +3612,25 @@ mod activity_tests {
                 QueuedAction::Remove
             ]
         );
+    }
+
+    /// While the arrows' version is on its way to being the one the chat
+    /// goes on from, the More menu's rating items name that version, the
+    /// answer on screen.
+    #[test]
+    fn rating_items_name_the_version_shown() {
+        let item = RowItem {
+            key: "a1".into(),
+            version: Some((1, 2)),
+            siblings: vec!["a0".into(), "a1".into()],
+            ..Default::default()
+        };
+        let (up, down, sheet) = rate_actions(&WeakEntity::new_invalid(), &item);
+        assert_eq!(
+            [up.key, down.key, sheet.key],
+            ["a0", "a0", "a0"].map(String::from)
+        );
+        assert_eq!((up.rating, down.rating), (1, -1));
     }
 
     #[test]
@@ -3569,6 +3974,64 @@ mod embed_tests {
             embeds: Some(sources.iter().map(|s| page(s)).collect()),
             ..empty_block(MessageBlockKind::Embeds)
         }]
+    }
+
+    /// A comparison shown as tabs: a column behind another tab keeps what
+    /// it released, and the row does not count as writing because of it.
+    #[gpui_kit::test]
+    fn a_column_behind_another_tab_holds_no_words_back(cx: &mut TestAppContext) {
+        cx.update(crate::views::test_globals);
+        let daemon = FakeDaemon::new();
+        let subscribe: Subscribe = std::rc::Rc::new(|_, _| {});
+        let rpc = daemon.rpc();
+        let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+        let host = RowHost {
+            store: store.downgrade(),
+            pane: RowSink::None,
+            server_id: None,
+            composer: None,
+        };
+        let column = |id: &str, current: bool| crate::stores::chat::CompareColumn {
+            answer_id: id.into(),
+            model: Some("m".into()),
+            current,
+            ..Default::default()
+        };
+        let item = RowItem {
+            key: "a1".into(),
+            role: crate::stores::chat::Role::Assistant,
+            columns: vec![column("a1", true), column("b1", false)],
+            ..Default::default()
+        };
+        let mut flags = RowFlags::default();
+        flags.interface.multi_model_tabs = true;
+        let vcx = cx.add_empty_window();
+        let row = vcx.update(|_, cx| cx.new(|_| AssistantRow::new(host, item.clone(), flags)));
+        vcx.update(|_, cx| {
+            row.update(cx, |r, cx| {
+                let layout = r.compare_layout(&item);
+                r.columns(&item, layout, None, cx);
+            })
+        });
+        let hidden = row.read_with(vcx, |r, _| r.compare[1].1.clone());
+        hidden.update(vcx, |r, _| {
+            r.paces.insert(
+                0,
+                super::super::pace::Pace::new("Still writing", 1, Instant::now()),
+            );
+        });
+        vcx.update(|_, cx| {
+            row.update(cx, |r, cx| {
+                let layout = r.compare_layout(&item);
+                r.columns(&item, layout, None, cx);
+            })
+        });
+        assert!(row.read_with(vcx, |r, cx| r.text_out(cx)));
+        // What it had released stays released for when its tab comes back.
+        assert!(
+            hidden.read_with(vcx, |r, _| r.paces.contains_key(&0)),
+            "the hidden column lost its released words"
+        );
     }
 
     /// Copy as Markdown copies the answer's words as stored, not as drawn

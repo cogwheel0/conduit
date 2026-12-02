@@ -965,7 +965,17 @@ class RpcSession {
       await _requireTurns().rate(r);
       return const RatedResult(rated: true);
     });
+    _on(ConduitMethodSpecs.turnsUnrate, (r) async {
+      await _requireTurns().unrate(r);
+      return const RatedResult(rated: false);
+    });
+    _on(ConduitMethodSpecs.turnsFeedback, (r) => _requireTurns().feedback(r));
     _on(ConduitMethodSpecs.turnsStop, (r) async {
+      if (r.messageId case final answer?) {
+        return StoppedResult(
+          stopped: await _requireTurns().stopAnswer(r.chatId, answer),
+        );
+      }
       await _requireTurns().stop(r.chatId);
       return const StoppedResult(stopped: true);
     });
