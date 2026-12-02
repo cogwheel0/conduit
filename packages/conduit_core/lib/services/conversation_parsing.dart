@@ -997,8 +997,6 @@ String _resolveRole(Map<String, dynamic> msgData) {
   return 'user';
 }
 
-/// Build the message chain from history, following parent links from currentId.
-/// Also collects sibling messages (alternative versions) for each message.
 /// The messages [chatData] stores, each under the id the parser gives it:
 /// a history's messages by their key (whatever `id` an entry carries), or,
 /// for a chat with no history, its top-level list's entries as
@@ -1057,6 +1055,8 @@ List<Map<String, dynamic>> _listMessagesWithIds(String chatId, List list) {
   ];
 }
 
+/// Build the message chain from history, following parent links from currentId.
+/// Also collects sibling messages (alternative versions) for each message.
 List<Map<String, dynamic>> _buildMessagesListFromHistory(
   Map<String, dynamic> history,
 ) {
