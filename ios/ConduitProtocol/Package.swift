@@ -5,9 +5,10 @@
 // into `Generated.swift`, a JSON-RPC client over a transport the host
 // supplies, and `HostConnection`, the client of the phone app's in-app host.
 //
-// The iOS app links it (ios/Runner.xcodeproj). `swift test --package-path
-// ios/ConduitProtocol` checks the types against the protocol's goldens in
-// `packages/conduit_protocol/goldens`, and the connection against a fake host.
+// The iOS app links it in debug builds only (ios/Flutter/Release.xcconfig).
+// `swift test --package-path ios/ConduitProtocol` checks the types against
+// the protocol's goldens in `packages/conduit_protocol/goldens`, and the
+// connection against a fake host.
 
 import PackageDescription
 

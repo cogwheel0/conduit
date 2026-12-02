@@ -164,14 +164,16 @@ held and its queue grows instead. The Swift client,
 answers after the message's events have been handed on on the main actor.
 
 **Debug builds only, for now.** No release configuration may contain the
-Swift package until a native screen has passed on a real device. So the
-Runner links the package's object only in its Debug configuration
-(`OTHER_LDFLAGS`), and is not linked from the Frameworks phase: the
-Runner links with `-ObjC` and Xcode hands the linker the package as one
-object, so even an unreferenced package would land whole in the binary. Its
-Swift users are `#if DEBUG`. Building a screen into TestFlight builds means
-choosing how Release links the package, together with the per-screen
-switch, not only removing an `#if DEBUG`.
+Swift package until a native screen has passed on a real device. Xcode links
+a package product the Runner depends on in every configuration, and hands the
+linker the package as one object, so even an unreferenced package lands whole
+in the binary (4.9 MB of a release build). `ios/Flutter/Release.xcconfig`,
+which the Runner's Release and Profile configurations use, therefore leaves
+that object out of the link (`EXCLUDED_SOURCE_FILE_NAMES`); a second package
+needs its own object named there. The package's Swift users are `#if DEBUG`.
+Building a screen into TestFlight builds means choosing how Release links
+the package, together with the per-screen switch, not only removing an
+`#if DEBUG`.
 
 **One engine.** The window scene and CarPlay share the app's one engine, and
 CarPlay may start it with no window. Nothing is built until a client opens a
