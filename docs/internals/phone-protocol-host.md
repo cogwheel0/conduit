@@ -171,10 +171,14 @@ and hands the linker each package as one object, so even an unreferenced
 package lands whole in the binary (4.9 MB of a release build for the
 protocol alone). `ios/Flutter/Release.xcconfig`, which the Runner's Release
 and Profile configurations use, therefore leaves each package's object out
-of the link (`EXCLUDED_SOURCE_FILE_NAMES`), and ConduitStrings' resource
-bundle out of the app. The packages' Swift users are `#if DEBUG`. Building a
-screen into TestFlight builds means choosing how Release links the packages,
-together with the per-screen switch, not only removing an `#if DEBUG`.
+of the link (`EXCLUDED_SOURCE_FILE_NAMES`). That setting does not stop Xcode
+copying a package's resource bundle into the app, so the packages have no
+resources: the strings are generated as Swift tables, not `.lproj` files. A
+release build holds no package code or resource; what it does hold is the
+native-screen Pigeon call, which answers `unavailable` there. The packages'
+Swift users are `#if DEBUG`. Building a screen into TestFlight builds means
+choosing how Release links the packages, together with the per-screen
+switch, not only removing an `#if DEBUG`.
 
 ## Native screens over Flutter
 

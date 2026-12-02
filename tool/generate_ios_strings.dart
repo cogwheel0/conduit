@@ -1,7 +1,7 @@
 // Writes the strings native iPhone screens use, from the app's ARB files, into
-// the ios/ConduitStrings Swift package: one `<locale>.lproj` folder per ARB
-// locale holding `Localizable.strings` (and `Localizable.stringsdict` for
-// plurals), and `ConduitStrings.generated.swift`, a typed accessor per key.
+// the ios/ConduitStrings Swift package as code: `ConduitStrings.generated.swift`
+// holds each locale's strings and plural rule, and a typed accessor per key.
+// The package has no resources, so linking it copies nothing into the app.
 //
 //   dart run tool/generate_ios_strings.dart           # write them
 //   dart run tool/generate_ios_strings.dart --check   # exit 1 when stale
@@ -10,9 +10,10 @@
 // regenerates the package's test fixtures (ios/ConduitStrings/Tests/Fixtures),
 // which carry the plurals and placeholders the Swift tests check.
 //
-// The ICU subset it turns into Apple's formats: plain text, `{name}`
-// placeholders typed String or int (untyped ones are strings), and `plural`
-// with CLDR categories, `=0` and `#`. Anything else in a listed key (`select`,
+// The ICU subset it turns into Apple's formats (what a `.stringsdict` would
+// carry, as Swift values): plain text, `{name}` placeholders typed String or
+// int (untyped ones are strings), and `plural` with CLDR categories, `=0` and
+// `#`. Anything else in a listed key (`select`,
 // `=1`, a double or a date placeholder, a nested plural) stops the run with
 // the key's name, rather than ship a string that reads differently on iOS.
 import 'dart:convert';
@@ -26,6 +27,7 @@ class StringsInput {
     required this.keys,
     required this.typeName,
     required this.access,
+    this.imports = const [],
   });
 
   /// ARB locale (as the file name has it) → the file's decoded JSON.
@@ -37,6 +39,9 @@ class StringsInput {
 
   /// `public` for the package's own accessors, `` for the test fixtures.
   final String access;
+
+  /// Modules the Swift file imports besides Foundation.
+  final List<String> imports;
 }
 
 /// A listed key the generator cannot write, or a missing one.
@@ -47,9 +52,8 @@ class StringsException implements Exception {
   String toString() => message;
 }
 
-/// Generated file contents by path, relative to the output's root:
-/// `<lproj>/Localizable.strings`, `<lproj>/Localizable.stringsdict` and the
-/// Swift file named [swiftFile].
+/// Generated file contents by path, relative to the output's root: the Swift
+/// file named [swiftFile].
 Map<String, String> generateStrings(
   StringsInput input, {
   required String swiftFile,
@@ -83,43 +87,70 @@ Map<String, String> generateStrings(
   ];
   _checkNames(entries, input.typeName);
 
-  final out = <String, String>{};
+  final tables = <String, String>{};
   for (final locale in locales) {
     final arb = input.arbs[locale]!;
-    final strings = StringBuffer(_header);
-    final plurals = <_Entry, List<_Node>>{};
+    final rule = _pluralRules[locale.split('_').first];
+    if (rule == null) {
+      throw StringsException(
+        'No plural rule for "$locale": add its CLDR rule for whole numbers '
+        'to PluralRule in ios/ConduitStrings/Sources/ConduitStrings/'
+        'StringTable.swift and to _pluralRules in '
+        'tool/generate_ios_strings.dart.',
+      );
+    }
+    final table = StringBuffer('(.$rule, [\n');
     for (final entry in entries) {
       final nodes = _parse(arb[entry.key]! as String, entry.key, locale);
       entry.validate(nodes, locale);
-      if (_hasPlural(nodes)) {
-        plurals[entry] = nodes;
-        continue;
-      }
-      final value = entry.args.isEmpty
-          ? _plainText(nodes)
-          : _format(nodes, entry, locale, inPlural: null);
-      strings
-        ..writeln()
-        ..writeln('/* ${_comment(entry.description)} */')
-        ..writeln(
-          '"${_stringsEscape(entry.key)}" = "${_stringsEscape(value)}";',
-        );
-    }
-    final lproj = appleLocalization(locale);
-    out['$lproj.lproj/Localizable.strings'] = strings.toString();
-    if (plurals.isNotEmpty) {
-      out['$lproj.lproj/Localizable.stringsdict'] = _stringsdict(
-        plurals,
-        locale,
+      table.writeln(
+        '        ${_swiftString(entry.key)}: '
+        '${_swiftEntry(nodes, entry, locale)},',
       );
     }
+    table.write('      ])');
+    tables[locale] = table.toString();
   }
-  out[swiftFile] = _swift(entries, locales, input);
-  return out;
+  return {swiftFile: _swift(entries, locales, tables, input)};
 }
 
-/// The `.lproj` name Apple looks up for an ARB locale: Flutter's `zh` is
-/// Simplified Chinese.
+/// Each ARB language's `PluralRule` case: CLDR's rule for whole numbers.
+const Map<String, String> _pluralRules = {
+  'en': 'oneOther',
+  'de': 'oneOther',
+  'nl': 'oneOther',
+  'es': 'oneManyOther',
+  'it': 'oneManyOther',
+  'fr': 'french',
+  'cs': 'czech',
+  'sk': 'czech',
+  'pl': 'polish',
+  'ru': 'russian',
+  'ja': 'otherOnly',
+  'ko': 'otherOnly',
+  'zh': 'otherOnly',
+};
+
+/// One locale's message as a `StringTableEntry`: text as written, a format,
+/// or a format with plural variables, as a `.stringsdict` entry has them.
+String _swiftEntry(List<_Node> nodes, _Entry entry, String locale) {
+  if (!_hasPlural(nodes)) {
+    return entry.args.isEmpty
+        ? '.text(${_swiftString(_plainText(nodes))})'
+        : '.format(${_swiftString(_format(nodes, entry, locale, inPlural: null))})';
+  }
+  final variables = [
+    for (final plural in nodes.whereType<_Plural>())
+      '.init(name: ${_swiftString(_variable(plural, nodes))}, '
+          'argument: ${entry.position(plural.name)}, cases: [${[for (final category in _categories)
+            if (plural.cases[category] case final body?) '.$category: '
+                  '${_swiftString(_format(body, entry, locale, inPlural: plural))}'].join(', ')}])',
+  ];
+  return '.plural(${_swiftString(_format(nodes, entry, locale, inPlural: null))}, '
+      '[${variables.join(', ')}])';
+}
+
+/// Apple's name for an ARB locale: Flutter's `zh` is Simplified Chinese.
 String appleLocalization(String arbLocale) => switch (arbLocale) {
   'zh' => 'zh-Hans',
   'zh_Hant' => 'zh-Hant',
@@ -131,10 +162,6 @@ List<String> parseKeyList(String text) => [
   for (final line in const LineSplitter().convert(text))
     if (line.split('#').first.trim() case final key when key.isNotEmpty) key,
 ];
-
-const String _header =
-    '/* Generated by tool/generate_ios_strings.dart from lib/l10n/app_*.arb. '
-    'Do not edit. */\n';
 
 String? _firstDuplicate(List<String> keys) {
   final seen = <String>{};
@@ -442,82 +469,11 @@ String _format(
   return out.toString();
 }
 
-/// The stringsdict variable for a plural: its argument's name and its place
+/// The variable for a plural: its argument's name and its place
 /// among the message's plurals, so no two plurals of a message share one
 /// (`n` twice and `n1` once give `n_1`, `n_2` and `n1_3`).
 String _variable(_Plural plural, List<_Node> siblings) =>
     '${plural.name}_${siblings.whereType<_Plural>().toList().indexOf(plural) + 1}';
-
-String _stringsdict(Map<_Entry, List<_Node>> plurals, String locale) {
-  final out = StringBuffer()
-    ..writeln('<?xml version="1.0" encoding="UTF-8"?>')
-    ..writeln(
-      '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
-      '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
-    )
-    ..writeln(
-      '<!-- Generated by tool/generate_ios_strings.dart from '
-      'lib/l10n/app_*.arb. Do not edit. -->',
-    )
-    ..writeln('<plist version="1.0">')
-    ..writeln('<dict>');
-  for (final MapEntry(key: entry, value: nodes) in plurals.entries) {
-    out
-      ..writeln('\t<!-- ${_xmlComment(entry.description)} -->')
-      ..writeln('\t<key>${_xml(entry.key)}</key>')
-      ..writeln('\t<dict>')
-      ..writeln('\t\t<key>NSStringLocalizedFormatKey</key>')
-      ..writeln(
-        '\t\t<string>${_xml(_format(nodes, entry, locale, inPlural: null))}'
-        '</string>',
-      );
-    for (final plural in nodes.whereType<_Plural>()) {
-      out
-        ..writeln('\t\t<key>${_variable(plural, nodes)}</key>')
-        ..writeln('\t\t<dict>')
-        ..writeln('\t\t\t<key>NSStringFormatSpecTypeKey</key>')
-        ..writeln('\t\t\t<string>NSStringPluralRuleType</string>')
-        ..writeln('\t\t\t<key>NSStringFormatValueTypeKey</key>')
-        ..writeln('\t\t\t<string>ld</string>');
-      for (final category in _categories) {
-        final body = plural.cases[category];
-        if (body == null) continue;
-        out
-          ..writeln('\t\t\t<key>$category</key>')
-          ..writeln(
-            '\t\t\t<string>'
-            '${_xml(_format(body, entry, locale, inPlural: plural))}'
-            '</string>',
-          );
-      }
-      out.writeln('\t\t</dict>');
-    }
-    out.writeln('\t</dict>');
-  }
-  out
-    ..writeln('</dict>')
-    ..writeln('</plist>');
-  return out.toString();
-}
-
-String _stringsEscape(String text) => text
-    .replaceAll(r'\', r'\\')
-    .replaceAll('"', r'\"')
-    .replaceAll('\n', r'\n')
-    .replaceAll('\t', r'\t');
-
-/// Text for a `/* … */` comment: it cannot close the comment early.
-String _comment(String text) =>
-    text.replaceAll('*/', '* /').replaceAll('\n', ' ');
-
-/// Text for an XML comment, which may not hold `--` or end in `-`.
-String _xmlComment(String text) =>
-    _xml(text).replaceAll(RegExp(r'-(?=-|$)'), '- ').replaceAll('\n', ' ');
-
-String _xml(String text) => text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;');
 
 // Swift ------------------------------------------------------------------------
 
@@ -644,7 +600,12 @@ String _swiftString(String text) {
   return out.toString();
 }
 
-String _swift(List<_Entry> entries, List<String> locales, StringsInput input) {
+String _swift(
+  List<_Entry> entries,
+  List<String> locales,
+  Map<String, String> tables,
+  StringsInput input,
+) {
   final access = input.access.isEmpty ? '' : '${input.access} ';
   final out = StringBuffer()
     ..writeln(
@@ -653,7 +614,11 @@ String _swift(List<_Entry> entries, List<String> locales, StringsInput input) {
     )
     ..writeln('// Do not edit.')
     ..writeln()
-    ..writeln('import Foundation')
+    ..writeln('import Foundation');
+  for (final module in input.imports) {
+    out.writeln('import $module');
+  }
+  out
     ..writeln()
     ..writeln('extension ${input.typeName} {')
     ..writeln(
@@ -664,6 +629,26 @@ String _swift(List<_Entry> entries, List<String> locales, StringsInput input) {
       '  ${access}static let localizations: [String] = '
       '[${locales.map((l) => _swiftString(appleLocalization(l))).join(', ')}]',
     )
+    ..writeln()
+    ..writeln(
+      "  /// A localization's plural rule and strings by key; English for one",
+    )
+    ..writeln('  /// not listed.')
+    ..writeln(
+      '  static func table(_ localization: String) -> '
+      '(rule: PluralRule, entries: [String: StringTableEntry]) {',
+    )
+    ..writeln('    switch localization {');
+  for (final locale in locales.where((locale) => locale != 'en')) {
+    out
+      ..writeln('    case ${_swiftString(appleLocalization(locale))}:')
+      ..writeln('      return ${tables[locale]}');
+  }
+  out
+    ..writeln('    default:')
+    ..writeln('      return ${tables['en']}')
+    ..writeln('    }')
+    ..writeln('  }')
     ..writeln()
     ..writeln('  /// The accessors without placeholders by key, for the tests.')
     ..writeln(
@@ -713,25 +698,23 @@ String _swift(List<_Entry> entries, List<String> locales, StringsInput input) {
 
 // Files ------------------------------------------------------------------------
 
-/// One generated set: its inputs and the folders it owns.
+/// One generated set: its inputs and the folder its Swift file goes in.
 class _Target {
   _Target({
     required this.arbDir,
     required this.keysFile,
-    required this.resources,
     required this.swiftDir,
     required this.typeName,
     required this.access,
+    this.imports = const [],
   });
 
   final String arbDir;
   final String keysFile;
-
-  /// Holds the `.lproj` folders and nothing else.
-  final String resources;
   final String swiftDir;
   final String typeName;
   final String access;
+  final List<String> imports;
 
   String get swiftFile => '$typeName.generated.swift';
 
@@ -750,29 +733,20 @@ class _Target {
         keys: parseKeyList(File('$root/$keysFile').readAsStringSync()),
         typeName: typeName,
         access: access,
+        imports: imports,
       ),
       swiftFile: swiftFile,
     );
     return {
       for (final MapEntry(:key, :value) in generated.entries)
-        if (key == swiftFile)
-          '$swiftDir/$key': value
-        else
-          '$resources/$key': value,
+        '$swiftDir/$key': value,
     };
   }
 
-  /// What the folders hold now that a run would write or remove.
+  /// What the folder holds now that a run would write or remove.
   Iterable<String> existing(String root) sync* {
     for (final entity in Directory('$root/$swiftDir').listSync()) {
       if (entity is File && entity.path.endsWith('.generated.swift')) {
-        yield entity.path.substring(root.length + 1);
-      }
-    }
-    final dir = Directory('$root/$resources');
-    if (!dir.existsSync()) return;
-    for (final entity in dir.listSync(recursive: true)) {
-      if (entity is File) {
         yield entity.path.substring(root.length + 1);
       }
     }
@@ -783,7 +757,6 @@ final List<_Target> _targets = [
   _Target(
     arbDir: 'lib/l10n',
     keysFile: 'ios/ConduitStrings/keys.txt',
-    resources: 'ios/ConduitStrings/Sources/ConduitStrings/Resources',
     swiftDir: 'ios/ConduitStrings/Sources/ConduitStrings',
     typeName: 'ConduitStrings',
     access: 'public',
@@ -791,10 +764,10 @@ final List<_Target> _targets = [
   _Target(
     arbDir: 'ios/ConduitStrings/Tests/Fixtures',
     keysFile: 'ios/ConduitStrings/Tests/Fixtures/keys.txt',
-    resources: 'ios/ConduitStrings/Tests/ConduitStringsTests/Resources',
     swiftDir: 'ios/ConduitStrings/Tests/ConduitStringsTests',
     typeName: 'FixtureStrings',
     access: '',
+    imports: ['ConduitStrings'],
   ),
 ];
 

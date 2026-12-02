@@ -10,8 +10,7 @@ OTHER_LDFLAGS = $(inherited) -framework Flutter
 // Xcode links a Swift package product into the app in every configuration.
 // The native-screen packages (ios/ConduitProtocol, ios/ConduitTheme,
 // ios/ConduitStrings) are for debug builds only, so their objects are left
-// out of the release and profile link: those binaries stay byte for byte
-// what they were without the packages. ConduitStrings also has a resource
-// bundle, which Xcode copies into the app; it is named here to keep it out
-// of the app as well.
-EXCLUDED_SOURCE_FILE_NAMES = $(inherited) ConduitProtocol.o ConduitTheme.o ConduitStrings.o ConduitStrings_ConduitStrings.bundle
+// out of the release and profile link: no package code is in those builds.
+// None of the packages has resources, so nothing of theirs is copied into
+// the app either.
+EXCLUDED_SOURCE_FILE_NAMES = $(inherited) ConduitProtocol.o ConduitTheme.o ConduitStrings.o
