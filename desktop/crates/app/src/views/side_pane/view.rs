@@ -39,6 +39,12 @@ struct Shown {
     light: bool,
 }
 
+/// Which chat store, at which revisions, a list of artifacts was read from.
+type EntriesKey = (gpui_kit::EntityId, (u64, u64));
+
+/// A toolbar button's effect on the pane.
+type PaneAction = Rc<dyn Fn(&mut SidePane, &mut Context<SidePane>)>;
+
 pub struct SidePane {
     stores: Stores,
     settings: Entity<SettingsStore>,
@@ -48,7 +54,7 @@ pub struct SidePane {
     _chat_events: Vec<Subscription>,
     selection: Selection,
     /// The chat's artifacts, read at its store's revisions.
-    entries: Option<((gpui_kit::EntityId, (u64, u64)), Rc<Vec<ShownArtifact>>)>,
+    entries: Option<(EntriesKey, Rc<Vec<ShownArtifact>>)>,
     /// The page's document, by what it was made from.
     document: Option<(u64, Rc<String>)>,
     /// The page, while the pane is drawn.
@@ -370,7 +376,7 @@ impl SidePane {
         }
         let shown = self.shown(&entries, cx);
         let this = cx.entity().downgrade();
-        let act = |f: Rc<dyn Fn(&mut SidePane, &mut Context<SidePane>)>| {
+        let act = |f: PaneAction| {
             let this = this.clone();
             Rc::new(
                 move |_: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut App| {
