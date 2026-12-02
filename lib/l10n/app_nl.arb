@@ -5375,5 +5375,7 @@
   "loadSvgPreview": "SVG-voorvertoning laden",
   "@loadSvgPreview": {
     "description": "Button that loads the preview of an SVG code block."
-  }
+  },
+  "hermesFilesOnlyInHermesChats": "Hermes neemt alleen bestanden aan in zijn eigen chats.",
+  "hermesFilesOnlyForHermesModels": "Bestanden die voor Hermes zijn toegevoegd, gaan alleen naar Hermes. Kies een Hermes-model of verwijder ze."
 }
