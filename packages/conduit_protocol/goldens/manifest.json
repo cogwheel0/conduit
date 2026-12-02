@@ -706,6 +706,7 @@
   "shareChat": "ShareChat",
   "sharedChatDto": "SharedChatDto",
   "sharedChatList": "SharedChatList",
+  "sharedLinkChatDto": "SharedLinkChatDto",
   "sharedLinkOpened": "SharedLinkOpened",
   "sharedLinkOtherAccount": "SharedLinkOpened",
   "sharedLinkRef": "SharedLinkRef",

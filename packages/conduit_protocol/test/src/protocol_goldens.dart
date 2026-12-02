@@ -8389,6 +8389,12 @@ const Map<String, String> protocolGoldens = <String, String>{
   "server": "kiln.example.org"
 }''',
 
+  'sharedLinkChatDto': r'''
+{
+  "url": "https://studio.example.com/s/5b1e0c2d-pond",
+  "canClone": false
+}''',
+
   'chatDetailSharedLink': r'''
 {
   "summary": {

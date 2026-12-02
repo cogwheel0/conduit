@@ -147,7 +147,7 @@ fn ask_browser(url: String, title: String, message: String, l: &L10n, cx: &mut A
         let asked = present_sheet(window, spec, cx);
         cx.spawn(async move |_, cx| {
             if asked.await {
-                let _ = cx.update(|cx| crate::views::chat::markdown::open_web_link(&url, cx));
+                cx.update(|cx| crate::views::chat::markdown::open_web_link(&url, cx));
             }
         })
         .detach();

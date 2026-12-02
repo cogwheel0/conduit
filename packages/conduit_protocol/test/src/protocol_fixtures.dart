@@ -4191,6 +4191,9 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     accountId: 'acct-2b7f',
     server: 'kiln.example.org',
   ),
+  'sharedLinkChatDto': const SharedLinkChatDto(
+    url: 'https://studio.example.com/s/5b1e0c2d-pond',
+  ),
   'chatDetailSharedLink': const ChatDetail(
     summary: ChatSummary(
       id: 'shared:5b1e0c2d-pond',
@@ -5824,6 +5827,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'chatMessage': ChatMessageDto.fromJson,
       'chatDetail': ChatDetail.fromJson,
       'chatDetailSharedLink': ChatDetail.fromJson,
+      'sharedLinkChatDto': SharedLinkChatDto.fromJson,
       'sharedLinkRef': SharedLinkRef.fromJson,
       'sharedLinkOpened': SharedLinkOpened.fromJson,
       'sharedLinkOtherAccount': SharedLinkOpened.fromJson,
