@@ -400,14 +400,12 @@ impl AnswerActions {
             available.push(A::EditAnswer);
         }
         // Open WebUI's Continue Response: the chat's last answer, once it
-        // has finished, in a chat that offers it (as the core decides). An
-        // earlier sibling shown is the chat's current answer too.
-        let shown_current = kept || !item.siblings.is_empty();
+        // has finished, in a chat that offers it (as the core decides).
         if ab.continue_response
             && flags.can_regenerate()
             && stored
             && item.last_answer
-            && shown_current
+            && item.continuable
             && error.is_none()
             && item.columns.len() <= 1
             && !answer_markdown(item).trim().is_empty()
@@ -3740,6 +3738,7 @@ mod activity_tests {
             version: None,
             stored: true,
             last_answer: true,
+            continuable: true,
             stale: false,
             queued: None,
             held: false,
@@ -3845,19 +3844,12 @@ mod activity_tests {
             ..last.clone()
         };
         assert!(!offers(&earlier, &flags));
-        // An earlier sibling shown is the chat's current answer: offered.
-        // An older local version shown (no sibling) is not.
-        let sibling = RowItem {
-            version: Some((1, 2)),
-            siblings: vec!["a0".into(), "a1".into()],
+        // Only where the daemon carries it out (the store's `continuable`).
+        let elsewhere = RowItem {
+            continuable: false,
             ..last.clone()
         };
-        assert!(offers(&sibling, &flags));
-        let version = RowItem {
-            version: Some((1, 2)),
-            ..last.clone()
-        };
-        assert!(!offers(&version, &flags));
+        assert!(!offers(&elsewhere, &flags));
         let writing = RowItem {
             streaming: true,
             stored: false,

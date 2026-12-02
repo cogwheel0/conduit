@@ -2247,23 +2247,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// running to stop (or the account changed meanwhile). A stop the server
   /// refuses is an error, the answer still running.
   Future<bool> stopAnswer(String chatId, String messageId) async {
-    // That answer's continuation, not yet running: the chat's Stop keeps it
-    // from going out.
-    bool continuing(String id) => _continueAsks[id]?.messageId == messageId;
-    if (continuing(chatId)) {
-      await stop(chatId);
-      return true;
-    }
+    if (await _stopContinuation(chatId, messageId)) return true;
     if (_moved(chatId) case final moved?) {
       try {
         chatId = await moved;
       } on RpcError {
         return false;
       }
-      if (continuing(chatId)) {
-        await stop(chatId);
-        return true;
-      }
+      if (await _stopContinuation(chatId, messageId)) return true;
     }
     final session = _sessionOf(chatId);
     if (session == null || session.scope.isDisposed) return false;
@@ -2289,6 +2280,28 @@ final class TurnsService implements ChatTurns, AddressReplies {
         debugMessage: 'the server did not stop the answer',
       ),
     };
+  }
+
+  /// A Stop naming [messageId] while its continuation prepares: that
+  /// continuation sends nothing, and only its own turn, once it has one, is
+  /// stopped. Another turn in the chat (a claim does not keep one out) runs
+  /// on. False when no continuation of that answer is on its way.
+  Future<bool> _stopContinuation(String chatId, String messageId) async {
+    final ask = _continueAsks[chatId];
+    if (ask == null || ask.messageId != messageId) return false;
+    ask.stopped = true;
+    final session = _sessionOf(chatId);
+    if (session == null) return true;
+    final pending = session.pending;
+    if (pending != null && pending.continues && !pending.started.isCompleted) {
+      await _dropSend(session, pending);
+      return true;
+    }
+    final turn = session.turn;
+    if (turn != null && !turn.finished && turn.messageId == messageId) {
+      await _stopTurn(session, turn);
+    }
+    return true;
   }
 
   /// Stops generation, keeping what has arrived.

@@ -351,6 +351,10 @@ pub struct RowItem {
     /// The newest answer of the transcript, with nothing sent after it
     /// (follow-ups show only here).
     pub last_answer: bool,
+    /// Continue Response takes it, as the daemon decides
+    /// (`continuableAnswer`): the stored current answer (not a version shown
+    /// while a switch is on its way) and the chat's final message.
+    pub continuable: bool,
     /// A regenerate's old answer, shown dimmed until the new one starts.
     pub stale: bool,
     /// Tokens and timing, when the provider reported them (Usage).
@@ -1766,8 +1770,11 @@ impl ChatStore {
     /// daemon runs one turn per chat, so it is that answer (its events can
     /// come before `turns.regenerate` replies).
     fn live_for(&mut self, message_id: &str) -> &mut LiveTurn {
+        // A continuation already knows its answer's id: another turn's is
+        // another row.
         if let Some(live) = &mut self.live
             && live.awaiting_id
+            && live.continued.is_none()
             && live.message_id != message_id
         {
             let old = std::mem::replace(&mut live.message_id, message_id.to_string());
@@ -2160,6 +2167,7 @@ impl ChatStore {
                     version,
                     stored: true,
                     last_answer,
+                    continuable: assistant && shown.is_none() && i + 1 == self.messages().len(),
                     stale: false,
                     usage: usage.filter(|_| assistant),
                     merged,
@@ -5768,6 +5776,103 @@ mod tests {
             let item = s.item(Row::Live).unwrap();
             assert_eq!(item.blocks, vec![text_block("A day. Then fire it.")]);
         });
+    }
+
+    /// Continue Response is offered as the daemon carries it out: on the
+    /// stored current answer that ends the chat. Not on a version shown
+    /// while its switch is on its way, nor under a question with no reply;
+    /// again once the chosen sibling is the stored current answer.
+    #[gpui_kit::test]
+    fn continue_response_is_offered_on_the_stored_answer_that_ends_the_chat(
+        cx: &mut TestAppContext,
+    ) {
+        let version = |id: &str, text: &str| ChatMessageVersionDto {
+            slot: None,
+            merged: None,
+            streaming: false,
+            error_code: None,
+            id: id.into(),
+            content: text.into(),
+            timestamp_ms: 1,
+            model: Some("m".into()),
+            model_name: None,
+            sources: vec![],
+            usage: None,
+            blocks: vec![text_block(text)],
+        };
+        let continuable = |store: &Entity<ChatStore>, id: &str, cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| {
+                let row = s
+                    .rows
+                    .iter()
+                    .copied()
+                    .find(|r| matches!(r, Row::Stored(i) if s.messages()[*i].id == id))
+                    .unwrap();
+                s.item(row).unwrap().continuable
+            })
+        };
+        let daemon = FakeDaemon::new();
+        let mut answer = message("a1", "assistant", "A day.");
+        answer.sibling_ids = vec!["a0".into(), "a1".into()];
+        answer.versions = vec![version("a0", "Overnight.")];
+        daemon.returns::<methods::ChatsGet>(chat(
+            "c1",
+            vec![message("u1", "user", "How long?"), answer],
+        ));
+        let (store, _) = open(&daemon, "c1", cx);
+        assert!(continuable(&store, "a1", cx));
+        // The earlier sibling shown before `chats.setCurrent` has answered.
+        store.update(cx, |s, cx| s.show_version("a1", 0, cx));
+        assert!(!continuable(&store, "a1", cx));
+
+        // The chosen sibling, now the stored current answer.
+        let daemon = FakeDaemon::new();
+        let mut chosen = message("a0", "assistant", "Overnight.");
+        chosen.sibling_ids = vec!["a0".into(), "a1".into()];
+        chosen.versions = vec![version("a1", "A day.")];
+        daemon.returns::<methods::ChatsGet>(chat(
+            "c1",
+            vec![message("u1", "user", "How long?"), chosen],
+        ));
+        let (store, _) = open(&daemon, "c1", cx);
+        assert!(continuable(&store, "a0", cx));
+
+        // A question with no reply ends the chat.
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(chat(
+            "c1",
+            vec![
+                message("u1", "user", "How long?"),
+                message("a1", "assistant", "A day."),
+                message("u2", "user", "And then?"),
+            ],
+        ));
+        let (store, _) = open(&daemon, "c1", cx);
+        assert!(!continuable(&store, "a1", cx));
+    }
+
+    /// Another window's turn starting while this one's continuation is on
+    /// its way takes a row of its own: the continued answer stays shown.
+    #[gpui_kit::test]
+    fn another_turn_leaves_a_pending_continuations_answer_shown(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(chat(
+            "c1",
+            vec![
+                message("u1", "user", "How long should the glaze dry?"),
+                ChatMessageDto {
+                    blocks: vec![text_block("A day.")],
+                    ..message("a1", "assistant", "A day.")
+                },
+            ],
+        ));
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| {
+            s.continue_response("a1", cx);
+            s.on_event(&turn_started("a9", &[]), cx);
+            s.on_event(&blocks("c1", "a9", vec![text_block("Brush it on.")]), cx);
+        });
+        assert_eq!(keys(&store, cx), vec!["u1", "a1", "a9"]);
     }
 
     /// A continuation that ends with nothing added (stopped at once, or a

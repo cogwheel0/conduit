@@ -59,6 +59,11 @@ final class FakeOwuiAuthServer {
   Completer<void>? holdModels;
   Completer<void> modelsAsked = Completer<void>();
 
+  /// While set, a read of the user's permissions waits for it;
+  /// [permissionsAsked] completes as one reaches it.
+  Completer<void>? holdPermissions;
+  Completer<void> permissionsAsked = Completer<void>();
+
   /// While set, a sign-in proxy in front turns every request away with its
   /// own sign-in page (HTML), as an expired proxy session does -- but one
   /// carrying the renewed proxy cookie [proxyAccepts], when that is set.
@@ -145,6 +150,10 @@ final class FakeOwuiAuthServer {
     if (settings != null && !settings.isCompleted) settings.complete();
     final models = holdModels;
     if (models != null && !models.isCompleted) models.complete();
+    final permissionsHold = holdPermissions;
+    if (permissionsHold != null && !permissionsHold.isCompleted) {
+      permissionsHold.complete();
+    }
     return _server.close(force: true);
   }
 
@@ -366,7 +375,13 @@ final class FakeOwuiAuthServer {
         }
       }
     }
-    if (path == '/api/v1/users/permissions') return json(permissions);
+    if (path == '/api/v1/users/permissions') {
+      if (holdPermissions case final hold?) {
+        if (!permissionsAsked.isCompleted) permissionsAsked.complete();
+        await hold.future;
+      }
+      return json(permissions);
+    }
     if (path.endsWith('/settings') || path.endsWith('/permissions')) {
       return json(<String, dynamic>{});
     }

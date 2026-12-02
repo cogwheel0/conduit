@@ -9,7 +9,10 @@ import 'package:conduit_core/database/local_conversation_loader.dart'
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/providers/app_providers.dart'
-    show modelsProvider, optimizedStorageServiceProvider;
+    show
+        modelsProvider,
+        optimizedStorageServiceProvider,
+        userPermissionsProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:checks/checks.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -298,8 +301,8 @@ void main() {
     await stopWhileHeld(hold, owui.settingsAsked.future);
   });
 
-  test('two continuations asked while one prepares: a Stop leaves neither '
-      'sending', () async {
+  test('a second continuation asked while one prepares is refused at once; '
+      'a Stop then leaves the first sending nothing', () async {
     await signIn();
     await answeredChat();
     final hold = await holdModelList();
@@ -311,20 +314,60 @@ void main() {
           onError: (Object error) => error,
         );
     await owui.modelsAsked.future;
-    final second = turns
-        .continueAnswer(ref)
-        .then<Object?>(
-          (accepted) => accepted,
-          onError: (Object error) => error,
-        );
+    // Refused while the first still waits on the model list, before any Stop.
+    await check(turns.continueAnswer(ref)).throws<RpcError>(
+      (it) => it
+        ..has((e) => e.code, 'code').equals(ConduitErrorCodes.conflict)
+        ..has((e) => e.args['reason'], 'reason').isNull(),
+    );
+    check(hold.isCompleted).isFalse();
+
     final stopping = turns.stop(chatId);
     hold.complete();
     await stopping;
 
-    check(await first).isA<RpcError>();
-    check(await second).isA<RpcError>();
+    check(await first)
+        .isA<RpcError>()
+        .has((e) => e.args['reason'], 'reason')
+        .equals('stopped');
     check(owui.chats.completions).isEmpty();
     check((await shownAnswer()).content).equals('A day.');
+  });
+
+  test('a Stop naming the answer while it prepares leaves another turn in '
+      'the chat running', () async {
+    await signIn();
+    await answeredChat();
+    // The continuation waits on the account's permissions (its abilities);
+    // a send reads none, so it starts in the chat meanwhile.
+    final permissionsHold = owui.holdPermissions = Completer<void>();
+    addTearDown(() {
+      if (!permissionsHold.isCompleted) permissionsHold.complete();
+    });
+    runtime.container.invalidate(userPermissionsProvider);
+    final continuing = check(turns.continueAnswer(ref)).throws<RpcError>(
+      (it) => it.has((e) => e.args['reason'], 'reason').equals('stopped'),
+    );
+    await owui.permissionsAsked.future;
+
+    final firstWord = owui.chats.holdFirstWord = Completer<void>();
+    addTearDown(() {
+      if (!firstWord.isCompleted) firstWord.complete();
+    });
+    owui.chats.answer = 'Brush it on thin.';
+    final other = await turns.send(
+      const SendTurn(chatId: chatId, text: 'And how thick?'),
+    );
+    final otherEnded = ended(other.assistantMessageId);
+    await owui.chats.taskStarted.future;
+
+    check(await turns.stopAnswer(chatId, ref.messageId)).isTrue();
+    permissionsHold.complete();
+    await continuing;
+    firstWord.complete();
+    check(await otherEnded).equals('completed');
+    check(owui.chats.completions).length.equals(1);
+    check((await shownAnswer()).content).equals('Brush it on thin.');
   });
 
   test('a Stop while it reads the model list keeps the request from going '
