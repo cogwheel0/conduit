@@ -100,7 +100,8 @@ else's task.
    `tool/generate_swift.dart` and commit what they write. When a palette in
    `packages/conduit_theme` changes, run its `bin/export_theme_json.dart` and
    `bin/export_theme_swift.dart` and commit the Mac app's `palettes.json` and
-   `ios/ConduitTheme`'s `Generated.swift` with it.
+   `ios/ConduitTheme`'s `Generated.swift` with it. The phone's computed
+   colours (`lib/src/color_tokens.dart` there) are in `Generated.swift` too.
 
 ## Hit every surface
 

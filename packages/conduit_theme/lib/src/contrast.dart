@@ -4,17 +4,19 @@ import 'palette.dart';
 import 'surfaces.dart';
 
 /// WCAG's relative luminance of an ARGB colour.
-double relativeLuminance(int argb) {
-  double channel(int value) {
-    final c = value / 255;
-    return c <= 0.03928
-        ? c / 12.92
-        : math.pow((c + 0.055) / 1.055, 2.4).toDouble();
-  }
+double relativeLuminance(int argb) => channelLuminance(
+  ((argb >> 16) & 0xFF) / 255,
+  ((argb >> 8) & 0xFF) / 255,
+  (argb & 0xFF) / 255,
+);
 
-  return 0.2126 * channel((argb >> 16) & 0xFF) +
-      0.7152 * channel((argb >> 8) & 0xFF) +
-      0.0722 * channel(argb & 0xFF);
+/// WCAG's relative luminance of red, green and blue from 0 to 1, computed
+/// as Flutter's `Color.computeLuminance` does.
+double channelLuminance(double r, double g, double b) {
+  double linear(double c) =>
+      c <= 0.03928 ? c / 12.92 : math.pow((c + 0.055) / 1.055, 2.4).toDouble();
+
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
 }
 
 /// WCAG's contrast ratio between two colours, from 1 to 21.

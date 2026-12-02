@@ -120,8 +120,15 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
   Map<String, dynamic>? historyMessagesMap;
   List<Map<String, dynamic>>? messagesList;
 
+  // As Open WebUI's web client reads a chat (`chatContent.history ??=
+  // convertMessagesToHistory(chatContent.messages)`), the top-level
+  // `messages` list is the chat only when it has no history: its message
+  // delete empties the history and leaves that list as the last write left
+  // it.
+  var hasHistory = false;
   if (chatObject is Map<String, dynamic>) {
     final history = chatObject['history'];
+    hasHistory = history != null;
     if (history is Map<String, dynamic>) {
       if (history['messages'] is Map<String, dynamic>) {
         historyMessagesMap = history['messages'] as Map<String, dynamic>;
@@ -129,8 +136,7 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
       }
     }
 
-    if ((messagesList == null || messagesList.isEmpty) &&
-        chatObject['messages'] is List) {
+    if (!hasHistory && chatObject['messages'] is List) {
       messagesList = (chatObject['messages'] as List)
           .whereType<Map<String, dynamic>>()
           .toList();
@@ -143,7 +149,8 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
     savedModels = _coerceStringList(models);
   }
 
-  if ((messagesList == null || messagesList.isEmpty) &&
+  if (!hasHistory &&
+      (messagesList == null || messagesList.isEmpty) &&
       chatData['messages'] is List) {
     messagesList = (chatData['messages'] as List)
         .whereType<Map<String, dynamic>>()
@@ -996,8 +1003,7 @@ List<Map<String, dynamic>> _buildMessagesListFromHistory(
   Map<String, dynamic> history,
 ) {
   final rawMessagesMap = history['messages'];
-  final currentId = history['currentId']?.toString();
-  if (rawMessagesMap is! Map || currentId == null) {
+  if (rawMessagesMap is! Map) {
     return const [];
   }
 
@@ -1009,6 +1015,13 @@ List<Map<String, dynamic>> _buildMessagesListFromHistory(
     }
     messagesMap[id] = _coerceJsonMap(value)..['id'] = id;
   });
+  final currentId = message_tree.openWebUiShownMessageId(
+    messagesMap,
+    history['currentId']?.toString(),
+  );
+  if (currentId == null) {
+    return const [];
+  }
 
   final chain = message_tree.chainToRoot<Map<String, dynamic>>(
     currentId,

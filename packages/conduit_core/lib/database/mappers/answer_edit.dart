@@ -8,8 +8,11 @@ import 'package:conduit_markdown/conduit_markdown.dart'
 /// The text an edit of answer [message] starts from: its words exactly as
 /// stored, never as a window draws them (which escapes and links them).
 /// With an `output`, its one message item's text; else its `content` without
-/// its `<details>` sections ([assistantContentPieces]). Null when its words
-/// are split around tool calls ([withEditedAnswerText] edits none of those).
+/// its `<details>` sections ([assistantContentPieces]), or, kept as a list
+/// of parts (OpenAI's message form, which a chat imported or written
+/// through the server's API may hold), its text parts joined, as a window
+/// reads them. Null when its words are split around tool calls
+/// ([withEditedAnswerText] edits none of those).
 String? editableAnswerText(Map<String, dynamic> message) {
   final output = message['output'];
   if (output is List && output.isNotEmpty) {
@@ -28,6 +31,13 @@ String? editableAnswerText(Map<String, dynamic> message) {
         : '';
   }
   final content = message['content'];
+  if (content is List) {
+    return [
+      for (final part in content)
+        if (part is Map && part['type'] == 'text' && part['text'] is String)
+          part['text'] as String,
+    ].join();
+  }
   if (content is! String) return '';
   return _withoutBlankEdges(
     [

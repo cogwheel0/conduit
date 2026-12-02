@@ -1033,6 +1033,18 @@ Model? regenerationModelFor(
   ChatModelPick? picked,
 }) => _comparisonRegenerationTarget(messages, picked: picked);
 
+/// Whether [model] can write another answer in [conversation] (null: a new
+/// chat): a regenerate runs on the chat's own backend, so a Hermes model
+/// answers again only in a Hermes chat, and a LibreChat model only in a
+/// LibreChat chat. An Open WebUI chat would ask its server for either by an
+/// id it does not know.
+bool modelCanRegenerateIn(Conversation? conversation, Model model) {
+  if (conversation == null) return true;
+  if (isNativeHermesConversation(conversation)) return true;
+  if (isLibreChatConversation(conversation)) return isLibreChatModel(model);
+  return !isHermesModel(model) && !isLibreChatModel(model);
+}
+
 Future<void> regenerateMessage(
   dynamic ref,
   String userMessageContent,
@@ -1155,6 +1167,10 @@ Future<void> regenerateMessage(
         selectedModel,
       )) {
     throw StateError('A LibreChat model can only continue a LibreChat chat.');
+  }
+  if (!reviewerMode &&
+      !modelCanRegenerateIn(activeConversation, selectedModel)) {
+    throw StateError('That model cannot answer in this chat.');
   }
   if (!reviewerMode &&
       usesHermesTransportForRegeneration(

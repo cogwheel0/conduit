@@ -115,7 +115,10 @@ Future<void> runQueuedCompletion(
   final selectedFilterIds = filterIds;
 
   // Rebuild the conversation history LIVE from the loaded rows (§3.iii).
-  final List<ChatMessage> messages = ref.read(chatMessagesProvider);
+  final List<ChatMessage> messages = messagesThroughAnswers(
+    ref.read(chatMessagesProvider),
+    {assistantMessageId},
+  );
   final isTemporary =
       isTemporaryChat(activeConversation.id) ||
       ref.read(temporaryChatEnabledProvider);
@@ -412,6 +415,17 @@ Future<void> runQueuedCompletion(
 /// No second streaming implementation; the rich-field accumulation lives on the
 /// server. [messages] is the target chat's history (DB-derived), NOT
 /// `chatMessagesProvider` (which holds whatever chat the user is viewing).
+/// [shown], a branch as the chat shows it, up to the last of [answerIds]:
+/// a queued turn's request ends at its own question, whatever was sent
+/// after it on that branch. Unchanged when none of them is there.
+List<ChatMessage> messagesThroughAnswers(
+  List<ChatMessage> shown,
+  Set<String> answerIds,
+) {
+  final at = shown.lastIndexWhere((m) => answerIds.contains(m.id));
+  return at < 0 ? shown : shown.sublist(0, at + 1);
+}
+
 Future<void> runHeadlessCompletion(
   dynamic ref, {
   required String chatId,
@@ -925,14 +939,24 @@ Future<Never> _settleRefusedOpenWebUiCompletion(
       'status': refusal.statusCode,
     },
   );
+  // A turn whose parent is gone shows only its queued notice, with Remove:
+  // no words of the server's on the answer.
+  final parentGone = refusal.statusCode == 409;
   // Only while the chat is still the one this scope shows: the user may
   // have opened another while the request was out.
   if (live && activeOpenWebUiChatIdForMutation(ref, owner) != null) {
-    (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
-        .failLastStreamingAssistant(
-          refusal,
-          assistantMessageId: assistantMessageId,
-        );
+    final notifier =
+        ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
+    notifier.failLastStreamingAssistant(
+      refusal,
+      assistantMessageId: assistantMessageId,
+    );
+    if (parentGone) {
+      notifier.updateMessageById(
+        assistantMessageId,
+        (message) => message.copyWith(error: null),
+      );
+    }
   }
   try {
     // Under the chat lock, queued behind the live failure's own echo write,
@@ -942,7 +966,7 @@ Future<Never> _settleRefusedOpenWebUiCompletion(
       await owner.database?.messagesDao.markAssistantCompletionRefused(
         chatId: owner.chatId,
         messageId: assistantMessageId,
-        error: chatMessageErrorFor(refusal),
+        error: parentGone ? null : chatMessageErrorFor(refusal),
       );
     });
   } catch (cause, stackTrace) {
@@ -954,6 +978,32 @@ Future<Never> _settleRefusedOpenWebUiCompletion(
     );
   }
   _checkSessionAfterRefusedCompletion(ref, refusal);
+  if (parentGone) {
+    // The message this turn follows is gone from the server: the chat is
+    // read again, so it shows what the server keeps. Not once another
+    // account or server is in charge: the engine would ask it for this one's
+    // chat. Nor for a copy with no history (Open WebUI refuses every turn
+    // there): it would show none of this turn. Who is in charge is asked
+    // last, with no wait before the pull.
+    try {
+      final hasHistory =
+          await owner.database?.chatsDao.storedCopyHasHistory(owner.chatId) ==
+          true;
+      if (hasHistory && openWebUiCompletionContextIsCurrent(ref, owner)) {
+        await (ref.read(syncEngineProvider.notifier) as SyncEngine).pullChatNow(
+          owner.chatId,
+        );
+      }
+    } catch (cause, stackTrace) {
+      DebugLogger.error(
+        'stale-parent-pull-failed',
+        scope: 'chat/completion',
+        error: cause,
+        stackTrace: stackTrace,
+      );
+    }
+    throw const StaleParentRefusal();
+  }
   throw SyncTerminalException(
     statusCode: refusal.statusCode,
     message: refusal.toString(),
