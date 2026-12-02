@@ -614,13 +614,19 @@ List<Map<String, dynamic>> _hermesVisibleHistory(
     final role = message.role.toLowerCase();
     if (role != 'user' && role != 'assistant' && role != 'system') continue;
     if (role == 'user') {
+      // A prompt read from a session shows its words; the model was given
+      // what Hermes stored for it.
+      final stored = message.metadata?[kHermesStoredPromptMeta];
+      final prompt = stored is String
+          ? message.copyWith(content: stored)
+          : message;
       // Avoid constructing a joined text/document value when the serialized
       // message alone cannot fit the remaining request-wide replay budget.
-      if (message.content.length > replayHistoryBudget.remainingCharacters) {
+      if (prompt.content.length > replayHistoryBudget.remainingCharacters) {
         continue;
       }
       final input = _hermesInputFromPersistedMessage(
-        message,
+        prompt,
         inputImagesSupported: inputImagesSupported,
         replayImageBudget: replayImageBudget,
         replayDocumentBudget: replayDocumentBudget,

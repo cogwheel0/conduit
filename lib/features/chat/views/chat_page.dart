@@ -29,7 +29,7 @@ import 'package:conduit_core/features/chat/models/model_selector_layout.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart'
-    show appLifecycleProvider;
+    show viewLifecycleProvider;
 import 'package:conduit_core/providers/primary_account_providers.dart';
 
 import 'package:conduit_core/services/interaction_activity.dart';
@@ -961,9 +961,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _livePromptNotifier = ref.read(openWebUiLivePromptProvider.notifier);
     _shownChats = ref.read(shownChatsProvider.notifier);
     _providers = ProviderScope.containerOf(context, listen: false);
-    final appLifecycle = ref.read(appLifecycleProvider);
-    _appResumed = _isResumed(appLifecycle.current);
-    _appLifecycleSub = appLifecycle.changes.listen((phase) {
+    // The view's: a native screen over this page hides the chat, although
+    // the app stays in front.
+    final viewLifecycle = ref.read(viewLifecycleProvider);
+    _appResumed = _isResumed(viewLifecycle.current);
+    _appLifecycleSub = viewLifecycle.changes.listen((phase) {
       _appResumed = _isResumed(phase);
       _reportShownChat();
     });
