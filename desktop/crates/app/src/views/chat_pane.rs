@@ -4513,6 +4513,7 @@ pub fn failure_text(action: ChatAction, reason: Option<&str>, l10n: &crate::l10n
         (ChatAction::Load, _) => l10n.desktop_chat_load_failed(),
         (ChatAction::Send, Some("libreChatTemporaryChat")) => l10n.libre_chat_temporary_chat_off(),
         (ChatAction::Rate, _) => l10n.desktop_rating_not_saved(),
+        (ChatAction::StopAnswer, _) => l10n.chat_stop_response_failed(),
         (ChatAction::Branch | ChatAction::Fork, Some("responseRunning" | "forkConflict")) => {
             l10n.chat_branch_wait_for_response()
         }

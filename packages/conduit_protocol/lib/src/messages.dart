@@ -64,7 +64,8 @@ abstract class EditAnswer with _$EditAnswer {
       _$EditAnswerFromJson(json);
 }
 
-/// Params for `messages.answerText`: which answer an edit opens on.
+/// One answer of a chat: params for `messages.answerText` (which answer an
+/// edit opens on), `turns.unrate` and `turns.feedback`.
 @freezed
 abstract class AnswerRef with _$AnswerRef {
   const factory AnswerRef({

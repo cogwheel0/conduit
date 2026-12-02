@@ -36,6 +36,7 @@
       "share": false,
       "saveTemporary": false,
       "compare": false,
+      "stopAnswer": false,
       "branchFromHere": false,
       "undoLastTurn": false,
       "hermesWork": false,

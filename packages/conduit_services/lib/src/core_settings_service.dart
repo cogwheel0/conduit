@@ -476,6 +476,7 @@ final class CoreSettingsService {
       chatBubble: on(InterfaceSwitch.chatBubble),
       widescreenMode: on(InterfaceSwitch.widescreenMode),
       showUsername: on(InterfaceSwitch.showUsername),
+      multiModelTabs: on(InterfaceSwitch.multiModelTabs),
       chatDirection: switch (settings.chatDirection) {
         ChatTextDirection.auto => ChatTextDirectionDto.auto,
         ChatTextDirection.leftToRight => ChatTextDirectionDto.leftToRight,
@@ -513,6 +514,7 @@ final class CoreSettingsService {
       InterfaceSwitch.chatBubble: patch.chatBubble,
       InterfaceSwitch.widescreenMode: patch.widescreenMode,
       InterfaceSwitch.showUsername: patch.showUsername,
+      InterfaceSwitch.multiModelTabs: patch.multiModelTabs,
       InterfaceSwitch.renderMarkdownInUserMessages:
           patch.renderMarkdownInUserMessages,
       InterfaceSwitch.collapseCodeBlocks: patch.collapseCodeBlocks,

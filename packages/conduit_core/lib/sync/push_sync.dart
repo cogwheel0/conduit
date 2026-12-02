@@ -252,7 +252,13 @@ class PushSync {
         for (final message in rows.messages)
           if (_isStoppedHere(message) || _isSettledHere(message)) message.id,
       };
-      rows = await _withSettledAnswers(client, chatId, rows, settled, stop);
+      rows = (await _withSettledAnswers(
+        client,
+        chatId,
+        rows,
+        settled,
+        stop,
+      )).withHistoryFromMessagesList();
 
       var resp = await client.updateChat(
         chatId,

@@ -8,6 +8,7 @@
   "chatBubble": false,
   "widescreenMode": true,
   "showUsername": false,
+  "multiModelTabs": true,
   "chatDirection": "rightToLeft",
   "renderMarkdownInUserMessages": true,
   "collapseCodeBlocks": false,

@@ -2380,7 +2380,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
 
   /// Whether chat [chatId]'s stored copy has a history its message rows are
   /// kept in. One without (another client's, written with only the
-  /// top-level `messages` list) shows none of them.
+  /// top-level `messages` list) is read from that list, this device's rows
+  /// after it, until a push gives the server that history.
   Future<bool> storedCopyHasHistory(String chatId) async {
     final chat = await getChat(chatId);
     if (chat == null) return false;
