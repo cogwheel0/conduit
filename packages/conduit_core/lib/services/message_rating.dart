@@ -42,6 +42,13 @@ final class MessageRatingState {
   final MessageRatingDetails details;
 }
 
+/// The server kept the rating on an answer it holds as unfinished: Open WebUI
+/// keeps such an answer as it stored it, whatever is written over it.
+final class RatingNotCleared extends StateError {
+  RatingNotCleared(String messageId)
+    : super('the server kept the rating on message $messageId');
+}
+
 /// The scores a thumb allows: a thumb up is 6 to 10, a thumb down 1 to 5.
 bool scoreFitsRating(int score, int rating) =>
     rating == 1 ? score >= 6 && score <= 10 : score >= 1 && score <= 5;
@@ -60,6 +67,37 @@ class MessageRating {
   const MessageRating(this._api);
 
   final ApiService _api;
+
+  /// Each account's rating changes, run one at a time per answer, in the
+  /// order they were asked: a removal never overtakes the rating before it.
+  static final Expando<Map<String, Future<void>>> _queues = Expando();
+
+  /// Evaluations an account filed, or failed to delete, that no message
+  /// names (the write that would name or clear it failed): the next rating
+  /// of that answer updates one rather than filing another, and the next
+  /// removal deletes it.
+  static final Expando<Map<String, String>> _unnamed = Expando();
+
+  Map<String, String> get _remembered => _unnamed[_api] ??= <String, String>{};
+
+  /// Runs [run] once every earlier change of the same answer has ended.
+  Future<T> _inTurn<T>(
+    String chatId,
+    String messageId,
+    Future<T> Function() run,
+  ) {
+    final queues = _queues[_api] ??= <String, Future<void>>{};
+    final key = _key(chatId, messageId);
+    final result = (queues[key] ?? Future<void>.value()).then((_) => run());
+    final Future<void> tail = result.then<void>((_) {}, onError: (_) {});
+    queues[key] = tail;
+    tail.whenComplete(() {
+      if (identical(queues[key], tail)) queues.remove(key);
+    });
+    return result;
+  }
+
+  static String _key(String chatId, String messageId) => '$chatId/$messageId';
 
   /// What [messageId] in [chatId] was rated, as the server has it now.
   Future<MessageRatingState> read({
@@ -95,6 +133,20 @@ class MessageRating {
     if (score != null && !scoreFitsRating(score, rating)) {
       throw ArgumentError.value(score, 'score', 'does not fit the thumb');
     }
+    return _inTurn(
+      chatId,
+      messageId,
+      () => _rate(chatId, messageId, rating, details),
+    );
+  }
+
+  Future<void> _rate(
+    String chatId,
+    String messageId,
+    int rating,
+    MessageRatingDetails? details,
+  ) async {
+    final key = _key(chatId, messageId);
     final (:raw, chat: _, history: _, :messages, :message) = await _open(
       chatId,
       messageId,
@@ -147,12 +199,19 @@ class MessageRating {
     StackTrace? failureTrace;
     try {
       Map<String, dynamic>? saved;
-      final existing = message['feedbackId'];
-      if (existing is String && existing.isNotEmpty) {
+      final named = message['feedbackId'];
+      final existing = named is String && named.isNotEmpty
+          ? named
+          : _remembered[key];
+      if (existing != null) {
         saved = await _api.updateFeedback(existing, feedback);
       }
       saved ??= await _api.createFeedback(feedback);
-      if (saved['id'] case final String id) message['feedbackId'] = id;
+      if (saved['id'] case final String id) {
+        message['feedbackId'] = id;
+        // Remembered until the message names it.
+        _remembered[key] = id;
+      }
     } on Object catch (error, trace) {
       failure = error;
       failureTrace = trace;
@@ -164,6 +223,7 @@ class MessageRating {
       annotation: annotation,
       feedbackId: message['feedbackId'],
     );
+    _remembered.remove(key);
 
     if (failure != null) Error.throwWithStackTrace(failure, failureTrace!);
   }
@@ -174,35 +234,66 @@ class MessageRating {
   ///
   /// The message is cleared first, and the evaluation deleted only once the
   /// chat reads back cleared (the server keeps an unfinished answer as it
-  /// stored it), so the message never names an evaluation that is gone. A
-  /// delete the server refuses puts the thumb back on the message, since the
-  /// evaluation still holds it.
-  Future<void> remove({
-    required String chatId,
-    required String messageId,
-  }) async {
+  /// stored it: [RatingNotCleared]), so the message never names an
+  /// evaluation that is gone. When the delete or that read fails, the
+  /// evaluation is looked up: gone, the message stays cleared; still there,
+  /// its thumb goes back on the message unless a newer rating is there by
+  /// then. An evaluation that ends up named by no message is remembered,
+  /// and the next removal deletes it.
+  Future<void> remove({required String chatId, required String messageId}) =>
+      _inTurn(chatId, messageId, () => _remove(chatId, messageId));
+
+  Future<void> _remove(String chatId, String messageId) async {
+    final key = _key(chatId, messageId);
     final rated = (await _open(chatId, messageId)).message;
     final annotation = rated['annotation'];
-    final feedbackId = rated['feedbackId'];
-    await _setRating(chatId, messageId, annotation: null, feedbackId: null);
-    if (feedbackId is! String || feedbackId.isEmpty) return;
-    final cleared = (await _open(chatId, messageId)).message;
-    if (cleared.containsKey('feedbackId') ||
-        cleared.containsKey('annotation')) {
-      throw StateError('the server kept the rating on message $messageId');
+    final named = rated['feedbackId'];
+    final feedbackId = named is String && named.isNotEmpty
+        ? named
+        : _remembered[key];
+    final cleared =
+        rated.containsKey('annotation') || rated.containsKey('feedbackId');
+    if (cleared) {
+      await _setRating(chatId, messageId, annotation: null, feedbackId: null);
+    }
+    if (feedbackId == null) {
+      // A thumb with no evaluation: removed only if the clear landed.
+      if (cleared) await _requireCleared(chatId, messageId);
+      return;
     }
     try {
+      await _requireCleared(chatId, messageId);
       // Already gone is as good as deleted.
       await _api.deleteFeedback(feedbackId);
+      _remembered.remove(key);
+    } on RatingNotCleared {
+      rethrow;
     } on Object {
+      // A reply lost on the way back may hide a delete that landed.
+      var gone = false;
       try {
-        await _setRating(
+        gone = !await _api.feedbackExists(feedbackId);
+      } on Object {
+        // Unknown: treated as still there.
+      }
+      if (gone) {
+        _remembered.remove(key);
+        return;
+      }
+      try {
+        final restored = await _restoreIfCleared(
           chatId,
           messageId,
           annotation: annotation,
           feedbackId: feedbackId,
         );
+        if (restored) {
+          _remembered.remove(key);
+        } else {
+          _remembered[key] = feedbackId;
+        }
       } on Object catch (error, stackTrace) {
+        _remembered[key] = feedbackId;
         DebugLogger.error(
           'rating-restore-failed',
           scope: 'chat/rating',
@@ -212,6 +303,38 @@ class MessageRating {
       }
       rethrow;
     }
+  }
+
+  /// Reads [messageId] back: [RatingNotCleared] if the server kept its
+  /// rating.
+  Future<void> _requireCleared(String chatId, String messageId) async {
+    final message = (await _open(chatId, messageId)).message;
+    if (message.containsKey('feedbackId') ||
+        message.containsKey('annotation')) {
+      throw RatingNotCleared(messageId);
+    }
+  }
+
+  /// Puts [annotation] and [feedbackId] back on [messageId] if it is still
+  /// cleared; false when a newer rating is on it by then.
+  Future<bool> _restoreIfCleared(
+    String chatId,
+    String messageId, {
+    required Object? annotation,
+    required String feedbackId,
+  }) async {
+    final (raw: _, :chat, :history, :messages, :message) = await _open(
+      chatId,
+      messageId,
+    );
+    if (message.containsKey('annotation') ||
+        message.containsKey('feedbackId')) {
+      return false;
+    }
+    if (annotation != null) message['annotation'] = annotation;
+    message['feedbackId'] = feedbackId;
+    await _save(chatId, chat, history, messages, messageId, message);
+    return true;
   }
 
   /// Sets [messageId]'s `annotation` and `feedbackId` (null takes one off)

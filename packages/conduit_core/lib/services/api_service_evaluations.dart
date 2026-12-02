@@ -35,6 +35,18 @@ mixin _EvaluationsApi on _ApiServiceBase {
     }
   }
 
+  /// GET `/api/v1/evaluations/feedback/{id}`: whether the record is still
+  /// there (the account's own).
+  Future<bool> feedbackExists(String id) async {
+    try {
+      await _dio.get('/api/v1/evaluations/feedback/$id');
+      return true;
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 404) return false;
+      rethrow;
+    }
+  }
+
   /// DELETE `/api/v1/evaluations/feedback/{id}`. False when already gone.
   Future<bool> deleteFeedback(String id) async {
     try {

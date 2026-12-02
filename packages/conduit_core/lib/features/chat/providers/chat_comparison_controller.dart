@@ -1558,11 +1558,9 @@ Future<ComparisonAnswerStop> stopComparisonAnswer(
     return ComparisonAnswerStop.ignored;
   }
   if (!current.isStreaming) {
-    // The answer ended while the stop was out: with the server's
-    // acknowledgement, by the end the stop itself caused.
-    return acknowledged
-        ? ComparisonAnswerStop.stopped
-        : ComparisonAnswerStop.ignored;
+    // The answer ended while the stop was out (the end the stop caused, its
+    // reply lost or not): what the user asked for happened.
+    return ComparisonAnswerStop.stopped;
   }
   if (current.metadata?['taskId']?.toString() != taskId) {
     return ComparisonAnswerStop.ignored;
