@@ -42,27 +42,17 @@ void main() {
     check(() => container.read(reviewerModeProvider)).returnsNormally();
   });
 
-  test('the theme mode reads what the app stores and what the shared '
-      'settings store', () {
+  // The forms themselves are the core's (`StoredThemeMode.parse`); this is
+  // the phone reading through it what the shared settings store.
+  test('the theme mode reads a choice the shared settings stored', () {
     final storage = _MockOptimizedStorageService();
+    when(storage.getThemeMode).thenReturn('dark');
     final container = ProviderContainer(
       overrides: [optimizedStorageServiceProvider.overrideWithValue(storage)],
     );
     addTearDown(container.dispose);
 
-    for (final (stored, expected) in [
-      ('ThemeMode.dark', ThemeMode.dark),
-      ('dark', ThemeMode.dark),
-      ('light', ThemeMode.light),
-      ('system', ThemeMode.system),
-    ]) {
-      when(storage.getThemeMode).thenReturn(stored);
-      container.invalidate(appThemeModeProvider);
-      check(
-        because: stored,
-        container.read(appThemeModeProvider),
-      ).equals(expected);
-    }
+    check(container.read(appThemeModeProvider)).equals(ThemeMode.dark);
   });
 
   test('stale reviewer-mode load cannot restore cleared preference', () async {
