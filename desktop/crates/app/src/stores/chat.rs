@@ -736,6 +736,9 @@ pub struct ChatStore {
     rating_round: u64,
     /// Each answer's rating save still on its way, with its round.
     rating_saves: HashMap<String, (u64, RatingSave)>,
+    /// Each answer's rating as the daemon last took it here (`None`: taken
+    /// off): what a refused change goes back to.
+    confirmed_ratings: HashMap<String, Option<i64>>,
     /// A regenerate's answer (by its new id) and the row key it keeps: the
     /// key of the answer it replaced, so the transcript's row (and what it
     /// is fading) stays one row from the first event to the stored copy.
@@ -857,6 +860,7 @@ impl ChatStore {
             ratings: HashMap::new(),
             rating_round: 0,
             rating_saves: HashMap::new(),
+            confirmed_ratings: HashMap::new(),
             row_keys: HashMap::new(),
             newest_for_key: HashMap::new(),
             window: PAGE,
@@ -2222,6 +2226,12 @@ impl ChatStore {
                         stored: false,
                         last_answer,
                         stale: true,
+                        // A comparison's other answers stay in their columns.
+                        columns: if old.comparison.len() > 1 {
+                            compare_columns(old)
+                        } else {
+                            vec![]
+                        },
                         ..Default::default()
                     });
                 }
@@ -2233,7 +2243,32 @@ impl ChatStore {
                     .unwrap_or_default();
                 // A comparison: the first model's answer and the others'
                 // overlays, side by side.
-                let columns = if self.companions.is_empty() {
+                // One answer of a stored comparison run again: its column
+                // shows the new words, the others stay as they are.
+                let regenerated = l
+                    .replaces
+                    .as_deref()
+                    .and_then(|id| self.messages().iter().find(|m| m.id == id))
+                    .filter(|m| m.comparison.len() > 1);
+                let columns = if let (true, Some(m)) = (self.companions.is_empty(), regenerated) {
+                    compare_columns(m)
+                        .into_iter()
+                        .map(|c| {
+                            if l.replaces.as_deref() == Some(c.answer_id.as_str()) {
+                                CompareColumn {
+                                    answer_id: l.message_id.clone(),
+                                    text: l.text.clone(),
+                                    blocks: blocks.clone(),
+                                    streaming: l.streaming(),
+                                    current: true,
+                                    ..c
+                                }
+                            } else {
+                                c
+                            }
+                        })
+                        .collect()
+                } else if self.companions.is_empty() {
                     vec![]
                 } else {
                     let model = l.model.clone().or_else(|| self.model_hint.clone());
@@ -3192,14 +3227,17 @@ impl ChatStore {
         if self.temporary {
             return;
         }
-        let call = self.rpc.call::<methods::TurnsRate>(&RateTurn {
-            chat_id: self.chat_id.clone(),
-            message_id: message_id.to_string(),
-            rating,
-            details,
-        });
-        let call = async move {
-            match call.await {
+        let (rpc, params) = (
+            self.rpc.clone(),
+            RateTurn {
+                chat_id: self.chat_id.clone(),
+                message_id: message_id.to_string(),
+                rating,
+                details,
+            },
+        );
+        let send = move || async move {
+            match rpc.call::<methods::TurnsRate>(&params).await {
                 Ok(r) if r.rated => Ok(()),
                 Ok(_) => Err(conduit_daemon::protocol::error(
                     "rating.refused",
@@ -3208,7 +3246,7 @@ impl ChatStore {
                 Err(e) => Err(e),
             }
         };
-        self.show_rating(message_id, Some(rating), call, cx);
+        self.show_rating(message_id, Some(rating), send, cx);
     }
 
     /// Takes an answer's rating off (its evaluation too): shown at once,
@@ -3217,9 +3255,6 @@ impl ChatStore {
         if self.temporary {
             return;
         }
-        // Sent once a thumb still on its way has landed: the server never
-        // applies that thumb after the removal.
-        let pending = self.rating_save(message_id);
         let (rpc, params) = (
             self.rpc.clone(),
             AnswerRef {
@@ -3227,29 +3262,30 @@ impl ChatStore {
                 message_id: message_id.to_string(),
             },
         );
-        let call = async move {
-            if let Some(pending) = pending {
-                let _ = pending.await;
-            }
-            rpc.call::<methods::TurnsUnrate>(&params).await.map(|_| ())
-        };
-        self.show_rating(message_id, None, call, cx);
+        let send =
+            move || async move { rpc.call::<methods::TurnsUnrate>(&params).await.map(|_| ()) };
+        self.show_rating(message_id, None, send, cx);
     }
 
-    /// Shows `rating` on `message_id` while `call` saves it; a refusal
-    /// puts back what was shown before, unless a newer rating of the same
-    /// answer replaced it.
-    fn show_rating(
+    /// Shows `rating` on `message_id` and saves it with `send`, once every
+    /// earlier change of the same answer has landed: they reach the server
+    /// in the order they were made. A refusal shows the answer's last
+    /// confirmed rating again (the stored copy's, if none was confirmed
+    /// here), unless a newer change of the same answer replaced it.
+    fn show_rating<F>(
         &mut self,
         message_id: &str,
         rating: Option<i64>,
-        call: impl std::future::Future<Output = Result<(), RpcError>> + 'static,
+        send: impl FnOnce() -> F + 'static,
         cx: &mut Context<Self>,
-    ) {
+    ) where
+        F: std::future::Future<Output = Result<(), RpcError>> + 'static,
+    {
         use futures::FutureExt as _;
+        let before = self.rating_save(message_id);
         self.rating_round += 1;
         let round = self.rating_round;
-        let previous = self.ratings.insert(message_id.to_string(), rating);
+        self.ratings.insert(message_id.to_string(), rating);
         self.stored_rev += 1;
         cx.notify();
         let id = message_id.to_string();
@@ -3257,24 +3293,36 @@ impl ChatStore {
         self.rating_saves
             .insert(message_id.to_string(), (round, saved.shared()));
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await;
+            if let Some(before) = before {
+                let _ = before.await;
+            }
+            let result = send().await;
             let _ = this.update(cx, |s, cx| {
-                // Still this answer's newest rating: a later one of its own
+                // Still this answer's newest change: a later one of its own
                 // (not another answer's) supersedes it.
                 let newest = s.rating_saves.get(&id).is_some_and(|(r, _)| *r == round);
                 if newest {
                     s.rating_saves.remove(&id);
                 }
-                if let Err(e) = result {
-                    if newest {
-                        match previous {
-                            Some(p) => s.ratings.insert(id.clone(), p),
-                            None => s.ratings.remove(&id),
-                        };
+                match result {
+                    Ok(()) => {
+                        s.confirmed_ratings.insert(id.clone(), rating);
                     }
-                    s.stored_rev += 1;
-                    s.failed(ChatAction::Rate, &e, cx);
-                    cx.notify();
+                    Err(e) => {
+                        if newest {
+                            match s.confirmed_ratings.get(&id) {
+                                Some(confirmed) => {
+                                    s.ratings.insert(id.clone(), *confirmed);
+                                }
+                                None => {
+                                    s.ratings.remove(&id);
+                                }
+                            }
+                        }
+                        s.stored_rev += 1;
+                        s.failed(ChatAction::Rate, &e, cx);
+                        cx.notify();
+                    }
                 }
             });
             let _ = done.send(());
@@ -6048,6 +6096,118 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(daemon.calls::<methods::TurnsUnrate>().len(), 1);
         assert_eq!(store.read_with(cx, |s, _| s.rating_of("a1")), None);
+    }
+
+    /// Every rating change of one answer goes out in the order it was made:
+    /// a thumb after Remove Rating waits for the removal to land.
+    #[gpui_kit::test]
+    fn a_thumb_waits_for_a_removal_on_its_way(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let mut rated = message("a1", "assistant", "a");
+        rated.rating = Some(1);
+        daemon.returns::<methods::ChatsGet>(chat("c1", vec![message("u1", "user", "q"), rated]));
+        let held = daemon.hold::<methods::TurnsUnrate>();
+        daemon.returns::<methods::TurnsUnrate>(RatedResult { rated: false });
+        daemon.returns::<methods::TurnsRate>(RatedResult { rated: true });
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| {
+            s.unrate("a1", cx);
+            s.rate("a1", -1, None, cx);
+        });
+        cx.run_until_parked();
+        assert!(
+            daemon.calls::<methods::TurnsRate>().is_empty(),
+            "sent before the removal landed"
+        );
+        held.release();
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::TurnsRate>().len(), 1);
+        assert_eq!(store.read_with(cx, |s, _| s.rating_of("a1")), Some(-1));
+    }
+
+    /// Two refused changes of one answer go back to its last confirmed
+    /// rating, never to the other refused one.
+    #[gpui_kit::test]
+    fn two_refused_ratings_go_back_to_the_confirmed_one(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(chat(
+            "c1",
+            vec![message("u1", "user", "q"), message("a1", "assistant", "a")],
+        ));
+        let refused = || Err(conduit_daemon::protocol::error("server.error", "refused"));
+        daemon.once::<methods::TurnsRate>(refused());
+        daemon.once::<methods::TurnsRate>(refused());
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| {
+            s.rate("a1", 1, None, cx);
+            s.rate("a1", -1, None, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(store.read_with(cx, |s, _| s.rating_of("a1")), None);
+    }
+
+    /// Regenerating one answer of a comparison keeps the other answers in
+    /// their columns, before its first words and as they come.
+    #[gpui_kit::test]
+    fn a_regenerating_column_keeps_the_others_shown(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let mut answer = message("a0", "assistant", "a0 text");
+        answer.blocks = vec![MessageBlockDto {
+            markdown: Some("a0 text".into()),
+            ..empty_block(MessageBlockKind::Text)
+        }];
+        answer.comparison = vec![
+            conduit_protocol::ComparisonSlotDto {
+                index: 0,
+                answer_ids: vec!["a0".into()],
+                model: Some("m".into()),
+            },
+            conduit_protocol::ComparisonSlotDto {
+                index: 1,
+                answer_ids: vec!["b0".into()],
+                model: Some("n".into()),
+            },
+        ];
+        answer.sibling_ids = vec!["a0".into(), "b0".into()];
+        answer.versions = vec![column_version("b0", 1, "n")];
+        daemon.returns::<methods::ChatsGet>(chat("c1", vec![message("u1", "user", "q"), answer]));
+        let _held = daemon.hold::<methods::TurnsRegenerate>();
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| s.regenerate("a0", None, cx));
+        let shown = |store: &Entity<ChatStore>, cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| {
+                s.item(Row::Live)
+                    .map(|i| {
+                        i.columns
+                            .iter()
+                            .map(|c| c.answer_id.clone())
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default()
+            })
+        };
+        let before = shown(&store, cx);
+        assert!(
+            before.contains(&"b0".to_string()),
+            "before its words: {before:?}"
+        );
+        store.update(cx, |s, cx| {
+            s.on_event(&turn_started("a0", &[]), cx);
+            s.on_event(
+                &Event::TurnDelta(TurnDelta {
+                    chat_id: "c1".into(),
+                    message_id: "a0".into(),
+                    text: "New words".into(),
+                    reasoning: None,
+                }),
+                cx,
+            );
+        });
+        let during = shown(&store, cx);
+        assert!(
+            during.contains(&"b0".to_string()),
+            "as it streams: {during:?}"
+        );
     }
 
     /// Stop This Response names its one answer; Stop names none.

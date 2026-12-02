@@ -2145,5 +2145,6 @@
   "desktopRemoveRating": "移除評分",
   "desktopMultiModelTabs": "以分頁標籤顯示多個模型的回答",
   "desktopMultiModelTabsDescription": "每次顯示一個模型的回答，放在以模型命名的分頁標籤中，而不是並排顯示。",
-  "desktopRateThisAnswer": "評價這個回答…"
+  "desktopRateThisAnswer": "評價這個回答…",
+  "desktopRatingLoadFailed": "無法載入這個回答的評分。"
 }

@@ -2145,5 +2145,6 @@
   "desktopRemoveRating": "Usuń ocenę",
   "desktopMultiModelTabs": "Odpowiedzi wielu modeli w kartach",
   "desktopMultiModelTabsDescription": "Pokazuje odpowiedź jednego modelu naraz, w kartach z nazwą modelu, zamiast obok siebie.",
-  "desktopRateThisAnswer": "Oceń tę odpowiedź…"
+  "desktopRateThisAnswer": "Oceń tę odpowiedź…",
+  "desktopRatingLoadFailed": "Nie udało się wczytać oceny tej odpowiedzi."
 }

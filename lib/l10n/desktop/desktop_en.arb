@@ -7370,5 +7370,9 @@
   "desktopRateThisAnswer": "Rate This Answer…",
   "@desktopRateThisAnswer": {
     "description": "An answer's More menu, beside Good Answer and Bad Answer: opens the rating sheet (score, reason and comment)."
+  },
+  "desktopRatingLoadFailed": "Couldn’t load this answer’s rating.",
+  "@desktopRatingLoadFailed": {
+    "description": "In the rating sheet, when the answer's saved rating could not be read; shown with Try Again, which reads it again. Save and Remove Rating wait until a read succeeds."
   }
 }

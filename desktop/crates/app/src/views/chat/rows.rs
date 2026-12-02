@@ -602,6 +602,9 @@ pub struct AssistantRow {
     compare_width: Rc<std::cell::Cell<Option<f32>>>,
     /// The tab chosen, by answer id, while the columns are tabs.
     compare_tab: Option<String>,
+    /// The one column shown while they are tabs (by its place); the others
+    /// keep what they have released and do not hold the row's end back.
+    compare_shown: Option<usize>,
     /// The columns are tabs and the one shown is not the answer the chat
     /// goes on from: the row's own actions (which act on that answer) wait
     /// for its tab.
@@ -696,6 +699,7 @@ impl AssistantRow {
             column_of: None,
             compare_width: Rc::default(),
             compare_tab: None,
+            compare_shown: None,
             tab_off_current: false,
             embeds: HashMap::new(),
             places: HashMap::new(),
@@ -900,7 +904,9 @@ impl AssistantRow {
             && self
                 .compare
                 .iter()
-                .all(|(_, column)| column.read(cx).text_out(cx))
+                .enumerate()
+                .filter(|(i, _)| self.compare_shown.is_none_or(|shown| shown == *i))
+                .all(|(_, (_, column))| column.read(cx).text_out(cx))
     }
 
     /// The newest answer, just finished, whose suggestions may still come
@@ -1223,13 +1229,41 @@ impl AssistantRow {
             .into_any_element()
     }
 
+    /// How a Compare Models answer's columns are laid out now: as tabs (and
+    /// which one is chosen), or side by side. Decided before the row's own
+    /// actions, which show only on the current answer's tab.
+    fn compare_layout(&mut self, item: &RowItem) -> (bool, usize) {
+        let count = item.columns.len();
+        let tabs = self.flags.interface.multi_model_tabs
+            || self
+                .compare_width
+                .get()
+                .is_some_and(|w| !compare_columns_fit(count, w));
+        // The tab chosen here, else the answer the chat goes on from.
+        let chosen = self
+            .compare_tab
+            .as_ref()
+            .and_then(|id| item.columns.iter().position(|c| &c.answer_id == id))
+            .or_else(|| item.columns.iter().position(|c| c.current))
+            .unwrap_or(0);
+        self.tab_off_current = tabs && item.columns.get(chosen).is_some_and(|c| !c.current);
+        self.compare_shown = tabs.then_some(chosen);
+        (tabs, chosen)
+    }
+
     /// A Compare Models answer's columns: each model's answer in a view of
     /// its own (so its text, disclosures and pace are its own). Side by
     /// side, a hairline between them, while each has room
     /// ([`COMPARE_COLUMN_MIN`]); otherwise, or when Settings › Interface
     /// says so (Open WebUI's "Display Multi-model Responses in Tabs"), one
     /// at a time under tabs named by model.
-    fn columns(&mut self, item: &RowItem, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn columns(
+        &mut self,
+        item: &RowItem,
+        (tabs, chosen): (bool, usize),
+        current_actions: Option<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let r = cx.conduit().roles;
         let mut next = vec![];
         for col in &item.columns {
@@ -1275,9 +1309,6 @@ impl AssistantRow {
         }
         self.compare = next;
         let count = self.compare.len();
-        let width = self.compare_width.get();
-        let tabs = self.flags.interface.multi_model_tabs
-            || width.is_some_and(|w| !compare_columns_fit(count, w));
         // The room the columns have, measured as they are drawn: a window
         // made narrow enough turns them into tabs, and back.
         let measure = {
@@ -1301,27 +1332,7 @@ impl AssistantRow {
         };
         let group = SharedString::from(cx.l10n().chat_compare_models_action());
         let body = if tabs {
-            // The tab chosen here, else the answer the chat goes on from.
-            let chosen = self
-                .compare_tab
-                .as_ref()
-                .and_then(|id| item.columns.iter().position(|c| &c.answer_id == id))
-                .or_else(|| item.columns.iter().position(|c| c.current))
-                .unwrap_or(0);
             let ids: Vec<String> = item.columns.iter().map(|c| c.answer_id.clone()).collect();
-            // A column behind another tab holds no words back: its text shows
-            // whole when it is chosen, and the row's end does not wait on it.
-            for (i, (_, view)) in self.compare.iter().enumerate() {
-                if i != chosen {
-                    view.update(cx, |row, cx| {
-                        if !row.paces.is_empty() {
-                            row.paces.clear();
-                            cx.notify();
-                        }
-                    });
-                }
-            }
-            self.tab_off_current = item.columns.get(chosen).is_some_and(|c| !c.current);
             let row = cx.entity().downgrade();
             let choose: conduit_components::views::kit::SelectHandler = Rc::new(move |i, _, cx| {
                 let id = ids.get(i).cloned();
@@ -1391,18 +1402,33 @@ impl AssistantRow {
                 })
                 .into_any_element()
         } else {
-            self.tab_off_current = false;
+            // The row's own actions (they act on the answer the chat goes on
+            // from) sit under that answer, in its column: every column's
+            // actions are its own, and Tab reaches them column by column.
+            let mut current_actions = current_actions;
+            let mut cols = Vec::with_capacity(self.compare.len());
+            for (i, (_, view)) in self.compare.iter().enumerate() {
+                let current = item.columns.get(i).is_some_and(|c| c.current);
+                cols.push(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .when(i > 0, |d| d.pl(px(14.)).border_l_1().border_color(r.border))
+                        .child(view.clone())
+                        .children(if current {
+                            current_actions.take()
+                        } else {
+                            None
+                        }),
+                );
+            }
             div()
                 .w_full()
                 .flex()
                 .gap(px(14.))
-                .children(self.compare.iter().enumerate().map(|(i, (_, view))| {
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .when(i > 0, |d| d.pl(px(14.)).border_l_1().border_color(r.border))
-                        .child(view.clone())
-                }))
+                .children(cols)
                 .into_any_element()
         };
         div()
@@ -1492,7 +1518,7 @@ impl AssistantRow {
                     .on_click(Rc::new(move |_, _, cx| {
                         if let Some(to) = &to {
                             let _ = store.update(cx, |s, cx| {
-                                s.set_current(to, Some(&message), cx).detach();
+                                s.choose_version(&message, to, cx);
                             });
                         }
                     }))
@@ -1736,9 +1762,12 @@ impl AssistantRow {
             }
         }
         let mut body: Vec<AnyElement> = group_activity(parts);
-        if !leaving && item.columns.len() > 1 {
-            body = vec![self.columns(&item, window, cx)];
-        }
+        // A comparison's columns are built once the row's own actions are,
+        // which go into the current answer's column.
+        let compare_layout = (!leaving && item.columns.len() > 1).then(|| {
+            body.clear();
+            self.compare_layout(&item)
+        });
         // A regenerate's old answer dims while the new one is on its way.
         let dim = if leaving {
             0.35
@@ -2065,7 +2094,20 @@ impl AssistantRow {
             .then(|| item.queued.clone())
             .flatten()
             .map(|q| self.queued_banner(&key, &q, &t, cx));
-        let actions = if queued.is_some() { None } else { actions };
+        let mut actions = if queued.is_some() { None } else { actions };
+        if let Some(layout) = compare_layout {
+            let in_column = if layout.0 {
+                None
+            } else {
+                actions.take().map(IntoElement::into_any_element)
+            };
+            let columns = self.columns(&item, layout, in_column, cx);
+            body = vec![if dim < 1. {
+                div().opacity(dim).child(columns).into_any_element()
+            } else {
+                columns
+            }];
+        }
         let measure = self.suggestions_height.clone();
         if follow_ups.is_none() {
             measure.set(px(0.));
@@ -3700,9 +3742,8 @@ mod embed_tests {
         }]
     }
 
-    /// A comparison shown as tabs: a column behind another tab drops the
-    /// words it was still releasing (they show whole when it is chosen),
-    /// so the row no longer counts as writing because of it.
+    /// A comparison shown as tabs: a column behind another tab keeps what
+    /// it released, and the row does not count as writing because of it.
     #[gpui_kit::test]
     fn a_column_behind_another_tab_holds_no_words_back(cx: &mut TestAppContext) {
         cx.update(crate::views::test_globals);
@@ -3732,9 +3773,10 @@ mod embed_tests {
         flags.interface.multi_model_tabs = true;
         let vcx = cx.add_empty_window();
         let row = vcx.update(|_, cx| cx.new(|_| AssistantRow::new(host, item.clone(), flags)));
-        vcx.update(|window, cx| {
+        vcx.update(|_, cx| {
             row.update(cx, |r, cx| {
-                r.columns(&item, window, cx);
+                let layout = r.compare_layout(&item);
+                r.columns(&item, layout, None, cx);
             })
         });
         let hidden = row.read_with(vcx, |r, _| r.compare[1].1.clone());
@@ -3744,12 +3786,18 @@ mod embed_tests {
                 super::super::pace::Pace::new("Still writing", 1, Instant::now()),
             );
         });
-        vcx.update(|window, cx| {
+        vcx.update(|_, cx| {
             row.update(cx, |r, cx| {
-                r.columns(&item, window, cx);
+                let layout = r.compare_layout(&item);
+                r.columns(&item, layout, None, cx);
             })
         });
         assert!(row.read_with(vcx, |r, cx| r.text_out(cx)));
+        // What it had released stays released for when its tab comes back.
+        assert!(
+            hidden.read_with(vcx, |r, _| r.paces.contains_key(&0)),
+            "the hidden column lost its released words"
+        );
     }
 
     /// Edit again (↑ in the empty message box, or the Edit button) while

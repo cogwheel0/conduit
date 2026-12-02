@@ -2145,5 +2145,6 @@
   "desktopRemoveRating": "Bewertung entfernen",
   "desktopMultiModelTabs": "Antworten mehrerer Modelle in Tabs",
   "desktopMultiModelTabsDescription": "Zeigt die Antwort eines Modells nach der anderen, unter Tabs mit dem Namen des Modells, statt nebeneinander.",
-  "desktopRateThisAnswer": "Diese Antwort bewerten…"
+  "desktopRateThisAnswer": "Diese Antwort bewerten…",
+  "desktopRatingLoadFailed": "Die Bewertung dieser Antwort konnte nicht geladen werden."
 }

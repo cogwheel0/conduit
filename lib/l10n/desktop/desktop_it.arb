@@ -2145,5 +2145,6 @@
   "desktopRemoveRating": "Rimuovi valutazione",
   "desktopMultiModelTabs": "Risposte di più modelli in schede",
   "desktopMultiModelTabsDescription": "Mostra la risposta di un modello alla volta, in schede con il nome del modello, invece che affiancate.",
-  "desktopRateThisAnswer": "Valuta questa risposta…"
+  "desktopRateThisAnswer": "Valuta questa risposta…",
+  "desktopRatingLoadFailed": "Impossibile caricare la valutazione di questa risposta."
 }

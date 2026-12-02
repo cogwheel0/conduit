@@ -2145,5 +2145,6 @@
   "desktopRemoveRating": "Beoordeling verwijderen",
   "desktopMultiModelTabs": "Antwoorden van meerdere modellen in tabbladen",
   "desktopMultiModelTabsDescription": "Toont één antwoord tegelijk, onder tabbladen met de naam van elk model, in plaats van naast elkaar.",
-  "desktopRateThisAnswer": "Dit antwoord beoordelen…"
+  "desktopRateThisAnswer": "Dit antwoord beoordelen…",
+  "desktopRatingLoadFailed": "De beoordeling van dit antwoord kon niet worden geladen."
 }

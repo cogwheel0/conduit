@@ -2145,5 +2145,6 @@
   "desktopRemoveRating": "評価を削除",
   "desktopMultiModelTabs": "複数モデルの回答をタブで表示",
   "desktopMultiModelTabsDescription": "回答を横に並べず、モデル名のタブで1つずつ表示します。",
-  "desktopRateThisAnswer": "この回答を評価…"
+  "desktopRateThisAnswer": "この回答を評価…",
+  "desktopRatingLoadFailed": "この回答の評価を読み込めませんでした。"
 }

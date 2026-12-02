@@ -2145,5 +2145,6 @@
   "desktopRemoveRating": "Odebrat hodnocení",
   "desktopMultiModelTabs": "Odpovědi více modelů v kartách",
   "desktopMultiModelTabsDescription": "Zobrazí vždy odpověď jednoho modelu, na kartách pojmenovaných podle modelu, místo vedle sebe.",
-  "desktopRateThisAnswer": "Ohodnotit tuto odpověď…"
+  "desktopRateThisAnswer": "Ohodnotit tuto odpověď…",
+  "desktopRatingLoadFailed": "Hodnocení této odpovědi se nepodařilo načíst."
 }

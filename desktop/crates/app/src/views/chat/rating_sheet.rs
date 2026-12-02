@@ -30,9 +30,10 @@ use gpui_kit::{
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::chat::ChatStore;
+use crate::views::forms;
 
 pub const WIDTH: f32 = 460.;
-pub const HEIGHT: f32 = 470.;
+pub const HEIGHT: f32 = 450.;
 
 /// Open WebUI's reasons for a good answer, by key.
 pub const GOOD_REASONS: &[&str] = &[
@@ -145,6 +146,10 @@ pub struct RatingSheet {
     /// What the user chose or typed here, field by field: the server's
     /// rating, read late, fills only the others.
     edited: Edited,
+    /// The last read of the server's rating failed: said, with Try Again.
+    pub load_failed: bool,
+    /// Reads asked (the failure is heard again for each).
+    reads: u64,
     /// The comment is being set from the server's rating, not typed.
     filling: bool,
     focus: FocusHandle,
@@ -193,32 +198,11 @@ impl RatingSheet {
                 }
             }),
         ];
-        // What the server holds, read once a thumb still being saved has
-        // landed: never less than what the chat shows.
-        let pending = store
-            .read_with(cx, |s, _| s.rating_save(&message_id))
-            .ok()
-            .flatten();
-        let (reader, id) = (store.clone(), message_id.clone());
-        cx.spawn_in(window, async move |this, cx| {
-            if let Some(pending) = pending {
-                let _ = pending.await;
-            }
-            let Ok(read) = reader.read_with(cx, |s, _| s.feedback(&id)) else {
-                return;
-            };
-            let result = read.await;
-            let _ = this.update_in(cx, |s: &mut Self, window, cx| match result {
-                Ok(saved) => s.adopt(saved, window, cx),
-                Err(e) => log::warn!("turns.feedback: {e}"),
-            });
-        })
-        .detach();
         // Focus starts in the sheet, so Tab, the arrows and Esc reach it at
         // once.
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        Self {
+        let mut sheet = Self {
             store,
             message_id,
             account,
@@ -229,11 +213,58 @@ impl RatingSheet {
             reason: None,
             comment,
             loaded: false,
+            load_failed: false,
+            reads: 0,
             edited: Edited::default(),
             filling: false,
             focus,
             _subscriptions: subscriptions,
-        }
+        };
+        sheet.read_saved(window, cx);
+        sheet
+    }
+
+    /// Reads what the server holds, once a thumb still being saved has
+    /// landed: never less than what the chat shows.
+    fn read_saved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reads += 1;
+        let round = self.reads;
+        let pending = self
+            .store
+            .read_with(cx, |s, _| s.rating_save(&self.message_id))
+            .ok()
+            .flatten();
+        let (reader, id) = (self.store.clone(), self.message_id.clone());
+        cx.spawn_in(window, async move |this, cx| {
+            if let Some(pending) = pending {
+                let _ = pending.await;
+            }
+            let Ok(read) = reader.read_with(cx, |s, _| s.feedback(&id)) else {
+                return;
+            };
+            let result = read.await;
+            let _ = this.update_in(cx, |s: &mut Self, window, cx| {
+                if s.reads != round {
+                    return;
+                }
+                match result {
+                    Ok(saved) => s.adopt(saved, window, cx),
+                    Err(e) => {
+                        log::warn!("turns.feedback: {e}");
+                        s.load_failed = true;
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Try Again: reads the server's rating again.
+    pub fn read_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_failed = false;
+        cx.notify();
+        self.read_saved(window, cx);
     }
 
     fn same_account(&self, cx: &App) -> bool {
@@ -256,6 +287,7 @@ impl RatingSheet {
         let server_rating = saved.rating.filter(|r| *r == 1 || *r == -1);
         self.rated = server_rating.is_some();
         self.loaded = true;
+        self.load_failed = false;
         if !self.edited.rating {
             self.rating = server_rating;
         }
@@ -306,6 +338,9 @@ impl RatingSheet {
 
     pub fn set_score(&mut self, score: i64, cx: &mut Context<Self>) {
         if self.rating.is_some_and(|r| score_fits(score, r)) {
+            // A score is said with the thumb that allows it: it chooses that
+            // thumb too, which the server's rating, read late, keeps.
+            self.edited.rating = true;
             self.edited.score = true;
             self.score = Some(score);
             cx.notify();
@@ -431,8 +466,8 @@ type Pick<T> = Rc<dyn Fn(T, &mut Window, &mut App)>;
 
 /// A radio group of `values` (one per option, in order), its options drawn
 /// by `option`: one key-view stop, whose arrows choose among the options
-/// that can be chosen (stopping at the ends of that range), and Space
-/// chooses the stop when nothing is chosen yet.
+/// that can be chosen (stopping at the ends of that range); with nothing
+/// chosen yet, the stop is the first option that can be.
 #[allow(clippy::too_many_arguments)]
 fn radio_row<T: Clone + PartialEq + 'static>(
     id: &'static str,
@@ -476,16 +511,9 @@ fn radio_row<T: Clone + PartialEq + 'static>(
             }
         }) as conduit_components::views::kit::SelectHandler
     };
-    let first = values[stop].clone();
-    let none_chosen = on.is_none();
+    // Space on the focused option is its own click (GPUI's key-up press),
+    // as for any button: one choice, never two.
     row.radio_group(at, open.len(), Some(step), cx)
-        .on_key_down(move |e: &gpui_kit::KeyDownEvent, window, cx| {
-            let k = &e.keystroke;
-            if none_chosen && k.key == "space" && !k.modifiers.modified() {
-                pick(first.clone(), window, cx);
-                cx.stop_propagation();
-            }
-        })
         .into_any_element()
 }
 
@@ -660,8 +688,33 @@ impl Render for RatingSheet {
                 div()
                     .id("rating-comment")
                     .aria_label(SharedString::from(l10n.desktop_rating_comment()))
-                    .child(Textarea::new(&self.comment)),
-            );
+                    .child(
+                        Textarea::new(&self.comment)
+                            .aria_label(SharedString::from(l10n.desktop_rating_comment())),
+                    ),
+            )
+            .when(self.load_failed, |d| {
+                let s = weak.clone();
+                d.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.))
+                        .child(forms::form_error_answered(
+                            "rating-load-failed",
+                            l10n.desktop_rating_load_failed(),
+                            self.reads,
+                            cx,
+                        ))
+                        .child(div().flex().child(
+                            Button::new("rating-try-again", l10n.desktop_try_again()).on_click(
+                                Rc::new(move |_, window, cx| {
+                                    let _ = s.update(cx, |s, cx| s.read_again(window, cx));
+                                }),
+                            ),
+                        )),
+                )
+            });
 
         let button = |id: &'static str, b: Button| {
             div()
@@ -902,6 +955,55 @@ mod tests {
             assert_eq!(s.comment.read(cx).value(), "Old words");
             assert!(s.rated);
         });
+    }
+
+    /// A read that fails says so and offers Try Again, which reads again;
+    /// Save waits until a read succeeds.
+    #[gpui_kit::test]
+    fn a_failed_read_is_told_and_read_again(cx: &mut TestAppContext) {
+        let (daemon, _, _store, sheet, vcx) = bench(cx, Some(1), |d| {
+            d.once::<methods::TurnsFeedback>(Err(conduit_daemon::protocol::error(
+                "server.error",
+                "down",
+            )));
+            d.returns::<methods::TurnsFeedback>(saved(1, 9, "other", "Old words"));
+        });
+        sheet.read_with(vcx, |s, _| {
+            assert!(s.load_failed);
+            assert!(!s.can_save());
+        });
+        sheet.update_in(vcx, |s, window, cx| s.read_again(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::TurnsFeedback>().len(), 2);
+        sheet.read_with(vcx, |s, _| {
+            assert!(!s.load_failed);
+            assert!(s.can_save());
+            assert_eq!(s.score, Some(9));
+        });
+    }
+
+    /// A score chosen before the saved rating arrives stays with the thumb
+    /// that allowed it, whatever thumb the server holds.
+    #[gpui_kit::test]
+    fn a_score_chosen_first_keeps_its_thumb(cx: &mut TestAppContext) {
+        let held = std::cell::RefCell::new(None);
+        let (daemon, _, _store, sheet, vcx) = bench(cx, Some(1), |d| {
+            *held.borrow_mut() = Some(d.hold::<methods::TurnsFeedback>());
+            d.returns::<methods::TurnsFeedback>(saved(-1, 3, "too_verbose", "Old words"));
+        });
+        sheet.update(vcx, |s, cx| s.set_score(8, cx));
+        held.take().unwrap().release();
+        vcx.run_until_parked();
+        sheet.update(vcx, |s, cx| {
+            assert_eq!(s.rating, Some(1));
+            assert_eq!(s.score, Some(8));
+            assert_eq!(s.reason, None);
+            s.save(cx);
+        });
+        vcx.run_until_parked();
+        let sent = &daemon.calls::<methods::TurnsRate>()[0];
+        assert_eq!(sent["rating"], 1);
+        assert_eq!(sent["details"]["score"], 8);
     }
 
     /// Save waits for the saved rating: before it arrives (or if it never

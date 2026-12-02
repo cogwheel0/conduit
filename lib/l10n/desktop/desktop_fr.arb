@@ -2145,5 +2145,6 @@
   "desktopRemoveRating": "Retirer l’évaluation",
   "desktopMultiModelTabs": "Réponses multi-modèles dans des onglets",
   "desktopMultiModelTabsDescription": "Affiche la réponse d’un seul modèle à la fois, sous des onglets portant le nom de chaque modèle, plutôt que côte à côte.",
-  "desktopRateThisAnswer": "Évaluer cette réponse…"
+  "desktopRateThisAnswer": "Évaluer cette réponse…",
+  "desktopRatingLoadFailed": "Impossible de charger l’évaluation de cette réponse."
 }

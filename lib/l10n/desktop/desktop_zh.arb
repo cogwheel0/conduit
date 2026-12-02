@@ -2145,5 +2145,6 @@
   "desktopRemoveRating": "移除评分",
   "desktopMultiModelTabs": "以标签页显示多个模型的回答",
   "desktopMultiModelTabsDescription": "每次显示一个模型的回答，放在以模型命名的标签页中，而不是并排显示。",
-  "desktopRateThisAnswer": "评价这个回答…"
+  "desktopRateThisAnswer": "评价这个回答…",
+  "desktopRatingLoadFailed": "无法加载这个回答的评分。"
 }

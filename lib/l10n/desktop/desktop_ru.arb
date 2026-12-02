@@ -2145,5 +2145,6 @@
   "desktopRemoveRating": "Удалить оценку",
   "desktopMultiModelTabs": "Ответы нескольких моделей во вкладках",
   "desktopMultiModelTabsDescription": "Показывает ответ одной модели за раз, во вкладках с названием модели, а не рядом.",
-  "desktopRateThisAnswer": "Оценить этот ответ…"
+  "desktopRateThisAnswer": "Оценить этот ответ…",
+  "desktopRatingLoadFailed": "Не удалось загрузить оценку этого ответа."
 }
