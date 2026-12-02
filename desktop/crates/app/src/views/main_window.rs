@@ -361,7 +361,7 @@ impl MainWindow {
         cx.defer(move |cx| {
             store.update(cx, |c, cx| {
                 c.set_mention(None, cx);
-                c.set_compare_with(None, cx);
+                c.clear_compare(cx);
                 c.select_model(&id, cx)
             })
         });
@@ -1692,7 +1692,7 @@ mod chat_menu_tests {
             serde_json::from_value(serde_json::json!({"id": "wren", "name": "Wren"})).unwrap();
         composer.update(vcx, |c, cx| {
             c.set_mention(Some(other.clone()), cx);
-            c.set_compare_with(Some(other), cx);
+            c.toggle_compare_with(other, cx);
         });
         main.update_in(vcx, |m, window, cx| {
             window.dispatch_action(
@@ -1720,7 +1720,7 @@ mod chat_menu_tests {
         assert!(pick.get("chatId").is_none_or(|c| c.is_null()), "{pick}");
         composer.read_with(vcx, |c, _| {
             assert!(c.mention.is_none(), "the @ model would answer instead");
-            assert!(c.compare_with.is_none(), "a comparison would answer too");
+            assert!(c.compare_with.is_empty(), "a comparison would answer too");
         });
     }
 

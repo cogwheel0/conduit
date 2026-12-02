@@ -297,8 +297,8 @@ pub struct OneShot {
     /// The message's `@`/`$` mentions, so its text comes back with them
     /// ([`OneShot::with_mentions`]).
     pub mentions: Vec<ComposerMentionDto>,
-    /// Compare Models' second model.
-    pub compare_with: Option<ModelSummary>,
+    /// Compare Models' other models.
+    pub compare_with: Vec<ModelSummary>,
     /// The draft's recordings the message took with it (a dictation hold):
     /// kept if it is refused.
     pub recordings: Option<u64>,
@@ -365,7 +365,11 @@ impl OneShot {
             },
             mention: later.mention.or(first.mention),
             mentions,
-            compare_with: later.compare_with.or(first.compare_with),
+            compare_with: if later.compare_with.is_empty() {
+                first.compare_with
+            } else {
+                later.compare_with
+            },
             recordings: later.recordings.or(first.recordings),
         };
         (text, merged)
@@ -661,9 +665,9 @@ pub struct ComposerStore {
     filters_touched: bool,
     /// `@`: the model for the next message only.
     pub mention: Option<ModelSummary>,
-    /// Compare Models: the second model to answer the next message, beside
-    /// the one it goes to.
-    pub compare_with: Option<ModelSummary>,
+    /// Compare Models: the other models to answer the next message, beside
+    /// the one it goes to, in the order they were chosen.
+    pub compare_with: Vec<ModelSummary>,
     /// `#`: knowledge bases for the next message.
     pub knowledge: Vec<KnowledgeSummary>,
     /// `#` notes and knowledge files, and web pages: context for the next
@@ -835,7 +839,7 @@ impl ComposerStore {
             filter_ids: BTreeSet::new(),
             filters_touched: false,
             mention: None,
-            compare_with: None,
+            compare_with: vec![],
             knowledge: vec![],
             context: vec![],
             draft_params: serde_json::Value::Null,
@@ -1157,7 +1161,7 @@ impl ComposerStore {
         self.set_mention(None, cx);
         // A coding agent answers alone (the list may not offer it, so
         // `select_model` cannot tell).
-        self.compare_with = None;
+        self.compare_with.clear();
         self.select_model(id, cx);
     }
 
@@ -1503,7 +1507,7 @@ impl ComposerStore {
             .and_then(|list| find_model(list, id))
             .is_some_and(|m| m.agent.is_some())
         {
-            self.compare_with = None;
+            self.compare_with.clear();
         }
         // Shown at once; the daemon's answer replaces it.
         if let Some(list) = &mut self.models {
@@ -3069,22 +3073,54 @@ impl ComposerStore {
             code_interpreter: self.code_interpreter,
             file_ids: self.file_ids(),
             // Never beside a coding agent, which answers alone.
-            compare_models: match (&self.compare_with, self.next_model()) {
-                (Some(other), Some(first))
-                    if other.id != first.id && first.agent.is_none() && other.agent.is_none() =>
-                {
-                    vec![first.id.clone(), other.id.clone()]
-                }
-                _ => vec![],
-            },
+            compare_models: self.compare_models(),
         }
     }
 
+    /// Compare Models: the models the next message goes to, the one it goes
+    /// to first, each once; none unless at least two answer. Never beside a
+    /// coding agent, which answers alone.
+    fn compare_models(&self) -> Vec<String> {
+        let Some(first) = self.next_model() else {
+            return vec![];
+        };
+        if first.agent.is_some() || self.compare_with.iter().any(|m| m.agent.is_some()) {
+            return vec![];
+        }
+        let mut ids = vec![first.id.clone()];
+        for m in &self.compare_with {
+            if !ids.contains(&m.id) {
+                ids.push(m.id.clone());
+            }
+        }
+        if ids.len() < 2 { vec![] } else { ids }
+    }
+
     /// Compare Models: the next message is also answered by `model`, side by
-    /// side (`None`: by the one model only).
-    pub fn set_compare_with(&mut self, model: Option<ModelSummary>, cx: &mut Context<Self>) {
-        if self.compare_with != model {
-            self.compare_with = model;
+    /// side with the others chosen; chosen again, it no longer is.
+    pub fn toggle_compare_with(&mut self, model: ModelSummary, cx: &mut Context<Self>) {
+        match self.compare_with.iter().position(|m| m.id == model.id) {
+            Some(at) => {
+                self.compare_with.remove(at);
+            }
+            None => self.compare_with.push(model),
+        }
+        cx.notify();
+    }
+
+    /// Compare Models: `id` no longer answers the next message.
+    pub fn remove_compare_with(&mut self, id: &str, cx: &mut Context<Self>) {
+        let before = self.compare_with.len();
+        self.compare_with.retain(|m| m.id != id);
+        if self.compare_with.len() != before {
+            cx.notify();
+        }
+    }
+
+    /// Compare Models: the next message goes to its one model only.
+    pub fn clear_compare(&mut self, cx: &mut Context<Self>) {
+        if !self.compare_with.is_empty() {
+            self.compare_with.clear();
             cx.notify();
         }
     }
@@ -3209,7 +3245,7 @@ impl ComposerStore {
     /// attachments.
     pub fn clear_message(&mut self, cx: &mut Context<Self>) {
         self.mention = None;
-        self.compare_with = None;
+        self.compare_with.clear();
         self.knowledge.clear();
         self.context.clear();
         self.attachments.clear();
@@ -3629,7 +3665,7 @@ impl ComposerStore {
         if self.mention.is_none() {
             self.mention = used.mention;
         }
-        if self.compare_with.is_none() {
+        if self.compare_with.is_empty() {
             self.compare_with = used.compare_with;
         }
         self.release_held(cx);
@@ -3728,7 +3764,7 @@ impl ComposerStore {
         self.searched = [None, None, None, None, None];
         self.attachments.clear();
         self.mention = None;
-        self.compare_with = None;
+        self.compare_with.clear();
         self.knowledge.clear();
         self.context.clear();
         self.tool_ids.clear();
@@ -5440,11 +5476,11 @@ mod tests {
         // agent this list does not offer.
         store.update(cx, |s, cx| {
             s.set_mention(Some(model("k", "Kestrel")), cx);
-            s.set_compare_with(Some(model("b", "B")), cx);
+            s.toggle_compare_with(model("b", "B"), cx);
         });
         store.update(cx, |s, cx| s.switch_to_chat_agent(agent, cx));
         store.read_with(cx, |s, _| {
-            assert!(s.compare_with.is_none(), "the comparison outlived Switch");
+            assert!(s.compare_with.is_empty(), "the comparison outlived Switch");
         });
         cx.run_until_parked();
         let picks = daemon.calls::<methods::ModelsSelect>();
@@ -6408,10 +6444,10 @@ mod tests {
         store.update(cx, |s, cx| {
             // A comparison prepared with the regular model goes with it: a
             // coding agent answers alone.
-            s.set_compare_with(Some(model("b", "B")), cx);
+            s.toggle_compare_with(model("b", "B"), cx);
             s.select_model(agent, cx);
             assert!(
-                s.compare_with.is_none(),
+                s.compare_with.is_empty(),
                 "the comparison outlived the agent"
             );
         });
@@ -6427,7 +6463,7 @@ mod tests {
         cx.run_until_parked();
         // None is sent beside an agent, whatever is prepared.
         store.update(cx, |s, cx| {
-            s.set_compare_with(Some(model("b", "B")), cx);
+            s.toggle_compare_with(model("b", "B"), cx);
             assert!(s.take_turn(vec![], cx).compare_models.is_empty());
         });
     }
@@ -6656,7 +6692,7 @@ mod tests {
         store.update(cx, |s, cx| s.refresh_models(cx));
         cx.run_until_parked();
         store.update(cx, |s, cx| {
-            s.set_compare_with(Some(model("b", "B")), cx);
+            s.toggle_compare_with(model("b", "B"), cx);
             let used = s.one_shot();
             let turn = s.take_turn(vec![], cx);
             assert_eq!(turn.compare_models, ["a", "b"]);
@@ -6667,13 +6703,72 @@ mod tests {
                     .compare_models
                     .is_empty()
             );
-            assert!(s.compare_with.is_none());
+            assert!(s.compare_with.is_empty());
             // Not sent: given back with the rest.
             assert!(s.give_back(used, cx));
-            assert_eq!(s.compare_with.as_ref().map(|m| m.id.as_str()), Some("b"));
+            assert_eq!(
+                s.compare_with
+                    .iter()
+                    .map(|m| m.id.as_str())
+                    .collect::<Vec<_>>(),
+                ["b"]
+            );
             // A new draft starts without it.
             s.start_over(cx);
-            assert!(s.compare_with.is_none());
+            assert!(s.compare_with.is_empty());
+        });
+    }
+
+    /// Compare Models takes any number of models: each one chosen answers
+    /// beside the one the message goes to, in the order chosen, and one
+    /// chosen again no longer does.
+    #[gpui_kit::test]
+    fn a_comparison_goes_to_every_model_chosen(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ModelsList>(ModelList {
+            models: vec![
+                model("a", "A"),
+                model("b", "B"),
+                model("c", "C"),
+                model("d", "D"),
+            ],
+            selected_id: Some("a".into()),
+            ..Default::default()
+        });
+        daemon.returns::<methods::ComposerOptions>(ComposerOptions::default());
+        let store = store(&daemon, Arc::default(), cx);
+        store.update(cx, |s, cx| s.refresh_models(cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            s.toggle_compare_with(model("c", "C"), cx);
+            s.toggle_compare_with(model("b", "B"), cx);
+            s.toggle_compare_with(model("d", "D"), cx);
+            s.toggle_compare_with(model("d", "D"), cx);
+            assert_eq!(s.take_turn(vec![], cx).compare_models, ["a", "c", "b"]);
+        });
+    }
+
+    /// The model the message goes to, chosen to compare with as well, is
+    /// asked once; with nothing else chosen there is no comparison.
+    #[gpui_kit::test]
+    fn the_first_model_is_compared_once(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ModelsList>(ModelList {
+            models: vec![model("a", "A"), model("b", "B")],
+            selected_id: Some("a".into()),
+            ..Default::default()
+        });
+        daemon.returns::<methods::ComposerOptions>(ComposerOptions::default());
+        let store = store(&daemon, Arc::default(), cx);
+        store.update(cx, |s, cx| s.refresh_models(cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            s.toggle_compare_with(model("a", "A"), cx);
+            assert!(s.take_turn(vec![], cx).compare_models.is_empty());
+            s.toggle_compare_with(model("a", "A"), cx);
+            s.toggle_compare_with(model("b", "B"), cx);
+            s.remove_compare_with("b", cx);
+            assert!(s.take_turn(vec![], cx).compare_models.is_empty());
         });
     }
 

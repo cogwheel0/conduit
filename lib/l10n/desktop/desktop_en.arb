@@ -7260,5 +7260,111 @@
         "example": "Sam Example"
       }
     }
+  },
+  "desktopRatingSheetTitle": "Rate This Answer",
+  "@desktopRatingSheetTitle": {
+    "description": "Title of the sheet that opens after a thumb on an answer (More › Good Answer or Bad Answer): the full rating, as Open WebUI's rating panel."
+  },
+  "desktopRatingSheetQuestion": "How would you rate this answer?",
+  "@desktopRatingSheetQuestion": {
+    "description": "Under the rating sheet's title: what it asks (Open WebUI's \"How would you rate this response?\")."
+  },
+  "desktopRatingScore": "Score",
+  "@desktopRatingScore": {
+    "description": "Accessibility name of the rating sheet's row of scores, 1 to 10."
+  },
+  "desktopRatingScoreOf": "{score} out of 10",
+  "@desktopRatingScoreOf": {
+    "description": "Accessibility name of one score in the rating sheet's row (Open WebUI's \"Rate {{rating}} out of 10\").",
+    "placeholders": {
+      "score": {
+        "type": "int",
+        "example": "8"
+      }
+    }
+  },
+  "desktopRatingAwful": "1 – Awful",
+  "@desktopRatingAwful": {
+    "description": "Under the left end of the rating sheet's scores: what 1 means."
+  },
+  "desktopRatingAmazing": "10 – Amazing",
+  "@desktopRatingAmazing": {
+    "description": "Under the right end of the rating sheet's scores: what 10 means."
+  },
+  "desktopRatingWhy": "Why?",
+  "@desktopRatingWhy": {
+    "description": "Rating sheet: heading over the reasons to choose from."
+  },
+  "desktopRatingReasonAccurate": "Accurate information",
+  "@desktopRatingReasonAccurate": {
+    "description": "Rating sheet: a reason for a good answer."
+  },
+  "desktopRatingReasonFollowedInstructions": "Followed instructions perfectly",
+  "@desktopRatingReasonFollowedInstructions": {
+    "description": "Rating sheet: a reason for a good answer."
+  },
+  "desktopRatingReasonCreative": "Showcased creativity",
+  "@desktopRatingReasonCreative": {
+    "description": "Rating sheet: a reason for a good answer."
+  },
+  "desktopRatingReasonPositive": "Positive attitude",
+  "@desktopRatingReasonPositive": {
+    "description": "Rating sheet: a reason for a good answer."
+  },
+  "desktopRatingReasonDetail": "Attention to detail",
+  "@desktopRatingReasonDetail": {
+    "description": "Rating sheet: a reason for a good answer."
+  },
+  "desktopRatingReasonThorough": "Thorough explanation",
+  "@desktopRatingReasonThorough": {
+    "description": "Rating sheet: a reason for a good answer."
+  },
+  "desktopRatingReasonStyle": "Don't like the style",
+  "@desktopRatingReasonStyle": {
+    "description": "Rating sheet: a reason for a bad answer."
+  },
+  "desktopRatingReasonVerbose": "Too verbose",
+  "@desktopRatingReasonVerbose": {
+    "description": "Rating sheet: a reason for a bad answer."
+  },
+  "desktopRatingReasonNotHelpful": "Not helpful",
+  "@desktopRatingReasonNotHelpful": {
+    "description": "Rating sheet: a reason for a bad answer."
+  },
+  "desktopRatingReasonNotCorrect": "Not factually correct",
+  "@desktopRatingReasonNotCorrect": {
+    "description": "Rating sheet: a reason for a bad answer."
+  },
+  "desktopRatingReasonNotFollowed": "Didn't fully follow instructions",
+  "@desktopRatingReasonNotFollowed": {
+    "description": "Rating sheet: a reason for a bad answer."
+  },
+  "desktopRatingReasonRefused": "Refused when it shouldn't have",
+  "@desktopRatingReasonRefused": {
+    "description": "Rating sheet: a reason for a bad answer: the model refused a request it should have answered."
+  },
+  "desktopRatingReasonLazy": "Being lazy",
+  "@desktopRatingReasonLazy": {
+    "description": "Rating sheet: a reason for a bad answer."
+  },
+  "desktopRatingComment": "Comment",
+  "@desktopRatingComment": {
+    "description": "Accessibility name of the rating sheet's comment field."
+  },
+  "desktopRatingCommentPlaceholder": "Feel free to add specific details",
+  "@desktopRatingCommentPlaceholder": {
+    "description": "Placeholder of the rating sheet's comment field."
+  },
+  "desktopRemoveRating": "Remove Rating",
+  "@desktopRemoveRating": {
+    "description": "Rating sheet button: takes the answer's rating off (the thumb, score, reason and comment)."
+  },
+  "desktopMultiModelTabs": "Multi-Model Answers in Tabs",
+  "@desktopMultiModelTabs": {
+    "description": "Settings › Interface switch (Open WebUI's \"Display Multi-model Responses in Tabs\"): a Compare Models answer shows one model at a time, under tabs."
+  },
+  "desktopMultiModelTabsDescription": "Show one model's answer at a time, under tabs named by model, instead of side by side.",
+  "@desktopMultiModelTabsDescription": {
+    "description": "Description under Multi-Model Answers in Tabs."
   }
 }

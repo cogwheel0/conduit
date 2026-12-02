@@ -28,7 +28,7 @@ use conduit_components::assets::{IconName, icon};
 use conduit_components::motion::{self, Crossfade, Reduced, Reveal, Tween, specs};
 use conduit_components::theme::{ConduitTheme, with_alpha};
 use conduit_components::views::focus::ControlExt as _;
-use conduit_components::views::kit::IconButton;
+use conduit_components::views::kit::{IconButton, Segment, Segmented};
 use conduit_protocol::{ChatSourceDto, MessageBlockKind};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::text::TextViewState;
@@ -216,9 +216,20 @@ pub fn register_actions(cx: &mut App) {
     super::actions::register(cx);
     super::speech_bar::register(cx);
     super::composer::register_actions(cx);
+    // The thumb is saved at once (it stands alone); the sheet then offers
+    // the rest of the rating. The thumb already shown opens it on what was
+    // saved, sending nothing.
     cx.on_action(|a: &RateAnswer, cx| {
         let (key, rating) = (a.key.clone(), a.rating);
-        let _ = a.store.update(cx, |s, cx| s.rate(&key, rating, cx));
+        let shown = a
+            .store
+            .read_with(cx, |s, _| s.rating_of(&key))
+            .ok()
+            .flatten();
+        if shown != Some(rating) {
+            let _ = a.store.update(cx, |s, cx| s.rate(&key, rating, None, cx));
+        }
+        super::rating_sheet::open(a.store.clone(), key, rating, cx);
     });
     cx.on_action(|a: &CopyAnswerMarkdown, cx| {
         let sink = match (&a.pane, &a.quick_ask) {
@@ -587,6 +598,10 @@ pub struct AssistantRow {
     compare: Vec<(String, Entity<AssistantRow>)>,
     /// This view draws one column of a comparison.
     column_of: Option<ColumnOf>,
+    /// The width the columns last had (for side by side or tabs).
+    compare_width: Rc<std::cell::Cell<Option<f32>>>,
+    /// The tab chosen, by answer id, while the columns are tabs.
+    compare_tab: Option<String>,
     /// Rich content in the answer, by its place (kept across frames, so
     /// an opened page stays open).
     embeds: HashMap<String, Entity<super::embed::EmbedView>>,
@@ -611,6 +626,21 @@ struct ColumnOf {
     current: bool,
     /// The message the comparison belongs to.
     message: String,
+    /// The column's answers, oldest first.
+    versions: Vec<String>,
+    /// Where the answer shown stands among them: `(n, N)`.
+    version: (usize, usize),
+}
+
+/// The least width a Compare Models column is drawn at side by side; with
+/// less, the answers are tabs.
+pub const COMPARE_COLUMN_MIN: f32 = 260.;
+
+/// Whether `count` columns fit side by side in `width` (each with its
+/// hairline gap).
+pub fn compare_columns_fit(count: usize, width: f32) -> bool {
+    let gaps = count.saturating_sub(1) as f32 * 28.;
+    count as f32 * COMPARE_COLUMN_MIN + gaps <= width
 }
 
 /// What a regenerate's old answer showed, drawn while it crossfades into
@@ -660,6 +690,8 @@ impl AssistantRow {
             row_focus: None,
             compare: vec![],
             column_of: None,
+            compare_width: Rc::default(),
+            compare_tab: None,
             embeds: HashMap::new(),
             places: HashMap::new(),
             revealing_until: None,
@@ -1186,9 +1218,12 @@ impl AssistantRow {
             .into_any_element()
     }
 
-    /// A Compare Models answer's columns, side by side: each model's answer
-    /// in a view of its own (so its text, disclosures and pace are its
-    /// own), a hairline between them.
+    /// A Compare Models answer's columns: each model's answer in a view of
+    /// its own (so its text, disclosures and pace are its own). Side by
+    /// side, a hairline between them, while each has room
+    /// ([`COMPARE_COLUMN_MIN`]); otherwise, or when Settings › Interface
+    /// says so (Open WebUI's "Display Multi-model Responses in Tabs"), one
+    /// at a time under tabs named by model.
     fn columns(&mut self, item: &RowItem, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let r = cx.conduit().roles;
         let mut next = vec![];
@@ -1208,6 +1243,8 @@ impl AssistantRow {
             let of = ColumnOf {
                 current: col.current,
                 message: item.key.clone(),
+                versions: col.versions.clone(),
+                version: col.version,
             };
             let view = match self.compare.iter().find(|(id, _)| *id == col.answer_id) {
                 Some((_, view)) => {
@@ -1232,46 +1269,194 @@ impl AssistantRow {
             next.push((col.answer_id.clone(), view));
         }
         self.compare = next;
+        let count = self.compare.len();
+        let width = self.compare_width.get();
+        let tabs = self.flags.interface.multi_model_tabs
+            || width.is_some_and(|w| !compare_columns_fit(count, w));
+        // The room the columns have, measured as they are drawn: a window
+        // made narrow enough turns them into tabs, and back.
+        let measure = {
+            let at = self.compare_width.clone();
+            gpui_kit::canvas(
+                move |b, window, _| {
+                    let w = f32::from(b.size.width);
+                    let before = at.replace(Some(w));
+                    if before.is_none_or(|was| {
+                        compare_columns_fit(count, was) != compare_columns_fit(count, w)
+                    }) {
+                        window.refresh();
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+        };
+        let group = SharedString::from(cx.l10n().chat_compare_models_action());
+        let body = if tabs {
+            // The tab chosen here, else the answer the chat goes on from.
+            let chosen = self
+                .compare_tab
+                .as_ref()
+                .and_then(|id| item.columns.iter().position(|c| &c.answer_id == id))
+                .or_else(|| item.columns.iter().position(|c| c.current))
+                .unwrap_or(0);
+            let names: Vec<Segment> = item
+                .columns
+                .iter()
+                .map(|c| {
+                    let model = c.model.as_deref().unwrap_or_default();
+                    Segment::new(self.host.model_name(model, None, cx))
+                })
+                .collect();
+            let ids: Vec<String> = item.columns.iter().map(|c| c.answer_id.clone()).collect();
+            let row = cx.entity().downgrade();
+            let picker = Segmented::new(
+                format!("compare-tabs-{}", item.key),
+                group.clone(),
+                names,
+                chosen,
+            )
+            .on_select(Rc::new(move |i, _, cx| {
+                let id = ids.get(i).cloned();
+                let _ = row.update(cx, |row, cx| {
+                    row.compare_tab = id;
+                    cx.notify();
+                });
+            }));
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(10.))
+                .child(div().flex().child(picker))
+                .when_some(self.compare.get(chosen), |d, (_, view)| {
+                    d.child(view.clone())
+                })
+                .into_any_element()
+        } else {
+            div()
+                .w_full()
+                .flex()
+                .gap(px(14.))
+                .children(self.compare.iter().enumerate().map(|(i, (_, view))| {
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .when(i > 0, |d| d.pl(px(14.)).border_l_1().border_color(r.border))
+                        .child(view.clone())
+                }))
+                .into_any_element()
+        };
         div()
             .id(ElementId::Name(format!("compare-{}", item.key).into()))
             .role(Role::Group)
-            .aria_label(SharedString::from(cx.l10n().chat_compare_models_action()))
+            .aria_label(group)
+            .relative()
             .w_full()
-            .flex()
-            .gap(px(14.))
-            .children(self.compare.iter().enumerate().map(|(i, (_, view))| {
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .when(i > 0, |d| d.pl(px(14.)).border_l_1().border_color(r.border))
-                    .child(view.clone())
-            }))
+            .child(measure)
+            .child(body)
             .into_any_element()
     }
 
-    /// A column's own actions: Copy, and Continue from Here on an answer
-    /// the chat does not go on from.
+    /// A column's own actions: its versions' arrows (each makes that
+    /// answer the one the chat goes on from, as Open WebUI's do), Copy and
+    /// Regenerate (the current answer's are the row's own, under the
+    /// columns), and Continue from Here on an answer the chat does not go
+    /// on from. While it is written, Stop This Response, where one answer
+    /// can be stopped alone.
     fn column_actions(&self, item: &RowItem, of: &ColumnOf, cx: &App) -> AnyElement {
         let t = cx.conduit().clone();
         let l10n = cx.l10n().clone();
         let (r, m) = (t.roles, t.metrics);
         let key = item.key.clone();
-        let copy = item.text.clone();
         let host = self.host.clone();
-        let continues = !of.current
-            && self.flags.abilities.branch
-            && self.flags.can_branch
-            && item.stored
-            && !item.streaming;
-        let (store, message, answer) = (host.store.clone(), of.message.clone(), key.clone());
-        let pane = host.pane.clone();
-        div()
+        let row = div()
             .ml(px(-6.))
             .mt(px(rhythm::ACTIONS_GAP - 10.))
             .h(px(rhythm::ACTIONS_HEIGHT))
             .flex()
             .items_center()
-            .gap(px(4.))
+            .gap(px(4.));
+        if item.streaming {
+            let stoppable = self.flags.abilities.stop_answer && item.stored;
+            let store = host.store.clone();
+            let answer = key.clone();
+            return row
+                .when(stoppable, |d| {
+                    d.child(
+                        small_action(
+                            format!("stop-answer-{key}"),
+                            IconName::Square,
+                            l10n.chat_comparison_stop_answer_action().into(),
+                            false,
+                            &t,
+                        )
+                        .on_click(Rc::new(move |_, _, cx| {
+                            let _ = store.update(cx, |s, cx| s.stop_answer(&answer, cx));
+                        })),
+                    )
+                })
+                .into_any_element();
+        }
+        let copy = item.text.clone();
+        let branch = self.flags.abilities.branch && self.flags.can_branch && item.stored;
+        let continues = !of.current && branch;
+        let retries = !of.current && branch && self.flags.can_regenerate();
+        let (store, message, answer) = (host.store.clone(), of.message.clone(), key.clone());
+        let pane = host.pane.clone();
+        let (shown, total) = of.version;
+        let pager = (branch && total > 1).then(|| {
+            let step = |delta: isize| -> Option<String> {
+                let at = (shown as isize - 1 + delta).clamp(0, total as isize - 1) as usize;
+                (at + 1 != shown)
+                    .then(|| of.versions.get(at).cloned())
+                    .flatten()
+            };
+            let arrow = |id: String, ic: IconName, label: String, to: Option<String>| {
+                let (store, message) = (host.store.clone(), of.message.clone());
+                IconButton::new(ElementId::Name(id.into()), ic, label)
+                    .size(24., 14.)
+                    .color(r.text_faint)
+                    .disabled(to.is_none())
+                    .on_click(Rc::new(move |_, _, cx| {
+                        if let Some(to) = &to {
+                            let _ = store.update(cx, |s, cx| {
+                                s.set_current(to, Some(&message), cx).detach();
+                            });
+                        }
+                    }))
+            };
+            let label = l10n.desktop_version_of(shown as i64, total as i64);
+            div()
+                .id(ElementId::Name(format!("column-versions-{key}").into()))
+                .role(Role::Group)
+                .aria_label(SharedString::from(label))
+                .flex()
+                .items_center()
+                .gap(px(1.))
+                .child(arrow(
+                    format!("column-prev-{key}"),
+                    IconName::ChevronLeft,
+                    l10n.desktop_previous_answer(),
+                    step(-1),
+                ))
+                .child(
+                    div()
+                        .text_size(px(m.small))
+                        .text_color(r.text_subtle)
+                        .child(SharedString::from(format!("{shown} / {total}"))),
+                )
+                .child(arrow(
+                    format!("column-next-{key}"),
+                    IconName::ChevronRight,
+                    l10n.desktop_next_answer(),
+                    step(1),
+                ))
+        });
+        row.children(pager)
             // The current answer's Copy is the row's own, under the columns.
             .when(!of.current, |d| {
                 d.child(
@@ -1284,6 +1469,24 @@ impl AssistantRow {
                     )
                     .on_click(std::rc::Rc::new(move |_, _, cx| {
                         copy_text(&copy, &pane, cx)
+                    })),
+                )
+            })
+            .when(retries, |d| {
+                let (store, message, answer) =
+                    (host.store.clone(), of.message.clone(), key.clone());
+                d.child(
+                    small_action(
+                        format!("regenerate-column-{key}"),
+                        IconName::RotateCcw,
+                        l10n.regenerate().into(),
+                        false,
+                        &t,
+                    )
+                    .on_click(Rc::new(move |_, _, cx| {
+                        let _ = store.update(cx, |s, cx| {
+                            s.regenerate_column(&answer, &message, cx);
+                        });
                     })),
                 )
             })
@@ -1586,7 +1789,7 @@ impl AssistantRow {
         let column_actions = self
             .column_of
             .clone()
-            .filter(|_| show_actions && !item.streaming)
+            .filter(|_| !leaving)
             .map(|of| self.column_actions(&item, &of, cx));
         let show_actions = show_actions && self.column_of.is_none();
         let actions = show_actions.then(|| {

@@ -184,6 +184,7 @@ pub fn patched(
         chat_bubble,
         widescreen_mode,
         show_username,
+        multi_model_tabs,
         chat_direction,
         render_markdown_in_user_messages,
         collapse_code_blocks,
@@ -248,6 +249,20 @@ mod tests {
     use crate::stores::rpc::fake::FakeDaemon;
     use conduit_protocol::ChatTextDirectionDto;
     use gpui_kit::{AppContext as _, TestAppContext};
+
+    /// Display Multi-model Responses in Tabs shows as soon as it is
+    /// changed, as every other switch does.
+    #[test]
+    fn the_tabs_switch_shows_at_once() {
+        let shown = patched(
+            &InterfaceSettingsDto::default(),
+            &InterfaceSettingsPatch {
+                multi_model_tabs: Some(true),
+                ..Default::default()
+            },
+        );
+        assert!(shown.multi_model_tabs);
+    }
 
     #[gpui_kit::test]
     fn loads_then_shows_a_change_at_once_and_what_the_daemon_answers(cx: &mut TestAppContext) {
