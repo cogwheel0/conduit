@@ -19,6 +19,8 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
 import 'package:conduit_core/ports/ports.dart';
 import 'package:conduit_core/providers/host_ports.dart'
     show cookieJarProvider, openExternalUrlProvider, uiRequestPortProvider;
+import 'package:conduit_core/providers/storage_providers.dart'
+    show optimizedStorageServiceProvider;
 import 'package:conduit_core/testing.dart' show FakeAppLifecycle;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -201,6 +203,22 @@ void main() {
     await first.session.close();
     final list = ChatList.fromJson(await second.ask(ConduitMethods.chatsList));
     check(list.chats).isEmpty();
+  });
+
+  test('a screen reads the theme mode the app stored, in the form the app '
+      'writes it', () async {
+    await startApp();
+    await runtime.container
+        .read(optimizedStorageServiceProvider)
+        .setThemeMode('ThemeMode.dark');
+    final (host, _) = await startHost();
+    final phone = connect(host, 'phone');
+    await phone.handshake();
+
+    final prefs = AppPreferences.fromJson(
+      await phone.ask(ConduitMethods.settingsGetApp),
+    );
+    check(prefs.themeMode).equals(AppThemeMode.dark);
   });
 
   test("a client that falls behind gets each chat's latest streaming state "
