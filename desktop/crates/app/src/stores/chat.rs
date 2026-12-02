@@ -439,6 +439,11 @@ pub struct Edits {
     parked_questions: HashMap<String, String>,
 }
 
+/// Which account change is current ([`HeldEdits::epoch`]).
+fn held_epoch(cx: &App) -> u64 {
+    cx.try_global::<HeldEdits>().map_or(0, |h| h.epoch)
+}
+
 /// Another account is in charge: no chat's open edits carry over, and no
 /// store made before writes one back.
 pub fn forget_held_edits(cx: &mut App) {
@@ -736,9 +741,6 @@ pub struct ChatStore {
     rating_round: u64,
     /// Each answer's rating save still on its way, with its round.
     rating_saves: HashMap<String, (u64, RatingSave)>,
-    /// Each answer's rating as the daemon last took it here (`None`: taken
-    /// off): what a refused change goes back to.
-    confirmed_ratings: HashMap<String, Option<i64>>,
     /// A regenerate's answer (by its new id) and the row key it keeps: the
     /// key of the answer it replaced, so the transcript's row (and what it
     /// is fading) stays one row from the first event to the stored copy.
@@ -860,7 +862,6 @@ impl ChatStore {
             ratings: HashMap::new(),
             rating_round: 0,
             rating_saves: HashMap::new(),
-            confirmed_ratings: HashMap::new(),
             row_keys: HashMap::new(),
             newest_for_key: HashMap::new(),
             window: PAGE,
@@ -3269,9 +3270,10 @@ impl ChatStore {
 
     /// Shows `rating` on `message_id` and saves it with `send`, once every
     /// earlier change of the same answer has landed: they reach the server
-    /// in the order they were made. A refusal shows the answer's last
-    /// confirmed rating again (the stored copy's, if none was confirmed
-    /// here), unless a newer change of the same answer replaced it.
+    /// in the order they were made. A change still waiting when another
+    /// account takes charge is never sent. A refusal shows the stored copy
+    /// again, read afresh, unless a newer change of the same answer
+    /// replaced it.
     fn show_rating<F>(
         &mut self,
         message_id: &str,
@@ -3292,11 +3294,16 @@ impl ChatStore {
         let (done, saved) = futures::channel::oneshot::channel::<()>();
         self.rating_saves
             .insert(message_id.to_string(), (round, saved.shared()));
+        let epoch = held_epoch(cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if let Some(before) = before {
                 let _ = before.await;
             }
-            let result = send().await;
+            let ours = this.update(cx, |_, cx| held_epoch(cx) == epoch);
+            let result = match ours {
+                Ok(true) => Some(send().await),
+                _ => None,
+            };
             let _ = this.update(cx, |s, cx| {
                 // Still this answer's newest change: a later one of its own
                 // (not another answer's) supersedes it.
@@ -3305,19 +3312,18 @@ impl ChatStore {
                     s.rating_saves.remove(&id);
                 }
                 match result {
-                    Ok(()) => {
-                        s.confirmed_ratings.insert(id.clone(), rating);
-                    }
-                    Err(e) => {
+                    Some(Ok(())) => {}
+                    None => {
                         if newest {
-                            match s.confirmed_ratings.get(&id) {
-                                Some(confirmed) => {
-                                    s.ratings.insert(id.clone(), *confirmed);
-                                }
-                                None => {
-                                    s.ratings.remove(&id);
-                                }
-                            }
+                            s.ratings.remove(&id);
+                            s.stored_rev += 1;
+                            cx.notify();
+                        }
+                    }
+                    Some(Err(e)) => {
+                        if newest {
+                            s.ratings.remove(&id);
+                            s.fetch(cx);
                         }
                         s.stored_rev += 1;
                         s.failed(ChatAction::Rate, &e, cx);
@@ -5977,10 +5983,14 @@ mod tests {
     #[gpui_kit::test]
     fn a_rating_shows_at_once_and_rolls_back_when_refused(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        daemon.returns::<methods::ChatsGet>(chat(
+        daemon.once::<methods::ChatsGet>(Ok(chat(
             "c1",
             vec![message("u1", "user", "q"), message("a1", "assistant", "a")],
-        ));
+        )));
+        // The chat as the server holds it once the first thumb is saved.
+        let mut rated = message("a1", "assistant", "a");
+        rated.rating = Some(1);
+        daemon.returns::<methods::ChatsGet>(chat("c1", vec![message("u1", "user", "q"), rated]));
         daemon.once::<methods::TurnsRate>(Ok(RatedResult { rated: true }));
         daemon.once::<methods::TurnsRate>(Err(conduit_daemon::protocol::error(
             "transport.disconnected",
@@ -6125,10 +6135,10 @@ mod tests {
         assert_eq!(store.read_with(cx, |s, _| s.rating_of("a1")), Some(-1));
     }
 
-    /// Two refused changes of one answer go back to its last confirmed
-    /// rating, never to the other refused one.
+    /// Two refused changes of one answer show the stored copy, never the
+    /// other refused one.
     #[gpui_kit::test]
-    fn two_refused_ratings_go_back_to_the_confirmed_one(cx: &mut TestAppContext) {
+    fn two_refused_ratings_show_the_stored_one(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::ChatsGet>(chat(
             "c1",
@@ -6208,6 +6218,62 @@ mod tests {
             during.contains(&"b0".to_string()),
             "as it streams: {during:?}"
         );
+    }
+
+    /// A change queued behind another is sent only for the account it was
+    /// made under: after another account takes charge it is dropped.
+    #[gpui_kit::test]
+    fn a_queued_rating_change_is_never_sent_for_the_next_account(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(chat(
+            "c1",
+            vec![message("u1", "user", "q"), message("a1", "assistant", "a")],
+        ));
+        let held = daemon.hold::<methods::TurnsRate>();
+        daemon.returns::<methods::TurnsRate>(RatedResult { rated: true });
+        daemon.returns::<methods::TurnsUnrate>(RatedResult { rated: false });
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| {
+            s.rate("a1", 1, None, cx);
+            s.unrate("a1", cx);
+        });
+        cx.run_until_parked();
+        cx.update(forget_held_edits);
+        held.release();
+        cx.run_until_parked();
+        assert!(
+            daemon.calls::<methods::TurnsUnrate>().is_empty(),
+            "sent for the next account"
+        );
+    }
+
+    /// A refused change shows what the stored copy holds, read again: a
+    /// rating another window saved meanwhile, never this window's older one.
+    #[gpui_kit::test]
+    fn a_refused_change_shows_the_rating_the_chat_now_has(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::ChatsGet>(Ok(chat(
+            "c1",
+            vec![message("u1", "user", "q"), message("a1", "assistant", "a")],
+        )));
+        let mut elsewhere = message("a1", "assistant", "a");
+        elsewhere.rating = Some(-1);
+        daemon
+            .returns::<methods::ChatsGet>(chat("c1", vec![message("u1", "user", "q"), elsewhere]));
+        daemon.once::<methods::TurnsRate>(Ok(RatedResult { rated: true }));
+        daemon.once::<methods::TurnsUnrate>(Err(conduit_daemon::protocol::error(
+            "server.error",
+            "refused",
+        )));
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| s.rate("a1", 1, None, cx));
+        cx.run_until_parked();
+        // Another window changed it; this one fetched that.
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.unrate("a1", cx));
+        cx.run_until_parked();
+        assert_eq!(store.read_with(cx, |s, _| s.rating_of("a1")), Some(-1));
     }
 
     /// Stop This Response names its one answer; Stop names none.

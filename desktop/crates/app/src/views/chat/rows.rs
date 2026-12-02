@@ -1464,9 +1464,7 @@ impl AssistantRow {
             .items_center()
             .gap(px(4.));
         if item.streaming {
-            // The chat offers it (an admin's stored chat); the live row's
-            // columns are not drawn from storage, but their answers are.
-            let stoppable = self.flags.abilities.stop_answer;
+            let stoppable = stops_alone(&self.flags, item);
             let store = host.store.clone();
             let answer = key.clone();
             return row
@@ -1916,8 +1914,10 @@ impl AssistantRow {
                 // Close under the answer (the column's 10 pt gap less 8): its
                 // room is kept whether or not it shows, inside the turn gap.
                 .mt(px(rhythm::ACTIONS_GAP - 10.))
-                .h(px(rhythm::ACTIONS_HEIGHT))
+                // Wraps inside a narrow comparison column.
+                .min_h(px(rhythm::ACTIONS_HEIGHT))
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .gap(px(2.))
                 .opacity(if actions_visible { actions_in } else { 0. })
@@ -3414,9 +3414,38 @@ pub fn queued_announcement(
     (format!("{title}. {message}"), priority)
 }
 
+/// Whether a column's answer can be stopped alone here: the chat offers it
+/// (an admin's Open WebUI chat) and this window is writing it. The server
+/// names an unfinished stored answer's task by chat only, so a column
+/// written elsewhere has no task this window can stop.
+fn stops_alone(flags: &RowFlags, item: &RowItem) -> bool {
+    flags.abilities.stop_answer && !item.stored
+}
+
 #[cfg(test)]
 mod activity_tests {
     use super::*;
+
+    /// Stop This Response shows on a column this window is writing, where
+    /// the chat offers it; a column written elsewhere (a stored answer
+    /// still unfinished) has no task here to stop.
+    #[test]
+    fn only_a_column_written_here_stops_alone() {
+        let mut flags = RowFlags::default();
+        flags.abilities.stop_answer = true;
+        let live = RowItem {
+            streaming: true,
+            ..Default::default()
+        };
+        let stored = RowItem {
+            stored: true,
+            ..live.clone()
+        };
+        assert!(stops_alone(&flags, &live));
+        assert!(!stops_alone(&flags, &stored));
+        flags.abilities.stop_answer = false;
+        assert!(!stops_alone(&flags, &live));
+    }
 
     #[test]
     fn text_direction_reads_the_setting_or_the_first_letter() {

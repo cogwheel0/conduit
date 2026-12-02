@@ -240,6 +240,13 @@ impl RatingSheet {
                 let _ = pending.await;
             }
             let Ok(read) = reader.read_with(cx, |s, _| s.feedback(&id)) else {
+                // The chat is gone: the sheet says it could not read.
+                let _ = this.update(cx, |s: &mut Self, cx| {
+                    if s.reads == round {
+                        s.load_failed = true;
+                        cx.notify();
+                    }
+                });
                 return;
             };
             let result = read.await;
@@ -315,9 +322,11 @@ impl RatingSheet {
         cx.notify();
     }
 
-    /// Another thumb: a score or reason said for the other one goes.
+    /// Another thumb: a score or reason said for the other one goes. The
+    /// thumb already shown, chosen again, is the user's too.
     pub fn set_rating(&mut self, rating: i64, cx: &mut Context<Self>) {
         if self.rating == Some(rating) {
+            self.edited.rating = true;
             return;
         }
         let changed = self.rating.is_some();
@@ -349,6 +358,9 @@ impl RatingSheet {
 
     /// Chooses `reason`, or (chosen again) no reason.
     pub fn toggle_reason(&mut self, reason: &str, cx: &mut Context<Self>) {
+        // Said with the thumb shown: the server's rating, read late, keeps
+        // it.
+        self.edited.rating = true;
         self.edited.reason = true;
         self.reason = if self.reason.as_deref() == Some(reason) {
             None
@@ -979,6 +991,46 @@ mod tests {
             assert!(!s.load_failed);
             assert!(s.can_save());
             assert_eq!(s.score, Some(9));
+        });
+    }
+
+    /// A reason chosen before the saved rating arrives stays with the thumb
+    /// it was chosen under, whatever thumb the server holds: never saved
+    /// with the other one.
+    #[gpui_kit::test]
+    fn a_reason_chosen_first_keeps_its_thumb(cx: &mut TestAppContext) {
+        let held = std::cell::RefCell::new(None);
+        let (_, _, _store, sheet, vcx) = bench(cx, Some(1), |d| {
+            *held.borrow_mut() = Some(d.hold::<methods::TurnsFeedback>());
+            d.returns::<methods::TurnsFeedback>(saved(-1, 3, "too_verbose", "Old words"));
+        });
+        sheet.update(vcx, |s, cx| s.toggle_reason("accurate_information", cx));
+        held.take().unwrap().release();
+        vcx.run_until_parked();
+        sheet.read_with(vcx, |s, _| {
+            assert_eq!(s.rating, Some(1));
+            assert_eq!(s.reason.as_deref(), Some("accurate_information"));
+            assert_eq!(s.score, None);
+        });
+    }
+
+    /// The thumb already shown, chosen again while the saved rating is on
+    /// its way, is the user's choice: the server's other thumb does not
+    /// replace it.
+    #[gpui_kit::test]
+    fn the_shown_thumb_chosen_while_loading_is_kept(cx: &mut TestAppContext) {
+        let held = std::cell::RefCell::new(None);
+        let (_, _, _store, sheet, vcx) = bench(cx, Some(1), |d| {
+            *held.borrow_mut() = Some(d.hold::<methods::TurnsFeedback>());
+            d.returns::<methods::TurnsFeedback>(saved(-1, 3, "too_verbose", "Old words"));
+        });
+        sheet.update(vcx, |s, cx| s.set_rating(1, cx));
+        held.take().unwrap().release();
+        vcx.run_until_parked();
+        sheet.read_with(vcx, |s, _| {
+            assert_eq!(s.rating, Some(1));
+            assert_eq!(s.score, None);
+            assert_eq!(s.reason, None);
         });
     }
 
