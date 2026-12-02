@@ -36,6 +36,8 @@ import 'package:conduit_core/features/direct_connections/services/direct_chat_br
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/controllers/hermes_busy_turn_controller.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart'
+    show hermesFilesAllowedInChat;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_approval_cost.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -798,9 +800,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _refuseDeleted(request.chatId);
     // A chat other than a Hermes session's is stored on its server, files
     // and all: a file held for the gateway never goes into one.
-    final chatId = request.chatId;
-    if (chatId != null &&
-        !chatId.startsWith('local:hermes_') &&
+    if (!hermesFilesAllowedInChat(request.chatId) &&
         request.fileIds.any(HermesFilesService.holds)) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
@@ -2468,6 +2468,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _ChatSession session,
     String text,
     List<String>? fileIds, {
+    required List<FileUploadState> attachmentStates,
     List<String>? toolIds,
     List<ChatContextAttachment>? contextAttachments,
     void Function(ChatSendPlaceholderHandle handle)?
@@ -2517,6 +2518,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
                 scope,
                 text,
                 fileIds,
+                attachmentStates: attachmentStates,
                 toolIds: toolIds,
                 contextAttachments: contextAttachments,
                 onPlaceholder: onPlaceholder,
@@ -2543,6 +2545,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     ProviderContainer scope,
     String text,
     List<String>? fileIds, {
+    required List<FileUploadState> attachmentStates,
     List<String>? toolIds,
     List<ChatContextAttachment>? contextAttachments,
     required void Function(ChatSendPlaceholderHandle handle) onPlaceholder,
@@ -2556,6 +2559,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       scope,
       text,
       fileIds,
+      attachmentStates: attachmentStates,
       toolIds: toolIds,
       contextAttachments: contextAttachments,
       onAssistantPlaceholderCreated: (handle) {
@@ -4410,6 +4414,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             ref,
             text,
             fileIds, {
+            required attachmentStates,
             toolIds,
             contextAttachments,
             onAssistantPlaceholderCreated,
@@ -4418,6 +4423,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             session,
             text,
             fileIds,
+            attachmentStates: attachmentStates,
             toolIds: toolIds,
             contextAttachments: contextAttachments,
             onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,

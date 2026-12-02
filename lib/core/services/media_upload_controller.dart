@@ -19,6 +19,7 @@ import '../../features/chat/services/file_attachment_service.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
@@ -1306,8 +1307,12 @@ class MediaUploadController {
       throw const NativeShareDurableOwnershipUnavailable();
     }
     if (selectedModel != null && isHermesModel(selectedModel)) {
+      // An Open WebUI (or any other server's) chat is pushed with its
+      // messages' files: refused before anything of the file is read.
+      _throwIfHermesFilesRefusedHere();
       await _localAttachmentPreparationLock.synchronized(() async {
         _throwIfOperationNotActive(filePath, inflight);
+        _throwIfHermesFilesRefusedHere();
         // A local attachment must never fall through to a different backend
         // after a model switch: it may contain private bytes intended only for
         // the selected Hermes connection.
@@ -2225,13 +2230,14 @@ class MediaUploadController {
         ...record,
         'file_id': serverId,
       });
-      _updatePreparedHermesState(
+      _updatePreparedState(
         filePath: filePath,
         fileName: uploadName,
         fileSize: bytes.length,
         fileId: serverId,
         isImage: isImage,
         inflight: inflight,
+        forHermes: false,
       );
     } finally {
       if (convertedPath != null) {
@@ -2296,13 +2302,14 @@ class MediaUploadController {
         );
       }
       final opaqueId = _localDocumentOpaqueId(file, stat);
-      _updatePreparedHermesState(
+      _updatePreparedState(
         filePath: filePath,
         fileName: fileName,
         fileSize: stat.size,
         fileId: '$kHermesLocalDocumentIdPrefix$opaqueId',
         isImage: false,
         inflight: inflight,
+        forHermes: true,
       );
       return;
     }
@@ -2416,7 +2423,7 @@ class MediaUploadController {
     if (otherImageBytes + decodedBytes > maxTotal) {
       throw HermesChatInputException(tooLarge);
     }
-    _updatePreparedHermesState(
+    _updatePreparedState(
       filePath: filePath,
       fileName: fileName,
       fileSize: decodedBytes,
@@ -2424,35 +2431,47 @@ class MediaUploadController {
       isImage: true,
       base64DataUrl: dataUrl,
       inflight: inflight,
+      forHermes: true,
     );
     // Composer removal owns cleanup; a cancelled encoder must never delete a
     // newly re-staged image that happens to reuse the same pathname.
   }
 
-  void _updatePreparedHermesState({
+  void _throwIfHermesFilesRefusedHere() {
+    if (!hermesFilesAllowedInChat(_ref.read(activeConversationProvider)?.id)) {
+      throw const HermesFilesRefusedException(HermesFilesRefusal.notItsOwnChat);
+    }
+  }
+
+  /// A Hermes or LibreChat file made ready for the next message. Only one
+  /// prepared [forHermes] is marked as Hermes's: it goes to Hermes or
+  /// nowhere.
+  void _updatePreparedState({
     required String filePath,
     required String fileName,
     required int fileSize,
     required String fileId,
     required bool isImage,
     required _InflightUpload inflight,
+    required bool forHermes,
     String? base64DataUrl,
   }) {
     final existing = _ownedAttachment(filePath, inflight);
     if (existing == null) return;
+    final prepared = FileUploadState(
+      file: existing.file,
+      fileName: fileName,
+      fileSize: fileSize,
+      progress: 1,
+      status: FileUploadStatus.completed,
+      fileId: fileId,
+      isImage: isImage,
+      base64DataUrl: base64DataUrl,
+    );
     _updateAttachmentIfOwned(
       filePath,
       inflight,
-      FileUploadState(
-        file: existing.file,
-        fileName: fileName,
-        fileSize: fileSize,
-        progress: 1,
-        status: FileUploadStatus.completed,
-        fileId: fileId,
-        isImage: isImage,
-        base64DataUrl: base64DataUrl,
-      ),
+      forHermes ? markHermesFile(prepared) : prepared,
     );
   }
 
