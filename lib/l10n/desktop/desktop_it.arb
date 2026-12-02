@@ -2119,5 +2119,13 @@
   "desktopAutoPlaybackResponse": "Riproduci automaticamente la risposta",
   "desktopAutoPlaybackResponseDescription": "Legge ad alta voce ogni risposta quando è completa.",
   "desktopSpeechAutoSendDescription": "Invia il messaggio appena termina la dettatura.",
-  "desktopFolderAutomationBy": "Di {name}"
+  "desktopFolderAutomationBy": "Di {name}",
+  "desktopContinueResponse": "Continua risposta",
+  "desktopCloneChat": "Duplica chat",
+  "desktopSharedLinkNoAccountTitle": "Nessun account su {server}",
+  "desktopSharedLinkNoAccountMessage": "Conduit apre una chat condivisa solo da un server a cui hai effettuato l’accesso. Puoi aprire questa nel browser.",
+  "desktopSharedLinkOtherAccountTitle": "Chat condivisa su un altro account",
+  "desktopSharedLinkOtherAccountMessage": "Questa chat è su {server}, dove usi un altro account. Passa a quell’account in Impostazioni › Account per aprire la chat qui, oppure aprila nel browser.",
+  "desktopSharedLinkUnavailableTitle": "Impossibile aprire la chat condivisa",
+  "desktopSharedLinkUnavailableMessage": "Potrebbe essere stata eliminata, o non è condivisa con te."
 }

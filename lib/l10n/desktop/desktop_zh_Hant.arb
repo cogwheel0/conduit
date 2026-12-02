@@ -2119,5 +2119,13 @@
   "desktopAutoPlaybackResponse": "自動朗讀回答",
   "desktopAutoPlaybackResponseDescription": "每個回答完成後朗讀出來。",
   "desktopSpeechAutoSendDescription": "聽寫結束後立即傳送訊息。",
-  "desktopFolderAutomationBy": "由 {name} 建立"
+  "desktopFolderAutomationBy": "由 {name} 建立",
+  "desktopContinueResponse": "繼續回應",
+  "desktopCloneChat": "複製對話",
+  "desktopSharedLinkNoAccountTitle": "在 {server} 上沒有帳號",
+  "desktopSharedLinkNoAccountMessage": "Conduit 只能開啟你已登入的伺服器上的共享對話。你可以在瀏覽器中開啟這個對話。",
+  "desktopSharedLinkOtherAccountTitle": "另一個帳號的共享對話",
+  "desktopSharedLinkOtherAccountMessage": "此對話位於 {server}，你在那裡使用的是另一個帳號。請在「設定 › 帳號」中切換到該帳號以在此開啟，或在瀏覽器中開啟。",
+  "desktopSharedLinkUnavailableTitle": "無法開啟共享對話",
+  "desktopSharedLinkUnavailableMessage": "它可能已被刪除，或者沒有與你共享。"
 }

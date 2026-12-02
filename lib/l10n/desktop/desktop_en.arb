@@ -7260,5 +7260,49 @@
         "example": "Sam Example"
       }
     }
+  },
+  "desktopContinueResponse": "Continue Response",
+  "@desktopContinueResponse": {
+    "description": "Item in an answer's More menu on the desktop: the model keeps writing the chat's last answer in that same message (Open WebUI's Continue Response)."
+  },
+  "desktopCloneChat": "Clone Chat",
+  "@desktopCloneChat": {
+    "description": "Button under a shared chat opened from its link on the desktop: copies it into the user's own chats (Open WebUI's Clone Chat)."
+  },
+  "desktopSharedLinkNoAccountTitle": "No Account on {server}",
+  "@desktopSharedLinkNoAccountTitle": {
+    "description": "Title of the sheet shown on the desktop when a shared chat's link is for a server none of the user's accounts is on. {server} is that server's address.",
+    "placeholders": {
+      "server": {
+        "type": "String",
+        "example": "chat.example.com"
+      }
+    }
+  },
+  "desktopSharedLinkNoAccountMessage": "Conduit opens a shared chat only from a server you’re signed in to. You can open this one in your browser.",
+  "@desktopSharedLinkNoAccountMessage": {
+    "description": "Message of that sheet: nothing is fetched from that server; the link can be opened in the browser."
+  },
+  "desktopSharedLinkOtherAccountTitle": "Shared Chat on Another Account",
+  "@desktopSharedLinkOtherAccountTitle": {
+    "description": "Title of the sheet shown on the desktop when a shared chat's link is for a server the user uses with another, not active, account."
+  },
+  "desktopSharedLinkOtherAccountMessage": "This chat is on {server}, where you use another account. Switch to it in Settings › Accounts to open the chat here, or open it in your browser.",
+  "@desktopSharedLinkOtherAccountMessage": {
+    "description": "Message of that sheet. {server} is the link's server address. Settings › Accounts is the desktop app's Settings tab.",
+    "placeholders": {
+      "server": {
+        "type": "String",
+        "example": "chat.example.com"
+      }
+    }
+  },
+  "desktopSharedLinkUnavailableTitle": "Can’t Open Shared Chat",
+  "@desktopSharedLinkUnavailableTitle": {
+    "description": "Title of the notice shown on the desktop when the server refuses a shared chat's link (deleted, or not shared with this account)."
+  },
+  "desktopSharedLinkUnavailableMessage": "It may have been deleted, or it isn’t shared with you.",
+  "@desktopSharedLinkUnavailableMessage": {
+    "description": "Message of that notice."
   }
 }

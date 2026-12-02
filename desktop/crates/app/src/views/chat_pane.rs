@@ -1097,6 +1097,64 @@ impl ChatPane {
             .into_any_element()
     }
 
+    /// A shared chat opened from its link, in place of the composer: who
+    /// may write in it, and Clone Chat when the account may import chats.
+    fn shared_link_notice(
+        &self,
+        shared: &conduit_protocol::SharedLinkChatDto,
+        t: &conduit_components::theme::ConduitTheme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let l10n = cx.l10n().clone();
+        let r = t.roles;
+        let notice = l10n.read_only_shared_chat();
+        let mut row = div()
+            .id("shared-link-notice")
+            .role(Role::Group)
+            .aria_label(SharedString::from(notice.clone()))
+            .w_full()
+            .px(px(14.))
+            .py(px(10.))
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .child(conduit_components::assets::icon(
+                IconName::Eye,
+                15.,
+                r.text_subtle,
+            ))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(t.metrics.small))
+                    .text_color(r.text_subtle)
+                    .child(SharedString::from(notice)),
+            );
+        if shared.can_clone {
+            let pane = cx.entity().downgrade();
+            row = row.child(
+                conduit_components::views::kit::Button::new(
+                    "shared-link-clone",
+                    l10n.desktop_clone_chat(),
+                )
+                .primary()
+                .on_click(Rc::new(move |_, _, cx| {
+                    let _ = pane.update(cx, |p, cx| p.clone_shared(cx));
+                })),
+            );
+        }
+        row.into_any_element()
+    }
+
+    /// Clone Chat on the open shared chat: the copy opens.
+    pub fn clone_shared(&mut self, cx: &mut Context<Self>) {
+        let Some(chat_id) = self.open_chat_id(cx) else {
+            return;
+        };
+        crate::views::shared_link::clone(&self.stores, &chat_id, cx);
+    }
+
     /// Continue Here (`copy` false) or Continue in a Copy, from the open
     /// read-only Hermes chat: the session it goes on in opens.
     pub fn continue_hermes(&mut self, copy: bool, cx: &mut Context<Self>) {
@@ -3867,6 +3925,10 @@ impl Render for ChatPane {
             ),
         };
         let hermes_read_only = hermes.as_ref().is_some_and(|h| h.read_only);
+        let shared_link = self
+            .chat
+            .as_ref()
+            .and_then(|c| c.store.read(cx).shared_link().cloned());
         // The phone's header: a capsule with the chat's title over the
         // model, which opens the model picker.
         let model_name = self.composer.read(cx).model_name(cx);
@@ -4202,6 +4264,8 @@ impl Render for ChatPane {
                     docked,
                     if let Some(hermes) = hermes.as_ref().filter(|h| h.read_only) {
                         self.hermes_read_only_notice(hermes, &t, cx)
+                    } else if let Some(shared) = shared_link.as_ref() {
+                        self.shared_link_notice(shared, &t, cx)
                     } else if read_only {
                         div()
                             .id("read-only-notice")

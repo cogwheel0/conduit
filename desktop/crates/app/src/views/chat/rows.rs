@@ -363,6 +363,19 @@ impl AnswerActions {
         {
             available.push(A::EditAnswer);
         }
+        // Open WebUI's Continue Response: the chat's last answer, once it
+        // has finished, in a chat that offers it (as the core decides).
+        if ab.continue_response
+            && flags.can_regenerate()
+            && stored
+            && item.last_answer
+            && kept
+            && error.is_none()
+            && item.columns.len() <= 1
+            && !answer_markdown(item).trim().is_empty()
+        {
+            available.push(A::ContinueResponse);
+        }
         if pane
             && flags.notes
             && error.is_none()
@@ -404,6 +417,7 @@ fn action_icon(a: MessageAction, merging: bool, reading: bool) -> IconName {
         MessageAction::UndoLastTurn => IconName::Undo2,
         MessageAction::EditAnswer => IconName::Pencil,
         MessageAction::SaveAsNote => IconName::NotebookPen,
+        MessageAction::ContinueResponse => IconName::Play,
         MessageAction::Share => IconName::Share,
         MessageAction::Delete => IconName::Trash,
     }
@@ -431,6 +445,7 @@ fn action_label(
         MessageAction::UndoLastTurn => l10n.hermes_undo_last_turn(),
         MessageAction::EditAnswer => l10n.edit(),
         MessageAction::SaveAsNote => l10n.composer_save_draft_as_note(),
+        MessageAction::ContinueResponse => l10n.desktop_continue_response(),
         MessageAction::Share => l10n.share_system_sheet(),
         MessageAction::Delete if menu => l10n.desktop_delete_ellipsis(),
         MessageAction::Delete => l10n.delete(),
@@ -452,6 +467,7 @@ fn action_command(a: MessageAction, item: &RowItem) -> RowCommand {
         MessageAction::UndoLastTurn => RowCommand::UndoLastTurn,
         MessageAction::EditAnswer => RowCommand::EditAnswer,
         MessageAction::SaveAsNote => RowCommand::SaveAsNote(answer_markdown(item)),
+        MessageAction::ContinueResponse => RowCommand::ContinueResponse,
         MessageAction::Share => RowCommand::Share(answer_markdown(item)),
         MessageAction::Delete => RowCommand::Delete,
     }
@@ -3206,6 +3222,73 @@ mod activity_tests {
         assert!(!offered.contains(&A::EditAnswer) && !offered.contains(&A::SaveAsNote));
         let quick = AnswerActions::of(&plain, &flags, false, &l10n).available;
         assert!(!quick.contains(&A::EditAnswer) && !quick.contains(&A::SaveAsNote));
+    }
+
+    #[test]
+    fn continue_response_is_offered_on_the_last_finished_answer_where_the_chat_offers_it() {
+        use crate::stores::chat::empty_block;
+        use MessageAction as A;
+        let l10n = crate::l10n::L10n::new("en");
+        let text = conduit_protocol::MessageBlockDto {
+            markdown: Some("Fire it at cone 6.".into()),
+            ..empty_block(MessageBlockKind::Text)
+        };
+        let flags = RowFlags {
+            can_branch: true,
+            abilities: conduit_protocol::ChatAbilities {
+                branch: true,
+                continue_response: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let offers = |item: &RowItem, flags: &RowFlags| {
+            AnswerActions::of(item, flags, true, &l10n)
+                .available
+                .contains(&A::ContinueResponse)
+        };
+        let last = answer(vec![text.clone()], "Fire it at cone 6.");
+        assert!(offers(&last, &flags));
+        // Always in More, as Edit is.
+        let (inline, more) = super::super::actions::layout(&[A::Copy, A::ContinueResponse], None);
+        assert_eq!((inline, more), (vec![A::Copy], vec![A::ContinueResponse]));
+        // Not on an earlier answer, nor one still writing or that failed.
+        let earlier = RowItem {
+            last_answer: false,
+            ..last.clone()
+        };
+        assert!(!offers(&earlier, &flags));
+        let writing = RowItem {
+            streaming: true,
+            stored: false,
+            ..last.clone()
+        };
+        assert!(!offers(&writing, &flags));
+        let failed = answer(
+            vec![text.clone(), empty_block(MessageBlockKind::Error)],
+            "Fire it at cone 6.",
+        );
+        assert!(!offers(&failed, &flags));
+        // Not where the chat doesn't offer it, nor while another answer runs
+        // in it, nor in a coding agent's chat.
+        let not_offered = RowFlags {
+            abilities: conduit_protocol::ChatAbilities {
+                branch: true,
+                ..Default::default()
+            },
+            ..flags.clone()
+        };
+        assert!(!offers(&last, &not_offered));
+        let busy = RowFlags {
+            can_branch: false,
+            ..flags.clone()
+        };
+        assert!(!offers(&last, &busy));
+        let agent = RowFlags {
+            agent_chat: true,
+            ..flags.clone()
+        };
+        assert!(!offers(&last, &agent));
     }
 
     #[test]

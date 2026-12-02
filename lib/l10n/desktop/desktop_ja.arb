@@ -2119,5 +2119,13 @@
   "desktopAutoPlaybackResponse": "回答を自動で読み上げ",
   "desktopAutoPlaybackResponseDescription": "回答が完了するたびに読み上げます。",
   "desktopSpeechAutoSendDescription": "音声入力が終わるとすぐにメッセージを送信します。",
-  "desktopFolderAutomationBy": "作成者: {name}"
+  "desktopFolderAutomationBy": "作成者: {name}",
+  "desktopContinueResponse": "応答の続きを生成",
+  "desktopCloneChat": "チャットをクローン",
+  "desktopSharedLinkNoAccountTitle": "{server} のアカウントがありません",
+  "desktopSharedLinkNoAccountMessage": "Conduit で共有チャットを開けるのは、サインインしているサーバーのものだけです。このチャットはブラウザで開けます。",
+  "desktopSharedLinkOtherAccountTitle": "別のアカウントの共有チャット",
+  "desktopSharedLinkOtherAccountMessage": "このチャットは {server} にあり、そこでは別のアカウントを使っています。ここで開くには「設定 › アカウント」でそのアカウントに切り替えるか、ブラウザで開いてください。",
+  "desktopSharedLinkUnavailableTitle": "共有チャットを開けません",
+  "desktopSharedLinkUnavailableMessage": "削除されたか、あなたと共有されていない可能性があります。"
 }

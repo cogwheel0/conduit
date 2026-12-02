@@ -2119,5 +2119,13 @@
   "desktopAutoPlaybackResponse": "Automatycznie odtwarzaj odpowiedź",
   "desktopAutoPlaybackResponseDescription": "Czyta na głos każdą odpowiedź po jej zakończeniu.",
   "desktopSpeechAutoSendDescription": "Wysyła wiadomość zaraz po zakończeniu dyktowania.",
-  "desktopFolderAutomationBy": "Autor: {name}"
+  "desktopFolderAutomationBy": "Autor: {name}",
+  "desktopContinueResponse": "Kontynuuj odpowiedź",
+  "desktopCloneChat": "Sklonuj czat",
+  "desktopSharedLinkNoAccountTitle": "Brak konta na {server}",
+  "desktopSharedLinkNoAccountMessage": "Conduit otwiera udostępniony czat tylko z serwera, na którym się zalogowano. Ten czat możesz otworzyć w przeglądarce.",
+  "desktopSharedLinkOtherAccountTitle": "Udostępniony czat na innym koncie",
+  "desktopSharedLinkOtherAccountMessage": "Ten czat jest na {server}, gdzie używasz innego konta. Przełącz się na nie w Ustawienia › Konta, aby otworzyć czat tutaj, albo otwórz go w przeglądarce.",
+  "desktopSharedLinkUnavailableTitle": "Nie można otworzyć udostępnionego czatu",
+  "desktopSharedLinkUnavailableMessage": "Mógł zostać usunięty lub nie został Ci udostępniony."
 }
