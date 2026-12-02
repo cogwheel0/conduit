@@ -1,9 +1,10 @@
 // swift-tools-version:5.9
 
-// The app's palettes for native screens: every palette's colour roles, light
-// and dark, which `packages/conduit_theme/bin/export_theme_swift.dart` writes
-// into `Generated.swift` from the Dart palettes, and the few lines that turn
-// a role into a colour that follows the system's appearance.
+// The app's palettes for native screens: every palette's colour roles and
+// the colour tokens the app computes from them, light and dark, which
+// `packages/conduit_theme/bin/export_theme_swift.dart` writes into
+// `Generated.swift` from the Dart palettes, and the few lines that turn a
+// role or a token into a colour that follows the system's appearance.
 //
 // Nothing links this package yet. It is checked with
 // `swift test --package-path ios/ConduitTheme`.

@@ -22,7 +22,8 @@ void main() {
     );
   });
 
-  test('a palette is written as its id, its roles and their exact ARGB', () {
+  test('a palette is written as its id, its roles, its tokens and their '
+      'exact ARGB', () {
     final swift = swiftThemeSource(
       palettes: [_palette('t3_chat', light: 0xFF102030, dark: 0x80A0B0C0)],
       defaultId: 't3_chat',
@@ -66,14 +67,37 @@ public enum ConduitColorRole: String, CaseIterable, Sendable {
         .foreground: 0xFF000000,
 '''),
     );
+    expect(
+      swift,
+      contains('''
+public enum ConduitColorToken: String, CaseIterable, Sendable {
+  case neutralTone00 = "neutralTone00"
+'''),
+    );
+    // Tokens as computed from the roles, with an overlay's alpha kept.
+    expect(
+      swift,
+      contains('''
+      lightTokens: [
+        .neutralTone00: 0xFF102030,
+'''),
+    );
+    expect(swift, contains('        .overlayWeak: 0x14000000,\n'));
+    expect(
+      swift,
+      contains('''
+      darkTokens: [
+        .neutralTone00: 0x80A0B0C0,
+'''),
+    );
     expect(swift, endsWith('      ]\n    ),\n  ]\n}\n'));
     expect(
       RegExp(
         r'^        \.\w+: 0x[0-9A-F]{8},$',
         multiLine: true,
       ).allMatches(swift).length,
-      66,
-      reason: 'the 33 roles in each mode',
+      2 * 33 + 2 * kComputedColorTokens.length,
+      reason: 'the 33 roles and the tokens in each mode',
     );
   });
 
@@ -92,8 +116,12 @@ public enum ConduitColorRole: String, CaseIterable, Sendable {
     expect(one, isNot(contains('nightOwl')));
     final added = two.split('\n').length - one.split('\n').length;
     // Its case, and its entry: the opening and id lines, 33 roles and two
-    // brackets per mode, and the closing line.
-    expect(added, 1 + 2 + 2 * (33 + 2) + 1);
+    // brackets per mode, the tokens and two brackets per mode, and the
+    // closing line.
+    expect(
+      added,
+      1 + 2 + 2 * (33 + 2) + 2 * (kComputedColorTokens.length + 2) + 1,
+    );
   });
 
   test('names become valid Swift identifiers', () {

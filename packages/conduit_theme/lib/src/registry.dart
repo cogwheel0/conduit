@@ -9,8 +9,8 @@
 //
 // Presets other than Conduit mirror tweakcn's (utils/theme-presets.ts)
 // verbatim; success/warning/info are Conduit additions. Adapt colors for app
-// use in the Flutter token layer (e.g. `legibleDestructive`), not here, so the
-// palettes stay comparable with tweakcn.
+// use in the computed tokens (`color_tokens.dart`, e.g. `legibleDestructive`),
+// not here, so the palettes stay comparable with tweakcn.
 
 import 'palette.dart';
 
