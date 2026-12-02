@@ -868,6 +868,10 @@ void main() {
         late ChatsService chats;
         final seen = <EventEnvelope>[];
 
+        /// The event that ended each turn, by its answer's id, completed as
+        /// it arrives.
+        final endings = <String, Completer<String>>{};
+
         setUp(() {
           events = EventBus();
           final temporary = TemporaryChats();
@@ -878,7 +882,17 @@ void main() {
             temporary: temporary,
           )..turns = turns;
           seen.clear();
-          events.attach('probe', seen.add);
+          endings.clear();
+          events.attach('probe', (envelope) {
+            seen.add(envelope);
+            final id = envelope.payload['messageId'];
+            if (id is String &&
+                (envelope.event == ConduitEvents.turnCompleted ||
+                    envelope.event == ConduitEvents.turnFailed)) {
+              final ending = endings.putIfAbsent(id, Completer<String>.new);
+              if (!ending.isCompleted) ending.complete(envelope.event);
+            }
+          });
         });
         tearDown(() async {
           await turns.dispose();
@@ -1186,9 +1200,15 @@ void main() {
         });
 
         /// A chat as an import or another client writes it: a top-level
-        /// messages list with a question and its answer, and no history.
+        /// messages list with a question and its answer, and no history
+        /// (or [history] as given). Entries carry ids unless [withIds] is
+        /// false.
         Future<({String chatId, String questionId, String answerId})>
-        importedFlat(String word) async {
+        importedFlat(
+          String word, {
+          bool withIds = true,
+          Object? history = const _NoHistory(),
+        }) async {
           final api = runtime.container.read(apiServiceProvider)!;
           final stamp = DateTime.now().microsecondsSinceEpoch;
           final questionId = 'flat-q-$stamp';
@@ -1199,15 +1219,16 @@ void main() {
               'chat': <String, Object?>{
                 'title': 'Imported $word',
                 'models': <String>[turnModel],
+                if (history is! _NoHistory) 'history': history,
                 'messages': <Object?>[
                   <String, Object?>{
-                    'id': questionId,
+                    if (withIds) 'id': questionId,
                     'role': 'user',
                     'content': 'Say the word: $word',
                     'timestamp': stamp ~/ 1000000,
                   },
                   <String, Object?>{
-                    'id': answerId,
+                    if (withIds) 'id': answerId,
                     'role': 'assistant',
                     'content': word,
                     'model': turnModel,
@@ -1220,7 +1241,10 @@ void main() {
           final chatId = (response.data! as Map)['id'] as String;
           created.add(chatId);
           final raw = await api.getChatRaw(chatId);
-          expect((raw!['chat'] as Map).containsKey('history'), isFalse);
+          expect(
+            ((raw!['chat'] as Map)['history'] as Map?)?['messages'],
+            isNot(isA<Map>()),
+          );
           return (chatId: chatId, questionId: questionId, answerId: answerId);
         }
 
@@ -1229,6 +1253,27 @@ void main() {
               .read(apiServiceProvider)!
               .getChatRaw(chatId);
           return Map<String, Object?>.from(raw!['chat'] as Map);
+        }
+
+        /// [accepted]'s turn, ended as it was answered.
+        Future<SendTurnAccepted> answeredTurn(
+          Future<SendTurnAccepted> accepted,
+        ) async {
+          final turn = await accepted;
+          final ending = endings.putIfAbsent(
+            turn.assistantMessageId,
+            Completer<String>.new,
+          );
+          expect(await ending.future, ConduitEvents.turnCompleted);
+          return turn;
+        }
+
+        /// One message sent into [chatId], watched from before it goes.
+        Future<SendTurnAccepted> sentInto(String chatId, String text) {
+          subscribeWindow(events, turns, 'probe', <String>[chatId]);
+          return answeredTurn(
+            turns.send(SendTurn(chatId: chatId, model: turnModel, text: text)),
+          );
         }
 
         test('a chat stored with only a messages list answers a message, a '
@@ -1240,10 +1285,7 @@ void main() {
             <String>['Say the word: tuber', 'tuber'],
           );
 
-          final second = await answered(
-            'Say the word: sprout',
-            chatId: flat.chatId,
-          );
+          final second = await sentInto(flat.chatId, 'Say the word: sprout');
           var chat = await storedChat(flat.chatId);
           var history = chat['history']! as Map;
           var messages = history['messages']! as Map;
@@ -1260,52 +1302,26 @@ void main() {
           expect(history['currentId'], second.assistantMessageId);
           // The list as it was stored stays.
           expect(chat['messages'], listed);
-          expect(
-            (await reopened(flat.chatId)).messages.map((m) => m.content),
-            <String>[
-              'Say the word: tuber',
-              'tuber',
-              'Say the word: sprout',
-              'sprout',
-            ],
+
+          final third = await sentInto(flat.chatId, 'Say the word: eye');
+          final edited = await answeredTurn(
+            turns.edit(
+              EditTurn(
+                chatId: flat.chatId,
+                messageId: third.userMessageId,
+                text: 'Say the word: shoot',
+              ),
+            ),
+          );
+          final again = await answeredTurn(
+            turns.regenerate(
+              RegenerateTurn(
+                chatId: flat.chatId,
+                messageId: edited.assistantMessageId,
+              ),
+            ),
           );
 
-          final third = await answered(
-            'Say the word: eye',
-            chatId: flat.chatId,
-          );
-          final edited = await turns.edit(
-            EditTurn(
-              chatId: flat.chatId,
-              messageId: third.userMessageId,
-              text: 'Say the word: shoot',
-            ),
-          );
-          await _waitFor(() => ended(edited.assistantMessageId), seconds: 90);
-          final again = await turns.regenerate(
-            RegenerateTurn(
-              chatId: flat.chatId,
-              messageId: edited.assistantMessageId,
-            ),
-          );
-          await _waitFor(() => ended(again.assistantMessageId), seconds: 90);
-          await _waitFor(
-            () async => (await _messagesOf(runtime, flat.chatId)).any(
-              (m) => m.id == again.assistantMessageId && m.content.isNotEmpty,
-            ),
-            seconds: 60,
-          );
-
-          final after = await reopened(flat.chatId);
-          expect(after.messages.map((m) => m.content), <String>[
-            'Say the word: tuber',
-            'tuber',
-            'Say the word: sprout',
-            'sprout',
-            'Say the word: shoot',
-            'shoot',
-          ]);
-          expect(after.messages.last.id, again.assistantMessageId);
           chat = await storedChat(flat.chatId);
           history = chat['history']! as Map;
           messages = history['messages']! as Map;
@@ -1315,30 +1331,35 @@ void main() {
             containsAll(<String>[
               flat.questionId,
               flat.answerId,
+              second.userMessageId,
+              second.assistantMessageId,
               third.userMessageId,
               third.assistantMessageId,
               edited.assistantMessageId,
             ]),
+          );
+          expect(
+            (messages[edited.userMessageId] as Map)['parentId'],
+            second.assistantMessageId,
+          );
+          expect(
+            (messages[again.assistantMessageId] as Map)['parentId'],
+            edited.userMessageId,
           );
         }, timeout: const Timeout(Duration(minutes: 8)));
 
         test('a chat stored with only a messages list takes an edit of the '
             'question it was imported with, keeping the original', () async {
           final flat = await importedFlat('root');
-          final edited = await turns.edit(
-            EditTurn(
-              chatId: flat.chatId,
-              messageId: flat.questionId,
-              text: 'Say the word: stem',
-            ),
-          );
           subscribeWindow(events, turns, 'probe', <String>[flat.chatId]);
-          await _waitFor(() => ended(edited.assistantMessageId), seconds: 90);
-          await _waitFor(
-            () async => (await _messagesOf(runtime, flat.chatId)).any(
-              (m) => m.id == edited.assistantMessageId && m.content.isNotEmpty,
+          final edited = await answeredTurn(
+            turns.edit(
+              EditTurn(
+                chatId: flat.chatId,
+                messageId: flat.questionId,
+                text: 'Say the word: stem',
+              ),
             ),
-            seconds: 60,
           );
           final chat = await storedChat(flat.chatId);
           printOnFailure('stored after the edit: ${jsonEncode(chat)}');
@@ -1356,9 +1377,104 @@ void main() {
           );
           expect((messages[flat.answerId] as Map)['parentId'], flat.questionId);
           expect(history['currentId'], edited.assistantMessageId);
+        }, timeout: const Timeout(Duration(minutes: 5)));
+
+        test('a chat imported with entries that have no id answers a message '
+            'under the last one this device shows', () async {
+          final flat = await importedFlat('bulb', withIds: false);
+          final shown = (await reopened(flat.chatId)).messages;
+          expect(shown.map((m) => m.content), <String>[
+            'Say the word: bulb',
+            'bulb',
+          ]);
+          final sent = await sentInto(flat.chatId, 'Say the word: corm');
+          final chat = await storedChat(flat.chatId);
+          printOnFailure('stored after the send: ${jsonEncode(chat)}');
+          final messages = (chat['history']! as Map)['messages']! as Map;
+          expect(messages.keys.take(2), shown.map((m) => m.id));
+          expect(
+            (messages[sent.userMessageId] as Map)['parentId'],
+            shown.last.id,
+          );
+        }, timeout: const Timeout(Duration(minutes: 5)));
+
+        test('a chat stored with a history whose messages are null answers '
+            'its first message once this device saved it', () async {
+          final flat = await importedFlat(
+            'leaf',
+            history: <String, Object?>{'messages': null},
+          );
+          expect((await reopened(flat.chatId)).messages, isEmpty);
+          final sent = await sentInto(flat.chatId, 'Say the word: node');
+          final chat = await storedChat(flat.chatId);
+          printOnFailure('stored after the send: ${jsonEncode(chat)}');
+          final messages = (chat['history']! as Map)['messages']! as Map;
+          expect(messages.keys, contains(sent.userMessageId));
+        }, timeout: const Timeout(Duration(minutes: 5)));
+
+        test('a chat stored with only a messages list keeps the imported '
+            'question when a Direct model continues it', () async {
+          final fakeUrl = credentials!.values['FAKE_OPENAI_URL'];
+          if (fakeUrl == null) {
+            markTestSkipped('no fake model address in the env file');
+            return;
+          }
+          final direct = DirectService(runtime.container);
+          bool ours(DirectConnectionSummary c) =>
+              !c.openWebUi && c.baseUrl == fakeUrl;
+          for (final stale in (await direct.list()).connections.where(ours)) {
+            await direct.remove(stale.id);
+          }
+          final saved = await direct.save(
+            DirectConnectionEdit(
+              name: 'Fake garden model',
+              kind: DirectKind.openai,
+              baseUrl: fakeUrl,
+              apiKey: 'synthetic-key',
+              openWebUi: false,
+              manualModelIds: <String>[turnModel],
+            ),
+          );
+          final connection = saved.connections.singleWhere(ours);
+          addTearDown(() => direct.remove(connection.id));
+          final directModel = DirectModelId.encode(connection.id, turnModel);
+
+          final flat = await importedFlat('seed', withIds: false);
+          final shown = (await reopened(flat.chatId)).messages;
+          subscribeWindow(events, turns, 'probe', <String>[flat.chatId]);
+          final sent = await answeredTurn(
+            turns.send(
+              SendTurn(
+                chatId: flat.chatId,
+                model: directModel,
+                text: 'Say the word: shoot',
+              ),
+            ),
+          );
           expect(
             (await reopened(flat.chatId)).messages.map((m) => m.content),
-            <String>['Say the word: stem', 'stem'],
+            <String>[
+              'Say the word: seed',
+              'seed',
+              'Say the word: shoot',
+              'shoot',
+            ],
+          );
+          // The Direct turn's save goes out in the chat's queue, ahead of
+          // this send: once it is answered, the server holds both.
+          final next = await sentInto(flat.chatId, 'Say the word: leaf');
+          final chat = await storedChat(flat.chatId);
+          printOnFailure('stored after the Direct turn: ${jsonEncode(chat)}');
+          final messages = (chat['history']! as Map)['messages']! as Map;
+          expect(messages.keys.take(2), shown.map((m) => m.id));
+          expect((messages[shown.last.id] as Map)['parentId'], shown.first.id);
+          expect(
+            (messages[sent.userMessageId] as Map)['parentId'],
+            shown.last.id,
+          );
+          expect(
+            (messages[next.userMessageId] as Map)['parentId'],
+            sent.assistantMessageId,
           );
         }, timeout: const Timeout(Duration(minutes: 5)));
 
@@ -5454,3 +5570,8 @@ Future<Set<String>> _allChatIds(dynamic api) async {
 const _movedToTether =
     'needs Open WebUI 0.13.3 or older: 0.13.4 moved Personal Connections and '
     'direct connections into Tether; back with the Tether device follow-up';
+
+/// No `history` key at all, as distinct from a `null` one.
+class _NoHistory {
+  const _NoHistory();
+}

@@ -2,6 +2,9 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart'
     show MessageRowData;
+import 'package:conduit_core/database/mappers/conversation_assembler.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
@@ -138,6 +141,17 @@ void main() {
   Map<String, dynamic> storedMessages(String chatId) =>
       storedHistory(chatId)['messages'] as Map<String, dynamic>;
 
+  /// The chat as this device reads it from its own copy: the open chat's
+  /// reader, or, with [current], the headless runner's (the branch ending at
+  /// a queued answer).
+  Future<Conversation> readHere(String chatId, {String? current}) async {
+    final chat = (await db.chatsDao.getChat(chatId))!;
+    return assembleConversation(
+      current == null ? chat : chat.copyWith(currentMessageId: Value(current)),
+      await db.messagesDao.getForChat(chatId),
+    );
+  }
+
   for (final (name, history) in [
     ('no history', _absent),
     ('a null history', null),
@@ -204,8 +218,8 @@ void main() {
     );
   }
 
-  test('entries without an id are named alike on every push, and a turn '
-      'whose parent is not in the list follows its last entry', () async {
+  test('entries without an id are named alike when read and on every push: '
+      'a send under the last one read is answered under it', () async {
     server.seedChat(
       id: 'flat-ids',
       blob: {
@@ -219,30 +233,93 @@ void main() {
       updatedAt: 7000,
     );
     await pull.pullChat('flat-ids');
+    final shown = await readHere('flat-ids');
+    final [root, last] = [for (final m in shown.messages) m.id];
+    check((await readHere('flat-ids')).messages.map((m) => m.id))
+        .deepEquals([root, last]);
 
-    // The id a read made up for the last entry, which no push knows.
-    await send(
-      'flat-ids',
-      questionId: 'q2',
-      answerId: 'r2',
-      parentId: 'made-up-on-read',
-    );
+    await send('flat-ids', questionId: 'q2', answerId: 'r2', parentId: last);
     await push.pushUpdateChat('flat-ids');
     final first = storedMessages('flat-ids');
-    await send(
-      'flat-ids',
-      questionId: 'q2',
-      answerId: 'r2',
-      parentId: 'made-up-on-read',
-    );
     await push.pushUpdateChat('flat-ids');
     final second = storedMessages('flat-ids');
 
-    check(first.keys.toList()).deepEquals(second.keys.toList());
-    check(first.keys.length).equals(4);
-    final [rootId, lastId, ...] = first.keys.toList();
-    check((first[lastId] as Map)['parentId']).equals(rootId);
-    check((first['q2'] as Map)['parentId']).equals(lastId);
+    check(first.keys.toList()).deepEquals([root, last, 'q2', 'r2']);
+    check(second.keys.toList()).deepEquals(first.keys.toList());
+    check((first[last] as Map)['parentId']).equals(root);
+    // The completion names this parent: the server must hold it.
+    check((first['q2'] as Map)['parentId']).equals(last);
+  });
+
+  test('a queued send read back here, as the headless runner reads it, is '
+      'the question just sent after the imported ones', () async {
+    server.seedChat(
+      id: 'flat-queued',
+      blob: _flatChat(),
+      createdAt: 100,
+      updatedAt: 7000,
+    );
+    await pull.pullChat('flat-queued');
+    await send('flat-queued', questionId: 'q2', answerId: 'r2', parentId: 'a1');
+
+    for (final pushed in [false, true]) {
+      if (pushed) await push.pushUpdateChat('flat-queued');
+      final read = await readHere('flat-queued', current: 'r2');
+      check(because: 'pushed: $pushed', [
+        for (final m in read.messages) m.id,
+      ]).deepEquals(['q1', 'a1', 'q2', 'r2']);
+      check(read.messages[2].content).equals('And how deep?');
+      // The open chat reads the same.
+      check([for (final m in (await readHere('flat-queued')).messages) m.id])
+          .deepEquals(['q1', 'a1', 'q2', 'r2']);
+    }
+  });
+
+  test('a copy kept here of an imported answer keeps the question it '
+      'follows', () async {
+    server.seedChat(
+      id: 'flat-copy',
+      blob: _flatChat(),
+      createdAt: 100,
+      updatedAt: 7000,
+    );
+    await pull.pullChat('flat-copy');
+    // A Direct or Hermes turn stores the answer it follows as it shows it:
+    // with no parent, as the list gives none.
+    await db.chatsDao.appendMessagesWithUpdateOp(
+      chatId: 'flat-copy',
+      messages: [
+        MessageRowData(
+          id: 'a1',
+          chatId: 'flat-copy',
+          parentId: null,
+          role: 'assistant',
+          content: 'Once the soil reaches 7 °C.',
+          model: 'model-1',
+          createdAt: 101,
+          orderIndex: 0,
+          payload: {
+            'id': 'a1',
+            'parentId': null,
+            'childrenIds': ['q2'],
+            'role': 'assistant',
+            'content': 'Once the soil reaches 7 °C.',
+            'model': 'model-1',
+            'timestamp': 101,
+          },
+        ),
+      ],
+      enqueueCompletion: false,
+    );
+    await send('flat-copy', questionId: 'q2', answerId: 'r2', parentId: 'a1');
+    await push.pushUpdateChat('flat-copy');
+
+    final messages = storedMessages('flat-copy');
+    check((messages['a1'] as Map)['parentId']).equals('q1');
+    check((messages['q1'] as Map)['childrenIds'] as List).deepEquals(['a1']);
+    check((messages['a1'] as Map)['childrenIds'] as List).deepEquals(['q2']);
+    check([for (final m in (await readHere('flat-copy')).messages) m.id])
+        .deepEquals(['q1', 'a1', 'q2', 'r2']);
   });
 
   test('a send in an emptied chat (a history with no message) leaves the '
