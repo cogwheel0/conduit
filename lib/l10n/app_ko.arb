@@ -5150,5 +5150,9 @@
     "description": "Button that loads the preview of an SVG code block."
   },
   "hermesFilesOnlyInHermesChats": "Hermes는 자체 채팅에서만 파일을 받습니다.",
-  "hermesFilesOnlyForHermesModels": "Hermes용으로 추가한 파일은 Hermes에만 전송됩니다. Hermes 모델을 선택하거나 파일을 제거하세요."
+  "hermesFilesOnlyForHermesModels": "Hermes용으로 추가한 파일은 Hermes에만 전송됩니다. Hermes 모델을 선택하거나 파일을 제거하세요.",
+  "labsTitle": "실험실",
+  "labsArchivedChats": "네이티브 보관된 채팅",
+  "labsFooter": "일부 화면의 네이티브 버전을 사용해 보세요. 변경되거나 없어질 수 있습니다. Hermes 세션에는 자체 보관됨 목록이 있습니다.",
+  "archivedChatsEmpty": "보관된 채팅이 없습니다"
 }

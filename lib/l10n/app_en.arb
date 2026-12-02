@@ -12179,5 +12179,21 @@
   "hermesFilesOnlyForHermesModels": "Files added for Hermes go only to Hermes. Choose a Hermes model, or remove them.",
   "@hermesFilesOnlyForHermesModels": {
     "description": "Notice when files that were added for a Hermes model are sent with another model (one chosen after the files were added, or a comparison): such files go only to Hermes, so the message is refused. 'Hermes' is a product name; keep it."
+  },
+  "labsTitle": "Labs",
+  "@labsTitle": {
+    "description": "Title of the Settings row and page for trying native versions of some screens, shown only in test builds on an iPhone. Short."
+  },
+  "labsArchivedChats": "Native Archived Chats",
+  "@labsArchivedChats": {
+    "description": "Switch on the Labs page in Settings that opens the archived chats as a native iPhone screen instead of expanding them in the sidebar. 'Native' means built with the iPhone's own controls."
+  },
+  "labsFooter": "Try native versions of some screens. They may change or go away. Hermes sessions keep their own Archived list.",
+  "@labsFooter": {
+    "description": "Footer under the Labs page's switches in Settings: what the page does, that its screens are not final, and that Hermes's archived sessions are not part of the native Archived screen. 'Hermes' is a product name; keep it. 'Archived' is the name of the list, as the sidebar labels it."
+  },
+  "archivedChatsEmpty": "No archived chats",
+  "@archivedChatsEmpty": {
+    "description": "Shown on the native Archived chats screen when no chat is archived, for example after the last one was unarchived."
   }
 }
