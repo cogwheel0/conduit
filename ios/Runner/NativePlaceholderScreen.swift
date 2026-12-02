@@ -1,0 +1,155 @@
+// Debug builds only: a placeholder that proves the way into a native screen
+// and back to Flutter. Its English labels are debug text, not app strings,
+// and chat titles are shown, never logged.
+#if DEBUG
+  import ConduitProtocol
+  import ConduitStrings
+  import ConduitTheme
+  import SwiftUI
+  import UIKit
+
+  @MainActor
+  enum NativePlaceholderScreen {
+    /// Lists the chats through the app's client of the in-app host; a chat
+    /// picked goes to `openChat` by its id.
+    static func make(openChat: @escaping (String) -> Void) -> UIViewController {
+      let model = NativePlaceholderModel(connection: ProtocolProbeBridge.shared.connection)
+      let controller = UIHostingController(
+        rootView: NativePlaceholderView(model: model, openChat: openChat)
+      )
+      controller.navigationItem.title = "Native placeholder"
+      controller.navigationItem.largeTitleDisplayMode = .never
+      return controller
+    }
+  }
+
+  @MainActor
+  private final class NativePlaceholderModel: ObservableObject {
+    let connection: HostConnection?
+    @Published private(set) var state: HostConnectionState
+    /// Nil until a list has loaded.
+    @Published private(set) var chats: [ChatSummary]?
+    @Published private(set) var failure: ErrorCode?
+    @Published private(set) var palette = ConduitPalette.named(nil)
+    @Published private(set) var strings = ConduitStrings(languageTag: nil)
+
+    private var observation: HostConnectionObservation?
+    private var loads = 0
+
+    init(connection: HostConnection?) {
+      self.connection = connection
+      state = connection?.state ?? .idle
+      observation = connection?.observe { [weak self] event in self?.take(event) }
+      if state == .connected { Task { await self.load() } }
+    }
+
+    private func take(_ event: HostConnectionEvent) {
+      guard let connection else { return }
+      state = connection.state
+      // A new session: whatever was shown is fetched again.
+      if case .connected = event { Task { await self.load() } }
+    }
+
+    /// The app's palette and language, then the chats. Only the latest load
+    /// is shown.
+    func load() async {
+      guard let connection else { return }
+      loads += 1
+      let load = loads
+      if let app = try? await connection.call(Methods.SettingsGetApp.self), load == loads {
+        palette = ConduitPalette.named(app.themePaletteId)
+        strings = ConduitStrings(languageTag: app.localeCode)
+      }
+      do {
+        let list = try await connection.call(Methods.ChatsList.self)
+        guard load == loads else { return }
+        chats = list.chats
+        failure = nil
+      } catch {
+        guard load == loads else { return }
+        failure = (error as? RpcError)?.code ?? .internal
+      }
+    }
+
+    var stateLabel: String {
+      guard connection != nil else { return "No client: the protocol probe is not attached" }
+      switch state {
+      case .idle: return "Not started"
+      case .waiting: return "Waiting for the host (CONDUIT_PROTOCOL_HOST=true?)"
+      case .opening: return "Opening"
+      case .connected: return "Connected"
+      case .disconnected(let reason): return "Disconnected: \(Self.name(reason))"
+      case .incompatible(let hostVersion): return "Incompatible host \(hostVersion)"
+      }
+    }
+
+    var canReconnect: Bool {
+      switch state {
+      case .disconnected(.refused), .disconnected(.handshakeFailed): return true
+      default: return false
+      }
+    }
+
+    private static func name(_ reason: HostDisconnect) -> String {
+      switch reason {
+      case .refused(let refusal): return "open refused (\(refusal.rawValue))"
+      case .handshakeFailed(let code): return "handshake failed (\(name(code)))"
+      case .closedByHost: return "closed by the host"
+      case .sendFailed: return "a send failed"
+      case .restarted: return "the Dart side restarted"
+      }
+    }
+
+    /// The code as the core names it; one this build does not know came
+    /// from elsewhere and is not shown.
+    static func name(_ code: ErrorCode) -> String {
+      if case .other = code { return "other" }
+      return code.rawValue
+    }
+  }
+
+  private struct NativePlaceholderView: View {
+    @ObservedObject var model: NativePlaceholderModel
+    let openChat: (String) -> Void
+
+    var body: some View {
+      List {
+        Section("Connection") {
+          LabeledContent("Host", value: model.stateLabel)
+          if model.canReconnect {
+            Button("Reconnect") { model.connection?.reconnect() }
+          }
+        }
+        .listRowBackground(model.palette.color(.card))
+        Section("Chats") {
+          chatRows
+        }
+        .listRowBackground(model.palette.color(.card))
+      }
+      .scrollContentBackground(.hidden)
+      .background(model.palette.color(.background))
+      .foregroundStyle(model.palette.color(.foreground))
+      .tint(model.palette.color(.primary))
+      .refreshable { await model.load() }
+    }
+
+    @ViewBuilder
+    private var chatRows: some View {
+      if let failure = model.failure {
+        Text("\(model.strings.failedToLoadChats) (\(NativePlaceholderModel.name(failure)))")
+          .foregroundStyle(model.palette.color(.destructive))
+        Button(model.strings.retry) { Task { await model.load() } }
+      } else if let chats = model.chats {
+        if chats.isEmpty {
+          Text(model.strings.noResults)
+            .foregroundStyle(model.palette.color(.mutedForeground))
+        }
+        ForEach(Array(chats.enumerated()), id: \.offset) { _, chat in
+          Button(chat.title.isEmpty ? "Untitled" : chat.title) { openChat(chat.id) }
+        }
+      } else {
+        ProgressView()
+      }
+    }
+  }
+#endif
