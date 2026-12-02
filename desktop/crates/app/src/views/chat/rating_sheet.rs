@@ -113,9 +113,12 @@ fn open_now(store: WeakEntity<ChatStore>, message_id: String, cx: &mut App) {
     let Some(window) = cx.active_window() else {
         return;
     };
-    let Ok(shown) = store.read_with(cx, |s, _| s.rating_of(&message_id)) else {
+    // Held while the sheet is open: another chat opened meanwhile lets the
+    // pane drop this one, and Save or Remove Rating must still reach it.
+    let Some(store) = store.upgrade() else {
         return;
     };
+    let shown = store.read(cx).rating_of(&message_id);
     let title = cx.l10n().desktop_rating_sheet_title();
     let _ = window.update(cx, |_, window, cx| {
         super::sheets::open(window, WIDTH, HEIGHT, &title, cx, move |window, cx| {
@@ -125,7 +128,7 @@ fn open_now(store: WeakEntity<ChatStore>, message_id: String, cx: &mut App) {
 }
 
 pub struct RatingSheet {
-    store: WeakEntity<ChatStore>,
+    store: Entity<ChatStore>,
     message_id: String,
     /// The account the sheet opened under.
     account: Option<String>,
@@ -167,7 +170,7 @@ struct Edited {
 impl RatingSheet {
     pub fn new(
         stores: Stores,
-        store: WeakEntity<ChatStore>,
+        store: Entity<ChatStore>,
         message_id: String,
         rating: Option<i64>,
         window: &mut Window,
@@ -229,26 +232,13 @@ impl RatingSheet {
     fn read_saved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.reads += 1;
         let round = self.reads;
-        let pending = self
-            .store
-            .read_with(cx, |s, _| s.rating_save(&self.message_id))
-            .ok()
-            .flatten();
+        let pending = self.store.read(cx).rating_save(&self.message_id);
         let (reader, id) = (self.store.clone(), self.message_id.clone());
         cx.spawn_in(window, async move |this, cx| {
             if let Some(pending) = pending {
                 let _ = pending.await;
             }
-            let Ok(read) = reader.read_with(cx, |s, _| s.feedback(&id)) else {
-                // The chat is gone: the sheet says it could not read.
-                let _ = this.update(cx, |s: &mut Self, cx| {
-                    if s.reads == round {
-                        s.load_failed = true;
-                        cx.notify();
-                    }
-                });
-                return;
-            };
+            let read = reader.read_with(cx, |s, _| s.feedback(&id));
             let result = read.await;
             let _ = this.update_in(cx, |s: &mut Self, window, cx| {
                 if s.reads != round {
@@ -393,8 +383,7 @@ impl RatingSheet {
         };
         if self.same_account(cx) {
             let (id, details) = (self.message_id.clone(), self.details(cx));
-            let _ = self
-                .store
+            self.store
                 .update(cx, |s, cx| s.rate(&id, rating, Some(details), cx));
         }
         super::sheets::close(cx);
@@ -407,7 +396,7 @@ impl RatingSheet {
         }
         if self.same_account(cx) {
             let id = self.message_id.clone();
-            let _ = self.store.update(cx, |s, cx| s.unrate(&id, cx));
+            self.store.update(cx, |s, cx| s.unrate(&id, cx));
         }
         super::sheets::close(cx);
     }
@@ -802,9 +791,9 @@ mod tests {
         prepare(&daemon);
         let rpc = daemon.rpc();
         let store = cx.new(|cx| ChatStore::new(rpc, Rc::new(|_, _| {}), "c1".into(), cx));
-        let (s, weak) = (stores.clone(), store.downgrade());
+        let (s, held) = (stores.clone(), store.clone());
         let (sheet, vcx) = cx.add_window_view(move |window, cx| {
-            RatingSheet::new(s, weak, "a1".into(), rating, window, cx)
+            RatingSheet::new(s, held, "a1".into(), rating, window, cx)
         });
         vcx.run_until_parked();
         (daemon, stores, store, sheet, vcx)
@@ -860,9 +849,9 @@ mod tests {
         store.update(cx, |s, cx| s.rate("a1", 1, None, cx));
         let shown = store.read_with(cx, |s, _| s.rating_of("a1"));
         assert_eq!(shown, Some(1));
-        let (s, weak) = (stores.clone(), store.downgrade());
+        let (s, held_store) = (stores.clone(), store.clone());
         let (sheet, vcx) = cx.add_window_view(move |window, cx| {
-            RatingSheet::new(s, weak, "a1".into(), shown, window, cx)
+            RatingSheet::new(s, held_store, "a1".into(), shown, window, cx)
         });
         vcx.run_until_parked();
         assert!(
@@ -1133,6 +1122,34 @@ mod tests {
             [serde_json::json!({"chatId": "c1", "messageId": "a1"})]
         );
         assert!(daemon.calls::<methods::TurnsRate>().is_empty());
+    }
+
+    /// Another chat opened while the sheet is open (its pane lets this
+    /// chat go) loses nothing: Save and Remove Rating still go out.
+    #[gpui_kit::test]
+    fn leaving_the_chat_loses_nothing(cx: &mut TestAppContext) {
+        for remove in [false, true] {
+            let (daemon, _, store, sheet, vcx) = bench(cx, Some(1), |d| {
+                d.returns::<methods::TurnsFeedback>(rated(1));
+            });
+            drop(store);
+            vcx.run_until_parked();
+            sheet.update(vcx, |s, cx| {
+                if remove {
+                    s.remove(cx);
+                } else {
+                    s.set_score(8, cx);
+                    s.save(cx);
+                }
+            });
+            vcx.run_until_parked();
+            let sent = if remove {
+                daemon.calls::<methods::TurnsUnrate>().len()
+            } else {
+                daemon.calls::<methods::TurnsRate>().len()
+            };
+            assert_eq!(sent, 1, "remove: {remove}");
+        }
     }
 
     /// Another account taking over: nothing is saved for the first.

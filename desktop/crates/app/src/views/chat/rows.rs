@@ -493,6 +493,29 @@ fn action_command(a: MessageAction, item: &RowItem) -> RowCommand {
     }
 }
 
+/// The More menu's Good Answer, Bad Answer and Rate This Answer… for the
+/// answer on screen: a version the arrows chose is rated, even while the
+/// chat is still being moved onto it.
+fn rate_actions(
+    store: &WeakEntity<ChatStore>,
+    item: &RowItem,
+) -> (RateAnswer, RateAnswer, OpenRatingSheet) {
+    let key = shown_answer_id(item);
+    let rate = |rating| RateAnswer {
+        store: store.clone(),
+        key: key.clone(),
+        rating,
+    };
+    (
+        rate(1),
+        rate(-1),
+        OpenRatingSheet {
+            store: store.clone(),
+            key: key.clone(),
+        },
+    )
+}
+
 /// Whether Regenerate With has somewhere to go: a model offered other than
 /// the answer's own (`answer`), even when that one is no longer listed.
 fn regenerate_with_offered(models: &[(String, String)], answer: Option<&str>) -> bool {
@@ -2008,7 +2031,7 @@ impl AssistantRow {
                 // and the rating, then Delete… on its own.
                 .child({
                     let rating = item.rating;
-                    let (store, more_key) = (host.store.clone(), key.clone());
+                    let store = host.store.clone();
                     let (good, bad) = (l10n.desktop_good_response(), l10n.desktop_bad_response());
                     let rate_fully = l10n.desktop_rate_this_answer();
                     let copy_md = l10n.desktop_copy_as_markdown();
@@ -2048,13 +2071,7 @@ impl AssistantRow {
                                     command,
                                 })
                             };
-                            let rate = |value: i64| -> Box<dyn gpui_kit::Action> {
-                                Box::new(RateAnswer {
-                                    store: store.clone(),
-                                    key: more_key.clone(),
-                                    rating: value,
-                                })
-                            };
+                            let (rate_up, rate_down, rate_sheet) = rate_actions(&store, &it);
                             let copy = |markdown: String,
                                         stored: Option<(WeakEntity<ChatStore>, String)>|
                              -> Box<dyn gpui_kit::Action> {
@@ -2100,15 +2117,17 @@ impl AssistantRow {
                             if offer.rate {
                                 menu = menu
                                     .separator()
-                                    .menu_with_check(good.clone(), rating == Some(1), rate(1))
-                                    .menu_with_check(bad.clone(), rating == Some(-1), rate(-1))
-                                    .menu(
-                                        rate_fully.clone(),
-                                        Box::new(OpenRatingSheet {
-                                            store: store.clone(),
-                                            key: more_key.clone(),
-                                        }),
-                                    );
+                                    .menu_with_check(
+                                        good.clone(),
+                                        rating == Some(1),
+                                        Box::new(rate_up),
+                                    )
+                                    .menu_with_check(
+                                        bad.clone(),
+                                        rating == Some(-1),
+                                        Box::new(rate_down),
+                                    )
+                                    .menu(rate_fully.clone(), Box::new(rate_sheet));
                             }
                             if let Some(label) = delete {
                                 menu = menu.separator().menu(label, run(RowCommand::Delete));
@@ -3593,6 +3612,25 @@ mod activity_tests {
                 QueuedAction::Remove
             ]
         );
+    }
+
+    /// While the arrows' version is on its way to being the one the chat
+    /// goes on from, the More menu's rating items name that version, the
+    /// answer on screen.
+    #[test]
+    fn rating_items_name_the_version_shown() {
+        let item = RowItem {
+            key: "a1".into(),
+            version: Some((1, 2)),
+            siblings: vec!["a0".into(), "a1".into()],
+            ..Default::default()
+        };
+        let (up, down, sheet) = rate_actions(&WeakEntity::new_invalid(), &item);
+        assert_eq!(
+            [up.key, down.key, sheet.key],
+            ["a0", "a0", "a0"].map(String::from)
+        );
+        assert_eq!((up.rating, down.rating), (1, -1));
     }
 
     #[test]
