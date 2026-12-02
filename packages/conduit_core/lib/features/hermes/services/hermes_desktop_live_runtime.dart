@@ -65,6 +65,9 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       await _rpc.disconnect();
       return;
     }
+    _queueDisconnects ??= _rpc.disconnects.listen(
+      (_) => _forgetQueuesOnDisconnect(),
+    );
     _stateSubscription ??= _rpc.events.listen((event) {
       if (_rpc.sessionAuthority) _observeCanonicalEvent(event);
       final startedBuffering = _eventBuffer.add(event);
@@ -114,6 +117,15 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       if (event.type == 'session.info') {
         _adoptWorkingDirectory(event.sessionId, event.payload['cwd']);
         _adoptSessionTitle(event.sessionId, event.payload['title']);
+        // A session authority sends its whole queue with every change.
+        if (_rpc.sessionAuthority) {
+          _adoptQueue(
+            event.sessionId,
+            event.payload['pending'],
+            epoch: event.replayEpoch,
+            sequence: event.seq,
+          );
+        }
       }
       // Auto-titling names the session by its stored key in the payload.
       if (event.type == 'session.title') {
@@ -346,6 +358,13 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     // them once it adopts this runtime id.
     if (_canonical) {
       _adoptCanonicalSnapshot(runtime, result, settledSince: settleMark);
+      final lastSequence = result['last_sequence'];
+      _adoptQueue(
+        runtime,
+        result['pending'],
+        epoch: result['replay_epoch']?.toString(),
+        sequence: lastSequence is int ? lastSequence : null,
+      );
       await _settleUnlistedCanonicalDecisions(
         binding,
         result['prompts'],
