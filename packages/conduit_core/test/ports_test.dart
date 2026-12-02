@@ -1,6 +1,7 @@
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/location_service.dart';
+import 'package:conduit_core/testing.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -66,6 +67,119 @@ void main() {
           reason: '$phase must be exactly one of foreground/background',
         );
       }
+    });
+  });
+
+  group('CoverableAppLifecycle', () {
+    late FakeAppLifecycle host;
+    late CoverableAppLifecycle lifecycle;
+    late List<AppLifecyclePhase> seen;
+
+    setUp(() {
+      host = FakeAppLifecycle();
+      lifecycle = CoverableAppLifecycle(host);
+      seen = <AppLifecyclePhase>[];
+      lifecycle.changes.listen(seen.add);
+    });
+
+    tearDown(() async {
+      await lifecycle.dispose();
+      await host.dispose();
+    });
+
+    test('uncovered, it is the host: its phase and every change', () {
+      host
+        ..emit(AppLifecyclePhase.inactive)
+        ..emit(AppLifecyclePhase.hidden)
+        ..emit(AppLifecyclePhase.paused)
+        ..emit(AppLifecyclePhase.paused);
+      expect(lifecycle.current, AppLifecyclePhase.paused);
+      expect(seen, <AppLifecyclePhase>[
+        AppLifecyclePhase.inactive,
+        AppLifecyclePhase.hidden,
+        AppLifecyclePhase.paused,
+        AppLifecyclePhase.paused,
+      ]);
+      // The window's activation means nothing without a cover.
+      lifecycle.coveredSceneChanged(AppLifecyclePhase.resumed);
+      expect(lifecycle.current, AppLifecyclePhase.paused);
+      expect(seen, hasLength(4));
+    });
+
+    test('covered with the window active, it stays in the foreground', () {
+      lifecycle.cover();
+      // The host losing its view to the cover.
+      host
+        ..emit(AppLifecyclePhase.inactive)
+        ..emit(AppLifecyclePhase.hidden)
+        ..emit(AppLifecyclePhase.paused);
+      // A second screen asked for meanwhile, refused at once.
+      lifecycle
+        ..cover()
+        ..uncover();
+      host.emit(AppLifecyclePhase.detached);
+      expect(lifecycle.current, AppLifecyclePhase.resumed);
+      expect(seen, isEmpty);
+
+      // The cover goes: the host has its view back first.
+      host
+        ..emit(AppLifecyclePhase.inactive)
+        ..emit(AppLifecyclePhase.resumed);
+      lifecycle.uncover();
+      expect(lifecycle.current, AppLifecyclePhase.resumed);
+      expect(seen, isEmpty);
+      host.emit(AppLifecyclePhase.inactive);
+      expect(seen, <AppLifecyclePhase>[AppLifecyclePhase.inactive]);
+    });
+
+    test('covered, the window going to the background and back is told', () {
+      lifecycle.cover();
+      host.emit(AppLifecyclePhase.paused);
+      lifecycle
+        ..coveredSceneChanged(AppLifecyclePhase.inactive)
+        ..coveredSceneChanged(AppLifecyclePhase.paused);
+      expect(lifecycle.current, AppLifecyclePhase.paused);
+      lifecycle
+        ..coveredSceneChanged(AppLifecyclePhase.paused)
+        ..coveredSceneChanged(AppLifecyclePhase.inactive)
+        ..coveredSceneChanged(AppLifecyclePhase.resumed);
+      expect(lifecycle.current, AppLifecyclePhase.resumed);
+      expect(seen, <AppLifecyclePhase>[
+        AppLifecyclePhase.inactive,
+        AppLifecyclePhase.paused,
+        AppLifecyclePhase.inactive,
+        AppLifecyclePhase.resumed,
+      ]);
+    });
+
+    test('the cover going in the background leaves it in the background '
+        'until the host resumes', () {
+      lifecycle
+        ..cover()
+        ..coveredSceneChanged(AppLifecyclePhase.inactive)
+        ..coveredSceneChanged(AppLifecyclePhase.paused)
+        ..uncover();
+      seen.clear();
+      // The host's view back in a window that is not active.
+      host.emit(AppLifecyclePhase.inactive);
+      expect(lifecycle.current, AppLifecyclePhase.paused);
+      expect(seen, isEmpty);
+
+      host.emit(AppLifecyclePhase.resumed);
+      expect(lifecycle.current, AppLifecyclePhase.resumed);
+      host.emit(AppLifecyclePhase.inactive);
+      expect(seen, <AppLifecyclePhase>[
+        AppLifecyclePhase.resumed,
+        AppLifecyclePhase.inactive,
+      ]);
+    });
+
+    test('what the host says when the cover goes is told, if it differs', () {
+      lifecycle.cover();
+      host.emit(AppLifecyclePhase.paused);
+      lifecycle.uncover();
+      expect(lifecycle.current, AppLifecyclePhase.paused);
+      expect(seen, <AppLifecyclePhase>[AppLifecyclePhase.paused]);
     });
   });
 

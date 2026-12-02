@@ -13,6 +13,7 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
   private var host: ConduitBridgeHost?
   #if DEBUG
     private weak var shown: NativeScreenNavigationController?
+    private var sceneObservers: [NSObjectProtocol] = []
   #endif
 
   private init() {}
@@ -59,7 +60,8 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
       let navigation = NativeScreenNavigationController(
         picture: window.snapshotView(afterScreenUpdates: false),
         statusBarStyle: presenter.preferredStatusBarStyle
-      ) { exit, chatId in
+      ) { [weak self] exit, chatId in
+        self?.stopReportingScene()
         completion(.success(PlatformNativeScreenResult(exit: exit, chatId: chatId)))
       }
       let content: UIViewController
@@ -70,9 +72,51 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
         }
       }
       shown = navigation
+      reportScene(window.windowScene)
       presenter.present(navigation, animated: false) {
         navigation.pushViewController(content, animated: true)
       }
+    }
+
+    /// Tells Flutter how the window stands while the cover is up. Flutter
+    /// follows its view, which the cover takes out of the window: it hears
+    /// nothing of the window going to the background and back meanwhile.
+    private func reportScene(_ scene: UIWindowScene?) {
+      stopReportingScene()
+      guard let scene else { return }
+      let changes: [(Notification.Name, PlatformSceneActivation)] = [
+        (UIScene.willDeactivateNotification, .foregroundInactive),
+        (UIScene.didEnterBackgroundNotification, .background),
+        (UIScene.willEnterForegroundNotification, .foregroundInactive),
+        (UIScene.didActivateNotification, .foregroundActive),
+      ]
+      sceneObservers = changes.map { name, activation in
+        NotificationCenter.default.addObserver(
+          forName: name,
+          object: scene,
+          queue: .main
+        ) { [weak self] _ in
+          MainActor.assumeIsolated { self?.send(activation) }
+        }
+      }
+      // Flutter stopped following its own lifecycle when it asked for the
+      // screen: a change since then came before these observers.
+      switch scene.activationState {
+      case .foregroundActive: send(.foregroundActive)
+      case .foregroundInactive: send(.foregroundInactive)
+      default: send(.background)
+      }
+    }
+
+    private func send(_ activation: PlatformSceneActivation) {
+      guard let messenger = host?.messenger else { return }
+      NativeScreenFlutterApi(binaryMessenger: messenger)
+        .sceneActivationChanged(activation: activation) { _ in }
+    }
+
+    private func stopReportingScene() {
+      sceneObservers.forEach(NotificationCenter.default.removeObserver)
+      sceneObservers = []
     }
 
     private func topViewController(from root: UIViewController?) -> UIViewController? {
