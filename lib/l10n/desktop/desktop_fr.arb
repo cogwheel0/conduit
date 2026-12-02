@@ -2146,5 +2146,10 @@
   "desktopMultiModelTabs": "Réponses multi-modèles dans des onglets",
   "desktopMultiModelTabsDescription": "Affiche la réponse d’un seul modèle à la fois, sous des onglets portant le nom de chaque modèle, plutôt que côte à côte.",
   "desktopRateThisAnswer": "Évaluer cette réponse…",
-  "desktopRatingLoadFailed": "Impossible de charger l’évaluation de cette réponse."
+  "desktopRatingLoadFailed": "Impossible de charger l’évaluation de cette réponse.",
+  "desktopMenuShowSidePane": "Afficher le panneau latéral",
+  "desktopMenuHideSidePane": "Masquer le panneau latéral",
+  "desktopOpenInWindow": "Ouvrir dans une fenêtre",
+  "desktopDetectArtifacts": "Détecter automatiquement les artefacts",
+  "desktopDetectArtifactsDescription": "Ouvrir le panneau latéral quand une réponse écrit une page HTML ou une image SVG."
 }

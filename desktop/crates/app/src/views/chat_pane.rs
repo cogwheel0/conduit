@@ -1378,6 +1378,8 @@ impl ChatPane {
                             action: ChatAction::Prompt,
                             ..
                         } => {}
+                        // The side pane's (the main window binds it).
+                        ChatStoreEvent::ArtifactCompleted { .. } => {}
                         ChatStoreEvent::Failed { action, reason, .. } => {
                             // Not read again: a held command stays in the draft.
                             if *action == ChatAction::Load {
@@ -4106,6 +4108,29 @@ impl Render for ChatPane {
                     })),
                 );
             }
+        }
+        // The side pane's button, last (the Mac only, for now).
+        if crate::views::side_pane::OFFERED {
+            let open = cx
+                .try_global::<crate::AppState>()
+                .is_some_and(|s| s.layout.read(cx).state.side_pane_open);
+            toolbar = toolbar.trailing(
+                IconButton::new(
+                    "toggle-side-pane",
+                    IconName::PanelRight,
+                    if open {
+                        l10n.desktop_menu_hide_side_pane()
+                    } else {
+                        l10n.desktop_menu_show_side_pane()
+                    },
+                )
+                .size(30., 16.)
+                .round()
+                .active(open)
+                .on_click(Rc::new(|_, window, cx| {
+                    window.dispatch_action(Box::new(crate::actions::ToggleSidePane), cx)
+                })),
+            );
         }
         // The picker hangs under the title capsule.
         let picker = self
@@ -7052,6 +7077,7 @@ mod tests {
                 );
                 s.on_event(
                     &conduit_protocol::Event::TurnBlocks(conduit_protocol::TurnBlocks {
+                        artifacts: vec![],
                         chat_id: "chat-a".into(),
                         message_id: "a1".into(),
                         blocks: vec![conduit_protocol::MessageBlockDto {

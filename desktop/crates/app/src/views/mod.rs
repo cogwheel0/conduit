@@ -47,6 +47,7 @@ pub mod server_form;
 pub mod settings;
 pub mod setup_window;
 pub mod sheet;
+pub mod side_pane;
 pub mod sidebar;
 pub mod sidebar_keys;
 pub mod sidebar_model;

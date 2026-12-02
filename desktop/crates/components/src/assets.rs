@@ -25,7 +25,7 @@ gpui_kit::assets::icon_assets!(
         KeyRound, Laptop, Layers, LayoutGrid, LibraryBig, Lightbulb, Link, List, ListChecks,
         ListOrdered, ListTodo, ListTree, LoaderCircle, Lock, LogOut, Mail, Maximize2, Megaphone,
         MessageSquare, MessageSquareDot, MessageSquarePlus, MessagesSquare, Mic, MicOff, Minimize2,
-        Monitor, Moon, Network, NotebookPen, OctagonAlert, Palette, PanelLeft, Paperclip, Pause,
+        Monitor, Moon, Network, NotebookPen, OctagonAlert, Palette, PanelLeft, PanelRight, Paperclip, Pause,
         Pencil, PhoneOff, Pilcrow, Pin, PinOff, Play, Plug, Plus, RefreshCw, Reply, RotateCcw,
         RotateCw, Save, ScrollText, Search, Server, Settings, Share, ShieldAlert, ShieldCheck,
         SkipBack, SkipForward, SlidersHorizontal, Smartphone, Sparkles, Split, Square, SquareCode,

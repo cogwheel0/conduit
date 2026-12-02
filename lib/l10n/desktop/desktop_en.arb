@@ -7374,5 +7374,25 @@
   "desktopRatingLoadFailed": "Couldn’t load this answer’s rating.",
   "@desktopRatingLoadFailed": {
     "description": "In the rating sheet, when the answer's saved rating could not be read; shown with Try Again, which reads it again. Save and Remove Rating wait until a read succeeds."
+  },
+  "desktopMenuShowSidePane": "Show Side Pane",
+  "@desktopMenuShowSidePane": {
+    "description": "View menu item and chat toolbar button (Mac): shows the side pane beside the conversation, where an answer's artifacts (HTML pages, SVG pictures) show."
+  },
+  "desktopMenuHideSidePane": "Hide Side Pane",
+  "@desktopMenuHideSidePane": {
+    "description": "View menu item and chat toolbar button (Mac): hides the side pane beside the conversation."
+  },
+  "desktopOpenInWindow": "Open in Window",
+  "@desktopOpenInWindow": {
+    "description": "Side pane toolbar button: moves the page shown in the side pane to a Preview window of its own."
+  },
+  "desktopDetectArtifacts": "Detect Artifacts Automatically",
+  "@desktopDetectArtifacts": {
+    "description": "Settings switch, as Open WebUI names it (its 'Detect Artifacts Automatically'): the side pane opens by itself when an answer being written completes an HTML or SVG block."
+  },
+  "desktopDetectArtifactsDescription": "Open the side pane when an answer writes an HTML page or an SVG picture.",
+  "@desktopDetectArtifactsDescription": {
+    "description": "Subtitle of the Detect Artifacts Automatically switch."
   }
 }

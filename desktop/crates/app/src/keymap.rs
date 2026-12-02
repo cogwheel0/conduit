@@ -1,10 +1,11 @@
 //! The rebindable shortcuts: the table, its matching rules, the stored form
 //! of a chord, and conflict detection, plus the bridge to GPUI key bindings.
 //!
-//! The table has 15 bindings; a 16th, `toggleSidePane`, waits for the
-//! right-hand pane, which is post-v1. Only [`ShortcutAction::is_live`] ones
-//! are bound to GPUI actions today; the rest keep their chords (rebindable
-//! and conflict-checked) until a view binds them.
+//! The table has 16 bindings. Only [`ShortcutAction::is_live`] ones are
+//! bound to GPUI actions; the rest keep their chords (rebindable and
+//! conflict-checked) until a view binds them. `toggleSidePane` (⌥⌘0, the
+//! Mac's inspector key) is the Mac's alone: the side pane is not offered on
+//! Windows or Linux yet, so their tables leave it out.
 //!
 //! Off the Mac ([`KeyOs`]) the primary modifier is Ctrl, no chord uses the
 //! Windows or Super key, and none uses Ctrl+Alt, which Windows (and X
@@ -76,10 +77,12 @@ pub enum ShortcutAction {
     ReadAloud,
     /// Chat › Start Voice Call in the open chat, or End Voice Call.
     VoiceCall,
+    /// View › Show or Hide Side Pane (the Mac only).
+    ToggleSidePane,
 }
 
 impl ShortcutAction {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::NewChat,
         Self::OpenPalette,
         Self::FocusComposer,
@@ -95,6 +98,7 @@ impl ShortcutAction {
         Self::ToggleSidebar,
         Self::ReadAloud,
         Self::VoiceCall,
+        Self::ToggleSidePane,
     ];
 
     /// The stored name (`ShortcutAction.name` in Dart).
@@ -115,7 +119,13 @@ impl ShortcutAction {
             Self::ToggleSidebar => "toggleSidebar",
             Self::ReadAloud => "readAloud",
             Self::VoiceCall => "voiceCall",
+            Self::ToggleSidePane => "toggleSidePane",
         }
+    }
+
+    /// Whether `os`'s table has it: the side pane is the Mac's only.
+    pub fn offered_on(self, os: KeyOs) -> bool {
+        self != Self::ToggleSidePane || os.is_mac()
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -127,6 +137,9 @@ impl ShortcutAction {
     ///
     /// Every one is now (dictation came with voice input).
     pub fn is_live(self) -> bool {
+        if self == Self::ToggleSidePane {
+            return self.offered_on(KeyOs::CURRENT);
+        }
         matches!(
             self,
             Self::NewChat
@@ -231,6 +244,7 @@ pub fn default_shortcuts() -> Vec<Shortcut> {
 pub fn default_shortcuts_on(os: KeyOs) -> Vec<Shortcut> {
     use ShortcutAction as A;
     let mut table = mac_default_shortcuts();
+    table.retain(|s| s.action.offered_on(os));
     if !os.is_mac() {
         let k = KeyStroke::new;
         for s in &mut table {
@@ -275,6 +289,8 @@ fn mac_default_shortcuts() -> Vec<Shortcut> {
         s(A::ReadAloud, KeyStroke::new("r").primary().alt()),
         // ⌥ as Read Aloud has: the voice's commands.
         s(A::VoiceCall, KeyStroke::new("v").primary().alt()),
+        // ⌥⌘0: the Mac's Show or Hide Inspector (Xcode, Keynote).
+        s(A::ToggleSidePane, KeyStroke::new("0").primary().alt()),
     ]
 }
 
@@ -867,6 +883,15 @@ pub enum KeyGroup {
 /// Every shortcut the app has, grouped: the rebindable ones the app can
 /// carry out, the fixed ones it lists, and Quick Ask's.
 pub fn keyboard_groups() -> Vec<(KeyGroup, Vec<KeyRow>)> {
+    let mut groups = all_keyboard_groups();
+    // What this OS's table leaves out (the side pane off the Mac).
+    for (_, rows) in &mut groups {
+        rows.retain(|r| !matches!(r, KeyRow::Rebindable(a) if !a.offered_on(KeyOs::CURRENT)));
+    }
+    groups
+}
+
+fn all_keyboard_groups() -> Vec<(KeyGroup, Vec<KeyRow>)> {
     use FixedCommand as F;
     use KeyRow::{Fixed, QuickAsk, Rebindable as R};
     use ShortcutAction as A;
@@ -910,6 +935,7 @@ pub fn keyboard_groups() -> Vec<(KeyGroup, Vec<KeyRow>)> {
                 Fixed(F::FindNext),
                 Fixed(F::FindPrevious),
                 R(A::ToggleSidebar),
+                R(A::ToggleSidePane),
                 Fixed(F::ActualSize),
                 Fixed(F::ZoomIn),
                 Fixed(F::ZoomOut),
@@ -1370,7 +1396,8 @@ mod tests {
     #[test]
     fn every_default_is_reachable_and_unique() {
         let t = default_shortcuts();
-        assert_eq!(t.len(), 15);
+        // The side pane's is the Mac's alone.
+        assert_eq!(t.len(), if KeyOs::CURRENT.is_mac() { 16 } else { 15 });
         let mut seen = std::collections::HashSet::new();
         for s in &t {
             assert!(
@@ -1382,7 +1409,11 @@ mod tests {
         }
         // Every action has exactly one row.
         let actions: std::collections::HashSet<_> = t.iter().map(|s| s.action).collect();
-        assert_eq!(actions.len(), ShortcutAction::ALL.len());
+        let offered = ShortcutAction::ALL
+            .into_iter()
+            .filter(|a| a.offered_on(KeyOs::CURRENT))
+            .count();
+        assert_eq!(actions.len(), offered);
     }
 
     #[test]
@@ -1592,8 +1623,12 @@ mod tests {
                 A::Dictate,
                 A::ToggleSidebar,
                 A::ReadAloud,
-                A::VoiceCall
+                A::VoiceCall,
+                A::ToggleSidePane,
             ]
+            .into_iter()
+            .filter(|a| a.offered_on(KeyOs::CURRENT))
+            .collect::<Vec<_>>()
         );
         for a in ShortcutAction::ALL {
             assert_eq!(ShortcutAction::from_name(a.name()), Some(a));
@@ -1626,11 +1661,11 @@ mod tests {
             let n = rows.iter().filter(|r| **r == KeyRow::Area(key)).count();
             assert_eq!(n, 1, "{key:?}");
         }
-        // 15 rebindable, 20 fixed (⌘1…⌘8 as one row), Quick Ask, 16 in
-        // Notes, Workspace's Save, 6 in the terminal (its PDF window's Save
-        // among them), 5 in Calendar, 2 in Scheduled Tasks, a room's Send
-        // and a scheduled agent's Save.
-        assert_eq!(rows.len(), 69);
+        // 15 rebindable (16 on the Mac, with the side pane's), 20 fixed
+        // (⌘1…⌘8 as one row), Quick Ask, 16 in Notes, Workspace's Save, 6
+        // in the terminal (its PDF window's Save among them), 5 in Calendar,
+        // 2 in Scheduled Tasks, a room's Send and a scheduled agent's Save.
+        assert_eq!(rows.len(), if KeyOs::CURRENT.is_mac() { 70 } else { 69 });
         // One area's keys share no chord among themselves (areas may: only
         // the one in front takes its keys); where one is a fixed command's
         // too (⌘I Chat Settings), Notes takes it only in its own contexts.

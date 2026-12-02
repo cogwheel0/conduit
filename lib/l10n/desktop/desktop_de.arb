@@ -2146,5 +2146,10 @@
   "desktopMultiModelTabs": "Antworten mehrerer Modelle in Tabs",
   "desktopMultiModelTabsDescription": "Zeigt die Antwort eines Modells nach der anderen, unter Tabs mit dem Namen des Modells, statt nebeneinander.",
   "desktopRateThisAnswer": "Diese Antwort bewerten…",
-  "desktopRatingLoadFailed": "Die Bewertung dieser Antwort konnte nicht geladen werden."
+  "desktopRatingLoadFailed": "Die Bewertung dieser Antwort konnte nicht geladen werden.",
+  "desktopMenuShowSidePane": "Seitenbereich einblenden",
+  "desktopMenuHideSidePane": "Seitenbereich ausblenden",
+  "desktopOpenInWindow": "In Fenster öffnen",
+  "desktopDetectArtifacts": "Artefakte automatisch erkennen",
+  "desktopDetectArtifactsDescription": "Den Seitenbereich öffnen, wenn eine Antwort eine HTML-Seite oder ein SVG-Bild schreibt."
 }

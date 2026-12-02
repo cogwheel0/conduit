@@ -2146,5 +2146,10 @@
   "desktopMultiModelTabs": "Ответы нескольких моделей во вкладках",
   "desktopMultiModelTabsDescription": "Показывает ответ одной модели за раз, во вкладках с названием модели, а не рядом.",
   "desktopRateThisAnswer": "Оценить этот ответ…",
-  "desktopRatingLoadFailed": "Не удалось загрузить оценку этого ответа."
+  "desktopRatingLoadFailed": "Не удалось загрузить оценку этого ответа.",
+  "desktopMenuShowSidePane": "Показать боковую панель",
+  "desktopMenuHideSidePane": "Скрыть боковую панель",
+  "desktopOpenInWindow": "Открыть в окне",
+  "desktopDetectArtifacts": "Автоматически обнаруживать артефакты",
+  "desktopDetectArtifactsDescription": "Открывать боковую панель, когда ответ пишет страницу HTML или рисунок SVG."
 }

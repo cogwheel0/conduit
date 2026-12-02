@@ -174,6 +174,7 @@ impl MarkdownPlugin for ChatCodePlugin {
                 data.lang,
                 data.code,
                 crate::stores::interface::InterfaceStore::applied(cx).collapse_code_blocks,
+                self.key.clone(),
                 SharedString::from(format!("{}-{}", self.key, data.at)),
             ),
         }
@@ -186,6 +187,7 @@ fn code_block(
     lang: Option<String>,
     code: String,
     collapsed: bool,
+    message: SharedString,
     key: SharedString,
 ) -> AnyElement {
     let block = CodeBlock::new(code.clone())
@@ -195,7 +197,7 @@ fn code_block(
     match lang {
         Some(lang) if preview::preview_kind(&lang).is_some() => block
             .on_preview(Rc::new(move |_, window, cx| {
-                preview::open_code_preview(&lang, &code, window, cx)
+                preview::open_block_preview(&message, &lang, &code, window, cx)
             }))
             .into_any_element(),
         _ => block.into_any_element(),
@@ -1091,6 +1093,7 @@ pub fn diagram_block(
     let toggle_key = show_key.clone();
     let copy_code = code.to_string();
     let preview_code = code.to_string();
+    let preview_message = message.to_string();
     let header = div()
         .h(px(32.))
         .pl(px(12.))
@@ -1157,7 +1160,7 @@ pub fn diagram_block(
                 false,
             )
             .on_click(move |_, window, cx| {
-                preview::open_code_preview(lang, &preview_code, window, cx)
+                preview::open_block_preview(&preview_message, lang, &preview_code, window, cx)
             })
             .keyboard_control(Ring::Outset(5.), window, cx),
         );

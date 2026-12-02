@@ -429,6 +429,32 @@ pub fn open_code_preview(lang: &str, code: &str, window: &mut Window, cx: &mut A
     open_preview_titled(lang, code, subtitle, cx);
 }
 
+/// Preview on a block of row `key` (`message`): in the main window on the
+/// Mac, the side pane opens on the artifact holding it; elsewhere (Quick
+/// Ask, a window of its own, Windows and Linux) [`open_code_preview`].
+pub fn open_block_preview(
+    message: &str,
+    lang: &str,
+    code: &str,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    #[cfg(target_os = "macos")]
+    {
+        let state = cx.try_global::<crate::AppState>();
+        let main = state.and_then(|s| s.main_window.zip(s.main_view.clone()));
+        if let Some((handle, view)) = main
+            && handle == window.window_handle()
+        {
+            let pane = view.read(cx).side_pane.clone();
+            pane.update(cx, |p, cx| p.show_block(message, lang, code, cx));
+            return;
+        }
+    }
+    let _ = message;
+    open_code_preview(lang, code, window, cx)
+}
+
 /// The main window's open chat's title, if it has one.
 fn open_chat_title(cx: &App) -> Option<String> {
     let state = cx.try_global::<crate::AppState>()?;
@@ -504,11 +530,66 @@ pub fn open_preview_titled(
             cx,
         )
     }
+    // No web view off the Mac yet: the same sandboxed page opens in the
+    // default browser, as the Preview window's Open in Browser does.
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (title, subtitle, html, theme, cx);
+        let _ = (subtitle, theme);
+        open_in_browser(&title, &html, cx);
         None
     }
+}
+
+/// Open in Browser: the sandboxed, network-less page `html`, written to a
+/// temporary file (`conduit-previews` in the system's temporary folder,
+/// named after `title`) that the default browser opens.
+pub fn open_in_browser(title: &str, html: &str, cx: &mut App) {
+    // One file per export: two pages with the same title never write over
+    // each other.
+    static EXPORTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = EXPORTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join("conduit-previews");
+    let name = format!(
+        "{}-{n}-{}",
+        std::process::id(),
+        save_name(PreviewKind::Html, title)
+    );
+    let path = dir.join(name);
+    let written =
+        std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, html.as_bytes()));
+    match written {
+        Ok(()) => cx.open_with_system(&path),
+        Err(e) => log::warn!("preview: open in browser: {e}"),
+    }
+}
+
+/// Save…: `code` as a file of `kind`, where the save panel says (in
+/// Downloads at first, named after `stem`). `failed` hears whether the
+/// write failed.
+pub fn save_code(
+    kind: PreviewKind,
+    stem: &str,
+    code: String,
+    failed: impl FnOnce(bool, &mut App) + 'static,
+    cx: &mut App,
+) {
+    let name = save_name(kind, stem);
+    let dir = conduit_daemon::paths::downloads();
+    let asked = cx.prompt_for_new_path(&dir, Some(&name));
+    cx.spawn(async move |cx| {
+        let Ok(Ok(Some(path))) = asked.await else {
+            return;
+        };
+        let result = match std::fs::write(&path, code) {
+            Ok(()) => false,
+            Err(e) => {
+                log::warn!("preview: save to {}: {e}", path.display());
+                true
+            }
+        };
+        cx.update(|cx| failed(result, cx));
+    })
+    .detach();
 }
 
 #[cfg(target_os = "macos")]
@@ -529,7 +610,7 @@ mod macos {
     };
     use gpui_webview::WebView;
 
-    use super::{PreviewKind, save_name};
+    use super::PreviewKind;
     use crate::l10n::ActiveL10n as _;
 
     /// What a Preview window shows and offers.
@@ -586,50 +667,25 @@ mod macos {
                 .subtitle
                 .clone()
                 .unwrap_or_else(|| self.opened.title.clone());
-            let name = save_name(self.opened.kind, &stem);
-            let dir = conduit_daemon::paths::downloads();
-            let asked = cx.prompt_for_new_path(&dir, Some(&name));
-            let code = self.opened.code.clone();
-            cx.spawn(async move |this: WeakEntity<Self>, cx| {
-                let Ok(Ok(Some(path))) = asked.await else {
-                    return;
-                };
-                let failed = match std::fs::write(&path, code) {
-                    Ok(()) => false,
-                    Err(e) => {
-                        log::warn!("preview: save to {}: {e}", path.display());
-                        true
-                    }
-                };
-                this.update(cx, |s, cx| {
-                    s.save_failed = failed;
-                    cx.notify();
-                })
-                .ok();
-            })
-            .detach();
+            let this = cx.entity().downgrade();
+            super::save_code(
+                self.opened.kind,
+                &stem,
+                self.opened.code.clone(),
+                move |failed, cx| {
+                    this.update(cx, |s, cx| {
+                        s.save_failed = failed;
+                        cx.notify();
+                    })
+                    .ok();
+                },
+                cx,
+            );
         }
 
-        /// Open in Browser: the same sandboxed, network-less page, written
-        /// to a temporary file the default browser opens.
+        /// Open in Browser: the same sandboxed, network-less page.
         fn open_in_browser(&mut self, cx: &mut Context<Self>) {
-            // One file per export: two windows with the same title never
-            // write over each other's page.
-            static EXPORTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-            let n = EXPORTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let dir = std::env::temp_dir().join("conduit-previews");
-            let name = format!(
-                "{}-{n}-{}",
-                std::process::id(),
-                save_name(PreviewKind::Html, &self.opened.title)
-            );
-            let path = dir.join(name);
-            let written = std::fs::create_dir_all(&dir)
-                .and_then(|_| std::fs::write(&path, self.opened.html.as_bytes()));
-            match written {
-                Ok(()) => cx.open_with_system(&path),
-                Err(e) => log::warn!("preview: open in browser: {e}"),
-            }
+            super::open_in_browser(&self.opened.title, &self.opened.html, cx);
         }
     }
 

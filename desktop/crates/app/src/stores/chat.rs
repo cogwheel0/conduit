@@ -50,8 +50,8 @@ use std::rc::Rc;
 
 use conduit_daemon::RpcError;
 use conduit_protocol::{
-    AcceptedResult, AddMessagePair, AnswerRef, AnswerText, ChatAbilities, ChatCurrent, ChatDetail,
-    ChatFileDto, ChatForked, ChatMessageDto, ChatPromptAnswer, ChatPromptAnswerItem,
+    AcceptedResult, AddMessagePair, AnswerRef, AnswerText, ArtifactDto, ChatAbilities, ChatCurrent,
+    ChatDetail, ChatFileDto, ChatForked, ChatMessageDto, ChatPromptAnswer, ChatPromptAnswerItem,
     ChatPromptDecision, ChatPromptDto, ChatPromptRef, ChatPromptState, ChatRef, ChatSourceDto,
     ChatTaskDto, ChatUsageDto, ComposerMentionDto, ContextAttachmentDto, DeleteMessages,
     EditAnswer, EditTurn, Event, ForkChat, KnowledgeSummary, McpAppEvent, MergeProgress, MergeTurn,
@@ -124,6 +124,8 @@ pub struct LiveTurn {
     pub text: String,
     /// The last `turn.blocks` snapshot, unknown kinds removed.
     pub blocks: Vec<MessageBlockDto>,
+    /// That snapshot's artifacts.
+    pub artifacts: Vec<ArtifactDto>,
     pub phase: LivePhase,
     /// A regenerate answered under a new id: the answer it replaces, whose
     /// row the overlay takes over until it settles.
@@ -156,6 +158,7 @@ impl LiveTurn {
             model: None,
             text: String::new(),
             blocks: vec![],
+            artifacts: vec![],
             phase: LivePhase::Streaming,
             replaces: None,
             stale_text: None,
@@ -517,6 +520,19 @@ pub enum ChatStoreEvent {
     /// the turn ended (not when its stored copy arrives). A comparison
     /// tells each of its answers as it completes.
     AnswerFinished { message_id: String, text: String },
+    /// An answer being written here completed another HTML or SVG block
+    /// that makes an artifact: told once per artifact, never for those it
+    /// already had when this store first heard of it (a chat opened again
+    /// mid-answer), so the side pane can open by itself.
+    ArtifactCompleted { message_id: String },
+}
+
+/// One artifact of the chat as this window shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShownArtifact {
+    /// The row it is in ([`ChatStore::row_key`]).
+    pub key: String,
+    pub artifact: ArtifactDto,
 }
 
 /// What an answer waiting to go out waits for, as its banner says.
@@ -731,6 +747,9 @@ pub struct ChatStore {
     expected: std::collections::HashSet<String>,
     /// Stop was pressed before the daemon took the turn: sent once it has.
     stop_requested: bool,
+    /// Each answer heard streaming here, with how many artifacts it had
+    /// when last told ([`ChatStoreEvent::ArtifactCompleted`]).
+    artifacts_told: HashMap<String, usize>,
     /// Shown answer version per message (index into `versions`, or
     /// `versions.len()` for the message's own content).
     versions: HashMap<String, usize>,
@@ -858,6 +877,7 @@ impl ChatStore {
             awaiting: false,
             expected: Default::default(),
             stop_requested: false,
+            artifacts_told: HashMap::new(),
             versions: HashMap::new(),
             ratings: HashMap::new(),
             rating_round: 0,
@@ -1463,6 +1483,81 @@ impl ChatStore {
         }
     }
 
+    /// Tells the views when answer `message_id`, streaming, has more
+    /// artifacts than it had (`count` now); the first time it is heard of,
+    /// only remembers how many (unless this window asked for it).
+    fn tell_artifacts(&mut self, message_id: &str, count: usize, cx: &mut Context<Self>) {
+        let told = self
+            .artifacts_told
+            .entry(message_id.to_string())
+            .or_insert(count);
+        if count > *told {
+            *told = count;
+            cx.emit(ChatStoreEvent::ArtifactCompleted {
+                message_id: message_id.to_string(),
+            });
+        }
+    }
+
+    /// The artifacts of the chat as this window shows it, oldest first:
+    /// each row's shown version (its arrows' choice), and the answer being
+    /// written. Older messages not loaded into rows yet count too.
+    pub fn artifacts(&self) -> Vec<ShownArtifact> {
+        let messages = self.messages();
+        let siblings: std::collections::HashSet<&str> = messages
+            .iter()
+            .flat_map(|m| {
+                m.versions
+                    .iter()
+                    .filter(move |v| v.id != m.id)
+                    .map(|v| v.id.as_str())
+            })
+            .collect();
+        let stored = |i: usize| -> Vec<ArtifactDto> {
+            let Some(m) = messages.get(i).filter(|m| m.role == "assistant") else {
+                return vec![];
+            };
+            let shown = self
+                .versions
+                .get(&m.id)
+                .copied()
+                .filter(|ix| *ix < m.versions.len() && m.comparison.len() <= 1);
+            match shown {
+                Some(ix) => m.versions[ix].artifacts.clone(),
+                None => m.artifacts.clone(),
+            }
+        };
+        let older = (0..self.hidden).filter(|i| {
+            messages
+                .get(*i)
+                .is_some_and(|m| !siblings.contains(m.id.as_str()))
+        });
+        let rows = older.map(Row::Stored).chain(self.rows.iter().copied());
+        let mut out = vec![];
+        for row in rows {
+            let mut artifacts = match row {
+                Row::Stored(i) => stored(i),
+                Row::Live => self
+                    .live
+                    .as_ref()
+                    .map(|l| l.artifacts.clone())
+                    .unwrap_or_default(),
+                Row::Pending | Row::Waiting => continue,
+            };
+            // A kind this build does not know is not drawn.
+            artifacts.retain(|a| a.kind != conduit_protocol::ArtifactKindDto::Unknown);
+            if artifacts.is_empty() {
+                continue;
+            }
+            let key = self.row_key(row);
+            out.extend(artifacts.into_iter().map(|artifact| ShownArtifact {
+                key: key.clone(),
+                artifact,
+            }));
+        }
+        out
+    }
+
     /// Tells the views that answer `message_id`, which this chat waited
     /// for, completed with `text`; nothing for an answer it did not wait
     /// for (a turn that ended elsewhere, replayed when the chat opens) or
@@ -1527,6 +1622,11 @@ impl ChatStore {
         }
         match event {
             Event::TurnStarted(e) if e.chat_id == self.chat_id => {
+                // An answer this window asked for: every artifact it makes
+                // is news. One heard of otherwise starts from what it had.
+                if self.awaiting || self.expected.contains(&e.message_id) {
+                    self.artifacts_told.entry(e.message_id.clone()).or_insert(0);
+                }
                 // A comparison's other answers are waited for only in the
                 // window whose turn this is: one opened while it runs is
                 // told of each answer's start again, finished ones too.
@@ -1588,7 +1688,9 @@ impl ChatStore {
                 let live = self.live_for(&e.message_id);
                 live.heard = true;
                 live.blocks = blocks;
+                live.artifacts = e.artifacts.clone();
                 self.live_rev += 1;
+                self.tell_artifacts(&e.message_id, e.artifacts.len(), cx);
                 // The overlay is new or it changed size: rows are rebuilt
                 // only when it first appears.
                 if !self.rows.contains(&Row::Live) {
@@ -3732,6 +3834,7 @@ mod tests {
     /// A version of a comparison answer, in column `slot`.
     fn column_version(id: &str, slot: i64, model: &str) -> ChatMessageVersionDto {
         ChatMessageVersionDto {
+            artifacts: vec![],
             id: id.into(),
             content: format!("{id} text"),
             timestamp_ms: 1,
@@ -3792,6 +3895,7 @@ mod tests {
 
     fn message(id: &str, role: &str, content: &str) -> ChatMessageDto {
         ChatMessageDto {
+            artifacts: vec![],
             sibling_ids: vec![],
             parent_id: None,
             slot: None,
@@ -3860,6 +3964,7 @@ mod tests {
 
     fn blocks(chat: &str, message: &str, blocks: Vec<MessageBlockDto>) -> Event {
         Event::TurnBlocks(TurnBlocks {
+            artifacts: vec![],
             chat_id: chat.into(),
             message_id: message.into(),
             blocks,
@@ -5091,6 +5196,143 @@ mod tests {
         told
     }
 
+    fn page(content: &str) -> ArtifactDto {
+        ArtifactDto {
+            kind: conduit_protocol::ArtifactKindDto::Html,
+            content: content.into(),
+        }
+    }
+
+    fn with_artifacts(event: Event, artifacts: Vec<ArtifactDto>) -> Event {
+        match event {
+            Event::TurnBlocks(mut b) => {
+                b.artifacts = artifacts;
+                Event::TurnBlocks(b)
+            }
+            other => other,
+        }
+    }
+
+    /// The side pane opens by itself once per artifact an answer completes
+    /// while this window listens: an answer sent from here from its first,
+    /// one heard of otherwise (a chat opened again mid-answer, a reconnect's
+    /// replay) only from what it had then; never twice for one artifact.
+    #[gpui_kit::test]
+    fn each_artifact_an_answer_completes_is_told_once(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(chat("c1", vec![message("u1", "user", "hi")]));
+        daemon.returns::<methods::TurnsSend>(SendTurnAccepted {
+            chat_id: "c1".into(),
+            user_message_id: "u2".into(),
+            assistant_message_id: "a2".into(),
+        });
+        let (store, _) = open(&daemon, "c1", cx);
+        let told: Rc<RefCell<Vec<String>>> = Rc::default();
+        {
+            let told = told.clone();
+            cx.update(|cx| {
+                cx.subscribe(&store, move |_, e: &ChatStoreEvent, _| {
+                    if let ChatStoreEvent::ArtifactCompleted { message_id } = e {
+                        told.borrow_mut().push(message_id.clone());
+                    }
+                })
+                .detach()
+            });
+        }
+        let frame = |id: &str, n: usize| {
+            let pages = (0..n).map(|i| page(&format!("<p>{i}</p>"))).collect();
+            with_artifacts(blocks("c1", id, vec![text_block("Tide")]), pages)
+        };
+        // Heard mid-answer, two pages already written: nothing to tell
+        // until a third completes.
+        store.update(cx, |s, cx| {
+            s.on_event(&turn_started("a1", &[]), cx);
+            s.on_event(&frame("a1", 2), cx);
+            s.on_event(&frame("a1", 2), cx);
+        });
+        assert!(told.borrow().is_empty(), "{:?}", told.borrow());
+        store.update(cx, |s, cx| {
+            s.on_event(&frame("a1", 3), cx);
+            s.on_event(&frame("a1", 3), cx);
+            // The replay a reconnect sends again: nothing new.
+            s.on_event(&turn_started("a1", &[]), cx);
+            s.on_event(&frame("a1", 3), cx);
+        });
+        assert_eq!(*told.borrow(), ["a1"]);
+        // An answer sent from here: its very first page is news.
+        store.update(cx, |s, cx| {
+            let turn = TurnOptions::default().into_turn("again".into(), None, false);
+            s.send(turn, PendingMessage::new("again"), cx).detach();
+        });
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            s.on_event(&turn_started("a2", &[]), cx);
+            s.on_event(&frame("a2", 1), cx);
+            s.on_event(&frame("a2", 1), cx);
+        });
+        assert_eq!(*told.borrow(), ["a1", "a2"]);
+    }
+
+    /// The artifacts the side pane steps through: each answer's shown
+    /// version, in the chat's order, then the answer being written.
+    #[gpui_kit::test]
+    fn the_artifacts_follow_the_versions_shown_and_the_live_answer(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let mut first = message("a1", "assistant", "first");
+        first.artifacts = vec![page("<p>first</p>")];
+        first.versions = vec![ChatMessageVersionDto {
+            artifacts: vec![page("<p>older</p>"), page("<p>older 2</p>")],
+            slot: None,
+            ..column_version("a0", 0, "m")
+        }];
+        let mut plain = message("a2", "assistant", "no page");
+        plain.artifacts = vec![];
+        daemon.returns::<methods::ChatsGet>(chat(
+            "c1",
+            vec![
+                message("u1", "user", "hi"),
+                first,
+                message("u2", "user", "more"),
+                plain,
+                message("u3", "user", "and"),
+            ],
+        ));
+        let (store, _) = open(&daemon, "c1", cx);
+        let contents = |cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| {
+                s.artifacts()
+                    .into_iter()
+                    .map(|a| (a.key, a.artifact.content))
+                    .collect::<Vec<_>>()
+            })
+        };
+        assert_eq!(
+            contents(cx),
+            [("a1".to_string(), "<p>first</p>".to_string())]
+        );
+        // The row's arrows show its older version: the pane follows.
+        store.update(cx, |s, cx| s.show_version("a1", 0, cx));
+        assert_eq!(
+            contents(cx),
+            [
+                ("a1".to_string(), "<p>older</p>".to_string()),
+                ("a1".to_string(), "<p>older 2</p>".to_string()),
+            ]
+        );
+        store.update(cx, |s, cx| {
+            s.on_event(&turn_started("a3", &[]), cx);
+            s.on_event(
+                &with_artifacts(
+                    blocks("c1", "a3", vec![text_block("New")]),
+                    vec![page("<p>new</p>")],
+                ),
+                cx,
+            );
+        });
+        assert_eq!(contents(cx).last().unwrap().1, "<p>new</p>");
+        assert_eq!(contents(cx).len(), 3);
+    }
+
     fn turn_started(id: &str, companions: &[&str]) -> Event {
         Event::TurnStarted(TurnStarted {
             companion_ids: companions.iter().map(|c| c.to_string()).collect(),
@@ -5691,6 +5933,7 @@ mod tests {
         answer.model = Some("hermes:agent:desktop:7f3a9c".into());
         answer.model_name = Some("Demo Model Large".into());
         let version = |id: &str, model: Option<&str>, name: Option<&str>| ChatMessageVersionDto {
+            artifacts: vec![],
             slot: None,
             merged: None,
             streaming: false,
@@ -5801,6 +6044,7 @@ mod tests {
         // Stored: the new answer carries the old one as a version.
         let mut answer = message("a2", "assistant", "new");
         answer.versions = vec![ChatMessageVersionDto {
+            artifacts: vec![],
             slot: None,
             merged: None,
             streaming: false,
@@ -5913,6 +6157,7 @@ mod tests {
             ..message("a2", "assistant", "new")
         };
         new.versions = vec![ChatMessageVersionDto {
+            artifacts: vec![],
             slot: None,
             merged: None,
             streaming: false,
@@ -6184,6 +6429,7 @@ mod tests {
             // longer the old one waiting to be replaced.
             s.on_event(
                 &Event::TurnBlocks(TurnBlocks {
+                    artifacts: vec![],
                     chat_id: "c1".into(),
                     message_id: "a0".into(),
                     blocks: vec![MessageBlockDto {
@@ -6340,6 +6586,7 @@ mod tests {
         let daemon = FakeDaemon::new();
         let mut answer = message("a1", "assistant", "This time it went through.");
         answer.versions = vec![ChatMessageVersionDto {
+            artifacts: vec![],
             slot: None,
             merged: None,
             streaming: false,
@@ -6385,6 +6632,7 @@ mod tests {
         assert!(stored_has_answer(&[failed], "a1", None));
         let mut newer = message("a2", "assistant", "new");
         newer.versions = vec![ChatMessageVersionDto {
+            artifacts: vec![],
             slot: None,
             merged: None,
             streaming: false,

@@ -2044,6 +2044,7 @@ mod tests {
 
     fn message(id: &str, role: &str, content: &str) -> ChatMessageDto {
         ChatMessageDto {
+            artifacts: vec![],
             sibling_ids: vec![],
             parent_id: None,
             slot: None,
@@ -2312,6 +2313,7 @@ mod tests {
         store.update(cx, |s, cx| {
             s.on_event(
                 &Event::TurnBlocks(TurnBlocks {
+                    artifacts: vec![],
                     chat_id: "c1".into(),
                     message_id: "a2".into(),
                     blocks,
@@ -2437,6 +2439,7 @@ mod tests {
             store.update(cx, |s, cx| {
                 s.on_event(
                     &Event::TurnBlocks(TurnBlocks {
+                        artifacts: vec![],
                         chat_id: "c1".into(),
                         message_id: "a2".into(),
                         blocks: snapshot(n),
@@ -2459,6 +2462,7 @@ mod tests {
             ..message("a2", "assistant", "New line 1.")
         };
         new.versions = vec![conduit_protocol::ChatMessageVersionDto {
+            artifacts: vec![],
             slot: None,
             merged: None,
             streaming: false,
@@ -2833,6 +2837,7 @@ mod tests {
         store.update(cx, |s, cx| {
             s.on_event(
                 &Event::TurnBlocks(TurnBlocks {
+                    artifacts: vec![],
                     chat_id: "c1".into(),
                     message_id: id.into(),
                     blocks,
@@ -3448,6 +3453,7 @@ mod tests {
             store.update(cx, |s, cx| {
                 s.on_event(
                     &Event::TurnBlocks(TurnBlocks {
+                        artifacts: vec![],
                         chat_id: "c1".into(),
                         message_id: "a2".into(),
                         blocks: vec![MessageBlockDto {
@@ -4092,6 +4098,7 @@ mod tests {
             },
         ];
         done.versions = vec![conduit_protocol::ChatMessageVersionDto {
+            artifacts: vec![],
             slot: Some(1),
             merged: None,
             streaming: false,

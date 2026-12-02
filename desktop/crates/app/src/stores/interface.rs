@@ -189,6 +189,7 @@ pub fn patched(
         render_markdown_in_user_messages,
         collapse_code_blocks,
         expand_details,
+        detect_artifacts,
         copy_formatted,
         response_auto_copy,
         large_text_as_file,

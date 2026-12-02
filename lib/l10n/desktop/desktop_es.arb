@@ -2146,5 +2146,10 @@
   "desktopMultiModelTabs": "Respuestas de varios modelos en pestañas",
   "desktopMultiModelTabsDescription": "Muestra la respuesta de un modelo cada vez, en pestañas con el nombre de cada modelo, en lugar de una al lado de otra.",
   "desktopRateThisAnswer": "Valorar esta respuesta…",
-  "desktopRatingLoadFailed": "No se pudo cargar la valoración de esta respuesta."
+  "desktopRatingLoadFailed": "No se pudo cargar la valoración de esta respuesta.",
+  "desktopMenuShowSidePane": "Mostrar panel lateral",
+  "desktopMenuHideSidePane": "Ocultar panel lateral",
+  "desktopOpenInWindow": "Abrir en ventana",
+  "desktopDetectArtifacts": "Detectar artefactos automáticamente",
+  "desktopDetectArtifactsDescription": "Abrir el panel lateral cuando una respuesta escribe una página HTML o una imagen SVG."
 }

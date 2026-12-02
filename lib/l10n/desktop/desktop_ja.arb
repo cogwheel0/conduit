@@ -2146,5 +2146,10 @@
   "desktopMultiModelTabs": "複数モデルの回答をタブで表示",
   "desktopMultiModelTabsDescription": "回答を横に並べず、モデル名のタブで1つずつ表示します。",
   "desktopRateThisAnswer": "この回答を評価…",
-  "desktopRatingLoadFailed": "この回答の評価を読み込めませんでした。"
+  "desktopRatingLoadFailed": "この回答の評価を読み込めませんでした。",
+  "desktopMenuShowSidePane": "サイドパネルを表示",
+  "desktopMenuHideSidePane": "サイドパネルを非表示",
+  "desktopOpenInWindow": "ウインドウで開く",
+  "desktopDetectArtifacts": "アーティファクトを自動検出",
+  "desktopDetectArtifactsDescription": "回答が HTML ページや SVG 画像を書いたときにサイドパネルを開きます。"
 }

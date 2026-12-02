@@ -2146,5 +2146,10 @@
   "desktopMultiModelTabs": "Antwoorden van meerdere modellen in tabbladen",
   "desktopMultiModelTabsDescription": "Toont één antwoord tegelijk, onder tabbladen met de naam van elk model, in plaats van naast elkaar.",
   "desktopRateThisAnswer": "Dit antwoord beoordelen…",
-  "desktopRatingLoadFailed": "De beoordeling van dit antwoord kon niet worden geladen."
+  "desktopRatingLoadFailed": "De beoordeling van dit antwoord kon niet worden geladen.",
+  "desktopMenuShowSidePane": "Toon zijpaneel",
+  "desktopMenuHideSidePane": "Verberg zijpaneel",
+  "desktopOpenInWindow": "Open in venster",
+  "desktopDetectArtifacts": "Artefacten automatisch detecteren",
+  "desktopDetectArtifactsDescription": "Open het zijpaneel wanneer een antwoord een HTML-pagina of een SVG-afbeelding schrijft."
 }

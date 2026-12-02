@@ -225,6 +225,58 @@ fn size_row(
     setting_row(label, error, field, cx).into_any_element()
 }
 
+/// Detect Artifacts Automatically (the side pane opens by itself when an
+/// answer being written completes an HTML or SVG block), as Open WebUI's
+/// own switch: with an Open WebUI account it shows and writes the account's
+/// `detectArtifacts` (one writer, [`InterfaceStore::set`]), and the copy
+/// this Mac keeps for the chats no account holds (Direct, Hermes,
+/// LibreChat) follows it; without one, only this Mac's.
+pub fn detect_artifacts_section(
+    store: &Entity<InterfaceStore>,
+    settings: &Entity<crate::stores::settings::SettingsStore>,
+    l10n: &L10n,
+    cx: &App,
+) -> AnyElement {
+    let account = available(store, cx);
+    let on = match &account {
+        Some(s) => s.detect_artifacts,
+        None => settings.read(cx).prefs.desktop.detect_artifacts,
+    };
+    let (store, settings) = (store.clone(), settings.clone());
+    let writes_account = account.is_some();
+    let title = l10n.desktop_detect_artifacts();
+    let control =
+        Switch::new("detect-artifacts", title.clone(), on).on_click(Rc::new(move |_, _, cx| {
+            if writes_account {
+                store.update(cx, |s, cx| {
+                    s.set(
+                        InterfaceSettingsPatch {
+                            detect_artifacts: Some(!on),
+                            ..Default::default()
+                        },
+                        cx,
+                    )
+                });
+            }
+            settings.update(cx, |s, cx| s.set_desktop(|d| d.detect_artifacts = !on, cx));
+        }));
+    settings_section(
+        SharedString::default(),
+        None,
+        vec![
+            setting_row(
+                title,
+                Some(l10n.desktop_detect_artifacts_description().into()),
+                control,
+                cx,
+            )
+            .into_any_element(),
+        ],
+        cx,
+    )
+    .into_any_element()
+}
+
 /// Settings › Chat: Auto-Generation, Scrolling, Messages, Attachments and
 /// Default Parameters.
 pub fn chat_sections(

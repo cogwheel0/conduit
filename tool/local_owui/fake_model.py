@@ -30,6 +30,8 @@ offers three models:
   - "alerts": one of each GitHub-style alert;
   - "reason": reasoning (`reasoning_content`) first, then the answer below;
   - "code": python, html and mermaid code blocks;
+  - "tide page": an artifact, html then its css and js blocks ("tide page
+    two": another version of it); "tide picture": an svg block;
   - "math": inline and display math;
   - "long": about 32,000 characters, streamed in small chunks;
   - "slow": one word every 200 ms for a minute (to stop it);
@@ -366,7 +368,32 @@ def answer_for(text):
             'The user wants a short reasoned answer. First, recall that a day on '
             'the synthetic planet lasts 30 hours. Then divide by three. '
         ) * 3
-    if 'code' in t:
+    if 'tide page' in t:
+        two = 'two' in t
+        title = 'Tide board, second draft' if two else 'Tide board'
+        colour = '#0f766e' if two else '#1d4ed8'
+        body = (
+            'Here is a small tide board.\n\n'
+            f'```html\n<main>\n  <h1>{title}</h1>\n  <p id="level">High water at 06:12</p>\n'
+            '  <button id="next">Next tide</button>\n</main>\n```\n\n'
+            f'```css\nbody {{ font-family: sans-serif; margin: 24px; }}\nh1 {{ color: {colour}; }}\n'
+            'button { padding: 6px 12px; }\n```\n\n'
+            '```js\nconst times = ["High water at 06:12", "Low water at 12:25", '
+            '"High water at 18:40"];\nlet i = 0;\ndocument.getElementById("next").onclick = () => {\n'
+            '  i = (i + 1) % times.length;\n  document.getElementById("level").textContent = times[i];\n};\n```\n\n'
+            'Press the button to step through the tides.'
+        )
+    elif 'tide picture' in t:
+        body = (
+            'A tide curve as a picture.\n\n'
+            '```svg\n<svg xmlns="http://www.w3.org/2000/svg" width="320" height="140" viewBox="0 0 320 140">\n'
+            '  <rect width="320" height="140" fill="#e0f2fe"/>\n'
+            '  <path d="M0 70 C 40 10, 80 10, 120 70 S 200 130, 240 70 S 300 10, 320 40" '
+            'stroke="#0369a1" stroke-width="4" fill="none"/>\n'
+            '  <text x="12" y="128" font-family="sans-serif" font-size="14" fill="#075985">Synthetic tides</text>\n'
+            '</svg>\n```\n'
+        )
+    elif 'code' in t:
         body = (
             'Here is a function and two previews.\n\n'
             '```python\ndef orbit(period_hours: float) -> float:\n'

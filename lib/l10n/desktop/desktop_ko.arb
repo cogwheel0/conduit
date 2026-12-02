@@ -2146,5 +2146,10 @@
   "desktopMultiModelTabs": "여러 모델 답변을 탭으로 표시",
   "desktopMultiModelTabsDescription": "답변을 나란히 표시하지 않고, 모델 이름의 탭으로 한 번에 하나씩 표시합니다.",
   "desktopRateThisAnswer": "이 답변 평가…",
-  "desktopRatingLoadFailed": "이 답변의 평가를 불러올 수 없습니다."
+  "desktopRatingLoadFailed": "이 답변의 평가를 불러올 수 없습니다.",
+  "desktopMenuShowSidePane": "사이드 패널 보기",
+  "desktopMenuHideSidePane": "사이드 패널 숨기기",
+  "desktopOpenInWindow": "윈도우에서 열기",
+  "desktopDetectArtifacts": "아티팩트 자동 감지",
+  "desktopDetectArtifactsDescription": "답변이 HTML 페이지나 SVG 그림을 작성하면 사이드 패널을 엽니다."
 }

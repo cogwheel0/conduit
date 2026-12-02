@@ -2146,5 +2146,10 @@
   "desktopMultiModelTabs": "Odpovede viacerých modelov na kartách",
   "desktopMultiModelTabsDescription": "Zobrazí vždy odpoveď jedného modelu, na kartách pomenovaných podľa modelu, namiesto vedľa seba.",
   "desktopRateThisAnswer": "Ohodnotiť túto odpoveď…",
-  "desktopRatingLoadFailed": "Hodnotenie tejto odpovede sa nepodarilo načítať."
+  "desktopRatingLoadFailed": "Hodnotenie tejto odpovede sa nepodarilo načítať.",
+  "desktopMenuShowSidePane": "Zobraziť bočný panel",
+  "desktopMenuHideSidePane": "Skryť bočný panel",
+  "desktopOpenInWindow": "Otvoriť v okne",
+  "desktopDetectArtifacts": "Automaticky rozpoznávať artefakty",
+  "desktopDetectArtifactsDescription": "Otvoriť bočný panel, keď odpoveď napíše stránku HTML alebo obrázok SVG."
 }
