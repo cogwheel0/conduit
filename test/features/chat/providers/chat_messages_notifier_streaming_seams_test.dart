@@ -5256,71 +5256,96 @@ void main() {
       },
     );
 
-    test('Hermes PDF regeneration leaves a failed assistant bubble', () async {
-      final user = ChatMessage(
-        id: 'user-file',
-        role: 'user',
-        content: 'inspect this',
-        timestamp: DateTime(2024, 1, 1),
-        files: const <Map<String, dynamic>>[
-          <String, dynamic>{
-            'source': 'hermes_responses_file',
-            'name': 'schedule.pdf',
-          },
-        ],
-      );
-      final previousAssistant = _assistantMessage(
-        id: 'assistant-file',
-        content: 'previous answer',
-      );
-      final conversation = markNativeHermesConversation(
-        Conversation(
-          id: 'local:hermes-file-session',
-          title: 'Hermes file session',
-          createdAt: DateTime(2024, 1, 1),
-          updatedAt: DateTime(2024, 1, 1),
-          messages: <ChatMessage>[user, previousAssistant],
-          metadata: const <String, dynamic>{
-            'backend': 'hermes',
-            'hermesSessionId': 'file-session',
-          },
+    for (final (label, user) in <(String, ChatMessage)>[
+      (
+        'as sent',
+        ChatMessage(
+          id: 'user-file',
+          role: 'user',
+          content: 'inspect this',
+          timestamp: DateTime(2024, 1, 1),
+          files: const <Map<String, dynamic>>[
+            <String, dynamic>{
+              'source': 'hermes_responses_file',
+              'name': 'schedule.pdf',
+            },
+          ],
         ),
-      );
-      final container = _testContainer(
-        overrides: [
-          activeConversationProvider.overrideWith(
-            () => _TestActiveConversationNotifier(),
-          ),
-          selectedModelProvider.overrideWithValue(hermesSyntheticModel()),
-          reviewerModeProvider.overrideWithValue(false),
-          apiServiceProvider.overrideWithValue(null),
-          socketServiceProvider.overrideWithValue(null),
-          hermesConfigProvider.overrideWith(
-            () => _FixedHermesConfigController(),
-          ),
-          hermesApiServiceProvider.overrideWithValue(_BranchingHermesApi()),
-        ],
-      );
-      addTearDown(container.dispose);
-      container.read(activeConversationProvider.notifier).set(conversation);
-      container
-          .read(chatMessagesProvider.notifier)
-          .setMessages(conversation.messages);
+      ),
+      // Read again from the session, the turn shows its words and its file
+      // as Hermes stored them, not the file's content as the prompt.
+      (
+        'read again',
+        hermesMessagesToChatMessages([
+          {
+            'id': 7,
+            'role': 'user',
+            'content':
+                'inspect this\n@file:/home/owl/.hermes/attachments/'
+                'schedule.txt\n\n--- Attached Context ---\n\n📄 @file:/home/'
+                'owl/.hermes/attachments/schedule.txt (4 tokens)\n```\n'
+                'Ferry at nine.\n```',
+          },
+        ]).single,
+      ),
+    ]) {
+      test(
+        'Hermes file regeneration leaves a failed assistant bubble ($label)',
+        () async {
+          final previousAssistant = _assistantMessage(
+            id: 'assistant-file',
+            content: 'previous answer',
+          );
+          final conversation = markNativeHermesConversation(
+            Conversation(
+              id: 'local:hermes-file-session',
+              title: 'Hermes file session',
+              createdAt: DateTime(2024, 1, 1),
+              updatedAt: DateTime(2024, 1, 1),
+              messages: <ChatMessage>[user, previousAssistant],
+              metadata: const <String, dynamic>{
+                'backend': 'hermes',
+                'hermesSessionId': 'file-session',
+              },
+            ),
+          );
+          final container = _testContainer(
+            overrides: [
+              activeConversationProvider.overrideWith(
+                () => _TestActiveConversationNotifier(),
+              ),
+              selectedModelProvider.overrideWithValue(hermesSyntheticModel()),
+              reviewerModeProvider.overrideWithValue(false),
+              apiServiceProvider.overrideWithValue(null),
+              socketServiceProvider.overrideWithValue(null),
+              hermesConfigProvider.overrideWith(
+                () => _FixedHermesConfigController(),
+              ),
+              hermesApiServiceProvider.overrideWithValue(_BranchingHermesApi()),
+            ],
+          );
+          addTearDown(container.dispose);
+          container.read(activeConversationProvider.notifier).set(conversation);
+          container
+              .read(chatMessagesProvider.notifier)
+              .setMessages(conversation.messages);
 
-      await expectLater(
-        regenerateMessage(container, user.content, null),
-        throwsA(isA<HermesAttachmentsUnsupportedException>()),
-      );
+          await expectLater(
+            regenerateMessage(container, user.content, null),
+            throwsA(isA<HermesAttachmentsUnsupportedException>()),
+          );
 
-      final failed = container.read(chatMessagesProvider).last;
-      check(failed.id).equals(previousAssistant.id);
-      check(failed.isStreaming).isFalse();
-      check(failed.error?.content ?? '').contains('cannot be regenerated');
-      check(failed.versions).single
-          .has((version) => version.content, 'content')
-          .equals(previousAssistant.content);
-      container.read(chatMessagesProvider.notifier).clearMessages();
-    });
+          final failed = container.read(chatMessagesProvider).last;
+          check(failed.id).equals(previousAssistant.id);
+          check(failed.isStreaming).isFalse();
+          check(failed.error?.content ?? '').contains('cannot be regenerated');
+          check(failed.versions).single
+              .has((version) => version.content, 'content')
+              .equals(previousAssistant.content);
+          container.read(chatMessagesProvider.notifier).clearMessages();
+        },
+      );
+    }
 
     test('Hermes regeneration cannot mutate a chat switched during capability lookup', () async {
       final service = _ResponsesHermesApi();

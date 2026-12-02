@@ -147,7 +147,7 @@ void main() {
     final c = ProviderContainer(
       overrides: [
         ...extraOverrides,
-        appDatabaseProvider.overrideWith((ref) => database ?? db),
+        appDatabaseProvider.overrideWithValue(database ?? db),
         apiServiceProvider.overrideWithValue(api ?? _api('server-a')),
         if (rotatingEpoch)
           openWebUiAuthSessionEpochProvider.overrideWith(
@@ -314,7 +314,7 @@ void main() {
         set: {'seed': 2},
       );
       c.updateOverrides([
-        appDatabaseProvider.overrideWith((ref) => dbB),
+        appDatabaseProvider.overrideWithValue(dbB),
         apiServiceProvider.overrideWithValue(_api('server-b')),
         openWebUiAuthSessionEpochProvider.overrideWithValue(epoch),
         activeConversationProvider.overrideWith(
@@ -323,6 +323,7 @@ void main() {
         syncEngineProvider.overrideWith(() => engine),
         openWebUiChatSettingsAccessProvider.overrideWith((ref) => gate.future),
       ]);
+      check(c.read(appDatabaseProvider)).identicalTo(dbB);
       gate.complete(OpenWebUiChatSettingsAccess.all);
 
       await check(save).throws<OpenWebUiChatSettingsException>(
@@ -355,7 +356,7 @@ void main() {
         set: {'seed': 2},
       );
       c.updateOverrides([
-        appDatabaseProvider.overrideWith((ref) => db),
+        appDatabaseProvider.overrideWithValue(db),
         apiServiceProvider.overrideWithValue(apiA),
         openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
         activeConversationProvider.overrideWith(

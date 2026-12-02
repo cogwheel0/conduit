@@ -94,6 +94,19 @@ abstract class SendTurnAccepted with _$SendTurnAccepted {
       _$SendTurnAcceptedFromJson(json);
 }
 
+/// Params for `turns.continue`: Continue Response, the model keeps writing
+/// [messageId], the chat's last answer, in that same message (Open WebUI's).
+@freezed
+abstract class ContinueTurn with _$ContinueTurn {
+  const factory ContinueTurn({
+    required String chatId,
+    required String messageId,
+  }) = _ContinueTurn;
+
+  factory ContinueTurn.fromJson(Map<String, dynamic> json) =>
+      _$ContinueTurnFromJson(json);
+}
+
 /// Params for `turns.regenerate`.
 ///
 /// Addresses the *assistant* message being replaced, not the user message

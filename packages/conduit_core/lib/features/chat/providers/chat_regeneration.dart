@@ -761,11 +761,14 @@ Future<void> regenerateEditedHermesUserMessage(
   };
   final edited = original.copyWith(
     content: content,
+    // The text Hermes stored for the prompt as read is the old prompt's: a
+    // replayed history gives the model the edited words. The row it was
+    // read from stays, and is where the edit cuts.
     metadata: <String, dynamic>{
       ...?original.metadata,
       'childrenIds': const <String>[],
       if (!neverSent) kHermesStoredUserContentKey: storedContent,
-    },
+    }..remove(kHermesStoredPromptMeta),
   );
   final notifier =
       ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
@@ -865,7 +868,17 @@ Future<void> forgetReplacedHermesStoredContent(
       messages[index].metadata?[kHermesStoredUserContentKey] == null ||
       hermesTranscriptUserRowIndex(
             transcript: transcript,
-            messages: messages,
+            // What the message shows now decides, not the row it was read
+            // from, which may still hold the text before the edit.
+            messages: [
+              for (final (place, message) in messages.indexed)
+                place == index
+                    ? message.copyWith(
+                        metadata: {...?message.metadata}
+                          ..remove(kHermesRowIdMeta),
+                      )
+                    : message,
+            ],
             index: index,
             // The edited text is stored at the turn's own place. Out of
             // place, the same text is a turn another app sent.

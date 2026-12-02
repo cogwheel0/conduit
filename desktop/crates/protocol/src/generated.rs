@@ -4328,6 +4328,10 @@ pub struct ChatDetail {
     /// whether this app may continue it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hermes: Option<HermesChatDto>,
+    /// A shared chat opened from its link (`chats.openShared`), shown
+    /// read-only: its link, and whether Clone Chat is offered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_link: Option<SharedLinkChatDto>,
 }
 
 /// What one open chat offers right now, from the core's own rules (the
@@ -4399,6 +4403,11 @@ pub struct ChatAbilities {
     /// and usage can be read (`hermes.context.get`).
     #[serde(default)]
     pub hermes_context: bool,
+    /// Continue Response on the chat's last answer, once it has finished
+    /// (`turns.continue`): the account's own stored Open WebUI chat, with
+    /// `chat.continue_response`, never a coding agent's.
+    #[serde(default)]
+    pub continue_response: bool,
 }
 
 /// What a queued answer is waiting for.
@@ -4820,6 +4829,65 @@ pub struct ChatTagEdit {
 #[serde(rename_all = "camelCase")]
 pub struct ChatRef {
     pub id: String,
+}
+
+/// Params for `chats.openShared`: a link as the user pasted or clicked it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedLinkRef {
+    pub url: String,
+}
+
+/// What `chats.openShared` found for a link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SharedLinkOutcome {
+    /// The shared chat, read-only, under `SharedLinkOpened.chatId`.
+    #[serde(rename = "opened")]
+    Opened,
+    /// The link is to a chat of the account's own that it may write in (its
+    /// share continues the chat): `SharedLinkOpened.chatId` opens as any chat.
+    #[serde(rename = "ownChat")]
+    OwnChat,
+    /// The server is one another of the user's accounts is on
+    /// (`SharedLinkOpened.accountId`); nothing was fetched.
+    #[serde(rename = "otherAccount")]
+    OtherAccount,
+    /// No account of the user's is on that server; nothing was fetched. The
+    /// link opens in the browser if the user asks.
+    #[serde(rename = "noAccount")]
+    NoAccount,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Reply to `chats.openShared`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedLinkOpened {
+    pub outcome: SharedLinkOutcome,
+    /// The chat to open: a `shared:` id, or the account's own chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
+    /// The account on the link's server (`SharedLinkOutcome.otherAccount`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+    /// That server's address as the user knows it (its host), for the
+    /// message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+}
+
+/// A shared chat opened from its link (`ChatDetail.sharedLink`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedLinkChatDto {
+    /// The link it was opened from.
+    pub url: String,
+    /// Clone Chat is offered: the account may import chats.
+    #[serde(default)]
+    pub can_clone: bool,
 }
 
 /// Params for `chats.search`.
@@ -14406,6 +14474,15 @@ pub struct SendTurnAccepted {
     pub assistant_message_id: String,
 }
 
+/// Params for `turns.continue`: Continue Response, the model keeps writing
+/// `messageId`, the chat's last answer, in that same message (Open WebUI's).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContinueTurn {
+    pub chat_id: String,
+    pub message_id: String,
+}
+
 /// Params for `turns.regenerate`.
 ///
 /// Addresses the *assistant* message being replaced, not the user message
@@ -17875,6 +17952,35 @@ pub mod methods {
         type Result = super::ChatForked;
     }
 
+    /// A shared chat's link (`https://server/s/{id}`): for a server the
+    /// account in charge is on, the chat read-only under a `shared:` id
+    /// (`chats.get` reads it); otherwise what keeps it from opening here.
+    /// Nothing is fetched from a server no account is on.
+    ///
+    /// `chats.openShared`: SharedLinkRef -> SharedLinkOpened.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ChatsOpenShared;
+
+    impl RpcMethod for ChatsOpenShared {
+        const NAME: &'static str = "chats.openShared";
+        type Params = super::SharedLinkRef;
+        type Result = super::SharedLinkOpened;
+    }
+
+    /// Clone Chat on a shared chat opened with `chats.openShared`: a copy in
+    /// the account's own chats (Open WebUI's `clone/shared`); answers with the
+    /// copy's id.
+    ///
+    /// `chats.cloneShared`: ChatRef -> ChatForked.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ChatsCloneShared;
+
+    impl RpcMethod for ChatsCloneShared {
+        const NAME: &'static str = "chats.cloneShared";
+        type Params = super::ChatRef;
+        type Result = super::ChatForked;
+    }
+
     /// A chat as a file to save: a JSON backup Open WebUI imports (every
     /// branch), or a Markdown transcript of the branch shown.
     ///
@@ -18813,6 +18919,20 @@ pub mod methods {
     impl RpcMethod for TurnsRegenerate {
         const NAME: &'static str = "turns.regenerate";
         type Params = super::RegenerateTurn;
+        type Result = super::SendTurnAccepted;
+    }
+
+    /// Continue Response: the model keeps writing the chat's last answer in
+    /// the same message, which streams again with `turn.*` events under its
+    /// own id (Open WebUI's `assistant_message_id`).
+    ///
+    /// `turns.continue`: ContinueTurn -> SendTurnAccepted.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct TurnsContinue;
+
+    impl RpcMethod for TurnsContinue {
+        const NAME: &'static str = "turns.continue";
+        type Params = super::ContinueTurn;
         type Result = super::SendTurnAccepted;
     }
 
@@ -22335,6 +22455,16 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("ChatForked"),
     },
     MethodSpec {
+        name: "chats.openShared",
+        params: Some("SharedLinkRef"),
+        result: Some("SharedLinkOpened"),
+    },
+    MethodSpec {
+        name: "chats.cloneShared",
+        params: Some("ChatRef"),
+        result: Some("ChatForked"),
+    },
+    MethodSpec {
         name: "chats.export",
         params: Some("ExportChat"),
         result: Some("ChatExportFile"),
@@ -22712,6 +22842,11 @@ pub const METHODS: &[MethodSpec] = &[
     MethodSpec {
         name: "turns.regenerate",
         params: Some("RegenerateTurn"),
+        result: Some("SendTurnAccepted"),
+    },
+    MethodSpec {
+        name: "turns.continue",
+        params: Some("ContinueTurn"),
         result: Some("SendTurnAccepted"),
     },
     MethodSpec {
@@ -25041,6 +25176,7 @@ pub mod conformance {
         "ContextAttachmentDto",
         "ContextSuggestion",
         "ContextSuggestions",
+        "ContinueTurn",
         "CreateFolder",
         "DaemonPaths",
         "DataActionResult",
@@ -25423,6 +25559,9 @@ pub mod conformance {
         "ShareChat",
         "SharedChatDto",
         "SharedChatList",
+        "SharedLinkChatDto",
+        "SharedLinkOpened",
+        "SharedLinkRef",
         "ShownChat",
         "ShutdownResult",
         "SignOutAll",
@@ -25756,6 +25895,7 @@ pub mod conformance {
             "ContextAttachmentDto" => roundtrip::<super::ContextAttachmentDto>(json),
             "ContextSuggestion" => roundtrip::<super::ContextSuggestion>(json),
             "ContextSuggestions" => roundtrip::<super::ContextSuggestions>(json),
+            "ContinueTurn" => roundtrip::<super::ContinueTurn>(json),
             "CreateFolder" => roundtrip::<super::CreateFolder>(json),
             "DaemonPaths" => roundtrip::<super::DaemonPaths>(json),
             "DataActionResult" => roundtrip::<super::DataActionResult>(json),
@@ -26142,6 +26282,9 @@ pub mod conformance {
             "ShareChat" => roundtrip::<super::ShareChat>(json),
             "SharedChatDto" => roundtrip::<super::SharedChatDto>(json),
             "SharedChatList" => roundtrip::<super::SharedChatList>(json),
+            "SharedLinkChatDto" => roundtrip::<super::SharedLinkChatDto>(json),
+            "SharedLinkOpened" => roundtrip::<super::SharedLinkOpened>(json),
+            "SharedLinkRef" => roundtrip::<super::SharedLinkRef>(json),
             "ShownChat" => roundtrip::<super::ShownChat>(json),
             "ShutdownResult" => roundtrip::<super::ShutdownResult>(json),
             "SignOutAll" => roundtrip::<super::SignOutAll>(json),

@@ -1649,6 +1649,7 @@ abstract class _ApiServiceBase {
     List<Map<String, dynamic>>? files,
     List<ChatCompletionTarget>? messageIds,
     String? regenerationMessageId,
+    String? continuedMessageId,
     _ChatRequestMetadataFormat metadataFormat =
         _ChatRequestMetadataFormat.modernV09,
     bool includeClientModelFields = true,
@@ -1966,6 +1967,10 @@ abstract class _ApiServiceBase {
     }
     if (regenerationMessageId != null) {
       data['regeneration_message_id'] = regenerationMessageId;
+    }
+    // Continue Response: the server appends to this stored answer.
+    if (continuedMessageId != null) {
+      data['assistant_message_id'] = continuedMessageId;
     }
 
     data['background_tasks'] = backgroundTasks ?? <String, dynamic>{};

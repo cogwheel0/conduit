@@ -281,6 +281,9 @@ jobs:
         run: |
           flutter build ios --release --no-codesign --dart-define=CONDUIT_PUSH_RELAY_URL="$CONDUIT_PUSH_RELAY_URL"
 
+      - name: Check the build holds no native screens
+        run: dart run tool/check_ios_build_has_no_native_screens.dart build/ios/Release-iphoneos/Runner.app
+
         #7 Create IPA from App Bundle
       - name: Create IPA
         run: |

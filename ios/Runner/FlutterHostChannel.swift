@@ -1,6 +1,6 @@
-// Debug builds only, as its one user, the protocol probe: no release build
-// may reference ConduitProtocol yet (docs/internals/phone-protocol-host.md).
-#if DEBUG
+// Only in a build with native screens: an App Store build holds no
+// ConduitProtocol (docs/internals/phone-protocol-host.md).
+#if CONDUIT_NATIVE_SCREENS
 import ConduitProtocol
 import Flutter
 

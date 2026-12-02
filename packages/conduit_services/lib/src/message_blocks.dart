@@ -381,7 +381,20 @@ List<ChatFileDto> chatFileDtos(List<Map<String, dynamic>>? files) =>
     ];
 
 /// One file of [chatFileDtos], or null when there is nothing to load it by.
+/// A file sent to a Hermes agent, or kept on the device, is held by no
+/// server: it is its name alone, a chip with nothing to load.
 ChatFileDto? chatFileDto(Map<String, dynamic> file) {
+  if (const {
+    'hermes_local',
+    'hermes_desktop_file',
+    'hermes_responses_file',
+  }.contains(file['source'])) {
+    final name = (file['name'] ?? file['filename'])?.toString() ?? '';
+    return ChatFileDto(
+      name: name.isEmpty ? 'file' : name,
+      contentType: file['content_type']?.toString(),
+    );
+  }
   final url = file['url']?.toString() ?? '';
   final nested = file['file'] is Map
       ? Map<String, dynamic>.from(file['file'] as Map)
