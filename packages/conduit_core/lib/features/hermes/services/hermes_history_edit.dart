@@ -54,8 +54,9 @@ const String kHermesRowIdMeta = 'hermesRowId';
 /// A message that was read from the session is the row it was read from,
 /// by that row's id ([kHermesRowIdMeta]), whatever either says now: the
 /// chat shows a prompt sent with files as its words, and the row holds what
-/// Hermes added. Without such a row (the message was never read, or was
-/// sent again since) the words decide, as below.
+/// Hermes added. Without such a row the words decide, as below, for a
+/// message that was never read or that was sent again since; a message
+/// read with files has no row then.
 ///
 /// [text] is the message as the transcript stores it, when the chat now
 /// shows something else (an edit replaces the text before it is sent).
@@ -84,6 +85,12 @@ int? hermesTranscriptUserRowIndex({
   if (readFrom is int) {
     for (final row in userRows) {
       if (hermesTranscriptRowId(transcript[row]) == readFrom) return row;
+    }
+    // Its row is gone. A turn read with files shows only its words, which
+    // would also match a plain turn another device sent in its place.
+    if ((target.files?.isNotEmpty ?? false) ||
+        (target.attachmentIds?.isNotEmpty ?? false)) {
+      return null;
     }
   }
   final userMessages = <int>[

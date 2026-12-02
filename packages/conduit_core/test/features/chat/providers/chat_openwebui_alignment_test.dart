@@ -433,6 +433,34 @@ void main() {
       },
     );
 
+    // A prompt read from a session shows its words and its files as
+    // chips; the model was given what Hermes stored, the files' content
+    // included, and is given that again when the history is replayed.
+    test('a Hermes prompt read with files is replayed as it was stored', () {
+      const stored =
+          'Summarize this.\n@file:/home/owl/.hermes/attachments/tides.txt\n\n'
+          '--- Attached Context ---\n\n'
+          '📄 @file:/home/owl/.hermes/attachments/tides.txt (5 tokens)\n'
+          '```\nHigh tide at noon.\n```';
+      final read = hermesMessagesToChatMessages([
+        {'id': 1, 'role': 'user', 'content': stored},
+        {'id': 2, 'role': 'assistant', 'content': 'At noon.'},
+      ]);
+      check(read.first.content).equals('Summarize this.');
+
+      final history = buildHermesVisibleHistoryForTest([
+        ...read,
+        ChatMessage(
+          id: 'next-user',
+          role: 'user',
+          content: 'And tomorrow?',
+          timestamp: DateTime.utc(2026, 7, 14),
+        ),
+      ]);
+      check(jsonEncode(history.first['content'])).contains('High tide at noon.');
+      check(jsonEncode(history.last['content'])).contains('And tomorrow?');
+    });
+
     test('direct assistant history stays raw when switching to Hermes', () {
       const raw =
           '  literal <tag data="a&b"> & &lt;entity&gt; '

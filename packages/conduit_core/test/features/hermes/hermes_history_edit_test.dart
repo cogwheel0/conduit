@@ -965,6 +965,30 @@ void main() {
         ),
       ).isNull();
 
+      // Or sent the same words without a file: a turn read with files is
+      // the row it was read from, or none.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: [
+            {'id': 9, 'role': 'user', 'content': 'Summarize'},
+            {'id': 10, 'role': 'assistant', 'content': 'Noon.'},
+          ],
+          messages: shown.sublist(0, 2),
+          index: 0,
+        ),
+      ).isNull();
+      // A plain turn sent again here (regenerated, edited) has a new row,
+      // which its words still find.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: [
+            {'id': 11, 'role': 'user', 'content': 'Thanks'},
+          ],
+          messages: [shown.last],
+          index: 0,
+        ),
+      ).equals(0);
+
       // Sent with a file and not read back yet: found once it is read, as
       // before.
       check(

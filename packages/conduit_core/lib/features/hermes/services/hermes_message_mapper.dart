@@ -258,6 +258,8 @@ List<ChatMessage> hermesMessagesToChatMessages(
       },
       'hermesSessionId': ?sessionId,
       kHermesRowIdMeta: ?hermesTranscriptRowId(item),
+      if (stored != null && content != restoredDocuments.visibleText.trim())
+        kHermesStoredPromptMeta: restoredDocuments.visibleText.trim(),
       // Bound to the error it explains, as a live failure stores it.
       if (failure != null)
         kHermesErrorSurfaceMeta: {

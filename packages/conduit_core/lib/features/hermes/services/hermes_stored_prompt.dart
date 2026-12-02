@@ -185,6 +185,12 @@ bool isHermesPathReferenceLine(String line) =>
 const String _attachedContext = '\n\n--- Attached Context ---\n\n';
 const String _contextWarnings = '\n\n--- Context Warnings ---\n';
 
+/// Where a prompt read from a session keeps the text Hermes stored for it,
+/// in its metadata, when the chat shows less: the model was given that
+/// text, the files' context included, and is given it again when the
+/// history is replayed.
+const String kHermesStoredPromptMeta = 'hermesStoredPrompt';
+
 /// What the gateway stores as the words of a picture sent with none.
 const String kHermesDefaultImageCaption = 'What do you see in this image?';
 
