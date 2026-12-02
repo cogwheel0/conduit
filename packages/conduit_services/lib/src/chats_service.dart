@@ -733,6 +733,10 @@ final class ChatsService {
               (m) => m.metadata?['transport'] == kHermesTransport,
             ));
     final hermesContext = hermes && native;
+    final openWebUi =
+        _container.read(apiServiceProvider) != null &&
+        !native &&
+        chatStorageKindOf(conversation) == ChatStorageKind.openWebUi;
     try {
       final offered = await chatActionAvailability(
         _container,
@@ -754,6 +758,7 @@ final class ChatsService {
         stopAnswer: offered.stopAnswer,
         hermesWork: hermesWork,
         hermesContext: hermesContext,
+        openWebUi: openWebUi,
       );
     } on Object catch (error) {
       DebugLogger.error(
@@ -764,6 +769,7 @@ final class ChatsService {
       return ChatAbilities(
         hermesWork: hermesWork,
         hermesContext: hermesContext,
+        openWebUi: openWebUi,
       );
     }
   }

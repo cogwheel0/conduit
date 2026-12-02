@@ -319,6 +319,8 @@ void main() {
     );
     expect(question.artifacts, isEmpty);
     expect(answer.artifacts, [page]);
+    // A Direct chat: the account's switch is not the one that applies.
+    expect(detail.abilities.openWebUi, isFalse);
   });
 
   test('a failed turn tells every window, with its code', () async {

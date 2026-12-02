@@ -6180,6 +6180,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "readOnly": true,
   "abilities": {
     "fork": false,
+    "openWebUi": false,
     "export": false,
     "exportJsonOnly": false,
     "rollback": false,
@@ -6546,6 +6547,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "readOnly": false,
     "abilities": {
       "fork": false,
+      "openWebUi": false,
       "export": false,
       "exportJsonOnly": false,
       "rollback": false,
@@ -8264,6 +8266,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   'chatAbilities': r'''
 {
   "fork": true,
+  "openWebUi": true,
   "export": true,
   "exportJsonOnly": false,
   "rollback": false,
@@ -8285,6 +8288,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   'chatAbilitiesHermes': r'''
 {
   "fork": false,
+  "openWebUi": false,
   "export": true,
   "exportJsonOnly": true,
   "rollback": true,
@@ -8329,6 +8333,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "readOnly": false,
   "abilities": {
     "fork": false,
+    "openWebUi": false,
     "export": false,
     "exportJsonOnly": false,
     "rollback": false,
@@ -8381,6 +8386,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "readOnly": false,
   "abilities": {
     "fork": true,
+    "openWebUi": false,
     "export": true,
     "exportJsonOnly": false,
     "rollback": false,
@@ -8529,6 +8535,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "readOnly": false,
     "abilities": {
       "fork": false,
+      "openWebUi": false,
       "export": false,
       "exportJsonOnly": false,
       "rollback": false,
@@ -8619,6 +8626,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "readOnly": false,
     "abilities": {
       "fork": false,
+      "openWebUi": false,
       "export": false,
       "exportJsonOnly": false,
       "rollback": false,

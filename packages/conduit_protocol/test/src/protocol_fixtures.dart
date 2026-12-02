@@ -4157,6 +4157,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'chatAbilities': const ChatAbilities(
     fork: true,
+    openWebUi: true,
     export: true,
     merge: true,
     branch: true,

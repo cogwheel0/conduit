@@ -10290,6 +10290,10 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
   /// Fork Chat: a new chat from a message (Open WebUI's fork, which needs
   /// the account's `chat.import`).
   public var fork: Bool
+  /// An Open WebUI account's chat (a temporary one too): the account's own
+  /// settings apply to it. Direct, Hermes and LibreChat chats keep what is
+  /// set on this device instead (Detect Artifacts Automatically).
+  public var openWebUi: Bool
   /// Export: a JSON backup or a Markdown transcript (`chat.export`).
   public var export: Bool
   /// Export offers the JSON backup only (a Hermes chat's file, as Hermes
@@ -10336,6 +10340,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
 
   public init(
     fork: Bool = false,
+    openWebUi: Bool = false,
     export: Bool = false,
     exportJsonOnly: Bool = false,
     rollback: Bool = false,
@@ -10354,6 +10359,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     hermesContext: Bool = false
   ) {
     self.fork = fork
+    self.openWebUi = openWebUi
     self.export = export
     self.exportJsonOnly = exportJsonOnly
     self.rollback = rollback
@@ -10374,6 +10380,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
 
   private enum CodingKeys: String, CodingKey {
     case fork
+    case openWebUi
     case export
     case exportJsonOnly
     case rollback
@@ -10395,6 +10402,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.fork = try container.decodeIfPresent(Bool.self, forKey: .fork) ?? false
+    self.openWebUi = try container.decodeIfPresent(Bool.self, forKey: .openWebUi) ?? false
     self.export = try container.decodeIfPresent(Bool.self, forKey: .export) ?? false
     self.exportJsonOnly = try container.decodeIfPresent(Bool.self, forKey: .exportJsonOnly) ?? false
     self.rollback = try container.decodeIfPresent(Bool.self, forKey: .rollback) ?? false
@@ -10416,6 +10424,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.fork, forKey: .fork)
+    try container.encode(self.openWebUi, forKey: .openWebUi)
     try container.encode(self.export, forKey: .export)
     try container.encode(self.exportJsonOnly, forKey: .exportJsonOnly)
     try container.encode(self.rollback, forKey: .rollback)

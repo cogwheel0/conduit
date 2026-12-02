@@ -4373,6 +4373,11 @@ pub struct ChatAbilities {
     /// the account's `chat.import`).
     #[serde(default)]
     pub fork: bool,
+    /// An Open WebUI account's chat (a temporary one too): the account's own
+    /// settings apply to it. Direct, Hermes and LibreChat chats keep what is
+    /// set on this device instead (Detect Artifacts Automatically).
+    #[serde(default)]
+    pub open_web_ui: bool,
     /// Export: a JSON backup or a Markdown transcript (`chat.export`).
     #[serde(default)]
     pub export: bool,

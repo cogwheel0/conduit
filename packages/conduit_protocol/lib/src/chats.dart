@@ -449,6 +449,11 @@ abstract class ChatAbilities with _$ChatAbilities {
     /// the account's `chat.import`).
     @Default(false) bool fork,
 
+    /// An Open WebUI account's chat (a temporary one too): the account's own
+    /// settings apply to it. Direct, Hermes and LibreChat chats keep what is
+    /// set on this device instead (Detect Artifacts Automatically).
+    @Default(false) bool openWebUi,
+
     /// Export: a JSON backup or a Markdown transcript (`chat.export`).
     @Default(false) bool export,
 
