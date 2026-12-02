@@ -6029,6 +6029,7 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         let version = |id: &str, text: &str| ChatMessageVersionDto {
+            artifacts: vec![],
             slot: None,
             merged: None,
             streaming: false,
@@ -6206,6 +6207,7 @@ mod tests {
             ..message("a1", "assistant", "A day.")
         };
         answer.versions = vec![ChatMessageVersionDto {
+            artifacts: vec![],
             slot: None,
             merged: None,
             streaming: false,
