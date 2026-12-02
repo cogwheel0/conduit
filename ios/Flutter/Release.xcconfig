@@ -8,7 +8,9 @@ FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*] = $(inherited) "$(FLUTTER_ROOT)/bin
 OTHER_LDFLAGS = $(inherited) -framework Flutter
 
 // Xcode links a Swift package product into the app in every configuration.
-// The protocol kit (ios/ConduitProtocol) is for debug builds only, so its
-// object is left out of the release and profile link: those binaries stay
-// byte for byte what they were without the package.
-EXCLUDED_SOURCE_FILE_NAMES = $(inherited) ConduitProtocol.o
+// The native-screen packages (ios/ConduitProtocol, ios/ConduitTheme,
+// ios/ConduitStrings) are for debug builds only, so their objects are left
+// out of the release and profile link: no package code is in those builds.
+// None of the packages has resources, so nothing of theirs is copied into
+// the app either.
+EXCLUDED_SOURCE_FILE_NAMES = $(inherited) ConduitProtocol.o ConduitTheme.o ConduitStrings.o

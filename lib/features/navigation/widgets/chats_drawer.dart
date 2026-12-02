@@ -1883,42 +1883,8 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     );
   }
 
-  Future<void> _selectConversation(Conversation conversation) async {
-    final originRoute = NavigationService.currentRoute;
-    final originRouteRevision = NavigationService.currentRouteRevision;
-    final result = await ref
-        .read(conversationSelectionProvider.notifier)
-        .select(conversation);
-    switch (result.disposition) {
-      case ConversationSelectionDisposition.committed:
-        if (!mounted ||
-            (NavigationService.currentRoute != originRoute ||
-                NavigationService.currentRouteRevision !=
-                    originRouteRevision)) {
-          return;
-        }
-        NavigationService.router.go(Routes.chat);
-        closeSidebarDrawerIfOverlay(context);
-        return;
-      case ConversationSelectionDisposition.canceled:
-        return;
-      case ConversationSelectionDisposition.failed:
-        if (!mounted ||
-            result.error == null ||
-            (NavigationService.currentRoute != originRoute ||
-                NavigationService.currentRouteRevision !=
-                    originRouteRevision)) {
-          return;
-        }
-        UserFriendlyErrorHandler().showErrorSnackbar(
-          context,
-          result.error,
-          onRetry: () {
-            if (mounted) unawaited(_selectConversation(conversation));
-          },
-        );
-    }
-  }
+  Future<void> _selectConversation(Conversation conversation) =>
+      openSidebarConversation(context, ref, conversation);
 
   /// Whether [conversation] is among [activeChatIds], raw Open WebUI ids as
   /// the socket and chat list report them.
@@ -1933,6 +1899,50 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     // on-device row that happens to share the same raw ID.
     return !isDirectLocalConversation(conversation) &&
         activeChatIds.contains(conversation.id);
+  }
+}
+
+/// Opens [conversation] as tapping it in the sidebar's Chats list does: the
+/// selection flow, then the chat, closing an overlaid sidebar; a failure is
+/// offered again. Nothing happens if the page moved on meanwhile.
+Future<void> openSidebarConversation(
+  BuildContext context,
+  WidgetRef ref,
+  Conversation conversation,
+) async {
+  final originRoute = NavigationService.currentRoute;
+  final originRouteRevision = NavigationService.currentRouteRevision;
+  final result = await ref
+      .read(conversationSelectionProvider.notifier)
+      .select(conversation);
+  switch (result.disposition) {
+    case ConversationSelectionDisposition.committed:
+      if (!context.mounted ||
+          (NavigationService.currentRoute != originRoute ||
+              NavigationService.currentRouteRevision != originRouteRevision)) {
+        return;
+      }
+      NavigationService.router.go(Routes.chat);
+      closeSidebarDrawerIfOverlay(context);
+      return;
+    case ConversationSelectionDisposition.canceled:
+      return;
+    case ConversationSelectionDisposition.failed:
+      if (!context.mounted ||
+          result.error == null ||
+          (NavigationService.currentRoute != originRoute ||
+              NavigationService.currentRouteRevision != originRouteRevision)) {
+        return;
+      }
+      UserFriendlyErrorHandler().showErrorSnackbar(
+        context,
+        result.error,
+        onRetry: () {
+          if (context.mounted) {
+            unawaited(openSidebarConversation(context, ref, conversation));
+          }
+        },
+      );
   }
 }
 

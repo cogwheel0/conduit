@@ -2,10 +2,54 @@
 // Do not edit.
 
 import Foundation
+import ConduitStrings
 
 extension FixtureStrings {
   /// The localizations the package carries, one per ARB locale, English first.
   static let localizations: [String] = ["en", "pl", "zh-Hant"]
+
+  /// A localization's plural rule and strings by key; English for one
+  /// not listed.
+  static func table(_ localization: String) -> (rule: PluralRule, entries: [String: StringTableEntry]) {
+    switch localization {
+    case "pl":
+      return (.polish, [
+        "boxTitle": .text("Pudełka"),
+        "quotedNote": .text("Powiedz \"cześć\" \\ 100% gotowe\nnastępna linia"),
+        "greeting": .format("Cześć, %1$@!"),
+        "shelfPosition": .format("Półka %1$ld z %2$ld"),
+        "itemByOwner": .format("%2$@: %1$@"),
+        "boxCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Brak pudełek", .one: "%1$ld pudełko", .few: "%1$ld pudełka", .many: "%1$ld pudełek", .other: "%1$ld pudełka"])]),
+        "boxesInRoom": .plural("%1$@: %2$#@count_1@ (100%%)", [.init(name: "count_1", argument: 2, cases: [.one: "%2$ld pudełko", .few: "%2$ld pudełka", .many: "%2$ld pudełek", .other: "%2$ld pudełka"])]),
+        "placedOn": .format("%1$@ na %2$@, %3$@"),
+        "petsAndHats": .plural("%1$#@n_1@, %1$#@n_2@, %2$#@n1_3@", [.init(name: "n_1", argument: 1, cases: [.one: "%1$ld kot", .few: "%1$ld koty", .many: "%1$ld kotów", .other: "%1$ld kota"]), .init(name: "n_2", argument: 1, cases: [.one: "%1$ld czapka", .few: "%1$ld czapki", .many: "%1$ld czapek", .other: "%1$ld czapki"]), .init(name: "n1_3", argument: 2, cases: [.one: "%2$ld pies", .few: "%2$ld psy", .many: "%2$ld psów", .other: "%2$ld psa"])]),
+      ])
+    case "zh-Hant":
+      return (.otherOnly, [
+        "boxTitle": .text("箱子"),
+        "quotedNote": .text("說「嗨」 \\ 100% 完成\n下一行"),
+        "greeting": .format("%1$@，你好！"),
+        "shelfPosition": .format("第 %1$ld 層，共 %2$ld 層"),
+        "itemByOwner": .format("%2$@ 的 %1$@"),
+        "boxCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "沒有箱子", .other: "%1$ld 個箱子"])]),
+        "boxesInRoom": .plural("%1$@：%2$#@count_1@（100%%）", [.init(name: "count_1", argument: 2, cases: [.other: "%2$ld 個箱子"])]),
+        "placedOn": .format("%3$@ 把 %1$@ 放在 %2$@"),
+        "petsAndHats": .plural("%1$#@n_1@、%1$#@n_2@、%2$#@n1_3@", [.init(name: "n_1", argument: 1, cases: [.other: "%1$ld 隻貓"]), .init(name: "n_2", argument: 1, cases: [.other: "%1$ld 頂帽子"]), .init(name: "n1_3", argument: 2, cases: [.other: "%2$ld 隻狗"])]),
+      ])
+    default:
+      return (.oneOther, [
+        "boxTitle": .text("Boxes"),
+        "quotedNote": .text("Say \"hi\" \\ 100% done's\nnext line"),
+        "greeting": .format("Hello, %1$@!"),
+        "shelfPosition": .format("Shelf %1$ld of %2$ld"),
+        "itemByOwner": .format("%1$@ by %2$@"),
+        "boxCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "No boxes", .one: "%1$ld box", .other: "%1$ld boxes"])]),
+        "boxesInRoom": .plural("%1$@: %2$#@count_1@ (100%%)", [.init(name: "count_1", argument: 2, cases: [.one: "%2$ld box", .other: "%2$ld boxes"])]),
+        "placedOn": .format("%1$@ on %2$@ by %3$@"),
+        "petsAndHats": .plural("%1$#@n_1@, %1$#@n_2@, %2$#@n1_3@", [.init(name: "n_1", argument: 1, cases: [.one: "%1$ld cat", .other: "%1$ld cats"]), .init(name: "n_2", argument: 1, cases: [.one: "%1$ld hat", .other: "%1$ld hats"]), .init(name: "n1_3", argument: 2, cases: [.one: "%2$ld dog", .other: "%2$ld dogs"])]),
+      ])
+    }
+  }
 
   /// The accessors without placeholders by key, for the tests.
   static let textAccessors: [(key: String, accessor: KeyPath<FixtureStrings, String>)] = [

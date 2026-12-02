@@ -109,6 +109,7 @@ enum ConduitBridgeRegistry {
       NativeTextSelectionMenuBridge.shared.attach(to: host)
     }
     NativeImageViewerBridge.shared.attach(to: host)
+    NativeScreenBridge.shared.attach(to: host)
     NativeSymbolImageBridge.shared.attach(to: host)
     if #available(iOS 26.0, *) {
       NativeTextMagnifierBridge.shared.attach(to: host)
