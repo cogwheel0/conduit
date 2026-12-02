@@ -8,7 +8,8 @@ import 'package:conduit_core/database/local_conversation_loader.dart'
     show readStoredConversation;
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
-import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
+import 'package:conduit_core/providers/app_providers.dart'
+    show modelsProvider, optimizedStorageServiceProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:checks/checks.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -245,6 +246,22 @@ void main() {
       ..not((it) => it.equals('A day. Then fire it slowly.'));
   });
 
+  /// The model list read again from the server and held there, with no
+  /// cached list to answer from first, so the continuation's model lookup
+  /// waits on it; [FakeOwuiAuthServer.modelsAsked] says it got there.
+  Future<Completer<void>> holdModelList() async {
+    final hold = owui.holdModels = Completer<void>();
+    owui.modelsAsked = Completer<void>();
+    addTearDown(() {
+      if (!hold.isCompleted) hold.complete();
+    });
+    await runtime.container
+        .read(optimizedStorageServiceProvider)
+        .saveLocalModels(const []);
+    runtime.container.invalidate(modelsProvider);
+    return hold;
+  }
+
   /// Stops a continuation while [hold] holds one of its waits, which
   /// [asked] says it reached: nothing is sent, and the answer stays.
   Future<void> stopWhileHeld(Completer<void> hold, Future<void> asked) async {
@@ -272,13 +289,40 @@ void main() {
     await stopWhileHeld(hold, owui.settingsAsked.future);
   });
 
+  test('two continuations asked while one prepares: a Stop leaves neither '
+      'sending', () async {
+    await signIn();
+    await answeredChat();
+    final hold = await holdModelList();
+
+    final first = turns
+        .continueAnswer(ref)
+        .then<Object?>(
+          (accepted) => accepted,
+          onError: (Object error) => error,
+        );
+    await owui.modelsAsked.future;
+    final second = turns
+        .continueAnswer(ref)
+        .then<Object?>(
+          (accepted) => accepted,
+          onError: (Object error) => error,
+        );
+    final stopping = turns.stop(chatId);
+    hold.complete();
+    await stopping;
+
+    check(await first).isA<RpcError>();
+    check(await second).isA<RpcError>();
+    check(owui.chats.completions).isEmpty();
+    check((await shownAnswer()).content).equals('A day.');
+  });
+
   test('a Stop while it reads the model list keeps the request from going '
       'out', () async {
     await signIn();
     await answeredChat();
-    runtime.container.invalidate(modelsProvider);
-    final hold = owui.holdModels = Completer<void>();
-    owui.modelsAsked = Completer<void>();
+    final hold = await holdModelList();
     await stopWhileHeld(hold, owui.modelsAsked.future);
   });
 

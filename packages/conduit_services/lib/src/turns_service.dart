@@ -1171,6 +1171,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // A Stop from here on is kept: one that comes before the turn has
     // started (its chat opening, the idle wait, the model lookup) still
     // keeps the request from going out.
+    // One continuation prepares per chat, so a Stop always has the one to
+    // mark: another asked meanwhile would be refused at the idle wait once
+    // the first starts, and is refused now.
+    if (_continueAsks.containsKey(request.chatId)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.conflict,
+        debugMessage: 'that chat is already generating',
+      );
+    }
     final ask = _ContinueAsk();
     final asked = <String>{request.chatId};
     _continueAsks[request.chatId] = ask;
@@ -1187,6 +1196,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
     try {
       if (_moved(request.chatId) case final moved?) {
         request = request.copyWith(chatId: await moved);
+        if (_continueAsks.containsKey(request.chatId) &&
+            !identical(_continueAsks[request.chatId], ask)) {
+          throw const RpcError(
+            code: ConduitErrorCodes.conflict,
+            debugMessage: 'that chat is already generating',
+          );
+        }
         asked.add(request.chatId);
         _continueAsks[request.chatId] = ask;
       }

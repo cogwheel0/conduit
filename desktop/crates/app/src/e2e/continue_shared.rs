@@ -248,7 +248,8 @@ async fn scenario(
     let shown_before = cx.update(open_id);
     cx.update(|cx| cx.set_global(AutoAnswer(Some(false))));
     let elsewhere = "https://glaze.example.invalid/s/p1";
-    cx.update(|cx| crate::views::shared_link::open(elsewhere.into(), false, cx));
+    // As a link opens (`shared_link::open`): its one lookup, whose answer is
+    // recorded and then carried out (the browser offer, declined).
     let answered: std::rc::Rc<std::cell::RefCell<Option<Option<crate::views::shared_link::Plan>>>> =
         Default::default();
     {
@@ -259,7 +260,12 @@ async fn scenario(
                 &stores,
                 elsewhere.into(),
                 false,
-                move |plan, _| *answered.borrow_mut() = Some(plan),
+                move |plan, cx| {
+                    *answered.borrow_mut() = Some(plan.clone());
+                    if let Some(plan) = plan {
+                        crate::views::shared_link::apply(plan, elsewhere.into(), cx);
+                    }
+                },
                 cx,
             )
         });

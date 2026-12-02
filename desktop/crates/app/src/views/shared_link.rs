@@ -113,42 +113,48 @@ pub fn open(url: String, clicked: bool, cx: &mut App) {
     let Some(stores) = cx.try_global::<crate::AppState>().map(|s| s.stores.clone()) else {
         return;
     };
-    let toasts = stores.clone();
+    let target = url.clone();
     resolve(
         &stores,
-        url.clone(),
+        url,
         clicked,
         move |plan, cx| {
-            let Some(plan) = plan else {
-                return;
-            };
-            let l = cx.l10n().clone();
-            match plan {
-                Plan::Open(id) => {
-                    crate::desktop::open_request(
-                        crate::shell::deep_link::OpenRequest::Chat { id },
-                        cx,
-                    );
-                }
-                Plan::Browser { title, message, .. } => {
-                    ask_browser(url, title, message, &l, cx);
-                }
-                Plan::Unavailable => {
-                    let spec = SheetSpec::notice(
-                        l.desktop_shared_link_unavailable_title(),
-                        l.desktop_shared_link_unavailable_message(),
-                        l.ok(),
-                    );
-                    crate::with_main_view(cx, move |_, window, cx| {
-                        present_sheet(window, spec, cx).detach();
-                    });
-                }
-                Plan::Failed => toast(&toasts, l.desktop_action_failed(), cx),
-                Plan::Web => crate::views::chat::markdown::open_web_link(&url, cx),
+            if let Some(plan) = plan {
+                apply(plan, target, cx);
             }
         },
         cx,
     );
+}
+
+/// Carries out `plan` for the link `url`: opens the chat, asks whether to
+/// open the browser, tells of a refusal or a failure, or opens the browser.
+pub fn apply(plan: Plan, url: String, cx: &mut App) {
+    let l = cx.l10n().clone();
+    match plan {
+        Plan::Open(id) => {
+            crate::desktop::open_request(crate::shell::deep_link::OpenRequest::Chat { id }, cx);
+        }
+        Plan::Browser { title, message, .. } => {
+            ask_browser(url, title, message, &l, cx);
+        }
+        Plan::Unavailable => {
+            let spec = SheetSpec::notice(
+                l.desktop_shared_link_unavailable_title(),
+                l.desktop_shared_link_unavailable_message(),
+                l.ok(),
+            );
+            crate::with_main_view(cx, move |_, window, cx| {
+                present_sheet(window, spec, cx).detach();
+            });
+        }
+        Plan::Failed => {
+            if let Some(stores) = cx.try_global::<crate::AppState>().map(|s| s.stores.clone()) {
+                toast(&stores, l.desktop_action_failed(), cx);
+            }
+        }
+        Plan::Web => crate::views::chat::markdown::open_web_link(&url, cx),
+    }
 }
 
 /// Asks the daemon about `url` and hands `done` what to do with its answer
