@@ -1870,6 +1870,38 @@ void main() {
       check(submit['truncate_before_row_id']).equals(15);
     });
 
+    // The chat holds a question the session never stored, so the edited
+    // prompt's place in the chat is not its place in the session: the row
+    // it was read from still says where the edit cuts.
+    test('a prompt after a question the session lacks is edited at its row',
+        () async {
+      final gateway = _Gateway();
+      gateway.handler = (method, params) {
+        if (method == 'prompt.submit') scheduleMicrotask(gateway.finishTurn);
+        return null;
+      };
+      final container = await _turnContainer(
+        _service(gateway, _Rest(_transcript)),
+        [
+          ..._chat.take(2),
+          _message('x1', 'user', 'Only asked here'),
+          _message('x2', 'assistant', 'Only answered here.'),
+          _chat[2].copyWith(metadata: const {kHermesRowIdMeta: 15}),
+          _chat[3],
+        ],
+      );
+
+      await regenerateEditedHermesUserMessage(
+        container,
+        messageId: 'u2',
+        content: 'Snacks?',
+      );
+
+      final submit = gateway.calls('prompt.submit').single;
+      check(submit['text']).equals('Snacks?');
+      check(submit['truncate_before_row_id']).equals(15);
+    });
+
     test('a stored turn that cannot be told apart is not sent uncut', () async {
       final service = _service(_Gateway(), _Rest(_transcript));
       final drifted = [
