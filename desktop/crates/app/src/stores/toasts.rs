@@ -50,6 +50,10 @@ impl PartialEq for Retry {
     }
 }
 
+/// How long a toast with an action stays at the least, so the action can
+/// be reached (words offered back, Open, Try Again).
+pub const ACTION_LIFETIME: Duration = Duration::from_secs(10);
+
 /// How long a toast of `level` stays.
 pub fn lifetime(level: NoticeLevel) -> Duration {
     match level {
@@ -135,6 +139,7 @@ impl ToastStore {
             }
             self.toasts.pop();
         }
+        let has_action = retry.is_some();
         self.next += 1;
         let id = self.next;
         self.toasts.push(Toast {
@@ -148,7 +153,11 @@ impl ToastStore {
             self.toasts.remove(0);
         }
         cx.notify();
-        let after = lifetime(level);
+        let after = if has_action {
+            lifetime(level).max(ACTION_LIFETIME)
+        } else {
+            lifetime(level)
+        };
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             cx.background_executor().timer(after).await;
             let _ = this.update(cx, |s, cx| s.dismiss(id, cx));
@@ -201,6 +210,34 @@ mod tests {
         cx.executor().advance_clock(Duration::from_secs(3));
         cx.run_until_parked();
         assert!(store.read_with(cx, |s, _| s.toasts.is_empty()));
+    }
+
+    /// A notice with an action stays long enough to use it; one without
+    /// keeps its level's time.
+    #[gpui_kit::test]
+    fn a_notice_with_an_action_stays_ten_seconds(cx: &mut TestAppContext) {
+        let store = cx.new(|_| ToastStore::new());
+        store.update(cx, |s, cx| {
+            s.show(NoticeLevel::Info, "plain", cx);
+            s.show_with_action(NoticeLevel::Info, "offer", "Act", Retry::new(|_| {}), cx);
+        });
+        let left = |cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| {
+                s.toasts
+                    .iter()
+                    .map(|t| t.message.clone())
+                    .collect::<Vec<_>>()
+            })
+        };
+        cx.executor().advance_clock(Duration::from_secs(6));
+        cx.run_until_parked();
+        assert_eq!(left(cx), ["offer"]);
+        cx.executor().advance_clock(Duration::from_secs(3));
+        cx.run_until_parked();
+        assert_eq!(left(cx), ["offer"], "gone before ten seconds");
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        assert!(left(cx).is_empty());
     }
 
     /// A notice shown again with an action (words offered back) keeps
