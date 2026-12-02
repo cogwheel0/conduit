@@ -363,15 +363,12 @@ class ChatRows {
   /// (`insert_chat_turn`, 409 "Parent message no longer exists."), and its
   /// update stores a history sent where there was none. [ChatBlobMapper.
   /// rowsToBlob] gives every reader this view, so what this device shows,
-  /// sends and pushes agree. These rows themselves when the chat has a
-  /// history, however malformed, no such list, or no row: a pull's copy
-  /// reads as the server stored it.
+  /// sends and pushes agree. A chat with neither a history nor such a list
+  /// (an empty chat another client created) gets the history of these rows
+  /// alone. These rows themselves when the chat has a history, however
+  /// malformed, or no row: a pull's copy reads as the server stored it.
   ChatRows withHistoryFromMessagesList() {
-    if (!_hasNoHistory ||
-        chat.rawExtra['messages'] is! List ||
-        messages.isEmpty) {
-      return this;
-    }
+    if (!_hasNoHistory || messages.isEmpty) return this;
     final converted = <String, Map<String, dynamic>>{};
     String? last;
     for (final (id, entry) in _messagesList) {
