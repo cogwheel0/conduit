@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:uuid/uuid.dart';
 
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart'
+    show ChatBlobMapper;
 import 'package:conduit_core/database/chat_database_repository.dart'
     show kChatStorageKindMetadataKey;
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart';
@@ -137,9 +139,15 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
     }
 
     if (!hasHistory && chatObject['messages'] is List) {
-      messagesList = (chatObject['messages'] as List)
-          .whereType<Map<String, dynamic>>()
-          .toList();
+      // Named as a push names them, so a turn sent under one is sent under
+      // the message the server is given.
+      final list = chatObject['messages'] as List;
+      final ids = ChatBlobMapper.listEntryIds(id, list);
+      messagesList = [
+        for (final (index, entry) in list.indexed)
+          if (entry is Map<String, dynamic> && ids[index] != null)
+            {...entry, 'id': ids[index]},
+      ];
     }
 
     final models = chatObject['models'];
