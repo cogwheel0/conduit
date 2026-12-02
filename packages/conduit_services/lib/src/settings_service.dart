@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart'
+    show StoredThemeMode;
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -62,16 +64,12 @@ final class SettingsService {
     return read();
   }
 
-  /// The daemon stores [AppThemeMode.name] in its own preferences, which no
-  /// other app reads: `light`, `dark` or `system`. (Mobile writes Flutter's
-  /// `ThemeMode.toString()` to its own.) An unrecognised value -- a newer
-  /// build's mode, or a corrupted preference -- falls back rather than
-  /// throwing: a bad theme preference must not stop the app from starting.
-  static AppThemeMode _parseThemeMode(String? raw) => switch (raw) {
-    'light' => AppThemeMode.light,
-    'dark' => AppThemeMode.dark,
-    _ => AppThemeMode.system,
-  };
+  static AppThemeMode _parseThemeMode(String? raw) =>
+      switch (StoredThemeMode.parse(raw)) {
+        StoredThemeMode.light => AppThemeMode.light,
+        StoredThemeMode.dark => AppThemeMode.dark,
+        StoredThemeMode.system => AppThemeMode.system,
+      };
 
   /// Desktop only: the phone app has its own text scaling.
   static const String _uiFontSizeKey = 'desktop.uiFontSize';
