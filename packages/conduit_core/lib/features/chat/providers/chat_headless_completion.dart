@@ -983,11 +983,13 @@ Future<Never> _settleRefusedOpenWebUiCompletion(
     // read again, so it shows what the server keeps. Not once another
     // account or server is in charge: the engine would ask it for this one's
     // chat. Nor for a copy with no history (Open WebUI refuses every turn
-    // there): it would show none of this turn.
+    // there): it would show none of this turn. Who is in charge is asked
+    // last, with no wait before the pull.
     try {
-      if (openWebUiCompletionContextIsCurrent(ref, owner) &&
+      final hasHistory =
           await owner.database?.chatsDao.storedCopyHasHistory(owner.chatId) ==
-              true) {
+          true;
+      if (hasHistory && openWebUiCompletionContextIsCurrent(ref, owner)) {
         await (ref.read(syncEngineProvider.notifier) as SyncEngine).pullChatNow(
           owner.chatId,
         );

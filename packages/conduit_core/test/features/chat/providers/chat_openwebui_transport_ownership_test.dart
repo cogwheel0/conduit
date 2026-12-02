@@ -1149,8 +1149,12 @@ class _AnswersReadHook extends QueryInterceptor {
   }
 }
 
-/// Runs [onRead] once, as the next read of the outbox returns.
-class _OutboxReadTap extends QueryInterceptor {
+/// Runs [onRead] once, as the next read of [table] (the outbox unless
+/// named) returns.
+class _ReadTap extends QueryInterceptor {
+  _ReadTap([this.table = 'outbox_ops']);
+
+  final String table;
   void Function()? onRead;
 
   @override
@@ -1161,7 +1165,7 @@ class _OutboxReadTap extends QueryInterceptor {
   ) async {
     final rows = await executor.runSelect(statement, args);
     final read = onRead;
-    if (read != null && statement.contains('FROM "outbox_ops"')) {
+    if (read != null && statement.contains('FROM "$table"')) {
       onRead = null;
       read();
     }
@@ -3251,6 +3255,55 @@ void main() {
       check(syncEngine.pulls).equals(0);
     });
 
+    test('a 409 whose account was switched while its chat was looked at asks '
+        'the new server nothing', () async {
+      final reads = _ReadTap('chats');
+      await db.close();
+      db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
+      await _seedChat(db, chatId, assistantId: assistantId, withHistory: true);
+      final api = _GatedCompletionApi(Completer<void>());
+      final syncEngine = _PersistingSyncEngine(db, api, landResponse: false);
+      final messages = <ChatMessage>[
+        _user('stale-user', 'Follow up on a deleted answer'),
+        _streamingAssistant(assistantId, ''),
+      ];
+      final container = _container(
+        db: db,
+        active: _conversation(chatId, messages, ChatStorageKind.openWebUi),
+        messages: messages,
+        api: api,
+        syncEngine: syncEngine,
+        extraOverrides: [
+          openWebUiAuthSessionEpochProvider.overrideWith(
+            (ref) => ref.watch(_signInEpochProvider),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      // Refused once the refusal is stored; the account changes as the
+      // chat's stored copy is read.
+      api.onSend = () {
+        reads.onRead = () =>
+            container.read(_signInEpochProvider.notifier).rotate();
+        throw const ChatCompletionHttpException(
+          409,
+          'Parent message no longer exists.',
+        );
+      };
+
+      await check(
+        runQueuedCompletion(
+          container,
+          chatId: chatId,
+          assistantMessageId: assistantId,
+          model: 'model-1',
+        ),
+      ).throws<SyncTerminalException>();
+
+      check(reads.onRead).isNull();
+      check(syncEngine.pulls).equals(0);
+    });
+
     test('ends a chat that is not open in its stored copy', () async {
       await _seedChat(db, chatId, assistantId: assistantId);
       final api = _GatedCompletionApi(Completer<void>())
@@ -4306,7 +4359,7 @@ void main() {
 
     test('a copy read straight from the server is read only as the account '
         'that asked for it', () async {
-      final reads = _OutboxReadTap();
+      final reads = _ReadTap();
       await db.close();
       db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
       await seedTurn();

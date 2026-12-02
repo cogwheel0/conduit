@@ -1005,7 +1005,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     if (!server.blobHadHistory ||
         !server.historyHadMessages ||
         server.historyExtra.containsKey('messages')) {
-      return _withTurnsInFlight(server);
+      return _withTurnsInFlight(server, unsentDeletes: unsentDeletes);
     }
     final chatId = server.chat.id;
     final ops =
@@ -1126,7 +1126,12 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   /// [server], a copy that cannot keep a turn, with the stored rows of each
   /// turn whose request is being sent, as they are: the drainer owns that
   /// request, and once it settles the next pull keeps or settles the turn.
-  Future<ChatRows> _withTurnsInFlight(ChatRows server) async {
+  /// A held turn's answers and those whose delete waits stay out, as in
+  /// [_withQueuedTurns].
+  Future<ChatRows> _withTurnsInFlight(
+    ChatRows server, {
+    required Set<String> unsentDeletes,
+  }) async {
     final chatId = server.chat.id;
     final ops =
         await (select(_outboxDao.outboxOps)..where(
@@ -1139,7 +1144,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     final have = {for (final m in server.messages) m.id};
     final kept = <MessageRow>[];
     for (final op in ops) {
+      if (_decodeJsonObject(op.payload)['held'] == true) continue;
       for (final answerId in _requestCompletionAssistantIds(op.payload)) {
+        if (unsentDeletes.contains(answerId)) continue;
         final answer = await attachedDatabase.messagesDao.getMessage(
           chatId,
           answerId,
