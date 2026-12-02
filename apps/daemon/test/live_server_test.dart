@@ -1185,6 +1185,183 @@ void main() {
           );
         });
 
+        /// A chat as an import or another client writes it: a top-level
+        /// messages list with a question and its answer, and no history.
+        Future<({String chatId, String questionId, String answerId})>
+        importedFlat(String word) async {
+          final api = runtime.container.read(apiServiceProvider)!;
+          final stamp = DateTime.now().microsecondsSinceEpoch;
+          final questionId = 'flat-q-$stamp';
+          final answerId = 'flat-a-$stamp';
+          final response = await api.dio.post<Object?>(
+            '/api/v1/chats/new',
+            data: <String, Object?>{
+              'chat': <String, Object?>{
+                'title': 'Imported $word',
+                'models': <String>[turnModel],
+                'messages': <Object?>[
+                  <String, Object?>{
+                    'id': questionId,
+                    'role': 'user',
+                    'content': 'Say the word: $word',
+                    'timestamp': stamp ~/ 1000000,
+                  },
+                  <String, Object?>{
+                    'id': answerId,
+                    'role': 'assistant',
+                    'content': word,
+                    'model': turnModel,
+                    'timestamp': stamp ~/ 1000000,
+                  },
+                ],
+              },
+            },
+          );
+          final chatId = (response.data! as Map)['id'] as String;
+          created.add(chatId);
+          final raw = await api.getChatRaw(chatId);
+          expect((raw!['chat'] as Map).containsKey('history'), isFalse);
+          return (chatId: chatId, questionId: questionId, answerId: answerId);
+        }
+
+        Future<Map<String, Object?>> storedChat(String chatId) async {
+          final raw = await runtime.container
+              .read(apiServiceProvider)!
+              .getChatRaw(chatId);
+          return Map<String, Object?>.from(raw!['chat'] as Map);
+        }
+
+        test('a chat stored with only a messages list answers a message, a '
+            'second one, an edit and a regenerate', () async {
+          final flat = await importedFlat('tuber');
+          final listed = (await storedChat(flat.chatId))['messages'];
+          expect(
+            (await reopened(flat.chatId)).messages.map((m) => m.content),
+            <String>['Say the word: tuber', 'tuber'],
+          );
+
+          final second = await answered(
+            'Say the word: sprout',
+            chatId: flat.chatId,
+          );
+          var chat = await storedChat(flat.chatId);
+          var history = chat['history']! as Map;
+          var messages = history['messages']! as Map;
+          printOnFailure('stored after the first send: ${jsonEncode(chat)}');
+          expect(messages.keys.take(2), <String>[
+            flat.questionId,
+            flat.answerId,
+          ]);
+          expect((messages[flat.answerId] as Map)['parentId'], flat.questionId);
+          expect(
+            (messages[second.userMessageId] as Map)['parentId'],
+            flat.answerId,
+          );
+          expect(history['currentId'], second.assistantMessageId);
+          // The list as it was stored stays.
+          expect(chat['messages'], listed);
+          expect(
+            (await reopened(flat.chatId)).messages.map((m) => m.content),
+            <String>[
+              'Say the word: tuber',
+              'tuber',
+              'Say the word: sprout',
+              'sprout',
+            ],
+          );
+
+          final third = await answered(
+            'Say the word: eye',
+            chatId: flat.chatId,
+          );
+          final edited = await turns.edit(
+            EditTurn(
+              chatId: flat.chatId,
+              messageId: third.userMessageId,
+              text: 'Say the word: shoot',
+            ),
+          );
+          await _waitFor(() => ended(edited.assistantMessageId), seconds: 90);
+          final again = await turns.regenerate(
+            RegenerateTurn(
+              chatId: flat.chatId,
+              messageId: edited.assistantMessageId,
+            ),
+          );
+          await _waitFor(() => ended(again.assistantMessageId), seconds: 90);
+          await _waitFor(
+            () async => (await _messagesOf(runtime, flat.chatId)).any(
+              (m) => m.id == again.assistantMessageId && m.content.isNotEmpty,
+            ),
+            seconds: 60,
+          );
+
+          final after = await reopened(flat.chatId);
+          expect(after.messages.map((m) => m.content), <String>[
+            'Say the word: tuber',
+            'tuber',
+            'Say the word: sprout',
+            'sprout',
+            'Say the word: shoot',
+            'shoot',
+          ]);
+          expect(after.messages.last.id, again.assistantMessageId);
+          chat = await storedChat(flat.chatId);
+          history = chat['history']! as Map;
+          messages = history['messages']! as Map;
+          expect(history['currentId'], again.assistantMessageId);
+          expect(
+            messages.keys,
+            containsAll(<String>[
+              flat.questionId,
+              flat.answerId,
+              third.userMessageId,
+              third.assistantMessageId,
+              edited.assistantMessageId,
+            ]),
+          );
+        }, timeout: const Timeout(Duration(minutes: 8)));
+
+        test('a chat stored with only a messages list takes an edit of the '
+            'question it was imported with, keeping the original', () async {
+          final flat = await importedFlat('root');
+          final edited = await turns.edit(
+            EditTurn(
+              chatId: flat.chatId,
+              messageId: flat.questionId,
+              text: 'Say the word: stem',
+            ),
+          );
+          subscribeWindow(events, turns, 'probe', <String>[flat.chatId]);
+          await _waitFor(() => ended(edited.assistantMessageId), seconds: 90);
+          await _waitFor(
+            () async => (await _messagesOf(runtime, flat.chatId)).any(
+              (m) => m.id == edited.assistantMessageId && m.content.isNotEmpty,
+            ),
+            seconds: 60,
+          );
+          final chat = await storedChat(flat.chatId);
+          printOnFailure('stored after the edit: ${jsonEncode(chat)}');
+          final history = chat['history']! as Map;
+          final messages = history['messages']! as Map;
+          // The imported question and its answer stay, as the other version.
+          expect(
+            messages.keys,
+            containsAll(<String>[
+              flat.questionId,
+              flat.answerId,
+              edited.userMessageId,
+              edited.assistantMessageId,
+            ]),
+          );
+          expect((messages[flat.answerId] as Map)['parentId'], flat.questionId);
+          expect(history['currentId'], edited.assistantMessageId);
+          expect(
+            (await reopened(flat.chatId)).messages.map((m) => m.content),
+            <String>['Say the word: stem', 'stem'],
+          );
+        }, timeout: const Timeout(Duration(minutes: 5)));
+
         test('forks a chat at an answer, and exports it both ways', () async {
           final first = await answered('Say the word: trunk');
           await answered('Say the word: branch', chatId: first.chatId);

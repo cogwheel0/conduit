@@ -232,7 +232,12 @@ ChatMergeResult _threeWay({
     for (final m in local.messages) m.id: m.parentId,
     for (final m in server.messages) m.id: m.parentId,
   };
-  final survivorIds0 = {for (final m in survivors) m.id};
+  // A copy with no history holds its messages in its top-level list, the
+  // parents a turn sent there names until a push writes them a history.
+  final survivorIds0 = {
+    for (final m in survivors) m.id,
+    ...server.messagesListIds,
+  };
   final reattached = <MessageRowData>[
     for (final m in survivors)
       _withParent(
