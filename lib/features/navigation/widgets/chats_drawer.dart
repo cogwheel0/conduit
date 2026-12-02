@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show kDebugMode;
+
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,6 +16,8 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import '../../../core/services/native_sheet_bridge.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/platform_scroll_physics.dart';
+import '../../../shared/utils/ui_utils.dart';
+import '../../../platform/native_screens.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -857,6 +861,18 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
 
           final sections = _SectionSequence(context);
           final slivers = <Widget>[
+            if (kDebugMode && Platform.isIOS)
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(
+                  kConversationTileHorizontalGutter,
+                  Spacing.xs,
+                  kConversationTileHorizontalGutter,
+                  0,
+                ),
+                sliver: SliverToBoxAdapter(
+                  child: _buildNativePlaceholderEntry(),
+                ),
+              ),
             ..._pinnedSectionSlivers(
               pinned,
               sections: sections,
@@ -1880,6 +1896,58 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
           ),
         ),
       ),
+    );
+  }
+
+  /// Debug builds only, on iOS: opens the native placeholder screen, which
+  /// proves the way into a native screen and back (docs/internals/
+  /// phone-protocol-host.md). Its label is debug text, not an app string.
+  Widget _buildNativePlaceholderEntry() {
+    final theme = context.conduitTheme;
+    return Semantics(
+      button: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => unawaited(_openNativePlaceholder()),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: TouchTarget.listItem),
+          child: Row(
+            children: [
+              Icon(
+                CupertinoIcons.hammer,
+                color: theme.iconSecondary,
+                size: IconSize.listItem,
+              ),
+              const SizedBox(width: Spacing.sm),
+              Expanded(
+                child: Text(
+                  'Native placeholder (debug)',
+                  style: AppTypography.sidebarSupportingStyle.copyWith(
+                    color: theme.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openNativePlaceholder() async {
+    await NativeScreens.instance.present(
+      NativeScreen.placeholder,
+      listedChats: () =>
+          ref.read(conversationsProvider).asData?.value ?? const [],
+      openChat: _selectConversation,
+      chatGone: () {
+        if (!mounted) return;
+        UiUtils.showMessage(
+          context,
+          AppLocalizations.of(context)!.errorMessage,
+          isError: true,
+        );
+      },
     );
   }
 
