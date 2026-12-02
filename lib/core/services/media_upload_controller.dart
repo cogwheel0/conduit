@@ -2439,7 +2439,7 @@ class MediaUploadController {
 
   void _throwIfHermesFilesRefusedHere() {
     if (!hermesFilesAllowedInChat(_ref.read(activeConversationProvider)?.id)) {
-      throw const HermesFilesOnlyInHermesChatsException();
+      throw const HermesFilesRefusedException(HermesFilesRefusal.notItsOwnChat);
     }
   }
 

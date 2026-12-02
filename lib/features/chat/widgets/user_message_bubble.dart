@@ -28,6 +28,7 @@ import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 
 import 'chat_backend_not_ready_notice.dart';
+import 'hermes_files_refused_notice.dart';
 import 'enhanced_attachment.dart';
 import 'enhanced_image_attachment.dart';
 import 'image_gallery_scope.dart';
@@ -1129,17 +1130,11 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
       // the edit, to send once the backend is signed in or set up.
       keepEditing = true;
       if (mounted) showChatBackendNotReady(context, error.reason);
-    } on HermesFilesOnlyInHermesChatsException {
-      // Refused before the transcript changed: the message's files were
-      // given to Hermes, and this chat's server would keep them again.
+    } on HermesFilesRefusedException catch (error) {
+      // Refused before the transcript changed, for the files the edit
+      // would send.
       keepEditing = true;
-      if (mounted) {
-        AdaptiveSnackBar.show(
-          context,
-          message: AppLocalizations.of(context)!.hermesFilesOnlyInHermesChats,
-          type: AdaptiveSnackBarType.error,
-        );
-      }
+      if (mounted) showHermesFilesRefused(context, error.reason);
     } on LibreChatReplyRunningException {
       keepEditing = true;
       if (mounted) {

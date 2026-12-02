@@ -64,6 +64,7 @@ import '../../chat/services/file_attachment_service.dart';
 import '../../chat/widgets/chat_comparison_widgets.dart'
     show comparisonAdmissionMessage;
 import '../../chat/widgets/chat_backend_not_ready_notice.dart';
+import '../../chat/widgets/hermes_files_refused_notice.dart';
 import '../../chat/widgets/model_selector_sheet.dart';
 import '../../chat/widgets/context_attachment_widget.dart';
 import '../../chat/widgets/file_attachment_widget.dart';
@@ -732,7 +733,6 @@ class _FolderPageState extends ConsumerState<FolderPage> {
           .map((file) => file.fileId!)
           .toList(growable: false);
       final toolIds = container.read(selectedToolIdsProvider);
-
       ConduitHaptics.selectionClick();
       container.read(temporaryChatEnabledProvider.notifier).startNewChat();
       container.read(pendingFolderIdProvider.notifier).set(widget.folderId);
@@ -798,16 +798,10 @@ class _FolderPageState extends ConsumerState<FolderPage> {
     } on ChatBackendNotReadyException catch (error) {
       if (mounted) showChatBackendNotReady(context, error.reason);
       return null;
-    } on HermesFilesOnlyInHermesChatsException {
+    } on HermesFilesRefusedException catch (error) {
       // Refused before anything was written: files taken for Hermes go to
       // Hermes or nowhere.
-      if (mounted) {
-        AdaptiveSnackBar.show(
-          context,
-          message: AppLocalizations.of(context)!.hermesFilesOnlyInHermesChats,
-          type: AdaptiveSnackBarType.error,
-        );
-      }
+      if (mounted) showHermesFilesRefused(context, error.reason);
       return null;
     } catch (e, stackTrace) {
       // durableSend adds an optimistic streaming placeholder before its
@@ -922,16 +916,10 @@ class _FolderPageState extends ConsumerState<FolderPage> {
         );
       }
       return null;
-    } on HermesFilesOnlyInHermesChatsException {
+    } on HermesFilesRefusedException catch (error) {
       // Refused before anything was written: a comparison never runs on
       // Hermes, so files taken for Hermes stay out.
-      if (mounted) {
-        AdaptiveSnackBar.show(
-          context,
-          message: AppLocalizations.of(context)!.hermesFilesOnlyInHermesChats,
-          type: AdaptiveSnackBarType.error,
-        );
-      }
+      if (mounted) showHermesFilesRefused(context, error.reason);
       return null;
     } catch (e, stackTrace) {
       DebugLogger.error(

@@ -107,6 +107,7 @@ import 'package:conduit_markdown/conduit_markdown.dart';
 
 import '../../../platform/android_assistant_handler.dart';
 import '../widgets/chat_backend_not_ready_notice.dart';
+import '../widgets/hermes_files_refused_notice.dart';
 import '../widgets/chat_branch_actions.dart';
 import '../widgets/chat_export_sheet.dart';
 import '../widgets/chat_comparison_widgets.dart';
@@ -1740,9 +1741,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       // backend is signed in or set up.
       if (mounted) showChatBackendNotReady(context, error.reason);
       return false;
-    } on HermesFilesOnlyInHermesChatsException {
+    } on HermesFilesRefusedException catch (error) {
       // Refused before anything was written; the draft and its files stay.
-      _showHermesFilesOnlyInHermesChats();
+      if (mounted) showHermesFilesRefused(context, error.reason);
       return false;
     } on ComparisonAdmissionException catch (error) {
       // Refused before anything was written; the composer text is still there
@@ -1825,11 +1826,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   void _showHermesFilesOnlyInHermesChats() {
     if (!mounted) return;
-    AdaptiveSnackBar.show(
-      context,
-      message: AppLocalizations.of(context)!.hermesFilesOnlyInHermesChats,
-      type: AdaptiveSnackBarType.error,
-    );
+    showHermesFilesRefused(context, HermesFilesRefusal.notItsOwnChat);
   }
 
   void _handleFileAttachment() async {

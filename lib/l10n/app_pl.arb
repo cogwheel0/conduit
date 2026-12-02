@@ -9977,5 +9977,6 @@
   "@loadSvgPreview": {
     "description": "Button that loads the preview of an SVG code block."
   },
-  "hermesFilesOnlyInHermesChats": "Hermes przyjmuje pliki tylko we własnych czatach."
+  "hermesFilesOnlyInHermesChats": "Hermes przyjmuje pliki tylko we własnych czatach.",
+  "hermesFilesOnlyForHermesModels": "Pliki dodane dla Hermes trafiają tylko do Hermes. Wybierz model Hermes albo je usuń."
 }

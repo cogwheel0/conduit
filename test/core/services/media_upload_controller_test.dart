@@ -3920,7 +3920,13 @@ void main() {
           container
               .read(mediaUploadControllerProvider)
               .upload(filePath: image.path, fileName: 'photo.png', fileSize: 3),
-          throwsA(isA<HermesFilesOnlyInHermesChatsException>()),
+          throwsA(
+            isA<HermesFilesRefusedException>().having(
+              (e) => e.reason,
+              'reason',
+              HermesFilesRefusal.notItsOwnChat,
+            ),
+          ),
         );
 
         expect(encodeCalls, 0);

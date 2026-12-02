@@ -7,9 +7,16 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
     show kHermesSessionConversationIdPrefix;
 
-/// What the user is told when a Hermes model's files are refused here.
+/// What the user is told when files go to a Hermes model in a chat that is
+/// not a Hermes chat of its own ([HermesFilesRefusal.notItsOwnChat]).
 const String kHermesFilesOnlyInHermesChatsMessage =
     'Hermes takes files only in its own chats.';
+
+/// What the user is told when files prepared for Hermes go to another model
+/// ([HermesFilesRefusal.notAHermesModel]).
+const String kHermesFilesOnlyForHermesModelsMessage =
+    'Files added for Hermes go only to Hermes. Choose a Hermes model, or '
+    'remove them.';
 
 /// Whether a message to a Hermes model may carry files in the chat
 /// [chatId]: a Hermes session's own chat, or a chat not made yet (a Hermes
@@ -17,14 +24,30 @@ const String kHermesFilesOnlyInHermesChatsMessage =
 bool hermesFilesAllowedInChat(String? chatId) =>
     chatId == null || chatId.startsWith(kHermesSessionConversationIdPrefix);
 
-/// A Hermes model's files refused in a chat that is not a Hermes chat of
-/// its own ([hermesFilesAllowedInChat]), or sent to another model. Thrown
-/// before anything of the files is read, stored or sent.
-final class HermesFilesOnlyInHermesChatsException implements Exception {
-  const HermesFilesOnlyInHermesChatsException();
+/// Why a Hermes model's files were refused.
+enum HermesFilesRefusal {
+  /// Files for a Hermes model in a chat that is not a Hermes chat of its own
+  /// ([hermesFilesAllowedInChat]).
+  notItsOwnChat,
+
+  /// Files prepared for Hermes ([markHermesFile]) in a message to another
+  /// model, a comparison included.
+  notAHermesModel,
+}
+
+/// A Hermes model's files refused, for [reason]. Thrown before anything of
+/// the files is read, stored or sent.
+final class HermesFilesRefusedException implements Exception {
+  const HermesFilesRefusedException(this.reason);
+
+  final HermesFilesRefusal reason;
 
   @override
-  String toString() => kHermesFilesOnlyInHermesChatsMessage;
+  String toString() => switch (reason) {
+    HermesFilesRefusal.notItsOwnChat => kHermesFilesOnlyInHermesChatsMessage,
+    HermesFilesRefusal.notAHermesModel =>
+      kHermesFilesOnlyForHermesModelsMessage,
+  };
 }
 
 final Expando<bool> _hermesFiles = Expando<bool>('hermesFile');
@@ -53,13 +76,13 @@ void ensureHermesFilesStayInHermesChats({
   if (ids.isEmpty) return;
   if (toHermes) {
     if (!hermesFilesAllowedInChat(chatId)) {
-      throw const HermesFilesOnlyInHermesChatsException();
+      throw const HermesFilesRefusedException(HermesFilesRefusal.notItsOwnChat);
     }
     return;
   }
   if (states.any(
     (state) => isHermesFile(state) && ids.contains(state.fileId),
   )) {
-    throw const HermesFilesOnlyInHermesChatsException();
+    throw const HermesFilesRefusedException(HermesFilesRefusal.notAHermesModel);
   }
 }

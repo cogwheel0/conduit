@@ -305,6 +305,36 @@ void main() {
     check(hermesFilesAllowedInChat('local:synthetic-temporary')).isFalse();
   });
 
+  // Which refusal it is decides what the user is told.
+  test('the two refusals are told apart', () {
+    final prepared = markHermesFile(_imageState());
+    Subject<HermesFilesRefusal> refusal(void Function() send) =>
+        check(send)
+            .throws<HermesFilesRefusedException>()
+            .has((e) => e.reason, 'reason');
+
+    refusal(
+      () => ensureHermesFilesStayInHermesChats(
+        toHermes: true,
+        chatId: _owuiChatId,
+        attachmentIds: [_image],
+        states: [prepared],
+      ),
+    ).equals(HermesFilesRefusal.notItsOwnChat);
+    refusal(
+      () => ensureHermesFilesStayInHermesChats(
+        toHermes: false,
+        chatId: '${kHermesSessionConversationIdPrefix}s1',
+        attachmentIds: [_image],
+        states: [prepared],
+      ),
+    ).equals(HermesFilesRefusal.notAHermesModel);
+    check(
+      const HermesFilesRefusedException(HermesFilesRefusal.notAHermesModel)
+          .toString(),
+    ).equals(kHermesFilesOnlyForHermesModelsMessage);
+  });
+
   // An Open WebUI chat is pushed to its server with its messages' files: a
   // picture sent to Hermes there went with it, data URL and all.
   test(
@@ -321,7 +351,10 @@ void main() {
 
       check(await _storedForPush(rig.db)).not((it) => it.contains('data:'));
       check(rig.hermes.inputs).isEmpty();
-      check(refused).isA<HermesFilesOnlyInHermesChatsException>();
+      check(refused)
+          .isA<HermesFilesRefusedException>()
+          .has((e) => e.reason, 'reason')
+          .equals(HermesFilesRefusal.notItsOwnChat);
       check(rig.container.read(chatMessagesProvider)).isEmpty();
     },
   );
@@ -349,7 +382,10 @@ void main() {
     }
 
     check(await _storedForPush(rig.db)).not((it) => it.contains('data:'));
-    check(refused).isA<HermesFilesOnlyInHermesChatsException>();
+    check(refused)
+        .isA<HermesFilesRefusedException>()
+        .has((e) => e.reason, 'reason')
+        .equals(HermesFilesRefusal.notAHermesModel);
   });
 
   // Hermes's own chat still takes them.
@@ -384,7 +420,11 @@ void main() {
         messageId: 'user-1',
         newText: 'What does the chart show now?',
       ),
-    ).throws<HermesFilesOnlyInHermesChatsException>();
+    ).throws<HermesFilesRefusedException>(
+      (it) => it
+          .has((e) => e.reason, 'reason')
+          .equals(HermesFilesRefusal.notAHermesModel),
+    );
 
     check(rig.container.read(chatMessagesProvider).map((m) => m.id))
         .deepEquals(['user-1', 'assistant-1']);
@@ -407,7 +447,11 @@ void main() {
           messageId: 'user-1',
           newText: 'What does the chart show now?',
         ),
-      ).throws<HermesFilesOnlyInHermesChatsException>();
+      ).throws<HermesFilesRefusedException>(
+        (it) => it
+            .has((e) => e.reason, 'reason')
+            .equals(HermesFilesRefusal.notItsOwnChat),
+      );
 
       check(rig.hermes.inputs).isEmpty();
       check(await _storedForPush(rig.db)).not((it) => it.contains('data:'));

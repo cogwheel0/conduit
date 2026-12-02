@@ -5377,5 +5377,6 @@
   "@loadSvgPreview": {
     "description": "Button that loads the preview of an SVG code block."
   },
-  "hermesFilesOnlyInHermesChats": "Hermes 只在它自己的聊天中接受檔案。"
+  "hermesFilesOnlyInHermesChats": "Hermes 只在它自己的聊天中接受檔案。",
+  "hermesFilesOnlyForHermesModels": "為 Hermes 新增的檔案只會傳送給 Hermes。請選擇 Hermes 模型，或移除這些檔案。"
 }

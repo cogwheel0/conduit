@@ -5414,5 +5414,6 @@
   "@loadSvgPreview": {
     "description": "Button that loads the preview of an SVG code block."
   },
-  "hermesFilesOnlyInHermesChats": "Hermes принимает файлы только в своих собственных чатах."
+  "hermesFilesOnlyInHermesChats": "Hermes принимает файлы только в своих собственных чатах.",
+  "hermesFilesOnlyForHermesModels": "Файлы, добавленные для Hermes, отправляются только в Hermes. Выберите модель Hermes или удалите их."
 }
