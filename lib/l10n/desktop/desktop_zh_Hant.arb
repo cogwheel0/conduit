@@ -2154,6 +2154,5 @@
   "desktopHermesQueueRemoveStarted": "那則訊息已經開始，因此 Hermes 已將其停止。",
   "desktopHermesQueueRemoveGone": "那則訊息已不在佇列中。",
   "desktopHermesQueueRemoveUnknown": "Hermes 沒有回應，訊息可能未被移除。佇列顯示的是閘道上的內容。",
-  "desktopHermesQueueNoLongerQueued": "已不在佇列中。儲存後，您的文字會放入訊息框。",
-  "desktopHermesQueuePutBack": "放回"
+  "desktopHermesQueueNoLongerQueued": "已不在佇列中。儲存後，您的文字會放入訊息框。"
 }

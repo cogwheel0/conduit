@@ -2154,6 +2154,5 @@
   "desktopHermesQueueRemoveStarted": "Dat bericht was al begonnen, dus Hermes heeft het gestopt.",
   "desktopHermesQueueRemoveGone": "Dat bericht stond niet meer in de wachtrij.",
   "desktopHermesQueueRemoveUnknown": "Hermes antwoordde niet, dus het bericht is misschien niet verwijderd. De wachtrij toont wat de gateway heeft.",
-  "desktopHermesQueueNoLongerQueued": "Niet meer in de wachtrij. Opslaan zet je woorden in het berichtveld.",
-  "desktopHermesQueuePutBack": "Terugzetten"
+  "desktopHermesQueueNoLongerQueued": "Niet meer in de wachtrij. Opslaan zet je woorden in het berichtveld."
 }

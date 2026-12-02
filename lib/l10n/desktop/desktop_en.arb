@@ -7406,9 +7406,5 @@
   "desktopHermesQueueNoLongerQueued": "No longer queued. Saving puts your words in the message box.",
   "@desktopHermesQueueNoLongerQueued": {
     "description": "Caption under the editor of a queued Hermes message that is no longer in the queue (it started, or another client changed it) while it was being edited. Saving puts the edited words in the message box."
-  },
-  "desktopHermesQueuePutBack": "Put Back",
-  "@desktopHermesQueuePutBack": {
-    "description": "Button on the Removed from queue notice when the message box already has text: puts the removed message's words back in the message box, before what is typed there (nothing typed is replaced)."
   }
 }

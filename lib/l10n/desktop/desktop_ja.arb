@@ -2154,6 +2154,5 @@
   "desktopHermesQueueRemoveStarted": "そのメッセージはすでに開始されていたため、Hermes が停止しました。",
   "desktopHermesQueueRemoveGone": "そのメッセージはもうキューにありませんでした。",
   "desktopHermesQueueRemoveUnknown": "Hermes から応答がなかったため、メッセージが削除されていない可能性があります。キューにはゲートウェイ上の内容が表示されています。",
-  "desktopHermesQueueNoLongerQueued": "キューにはもうありません。保存すると、入力した内容がメッセージ欄に入ります。",
-  "desktopHermesQueuePutBack": "元に戻す"
+  "desktopHermesQueueNoLongerQueued": "キューにはもうありません。保存すると、入力した内容がメッセージ欄に入ります。"
 }

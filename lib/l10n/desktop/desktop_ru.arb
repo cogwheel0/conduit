@@ -2154,6 +2154,5 @@
   "desktopHermesQueueRemoveStarted": "Это сообщение уже началось, поэтому Hermes его остановил.",
   "desktopHermesQueueRemoveGone": "Этого сообщения уже не было в очереди.",
   "desktopHermesQueueRemoveUnknown": "Hermes не ответил, поэтому сообщение, возможно, не удалено. Очередь показывает то, что есть на шлюзе.",
-  "desktopHermesQueueNoLongerQueued": "Уже не в очереди. При сохранении ваш текст попадёт в поле сообщения.",
-  "desktopHermesQueuePutBack": "Вернуть"
+  "desktopHermesQueueNoLongerQueued": "Уже не в очереди. При сохранении ваш текст попадёт в поле сообщения."
 }

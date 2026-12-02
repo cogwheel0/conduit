@@ -2154,6 +2154,5 @@
   "desktopHermesQueueRemoveStarted": "Ta wiadomość już się zaczęła, więc Hermes ją zatrzymał.",
   "desktopHermesQueueRemoveGone": "Tej wiadomości nie było już w kolejce.",
   "desktopHermesQueueRemoveUnknown": "Hermes nie odpowiedział, więc wiadomość mogła nie zostać usunięta. Kolejka pokazuje to, co ma brama.",
-  "desktopHermesQueueNoLongerQueued": "Nie ma już w kolejce. Zapisanie wstawi Twoje słowa do pola wiadomości.",
-  "desktopHermesQueuePutBack": "Przywróć"
+  "desktopHermesQueueNoLongerQueued": "Nie ma już w kolejce. Zapisanie wstawi Twoje słowa do pola wiadomości."
 }

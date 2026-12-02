@@ -398,7 +398,7 @@ pub fn hermes_queue_panel(
                 );
             }
             let remove = pane.clone();
-            let (id, text) = (turn.id.clone(), turn.text.clone());
+            let id = turn.id.clone();
             actions.push(
                 IconButton::new(
                     ElementId::NamedInteger("hermes-queue-remove".into(), i as u64),
@@ -407,9 +407,8 @@ pub fn hermes_queue_panel(
                 )
                 .size(26., 13.)
                 .tooltip(l10n.desktop_remove_from_queue())
-                .on_click(Rc::new(move |_, window, cx| {
-                    let _ =
-                        remove.update(cx, |p, cx| p.remove_hermes_queued(&id, &text, window, cx));
+                .on_click(Rc::new(move |_, _, cx| {
+                    let _ = remove.update(cx, |p, cx| p.remove_hermes_queued(&id, cx));
                 }))
                 .into_any_element(),
             );

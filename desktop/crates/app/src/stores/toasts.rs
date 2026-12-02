@@ -51,7 +51,7 @@ impl PartialEq for Retry {
 }
 
 /// How long a toast with an action stays at the least, so the action can
-/// be reached (words offered back, Open, Try Again).
+/// be reached (a notification banner's Open, Try Again).
 pub const ACTION_LIFETIME: Duration = Duration::from_secs(10);
 
 /// How long a toast of `level` stays.
@@ -127,7 +127,7 @@ impl ToastStore {
         }
         announce(message.clone(), priority(level), cx);
         // The same notice twice in a row is one, unless it carries an action
-        // (words offered back, Try Again): each one's action stays reachable.
+        // (Open, Try Again): each one's action stays reachable.
         if retry.is_none()
             && self
                 .toasts
@@ -237,8 +237,8 @@ mod tests {
         assert!(left(cx).is_empty());
     }
 
-    /// Two notices alike, each with an action (words of two removed turns
-    /// offered back): both actions stay reachable, the older one's too.
+    /// Two notices alike, each with an action (two banners for two
+    /// notifications): both actions stay reachable, the older one's too.
     #[gpui_kit::test]
     fn repeated_notices_with_actions_keep_every_action(cx: &mut TestAppContext) {
         let store = cx.new(|_| ToastStore::new());
@@ -248,9 +248,9 @@ mod tests {
             Retry::new(move |_| ran.borrow_mut().push(n))
         };
         store.update(cx, |s, cx| {
-            s.show(NoticeLevel::Info, "Removed", cx);
-            s.show_with_action(NoticeLevel::Info, "Removed", "Put Back", offer(1), cx);
-            s.show_with_action(NoticeLevel::Info, "Removed", "Put Back", offer(2), cx);
+            s.show(NoticeLevel::Info, "New message", cx);
+            s.show_with_action(NoticeLevel::Info, "New message", "Open", offer(1), cx);
+            s.show_with_action(NoticeLevel::Info, "New message", "Open", offer(2), cx);
         });
         let actions: Vec<Retry> = store.read_with(cx, |s, _| {
             s.toasts.iter().filter_map(|t| t.retry.clone()).collect()

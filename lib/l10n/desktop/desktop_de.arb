@@ -2154,6 +2154,5 @@
   "desktopHermesQueueRemoveStarted": "Diese Nachricht hatte schon begonnen, also hat Hermes sie gestoppt.",
   "desktopHermesQueueRemoveGone": "Diese Nachricht war nicht mehr in der Warteschlange.",
   "desktopHermesQueueRemoveUnknown": "Hermes hat nicht geantwortet, die Nachricht wurde also vielleicht nicht entfernt. Die Warteschlange zeigt, was das Gateway hat.",
-  "desktopHermesQueueNoLongerQueued": "Nicht mehr in der Warteschlange. Beim Speichern kommen deine Worte ins Nachrichtenfeld.",
-  "desktopHermesQueuePutBack": "Zurücklegen"
+  "desktopHermesQueueNoLongerQueued": "Nicht mehr in der Warteschlange. Beim Speichern kommen deine Worte ins Nachrichtenfeld."
 }

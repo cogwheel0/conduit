@@ -2154,6 +2154,5 @@
   "desktopHermesQueueRemoveStarted": "Tá správa už začala, takže ju Hermes zastavil.",
   "desktopHermesQueueRemoveGone": "Tá správa už nebola vo fronte.",
   "desktopHermesQueueRemoveUnknown": "Hermes neodpovedal, takže správa možno nebola odstránená. Front zobrazuje, čo má brána.",
-  "desktopHermesQueueNoLongerQueued": "Už nie je vo fronte. Uložením sa vaše slová vložia do poľa správy.",
-  "desktopHermesQueuePutBack": "Vrátiť späť"
+  "desktopHermesQueueNoLongerQueued": "Už nie je vo fronte. Uložením sa vaše slová vložia do poľa správy."
 }
