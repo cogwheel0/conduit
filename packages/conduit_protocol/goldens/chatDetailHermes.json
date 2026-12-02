@@ -37,7 +37,8 @@
     "branchFromHere": true,
     "undoLastTurn": false,
     "hermesWork": false,
-    "hermesContext": false
+    "hermesContext": false,
+    "continueResponse": false
   },
   "temporary": false,
   "tasks": [],

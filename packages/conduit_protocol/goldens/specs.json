@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.87.0",
+  "protocolVersion": "1.90.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -627,6 +627,16 @@
       "result": "ChatForked"
     },
     {
+      "name": "chats.openShared",
+      "params": "SharedLinkRef",
+      "result": "SharedLinkOpened"
+    },
+    {
+      "name": "chats.cloneShared",
+      "params": "ChatRef",
+      "result": "ChatForked"
+    },
+    {
       "name": "chats.export",
       "params": "ExportChat",
       "result": "ChatExportFile"
@@ -1004,6 +1014,11 @@
     {
       "name": "turns.regenerate",
       "params": "RegenerateTurn",
+      "result": "SendTurnAccepted"
+    },
+    {
+      "name": "turns.continue",
+      "params": "ContinueTurn",
       "result": "SendTurnAccepted"
     },
     {

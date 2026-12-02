@@ -3011,6 +3011,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     messageId: 'msg-2f9d4c17',
     rating: -1,
   ),
+  'continueTurn': const ContinueTurn(
+    chatId: 'chat-7c1f0b2a',
+    messageId: 'msg-2f9d4c17',
+  ),
   'regenerateTurn': const RegenerateTurn(
     chatId: 'chat-7c1f0b2a',
     messageId: 'msg-2f9d4c17',
@@ -4125,6 +4129,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     compare: true,
     branchFromHere: true,
     undoLastTurn: true,
+    continueResponse: true,
   ),
   'chatAbilitiesHermes': const ChatAbilities(
     export: true,
@@ -4173,6 +4178,32 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'forkChat': const ForkChat(chatId: 'chat-9a2e4d1b', messageId: 'msg-a1'),
   'chatForked': const ChatForked(chatId: 'chat-3c4d5e6f'),
+  'sharedLinkRef': const SharedLinkRef(
+    url: 'https://studio.example.com/s/5b1e0c2d-pond',
+  ),
+  'sharedLinkOpened': const SharedLinkOpened(
+    outcome: SharedLinkOutcome.opened,
+    chatId: 'shared:5b1e0c2d-pond',
+    server: 'studio.example.com',
+  ),
+  'sharedLinkOtherAccount': const SharedLinkOpened(
+    outcome: SharedLinkOutcome.otherAccount,
+    accountId: 'acct-2b7f',
+    server: 'kiln.example.org',
+  ),
+  'chatDetailSharedLink': const ChatDetail(
+    summary: ChatSummary(
+      id: 'shared:5b1e0c2d-pond',
+      title: 'Pond liner sizes',
+      updatedAtMs: 1758412800000,
+      readOnly: true,
+    ),
+    readOnly: true,
+    sharedLink: SharedLinkChatDto(
+      url: 'https://studio.example.com/s/5b1e0c2d-pond',
+      canClone: true,
+    ),
+  ),
   'exportChat': const ExportChat(
     chatId: 'chat-9a2e4d1b',
     format: ChatExportFormat.markdown,
@@ -5783,6 +5814,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'tagList': TagList.fromJson,
       'chatTagEdit': ChatTagEdit.fromJson,
       'rateTurn': RateTurn.fromJson,
+      'continueTurn': ContinueTurn.fromJson,
       'regenerateTurn': RegenerateTurn.fromJson,
       'regenerateTurnWithComposer': RegenerateTurn.fromJson,
       'chatSummary': ChatSummary.fromJson,
@@ -5791,6 +5823,10 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'chatList': ChatList.fromJson,
       'chatMessage': ChatMessageDto.fromJson,
       'chatDetail': ChatDetail.fromJson,
+      'chatDetailSharedLink': ChatDetail.fromJson,
+      'sharedLinkRef': SharedLinkRef.fromJson,
+      'sharedLinkOpened': SharedLinkOpened.fromJson,
+      'sharedLinkOtherAccount': SharedLinkOpened.fromJson,
       'chatRef': ChatRef.fromJson,
       'renameChat': RenameChat.fromJson,
       'setChatFlag': SetChatFlag.fromJson,

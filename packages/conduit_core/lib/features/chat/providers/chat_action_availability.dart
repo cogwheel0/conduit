@@ -18,6 +18,7 @@ final class ChatActionAvailability {
     this.share = false,
     this.saveTemporary = false,
     this.compare = false,
+    this.continueResponse = false,
   });
 
   /// Fork Chat ([chatForkAvailabilityProvider] not hidden).
@@ -53,6 +54,12 @@ final class ChatActionAvailability {
   /// ([conversationUsesTerminalAgent]), which Open WebUI keeps to that
   /// agent alone.
   final bool compare;
+
+  /// Continue Response on the chat's last answer ([continuableAnswer] says
+  /// which): the account's own stored Open WebUI chat, as Open WebUI offers
+  /// it: an account with `chat.continue_response` (an admin always), a
+  /// server that stores turns, never a coding agent's chat.
+  final bool continueResponse;
 }
 
 /// What a chat's menus offer for it -- a host's chat list menu and its
@@ -298,7 +305,23 @@ Future<ChatActionAvailability> chatActionAvailability(
     online: true,
     foldersAvailable: true,
   );
+  final continueResponse =
+      branch &&
+      durableOpenWebUi &&
+      !readOnly &&
+      ref.read(continueResponseSupportedProvider) == true &&
+      !conversationUsesTerminalAgent(null, conversation) &&
+      await allowed(
+        () =>
+            ref.read(
+                  openWebUiChatActionAllowedProvider(
+                    'continue_response',
+                  ).future,
+                )
+                as Future<bool>,
+      );
   return ChatActionAvailability(
+    continueResponse: continueResponse,
     fork: fork,
     export: menu.export,
     merge: advanced && durableOpenWebUi && !readOnly && !mergeRunning,

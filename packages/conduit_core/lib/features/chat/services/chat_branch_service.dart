@@ -468,6 +468,18 @@ final class ChatBranchService {
     );
   }
 
+  /// Copies a shared chat into the account's own chats on the server (Open
+  /// WebUI's Clone Chat on a `/s/{id}` page) and stores the copy, as
+  /// [forkAt] stores a fork. [shareId] names no chat of this device's, so
+  /// there is nothing of its own to send first.
+  Future<ChatForkOutcome> cloneShared({
+    required String shareId,
+    required ChatCloneRequest request,
+  }) {
+    _requireOwner();
+    return _storeCopyOf(shareId, () => request(shareId));
+  }
+
   /// [readGeneration] is the lock generation from before the request was
   /// sent, when the caller sent it; else it is taken now.
   Future<ChatForkOutcome> _storeCopyOf(

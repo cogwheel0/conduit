@@ -71,6 +71,8 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/chat_completion_transport.dart'
+    show ContinueAnswerNeedsConnection, ContinueAnswerUnsupported;
 import 'package:conduit_core/services/message_rating.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -1132,6 +1134,72 @@ final class TurnsService implements ChatTurns, AddressReplies {
         modelId: model.id,
         userMessageId: target.userMessage.id,
         start: (_) => regenerateHistoricalMessageById(
+          session.scope.container,
+          request.messageId,
+        ),
+      );
+    } finally {
+      claim?.end();
+      _release(session);
+    }
+  }
+
+  /// Continue Response: the model keeps writing [ContinueTurn.messageId],
+  /// the chat's last answer, in that same message (Open WebUI's).
+  ///
+  /// Offered as the chat's abilities say ([ChatAbilities.continueResponse]),
+  /// and refused otherwise. The turn runs under the answer's own id: the
+  /// windows see it stream again where it is, and a Stop ends it there.
+  Future<SendTurnAccepted> continueAnswer(ContinueTurn request) async {
+    final account = AccountScope.capture(_container);
+    if (_moved(request.chatId) case final moved?) {
+      request = request.copyWith(chatId: await moved);
+    }
+    _refuseTemporary(request.chatId);
+    final session = await _sessionFor(request.chatId, account: account);
+    _Claim? claim;
+    try {
+      claim = await _requireIdle(session);
+      final answer = continuableAnswer(
+        session.scope.messages,
+        request.messageId,
+      );
+      if (answer == null) {
+        final known = session.scope.messages.any(
+          (message) => message.id == request.messageId,
+        );
+        throw RpcError(
+          code: known
+              ? ConduitErrorCodes.invalidParams
+              : ConduitErrorCodes.notFound,
+          debugMessage: known
+              ? 'only the last finished answer can be continued'
+              : 'no such message in that conversation',
+        );
+      }
+      final conversation = session.scope.conversation;
+      final offered = conversation == null
+          ? null
+          : await chatActionAvailability(
+              session.scope.container,
+              conversation,
+            );
+      if (offered == null || !offered.continueResponse) {
+        throw const RpcError(
+          code: ConduitErrorCodes.unsupported,
+          debugMessage: 'this chat does not continue an answer',
+        );
+      }
+      final model = await _resolveModel(continuedAnswerModelId(answer));
+      await _requireBackendFor(model);
+      return await _run(
+        session,
+        account: account,
+        refuseIfBusy: true,
+        modelId: model.id,
+        userMessageId: null,
+        assistantMessageId: request.messageId,
+        start: (_) => continueOpenWebUiAnswer(
           session.scope.container,
           request.messageId,
         ),
@@ -5421,6 +5489,18 @@ final class TurnsService implements ChatTurns, AddressReplies {
         code: ConduitErrorCodes.unsupported,
         args: <String, String>{'reason': 'libreChatTemporaryChat'},
         debugMessage: 'LibreChat keeps every chat; temporary chat is on',
+      );
+    }
+    if (error is ContinueAnswerNeedsConnection) {
+      return const RpcError(
+        code: ConduitErrorCodes.offline,
+        debugMessage: 'continuing an answer needs a live connection',
+      );
+    }
+    if (error is ContinueAnswerUnsupported) {
+      return const RpcError(
+        code: ConduitErrorCodes.unsupported,
+        debugMessage: 'this server cannot continue a stored answer',
       );
     }
     final detail = _describe(error);
