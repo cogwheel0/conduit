@@ -9555,7 +9555,6 @@ void main() {
           api.holdStop = acknowledge;
 
           final stopping = container.read(stopComparisonAnswerProvider)(a);
-          await Future<void>.delayed(Duration.zero);
           // The stop is out (its reply held).
           check(api.stoppedTasks).deepEquals(['task-0']);
           // The end the stop caused reaches the socket before its reply.
@@ -9563,7 +9562,6 @@ void main() {
             'content': 'A partial',
             'done': true,
           });
-          await Future<void>.delayed(Duration.zero);
           check(message(a).isStreaming).isFalse();
           if (replyLost) api.stopFailure = StateError('no reply');
           acknowledge.complete();

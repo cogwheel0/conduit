@@ -2027,7 +2027,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     try {
       await MessageRating(_requireOpenWebUi())
           .remove(chatId: request.chatId, messageId: request.messageId);
-    } on RatingNotCleared catch (error) {
+    } on RatingNotStored catch (error) {
       // The answer is there; the server kept its rating (it is unfinished).
       throw RpcError(
         code: ConduitErrorCodes.conflict,
@@ -2089,6 +2089,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
                 reason: details.reason,
                 comment: details.comment,
               ),
+      );
+    } on RatingNotStored catch (error) {
+      // The answer is there; the server kept its own copy (unfinished).
+      throw RpcError(
+        code: ConduitErrorCodes.conflict,
+        debugMessage: error.message,
       );
     } on StateError catch (error) {
       throw RpcError(

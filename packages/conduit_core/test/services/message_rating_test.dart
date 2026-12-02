@@ -280,6 +280,7 @@ void main() {
             },
           ),
         );
+        when(() => api.feedbackExists('fb1')).thenAnswer((_) async => true);
         when(() => api.deleteFeedback(any())).thenThrow(StateError('refused'));
 
         await expectLater(
@@ -338,7 +339,7 @@ void main() {
 
       await expectLater(
         MessageRating(api).remove(chatId: 'c1', messageId: 'a2'),
-        throwsA(isA<RatingNotCleared>()),
+        throwsA(isA<RatingNotStored>()),
       );
       expect(deleted, isEmpty);
       expect(server.answer('a2')['feedbackId'], 'fb1');
@@ -361,6 +362,7 @@ void main() {
     server.meanwhile = (chat, read) {
       if (read == 2) throw StateError('the server did not answer');
     };
+    when(() => api.feedbackExists('fb1')).thenAnswer((_) async => true);
     when(() => api.deleteFeedback(any())).thenAnswer((call) async {
       deleted.add(call.positionalArguments.single as String);
       return true;
@@ -387,6 +389,7 @@ void main() {
       ),
     );
     var refuse = true;
+    when(() => api.feedbackExists('fb1')).thenAnswer((_) async => true);
     when(() => api.deleteFeedback(any())).thenAnswer((call) async {
       if (refuse) throw StateError('refused');
       deleted.add(call.positionalArguments.single as String);
@@ -450,6 +453,7 @@ void main() {
           ),
         );
         changedAt(server, 2);
+        when(() => api.feedbackExists('fb1')).thenAnswer((_) async => true);
         when(() => api.deleteFeedback(any())).thenThrow(StateError('refused'));
 
         await expectLater(
@@ -477,80 +481,92 @@ void main() {
 
     await expectLater(
       MessageRating(api).remove(chatId: 'c1', messageId: 'a2'),
-      throwsA(isA<RatingNotCleared>()),
+      throwsA(isA<RatingNotStored>()),
     );
   });
 
-  group('one answer, its evaluation always named or remembered', () {
+  group('a stored message never names an evaluation that is gone', () {
     final rated = {
       'feedbackId': 'fb1',
       'annotation': {'rating': 1},
     };
 
-    test('a removal asked while a rating is still saving waits for it, and '
-        'then deletes the evaluation the rating made', () async {
-      final server = serve(_chat());
+    test('changes of two answers in one chat run in order: a removal waits '
+        'for a rating still saving', () async {
+      final server = serve(_chat(answerExtra: rated));
+      final filingStarted = Completer<void>();
       final filing = Completer<Map<String, dynamic>>();
-      when(() => api.createFeedback(any())).thenAnswer((_) => filing.future);
+      when(() => api.createFeedback(any())).thenAnswer((_) {
+        filingStarted.complete();
+        return filing.future;
+      });
       final deleted = <String>[];
       when(() => api.deleteFeedback(any())).thenAnswer((call) async {
         deleted.add(call.positionalArguments.single as String);
         return true;
       });
-      when(() => api.feedbackExists(any())).thenAnswer((_) async => true);
 
       final rating = MessageRating(api)
-          .rate(chatId: 'c1', messageId: 'a2', rating: 1);
+          .rate(chatId: 'c1', messageId: 'a1', rating: -1);
+      await filingStarted.future;
       final removal = MessageRating(api).remove(chatId: 'c1', messageId: 'a2');
-      await Future<void>.delayed(Duration.zero);
-      filing.complete(<String, dynamic>{'id': 'fb1'});
+      expect(deleted, isEmpty);
+      filing.complete(<String, dynamic>{'id': 'fbA'});
       await rating;
       await removal;
 
       expect(deleted, ['fb1']);
+      expect(server.answer('a1')['feedbackId'], 'fbA');
       expect(server.answer('a2').containsKey('feedbackId'), isFalse);
       expect(server.answer('a2').containsKey('annotation'), isFalse);
     });
 
-    test('an evaluation filed but not yet named on the message is the one '
-        'the next rating updates', () async {
+    test('a rating the server keeps out (an unfinished answer) is reported, '
+        'not shown as saved', () async {
+      serve(_chat(answerDone: false));
+      when(() => api.createFeedback(any()))
+          .thenAnswer((_) async => <String, dynamic>{'id': 'fb1'});
+
+      await expectLater(
+        MessageRating(api).rate(chatId: 'c1', messageId: 'a2', rating: 1),
+        throwsA(isA<RatingNotStored>()),
+      );
+    });
+
+    test('a rating whose chat write fails leaves the answer unrated', () async {
       final server = serve(_chat());
-      var filed = 0;
-      when(() => api.createFeedback(any())).thenAnswer((_) async {
-        filed++;
-        return <String, dynamic>{'id': 'fb$filed'};
-      });
-      final updated = <String>[];
-      when(() => api.updateFeedback(any(), any())).thenAnswer((call) async {
-        updated.add(call.positionalArguments.first as String);
-        return <String, dynamic>{'id': call.positionalArguments.first};
-      });
-      var writes = 0;
-      when(() => api.updateChatRaw('c1', any())).thenAnswer((call) async {
-        if (writes++ == 0) throw StateError('chat not saved');
-        server.chat = {
-          ...server.chat,
-          'chat': _copy(call.positionalArguments[1] as Map<String, dynamic>),
-        };
-        return <String, dynamic>{};
-      });
+      when(() => api.createFeedback(any()))
+          .thenAnswer((_) async => <String, dynamic>{'id': 'fb1'});
+      when(() => api.updateChatRaw('c1', any()))
+          .thenThrow(StateError('chat not saved'));
 
       await expectLater(
         MessageRating(api).rate(chatId: 'c1', messageId: 'a2', rating: 1),
         throwsStateError,
       );
-      await MessageRating(api).rate(chatId: 'c1', messageId: 'a2', rating: 1);
-
-      expect(filed, 1);
-      expect(updated, ['fb1']);
-      expect(server.answer('a2')['feedbackId'], 'fb1');
+      // One evaluation record may stay on the server, named by none.
+      expect(server.answer('a2').containsKey('feedbackId'), isFalse);
+      expect(server.answer('a2').containsKey('annotation'), isFalse);
     });
 
-    test('a delete whose answer was lost, with the evaluation gone, leaves '
-        'the message cleared', () async {
+    test('a delete whose reply was lost, with the evaluation gone, leaves '
+        'the answer unrated', () async {
       final server = serve(_chat(answerExtra: rated));
       when(() => api.deleteFeedback(any())).thenThrow(StateError('no reply'));
       when(() => api.feedbackExists('fb1')).thenAnswer((_) async => false);
+
+      await MessageRating(api).remove(chatId: 'c1', messageId: 'a2');
+
+      expect(server.answer('a2').containsKey('feedbackId'), isFalse);
+      expect(server.answer('a2').containsKey('annotation'), isFalse);
+    });
+
+    test('a delete whose reply was lost, with the lookup failing too, leaves '
+        'the answer unrated', () async {
+      final server = serve(_chat(answerExtra: rated));
+      when(() => api.deleteFeedback(any())).thenThrow(StateError('no reply'));
+      when(() => api.feedbackExists('fb1'))
+          .thenThrow(StateError('no reply either'));
 
       await MessageRating(api).remove(chatId: 'c1', messageId: 'a2');
 
@@ -580,16 +596,10 @@ void main() {
       expect(server.answer('a2')['annotation'], {'rating': -1});
     });
 
-    test('a refused delete whose restore also fails is finished by the next '
-        'removal', () async {
+    test('a refused delete whose restore also fails leaves the answer '
+        'unrated', () async {
       final server = serve(_chat(answerExtra: rated));
-      var refuse = true;
-      final deleted = <String>[];
-      when(() => api.deleteFeedback(any())).thenAnswer((call) async {
-        if (refuse) throw StateError('refused');
-        deleted.add(call.positionalArguments.single as String);
-        return true;
-      });
+      when(() => api.deleteFeedback(any())).thenThrow(StateError('refused'));
       when(() => api.feedbackExists('fb1')).thenAnswer((_) async => true);
       var writes = 0;
       when(() => api.updateChatRaw('c1', any())).thenAnswer((call) async {
@@ -606,11 +616,9 @@ void main() {
         MessageRating(api).remove(chatId: 'c1', messageId: 'a2'),
         throwsStateError,
       );
+      // The evaluation stays on the server, named by none.
       expect(server.answer('a2').containsKey('feedbackId'), isFalse);
-
-      refuse = false;
-      await MessageRating(api).remove(chatId: 'c1', messageId: 'a2');
-      expect(deleted, ['fb1']);
+      expect(server.answer('a2').containsKey('annotation'), isFalse);
     });
   });
 
