@@ -209,32 +209,13 @@ Future<String> cloneSharedChatOnServer(dynamic ref, String shareId) async {
   return outcome.chatId;
 }
 
-/// [SharedChatRead.storedWords] from a share's raw chat, read as the
-/// parser reads it: its history's messages, or the flat list only when the
-/// chat has no history at all, its entries named as the parser names them
-/// ([ChatBlobMapper.listEntryIds]).
-Map<String, String?> _sharedStoredWords(Map<String, dynamic> raw) {
-  String? words(Object? message) => message is! Map
-      ? null
-      : message['role'] == 'assistant'
-      ? editableAnswerText(Map<String, dynamic>.from(message))
-      : (message['content'] is String ? message['content'] as String : null);
-  final chat = raw['chat'];
-  final history = chat is Map ? chat['history'] : null;
-  if (history != null) {
-    final kept = history is Map ? history['messages'] : null;
-    return <String, String?>{
-      if (kept is Map)
-        for (final message in kept.values)
-          if (message is Map && message['id'] is String)
-            message['id'] as String: words(message),
-    };
-  }
-  final list = chat is Map && chat['messages'] is List
-      ? chat['messages'] as List
-      : const <Object?>[];
-  final ids = ChatBlobMapper.listEntryIds((raw['id'] ?? '').toString(), list);
-  return <String, String?>{
-    for (final (index, entry) in list.indexed) ?ids[index]: words(entry),
-  };
-}
+/// [SharedChatRead.storedWords] from a share's raw chat, each message under
+/// the id the parser gives it ([storedMessagesById]).
+Map<String, String?> _sharedStoredWords(Map<String, dynamic> raw) => {
+  for (final MapEntry(key: id, value: message) in storedMessagesById(
+    raw,
+  ).entries)
+    id: message['role'] == 'assistant'
+        ? editableAnswerText(message)
+        : (message['content'] is String ? message['content'] as String : null),
+};

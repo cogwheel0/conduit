@@ -139,15 +139,7 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
     }
 
     if (!hasHistory && chatObject['messages'] is List) {
-      // Named as a push names them, so a turn sent under one is sent under
-      // the message the server is given.
-      final list = chatObject['messages'] as List;
-      final ids = ChatBlobMapper.listEntryIds(id, list);
-      messagesList = [
-        for (final (index, entry) in list.indexed)
-          if (entry is Map<String, dynamic> && ids[index] != null)
-            {...entry, 'id': ids[index]},
-      ];
+      messagesList = _listMessagesWithIds(id, chatObject['messages'] as List);
     }
 
     final models = chatObject['models'];
@@ -1007,6 +999,64 @@ String _resolveRole(Map<String, dynamic> msgData) {
 
 /// Build the message chain from history, following parent links from currentId.
 /// Also collects sibling messages (alternative versions) for each message.
+/// The messages [chatData] stores, each under the id the parser gives it:
+/// a history's messages by their key (whatever `id` an entry carries), or,
+/// for a chat with no history, its top-level list's entries as
+/// [ChatBlobMapper.listEntryIds] names them. For a reader of a chat's raw
+/// words that must name a message as [parseFullConversation] does.
+Map<String, Map<String, dynamic>> storedMessagesById(
+  Map<String, dynamic> chatData,
+) {
+  final chatObject = chatData['chat'];
+  if (chatObject is Map<String, dynamic>) {
+    final history = chatObject['history'];
+    if (history != null) {
+      final messages = history is Map ? history['messages'] : null;
+      return messages is Map ? _historyMessagesById(messages) : const {};
+    }
+    if (chatObject['messages'] is List) {
+      final listed = _listMessagesWithIds(
+        (chatData['id'] ?? '').toString(),
+        chatObject['messages'] as List,
+      );
+      if (listed.isNotEmpty) {
+        return {for (final m in listed) m['id'] as String: m};
+      }
+    }
+  }
+  final top = chatData['messages'];
+  return {
+    if (top is List)
+      for (final m in top.whereType<Map<String, dynamic>>())
+        if (m['id'] case final String id) id: m,
+  };
+}
+
+/// A history's messages by their key, each entry's `id` set to it.
+Map<String, Map<String, dynamic>> _historyMessagesById(
+  Map<dynamic, dynamic> raw,
+) {
+  final byId = <String, Map<String, dynamic>>{};
+  raw.forEach((key, value) {
+    final id = message_tree.normalizeMessageId(key);
+    if (id == null || value is! Map) return;
+    byId[id] = _coerceJsonMap(value)..['id'] = id;
+  });
+  return byId;
+}
+
+/// A chat [chatId]'s top-level `messages` [list], named as a push names
+/// them, so a turn sent under one is sent under the message the server is
+/// given.
+List<Map<String, dynamic>> _listMessagesWithIds(String chatId, List list) {
+  final ids = ChatBlobMapper.listEntryIds(chatId, list);
+  return [
+    for (final (index, entry) in list.indexed)
+      if (entry is Map<String, dynamic> && ids[index] != null)
+        {...entry, 'id': ids[index]},
+  ];
+}
+
 List<Map<String, dynamic>> _buildMessagesListFromHistory(
   Map<String, dynamic> history,
 ) {
@@ -1015,14 +1065,7 @@ List<Map<String, dynamic>> _buildMessagesListFromHistory(
     return const [];
   }
 
-  final messagesMap = <String, Map<String, dynamic>>{};
-  rawMessagesMap.forEach((key, value) {
-    final id = message_tree.normalizeMessageId(key);
-    if (id == null || value is! Map) {
-      return;
-    }
-    messagesMap[id] = _coerceJsonMap(value)..['id'] = id;
-  });
+  final messagesMap = _historyMessagesById(rawMessagesMap);
   final currentId = message_tree.openWebUiShownMessageId(
     messagesMap,
     history['currentId']?.toString(),
