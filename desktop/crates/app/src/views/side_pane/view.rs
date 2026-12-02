@@ -34,6 +34,9 @@ struct Shown {
     lang: String,
     /// What Copy Code copies and Save… saves.
     code: String,
+    /// An HTML artifact: a white page whatever the window's mode, as the
+    /// web's Artifacts panel shows it (the page sets a white background).
+    light: bool,
 }
 
 pub struct SidePane {
@@ -209,6 +212,7 @@ impl SidePane {
                         _ => "html".into(),
                     },
                     code: a.content.clone(),
+                    light: a.kind == ArtifactKindDto::Html,
                 })
             }
             Showing::Block(b) => Some(Shown {
@@ -216,6 +220,7 @@ impl SidePane {
                 kind: b.kind,
                 lang: b.lang,
                 code: b.code,
+                light: false,
             }),
         }
     }
@@ -296,7 +301,7 @@ impl SidePane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Rc<InlineWebView>> {
-        let theme = PreviewTheme::from_theme(cx.conduit());
+        let theme = page_theme(shown, cx);
         let hash = {
             let mut h = std::collections::hash_map::DefaultHasher::new();
             (
@@ -396,10 +401,12 @@ impl SidePane {
                     .on_click(act(Rc::new(|s, cx| s.step(-1, cx)))),
                 )
                 .when(at > 0, |d| {
+                    let said = l10n.desktop_preview_position(at as i64, len as i64);
                     d.child(
                         div()
                             .id("side-pane-position")
                             .role(Role::Status)
+                            .aria_label(SharedString::from(said))
                             .text_size(px(m.small))
                             .text_color(r.text_subtle)
                             .child(SharedString::from(
@@ -427,14 +434,16 @@ impl SidePane {
                 kind: shown.kind,
                 lang: shown.lang.clone(),
                 code: shown.code.clone(),
+                light: shown.light,
             };
             let for_window = Shown {
                 title: shown.title.clone(),
                 kind: shown.kind,
                 lang: shown.lang.clone(),
                 code: shown.code.clone(),
+                light: shown.light,
             };
-            let theme = PreviewTheme::from_theme(&t);
+            let theme = page_theme(shown, cx);
             let (browser_kind, browser_code) = (shown.kind, shown.code.clone());
             let browser_title = shown.title.clone();
             let for_save = Rc::new(for_save);
@@ -532,13 +541,17 @@ impl SidePane {
                     .id("side-pane-empty")
                     .size_full()
                     .flex()
-                    .items_center()
+                    .flex_col()
                     .justify_center()
                     .px(px(24.))
-                    .text_size(px(m.body))
-                    .text_color(r.text_subtle)
-                    .text_center()
-                    .child(SharedString::from(l10n.desktop_no_preview()))
+                    .child(
+                        div()
+                            .w_full()
+                            .text_size(px(m.body))
+                            .text_color(r.text_subtle)
+                            .text_center()
+                            .child(SharedString::from(l10n.desktop_no_preview())),
+                    )
                     .into_any_element()
             }
         };
@@ -629,6 +642,15 @@ impl SidePane {
             .child(edge)
             .children(tracker)
             .into_any_element()
+    }
+}
+
+/// The colours `shown`'s page is drawn in.
+fn page_theme(shown: &Shown, cx: &App) -> PreviewTheme {
+    if shown.light {
+        PreviewTheme::plain(false)
+    } else {
+        PreviewTheme::from_theme(cx.conduit())
     }
 }
 

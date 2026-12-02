@@ -1860,6 +1860,26 @@ mod tests {
         );
     }
 
+    /// View › Show or Hide Side Pane, after the sidebar's, only where the
+    /// side pane is offered.
+    #[test]
+    fn view_offers_the_side_pane_only_where_it_is_offered() {
+        let l = L10n::new("en");
+        let view = |side_pane| {
+            let menus = build_menus(
+                &l,
+                &MenuState {
+                    side_pane,
+                    ..MenuState::default()
+                },
+            );
+            titles(menu(&menus, "View"))
+        };
+        assert_eq!(view(Some(false))[1], "Show Side Pane");
+        assert_eq!(view(Some(true))[1], "Hide Side Pane");
+        assert!(!view(None).iter().any(|t| t.contains("Side Pane")));
+    }
+
     #[test]
     fn every_bound_command_has_a_menu_item() {
         let l = L10n::new("en");
