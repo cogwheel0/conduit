@@ -1167,11 +1167,17 @@ impl ChatPane {
         crate::views::shared_link::clone(
             &self.stores,
             &chat_id,
-            move |cx| {
+            move |copy, cx| {
                 let _ = pane.update(cx, |p, cx| {
                     p.cloning_shared = false;
                     cx.notify();
                 });
+                if let Some(id) = copy {
+                    crate::desktop::open_request(
+                        crate::shell::deep_link::OpenRequest::Chat { id },
+                        cx,
+                    );
+                }
             },
             cx,
         );

@@ -1659,6 +1659,7 @@ final class ChatsService {
       url: link.url.toString(),
       canClone: canClone,
       account: account,
+      storedWords: read.storedWords,
     );
     return SharedLinkOpened(
       outcome: SharedLinkOutcome.opened,
@@ -1708,12 +1709,17 @@ final class ChatsService {
   /// The words an edit of an answer starts from, as stored on this device:
   /// the core's [editableChatAnswerText], for the account that asked.
   Future<AnswerText> answerText(AnswerRef request) async {
-    // A shared chat's words are the copy read from its link.
+    // A shared chat's words as its share stores them (never as drawn);
+    // null leaves the window its own fallback.
     if (mutations.isSharedLinkChatId(request.chatId)) {
-      final answer = _sharedMessages(
-        request.chatId,
-      ).where((m) => m.id == request.messageId).firstOrNull;
-      return AnswerText(text: answer?.content);
+      final shared = _sharedLinks.read(request.chatId);
+      if (shared == null) {
+        throw const RpcError(
+          code: ConduitErrorCodes.notFound,
+          debugMessage: 'no shared chat open under that id',
+        );
+      }
+      return AnswerText(text: shared.storedWords[request.messageId]);
     }
     final account = AccountScope.capture(_container);
     if (_moved(request.chatId) case final moved?) {

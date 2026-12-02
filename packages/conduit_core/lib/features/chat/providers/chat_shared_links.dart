@@ -118,11 +118,21 @@ Future<SharedLinkAccount> sharedChatLinkAccount(
 /// ([readSharedChatLink]).
 @immutable
 final class SharedChatRead {
-  const SharedChatRead.shared(this.conversation) : ownChatId = null;
-  const SharedChatRead.own(String this.ownChatId) : conversation = null;
+  const SharedChatRead.shared(
+    this.conversation, {
+    this.storedWords = const <String, String?>{},
+  }) : ownChatId = null;
+  const SharedChatRead.own(String this.ownChatId)
+    : conversation = null,
+      storedWords = const <String, String?>{};
 
   /// The shared chat, under [SharedChatLink.chatId], to show read-only.
   final Conversation? conversation;
+
+  /// Each message's words as the share stores them, by id, as an edit or
+  /// Save as Note reads a stored chat's ([editableAnswerText]): never as a
+  /// window draws them. Null for an answer split around tool calls.
+  final Map<String, String?> storedWords;
 
   /// The account's own chat, which the share continues and the account may
   /// write in: opened as any of its chats, as Open WebUI's page opens it.
@@ -154,6 +164,7 @@ Future<SharedChatRead> readSharedChatLink(
   }
   final parsed = parseFullConversationModel(raw);
   return SharedChatRead.shared(
+    storedWords: _sharedStoredWords(raw),
     parsed.copyWith(
       id: link.chatId,
       // Shown as it was shared, never as a chat of the account's: no folder,
@@ -196,4 +207,27 @@ Future<String> cloneSharedChatOnServer(dynamic ref, String shareId) async {
         api.cloneSharedChatRaw(id, authSnapshot: token.openWebUiAuthSnapshot),
   );
   return outcome.chatId;
+}
+
+/// [SharedChatRead.storedWords] from a share's raw chat, read as the
+/// parser reads it: its history's messages, or the flat list only when the
+/// chat has no history at all.
+Map<String, String?> _sharedStoredWords(Map<String, dynamic> raw) {
+  final chat = raw['chat'];
+  final history = chat is Map ? chat['history'] : null;
+  final kept = history is Map ? history['messages'] : null;
+  final Iterable<Object?> messages = history != null
+      ? (kept is Map ? kept.values : const <Object?>[])
+      : (chat is Map && chat['messages'] is List
+            ? chat['messages'] as List
+            : const <Object?>[]);
+  return <String, String?>{
+    for (final message in messages)
+      if (message is Map && message['id'] is String)
+        message['id'] as String: message['role'] == 'assistant'
+            ? editableAnswerText(Map<String, dynamic>.from(message))
+            : (message['content'] is String
+                  ? message['content'] as String
+                  : null),
+  };
 }

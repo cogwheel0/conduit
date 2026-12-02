@@ -85,6 +85,8 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 
 import 'package:conduit_core/database/local_conversation_loader.dart';
 
+import 'package:conduit_core/database/mappers/answer_edit.dart'
+    show editableAnswerText;
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 

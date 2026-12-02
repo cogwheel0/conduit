@@ -2623,7 +2623,12 @@ impl ChatStore {
     pub fn stop(&mut self, cx: &mut Context<Self>) {
         // A regenerate's placeholder streams at once, before the daemon has
         // taken the turn: its Stop waits for that too.
-        let regenerate_pending = self.live.as_ref().is_some_and(|l| l.awaiting_id);
+        // A continuation's Stop goes out at once: the daemon drops one still
+        // preparing, before its request goes out.
+        let regenerate_pending = self
+            .live
+            .as_ref()
+            .is_some_and(|l| l.awaiting_id && l.continued.is_none());
         if self.waits() || regenerate_pending {
             self.stop_requested = true;
             return;
@@ -5548,6 +5553,36 @@ mod tests {
             assert_eq!(item.key, "a1");
             assert!(item.stored && !item.streaming, "its actions are back");
         });
+    }
+
+    /// A Stop while `turns.continue` is still on its way goes out at once:
+    /// the daemon drops a continuation still preparing, so its request
+    /// never goes out.
+    #[gpui_kit::test]
+    fn a_stop_while_a_continuation_prepares_goes_out_at_once(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(chat(
+            "c1",
+            vec![
+                message("u1", "user", "How long?"),
+                ChatMessageDto {
+                    blocks: vec![text_block("A day.")],
+                    ..message("a1", "assistant", "A day.")
+                },
+            ],
+        ));
+        daemon.returns::<methods::TurnsContinue>(SendTurnAccepted {
+            chat_id: "c1".into(),
+            user_message_id: String::new(),
+            assistant_message_id: "a1".into(),
+        });
+        let (store, _) = open(&daemon, "c1", cx);
+        let _reply = daemon.hold::<methods::TurnsContinue>();
+        store.update(cx, |s, cx| s.continue_response("a1", cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.stop(cx));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::TurnsStop>().len(), 1);
     }
 
     /// A window that didn't ask for the continuation keeps the answer's

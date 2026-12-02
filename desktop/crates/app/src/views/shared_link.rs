@@ -173,8 +173,15 @@ fn ask_browser(url: String, title: String, message: String, l: &L10n, cx: &mut A
 }
 
 /// Clone Chat on the shared chat `chat_id`: a copy in the account's own
-/// chats, which opens. `done` runs once the daemon has answered.
-pub fn clone(stores: &Stores, chat_id: &str, done: impl FnOnce(&mut App) + 'static, cx: &mut App) {
+/// chats. `done` runs once the daemon has answered, with the copy to open:
+/// none after a failure (told in a toast), or once another account is in
+/// charge (the copy is the asking account's).
+pub fn clone(
+    stores: &Stores,
+    chat_id: &str,
+    done: impl FnOnce(Option<String>, &mut App) + 'static,
+    cx: &mut App,
+) {
     let call = stores
         .connection
         .read(cx)
@@ -183,25 +190,24 @@ pub fn clone(stores: &Stores, chat_id: &str, done: impl FnOnce(&mut App) + 'stat
             id: chat_id.to_string(),
         });
     let stores = stores.clone();
+    // The copy is the account's that asked: opened only while that account
+    // is still the one in charge.
+    let asked = stores.accounts.read(cx).scope_key();
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
-        cx.update(|cx| {
-            done(cx);
-            match result {
-                Ok(copy) => crate::desktop::open_request(
-                    crate::shell::deep_link::OpenRequest::Chat { id: copy.chat_id },
-                    cx,
-                ),
-                Err(e) => {
-                    log::warn!("chats.cloneShared: {e}");
-                    let reason = e.args.get("reason").map(String::as_str);
-                    let text = crate::views::chat_pane::failure_text(
-                        crate::stores::chat::ChatAction::Fork,
-                        reason,
-                        cx.l10n(),
-                    );
-                    toast(&stores, text, cx);
-                }
+        cx.update(|cx| match result {
+            Ok(_) if stores.accounts.read(cx).scope_key() != asked => done(None, cx),
+            Ok(copy) => done(Some(copy.chat_id), cx),
+            Err(e) => {
+                done(None, cx);
+                log::warn!("chats.cloneShared: {e}");
+                let reason = e.args.get("reason").map(String::as_str);
+                let text = crate::views::chat_pane::failure_text(
+                    crate::stores::chat::ChatAction::Fork,
+                    reason,
+                    cx.l10n(),
+                );
+                toast(&stores, text, cx);
             }
         });
     })
@@ -273,6 +279,60 @@ mod tests {
         assert_eq!(plan(Err(gone), &l), Plan::Unavailable);
         let offline = conduit_daemon::RpcError::new(ErrorCode::Offline);
         assert_eq!(plan(Err(offline), &l), Plan::Failed);
+    }
+
+    /// Clone Chat's copy opens only while the account that asked is still
+    /// the one in charge: answered after a change, nothing opens.
+    #[gpui_kit::test]
+    fn a_clone_answered_after_an_account_change_opens_nothing(cx: &mut gpui_kit::TestAppContext) {
+        use std::{cell::RefCell, rc::Rc};
+
+        use crate::stores::accounts::tests::{account, list};
+        use crate::stores::rpc::fake::FakeDaemon;
+
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsCloneShared>(conduit_protocol::ChatForked {
+            chat_id: "c9".into(),
+        });
+        let scratch =
+            std::env::temp_dir().join(format!("conduit-shared-link-{}", std::process::id()));
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        stores.accounts.update(cx, |a, cx| {
+            a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
+        });
+        let opened: Rc<RefCell<Vec<Option<String>>>> = Rc::default();
+        let start = |cx: &mut gpui_kit::TestAppContext| {
+            let opened = opened.clone();
+            cx.update(|cx| {
+                clone(
+                    &stores,
+                    "shared:p1",
+                    move |copy, _| opened.borrow_mut().push(copy),
+                    cx,
+                )
+            });
+        };
+
+        start(cx);
+        cx.run_until_parked();
+        let held = daemon.hold::<methods::ChatsCloneShared>();
+        start(cx);
+        cx.run_until_parked();
+        stores.accounts.update(cx, |a, cx| {
+            a.adopt(
+                list(vec![
+                    account("a", "Avery", false, true),
+                    account("b", "Blair", true, true),
+                ]),
+                cx,
+            )
+        });
+        held.release();
+        cx.run_until_parked();
+        assert_eq!(*opened.borrow(), vec![Some("c9".to_string()), None]);
     }
 
     /// A link clicked in a chat still opens when nothing here can show it:

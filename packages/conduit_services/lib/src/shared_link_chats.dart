@@ -21,20 +21,25 @@ final class SharedLinkChats {
     required String url,
     required bool canClone,
     required AccountScope account,
+    Map<String, String?> storedWords = const <String, String?>{},
   }) {
     _kept
       ..removeWhere((_, kept) => !kept.account.isCurrent)
       ..remove(chatId);
-    _kept[chatId] = _Kept(conversation, url, canClone, account);
+    _kept[chatId] = _Kept(conversation, url, canClone, account, storedWords);
     while (_kept.length > limit) {
       _kept.remove(_kept.keys.first);
     }
   }
 
   /// The shared chat [chatId], while the account that read it is in charge.
-  ({Conversation conversation, String url, bool canClone})? read(
-    String chatId,
-  ) {
+  ({
+    Conversation conversation,
+    String url,
+    bool canClone,
+    Map<String, String?> storedWords,
+  })?
+  read(String chatId) {
     final kept = _kept.remove(chatId);
     if (kept == null) return null;
     if (!kept.account.isCurrent) {
@@ -46,15 +51,25 @@ final class SharedLinkChats {
       conversation: kept.conversation,
       url: kept.url,
       canClone: kept.canClone,
+      storedWords: kept.storedWords,
     );
   }
 }
 
 final class _Kept {
-  _Kept(this.conversation, this.url, this.canClone, this.account);
+  _Kept(
+    this.conversation,
+    this.url,
+    this.canClone,
+    this.account,
+    this.storedWords,
+  );
 
   final Conversation conversation;
   final String url;
   final bool canClone;
   final AccountScope account;
+
+  /// Each message's words as the share stores them, by id.
+  final Map<String, String?> storedWords;
 }

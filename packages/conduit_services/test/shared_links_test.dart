@@ -163,6 +163,49 @@ void main() {
     },
   );
 
+  test("a shared answer's words are read as stored, not as drawn", () async {
+    await signIn();
+    shareOf('pond-8');
+    final messages =
+        (((owui.chats.shares['pond-8']!['chat'] as Map)['history']
+                as Map)['messages']
+            as Map);
+    (messages['pond-a'] as Map)['output'] = <Map<String, dynamic>>[
+      <String, dynamic>{
+        'type': 'reasoning',
+        'id': 'rs-1',
+        'status': 'completed',
+        'summary': <Map<String, dynamic>>[
+          <String, dynamic>{'type': 'summary_text', 'text': 'Add the depth.'},
+        ],
+      },
+      <String, dynamic>{
+        'type': 'message',
+        'id': 'msg-1',
+        'role': 'assistant',
+        'status': 'completed',
+        'content': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'type': 'output_text',
+            'text': 'About *3.5 m* square.',
+          },
+        ],
+      },
+    ];
+    final opened = await chats.openShared(
+      SharedLinkRef(url: '${owui.url}/s/pond-8'),
+    );
+    final id = opened.chatId!;
+
+    // Save as Note, Copy as Markdown and Share read these words.
+    check(
+      (await chats.answerText(AnswerRef(chatId: id, messageId: 'pond-a'))).text,
+    ).equals('About *3.5 m* square.');
+    check(
+      (await chats.answerText(AnswerRef(chatId: id, messageId: 'pond-q'))).text,
+    ).equals('How big a liner for a 2 m pond?');
+  });
+
   test('only the most recently used shared chats are kept', () async {
     await signIn();
     final ids = <String>[];

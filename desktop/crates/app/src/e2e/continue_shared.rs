@@ -19,7 +19,7 @@ use gpui_kit::{AsyncApp, point, px};
 
 use super::chat::{chat_store, in_pane, pane, send, sign_in, wait_answer, wait_models};
 use super::*;
-use crate::stores::chat::{Role as MessageRole, RowItem};
+use crate::stores::chat::{ChatStoreEvent, Role as MessageRole, RowItem};
 use crate::views::chat::actions::{RowCommand, RowContext};
 
 fn open_id(cx: &mut App) -> String {
@@ -154,9 +154,37 @@ async fn scenario(
         mergeable: vec![],
         position: point(px(400.), px(300.)),
     };
+    // The continuation must have run and ended well: a refused one leaves
+    // the row unchanged too.
+    let ended: std::rc::Rc<std::cell::RefCell<Option<bool>>> = Default::default();
+    let _watch = {
+        let (ended, key) = (ended.clone(), second.key.clone());
+        cx.update(|cx| {
+            cx.subscribe(&store, move |_, event: &ChatStoreEvent, _| match event {
+                ChatStoreEvent::AnswerFinished { message_id, .. } if *message_id == key => {
+                    *ended.borrow_mut() = Some(true);
+                }
+                ChatStoreEvent::Failed { .. } | ChatStoreEvent::AnswerFailed { .. } => {
+                    *ended.borrow_mut() = Some(false);
+                }
+                _ => {}
+            })
+        })
+    };
     in_main(cx, move |_, window, cx| {
         crate::views::chat::actions::run(ctx, RowCommand::ContinueResponse, window, cx)
     });
+    let finished = {
+        let ended = ended.clone();
+        wait_until(cx, Duration::from_secs(60), move |_| {
+            ended.borrow().is_some()
+        })
+        .await
+    };
+    pass &= ok(
+        "the empty continuation ran and finished",
+        finished && *ended.borrow() == Some(true),
+    );
     let unchanged = {
         let (key, text) = (second.key.clone(), second.text.clone());
         wait_until(cx, Duration::from_secs(60), move |cx| {

@@ -4,6 +4,8 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit_core/database/local_conversation_loader.dart'
+    show readStoredConversation;
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
@@ -35,6 +37,10 @@ void main() {
   /// the answer's id: the milestone a test awaits.
   final ends = <String, List<Completer<String>>>{};
 
+  /// For each `chats.changed` naming the chat: its last message's words as
+  /// stored then, read as the turns service reads the stored copy.
+  final told = <Future<String?>>[];
+
   setUp(() async {
     temporary = Directory.systemTemp.createTempSync('continue-response');
     addTearDown(() => temporary.deleteSync(recursive: true));
@@ -50,7 +56,17 @@ void main() {
     owui.models = const <String>['kiln-model'];
     events = EventBus();
     ends.clear();
+    told.clear();
     events.attach('probe', (envelope) {
+      if (envelope.event == ConduitEvents.chatsChanged &&
+          envelope.payload['chatId'] == chatId) {
+        told.add(
+          readStoredConversation(
+            runtime.container,
+            chatId,
+          ).then((stored) => stored?.messages.lastOrNull?.content),
+        );
+      }
       final id = envelope.payload['messageId'];
       if (id is! String) return;
       final ended = switch (envelope.event) {
@@ -184,12 +200,16 @@ void main() {
       ..answer = 'Then fire it.'
       ..saveContinuationLate = true;
 
+    told.clear();
     final end = ended('glaze-a');
     await turns.continueAnswer(ref);
     check(await end).equals('completed');
     await turns.settled(chatId);
 
-    check((await shownAnswer()).content).equals('A day. Then fire it.');
+    // The last telling, read at that moment, has the longer answer.
+    final reads = await Future.wait(told);
+    check(reads).isNotEmpty();
+    check(reads.last).equals('A day. Then fire it.');
   });
 
   test('Stop ends it where it got to, the earlier words kept', () async {
