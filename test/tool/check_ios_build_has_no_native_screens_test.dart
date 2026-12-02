@@ -57,7 +57,13 @@ void main() {
       );
     File('${temp.path}/Runner.ipa').writeAsBytesSync(ZipEncoder().encode(ipa));
 
-    for (final build in ['Runner.app', 'Runner.xcarchive']) {
+    // A folder is often given with the slash a shell completes it with.
+    for (final build in [
+      'Runner.app',
+      'Runner.xcarchive',
+      'Runner.app/',
+      'Runner.xcarchive/',
+    ]) {
       final found = scan(readBuild('${temp.path}/$build'));
       check(
         because: build,

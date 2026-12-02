@@ -82,7 +82,9 @@ bool _contains(Uint8List haystack, List<int> needle) {
 
 /// Reads the two binaries of the build at [path], or throws a
 /// [FormatException] saying what is missing.
-BuildBinaries readBuild(String path) {
+BuildBinaries readBuild(String build) {
+  // A folder may be given with the slash a shell completes it with.
+  final path = build.replaceFirst(RegExp(r'/+$'), '');
   if (path.endsWith('.ipa')) return _readIpa(File(path));
   final directory = Directory(path);
   if (!directory.existsSync()) {
