@@ -10,16 +10,20 @@ part of 'chat_providers.dart';
 /// binds each task to its assistant message and never lets one answer's events
 /// or completion reach another's.
 
-/// How many models a comparison starts with. A chat that already stores more
-/// slots still loads every one of them.
+/// How many models the phone's comparison starts with. A chat that already
+/// stores more slots still loads every one of them.
 const int kComparisonSlotCount = 2;
+
+/// The fewest models a comparison takes. There is no most: Open WebUI sends
+/// one message to as many models as are chosen.
+const int kComparisonMinimumModels = 2;
 
 enum ComparisonAdmissionFailure {
   /// The turn cannot be a durable Open WebUI comparison: no database, reviewer
   /// or temporary chat, or a Direct/Apple/Hermes model or chat.
   unavailable,
 
-  /// The wrong number of models was chosen.
+  /// Fewer than two models were chosen.
   wrongModelCount,
 
   /// A chosen model is not on the server's list.
@@ -182,7 +186,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
     sendMutationOwner.openWebUiApi,
   );
 
-  if (models.length != kComparisonSlotCount) {
+  if (models.length < kComparisonMinimumModels) {
     throw const ComparisonAdmissionException(
       ComparisonAdmissionFailure.wrongModelCount,
     );

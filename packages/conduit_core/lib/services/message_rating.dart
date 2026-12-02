@@ -1,4 +1,48 @@
+import 'package:meta/meta.dart';
+
 import 'api_service.dart';
+
+/// What a rating says beyond the thumb, as Open WebUI's rating panel
+/// (`RateComment.svelte`) saves it in the message's `annotation`: a score
+/// out of ten (`details.rating`), one reason and a comment.
+@immutable
+final class MessageRatingDetails {
+  const MessageRatingDetails({this.score, this.reason, this.comment});
+
+  /// 1 to 10: 6 to 10 for a thumb up, 1 to 5 for a thumb down, as the web
+  /// client offers them.
+  final int? score;
+
+  /// Open WebUI's reason key (`accurate_information`, `too_verbose`, ...).
+  final String? reason;
+  final String? comment;
+
+  static MessageRatingDetails _of(Map<String, dynamic> annotation) {
+    final details = annotation['details'];
+    final score = details is Map ? details['rating'] : null;
+    String? text(Object? value) =>
+        value is String && value.trim().isNotEmpty ? value : null;
+    return MessageRatingDetails(
+      score: score is num ? score.toInt() : null,
+      reason: text(annotation['reason']),
+      comment: text(annotation['comment']),
+    );
+  }
+}
+
+/// An answer's rating as it is stored: the thumb (1, -1, or null for none)
+/// and what was said with it.
+@immutable
+final class MessageRatingState {
+  const MessageRatingState({this.rating, required this.details});
+
+  final int? rating;
+  final MessageRatingDetails details;
+}
+
+/// The scores a thumb allows: a thumb up is 6 to 10, a thumb down 1 to 5.
+bool scoreFitsRating(int score, int rating) =>
+    rating == 1 ? score >= 6 && score <= 10 : score >= 1 && score <= 5;
 
 /// Rates an answer the way Open WebUI's web client does.
 ///
@@ -15,30 +59,56 @@ class MessageRating {
 
   final ApiService _api;
 
-  /// Rates [messageId] in [chatId]: 1 for up, -1 for down.
+  /// What [messageId] in [chatId] was rated, as the server has it now.
+  Future<MessageRatingState> read({
+    required String chatId,
+    required String messageId,
+  }) async {
+    final annotation = _map(
+      (await _open(chatId, messageId)).message['annotation'],
+    );
+    final rating = annotation['rating'];
+    return MessageRatingState(
+      rating: rating is num && (rating == 1 || rating == -1)
+          ? rating.toInt()
+          : null,
+      details: MessageRatingDetails._of(annotation),
+    );
+  }
+
+  /// Rates [messageId] in [chatId]: 1 for up, -1 for down. With [details]
+  /// (the rating sheet), they replace what was said before; without, a
+  /// changed thumb clears the reason and score given for the old one, as
+  /// the web client does.
   Future<void> rate({
     required String chatId,
     required String messageId,
     required int rating,
+    MessageRatingDetails? details,
   }) async {
     if (rating != 1 && rating != -1) {
       throw ArgumentError.value(rating, 'rating', 'must be 1 or -1');
     }
-    final raw = await _api.getChatRaw(chatId);
-    if (raw == null) throw StateError('no chat $chatId');
-    final chat = _map(raw['chat']);
-    final history = _map(chat['history']);
-    final messages = _map(history['messages']);
-    final original = messages[messageId];
-    if (original is! Map) throw StateError('no message $messageId');
-    final message = Map<String, dynamic>.from(original);
+    final score = details?.score;
+    if (score != null && !scoreFitsRating(score, rating)) {
+      throw ArgumentError.value(score, 'score', 'does not fit the thumb');
+    }
+    final (:raw, :chat, :history, :messages, :message) = await _open(
+      chatId,
+      messageId,
+    );
 
     final previous = _map(message['annotation']);
     final annotation = <String, dynamic>{
       ...previous,
       'rating': rating,
+      if (details != null) ...<String, dynamic>{
+        'reason': details.reason,
+        'comment': details.comment,
+        'details': <String, dynamic>{'rating': details.score},
+      }
       // A changed verdict clears the reason given for the old one.
-      if (previous['rating'] != rating) ...<String, dynamic>{
+      else if (previous['rating'] != rating) ...<String, dynamic>{
         'reason': null,
         'details': null,
       },
@@ -87,17 +157,83 @@ class MessageRating {
     }
 
     message['annotation'] = annotation;
+    await _save(chatId, chat, history, messages, messageId, message);
+
+    if (failure != null) Error.throwWithStackTrace(failure, failureTrace!);
+  }
+
+  /// Takes the rating off [messageId] in [chatId]: its evaluation is
+  /// deleted, then the message's thumb and what was said with it. Open
+  /// WebUI's client never removes a rating; this leaves the message as one
+  /// never rated. A delete the server refuses leaves both as they were.
+  Future<void> remove({
+    required String chatId,
+    required String messageId,
+  }) async {
+    final (raw: _, :chat, :history, :messages, :message) = await _open(
+      chatId,
+      messageId,
+    );
+    final feedbackId = message['feedbackId'];
+    if (feedbackId is String && feedbackId.isNotEmpty) {
+      // Already gone is as good as deleted.
+      await _api.deleteFeedback(feedbackId);
+    }
+    message
+      ..remove('annotation')
+      ..remove('feedbackId');
+    await _save(chatId, chat, history, messages, messageId, message);
+  }
+
+  Future<
+    ({
+      Map<String, dynamic> raw,
+      Map<String, dynamic> chat,
+      Map<String, dynamic> history,
+      Map<String, dynamic> messages,
+      Map<String, dynamic> message,
+    })
+  >
+  _open(String chatId, String messageId) async {
+    final raw = await _api.getChatRaw(chatId);
+    if (raw == null) throw StateError('no chat $chatId');
+    final chat = _map(raw['chat']);
+    final history = _map(chat['history']);
+    final messages = _map(history['messages']);
+    final original = messages[messageId];
+    if (original is! Map) throw StateError('no message $messageId');
+    return (
+      raw: raw,
+      chat: chat,
+      history: history,
+      messages: messages,
+      message: Map<String, dynamic>.from(original),
+    );
+  }
+
+  /// Writes [message] back into the chat, in the tree and in the flat list
+  /// older clients read, kept in step with it.
+  Future<void> _save(
+    String chatId,
+    Map<String, dynamic> chat,
+    Map<String, dynamic> history,
+    Map<String, dynamic> messages,
+    String messageId,
+    Map<String, dynamic> message,
+  ) async {
     messages[messageId] = message;
     history['messages'] = messages;
     chat['history'] = history;
-    // The flat list older clients read, kept in step with the tree.
     if (chat['messages'] case final List<dynamic> flat) {
       chat['messages'] = <Object?>[
         for (final entry in flat)
           if (entry is Map && entry['id'] == messageId)
             <String, dynamic>{
-              ...Map<String, dynamic>.from(entry),
-              'annotation': annotation,
+              for (final field in Map<String, dynamic>.from(entry).entries)
+                if (field.key != 'annotation' && field.key != 'feedbackId')
+                  field.key: field.value,
+              if (message['annotation'] != null)
+                'annotation': message['annotation'],
               if (message['feedbackId'] != null)
                 'feedbackId': message['feedbackId'],
             }
@@ -106,8 +242,6 @@ class MessageRating {
       ];
     }
     await _api.updateChatRaw(chatId, chat);
-
-    if (failure != null) Error.throwWithStackTrace(failure, failureTrace!);
   }
 
   /// The other answers to the same question, which the leaderboard counts

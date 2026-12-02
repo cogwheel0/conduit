@@ -580,7 +580,8 @@ abstract final class ConduitMethods {
   /// `turn.delta` events, so a long reply is not a long RPC.
   static const String turnsSend = 'turns.send';
 
-  /// Stops generation for a chat, keeping whatever has arrived.
+  /// Stops generation for a chat, keeping whatever has arrived; or, with a
+  /// message id, one answer of a Compare Models turn.
   static const String turnsStop = 'turns.stop';
 
   /// Runs the turn again, replacing one assistant answer.
@@ -603,6 +604,14 @@ abstract final class ConduitMethods {
   /// evaluation record plus the thumb on the message. Gated on
   /// `capabilities.messageRating`.
   static const String turnsRate = 'turns.rate';
+
+  /// Takes an answer's rating off: its evaluation record and the thumb on
+  /// the message, with what was said with it.
+  static const String turnsUnrate = 'turns.unrate';
+
+  /// An answer's rating as the server holds it now: the thumb, score,
+  /// reason and comment (the rating sheet opens on it).
+  static const String turnsFeedback = 'turns.feedback';
 
   /// Merge Responses: the answers of a Compare Models turn merged into one,
   /// saved on the answer shown; or stops the merge running. The text

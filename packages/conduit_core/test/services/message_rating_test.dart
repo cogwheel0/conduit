@@ -126,6 +126,154 @@ void main() {
     expect((message['annotation'] as Map)['rating'], 1);
   });
 
+  group('the full rating', () {
+    Map<String, dynamic> savedAnswer() =>
+        ((savedChat['history'] as Map)['messages'] as Map)['a2']
+            as Map<String, dynamic>;
+
+    test('a score, a reason and a comment are saved with the thumb, on the '
+        'message and in the evaluation', () async {
+      when(() => api.getChatRaw('c1')).thenAnswer((_) async => _chat());
+      Map<String, dynamic>? filed;
+      when(() => api.createFeedback(any())).thenAnswer((call) async {
+        filed = call.positionalArguments.single as Map<String, dynamic>;
+        return <String, dynamic>{'id': 'fb1'};
+      });
+
+      await MessageRating(api).rate(
+        chatId: 'c1',
+        messageId: 'a2',
+        rating: 1,
+        details: const MessageRatingDetails(
+          score: 8,
+          reason: 'thorough_explanation',
+          comment: 'Clear steps',
+        ),
+      );
+
+      final annotation = savedAnswer()['annotation'] as Map;
+      expect(annotation['rating'], 1);
+      expect(annotation['reason'], 'thorough_explanation');
+      expect(annotation['comment'], 'Clear steps');
+      expect(annotation['details'], {'rating': 8});
+      final data = filed!['data'] as Map<String, dynamic>;
+      expect(data['reason'], 'thorough_explanation');
+      expect(data['comment'], 'Clear steps');
+      expect(data['details'], {'rating': 8});
+    });
+
+    test("a score outside the thumb's half is refused before anything is "
+        'read or saved', () async {
+      var read = false;
+      when(() => api.getChatRaw('c1')).thenAnswer((_) async {
+        read = true;
+        return _chat();
+      });
+
+      await expectLater(
+        MessageRating(api).rate(
+          chatId: 'c1',
+          messageId: 'a2',
+          rating: -1,
+          details: const MessageRatingDetails(score: 7),
+        ),
+        throwsArgumentError,
+      );
+      expect(read, isFalse);
+    });
+
+    test('reads back what was saved', () async {
+      when(() => api.getChatRaw('c1')).thenAnswer(
+        (_) async => _chat(
+          answerExtra: {
+            'feedbackId': 'fb1',
+            'annotation': {
+              'rating': -1,
+              'reason': 'too_verbose',
+              'comment': 'Shorter, please',
+              'details': {'rating': 3},
+            },
+          },
+        ),
+      );
+
+      final saved = await MessageRating(api)
+          .read(chatId: 'c1', messageId: 'a2');
+
+      expect(saved.rating, -1);
+      expect(saved.details.score, 3);
+      expect(saved.details.reason, 'too_verbose');
+      expect(saved.details.comment, 'Shorter, please');
+    });
+
+    test('an unrated answer reads as nothing saved', () async {
+      when(() => api.getChatRaw('c1')).thenAnswer((_) async => _chat());
+
+      final saved = await MessageRating(api)
+          .read(chatId: 'c1', messageId: 'a2');
+
+      expect(saved.rating, isNull);
+      expect(saved.details.score, isNull);
+      expect(saved.details.reason, isNull);
+      expect(saved.details.comment, isNull);
+    });
+
+    test('removing the rating deletes its evaluation and clears the '
+        'message, in the tree and the flat list', () async {
+      final deleted = <String>[];
+      when(() => api.getChatRaw('c1')).thenAnswer(
+        (_) async => _chat(
+          answerExtra: {
+            'feedbackId': 'fb1',
+            'annotation': {
+              'rating': 1,
+              'details': {'rating': 9},
+            },
+          },
+        ),
+      );
+      when(() => api.deleteFeedback(any())).thenAnswer((call) async {
+        deleted.add(call.positionalArguments.single as String);
+        return true;
+      });
+
+      await MessageRating(api).remove(chatId: 'c1', messageId: 'a2');
+
+      expect(deleted, ['fb1']);
+      expect(savedAnswer().containsKey('annotation'), isFalse);
+      expect(savedAnswer().containsKey('feedbackId'), isFalse);
+      final flat = (savedChat['messages'] as List).last as Map;
+      expect(flat.containsKey('annotation'), isFalse);
+      expect(flat.containsKey('feedbackId'), isFalse);
+    });
+
+    test(
+      'a refused delete leaves the rating on the message as it was',
+      () async {
+        var chatSaved = false;
+        when(() => api.updateChatRaw(any(), any())).thenAnswer((_) async {
+          chatSaved = true;
+          return <String, dynamic>{};
+        });
+        when(() => api.getChatRaw('c1')).thenAnswer(
+          (_) async => _chat(
+            answerExtra: {
+              'feedbackId': 'fb1',
+              'annotation': {'rating': 1},
+            },
+          ),
+        );
+        when(() => api.deleteFeedback(any())).thenThrow(StateError('refused'));
+
+        await expectLater(
+          MessageRating(api).remove(chatId: 'c1', messageId: 'a2'),
+          throwsStateError,
+        );
+        expect(chatSaved, isFalse);
+      },
+    );
+  });
+
   test('only up or down', () {
     expect(
       MessageRating(api).rate(chatId: 'c1', messageId: 'a2', rating: 5),

@@ -8950,6 +8950,55 @@ void main() {
       check(api.requests).isEmpty();
     });
 
+    test('admits any number of models: three answers, one column each, in '
+        'ONE completion op', () async {
+      final (:api, :socket, :container) = await open();
+
+      final handles = await durableCompareSend(
+        container,
+        'compare these',
+        null,
+        models: const [duplicate, duplicate, duplicate],
+      );
+
+      check(handles).length.equals(3);
+      final assistants =
+          (await db.messagesDao.getForChat(chatId))
+              .where((row) => row.role == 'assistant')
+              .toList()
+            ..sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
+      check(
+        assistants.map(
+          (row) =>
+              (jsonDecode(row.payload) as Map<String, dynamic>)['modelIdx'],
+        ),
+      ).deepEquals([0, 1, 2]);
+      final ops = await db.outboxDao.pendingForChat(chatId);
+      check(ops.where((op) => op.kind == 'requestCompletion')).length.equals(1);
+      check(
+        completionOf(ops).comparison!.slots
+            .map((slot) => slot.assistantMessageId),
+      ).deepEquals([for (final handle in handles) handle.assistantMessageId]);
+    });
+
+    test('refuses one model alone, writing nothing', () async {
+      final (:api, :socket, :container) = await open();
+
+      await check(
+        durableCompareSend(
+          container,
+          'compare these',
+          null,
+          models: const [duplicate],
+        ),
+      ).throws<ComparisonAdmissionException>(
+        (it) => it
+            .has((e) => e.reason, 'reason')
+            .equals(ComparisonAdmissionFailure.wrongModelCount),
+      );
+      check(await db.messagesDao.getForChat(chatId)).isEmpty();
+    });
+
     test('replay sends ONE request that names every answer and binds each '
         'task to its own message', () async {
       final (:api, :socket, :container) = await open();

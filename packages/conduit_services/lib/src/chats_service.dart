@@ -751,6 +751,7 @@ final class ChatsService {
         share: offered.share,
         saveTemporary: offered.saveTemporary,
         compare: offered.compare,
+        stopAnswer: offered.stopAnswer,
         hermesWork: hermesWork,
         hermesContext: hermesContext,
       );

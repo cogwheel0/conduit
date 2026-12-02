@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.87.0",
+  "protocolVersion": "1.89.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -1020,6 +1020,16 @@
       "name": "turns.rate",
       "params": "RateTurn",
       "result": "RatedResult"
+    },
+    {
+      "name": "turns.unrate",
+      "params": "AnswerRef",
+      "result": "RatedResult"
+    },
+    {
+      "name": "turns.feedback",
+      "params": "AnswerRef",
+      "result": "TurnFeedback"
     },
     {
       "name": "turns.merge",
