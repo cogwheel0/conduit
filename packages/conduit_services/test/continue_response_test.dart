@@ -334,6 +334,36 @@ void main() {
     check((await shownAnswer()).content).equals('A day.');
   });
 
+  test("a Stop sent under the chat's new id while it prepares keeps the "
+      'request from going out', () async {
+    await signIn();
+    await answeredChat();
+    final hold = await holdModelList();
+    final continuing = check(turns.continueAnswer(ref)).throws<RpcError>(
+      (it) => it.has((e) => e.args['reason'], 'reason').equals('stopped'),
+    );
+    await owui.modelsAsked.future;
+
+    // The chat's id moves meanwhile, as a `local:` chat's does once stored.
+    const movedId = 'chat-glaze-moved';
+    final engine = runtime.container.read(syncEngineProvider.notifier);
+    final remapped = engine.remapEvents.first;
+    await engine.remapperForTesting!.remapChat(
+      localId: chatId,
+      serverId: movedId,
+      serverCreatedAt: 1764000000,
+      serverUpdatedAt: 1764000001,
+    );
+    await remapped;
+    await pumpEventQueue();
+
+    final stopping = turns.stop(movedId);
+    hold.complete();
+    await stopping;
+    await continuing;
+    check(owui.chats.completions).isEmpty();
+  });
+
   test('a Stop naming the answer while it prepares leaves another turn in '
       'the chat running', () async {
     await signIn();

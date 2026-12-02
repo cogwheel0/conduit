@@ -1181,7 +1181,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
       );
     }
     final ask = _ContinueAsk(request.messageId);
-    final asked = <String>{request.chatId};
     _continueAsks[request.chatId] = ask;
     void requireGoing() {
       if (ask.stopped) {
@@ -1203,7 +1202,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
             debugMessage: 'that chat is already generating',
           );
         }
-        asked.add(request.chatId);
         _continueAsks[request.chatId] = ask;
       }
       _refuseTemporary(request.chatId);
@@ -1270,9 +1268,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         _release(session);
       }
     } finally {
-      for (final id in asked) {
-        if (identical(_continueAsks[id], ask)) _continueAsks.remove(id);
-      }
+      _continueAsks.removeWhere((_, value) => identical(value, ask));
     }
   }
 
@@ -4902,6 +4898,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   void _followRemap(String fromId, String toId) {
     _chatPrompts?.remap(fromId, toId);
+    // A continuation preparing in the chat: a Stop under the new id finds it.
+    if (_continueAsks.remove(fromId) case final ask?) {
+      _continueAsks[toId] = ask;
+    }
     for (final session in _sessions) {
       if (session.turn case final turn? when turn.chatId == fromId) {
         turn.chatId = toId;
