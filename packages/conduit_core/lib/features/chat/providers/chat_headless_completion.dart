@@ -115,7 +115,10 @@ Future<void> runQueuedCompletion(
   final selectedFilterIds = filterIds;
 
   // Rebuild the conversation history LIVE from the loaded rows (§3.iii).
-  final List<ChatMessage> messages = ref.read(chatMessagesProvider);
+  final List<ChatMessage> messages = messagesThroughAnswers(
+    ref.read(chatMessagesProvider),
+    {assistantMessageId},
+  );
   final isTemporary =
       isTemporaryChat(activeConversation.id) ||
       ref.read(temporaryChatEnabledProvider);
@@ -412,6 +415,17 @@ Future<void> runQueuedCompletion(
 /// No second streaming implementation; the rich-field accumulation lives on the
 /// server. [messages] is the target chat's history (DB-derived), NOT
 /// `chatMessagesProvider` (which holds whatever chat the user is viewing).
+/// [shown], a branch as the chat shows it, up to the last of [answerIds]:
+/// a queued turn's request ends at its own question, whatever was sent
+/// after it on that branch. Unchanged when none of them is there.
+List<ChatMessage> messagesThroughAnswers(
+  List<ChatMessage> shown,
+  Set<String> answerIds,
+) {
+  final at = shown.lastIndexWhere((m) => answerIds.contains(m.id));
+  return at < 0 ? shown : shown.sublist(0, at + 1);
+}
+
 Future<void> runHeadlessCompletion(
   dynamic ref, {
   required String chatId,
@@ -968,9 +982,12 @@ Future<Never> _settleRefusedOpenWebUiCompletion(
     // The message this turn follows is gone from the server: the chat is
     // read again, so it shows what the server keeps. Not once another
     // account or server is in charge: the engine would ask it for this one's
-    // chat.
+    // chat. Nor for a copy with no history (Open WebUI refuses every turn
+    // there): it would show none of this turn.
     try {
-      if (openWebUiCompletionContextIsCurrent(ref, owner)) {
+      if (openWebUiCompletionContextIsCurrent(ref, owner) &&
+          await owner.database?.chatsDao.storedCopyHasHistory(owner.chatId) ==
+              true) {
         await (ref.read(syncEngineProvider.notifier) as SyncEngine).pullChatNow(
           owner.chatId,
         );

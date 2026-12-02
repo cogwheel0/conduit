@@ -1427,6 +1427,7 @@ Future<void> _seedChat(
   String assistantContent = '',
   Map<String, dynamic>? storedParams,
   bool viaTether = false,
+  bool withHistory = false,
 }) async {
   await db
       .into(db.chats)
@@ -1437,6 +1438,15 @@ Future<void> _seedChat(
           createdAt: 1,
           updatedAt: 1,
           bodySynced: const Value(true),
+          blobMeta: withHistory
+              ? Value(
+                  jsonEncode(<String, dynamic>{
+                    'blobHadHistory': true,
+                    'historyHadMessages': true,
+                    'historyHadCurrentId': true,
+                  }),
+                )
+              : const Value.absent(),
           rawExtra: storedParams == null
               ? const Value.absent()
               : Value(jsonEncode(<String, dynamic>{'params': storedParams})),
@@ -2654,6 +2664,140 @@ void main() {
         .equals(false);
   });
 
+  test('a queued turn kept beside the branch the chat shows sends its own '
+      'question and history, and the chat keeps showing that branch', () async {
+    const chatId = 'branch-chat';
+    // q1 → a1 → q2 → a2 is shown; the queued turn qq → qa follows a1.
+    final rows = <(String, String, String?, String)>[
+      ('q1', 'user', null, 'Sow the basil?'),
+      ('a1', 'assistant', 'q1', 'Thinly.'),
+      ('q2', 'user', 'a1', 'And the mint, on the shown branch?'),
+      ('a2', 'assistant', 'q2', 'In a pot.'),
+      ('qq', 'user', 'a1', 'And the sage, queued here?'),
+      ('qa', 'assistant', 'qq', ''),
+    ];
+    await db
+        .into(db.chats)
+        .insert(
+          ChatsCompanion.insert(
+            id: chatId,
+            title: 'Herbs',
+            createdAt: 1,
+            updatedAt: 1,
+            bodySynced: const Value(true),
+            currentMessageId: const Value('a2'),
+            blobMeta: Value(
+              jsonEncode(<String, dynamic>{
+                'blobHadHistory': true,
+                'historyHadMessages': true,
+                'historyHadCurrentId': true,
+              }),
+            ),
+          ),
+        );
+    for (final (index, (id, role, parent, content)) in rows.indexed) {
+      await db
+          .into(db.messages)
+          .insert(
+            MessagesCompanion.insert(
+              id: id,
+              chatId: chatId,
+              parentId: Value(parent),
+              role: role,
+              content: content,
+              model: Value(role == 'assistant' ? 'model-1' : null),
+              createdAt: index + 1,
+              orderIndex: index,
+              payload: jsonEncode(<String, dynamic>{
+                'id': id,
+                'role': role,
+                'parentId': parent,
+                'childrenIds': [
+                  for (final (child, _, childParent, _) in rows)
+                    if (childParent == id) child,
+                ],
+                'content': content,
+                if (role == 'assistant') 'model': 'model-1',
+                'timestamp': index + 1,
+                if (id == 'qa') 'isStreaming': true,
+              }),
+            ),
+          );
+    }
+    final api = _GatedCompletionApi(Completer<void>()..complete());
+    final onScreen = <ChatMessage>[_user('other-user', 'Another chat')];
+    final container = _container(
+      db: db,
+      active: _conversation(
+        'another-chat',
+        onScreen,
+        ChatStorageKind.openWebUi,
+      ),
+      messages: onScreen,
+      api: api,
+      syncEngine: _PersistingSyncEngine(db, api),
+    );
+    addTearDown(container.dispose);
+    final runnerProvider = Provider<RequestCompletionRunner>(
+      (ref) => ChatRequestCompletionRunner(ref),
+    );
+
+    await container
+        .read(runnerProvider)
+        .run(
+          chatId: chatId,
+          payload: const RequestCompletionPayload(
+            assistantMessageId: 'qa',
+            model: 'model-1',
+          ).toJson(),
+        );
+
+    check(api.completionCalls).equals(1);
+    check(api.submittedUserMessage?['id']).equals('qq');
+    check(api.submittedUserMessage?['parentId']).equals('a1');
+    check(api.submittedUserMessage?['content'])
+        .equals('And the sage, queued here?');
+    check((await db.chatsDao.getChat(chatId))!.currentMessageId).equals('a2');
+  });
+
+  test('an earlier queued turn in the open chat sends its own question, not '
+      'one sent after it', () async {
+    const chatId = 'chained-chat';
+    const assistantId = 'first-answer';
+    await _seedChat(db, chatId, assistantId: assistantId);
+    final api = _GatedCompletionApi(Completer<void>()..complete());
+    final messages = <ChatMessage>[
+      _user('first-question', 'Sow the basil?'),
+      _streamingAssistant(assistantId, ''),
+      _user('second-question', 'And the mint?'),
+      _streamingAssistant('second-answer', '').copyWith(isStreaming: false),
+    ];
+    final container = _container(
+      db: db,
+      active: _conversation(chatId, messages, ChatStorageKind.openWebUi),
+      messages: messages,
+      api: api,
+      syncEngine: _PersistingSyncEngine(db, api),
+    );
+    addTearDown(container.dispose);
+    final runnerProvider = Provider<RequestCompletionRunner>(
+      (ref) => ChatRequestCompletionRunner(ref),
+    );
+
+    await container
+        .read(runnerProvider)
+        .run(
+          chatId: chatId,
+          payload: const RequestCompletionPayload(
+            assistantMessageId: assistantId,
+            model: 'model-1',
+          ).toJson(),
+        );
+
+    check(api.completionCalls).equals(1);
+    check(api.submittedUserMessage?['id']).equals('first-question');
+  });
+
   test('completion runner preserves voice mode for a live request', () async {
     const chatId = 'voice-live-chat';
     const assistantId = 'voice-live-assistant';
@@ -2953,7 +3097,7 @@ void main() {
         'chat again, and its failure shows no exception text', () async {
       // Open WebUI answers 409 when the message a turn follows was deleted
       // meanwhile, from another window or device.
-      await _seedChat(db, chatId, assistantId: assistantId);
+      await _seedChat(db, chatId, assistantId: assistantId, withHistory: true);
       final api = _GatedCompletionApi(Completer<void>())
         ..onSend = () => throw const ChatCompletionHttpException(
           409,
@@ -3010,9 +3154,51 @@ void main() {
         ..has((d) => d.parentGone, 'parentGone').isTrue();
     });
 
+    test('a 409 in a chat whose copy has no history leaves the turn shown '
+        'as it is, and reads nothing', () async {
+      // Such a copy (only a top-level messages list) shows none of this
+      // device's rows; Open WebUI refuses every turn there.
+      await _seedChat(db, chatId, assistantId: assistantId);
+      final api = _GatedCompletionApi(Completer<void>())
+        ..onSend = () => throw const ChatCompletionHttpException(
+          409,
+          'Parent message no longer exists.',
+        );
+      final syncEngine = _PersistingSyncEngine(db, api, landResponse: false);
+      final messages = <ChatMessage>[
+        _user('legacy-user', 'Ask in a chat from another client'),
+        _streamingAssistant(assistantId, ''),
+      ];
+      final container = _container(
+        db: db,
+        active: _conversation(chatId, messages, ChatStorageKind.openWebUi),
+        messages: messages,
+        api: api,
+        syncEngine: syncEngine,
+      );
+      addTearDown(container.dispose);
+
+      await check(
+        runQueuedCompletion(
+          container,
+          chatId: chatId,
+          assistantMessageId: assistantId,
+          model: 'model-1',
+        ),
+      ).throws<SyncTerminalException>();
+
+      check(syncEngine.pulls).equals(0);
+      check([for (final m in container.read(chatMessagesProvider)) m.id])
+          .deepEquals(['legacy-user', assistantId]);
+      check(container.read(chatMessagesProvider).last)
+        ..has((m) => m.isStreaming, 'isStreaming').isFalse()
+        ..has((m) => m.error, 'error').isNull();
+      check(await db.messagesDao.getMessage(chatId, assistantId)).isNotNull();
+    });
+
     test('a 409 whose account was switched while its refusal was stored asks '
         'the new server nothing', () async {
-      await _seedChat(db, chatId, assistantId: assistantId);
+      await _seedChat(db, chatId, assistantId: assistantId, withHistory: true);
       final sent = Completer<void>();
       final api = _GatedCompletionApi(Completer<void>())
         ..onSend = () {

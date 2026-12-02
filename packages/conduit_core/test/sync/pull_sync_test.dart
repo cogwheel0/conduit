@@ -7,7 +7,11 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/composer_drafts_dao.dart'
     show ComposerDraftsDao;
 import 'package:conduit_core/database/daos/outbox_dao.dart'
-    show OutboxKind, RequestCompletionPayload, kDeleteMessagesIdsKey;
+    show
+        OutboxKind,
+        OutboxStatus,
+        RequestCompletionPayload,
+        kDeleteMessagesIdsKey;
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart'
     show
@@ -973,6 +977,62 @@ void main() {
           'chat': 'Half a thought, then more',
           ComposerDraftsDao.recoveredChatScope: 'And the basil?',
         });
+      });
+
+      test('a copy with $shape read while the turn is being sent keeps that '
+          'turn; refused, the next pull keeps its words', () async {
+        Map<String, dynamic> blob() => {
+          'title': 'Title chat-1',
+          'models': ['llama3'],
+          'messages': [
+            {'id': 'old-q', 'role': 'user', 'content': 'kept list question'},
+          ],
+          'history': ?history,
+        };
+        server.seedChat(
+          id: 'chat-1',
+          blob: blob(),
+          createdAt: 100,
+          updatedAt: 150,
+        );
+        await pull.pullChat('chat-1');
+        await queueTurn('old-q');
+        final op = (await db.select(db.outboxOps).get()).single;
+        await (db.update(
+          db.outboxOps,
+        )..where((t) => t.seq.equals(op.seq))).write(
+          const OutboxOpsCompanion(status: Value(OutboxStatus.inFlight)),
+        );
+        // The server refused it (its parent is no message there) and the
+        // chat is read again while the request is still the drainer's.
+        server.seedChat(
+          id: 'chat-1',
+          blob: blob(),
+          createdAt: 100,
+          updatedAt: 160,
+        );
+        await pull.pullChat('chat-1');
+
+        Future<List<String>> stored() async => [
+          for (final m in await db.messagesDao.getForChat('chat-1')) m.id,
+        ];
+        check(await stored()).deepEquals(['qq', 'qa']);
+        check(await db.select(db.outboxOps).get()).length.equals(1);
+        check(await db.composerDraftsDao.readRecovered('chat-1')).isNull();
+
+        // Refused: parked, its Remove offered; the next pull settles it.
+        await db.outboxDao.markParked(op.seq, error: 'staleParent');
+        server.seedChat(
+          id: 'chat-1',
+          blob: blob(),
+          createdAt: 100,
+          updatedAt: 170,
+        );
+        await pull.pullChat('chat-1');
+
+        check(await db.select(db.outboxOps).get()).isEmpty();
+        check(await db.composerDraftsDao.readRecovered('chat-1'))
+            .equals('And the basil?');
       });
     }
 

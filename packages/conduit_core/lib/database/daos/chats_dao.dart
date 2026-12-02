@@ -1005,7 +1005,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     if (!server.blobHadHistory ||
         !server.historyHadMessages ||
         server.historyExtra.containsKey('messages')) {
-      return server;
+      return _withTurnsInFlight(server);
     }
     final chatId = server.chat.id;
     final ops =
@@ -1120,6 +1120,52 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       historyExtra: current == c.currentMessageId
           ? server.historyExtra
           : ({...server.historyExtra}..remove('currentId')),
+    );
+  }
+
+  /// [server], a copy that cannot keep a turn, with the stored rows of each
+  /// turn whose request is being sent, as they are: the drainer owns that
+  /// request, and once it settles the next pull keeps or settles the turn.
+  Future<ChatRows> _withTurnsInFlight(ChatRows server) async {
+    final chatId = server.chat.id;
+    final ops =
+        await (select(_outboxDao.outboxOps)..where(
+              (t) =>
+                  t.chatId.equals(chatId) &
+                  t.kind.equals(OutboxKind.requestCompletion.name) &
+                  t.status.equals(OutboxStatus.inFlight),
+            ))
+            .get();
+    final have = {for (final m in server.messages) m.id};
+    final kept = <MessageRow>[];
+    for (final op in ops) {
+      for (final answerId in _requestCompletionAssistantIds(op.payload)) {
+        final answer = await attachedDatabase.messagesDao.getMessage(
+          chatId,
+          answerId,
+        );
+        if (answer == null || !have.add(answer.id)) continue;
+        final questionId = answer.parentId;
+        final question = questionId == null
+            ? null
+            : await attachedDatabase.messagesDao.getMessage(chatId, questionId);
+        if (question != null && have.add(question.id)) kept.add(question);
+        kept.add(answer);
+      }
+    }
+    final row = kept.isEmpty ? null : await getChat(chatId);
+    if (row == null) return server;
+    return ChatRows(
+      chat: server.chat,
+      messages: [...server.messages, ...chatRowsFromDb(row, kept).messages],
+      unmappableMessages: server.unmappableMessages,
+      unmappableMessageOrder: server.unmappableMessageOrder,
+      blobHadTitle: server.blobHadTitle,
+      blobTitleValue: server.blobTitleValue,
+      blobHadHistory: server.blobHadHistory,
+      historyHadMessages: server.historyHadMessages,
+      historyHadCurrentId: server.historyHadCurrentId,
+      historyExtra: server.historyExtra,
     );
   }
 
@@ -2323,6 +2369,19 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         dirty: const Value(true),
       ),
     );
+  }
+
+  /// Whether chat [chatId]'s stored copy has a history its message rows are
+  /// kept in. One without (another client's, written with only the
+  /// top-level `messages` list) shows none of them.
+  Future<bool> storedCopyHasHistory(String chatId) async {
+    final chat = await getChat(chatId);
+    if (chat == null) return false;
+    final blobMeta = _decodeJsonObject(chat.blobMeta);
+    final extra = blobMeta['historyExtra'];
+    return blobMeta['blobHadHistory'] == true &&
+        blobMeta['historyHadMessages'] == true &&
+        !(extra is Map && extra.containsKey('messages'));
   }
 
   /// Whether [chat]'s stored history can take a message made current here:
