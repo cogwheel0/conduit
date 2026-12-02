@@ -9,10 +9,15 @@ import 'package:go_router/go_router.dart';
 
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
+import 'package:conduit_core/features/navigation/providers/sidebar_availability_provider.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show conversationsProvider;
+import 'package:flutter/foundation.dart' show kDebugMode;
 
 import 'package:conduit_core/sync/sync_engine.dart';
 
 import '../../../core/services/haptic_service.dart';
+import '../../../platform/native_screens.dart';
 import '../../../shared/services/navigation_service.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/ui_utils.dart';
@@ -589,10 +594,12 @@ class _SidebarPageState extends ConsumerState<SidebarPage>
       selectSidebarTab(context, ref, index);
     }
 
-    final sidebarTabStack = _SidebarTabStack(
-      tabs: tabs,
-      activeIndex: activeIndex,
-      showBottomNavigation: hasBottomNavigationBar,
+    final sidebarTabStack = _withHistoryHeader(
+      _SidebarTabStack(
+        tabs: tabs,
+        activeIndex: activeIndex,
+        showBottomNavigation: hasBottomNavigationBar,
+      ),
     );
 
     Widget withSyncProgress(Widget child) => Stack(
@@ -764,11 +771,13 @@ class _SlidingSidebarPage extends ConsumerWidget {
             tab.id == SidebarTabId.chats
                 // Notes, Terminal and Channels are Open WebUI features, so
                 // they lead only its history.
-                ? const SidebarHistoryHeaderScope(
-                    header: _SlidingSidebarDestinations(),
-                    child: ChatsDrawer(),
+                ? _withHistoryHeader(
+                    const ChatsDrawer(),
+                    const _SlidingSidebarDestinations(),
                   )
-                : const HermesSessionsTab(showBottomNavigationBar: false),
+                : _withHistoryHeader(
+                    const HermesSessionsTab(showBottomNavigationBar: false),
+                  ),
         ],
       ),
     );
@@ -931,6 +940,103 @@ class _SlidingSidebarPage extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// [child]'s histories under [header], and in debug iOS builds under the
+/// native placeholder's entry first, whatever the backend.
+Widget _withHistoryHeader(Widget child, [Widget? header]) {
+  final rows = [
+    if (kDebugMode && Platform.isIOS) const _NativePlaceholderEntry(),
+    ?header,
+  ];
+  if (rows.isEmpty) return child;
+  return SidebarHistoryHeaderScope(
+    header: rows.length == 1
+        ? rows.single
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: rows,
+          ),
+    child: child,
+  );
+}
+
+/// Debug builds only, on iOS: opens the native placeholder screen, which
+/// proves the way into a native screen and back
+/// (docs/internals/phone-protocol-host.md). Its label is debug text, not an
+/// app string.
+class _NativePlaceholderEntry extends ConsumerWidget {
+  const _NativePlaceholderEntry();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = context.conduitTheme;
+    final scaler = MediaQuery.textScalerOf(context);
+    return ChatStyleSidebarTile(
+      key: const ValueKey<String>('sidebar-native-placeholder'),
+      selected: false,
+      onTap: () => unawaited(_open(context, ref)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          minHeight: kConversationTileMinHeight,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: kSidebarRowHorizontalPadding,
+            vertical: Spacing.sm,
+          ),
+          child: Row(
+            children: [
+              SizedBox(
+                width: scaler.scale(_SidebarDestinationGlyph.extent),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Icon(
+                    Icons.construction_outlined,
+                    size: scaler.scale(_SidebarDestinationGlyph.symbolSize),
+                    color: theme.textSecondary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: _SidebarDestinationGlyph.gap),
+              Expanded(
+                child: Text(
+                  'Native placeholder (debug)',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: sidebarRowTitleLineStyle().copyWith(
+                    color: theme.textSecondary,
+                    fontWeight: FontWeight.w400,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _open(BuildContext context, WidgetRef ref) =>
+      NativeScreens.instance.present(
+        NativeScreen.placeholder,
+        resolveChat: (chatId) => context.mounted
+            ? handedBackChat(
+                chatId,
+                listed: ref.read(conversationsProvider).value ?? const [],
+                availability: ref.read(sidebarTabAvailabilityProvider),
+              )
+            : null,
+        openChat: (chat) => openSidebarConversation(context, ref, chat),
+        cannotOpen: () {
+          if (!context.mounted) return;
+          UiUtils.showMessage(
+            context,
+            AppLocalizations.of(context)!.errorMessage,
+            isError: true,
+          );
+        },
+      );
 }
 
 /// Notes, Terminal and Channels, scrolling at the top of the history the

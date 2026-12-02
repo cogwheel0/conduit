@@ -30,6 +30,9 @@
     /// Nil until a list has loaded.
     @Published private(set) var chats: [ChatSummary]?
     @Published private(set) var failure: ErrorCode?
+    /// Hermes is the only backend (the core's sidebar rule): the app shows
+    /// no chat list, so a listed chat has nowhere to open (`handedBackChat`).
+    @Published private(set) var hermesOnly = false
     @Published private(set) var palette = ConduitPalette.named(nil)
     @Published private(set) var strings = ConduitStrings(languageTag: nil)
 
@@ -46,16 +49,28 @@
     private func take(_ event: HostConnectionEvent) {
       guard let connection else { return }
       state = connection.state
-      // A new session: whatever was shown is fetched again.
-      if case .connected = event { Task { await self.load() } }
+      switch event {
+      // A new session: whatever was shown is fetched again. Session-wide
+      // events reach every session unasked.
+      case .connected, .event(_, .success(.capabilitiesChanged)),
+        .event(_, .success(.chatsChanged)):
+        Task { await self.load() }
+      default:
+        break
+      }
     }
 
-    /// The app's palette and language, then the chats. Only the latest load
-    /// is shown.
+    /// What the app offers, its palette and language, then the chats. Only
+    /// the latest load is shown.
     func load() async {
       guard let connection else { return }
       loads += 1
       let load = loads
+      if let capabilities = try? await connection.call(Methods.SystemCapabilities.self),
+        load == loads
+      {
+        hermesOnly = capabilities.hermesOnly
+      }
       if let app = try? await connection.call(Methods.SettingsGetApp.self), load == loads {
         palette = ConduitPalette.named(app.themePaletteId)
         strings = ConduitStrings(languageTag: app.localeCode)
@@ -121,8 +136,15 @@
           }
         }
         .listRowBackground(model.palette.color(.card))
-        Section("Chats") {
+        Section {
           chatRows
+        } header: {
+          Text("Chats")
+        } footer: {
+          if model.hermesOnly {
+            Text("Hermes-only: the app shows no chat list, so these do not open in it.")
+              .foregroundStyle(model.palette.color(.textSecondaryTone))
+          }
         }
         .listRowBackground(model.palette.color(.card))
       }
@@ -137,15 +159,19 @@
     private var chatRows: some View {
       if let failure = model.failure {
         Text("\(model.strings.failedToLoadChats) (\(NativePlaceholderModel.name(failure)))")
-          .foregroundStyle(model.palette.color(.destructive))
+          .foregroundStyle(model.palette.color(.statusError60))
         Button(model.strings.retry) { Task { await model.load() } }
       } else if let chats = model.chats {
         if chats.isEmpty {
           Text(model.strings.noResults)
-            .foregroundStyle(model.palette.color(.mutedForeground))
+            .foregroundStyle(model.palette.color(.textSecondaryTone))
         }
         ForEach(Array(chats.enumerated()), id: \.offset) { _, chat in
           Button(chat.title.isEmpty ? "Untitled" : chat.title) { openChat(chat.id) }
+            .disabled(model.hermesOnly)
+            .foregroundStyle(
+              model.hermesOnly
+                ? model.palette.color(.textSecondaryTone) : model.palette.color(.foreground))
         }
       } else {
         ProgressView()

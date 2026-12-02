@@ -194,10 +194,14 @@ again takes the cover away, and only then does `present` complete, so
 Flutter acts on a screen already gone.
 
 A screen hands work back to Flutter as the answer to `present`, not through
-a second router: "open this chat" goes back, and Flutter opens the chat the
-way the screen that opened the native one opens a listed chat. A chat no
-longer in the app's list once the screen is gone (deleted, or another
-account's after a switch) does not open, and the opener says so.
+a second router: "open this chat" goes back, and Flutter opens the chat as
+the sidebar's Chats list does. That list is `chats.list`'s: the account's
+chats (Open WebUI or LibreChat) and the device's Direct and Apple ones, which
+it opens alike. Hermes sessions are not in it. The core's `handedBackChat`
+decides: while Hermes is the only backend there is no Chats list, so no
+listed chat opens (a native screen shows that from `Capabilities.hermesOnly`),
+and a chat deleted or left with another account while the screen was up no
+longer opens either; Flutter says so.
 
 While the cover is up, Flutter's view is out of the window: Flutter draws
 nothing, and its lifecycle leaves `resumed` although the app is in front.

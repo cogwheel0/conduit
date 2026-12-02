@@ -19,7 +19,8 @@ sealed class NativeScreenOutcome {
   const NativeScreenOutcome();
 }
 
-/// It was not shown: this build or platform has none, or another is up.
+/// It was not shown: this build or platform has none, or another native
+/// screen is up (one at a time; the two are not told apart).
 final class NativeScreenUnavailable extends NativeScreenOutcome {
   const NativeScreenUnavailable();
 }
@@ -50,24 +51,21 @@ class NativeScreens {
 
   /// Shows [screen] and completes once it has gone, saying how.
   ///
-  /// A chat the screen picks opens through [openChat], the opener's own way
-  /// of opening a chat it lists, when [listedChats] (read once the screen has
-  /// gone) still has it: an id is found as `chats.get` finds it, the first
-  /// listed with it. One no longer listed, deleted or left behind by an
-  /// account change while the screen was up, goes to [chatGone] instead.
+  /// A chat the screen picks is looked up by [resolveChat] once the screen
+  /// has gone (the core's `handedBackChat`), and opens through [openChat];
+  /// one that cannot open here goes to [cannotOpen].
   Future<NativeScreenOutcome> present(
     NativeScreen screen, {
-    required Iterable<Conversation> Function() listedChats,
+    required Conversation? Function(String chatId) resolveChat,
     required Future<void> Function(Conversation chat) openChat,
-    required void Function() chatGone,
+    required void Function() cannotOpen,
   }) async {
     final outcome = await _show(screen);
     if (outcome case NativeScreenOpensChat(:final chatId)) {
-      final chat = listedChats().where((chat) => chat.id == chatId).firstOrNull;
-      if (chat == null) {
-        chatGone();
-      } else {
+      if (resolveChat(chatId) case final chat?) {
         await openChat(chat);
+      } else {
+        cannotOpen();
       }
     }
     return outcome;

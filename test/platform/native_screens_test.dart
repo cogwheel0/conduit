@@ -36,9 +36,10 @@ void main() {
 
   Future<NativeScreenOutcome> present() => NativeScreens(api: api).present(
     NativeScreen.placeholder,
-    listedChats: () => listed,
+    // As the core's handedBackChat finds it, asked once the screen is gone.
+    resolveChat: (id) => listed.where((chat) => chat.id == id).firstOrNull,
     openChat: (chat) async => opened.add(chat.id),
-    chatGone: () => gone++,
+    cannotOpen: () => gone++,
   );
 
   void answer(PlatformNativeScreenExit exit, {String? chatId}) {
@@ -64,7 +65,7 @@ void main() {
     check(gone).equals(0);
   });
 
-  test('a chat no longer listed once the screen has gone opens nothing '
+  test('a chat that cannot open once the screen has gone opens nothing '
       'and says so', () async {
     when(() => api.present(any())).thenAnswer((_) async {
       // Deleted elsewhere while the native screen was up.
