@@ -211,23 +211,30 @@ Future<String> cloneSharedChatOnServer(dynamic ref, String shareId) async {
 
 /// [SharedChatRead.storedWords] from a share's raw chat, read as the
 /// parser reads it: its history's messages, or the flat list only when the
-/// chat has no history at all.
+/// chat has no history at all, its entries named as the parser names them
+/// ([ChatBlobMapper.listEntryIds]).
 Map<String, String?> _sharedStoredWords(Map<String, dynamic> raw) {
+  String? words(Object? message) => message is! Map
+      ? null
+      : message['role'] == 'assistant'
+      ? editableAnswerText(Map<String, dynamic>.from(message))
+      : (message['content'] is String ? message['content'] as String : null);
   final chat = raw['chat'];
   final history = chat is Map ? chat['history'] : null;
-  final kept = history is Map ? history['messages'] : null;
-  final Iterable<Object?> messages = history != null
-      ? (kept is Map ? kept.values : const <Object?>[])
-      : (chat is Map && chat['messages'] is List
-            ? chat['messages'] as List
-            : const <Object?>[]);
+  if (history != null) {
+    final kept = history is Map ? history['messages'] : null;
+    return <String, String?>{
+      if (kept is Map)
+        for (final message in kept.values)
+          if (message is Map && message['id'] is String)
+            message['id'] as String: words(message),
+    };
+  }
+  final list = chat is Map && chat['messages'] is List
+      ? chat['messages'] as List
+      : const <Object?>[];
+  final ids = ChatBlobMapper.listEntryIds((raw['id'] ?? '').toString(), list);
   return <String, String?>{
-    for (final message in messages)
-      if (message is Map && message['id'] is String)
-        message['id'] as String: message['role'] == 'assistant'
-            ? editableAnswerText(Map<String, dynamic>.from(message))
-            : (message['content'] is String
-                  ? message['content'] as String
-                  : null),
+    for (final (index, entry) in list.indexed) ?ids[index]: words(entry),
   };
 }

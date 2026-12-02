@@ -206,6 +206,47 @@ void main() {
     ).equals('How big a liner for a 2 m pond?');
   });
 
+  test('a share stored as a messages list alone, its entries without ids, '
+      'reads and clones as the parser names them', () async {
+    await signIn();
+    shareOf('pond-9');
+    final chat = owui.chats.shares['pond-9']!['chat'] as Map<String, dynamic>;
+    chat
+      ..remove('history')
+      ..['messages'] = <Object>[
+        <String, dynamic>{
+          'role': 'user',
+          'content': 'How deep for fish to winter?',
+          'timestamp': 1764000000,
+        },
+        <String, dynamic>{
+          'role': 'assistant',
+          'content': 'At least 80 cm.',
+          'model': 'kiln-model',
+          'timestamp': 1764000001,
+        },
+      ];
+
+    final opened = await chats.openShared(
+      SharedLinkRef(url: '${owui.url}/s/pond-9'),
+    );
+    final shown = (await chats.get(opened.chatId!))!;
+    check([
+      for (final m in shown.messages) m.content,
+    ]).deepEquals(['How deep for fish to winter?', 'At least 80 cm.']);
+    // Save as Note reads the stored words under the id the parser gave.
+    check(
+      (await chats.answerText(
+        AnswerRef(chatId: opened.chatId!, messageId: shown.messages.last.id),
+      )).text,
+    ).equals('At least 80 cm.');
+
+    final copy = await chats.cloneShared(opened.chatId!);
+    check([
+      for (final m in (await chats.get(copy.chatId))!.messages) m.content,
+    ]).deepEquals(['How deep for fish to winter?', 'At least 80 cm.']);
+  });
+
   test('only the most recently used shared chats are kept', () async {
     await signIn();
     final ids = <String>[];
