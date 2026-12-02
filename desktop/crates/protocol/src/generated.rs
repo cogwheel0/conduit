@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.88.0";
+pub const PROTOCOL_VERSION: &str = "1.89.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -4374,10 +4374,15 @@ pub struct ChatAbilities {
     /// normal one.
     #[serde(default)]
     pub save_temporary: bool,
-    /// Compare Models: one question to two models side by side (Advanced is
-    /// on, a stored Open WebUI chat).
+    /// Compare Models: one question to two or more models side by side
+    /// (Advanced is on, a stored Open WebUI chat).
     #[serde(default)]
     pub compare: bool,
+    /// Stop This Response: one answer of a Compare Models turn stopped
+    /// while the others run on (`turns.stop` with a message id). Open
+    /// WebUI stops one task for an admin only.
+    #[serde(default)]
+    pub stop_answer: bool,
     /// Branch from Here on a reply of a Hermes chat this app may continue:
     /// a new session with the chat up to that reply (`hermes.history.branch`).
     #[serde(default)]
@@ -10562,7 +10567,8 @@ pub struct EditAnswer {
     pub as_copy: bool,
 }
 
-/// Params for `messages.answerText`: which answer an edit opens on.
+/// One answer of a chat: params for `messages.answerText` (which answer an
+/// edit opens on), `turns.unrate` and `turns.feedback`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AnswerRef {
@@ -13129,6 +13135,10 @@ pub struct InterfaceSettingsDto {
     /// Your messages are signed with your name rather than "You".
     #[serde(default)]
     pub show_username: bool,
+    /// A Compare Models answer shows one model's answer at a time, under
+    /// tabs named by model, rather than side by side.
+    #[serde(default)]
+    pub multi_model_tabs: bool,
     #[serde(default = "default_interface_settings_dto_chat_direction")]
     pub chat_direction: ChatTextDirectionDto,
     #[serde(default = "default_interface_settings_dto_render_markdown_in_user_messages")]
@@ -13183,6 +13193,7 @@ impl Default for InterfaceSettingsDto {
             chat_bubble: default_interface_settings_dto_chat_bubble(),
             widescreen_mode: Default::default(),
             show_username: Default::default(),
+            multi_model_tabs: Default::default(),
             chat_direction: default_interface_settings_dto_chat_direction(),
             render_markdown_in_user_messages:
                 default_interface_settings_dto_render_markdown_in_user_messages(),
@@ -13267,6 +13278,8 @@ pub struct InterfaceSettingsPatch {
     pub widescreen_mode: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_username: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub multi_model_tabs: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_direction: Option<ChatTextDirectionDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -14339,9 +14352,43 @@ pub struct RateTurn {
     pub chat_id: String,
     /// The assistant message being rated.
     pub message_id: String,
-    /// 1 for up, -1 for down. Open WebUI has no "unrate"; a rating is
-    /// changed, not removed.
+    /// 1 for up, -1 for down. Taken off with `turns.unrate`.
     pub rating: i64,
+    /// What the rating sheet says with the thumb, replacing what was said
+    /// before; null keeps it, or clears it when the thumb changed (as Open
+    /// WebUI's client does).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<RatingDetailsDto>,
+}
+
+/// What a rating says beyond the thumb (Open WebUI's rating panel).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RatingDetailsDto {
+    /// 1 to 10: 6 to 10 with a thumb up, 1 to 5 with a thumb down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score: Option<i64>,
+    /// Open WebUI's reason key: `accurate_information`,
+    /// `followed_instructions_perfectly`, `showcased_creativity`,
+    /// `positive_attitude`, `attention_to_detail`, `thorough_explanation`
+    /// (up); `dont_like_the_style`, `too_verbose`, `not_helpful`,
+    /// `not_factually_correct`, `didnt_fully_follow_instructions`,
+    /// `refused_when_it_shouldnt_have`, `being_lazy` (down); `other`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+}
+
+/// Reply to `turns.feedback`: an answer's rating as the server holds it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnFeedback {
+    /// 1 up, -1 down, null unrated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating: Option<i64>,
+    #[serde(default)]
+    pub details: RatingDetailsDto,
 }
 
 /// Params for `turns.edit`.
@@ -14491,6 +14538,11 @@ pub struct TurnFailed {
 #[serde(rename_all = "camelCase")]
 pub struct StopTurn {
     pub chat_id: String,
+    /// One answer of a Compare Models turn to stop, leaving the others
+    /// running (offered where `ChatAbilities.stopAnswer` says); null stops
+    /// everything the chat is generating.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_id: Option<String>,
 }
 
 /// Reply to `turns.rate`.
@@ -18640,7 +18692,8 @@ pub mod methods {
         type Result = super::SendTurnAccepted;
     }
 
-    /// Stops generation for a chat, keeping whatever has arrived.
+    /// Stops generation for a chat, keeping whatever has arrived; or, with a
+    /// message id, one answer of a Compare Models turn.
     ///
     /// `turns.stop`: StopTurn -> StoppedResult.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -18707,6 +18760,32 @@ pub mod methods {
         const NAME: &'static str = "turns.rate";
         type Params = super::RateTurn;
         type Result = super::RatedResult;
+    }
+
+    /// Takes an answer's rating off: its evaluation record and the thumb on
+    /// the message, with what was said with it.
+    ///
+    /// `turns.unrate`: AnswerRef -> RatedResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct TurnsUnrate;
+
+    impl RpcMethod for TurnsUnrate {
+        const NAME: &'static str = "turns.unrate";
+        type Params = super::AnswerRef;
+        type Result = super::RatedResult;
+    }
+
+    /// An answer's rating as the server holds it now: the thumb, score,
+    /// reason and comment (the rating sheet opens on it).
+    ///
+    /// `turns.feedback`: AnswerRef -> TurnFeedback.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct TurnsFeedback;
+
+    impl RpcMethod for TurnsFeedback {
+        const NAME: &'static str = "turns.feedback";
+        type Params = super::AnswerRef;
+        type Result = super::TurnFeedback;
     }
 
     /// Merge Responses: the answers of a Compare Models turn merged into one,
@@ -22532,6 +22611,16 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("RatedResult"),
     },
     MethodSpec {
+        name: "turns.unrate",
+        params: Some("AnswerRef"),
+        result: Some("RatedResult"),
+    },
+    MethodSpec {
+        name: "turns.feedback",
+        params: Some("AnswerRef"),
+        result: Some("TurnFeedback"),
+    },
+    MethodSpec {
         name: "turns.merge",
         params: Some("MergeTurn"),
         result: Some("MergeStarted"),
@@ -25149,6 +25238,7 @@ pub mod conformance {
         "QuickPillOptions",
         "RateTurn",
         "RatedResult",
+        "RatingDetailsDto",
         "ReasoningOptions",
         "RecordingChunk",
         "RecordingDto",
@@ -25247,6 +25337,7 @@ pub mod conformance {
         "TurnCompleted",
         "TurnDelta",
         "TurnFailed",
+        "TurnFeedback",
         "TurnFinished",
         "TurnStarted",
         "TwoStepChallenge",
@@ -25862,6 +25953,7 @@ pub mod conformance {
             "QuickPillOptions" => roundtrip::<super::QuickPillOptions>(json),
             "RateTurn" => roundtrip::<super::RateTurn>(json),
             "RatedResult" => roundtrip::<super::RatedResult>(json),
+            "RatingDetailsDto" => roundtrip::<super::RatingDetailsDto>(json),
             "ReasoningOptions" => roundtrip::<super::ReasoningOptions>(json),
             "RecordingChunk" => roundtrip::<super::RecordingChunk>(json),
             "RecordingDto" => roundtrip::<super::RecordingDto>(json),
@@ -25960,6 +26052,7 @@ pub mod conformance {
             "TurnCompleted" => roundtrip::<super::TurnCompleted>(json),
             "TurnDelta" => roundtrip::<super::TurnDelta>(json),
             "TurnFailed" => roundtrip::<super::TurnFailed>(json),
+            "TurnFeedback" => roundtrip::<super::TurnFeedback>(json),
             "TurnFinished" => roundtrip::<super::TurnFinished>(json),
             "TurnStarted" => roundtrip::<super::TurnStarted>(json),
             "TwoStepChallenge" => roundtrip::<super::TwoStepChallenge>(json),

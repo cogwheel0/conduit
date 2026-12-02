@@ -18,6 +18,7 @@ final class ChatActionAvailability {
     this.share = false,
     this.saveTemporary = false,
     this.compare = false,
+    this.stopAnswer = false,
   });
 
   /// Fork Chat ([chatForkAvailabilityProvider] not hidden).
@@ -53,6 +54,12 @@ final class ChatActionAvailability {
   /// ([conversationUsesTerminalAgent]), which Open WebUI keeps to that
   /// agent alone.
   final bool compare;
+
+  /// Stop This Response on one answer of a comparison
+  /// ([comparisonAnswerStopPermittedProvider]): an admin's stored Open WebUI
+  /// chat. Not gated on Advanced: a comparison already running keeps its
+  /// stop controls.
+  final bool stopAnswer;
 }
 
 /// What a chat's menus offer for it -- a host's chat list menu and its
@@ -317,5 +324,9 @@ Future<ChatActionAvailability> chatActionAvailability(
         durableOpenWebUi &&
         !readOnly &&
         !conversationUsesTerminalAgent(null, conversation),
+    stopAnswer:
+        durableOpenWebUi &&
+        !readOnly &&
+        ref.read(comparisonAnswerStopPermittedProvider) == true,
   );
 }

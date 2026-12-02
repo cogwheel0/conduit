@@ -671,6 +671,44 @@ void main() {
     );
   });
 
+  test('a score that does not fit the thumb, and a temporary chat\'s '
+      'rating, are refused before any server is asked', () async {
+    Matcher refused(String code) =>
+        throwsA(isA<RpcError>().having((e) => e.code, 'code', code));
+    await expectLater(
+      turns.rate(
+        const RateTurn(
+          chatId: 'chat',
+          messageId: 'm',
+          rating: 1,
+          details: RatingDetailsDto(score: 4),
+        ),
+      ),
+      refused(ConduitErrorCodes.invalidParams),
+    );
+    await expectLater(
+      turns.feedback(const AnswerRef(chatId: 'local:anything', messageId: 'm')),
+      refused(ConduitErrorCodes.invalidParams),
+    );
+    await expectLater(
+      turns.unrate(const AnswerRef(chatId: 'local:anything', messageId: 'm')),
+      refused(ConduitErrorCodes.invalidParams),
+    );
+    // A direct-only daemon has no account to read or remove one on.
+    await expectLater(
+      turns.feedback(const AnswerRef(chatId: 'chat', messageId: 'm')),
+      refused(ConduitErrorCodes.unauthenticated),
+    );
+    await expectLater(
+      turns.unrate(const AnswerRef(chatId: 'chat', messageId: 'm')),
+      refused(ConduitErrorCodes.unauthenticated),
+    );
+  });
+
+  test('Stop This Response with nothing running stops nothing', () async {
+    expect(await turns.stopAnswer('chat', 'm'), isFalse);
+  });
+
   test('a prompt or file raised in a chat reaches its windows', () async {
     open('prompted');
     final accepted = await turns.send(

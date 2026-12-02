@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.88.0",
+  "protocolVersion": "1.89.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -16,7 +16,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.88.0",
+  "protocolVersion": "1.89.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -1062,6 +1062,12 @@ const Map<String, String> protocolGoldens = <String, String>{
   'stopTurn': r'''
 {
   "chatId": "chat-7c1f0b2a"
+}''',
+
+  'stopTurnAnswer': r'''
+{
+  "chatId": "chat-7c1f0b2a",
+  "messageId": "msg-assistant-2"
 }''',
 
   'toolSummary': r'''
@@ -5924,6 +5930,38 @@ const Map<String, String> protocolGoldens = <String, String>{
   "rating": -1
 }''',
 
+  'rateTurnWithDetails': r'''
+{
+  "chatId": "chat-7c1f0b2a",
+  "messageId": "msg-2f9d4c17",
+  "rating": 1,
+  "details": {
+    "score": 8,
+    "reason": "thorough_explanation",
+    "comment": "Clear steps, easy to follow."
+  }
+}''',
+
+  'turnFeedback': r'''
+{
+  "rating": -1,
+  "details": {
+    "score": 3,
+    "reason": "too_verbose",
+    "comment": "Half as long would do."
+  }
+}''',
+
+  'turnFeedbackNone': r'''
+{
+  "details": {}
+}''',
+
+  'ratingDetails': r'''
+{
+  "score": 6
+}''',
+
   'regenerateTurn': r'''
 {
   "chatId": "chat-7c1f0b2a",
@@ -6138,6 +6176,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "share": false,
     "saveTemporary": false,
     "compare": false,
+    "stopAnswer": false,
     "branchFromHere": false,
     "undoLastTurn": false,
     "hermesWork": false,
@@ -6503,6 +6542,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "share": false,
       "saveTemporary": false,
       "compare": false,
+      "stopAnswer": false,
       "branchFromHere": false,
       "undoLastTurn": false,
       "hermesWork": false,
@@ -6664,6 +6704,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatBubble": false,
   "widescreenMode": true,
   "showUsername": false,
+  "multiModelTabs": true,
   "chatDirection": "rightToLeft",
   "renderMarkdownInUserMessages": true,
   "collapseCodeBlocks": false,
@@ -6682,6 +6723,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   'interfaceSettingsPatch': r'''
 {
   "autoTags": false,
+  "multiModelTabs": true,
   "chatDirection": "leftToRight",
   "setImageCompressionSize": true,
   "imageCompressionWidth": 800
@@ -8203,6 +8245,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "share": true,
   "saveTemporary": true,
   "compare": true,
+  "stopAnswer": true,
   "branchFromHere": true,
   "undoLastTurn": true,
   "hermesWork": false,
@@ -8223,6 +8266,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "share": false,
   "saveTemporary": false,
   "compare": false,
+  "stopAnswer": false,
   "branchFromHere": true,
   "undoLastTurn": true,
   "hermesWork": true,
@@ -8266,6 +8310,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "share": false,
     "saveTemporary": false,
     "compare": false,
+    "stopAnswer": false,
     "branchFromHere": true,
     "undoLastTurn": false,
     "hermesWork": false,
@@ -8317,6 +8362,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "share": false,
     "saveTemporary": false,
     "compare": false,
+    "stopAnswer": false,
     "branchFromHere": false,
     "undoLastTurn": false,
     "hermesWork": false,
@@ -8464,6 +8510,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "share": false,
       "saveTemporary": false,
       "compare": false,
+      "stopAnswer": false,
       "branchFromHere": false,
       "undoLastTurn": false,
       "hermesWork": false,
@@ -8553,6 +8600,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "share": false,
       "saveTemporary": false,
       "compare": false,
+      "stopAnswer": false,
       "branchFromHere": false,
       "undoLastTurn": false,
       "hermesWork": false,
