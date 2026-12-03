@@ -62,7 +62,9 @@ bool chatRunsCode(Conversation? conversation, {bool temporary = false}) {
   });
 }
 
-/// The most text of one kind (output, errors, result) kept from a run.
+/// The most text of one kind (output, errors, result) kept from a run, in
+/// UTF-16 code units (a character outside the Basic Multilingual Plane
+/// counts two; a cut never splits one).
 const int kCodeRunTextLimit = 100000;
 
 /// The most pictures kept from a run, and their most bytes together.
@@ -114,6 +116,14 @@ final class CodeRunOutput {
         }
         final comma = line.indexOf(',');
         final data = comma < 0 ? '' : line.substring(comma + 1).trim();
+        if (data.isEmpty) continue;
+        // Weighed from its base64 before anything is decoded, so a picture
+        // past the limits is never held decoded.
+        if (images.length >= kCodeRunImageLimit ||
+            imageBytes + data.length * 3 ~/ 4 > kCodeRunImageBytesLimit) {
+          truncated = true;
+          continue;
+        }
         final int size;
         try {
           size = base64.decode(data).length;
@@ -121,18 +131,17 @@ final class CodeRunOutput {
           continue;
         }
         if (size == 0) continue;
-        if (images.length >= kCodeRunImageLimit ||
-            imageBytes + size > kCodeRunImageBytesLimit) {
-          truncated = true;
-          continue;
-        }
         imageBytes += size;
         images.add(data);
       }
       var plain = _withoutTerminalCodes(kept.join('\n')).trim();
       if (plain.length > kCodeRunTextLimit) {
         truncated = true;
-        plain = plain.substring(0, kCodeRunTextLimit);
+        var end = kCodeRunTextLimit;
+        // Never half of a UTF-16 pair, which no JSON reader takes.
+        final last = plain.codeUnitAt(end - 1);
+        if (last >= 0xD800 && last <= 0xDBFF) end--;
+        plain = plain.substring(0, end);
       }
       return plain;
     }

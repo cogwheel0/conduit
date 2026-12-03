@@ -124,6 +124,9 @@ pub fn fence_closed(source: &str) -> bool {
 pub struct ChatCodePlugin {
     /// The message, for the Show Code switch.
     pub key: SharedString,
+    /// Which stretch of an answer's text this is, when its Python blocks
+    /// may be run ([`super::code_runs`]); none elsewhere.
+    pub part: Option<super::code_runs::RunPart>,
     /// The message is still being written.
     pub streaming: bool,
 }
@@ -175,7 +178,9 @@ impl MarkdownPlugin for ChatCodePlugin {
                 data.code,
                 crate::stores::interface::InterfaceStore::applied(cx).collapse_code_blocks,
                 SharedString::from(format!("{}-{}", self.key, data.at)),
-                (&self.key, data.at),
+                self.part
+                    .as_ref()
+                    .map(|part| (self.key.as_ref(), part, data.at)),
                 cx,
             ),
         }
@@ -184,21 +189,26 @@ impl MarkdownPlugin for ChatCodePlugin {
 
 /// Code as a code block, with Preview for HTML, Mermaid and charts, and
 /// Run for Python where the chat's server runs code (`run`: the answer
-/// row's key and where the block starts); folded to its header with
-/// Always Collapse Code Blocks.
+/// row's key, the stretch of its text and where the block starts in it);
+/// folded to its header with Always Collapse Code Blocks.
 fn code_block(
     lang: Option<String>,
     code: String,
     collapsed: bool,
     key: SharedString,
-    run: (&str, usize),
+    run: Option<(&str, &super::code_runs::RunPart, usize)>,
     cx: &mut App,
 ) -> AnyElement {
     let block = CodeBlock::new(code.clone())
         .lang(lang.clone())
         .collapsed(collapsed)
         .fold_key(key);
-    let block = super::code_runs::decorate(block, run.0, run.1, lang.as_deref(), &code, cx);
+    let block = match run {
+        Some((key, part, at)) => {
+            super::code_runs::decorate(block, key, part, at, lang.as_deref(), &code, cx)
+        }
+        None => block,
+    };
     match lang {
         Some(lang) if preview::preview_kind(&lang).is_some() => block
             .on_preview(Rc::new(move |_, window, cx| {

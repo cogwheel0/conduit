@@ -39,8 +39,11 @@ use gpui_kit::{
     SharedString, Stateful, Transformation, Window, div, img, percentage, px, relative,
 };
 
+use super::code_runs::run_part;
 use super::lazy_chunk::LazyChunk;
-use super::markdown::{chat_text, chat_text_live, decode_data_image, stable_chunks, streaming_cut};
+use super::markdown::{
+    chat_answer_text, chat_text, decode_data_image, stable_chunks, streaming_cut,
+};
 use super::pace::Pace;
 use super::rows::AssistantRow;
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -807,6 +810,8 @@ impl AssistantRow {
         let r = t.roles;
         let m = t.metrics;
         let key = self.item.key.clone();
+        // Run on its code blocks goes to this row's chat store (the pane's).
+        let host = self.host.store.entity_id();
         Some(match block.kind {
             MessageBlockKind::Text => {
                 // No caret appended while streaming: each snapshot must
@@ -833,7 +838,15 @@ impl AssistantRow {
                     let state_key = format!("text{ordinal}");
                     let md = if held { self.held(&state_key, md) } else { md };
                     let state = self.text_state(&state_key, md, window, cx);
-                    vec![chat_text_live(&state, key.clone().into(), live).into_any_element()]
+                    vec![
+                        chat_answer_text(
+                            &state,
+                            key.clone().into(),
+                            run_part(host, state_key),
+                            live,
+                        )
+                        .into_any_element(),
+                    ]
                 } else {
                     let selected = self.has_selection(cx);
                     let views = chunks
@@ -849,13 +862,26 @@ impl AssistantRow {
                             let state = self.text_state(&state_key, chunk, window, cx);
                             let tail = live && k == last;
                             if growing && k == last {
-                                return chat_text_live(&state, key.clone().into(), tail)
-                                    .into_any_element();
+                                return chat_answer_text(
+                                    &state,
+                                    key.clone().into(),
+                                    run_part(host, state_key),
+                                    tail,
+                                )
+                                .into_any_element();
                             }
                             // Made only if it is laid out.
                             let text = {
                                 let (state, key) = (state.clone(), key.clone());
-                                move || chat_text_live(&state, key.into(), tail).into_any_element()
+                                move || {
+                                    chat_answer_text(
+                                        &state,
+                                        key.into(),
+                                        run_part(host, state_key),
+                                        tail,
+                                    )
+                                    .into_any_element()
+                                }
                             };
                             self.lazy_chunk(&state, chunk, selected, text, window, cx)
                                 .into_any_element()

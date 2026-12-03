@@ -615,7 +615,7 @@ final class ChatsService {
         messages: _messages(conversation.messages, conversation: conversation),
         readOnly: true,
         // Open WebUI's shared page offers Run as a chat does.
-        abilities: ChatAbilities(runCode: chatRunsCode(conversation)),
+        abilities: ChatAbilities(runCode: _runsCode(conversation)),
         sharedLink: SharedLinkChatDto(
           url: shared.url,
           canClone: shared.canClone,
@@ -820,10 +820,7 @@ final class ChatsService {
         stopAnswer: offered.stopAnswer,
         hermesWork: hermesWork,
         hermesContext: hermesContext,
-        runCode: chatRunsCode(
-          conversation,
-          temporary: temporary || isTemporaryChat(conversation.id),
-        ),
+        runCode: _runsCode(conversation, temporary: temporary),
       );
     } on Object catch (error) {
       DebugLogger.error(
@@ -855,11 +852,9 @@ final class ChatsService {
     final auth = api?.captureAuthSnapshot();
     final chatId = request.chatId;
     final Conversation? conversation;
-    var temporary = false;
     if (mutations.isSharedLinkChatId(chatId)) {
       conversation = _sharedLinks.read(chatId)?.conversation;
     } else if (_temporary.contains(chatId)) {
-      temporary = true;
       final now = DateTime.now();
       conversation = Conversation(
         id: chatId,
@@ -882,7 +877,7 @@ final class ChatsService {
     if (api == null ||
         auth == null ||
         !offered ||
-        !chatRunsCode(conversation, temporary: temporary)) {
+        !_runsCode(conversation)) {
       throw const RpcError(
         code: ConduitErrorCodes.unsupported,
         debugMessage: 'this chat\'s server does not run code',
@@ -905,11 +900,33 @@ final class ChatsService {
     );
   }
 
+  /// [chatRunsCode] for [conversation], as both the offer
+  /// (`abilities.runCode`) and `chats.runCode` ask it: a temporary chat is
+  /// one kept in memory here or with a `local:` id.
+  bool _runsCode(Conversation? conversation, {bool temporary = false}) {
+    final id = conversation?.id;
+    return chatRunsCode(
+      conversation,
+      temporary:
+          temporary ||
+          (id != null && (_temporary.contains(id) || isTemporaryChat(id))),
+    );
+  }
+
   /// What a failed run says. The server refusing because its settings
   /// changed (code execution off, another engine) reads them again, so the
   /// offer follows.
   RpcError _runCodeError(DioException error) {
     final status = error.response?.statusCode;
+    // A proxy in front of the server gave up waiting: the code may still
+    // run there, so this is no refusal.
+    if (status == 502 || status == 503 || status == 504) {
+      return RpcError(
+        code: ConduitErrorCodes.connectionFailed,
+        args: <String, String>{'status': '$status', 'outcome': 'unknown'},
+        debugMessage: error.message,
+      );
+    }
     if (status == 400 || status == 403) {
       unawaited(
         _container

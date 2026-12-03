@@ -662,7 +662,9 @@ impl RenderOnce for CodeBlock {
                         .children(code_lines(&self.code, &styles)),
                 )
             })
-            .when_some(self.footer, |d, footer| {
+            // Folded, the block is its header alone, its output too (as
+            // Open WebUI's hides it).
+            .when_some(self.footer.filter(|_| open), |d, footer| {
                 d.child(
                     div()
                         .border_t_1()

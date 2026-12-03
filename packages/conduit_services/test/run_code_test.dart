@@ -172,6 +172,21 @@ void main() {
     check(lost.args['outcome']).equals('unknown');
   });
 
+  test('a proxy giving up on a run is an unknown outcome, not a '
+      'refusal', () async {
+    await signIn();
+    await adasChat();
+    owui.codeRunStatus = 504;
+
+    final error = await refusal(
+      chats.runCode(const RunCode(chatId: chatId, code: 'print(1)')),
+    );
+
+    check(owui.codeRuns).length.equals(1);
+    check(error.code).equals(ConduitErrorCodes.connectionFailed);
+    check(error.args['outcome']).equals('unknown');
+  });
+
   test('a server that turned code execution off refuses, and the offer '
       'follows it', () async {
     await signIn();

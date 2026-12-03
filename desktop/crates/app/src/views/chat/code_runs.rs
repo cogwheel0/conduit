@@ -14,26 +14,24 @@
 //!   characters and the pictures to ten (16 MB together), and the block
 //!   says when some was left out.
 //!
-//! Markdown plugins must be `Send + Sync`, so a block reaches its chat's
-//! store through [`RunHosts`], which each answer row fills as it draws.
+//! Markdown plugins must be `Send + Sync`, so a block names its chat's
+//! store by id ([`RunPart`]) and reaches it through [`RunHosts`], which each
+//! answer row fills as it draws: the same chat open in two panes runs from
+//! the pane whose block was pressed.
 
 use std::collections::HashMap;
-use std::hash::{Hash as _, Hasher as _};
-use std::sync::Arc;
 
-use base64::Engine as _;
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::theme::{ConduitTheme, mono_font};
 use conduit_components::views::markdown::{CodeBlock, RunButton};
-use conduit_protocol::CodeRunResult;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ElementId, FontWeight, Global, Image, ImageFormat, ImageSource, ObjectFit,
-    Role, SharedString, WeakEntity, div, img, px, relative,
+    AnyElement, App, ElementId, EntityId, FontWeight, Global, ImageSource, ObjectFit, Role,
+    SharedString, WeakEntity, div, img, px, relative,
 };
 
 use crate::l10n::ActiveL10n as _;
-use crate::stores::chat::{ChatStore, CodeRun};
+use crate::stores::chat::{ChatStore, CodeRun, RunOutput};
 
 /// The tallest a run's printed text or result grows before it scrolls.
 pub const OUTPUT_MAX_HEIGHT: f32 = 320.;
@@ -41,21 +39,38 @@ pub const OUTPUT_MAX_HEIGHT: f32 = 320.;
 /// The widest a picture a run drew is shown (Open WebUI's 36rem).
 const IMAGE_MAX_WIDTH: f32 = 576.;
 
-/// The chat store of each answer row drawn, by the row's key.
+/// Where an answer's code block is drawn from: its row's chat store, and
+/// the stretch of the answer's text it is in (the row's text state key:
+/// each stretch is its own markdown, whose offsets start at zero).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunPart {
+    pub store: EntityId,
+    pub part: SharedString,
+}
+
+pub fn run_part(store: EntityId, part: impl Into<SharedString>) -> RunPart {
+    RunPart {
+        store,
+        part: part.into(),
+    }
+}
+
+/// The chat stores answer rows are drawn from, by id.
 #[derive(Default)]
-pub struct RunHosts(HashMap<String, WeakEntity<ChatStore>>);
+pub struct RunHosts(HashMap<EntityId, WeakEntity<ChatStore>>);
 
 impl Global for RunHosts {}
 
-/// `key`'s answer row is drawn from `store`.
-pub fn host(key: &str, store: &WeakEntity<ChatStore>, cx: &mut App) {
+/// An answer row is drawn from `store`.
+pub fn host(store: &WeakEntity<ChatStore>, cx: &mut App) {
+    let id = store.entity_id();
     let hosts = cx.default_global::<RunHosts>();
-    if hosts.0.get(key).is_some_and(|s| s == store) {
+    if hosts.0.contains_key(&id) {
         return;
     }
-    // Rows of chats no longer shown go as new ones come.
+    // Stores of chats no longer shown go as new ones come.
     hosts.0.retain(|_, s| s.upgrade().is_some());
-    hosts.0.insert(key.to_string(), store.clone());
+    hosts.0.insert(id, store.clone());
 }
 
 /// Whether a block is Python, as Open WebUI's web client decides it: its
@@ -98,10 +113,12 @@ fn server_runs_code(cx: &App) -> bool {
 }
 
 /// `block` with Run and its run's output, when `row_key`'s answer offers
-/// them for this block (at `at` in its markdown, with `code`).
+/// them for this block (at `at` in the stretch of its text `run` names,
+/// with `code`).
 pub fn decorate(
     block: CodeBlock,
     row_key: &str,
+    run: &RunPart,
     at: usize,
     lang: Option<&str>,
     code: &str,
@@ -112,15 +129,16 @@ pub fn decorate(
     }
     let Some(store) = cx
         .try_global::<RunHosts>()
-        .and_then(|h| h.0.get(row_key))
+        .and_then(|h| h.0.get(&run.store))
         .and_then(WeakEntity::upgrade)
     else {
         return block;
     };
+    let part = run.part.as_ref();
     let (offered, run) = {
         let s = store.read(cx);
         let offered = s.runs_code(cx) && s.shown_answer(row_key).is_some() && server_runs_code(cx);
-        (offered, s.code_run(row_key, at, code, cx).cloned())
+        (offered, s.code_run(row_key, part, at, code, cx).cloned())
     };
     let l10n = cx.l10n().clone();
     let mut block = block;
@@ -133,17 +151,23 @@ pub fn decorate(
                 l10n.desktop_run_code().into()
             },
             on_click: (!running).then(|| {
-                let (store, key, code) = (store.downgrade(), row_key.to_string(), code.to_string());
+                let (store, key, part, code) = (
+                    store.downgrade(),
+                    row_key.to_string(),
+                    part.to_string(),
+                    code.to_string(),
+                );
                 std::rc::Rc::new(
                     move |_: &gpui_kit::ClickEvent, _: &mut gpui_kit::Window, cx: &mut App| {
-                        let _ = store.update(cx, |s, cx| s.run_code(&key, at, code.clone(), cx));
+                        let _ =
+                            store.update(cx, |s, cx| s.run_code(&key, &part, at, code.clone(), cx));
                     },
                 ) as conduit_components::views::kit::ClickHandler
             }),
         });
     }
     match run {
-        Some(run) => match output(&run, &format!("{row_key}-{at}"), cx) {
+        Some(run) => match output(&run, &format!("{row_key}-{part}-{at}"), cx) {
             Some(footer) => block.footer(footer),
             None => block,
         },
@@ -169,7 +193,7 @@ fn output(run: &CodeRun, id: &str, cx: &mut App) -> Option<AnyElement> {
         CodeRun::Unknown => {
             line(l10n.desktop_run_code_outcome_unknown(), r.warning).into_any_element()
         }
-        CodeRun::Done(result) => done(result, id, &t, cx)?,
+        CodeRun::Done(output) => done(output, id, &t, cx)?,
     };
     Some(
         div()
@@ -183,7 +207,8 @@ fn output(run: &CodeRun, id: &str, cx: &mut App) -> Option<AnyElement> {
     )
 }
 
-fn done(result: &CodeRunResult, id: &str, t: &ConduitTheme, cx: &mut App) -> Option<AnyElement> {
+fn done(output: &RunOutput, id: &str, t: &ConduitTheme, cx: &mut App) -> Option<AnyElement> {
+    let result = &output.result;
     let l10n = cx.l10n().clone();
     let r = t.roles;
     // Printed text then errors, as Open WebUI shows them together.
@@ -192,11 +217,7 @@ fn done(result: &CodeRunResult, id: &str, t: &ConduitTheme, cx: &mut App) -> Opt
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join("\n");
-    let images: Vec<Arc<Image>> = result
-        .images
-        .iter()
-        .filter_map(|b| picture(b, cx))
-        .collect();
+    let images = output.pictures.clone();
     if printed.is_empty() && result.result.is_empty() && images.is_empty() && !result.truncated {
         return None;
     }
@@ -262,34 +283,6 @@ fn done(result: &CodeRunResult, id: &str, t: &ConduitTheme, cx: &mut App) -> Opt
             })
             .into_any_element(),
     )
-}
-
-/// Pictures decoded from runs, by their base64: each is decoded once.
-#[derive(Default)]
-struct Pictures(HashMap<u64, Arc<Image>>);
-
-impl Global for Pictures {}
-
-/// How many decoded pictures are kept.
-const PICTURES_KEPT: usize = 64;
-
-fn picture(base64: &str, cx: &mut App) -> Option<Arc<Image>> {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    base64.hash(&mut hasher);
-    let key = hasher.finish();
-    let pictures = cx.default_global::<Pictures>();
-    if let Some(image) = pictures.0.get(&key) {
-        return Some(image.clone());
-    }
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(base64.trim())
-        .ok()?;
-    let image = Arc::new(Image::from_bytes(ImageFormat::Png, bytes));
-    if pictures.0.len() >= PICTURES_KEPT {
-        pictures.0.clear();
-    }
-    pictures.0.insert(key, image.clone());
-    Some(image)
 }
 
 #[cfg(test)]

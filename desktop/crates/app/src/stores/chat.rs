@@ -68,7 +68,7 @@ use super::hermes_work::HermesWorkStore;
 use super::rpc::Rpc;
 
 mod code_runs;
-pub use code_runs::{CodeBlockAt, CodeRun};
+pub use code_runs::{CodeBlockAt, CodeRun, RunOutput};
 
 /// The events an open chat follows (`turn.*` scoped to its id;
 /// `chats.changed` and `turn.finished` are unscoped).

@@ -141,6 +141,10 @@ final class FakeOwuiAuthServer {
   /// server went away mid-run).
   bool dropCodeRun = false;
 
+  /// A run is answered with this status instead (a proxy in front of the
+  /// server giving up on it, say).
+  int? codeRunStatus;
+
   /// Completed, and cleared, when a request starts waiting on [hold].
   Completer<void>? onHeld;
 
@@ -377,6 +381,9 @@ final class FakeOwuiAuthServer {
       if (held != null) {
         if (!codeRunHeld.isCompleted) codeRunHeld.complete();
         await held.future;
+      }
+      if (codeRunStatus case final status?) {
+        return json(<String, dynamic>{'detail': 'Gateway Timeout'}, status);
       }
       if (dropCodeRun) {
         final socket = await response.detachSocket(writeHeaders: false);

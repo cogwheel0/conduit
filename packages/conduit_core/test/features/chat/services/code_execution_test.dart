@@ -239,6 +239,18 @@ void main() {
       check(output.truncated).isTrue();
     });
 
+    test('a cut never ends in half a character', () {
+      // The limit falls between the two halves of the emoji's UTF-16 pair.
+      final output = CodeRunOutput.fromServer(<String, dynamic>{
+        'stdout': '${'x' * (kCodeRunTextLimit - 1)}\u{1F525} and more',
+      });
+
+      final last = output.stdout.codeUnitAt(output.stdout.length - 1);
+      check(last >= 0xD800 && last <= 0xDBFF).isFalse();
+      check(output.stdout.length).equals(kCodeRunTextLimit - 1);
+      check(output.truncated).isTrue();
+    });
+
     test('pictures past the count are left out and it says so', () {
       final lines = List.generate(
         kCodeRunImageLimit + 1,
