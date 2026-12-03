@@ -238,6 +238,10 @@ class NativeScreens implements NativeScreenFlutterApi {
   }
 
   Future<NativeScreenOutcome> _show(NativeScreen screen) async {
+    // One screen at a time: a second tap before the first screen covers
+    // Flutter is not a second request, and must not end the first one's
+    // bookkeeping when iOS refuses it.
+    if (_shown) return const NativeScreenClosed();
     final PlatformNativeScreenResult result;
     final lifecycle = _lifecycle;
     if (lifecycle != null) {

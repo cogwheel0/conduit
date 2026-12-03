@@ -131,7 +131,17 @@ void main() {
       addTearDown(routes.dispose);
       when(() => api.dismiss()).thenAnswer((_) async {});
       final shownBy = Completer<PlatformNativeScreenResult>();
-      when(() => api.present(any())).thenAnswer((_) => shownBy.future);
+      var asked = 0;
+      // iOS shows one screen at a time and refuses a second request.
+      when(() => api.present(any())).thenAnswer(
+        (_) => asked++ == 0
+            ? shownBy.future
+            : Future.value(
+                PlatformNativeScreenResult(
+                  exit: PlatformNativeScreenExit.unavailable,
+                ),
+              ),
+      );
       final screens = NativeScreens(api: api)..followRoutes(routes);
 
       // Before any screen: nothing to take away.
@@ -144,6 +154,19 @@ void main() {
         openChat: (_) async {},
         cannotOpen: () {},
       );
+      // A second tap while the screen is up asks iOS for nothing and falls
+      // back to nothing, and the screen it left up can still be taken away.
+      var secondFellBack = 0;
+      final second = await screens.present(
+        NativeScreen.archivedChats,
+        resolveChat: (_) => null,
+        openChat: (_) async {},
+        cannotOpen: () {},
+        orElse: () async => secondFellBack++,
+      );
+      check(second).isA<NativeScreenClosed>();
+      check((asked, secondFellBack)).equals((1, 0));
+
       // A notification opens a chat on the chat page under the screen.
       routes.value = to('/chat', RouteInformationState.go());
       verify(() => api.dismiss()).called(1);
