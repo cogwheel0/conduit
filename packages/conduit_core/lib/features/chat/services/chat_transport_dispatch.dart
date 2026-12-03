@@ -554,11 +554,11 @@ Future<bool> dispatchChatTransport({
       if (!ownsConversation() ||
           conversationId == null ||
           conversationId.isEmpty) {
-        acknowledge(
-          type == 'confirmation'
-              ? false
-              : const <String, dynamic>{'status': 'cancelled', 'answers': {}},
-        );
+        acknowledge(switch (type) {
+          'confirmation' => false,
+          'request:elicitation' => const <String, dynamic>{'action': 'cancel'},
+          _ => const <String, dynamic>{'status': 'cancelled', 'answers': {}},
+        });
         return;
       }
       ref

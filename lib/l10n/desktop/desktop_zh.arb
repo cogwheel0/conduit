@@ -2162,5 +2162,11 @@
   "desktopHermesQueueRemoveStarted": "那条消息已经开始，因此 Hermes 已将其停止。",
   "desktopHermesQueueRemoveGone": "那条消息已不在队列中。",
   "desktopHermesQueueRemoveUnknown": "Hermes 没有响应，消息可能未被移除。队列显示的是网关上的内容。",
-  "desktopHermesQueueNoLongerQueued": "已不在队列中。保存后，您的文字会放入消息框。"
+  "desktopHermesQueueNoLongerQueued": "已不在队列中。保存后，您的文字会放入消息框。",
+  "desktopElicitationDecline": "拒绝",
+  "desktopElicitationYes": "是",
+  "desktopElicitationNo": "否",
+  "desktopElicitationUnsupported": "Conduit 无法显示此表单。请拒绝或取消。",
+  "desktopElicitationInvalidValue": "{field}：值无效",
+  "desktopElicitationOpenLinkHint": "打开此链接以继续："
 }

@@ -1085,6 +1085,10 @@ class RpcSession {
       ConduitMethodSpecs.chatPromptsDecide,
       (r) => _need(_chatPrompts).decide(r),
     );
+    _on(
+      ConduitMethodSpecs.chatPromptsElicit,
+      (r) => _need(_chatPrompts).elicit(r),
+    );
 
     // mcpApps.*: MCP Apps in Open WebUI chats, hosted here.
     _on(ConduitMethodSpecs.mcpAppsOpen, (r) => _need(_mcpApps).open(r));

@@ -4128,6 +4128,29 @@ ActiveChatStream attachUnifiedChunkedStreaming({
             });
           }
         }
+      } else if (type == 'request:elicitation' && payload != null) {
+        // Reaches a stream only where the host draws the form
+        // (`SocketService.answersElicitation`); otherwise the socket has
+        // already declined it.
+        if (!matchesCurrentStreamSession(incomingSessionId)) {
+          return;
+        }
+        if (ack != null) {
+          final map = _asStringMap(payload);
+          if (map != null && onInteractivePrompt != null) {
+            onInteractivePrompt(type.toString(), map, ack);
+          } else {
+            ack(const <String, dynamic>{'action': 'cancel'});
+          }
+        }
+      } else if (type == 'request:interaction:done' && payload != null) {
+        if (!matchesCurrentStreamSession(incomingSessionId)) {
+          return;
+        }
+        final map = _asStringMap(payload);
+        if (map != null) {
+          onInteractivePrompt?.call(type.toString(), map, (_) {});
+        }
       } else if (type == 'confirmation' && payload != null) {
         if (!matchesCurrentStreamSession(incomingSessionId)) {
           return;

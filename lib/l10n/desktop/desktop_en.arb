@@ -7450,5 +7450,17 @@
   "desktopHermesQueueNoLongerQueued": "No longer queued. Saving puts your words in the message box.",
   "@desktopHermesQueueNoLongerQueued": {
     "description": "Caption under the editor of a queued Hermes message that is no longer in the queue (it started, or another client changed it) while it was being edited. Saving puts the edited words in the message box."
-  }
+  },
+  "desktopElicitationDecline": "Decline",
+  "@desktopElicitationDecline": {"description": "Button on the card of an MCP server's request for input (a form the server asks the user to fill in during an answer): says no to the request, telling the server the user declines to give the input. Cancel, beside it, dismisses the request without an answer."},
+  "desktopElicitationYes": "Yes",
+  "@desktopElicitationYes": {"description": "Choice for a yes-or-no field of an MCP server's form, on its request card above the composer."},
+  "desktopElicitationNo": "No",
+  "@desktopElicitationNo": {"description": "Choice for a yes-or-no field of an MCP server's form, on its request card above the composer."},
+  "desktopElicitationUnsupported": "Conduit can't show this form. Decline or cancel it.",
+  "@desktopElicitationUnsupported": {"description": "Shown on the card of an MCP server's request for input when the form uses a kind of field Conduit can't show. Decline and Cancel are the card's two buttons."},
+  "desktopElicitationInvalidValue": "{field}: Invalid value",
+  "@desktopElicitationInvalidValue": {"description": "Under an MCP server's form when Submit finds a field whose value doesn't fit (too long, out of range, not an email address, too many choices). {field} is the field's title as the server wrote it.", "placeholders": {"field": {"type": "String", "example": "Crew size"}}},
+  "desktopElicitationOpenLinkHint": "Open this link to continue:",
+  "@desktopElicitationOpenLinkHint": {"description": "On the card of an MCP server's request that asks the user to open a web page instead of filling in a form; the page's address follows on the next line, and Open in Browser opens it."}
 }

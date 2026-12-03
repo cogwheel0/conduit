@@ -51,8 +51,9 @@ use std::rc::Rc;
 use conduit_daemon::RpcError;
 use conduit_protocol::{
     AcceptedResult, AddMessagePair, AnswerRef, AnswerText, ChatAbilities, ChatCurrent, ChatDetail,
-    ChatFileDto, ChatForked, ChatMessageDto, ChatPromptAnswer, ChatPromptAnswerItem,
-    ChatPromptDecision, ChatPromptDto, ChatPromptRef, ChatPromptState, ChatRef, ChatSourceDto,
+    ChatElicitationAction, ChatElicitationValueDto, ChatFileDto, ChatForked, ChatMessageDto,
+    ChatPromptAnswer, ChatPromptAnswerItem, ChatPromptDecision, ChatPromptDto,
+    ChatPromptElicitation, ChatPromptKind, ChatPromptRef, ChatPromptState, ChatRef, ChatSourceDto,
     ChatTaskDto, ChatUsageDto, ComposerMentionDto, ContextAttachmentDto, ContinueTurn,
     DeleteMessages, EditAnswer, EditTurn, Event, ForkChat, KnowledgeSummary, McpAppEvent,
     MergeProgress, MergeTurn, MessageBlockDto, MessageBlockKind, QueueAdd, QueueDraftRef,
@@ -817,6 +818,9 @@ pub struct ChatStore {
     pub prompt_busy: bool,
     /// Its last answer failed.
     pub prompt_failed: bool,
+    /// An MCP form's accept was refused: the field (by name) whose value
+    /// did not pass.
+    pub prompt_invalid: Option<String>,
     /// Open WebUI's task checklist for this chat.
     pub tasks: Vec<ChatTaskDto>,
     /// A Hermes agent's work in this chat: subagents, processes, plan.
@@ -901,6 +905,7 @@ impl ChatStore {
             prompt: None,
             prompt_busy: false,
             prompt_failed: false,
+            prompt_invalid: None,
             prompt_round: 0,
             _prompt_fetch: None,
             tasks: vec![],
@@ -968,6 +973,7 @@ impl ChatStore {
         if !same {
             self.prompt_busy = false;
             self.prompt_failed = false;
+            self.prompt_invalid = None;
         }
         if self.prompt != state.prompt || !same {
             self.prompt = state.prompt;
@@ -1006,6 +1012,64 @@ impl ChatStore {
                 approved,
             });
         self.prompt_call(call, cx);
+    }
+
+    /// Answers the waiting MCP server's request: its form accepted with
+    /// `values`, declined or cancelled. A value that does not pass leaves
+    /// the request waiting, with the field named in `prompt_invalid`.
+    pub fn elicit_prompt(
+        &mut self,
+        action: ChatElicitationAction,
+        values: Vec<ChatElicitationValueDto>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(prompt) = &self.prompt else { return };
+        if self.prompt_busy || prompt.kind != ChatPromptKind::Elicitation {
+            return;
+        }
+        let prompt_id = prompt.id.clone();
+        let call = self
+            .rpc
+            .call::<methods::ChatPromptsElicit>(&ChatPromptElicitation {
+                chat_id: self.chat_id.clone(),
+                prompt_id: prompt_id.clone(),
+                action,
+                values,
+            });
+        self.prompt_busy = true;
+        self.prompt_failed = false;
+        self.prompt_invalid = None;
+        cx.notify();
+        self._prompt = Some(
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let result = call.await;
+                let _ = this.update(cx, |s, cx| {
+                    // A reply about a request that has since gone says
+                    // nothing about the one on screen.
+                    if s.prompt.as_ref().map(|p| &p.id) != Some(&prompt_id) {
+                        return;
+                    }
+                    match result {
+                        Ok(r) if r.accepted => {}
+                        Ok(r) => {
+                            s.prompt_busy = false;
+                            if r.invalid_field.is_some() {
+                                s.prompt_invalid = r.invalid_field;
+                                cx.notify();
+                            } else {
+                                s.refresh_prompt(cx);
+                            }
+                        }
+                        Err(e) => {
+                            s.prompt_busy = false;
+                            s.prompt_failed = true;
+                            s.failed(ChatAction::Prompt, &e, cx);
+                            cx.notify();
+                        }
+                    }
+                });
+            }),
+        );
     }
 
     fn prompt_call(

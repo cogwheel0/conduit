@@ -681,6 +681,10 @@ abstract final class ConduitMethods {
   /// `askUser` prompt.
   static const String chatPromptsDecide = 'chatPrompts.decide';
 
+  /// Answers an MCP server's request for input: accepted with the form's
+  /// values, declined, or cancelled.
+  static const String chatPromptsElicit = 'chatPrompts.elicit';
+
   // ---------------------------------------------------------------------
   // mcpApps.* -- MCP Apps in Open WebUI chats, hosted by the daemon.
   // ---------------------------------------------------------------------

@@ -2162,5 +2162,11 @@
   "desktopHermesQueueRemoveStarted": "Quel messaggio era già partito, quindi Hermes lo ha fermato.",
   "desktopHermesQueueRemoveGone": "Quel messaggio non era più in coda.",
   "desktopHermesQueueRemoveUnknown": "Hermes non ha risposto, quindi il messaggio potrebbe non essere stato rimosso. La coda mostra ciò che ha il gateway.",
-  "desktopHermesQueueNoLongerQueued": "Non è più in coda. Salvando, le tue parole vanno nella casella del messaggio."
+  "desktopHermesQueueNoLongerQueued": "Non è più in coda. Salvando, le tue parole vanno nella casella del messaggio.",
+  "desktopElicitationDecline": "Rifiuta",
+  "desktopElicitationYes": "Sì",
+  "desktopElicitationNo": "No",
+  "desktopElicitationUnsupported": "Conduit non può mostrare questo modulo. Rifiutalo o annullalo.",
+  "desktopElicitationInvalidValue": "{field}: valore non valido",
+  "desktopElicitationOpenLinkHint": "Apri questo link per continuare:"
 }

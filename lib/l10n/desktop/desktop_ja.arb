@@ -2162,5 +2162,11 @@
   "desktopHermesQueueRemoveStarted": "そのメッセージはすでに開始されていたため、Hermes が停止しました。",
   "desktopHermesQueueRemoveGone": "そのメッセージはもうキューにありませんでした。",
   "desktopHermesQueueRemoveUnknown": "Hermes から応答がなかったため、メッセージが削除されていない可能性があります。キューにはゲートウェイ上の内容が表示されています。",
-  "desktopHermesQueueNoLongerQueued": "キューにはもうありません。保存すると、入力した内容がメッセージ欄に入ります。"
+  "desktopHermesQueueNoLongerQueued": "キューにはもうありません。保存すると、入力した内容がメッセージ欄に入ります。",
+  "desktopElicitationDecline": "拒否",
+  "desktopElicitationYes": "はい",
+  "desktopElicitationNo": "いいえ",
+  "desktopElicitationUnsupported": "Conduit ではこのフォームを表示できません。拒否するかキャンセルしてください。",
+  "desktopElicitationInvalidValue": "{field}: 無効な値です",
+  "desktopElicitationOpenLinkHint": "続行するには、このリンクを開いてください:"
 }

@@ -1287,6 +1287,12 @@ abstract final class ConduitMethodSpecs {
         params: ChatPromptDecision.fromJson,
         result: AcceptedResult.fromJson,
       );
+  static const chatPromptsElicit =
+      ConduitMethodSpec<ChatPromptElicitation, ChatPromptElicitResult>(
+        ConduitMethods.chatPromptsElicit,
+        params: ChatPromptElicitation.fromJson,
+        result: ChatPromptElicitResult.fromJson,
+      );
 
   // mcpApps.*
 
@@ -2841,6 +2847,7 @@ abstract final class ConduitMethodSpecs {
         chatPromptsGet,
         chatPromptsAnswer,
         chatPromptsDecide,
+        chatPromptsElicit,
         mcpAppsOpen,
         mcpAppsMessage,
         mcpAppsContext,

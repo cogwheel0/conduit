@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.92.0"
+public let protocolVersion = "1.95.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -8309,6 +8309,10 @@ public enum ChatPromptKind: Codable, Hashable, Sendable {
   /// [ChatPromptDto.title] and [ChatPromptDto.message] are its words.
   /// Answered with `chatPrompts.decide`.
   case confirmation
+  /// An MCP server asks for input ([ChatPromptDto.elicitation]):
+  /// [ChatPromptDto.title] is the server's name and [ChatPromptDto.message]
+  /// its words. Answered with `chatPrompts.elicit`.
+  case elicitation
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -8317,6 +8321,7 @@ public enum ChatPromptKind: Codable, Hashable, Sendable {
     case "askUser": self = .askUser
     case "toolApproval": self = .toolApproval
     case "confirmation": self = .confirmation
+    case "elicitation": self = .elicitation
     default: self = .unknown(rawValue)
     }
   }
@@ -8327,6 +8332,7 @@ public enum ChatPromptKind: Codable, Hashable, Sendable {
     case .askUser: return "askUser"
     case .toolApproval: return "toolApproval"
     case .confirmation: return "confirmation"
+    case .elicitation: return "elicitation"
     case .unknown(let raw): return raw
     }
   }
@@ -8338,6 +8344,266 @@ public enum ChatPromptKind: Codable, Hashable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.singleValueContainer()
     try container.encode(rawValue)
+  }
+}
+
+/// What a field of an MCP server's form takes.
+public enum ChatElicitationFieldKind: Codable, Hashable, Sendable {
+  /// Words; [ChatElicitationFieldDto.format] may narrow them.
+  case text
+  /// A number ([ChatElicitationFieldDto.integer] for a whole one), typed.
+  case number
+  /// Yes or No.
+  case boolean
+  /// One of [ChatElicitationFieldDto.options].
+  case choice
+  /// Any number of [ChatElicitationFieldDto.options].
+  case choices
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "text": self = .text
+    case "number": self = .number
+    case "boolean": self = .boolean
+    case "choice": self = .choice
+    case "choices": self = .choices
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .text: return "text"
+    case .number: return "number"
+    case .boolean: return "boolean"
+    case .choice: return "choice"
+    case .choices: return "choices"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// The form a text field's words must take.
+public enum ChatElicitationFormat: Codable, Hashable, Sendable {
+  case none
+  case email
+  case uri
+  case date
+  case dateTime
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "none": self = .none
+    case "email": self = .email
+    case "uri": self = .uri
+    case "date": self = .date
+    case "dateTime": self = .dateTime
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .none: return "none"
+    case .email: return "email"
+    case .uri: return "uri"
+    case .date: return "date"
+    case .dateTime: return "dateTime"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// One field of an MCP server's form. Its words are the server's: drawn as
+/// plain text.
+public struct ChatElicitationFieldDto: Codable, Equatable, Sendable {
+  /// The key its value goes under.
+  public var name: String
+  /// The field's title (its [name] when the server gave none).
+  public var title: String
+  public var description: String
+  public var required: Bool
+  public var kind: ChatElicitationFieldKind
+  public var format: ChatElicitationFormat
+  public var integer: Bool
+  /// A choice field's options, in order; values are answered by index.
+  public var options: [String]
+  public var minLength: Int?
+  public var maxLength: Int?
+  public var minimum: Double?
+  public var maximum: Double?
+  public var minItems: Int?
+  public var maxItems: Int?
+  /// The server's default: typed for text and number fields.
+  public var defaultText: String?
+  public var defaultBoolean: Bool?
+  /// The default choices' indices.
+  public var defaultChoices: [Int]
+
+  public init(
+    name: String,
+    title: String,
+    description: String = "",
+    required: Bool = false,
+    kind: ChatElicitationFieldKind,
+    format: ChatElicitationFormat = .none,
+    integer: Bool = false,
+    options: [String] = [],
+    minLength: Int? = nil,
+    maxLength: Int? = nil,
+    minimum: Double? = nil,
+    maximum: Double? = nil,
+    minItems: Int? = nil,
+    maxItems: Int? = nil,
+    defaultText: String? = nil,
+    defaultBoolean: Bool? = nil,
+    defaultChoices: [Int] = []
+  ) {
+    self.name = name
+    self.title = title
+    self.description = description
+    self.required = required
+    self.kind = kind
+    self.format = format
+    self.integer = integer
+    self.options = options
+    self.minLength = minLength
+    self.maxLength = maxLength
+    self.minimum = minimum
+    self.maximum = maximum
+    self.minItems = minItems
+    self.maxItems = maxItems
+    self.defaultText = defaultText
+    self.defaultBoolean = defaultBoolean
+    self.defaultChoices = defaultChoices
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case name
+    case title
+    case description
+    case required
+    case kind
+    case format
+    case integer
+    case options
+    case minLength
+    case maxLength
+    case minimum
+    case maximum
+    case minItems
+    case maxItems
+    case defaultText
+    case defaultBoolean
+    case defaultChoices
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.name = try container.decode(String.self, forKey: .name)
+    self.title = try container.decode(String.self, forKey: .title)
+    self.description = try container.decodeIfPresent(String.self, forKey: .description) ?? ""
+    self.required = try container.decodeIfPresent(Bool.self, forKey: .required) ?? false
+    self.kind = try container.decode(ChatElicitationFieldKind.self, forKey: .kind)
+    self.format = try container.decodeIfPresent(ChatElicitationFormat.self, forKey: .format) ?? .none
+    self.integer = try container.decodeIfPresent(Bool.self, forKey: .integer) ?? false
+    self.options = try container.decodeIfPresent([String].self, forKey: .options) ?? []
+    self.minLength = try container.decodeIfPresent(Int.self, forKey: .minLength)
+    self.maxLength = try container.decodeIfPresent(Int.self, forKey: .maxLength)
+    self.minimum = try container.decodeIfPresent(Double.self, forKey: .minimum)
+    self.maximum = try container.decodeIfPresent(Double.self, forKey: .maximum)
+    self.minItems = try container.decodeIfPresent(Int.self, forKey: .minItems)
+    self.maxItems = try container.decodeIfPresent(Int.self, forKey: .maxItems)
+    self.defaultText = try container.decodeIfPresent(String.self, forKey: .defaultText)
+    self.defaultBoolean = try container.decodeIfPresent(Bool.self, forKey: .defaultBoolean)
+    self.defaultChoices = try container.decodeIfPresent([Int].self, forKey: .defaultChoices) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.description, forKey: .description)
+    try container.encode(self.required, forKey: .required)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encode(self.format, forKey: .format)
+    try container.encode(self.integer, forKey: .integer)
+    try container.encode(self.options, forKey: .options)
+    try container.encodeIfPresent(self.minLength, forKey: .minLength)
+    try container.encodeIfPresent(self.maxLength, forKey: .maxLength)
+    try container.encodeIfPresent(self.minimum, forKey: .minimum)
+    try container.encodeIfPresent(self.maximum, forKey: .maximum)
+    try container.encodeIfPresent(self.minItems, forKey: .minItems)
+    try container.encodeIfPresent(self.maxItems, forKey: .maxItems)
+    try container.encodeIfPresent(self.defaultText, forKey: .defaultText)
+    try container.encodeIfPresent(self.defaultBoolean, forKey: .defaultBoolean)
+    try container.encode(self.defaultChoices, forKey: .defaultChoices)
+  }
+}
+
+/// What an MCP server asks for: a form of [fields], or, in URL mode, a page
+/// to open ([url]).
+public struct ChatElicitationDto: Codable, Equatable, Sendable {
+  /// The page to open instead of a form (http or https); Accept says it
+  /// was opened.
+  public var url: String?
+  /// Whether the form can be drawn: otherwise it can only be declined or
+  /// cancelled.
+  public var supported: Bool
+  public var fields: [ChatElicitationFieldDto]
+
+  public init(
+    url: String? = nil,
+    supported: Bool = true,
+    fields: [ChatElicitationFieldDto] = []
+  ) {
+    self.url = url
+    self.supported = supported
+    self.fields = fields
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case url
+    case supported
+    case fields
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.url = try container.decodeIfPresent(String.self, forKey: .url)
+    self.supported = try container.decodeIfPresent(Bool.self, forKey: .supported) ?? true
+    self.fields = try container.decodeIfPresent([ChatElicitationFieldDto].self, forKey: .fields) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.url, forKey: .url)
+    try container.encode(self.supported, forKey: .supported)
+    try container.encode(self.fields, forKey: .fields)
   }
 }
 
@@ -8451,6 +8717,8 @@ public struct ChatPromptDto: Codable, Equatable, Sendable {
   /// prompt asked over the live connection; null for one saved in the
   /// chat, which waits until answered.
   public var expiresAtMs: Int?
+  /// [ChatPromptKind.elicitation]: the form.
+  public var elicitation: ChatElicitationDto?
 
   public init(
     id: String,
@@ -8459,7 +8727,8 @@ public struct ChatPromptDto: Codable, Equatable, Sendable {
     title: String = "",
     message: String = "",
     questions: [ChatPromptQuestionDto] = [],
-    expiresAtMs: Int? = nil
+    expiresAtMs: Int? = nil,
+    elicitation: ChatElicitationDto? = nil
   ) {
     self.id = id
     self.chatId = chatId
@@ -8468,6 +8737,7 @@ public struct ChatPromptDto: Codable, Equatable, Sendable {
     self.message = message
     self.questions = questions
     self.expiresAtMs = expiresAtMs
+    self.elicitation = elicitation
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -8478,6 +8748,7 @@ public struct ChatPromptDto: Codable, Equatable, Sendable {
     case message
     case questions
     case expiresAtMs
+    case elicitation
   }
 
   public init(from decoder: Decoder) throws {
@@ -8489,6 +8760,7 @@ public struct ChatPromptDto: Codable, Equatable, Sendable {
     self.message = try container.decodeIfPresent(String.self, forKey: .message) ?? ""
     self.questions = try container.decodeIfPresent([ChatPromptQuestionDto].self, forKey: .questions) ?? []
     self.expiresAtMs = try container.decodeIfPresent(Int.self, forKey: .expiresAtMs)
+    self.elicitation = try container.decodeIfPresent(ChatElicitationDto.self, forKey: .elicitation)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -8500,6 +8772,7 @@ public struct ChatPromptDto: Codable, Equatable, Sendable {
     try container.encode(self.message, forKey: .message)
     try container.encode(self.questions, forKey: .questions)
     try container.encodeIfPresent(self.expiresAtMs, forKey: .expiresAtMs)
+    try container.encodeIfPresent(self.elicitation, forKey: .elicitation)
   }
 }
 
@@ -8676,6 +8949,167 @@ public struct ChatPromptDecision: Codable, Equatable, Sendable {
     try container.encode(self.chatId, forKey: .chatId)
     try container.encode(self.promptId, forKey: .promptId)
     try container.encode(self.approved, forKey: .approved)
+  }
+}
+
+/// How the user answers an MCP server's request.
+public enum ChatElicitationAction: Codable, Hashable, Sendable {
+  case accept
+  case decline
+  case cancel
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "accept": self = .accept
+    case "decline": self = .decline
+    case "cancel": self = .cancel
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .accept: return "accept"
+    case .decline: return "decline"
+    case .cancel: return "cancel"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// One field's value as the user left it: typed [text] (text and number
+/// fields), a [boolean], or the picked [choices]. A field left empty is
+/// left out.
+public struct ChatElicitationValueDto: Codable, Equatable, Sendable {
+  public var name: String
+  public var text: String?
+  public var boolean: Bool?
+  public var choices: [Int]?
+
+  public init(
+    name: String,
+    text: String? = nil,
+    boolean: Bool? = nil,
+    choices: [Int]? = nil
+  ) {
+    self.name = name
+    self.text = text
+    self.boolean = boolean
+    self.choices = choices
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case name
+    case text
+    case boolean
+    case choices
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.name = try container.decode(String.self, forKey: .name)
+    self.text = try container.decodeIfPresent(String.self, forKey: .text)
+    self.boolean = try container.decodeIfPresent(Bool.self, forKey: .boolean)
+    self.choices = try container.decodeIfPresent([Int].self, forKey: .choices)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.name, forKey: .name)
+    try container.encodeIfPresent(self.text, forKey: .text)
+    try container.encodeIfPresent(self.boolean, forKey: .boolean)
+    try container.encodeIfPresent(self.choices, forKey: .choices)
+  }
+}
+
+/// Params for `chatPrompts.elicit`: an MCP server's request answered.
+/// [values] count only with [ChatElicitationAction.accept].
+public struct ChatPromptElicitation: Codable, Equatable, Sendable {
+  public var chatId: String
+  public var promptId: String
+  public var action: ChatElicitationAction
+  public var values: [ChatElicitationValueDto]
+
+  public init(
+    chatId: String,
+    promptId: String,
+    action: ChatElicitationAction,
+    values: [ChatElicitationValueDto] = []
+  ) {
+    self.chatId = chatId
+    self.promptId = promptId
+    self.action = action
+    self.values = values
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case promptId
+    case action
+    case values
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.promptId = try container.decode(String.self, forKey: .promptId)
+    self.action = try container.decode(ChatElicitationAction.self, forKey: .action)
+    self.values = try container.decodeIfPresent([ChatElicitationValueDto].self, forKey: .values) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.promptId, forKey: .promptId)
+    try container.encode(self.action, forKey: .action)
+    try container.encode(self.values, forKey: .values)
+  }
+}
+
+/// Reply to `chatPrompts.elicit`.
+public struct ChatPromptElicitResult: Codable, Equatable, Sendable {
+  /// The answer went; false when the request had already gone (answered
+  /// elsewhere, withdrawn, timed out).
+  public var accepted: Bool
+  /// An accept that did not go: the first field whose value does not
+  /// pass, by name.
+  public var invalidField: String?
+
+  public init(
+    accepted: Bool,
+    invalidField: String? = nil
+  ) {
+    self.accepted = accepted
+    self.invalidField = invalidField
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accepted
+    case invalidField
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accepted = try container.decode(Bool.self, forKey: .accepted)
+    self.invalidField = try container.decodeIfPresent(String.self, forKey: .invalidField)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accepted, forKey: .accepted)
+    try container.encodeIfPresent(self.invalidField, forKey: .invalidField)
   }
 }
 
@@ -41900,6 +42334,16 @@ public enum Methods {
     public typealias Result = ConduitProtocol.AcceptedResult
   }
 
+  /// Answers an MCP server's request for input: accepted with the form's
+  /// values, declined, or cancelled.
+  ///
+  /// `chatPrompts.elicit`: ChatPromptElicitation -> ChatPromptElicitResult.
+  public enum ChatPromptsElicit: ConduitMethod {
+    public static let name = "chatPrompts.elicit"
+    public typealias Params = ConduitProtocol.ChatPromptElicitation
+    public typealias Result = ConduitProtocol.ChatPromptElicitResult
+  }
+
   /// Loads an app's page through the server's app RPC and starts its host.
   ///
   /// `mcpApps.open`: McpAppOpen -> McpAppSession.
@@ -44172,6 +44616,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "chatPrompts.get", params: "ChatPromptRef", result: "ChatPromptState"),
   MethodSpec(name: "chatPrompts.answer", params: "ChatPromptAnswer", result: "AcceptedResult"),
   MethodSpec(name: "chatPrompts.decide", params: "ChatPromptDecision", result: "AcceptedResult"),
+  MethodSpec(name: "chatPrompts.elicit", params: "ChatPromptElicitation", result: "ChatPromptElicitResult"),
   MethodSpec(name: "mcpApps.open", params: "McpAppOpen", result: "McpAppSession"),
   MethodSpec(name: "mcpApps.message", params: "McpAppMessage", result: "OkResult"),
   MethodSpec(name: "mcpApps.context", params: "McpAppContext", result: "OkResult"),
@@ -45218,6 +45663,9 @@ public enum Conformance {
     "ChatCurrent",
     "ChatDataSummary",
     "ChatDetail",
+    "ChatElicitationDto",
+    "ChatElicitationFieldDto",
+    "ChatElicitationValueDto",
     "ChatExportFile",
     "ChatFileDto",
     "ChatForked",
@@ -45229,6 +45677,8 @@ public enum Conformance {
     "ChatPromptAnswerItem",
     "ChatPromptDecision",
     "ChatPromptDto",
+    "ChatPromptElicitResult",
+    "ChatPromptElicitation",
     "ChatPromptOptionDto",
     "ChatPromptQuestionDto",
     "ChatPromptRef",
@@ -45927,6 +46377,9 @@ public enum Conformance {
     case "ChatCurrent": return try json.roundTrip(ChatCurrent.self)
     case "ChatDataSummary": return try json.roundTrip(ChatDataSummary.self)
     case "ChatDetail": return try json.roundTrip(ChatDetail.self)
+    case "ChatElicitationDto": return try json.roundTrip(ChatElicitationDto.self)
+    case "ChatElicitationFieldDto": return try json.roundTrip(ChatElicitationFieldDto.self)
+    case "ChatElicitationValueDto": return try json.roundTrip(ChatElicitationValueDto.self)
     case "ChatExportFile": return try json.roundTrip(ChatExportFile.self)
     case "ChatFileDto": return try json.roundTrip(ChatFileDto.self)
     case "ChatForked": return try json.roundTrip(ChatForked.self)
@@ -45938,6 +46391,8 @@ public enum Conformance {
     case "ChatPromptAnswerItem": return try json.roundTrip(ChatPromptAnswerItem.self)
     case "ChatPromptDecision": return try json.roundTrip(ChatPromptDecision.self)
     case "ChatPromptDto": return try json.roundTrip(ChatPromptDto.self)
+    case "ChatPromptElicitResult": return try json.roundTrip(ChatPromptElicitResult.self)
+    case "ChatPromptElicitation": return try json.roundTrip(ChatPromptElicitation.self)
     case "ChatPromptOptionDto": return try json.roundTrip(ChatPromptOptionDto.self)
     case "ChatPromptQuestionDto": return try json.roundTrip(ChatPromptQuestionDto.self)
     case "ChatPromptRef": return try json.roundTrip(ChatPromptRef.self)

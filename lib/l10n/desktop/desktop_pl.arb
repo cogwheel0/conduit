@@ -2162,5 +2162,11 @@
   "desktopHermesQueueRemoveStarted": "Ta wiadomość już się zaczęła, więc Hermes ją zatrzymał.",
   "desktopHermesQueueRemoveGone": "Tej wiadomości nie było już w kolejce.",
   "desktopHermesQueueRemoveUnknown": "Hermes nie odpowiedział, więc wiadomość mogła nie zostać usunięta. Kolejka pokazuje to, co ma brama.",
-  "desktopHermesQueueNoLongerQueued": "Nie ma już w kolejce. Zapisanie wstawi Twoje słowa do pola wiadomości."
+  "desktopHermesQueueNoLongerQueued": "Nie ma już w kolejce. Zapisanie wstawi Twoje słowa do pola wiadomości.",
+  "desktopElicitationDecline": "Odrzuć",
+  "desktopElicitationYes": "Tak",
+  "desktopElicitationNo": "Nie",
+  "desktopElicitationUnsupported": "Conduit nie może wyświetlić tego formularza. Odrzuć go lub anuluj.",
+  "desktopElicitationInvalidValue": "{field}: nieprawidłowa wartość",
+  "desktopElicitationOpenLinkHint": "Otwórz ten link, aby kontynuować:"
 }

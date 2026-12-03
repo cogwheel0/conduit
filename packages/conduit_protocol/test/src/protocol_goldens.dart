@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.92.0",
+  "protocolVersion": "1.95.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -16,7 +16,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.92.0",
+  "protocolVersion": "1.95.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -7456,6 +7456,108 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatId": "chat-7c1f0b2a",
   "promptId": "saved:msg-assistant-1:call_a1",
   "approved": true
+}''',
+
+  'chatPromptElicitation': r'''
+{
+  "id": "live:44",
+  "chatId": "chat-7c1f0b2a",
+  "kind": "elicitation",
+  "title": "Harbour Desk",
+  "message": "Which berth should the ferry use?",
+  "questions": [],
+  "expiresAtMs": 1758412920000,
+  "elicitation": {
+    "supported": true,
+    "fields": [
+      {
+        "name": "berth",
+        "title": "Berth",
+        "description": "North or south quay.",
+        "required": true,
+        "kind": "choice",
+        "format": "none",
+        "integer": false,
+        "options": [
+          "North",
+          "South"
+        ],
+        "defaultChoices": [
+          1
+        ]
+      },
+      {
+        "name": "crew",
+        "title": "Crew",
+        "description": "",
+        "required": false,
+        "kind": "number",
+        "format": "none",
+        "integer": true,
+        "options": [],
+        "minimum": 1.0,
+        "maximum": 12.0,
+        "defaultText": "4",
+        "defaultChoices": []
+      },
+      {
+        "name": "contact",
+        "title": "contact",
+        "description": "",
+        "required": false,
+        "kind": "text",
+        "format": "email",
+        "integer": false,
+        "options": [],
+        "maxLength": 80,
+        "defaultChoices": []
+      }
+    ]
+  }
+}''',
+
+  'chatPromptElicitationUrl': r'''
+{
+  "id": "live:45",
+  "chatId": "chat-7c1f0b2a",
+  "kind": "elicitation",
+  "title": "Harbour Desk",
+  "message": "Sign in to the booking desk.",
+  "questions": [],
+  "elicitation": {
+    "url": "https://desk.example.test/sign-in",
+    "supported": true,
+    "fields": []
+  }
+}''',
+
+  'chatPromptElicit': r'''
+{
+  "chatId": "chat-7c1f0b2a",
+  "promptId": "live:44",
+  "action": "accept",
+  "values": [
+    {
+      "name": "berth",
+      "choices": [
+        0
+      ]
+    },
+    {
+      "name": "crew",
+      "text": "6"
+    },
+    {
+      "name": "ready",
+      "boolean": true
+    }
+  ]
+}''',
+
+  'chatPromptElicitResult': r'''
+{
+  "accepted": false,
+  "invalidField": "crew"
 }''',
 
   'mcpApp': r'''

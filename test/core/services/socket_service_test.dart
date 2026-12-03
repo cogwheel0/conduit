@@ -113,6 +113,56 @@ void main() {
     },
   );
 
+  test(
+    'a host that draws MCP forms gets the request in the chat streaming it',
+    () async {
+      final factory = _RecordingSocketFactory();
+      final service = SocketService(
+        serverConfig: _serverConfig,
+        socketFactory: factory.create,
+      )..answersElicitation = true;
+      addTearDown(service.dispose);
+      await service.connect();
+      factory.sockets.single.id = 'local-session';
+      final seen = <String>[];
+      service.addChatEventHandler(
+        conversationId: 'open-chat',
+        handler: (event, _) =>
+            seen.add(((event['data'] as Map)['type']).toString()),
+      );
+      final replies = <String, dynamic>{};
+      for (final chat in ['open-chat', 'other-chat']) {
+        service.debugHandleChatEvent({
+          'chat_id': chat,
+          'message_id': 'assistant',
+          'data': {
+            'type': 'request:elicitation',
+            'data': {
+              'mode': 'form',
+              'message': 'Pick one',
+              'server_name': 'mcp',
+              'interaction_id': 'interaction-1',
+            },
+          },
+        }, (dynamic result) => replies[chat] = result);
+      }
+      service.debugHandleChatEvent({
+        'chat_id': 'open-chat',
+        'message_id': 'assistant',
+        'data': {
+          'type': 'request:interaction:done',
+          'data': {'interaction_id': 'interaction-1'},
+        },
+      });
+
+      // The open chat's stream answers it; no stream answers for the
+      // other chat, so it is declined at once.
+      expect(replies.containsKey('open-chat'), isFalse);
+      expect(replies['other-chat'], {'action': 'cancel'});
+      expect(seen, ['request:elicitation', 'request:interaction:done']);
+    },
+  );
+
   test('a voice avatar gesture is answered as unavailable', () async {
     // Open WebUI 0.12.1 waits up to 3 s for each gesture in a voice call.
     final factory = _RecordingSocketFactory();

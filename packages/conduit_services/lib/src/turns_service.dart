@@ -4401,6 +4401,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
           live.cancel();
         }
       },
+      onElicit: (response) =>
+          notifier()?.respondElicitation(identity, response),
     );
   }
 

@@ -2162,5 +2162,11 @@
   "desktopHermesQueueRemoveStarted": "Dat bericht was al begonnen, dus Hermes heeft het gestopt.",
   "desktopHermesQueueRemoveGone": "Dat bericht stond niet meer in de wachtrij.",
   "desktopHermesQueueRemoveUnknown": "Hermes antwoordde niet, dus het bericht is misschien niet verwijderd. De wachtrij toont wat de gateway heeft.",
-  "desktopHermesQueueNoLongerQueued": "Niet meer in de wachtrij. Opslaan zet je woorden in het berichtveld."
+  "desktopHermesQueueNoLongerQueued": "Niet meer in de wachtrij. Opslaan zet je woorden in het berichtveld.",
+  "desktopElicitationDecline": "Weigeren",
+  "desktopElicitationYes": "Ja",
+  "desktopElicitationNo": "Nee",
+  "desktopElicitationUnsupported": "Conduit kan dit formulier niet tonen. Weiger of annuleer het.",
+  "desktopElicitationInvalidValue": "{field}: ongeldige waarde",
+  "desktopElicitationOpenLinkHint": "Open deze link om verder te gaan:"
 }

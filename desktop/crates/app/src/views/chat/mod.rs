@@ -12,6 +12,7 @@ pub mod composer_panels;
 pub mod diagram;
 pub mod diagrams;
 pub mod dictation;
+pub mod elicitation;
 pub mod embed;
 pub mod export;
 pub mod hermes_blocks;

@@ -651,6 +651,12 @@ class SocketService {
 
   SocketChatHandoffHandler? _chatHandoffHandler;
 
+  /// Whether MCP elicitation requests (`request:elicitation`) go to the
+  /// chat's stream, whose host draws a form for them. Off, they are
+  /// cancelled on arrival. Set by the owner that ties the service to an
+  /// account.
+  bool answersElicitation = false;
+
   /// Told when the user's Tether devices change what they offer (Open
   /// WebUI's `terminals:changed`, sent to the account rather than a chat).
   /// Set by the owner that ties the service to an account, and cleared
@@ -1688,8 +1694,11 @@ class SocketService {
       // read, and no user terminal open for the shell tools.
       'request:terminal' => const <String, dynamic>{},
       'request:terminal:state' => const <String, dynamic>{'connected': false},
-      // MCP elicitation has no form here; cancelling lets the tool go on.
-      'request:elicitation' => const <String, dynamic>{'action': 'cancel'},
+      // MCP elicitation, where the host has no form for it: cancelling
+      // lets the tool go on.
+      'request:elicitation' when !answersElicitation => const <String, dynamic>{
+        'action': 'cancel',
+      },
       // Conduit shows no voice avatar, so a gesture has nothing to play.
       'voice:play_animation' => const <String, dynamic>{
         'status': 'unavailable',
@@ -1703,8 +1712,9 @@ class SocketService {
       return;
     }
     // Says an interactive request was answered or timed out on the server.
-    // Conduit's prompts keep their own deadline, so there is nothing to do.
-    if (type == 'request:interaction:done') return;
+    // Conduit's prompts keep their own deadline; only an MCP form, which a
+    // host that draws them holds, is taken down by it.
+    if (type == 'request:interaction:done' && !answersElicitation) return;
 
     if (type == 'terminals:changed') {
       tetherDevicesChangedHandler?.call();
@@ -1747,6 +1757,7 @@ class SocketService {
       );
     }
 
+    var delivered = false;
     for (final registration in List<_ChatEventRegistration>.from(
       _chatEventHandlers.values,
     )) {
@@ -1763,9 +1774,20 @@ class SocketService {
         continue;
       }
 
+      delivered = true;
       try {
         registration.handler(map, ackFn);
       } catch (_) {}
+    }
+    // An MCP form for a chat no stream here answers for: declined at once,
+    // as the web client does for a chat that is not open, rather than left
+    // for the server's timeout.
+    if (type == 'request:elicitation' &&
+        !delivered &&
+        ackFn != null &&
+        (sessionId == null || sessionId == this.sessionId)) {
+      ackFn(const <String, dynamic>{'action': 'cancel'});
+      return;
     }
     // Retain early events for any active pre-buffer scope even if another
     // handler already matched them. This allows passive listeners to coexist

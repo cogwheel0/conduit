@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.92.0",
+  "protocolVersion": "1.95.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -1090,6 +1090,11 @@
       "name": "chatPrompts.decide",
       "params": "ChatPromptDecision",
       "result": "AcceptedResult"
+    },
+    {
+      "name": "chatPrompts.elicit",
+      "params": "ChatPromptElicitation",
+      "result": "ChatPromptElicitResult"
     },
     {
       "name": "mcpApps.open",
