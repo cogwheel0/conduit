@@ -2154,5 +2154,13 @@
   "desktopMultiModelTabs": "Antwoorden van meerdere modellen in tabbladen",
   "desktopMultiModelTabsDescription": "Toont één antwoord tegelijk, onder tabbladen met de naam van elk model, in plaats van naast elkaar.",
   "desktopRateThisAnswer": "Dit antwoord beoordelen…",
-  "desktopRatingLoadFailed": "De beoordeling van dit antwoord kon niet worden geladen."
+  "desktopRatingLoadFailed": "De beoordeling van dit antwoord kon niet worden geladen.",
+  "desktopHermesQueueEditStarted": "Dat bericht begon voordat je bewerking was opgeslagen. Je woorden staan in het berichtveld.",
+  "desktopHermesQueueEditGone": "Dat bericht stond niet meer in de wachtrij, dus je bewerking is niet opgeslagen. Je woorden staan in het berichtveld.",
+  "desktopHermesQueueEditUnsupported": "Hermes kan dat bericht niet wijzigen, dus je bewerking is niet opgeslagen. Je woorden staan in het berichtveld.",
+  "desktopHermesQueueEditUnknown": "Hermes antwoordde niet, dus je bewerking is misschien niet opgeslagen. Sla opnieuw op om zeker te zijn; ze wordt niet twee keer uitgevoerd.",
+  "desktopHermesQueueRemoveStarted": "Dat bericht was al begonnen, dus Hermes heeft het gestopt.",
+  "desktopHermesQueueRemoveGone": "Dat bericht stond niet meer in de wachtrij.",
+  "desktopHermesQueueRemoveUnknown": "Hermes antwoordde niet, dus het bericht is misschien niet verwijderd. De wachtrij toont wat de gateway heeft.",
+  "desktopHermesQueueNoLongerQueued": "Niet meer in de wachtrij. Opslaan zet je woorden in het berichtveld."
 }

@@ -607,14 +607,23 @@ Future<void> deleteConversation(
   String conversationId, {
   Conversation? conversation,
 }) async {
-  final wasOpen = _activeConversationMatchesSelection(
-    _readProvider(ref, activeConversationProvider),
-    conversationId,
-  );
-  final libreChat = _isLibreChatSelection(
-    conversationId,
-    conversation ?? _listedConversationForSelection(ref, conversationId),
-  );
+  final identity = ChatStorageIdentity.parse(conversationId);
+  final named =
+      conversation ?? _listedConversationForSelection(ref, conversationId);
+  // A bare id names an on-device chat where the delete below takes it for
+  // one: the open chat is matched by the same rule, never a server chat that
+  // shares the raw id.
+  final onDevice =
+      identity.storage == null &&
+      (identity.rawId.startsWith('direct-local:') ||
+          isDirectLocalConversation(named));
+  bool isDeleted(Conversation? open) => onDevice
+      ? open != null &&
+            isDirectLocalConversation(open) &&
+            open.id == identity.rawId
+      : _activeConversationMatchesSelection(open, conversationId);
+  final wasOpen = isDeleted(_readProvider(ref, activeConversationProvider));
+  final libreChat = _isLibreChatSelection(conversationId, named);
   final libreChatAccount = _readProvider(ref, activeLibreChatAccountProvider);
   await _deleteStoredConversation(
     ref,
@@ -627,14 +636,17 @@ Future<void> deleteConversation(
     return;
   }
   final active = _readProvider(ref, activeConversationProvider);
-  if ((wasOpen && active == null) ||
-      _activeConversationMatchesSelection(active, conversationId)) {
+  if ((wasOpen && active == null) || isDeleted(active)) {
     clearSelectedFiltersForConversationBoundary(ref);
     _readProvider(ref, activeConversationProvider.notifier).clear();
     _readProvider(ref, chatMessagesProvider.notifier).clearMessages();
-    // Reset to default model for new conversations (fixes #296)
+    // Reset to default model for new conversations (fixes #296). A chat
+    // opened before the default resolves keeps its own model.
     unawaited(
-      restoreDefaultModel(ref).catchError((Object error, StackTrace stack) {
+      restoreDefaultModel(
+        ref,
+        isCurrent: () => _readProvider(ref, activeConversationProvider) == null,
+      ).catchError((Object error, StackTrace stack) {
         DebugLogger.error(
           'restore-default-failed',
           scope: 'chat/delete',

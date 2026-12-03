@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.91.0",
+  "protocolVersion": "1.92.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -16,7 +16,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.91.0",
+  "protocolVersion": "1.92.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -9228,7 +9228,9 @@ const Map<String, String> protocolGoldens = <String, String>{
       "running": true,
       "failed": false
     }
-  ]
+  ],
+  "queueListed": false,
+  "queue": []
 }''',
 
   'hermesWorkEmpty': r'''
@@ -9237,7 +9239,65 @@ const Map<String, String> protocolGoldens = <String, String>{
   "loaded": false,
   "subagents": [],
   "processes": [],
-  "sideTasks": []
+  "sideTasks": [],
+  "queueListed": false,
+  "queue": []
+}''',
+
+  'hermesWorkQueued': r'''
+{
+  "chatId": "local:hermes_s-4f2a",
+  "loaded": true,
+  "subagents": [],
+  "processes": [],
+  "sideTasks": [],
+  "queueListed": true,
+  "queue": [
+    {
+      "id": "adm-7c1d",
+      "text": "Then list the ferry times",
+      "editable": true
+    },
+    {
+      "id": "adm-8e2f",
+      "text": "And the parking",
+      "editable": false
+    }
+  ],
+  "connection": "9a3f02c1:2"
+}''',
+
+  'hermesQueuedTurn': r'''
+{
+  "id": "adm-8e2f",
+  "text": "",
+  "editable": false
+}''',
+
+  'hermesQueuedTurnEdit': r'''
+{
+  "chatId": "local:hermes_s-4f2a",
+  "turnId": "adm-7c1d",
+  "text": "Then list the evening ferry times",
+  "editId": "b6f0e2a4-5d1c-4e8f-9a7b-3c2d1e0f9a8b",
+  "connection": "9a3f02c1:2"
+}''',
+
+  'hermesQueuedTurnRef': r'''
+{
+  "chatId": "local:hermes_s-4f2a",
+  "turnId": "adm-8e2f"
+}''',
+
+  'hermesQueueResult': r'''
+{
+  "outcome": "unknown",
+  "editId": "b6f0e2a4-5d1c-4e8f-9a7b-3c2d1e0f9a8b"
+}''',
+
+  'hermesQueueResultDone': r'''
+{
+  "outcome": "done"
 }''',
 
   'hermesSideTaskFailed': r'''

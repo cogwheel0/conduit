@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.91.0"
+public let protocolVersion = "1.92.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -9251,14 +9251,15 @@ public struct ChatSummary: Codable, Equatable, Sendable {
   public var onDevice: Bool
   /// An answer is being written in it: a turn this host's turns run, or a
   /// chat the core lists as answering (one a server holds, as the server
-  /// reports it or as the app marked it on sending). A Direct or Apple
-  /// turn the phone app runs itself is not listed, as its own sidebar
-  /// shows none. `chats.changed` is announced again when it starts or
-  /// stops.
+  /// reports it or as the app marked it on sending). A LibreChat, Direct
+  /// or Apple turn the phone app runs itself is not listed, as its own
+  /// sidebar shows none. `chats.changed` is announced again when it
+  /// starts or stops.
   public var answering: Bool
   /// It waits for the user to approve a tool call, as the core lists it
-  /// for a chat a server holds; a Direct connection's own tool approvals
-  /// are not listed. `chats.changed` is announced again when that changes.
+  /// for an Open WebUI chat; a LibreChat run's paused tool call and a
+  /// Direct connection's own tool approvals are not listed.
+  /// `chats.changed` is announced again when that changes.
   public var awaitingApproval: Bool
   /// What its menus offer (the sidebar's context menu, the Chat menu), by
   /// the core's rule for the chat's backend: an Open WebUI chat, a
@@ -20883,6 +20884,17 @@ public struct HermesWork: Codable, Equatable, Sendable {
   /// Side questions (`/btw`) and background runs (`/bg`) asked from this
   /// chat on this connection, oldest first, until dismissed.
   public var sideTasks: [HermesSideTaskDto]
+  /// The gateway lists this chat's queue: a Desktop Gateway's session
+  /// authority does. False for an older gateway (Send Next and Steer
+  /// still work there; no queue is shown) and until the list is read.
+  public var queueListed: Bool
+  /// The turns waiting behind the running one, in the order the gateway
+  /// runs them, as the gateway lists them (other clients' too).
+  public var queue: [HermesQueuedTurnDto]
+  /// The Hermes connection [queue] was read on. `hermes.work.editQueued`
+  /// and `hermes.work.removeQueued` name it, and are refused once another
+  /// connection is in use.
+  public var connection: String?
 
   public init(
     chatId: String,
@@ -20892,7 +20904,10 @@ public struct HermesWork: Codable, Equatable, Sendable {
     plan: HermesPlanDto? = nil,
     output: HermesSubagentOutputDto? = nil,
     workingDirectory: String? = nil,
-    sideTasks: [HermesSideTaskDto] = []
+    sideTasks: [HermesSideTaskDto] = [],
+    queueListed: Bool = false,
+    queue: [HermesQueuedTurnDto] = [],
+    connection: String? = nil
   ) {
     self.chatId = chatId
     self.loaded = loaded
@@ -20902,6 +20917,9 @@ public struct HermesWork: Codable, Equatable, Sendable {
     self.output = output
     self.workingDirectory = workingDirectory
     self.sideTasks = sideTasks
+    self.queueListed = queueListed
+    self.queue = queue
+    self.connection = connection
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -20913,6 +20931,9 @@ public struct HermesWork: Codable, Equatable, Sendable {
     case output
     case workingDirectory
     case sideTasks
+    case queueListed
+    case queue
+    case connection
   }
 
   public init(from decoder: Decoder) throws {
@@ -20925,6 +20946,9 @@ public struct HermesWork: Codable, Equatable, Sendable {
     self.output = try container.decodeIfPresent(HermesSubagentOutputDto.self, forKey: .output)
     self.workingDirectory = try container.decodeIfPresent(String.self, forKey: .workingDirectory)
     self.sideTasks = try container.decodeIfPresent([HermesSideTaskDto].self, forKey: .sideTasks) ?? []
+    self.queueListed = try container.decodeIfPresent(Bool.self, forKey: .queueListed) ?? false
+    self.queue = try container.decodeIfPresent([HermesQueuedTurnDto].self, forKey: .queue) ?? []
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -20937,6 +20961,9 @@ public struct HermesWork: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.output, forKey: .output)
     try container.encodeIfPresent(self.workingDirectory, forKey: .workingDirectory)
     try container.encode(self.sideTasks, forKey: .sideTasks)
+    try container.encode(self.queueListed, forKey: .queueListed)
+    try container.encode(self.queue, forKey: .queue)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
   }
 }
 
@@ -21402,6 +21429,221 @@ public struct HermesWorkChat: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.chatId, forKey: .chatId)
+  }
+}
+
+/// A turn queued behind a Hermes chat's running turn.
+public struct HermesQueuedTurnDto: Codable, Equatable, Sendable {
+  /// The gateway's id for it (its admission).
+  public var id: String
+  /// Its words.
+  public var text: String
+  /// The gateway takes new words for it (`prompt.replace_queued`): a
+  /// text-only turn typed in a chat app. Any queued turn can be removed.
+  public var editable: Bool
+
+  public init(
+    id: String,
+    text: String = "",
+    editable: Bool = false
+  ) {
+    self.id = id
+    self.text = text
+    self.editable = editable
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case text
+    case editable
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
+    self.editable = try container.decodeIfPresent(Bool.self, forKey: .editable) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.text, forKey: .text)
+    try container.encode(self.editable, forKey: .editable)
+  }
+}
+
+/// Params for `hermes.work.editQueued`: new words for a queued turn.
+///
+/// The gateway takes the old turn out and queues the new words last, under
+/// a new id. [editId] names the edit: an edit whose outcome was not known
+/// is sent again under the same one, and the gateway applies it once.
+public struct HermesQueuedTurnEdit: Codable, Equatable, Sendable {
+  public var chatId: String
+  public var turnId: String
+  public var text: String
+  /// The id an earlier try of this edit answered with; none for a first
+  /// try.
+  public var editId: String?
+  /// [HermesWork.connection] as the window read it.
+  public var connection: String?
+
+  public init(
+    chatId: String,
+    turnId: String,
+    text: String,
+    editId: String? = nil,
+    connection: String? = nil
+  ) {
+    self.chatId = chatId
+    self.turnId = turnId
+    self.text = text
+    self.editId = editId
+    self.connection = connection
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case turnId
+    case text
+    case editId
+    case connection
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.turnId = try container.decode(String.self, forKey: .turnId)
+    self.text = try container.decode(String.self, forKey: .text)
+    self.editId = try container.decodeIfPresent(String.self, forKey: .editId)
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.turnId, forKey: .turnId)
+    try container.encode(self.text, forKey: .text)
+    try container.encodeIfPresent(self.editId, forKey: .editId)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
+  }
+}
+
+/// Params for `hermes.work.removeQueued`: takes a queued turn out.
+public struct HermesQueuedTurnRef: Codable, Equatable, Sendable {
+  public var chatId: String
+  public var turnId: String
+  /// [HermesWork.connection] as the window read it.
+  public var connection: String?
+
+  public init(
+    chatId: String,
+    turnId: String,
+    connection: String? = nil
+  ) {
+    self.chatId = chatId
+    self.turnId = turnId
+    self.connection = connection
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case turnId
+    case connection
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.turnId = try container.decode(String.self, forKey: .turnId)
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.turnId, forKey: .turnId)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
+  }
+}
+
+/// What became of an edit or a removal of a queued turn.
+public enum HermesQueueOutcome: Codable, Hashable, Sendable {
+  /// Saved, or taken out of the queue.
+  case done
+  /// The turn had started before the gateway took the change: an edit was
+  /// not used; a removal stopped it.
+  case started
+  /// The turn was no longer queued: taken out, or edited, elsewhere.
+  case gone
+  /// The gateway does not take new words for this turn.
+  case unsupported
+  /// Hermes didn't answer, so the change may or may not have been made.
+  /// The queue was read again and shows what the gateway has.
+  ///
+  /// Also what a value this build does not know decodes as, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "done": self = .done
+    case "started": self = .started
+    case "gone": self = .gone
+    case "unsupported": self = .unsupported
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .done: return "done"
+    case .started: return "started"
+    case .gone: return "gone"
+    case .unsupported: return "unsupported"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Reply to `hermes.work.editQueued` and `hermes.work.removeQueued`.
+public struct HermesQueueResult: Codable, Equatable, Sendable {
+  public var outcome: HermesQueueOutcome
+  /// For an edit: the id to send it again under.
+  public var editId: String?
+
+  public init(
+    outcome: HermesQueueOutcome,
+    editId: String? = nil
+  ) {
+    self.outcome = outcome
+    self.editId = editId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case outcome
+    case editId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.outcome = try container.decode(HermesQueueOutcome.self, forKey: .outcome)
+    self.editId = try container.decodeIfPresent(String.self, forKey: .editId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.outcome, forKey: .outcome)
+    try container.encodeIfPresent(self.editId, forKey: .editId)
   }
 }
 
@@ -43137,6 +43379,25 @@ public enum Methods {
     public typealias Result = ConduitProtocol.OkResult
   }
 
+  /// New words for a turn queued behind a Hermes chat's running turn
+  /// (`prompt.replace_queued`); the queue comes with the chat's work.
+  ///
+  /// `hermes.work.editQueued`: HermesQueuedTurnEdit -> HermesQueueResult.
+  public enum HermesWorkEditQueued: ConduitMethod {
+    public static let name = "hermes.work.editQueued"
+    public typealias Params = ConduitProtocol.HermesQueuedTurnEdit
+    public typealias Result = ConduitProtocol.HermesQueueResult
+  }
+
+  /// Takes a queued turn out of a Hermes chat's queue (`prompt.cancel`).
+  ///
+  /// `hermes.work.removeQueued`: HermesQueuedTurnRef -> HermesQueueResult.
+  public enum HermesWorkRemoveQueued: ConduitMethod {
+    public static let name = "hermes.work.removeQueued"
+    public typealias Params = ConduitProtocol.HermesQueuedTurnRef
+    public typealias Result = ConduitProtocol.HermesQueueResult
+  }
+
   /// A Hermes chat's context window, token totals and plan usage.
   ///
   /// `hermes.context.get`: HermesContextRef -> HermesContextReportDto.
@@ -44079,6 +44340,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "hermes.work.kill", params: "HermesProcessRef", result: "HermesProcessKill"),
   MethodSpec(name: "hermes.work.ask", params: "HermesSideTaskStart", result: "HermesSideTaskDto"),
   MethodSpec(name: "hermes.work.dismiss", params: "HermesSideTaskRef", result: "OkResult"),
+  MethodSpec(name: "hermes.work.editQueued", params: "HermesQueuedTurnEdit", result: "HermesQueueResult"),
+  MethodSpec(name: "hermes.work.removeQueued", params: "HermesQueuedTurnRef", result: "HermesQueueResult"),
   MethodSpec(name: "hermes.context.get", params: "HermesContextRef", result: "HermesContextReportDto"),
   MethodSpec(name: "hermes.context.compact", params: "HermesCompact", result: "HermesCompactResultDto"),
   MethodSpec(name: "hermes.decisions.answer", params: "HermesDecisionAnswer", result: "HermesDecisionResult"),
@@ -45143,6 +45406,10 @@ public enum Conformance {
     "HermesProcessRef",
     "HermesProfiles",
     "HermesProviderPlanDto",
+    "HermesQueueResult",
+    "HermesQueuedTurnDto",
+    "HermesQueuedTurnEdit",
+    "HermesQueuedTurnRef",
     "HermesRef",
     "HermesRename",
     "HermesRoomActionDto",
@@ -45848,6 +46115,10 @@ public enum Conformance {
     case "HermesProcessRef": return try json.roundTrip(HermesProcessRef.self)
     case "HermesProfiles": return try json.roundTrip(HermesProfiles.self)
     case "HermesProviderPlanDto": return try json.roundTrip(HermesProviderPlanDto.self)
+    case "HermesQueueResult": return try json.roundTrip(HermesQueueResult.self)
+    case "HermesQueuedTurnDto": return try json.roundTrip(HermesQueuedTurnDto.self)
+    case "HermesQueuedTurnEdit": return try json.roundTrip(HermesQueuedTurnEdit.self)
+    case "HermesQueuedTurnRef": return try json.roundTrip(HermesQueuedTurnRef.self)
     case "HermesRef": return try json.roundTrip(HermesRef.self)
     case "HermesRename": return try json.roundTrip(HermesRename.self)
     case "HermesRoomActionDto": return try json.roundTrip(HermesRoomActionDto.self)

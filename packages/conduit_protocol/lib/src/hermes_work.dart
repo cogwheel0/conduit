@@ -59,6 +59,20 @@ abstract class HermesWork with _$HermesWork {
     /// Side questions (`/btw`) and background runs (`/bg`) asked from this
     /// chat on this connection, oldest first, until dismissed.
     @Default(<HermesSideTaskDto>[]) List<HermesSideTaskDto> sideTasks,
+
+    /// The gateway lists this chat's queue: a Desktop Gateway's session
+    /// authority does. False for an older gateway (Send Next and Steer
+    /// still work there; no queue is shown) and until the list is read.
+    @Default(false) bool queueListed,
+
+    /// The turns waiting behind the running one, in the order the gateway
+    /// runs them, as the gateway lists them (other clients' too).
+    @Default(<HermesQueuedTurnDto>[]) List<HermesQueuedTurnDto> queue,
+
+    /// The Hermes connection [queue] was read on. `hermes.work.editQueued`
+    /// and `hermes.work.removeQueued` name it, and are refused once another
+    /// connection is in use.
+    String? connection,
   }) = _HermesWork;
 
   factory HermesWork.fromJson(Map<String, dynamic> json) =>
@@ -252,6 +266,98 @@ abstract class HermesWorkChat with _$HermesWorkChat {
 
   factory HermesWorkChat.fromJson(Map<String, dynamic> json) =>
       _$HermesWorkChatFromJson(json);
+}
+
+/// A turn queued behind a Hermes chat's running turn.
+@freezed
+abstract class HermesQueuedTurnDto with _$HermesQueuedTurnDto {
+  const factory HermesQueuedTurnDto({
+    /// The gateway's id for it (its admission).
+    required String id,
+
+    /// Its words.
+    @Default('') String text,
+
+    /// The gateway takes new words for it (`prompt.replace_queued`): a
+    /// text-only turn typed in a chat app. Any queued turn can be removed.
+    @Default(false) bool editable,
+  }) = _HermesQueuedTurnDto;
+
+  factory HermesQueuedTurnDto.fromJson(Map<String, dynamic> json) =>
+      _$HermesQueuedTurnDtoFromJson(json);
+}
+
+/// Params for `hermes.work.editQueued`: new words for a queued turn.
+///
+/// The gateway takes the old turn out and queues the new words last, under
+/// a new id. [editId] names the edit: an edit whose outcome was not known
+/// is sent again under the same one, and the gateway applies it once.
+@freezed
+abstract class HermesQueuedTurnEdit with _$HermesQueuedTurnEdit {
+  const factory HermesQueuedTurnEdit({
+    required String chatId,
+    required String turnId,
+    required String text,
+
+    /// The id an earlier try of this edit answered with; none for a first
+    /// try.
+    String? editId,
+
+    /// [HermesWork.connection] as the window read it.
+    String? connection,
+  }) = _HermesQueuedTurnEdit;
+
+  factory HermesQueuedTurnEdit.fromJson(Map<String, dynamic> json) =>
+      _$HermesQueuedTurnEditFromJson(json);
+}
+
+/// Params for `hermes.work.removeQueued`: takes a queued turn out.
+@freezed
+abstract class HermesQueuedTurnRef with _$HermesQueuedTurnRef {
+  const factory HermesQueuedTurnRef({
+    required String chatId,
+    required String turnId,
+
+    /// [HermesWork.connection] as the window read it.
+    String? connection,
+  }) = _HermesQueuedTurnRef;
+
+  factory HermesQueuedTurnRef.fromJson(Map<String, dynamic> json) =>
+      _$HermesQueuedTurnRefFromJson(json);
+}
+
+/// What became of an edit or a removal of a queued turn.
+enum HermesQueueOutcome {
+  /// Saved, or taken out of the queue.
+  done,
+
+  /// The turn had started before the gateway took the change: an edit was
+  /// not used; a removal stopped it.
+  started,
+
+  /// The turn was no longer queued: taken out, or edited, elsewhere.
+  gone,
+
+  /// The gateway does not take new words for this turn.
+  unsupported,
+
+  /// Hermes didn't answer, so the change may or may not have been made.
+  /// The queue was read again and shows what the gateway has.
+  unknown,
+}
+
+/// Reply to `hermes.work.editQueued` and `hermes.work.removeQueued`.
+@freezed
+abstract class HermesQueueResult with _$HermesQueueResult {
+  const factory HermesQueueResult({
+    required HermesQueueOutcome outcome,
+
+    /// For an edit: the id to send it again under.
+    String? editId,
+  }) = _HermesQueueResult;
+
+  factory HermesQueueResult.fromJson(Map<String, dynamic> json) =>
+      _$HermesQueueResultFromJson(json);
 }
 
 /// Params for `hermes.work.steer`: new instructions for a running

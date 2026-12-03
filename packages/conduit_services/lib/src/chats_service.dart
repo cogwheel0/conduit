@@ -462,8 +462,13 @@ final class ChatsService {
   /// `chats.changed`, faster than a pull finishes during a conversation. The
   /// database answers at once; if the pull changes the list, the projection
   /// listener publishes another `chats.changed`.
-  Future<ChatList> list() async {
+  Future<ChatList> list() {
     _refreshInBackground();
+    return _listed();
+  }
+
+  /// The list as this device has it now, asking for no pull.
+  Future<ChatList> _listed() async {
     final conversations = await readSettled(
       _container,
       conversationsProvider.future,
@@ -572,7 +577,10 @@ final class ChatsService {
   /// chats deleted elsewhere, whatever pulled a moment ago.
   Future<ChatList> refresh() async {
     await _conversations.refresh(includeFolders: true);
-    return list();
+    // That was the pull: the list answered here asks for no other. The
+    // lists' own throttle is left as it was, whichever account pulled and
+    // whether or not it reached its server.
+    return _listed();
   }
 
   /// The account in charge now, for a request that checks it again after

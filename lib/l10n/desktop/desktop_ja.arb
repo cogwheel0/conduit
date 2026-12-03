@@ -2154,5 +2154,13 @@
   "desktopMultiModelTabs": "複数モデルの回答をタブで表示",
   "desktopMultiModelTabsDescription": "回答を横に並べず、モデル名のタブで1つずつ表示します。",
   "desktopRateThisAnswer": "この回答を評価…",
-  "desktopRatingLoadFailed": "この回答の評価を読み込めませんでした。"
+  "desktopRatingLoadFailed": "この回答の評価を読み込めませんでした。",
+  "desktopHermesQueueEditStarted": "編集を保存する前にそのメッセージが開始されました。入力した内容はメッセージ欄にあります。",
+  "desktopHermesQueueEditGone": "そのメッセージはもうキューにないため、編集は保存されませんでした。入力した内容はメッセージ欄にあります。",
+  "desktopHermesQueueEditUnsupported": "Hermes はそのメッセージを変更できないため、編集は保存されませんでした。入力した内容はメッセージ欄にあります。",
+  "desktopHermesQueueEditUnknown": "Hermes から応答がなかったため、編集が保存されていない可能性があります。念のためもう一度保存してください。二重に適用されることはありません。",
+  "desktopHermesQueueRemoveStarted": "そのメッセージはすでに開始されていたため、Hermes が停止しました。",
+  "desktopHermesQueueRemoveGone": "そのメッセージはもうキューにありませんでした。",
+  "desktopHermesQueueRemoveUnknown": "Hermes から応答がなかったため、メッセージが削除されていない可能性があります。キューにはゲートウェイ上の内容が表示されています。",
+  "desktopHermesQueueNoLongerQueued": "キューにはもうありません。保存すると、入力した内容がメッセージ欄に入ります。"
 }

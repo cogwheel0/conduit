@@ -28,6 +28,7 @@ import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart';
 import 'package:conduit_core/features/hermes/models/hermes_mcp.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/models/hermes_queued_turn.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
@@ -58,6 +59,7 @@ part 'hermes_desktop_canonical.dart';
 part 'hermes_desktop_context.dart';
 part 'hermes_desktop_event_projection.dart';
 part 'hermes_desktop_live_runtime.dart';
+part 'hermes_desktop_queue.dart';
 part 'hermes_desktop_raw_rest.dart';
 part 'hermes_desktop_rooms.dart';
 part 'hermes_desktop_session_titles.dart';
@@ -492,6 +494,19 @@ final class HermesDesktopApiService
   /// stored id: each holds a place among the chat's running ones.
   final _sideTasksAsked = <String, int>{};
   final _sideTaskChanges = StreamController<String>.broadcast();
+
+  /// Each session's queue as its gateway last listed it, by runtime id
+  /// (`hermes_desktop_queue.dart`), and which chats' changed.
+  final Map<String, _HermesQueueListing> _queues = {};
+
+  /// Chats whose queue was asked for, newest last: told to read it again
+  /// when a socket comes or goes.
+  final LinkedHashSet<String> _queueReads = LinkedHashSet<String>();
+
+  /// The socket that opened last, until it goes.
+  int? _queueReadySocket;
+  final _queueChanges = StreamController<String>.broadcast();
+  StreamSubscription<void>? _queueDisconnects;
   final _desktopContractChanges = StreamController<int>.broadcast();
 
   Map<String, dynamic>? _status;
@@ -1098,6 +1113,8 @@ final class HermesDesktopApiService
     unawaited(_sessionTitleChanges.close());
     unawaited(_backgroundWorkHints.close());
     unawaited(_sideTaskChanges.close());
+    unawaited(_queueDisconnects?.cancel());
+    unawaited(_queueChanges.close());
     unawaited(_desktopContractChanges.close());
     _eventBuffer.clear();
     _bindings.clear();

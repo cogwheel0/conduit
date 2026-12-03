@@ -6,6 +6,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_queued_turn.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart';
@@ -111,6 +112,9 @@ final class _Authority {
   int revision = 3;
   int generation = 2;
   List<Map<String, Object?>> prompts = const [];
+
+  /// What a snapshot lists as pending (`PendingAdmission` rows).
+  List<Map<String, Object?>> pending = const [];
   Map<String, Object?>? todoState;
   String? cwd;
   String? title;
@@ -127,7 +131,7 @@ final class _Authority {
     'subscription_id': 'sub-$id',
     'revision': revision,
     'execution_generation': generation,
-    'pending': const <Object?>[],
+    'pending': pending,
     'prompts': prompts,
     'todo_state': ?todoState,
     'info': {
@@ -227,6 +231,29 @@ final class _Authority {
 
   Future<void> dispose() => incoming.close();
 }
+
+/// A `PendingAdmission` row as a session authority lists it.
+Map<String, Object?> _pendingRow(
+  String id,
+  int sequence, {
+  String status = 'queued',
+  String text = '',
+  List<String> controls = const ['steer', 'replace'],
+  bool steering = false,
+  String? inputId,
+}) => {
+  'admission_id': id,
+  'ref': {'profile_id': 'default', 'session_id': 'local-1'},
+  'sequence': sequence,
+  'status': status,
+  'outcome': null,
+  'authority_epoch': 1,
+  'execution_generation': status == 'queued' ? null : 2,
+  'input_id': inputId ?? 'sub-$id',
+  'text': text,
+  'controls': controls,
+  'steering': steering,
+};
 
 /// The open chat continues Hermes session `local-1`.
 /// An OpenWebUI chat whose latest reply came from Hermes session
@@ -2816,5 +2843,272 @@ void main() {
     check(skills.map((skill) => skill['name']))
         .deepEquals(['apple-notes', 'obsidian', 'youtube-content']);
     check(skills[1]['description']).equals('Work with an Obsidian vault');
+  });
+
+  group('queue', () {
+    test('lists the queued turns in the order the gateway runs them', () async {
+      final gateway = _Authority()
+        ..pending = [
+          _pendingRow('adm-run', 1, status: 'started', text: 'Plan a trip'),
+          _pendingRow('adm-3', 3, text: 'And the parking', controls: []),
+          _pendingRow('adm-2', 2, text: 'Then list the ferry times'),
+          _pendingRow('adm-st', 4, status: 'started', steering: true),
+        ];
+      final service = _service(gateway);
+
+      final turns = await service.readQueue('local-1');
+
+      check(turns).isNotNull().deepEquals(const [
+        HermesQueuedTurn(
+          id: 'adm-2',
+          text: 'Then list the ferry times',
+          submissionId: 'sub-adm-2',
+          editable: true,
+        ),
+        HermesQueuedTurn(
+          id: 'adm-3',
+          text: 'And the parking',
+          submissionId: 'sub-adm-3',
+        ),
+      ]);
+      check(service.queuedTurnsFor('local-1')).equals(turns);
+    });
+
+    test('follows the queue the gateway sends with each change, never an '
+        'older one', () async {
+      final gateway = _Authority();
+      final service = _service(gateway);
+      check(await service.readQueue('local-1')).isNotNull().isEmpty();
+      final changes = <String>[];
+      final changed = StreamIterator(
+        service.queueChanges.map((id) {
+          changes.add(id);
+          return id;
+        }),
+      );
+
+      gateway.event('session.info', {
+        'running': true,
+        'pending': [_pendingRow('adm-5', 5, text: 'Newer')],
+      }, seq: 5);
+      check(await changed.moveNext()).isTrue();
+      check(service.queuedTurnsFor('local-1')!.single.id).equals('adm-5');
+
+      // Sent before the one above: it changes nothing.
+      gateway.event('session.info', {
+        'running': true,
+        'pending': [_pendingRow('adm-3', 3, text: 'Older')],
+      }, seq: 3);
+      gateway.event('session.info', {
+        'running': true,
+        'pending': <Object?>[],
+      }, seq: 6);
+      check(await changed.moveNext()).isTrue();
+
+      check(service.queuedTurnsFor('local-1')).isNotNull().isEmpty();
+      check(changes).deepEquals(['local-1', 'local-1']);
+      await changed.cancel();
+    });
+
+    test('is not listed by a gateway without a session authority', () async {
+      final gateway = _Authority()..readyPayload = const {};
+      final service = _service(gateway);
+
+      check(await service.readQueue('local-1')).isNull();
+      check(service.queuedTurnsFor('local-1')).isNull();
+    });
+
+    test('is read again after the socket drops', () async {
+      final gateway = _Authority()
+        ..pending = [_pendingRow('adm-2', 2, text: 'Queued')];
+      final service = _service(gateway);
+      await service.readQueue('local-1');
+      final changed = service.queueChanges.first;
+
+      gateway.incoming.addError(StateError('dropped'));
+
+      check(await changed).equals('local-1');
+      check(service.queuedTurnsFor('local-1')).isNull();
+      check(await service.readQueue('local-1')).isNotNull().length.equals(1);
+    });
+
+    test('an edit replaces the turn under its own submission id', () async {
+      final gateway = _Authority()
+        ..pending = [_pendingRow('adm-2', 2, text: 'Ferry times')];
+      final service = _service(gateway);
+
+      final result = await service.editQueuedTurn(
+        'local-1',
+        'adm-2',
+        'Evening ferry times',
+      );
+
+      check(result.outcome).equals(HermesQueueOutcome.done);
+      check(gateway.calls('prompt.replace_queued').single).deepEquals({
+        'profile': 'default',
+        'session_id': 'local-1',
+        'admission_id': 'adm-2',
+        'submission_id': result.submissionId,
+        'text': 'Evening ferry times',
+      });
+    });
+
+    for (final (receipt, outcome) in [
+      ({'status': 'started'}, HermesQueueOutcome.started),
+      ({'status': 'terminal', 'outcome': 'cancelled'}, HermesQueueOutcome.gone),
+    ]) {
+      test('an edit of a turn that is no longer queued says why '
+          '(${receipt.values.join(' ')})', () async {
+        final gateway = _Authority();
+        gateway.handler = (method, params) => switch (method) {
+          'prompt.replace_queued' => throw const _Refusal(
+            4009,
+            'admission_started',
+            {'reason': 'admission_started'},
+          ),
+          'prompt.receipt' => {'admission_id': 'adm-2', ...receipt},
+          _ => gateway.defaults(method, params),
+        };
+        final service = _service(gateway);
+
+        final result = await service.editQueuedTurn(
+          'local-1',
+          'adm-2',
+          'Evening ferry times',
+        );
+
+        check(result.outcome).equals(outcome);
+        check(gateway.calls('prompt.replace_queued')).length.equals(1);
+      });
+    }
+
+    test(
+      'an edit whose answer was lost is sent once more under the same id',
+      () async {
+        final gateway = _Authority();
+        var replaces = 0;
+        gateway.handler = (method, params) {
+          if (method == 'prompt.replace_queued' && replaces++ == 0) {
+            scheduleMicrotask(
+              () => gateway.incoming.addError(StateError('dropped')),
+            );
+            return _Authority.silent;
+          }
+          return gateway.defaults(method, params);
+        };
+        final service = _service(gateway);
+
+        final result = await service.editQueuedTurn(
+          'local-1',
+          'adm-2',
+          'Evening ferry times',
+        );
+
+        check(result.outcome).equals(HermesQueueOutcome.done);
+        final sent = gateway.calls('prompt.replace_queued');
+        check(sent).length.equals(2);
+        check(sent.last['submission_id']).equals(sent.first['submission_id']);
+      },
+    );
+
+    test(
+      'an edit lost twice is not known, and is tried again under its id',
+      () async {
+        final gateway = _Authority();
+        var drop = true;
+        gateway.handler = (method, params) {
+          if (method == 'prompt.replace_queued' && drop) {
+            scheduleMicrotask(
+              () => gateway.incoming.addError(StateError('dropped')),
+            );
+            return _Authority.silent;
+          }
+          return gateway.defaults(method, params);
+        };
+        final service = _service(gateway);
+
+        final lost = await service.editQueuedTurn(
+          'local-1',
+          'adm-2',
+          'Evening ferry times',
+        );
+        check(lost.outcome).equals(HermesQueueOutcome.unknown);
+
+        drop = false;
+        final again = await service.editQueuedTurn(
+          'local-1',
+          'adm-2',
+          'Evening ferry times',
+          submissionId: lost.submissionId,
+        );
+
+        check(again.outcome).equals(HermesQueueOutcome.done);
+        check(
+          gateway.calls('prompt.replace_queued').map((c) => c['submission_id']),
+        ).every((id) => id.equals(lost.submissionId));
+      },
+    );
+
+    for (final (receipt, outcome) in [
+      ({'status': 'terminal', 'outcome': 'cancelled'}, HermesQueueOutcome.done),
+      (
+        {'status': 'terminal', 'outcome': 'interrupted'},
+        HermesQueueOutcome.started,
+      ),
+      ({'status': 'started'}, HermesQueueOutcome.started),
+      // Neither stopped nor taken out: Hermes lost track of the turn.
+      ({'status': 'unknown'}, HermesQueueOutcome.unknown),
+      ({'status': 'terminal', 'outcome': 'completed'}, HermesQueueOutcome.gone),
+    ]) {
+      test('a removal reports what the gateway did '
+          '(${receipt.values.join(' ')})', () async {
+        final gateway = _Authority();
+        gateway.handler = (method, params) => method == 'prompt.cancel'
+            ? {'admission_id': 'adm-2', ...receipt}
+            : gateway.defaults(method, params);
+        final service = _service(gateway);
+
+        check(await service.removeQueuedTurn('local-1', 'adm-2'))
+            .equals(outcome);
+        check(gateway.calls('prompt.cancel').single).deepEquals({
+          'profile': 'default',
+          'session_id': 'local-1',
+          'admission_id': 'adm-2',
+        });
+      });
+    }
+
+    test('a removal of a turn the gateway no longer has is gone', () async {
+      final gateway = _Authority();
+      gateway.handler = (method, params) => method == 'prompt.cancel'
+          ? throw const _Refusal(4004, 'not_found', {'reason': 'not_found'})
+          : gateway.defaults(method, params);
+      final service = _service(gateway);
+
+      check(await service.removeQueuedTurn('local-1', 'adm-2'))
+          .equals(HermesQueueOutcome.gone);
+    });
+
+    test('a removal whose answer was lost is sent once more', () async {
+      final gateway = _Authority();
+      var cancels = 0;
+      gateway.handler = (method, params) {
+        if (method == 'prompt.cancel' && cancels++ == 0) {
+          scheduleMicrotask(
+            () => gateway.incoming.addError(StateError('dropped')),
+          );
+          return _Authority.silent;
+        }
+        if (method == 'prompt.cancel') {
+          return {'status': 'terminal', 'outcome': 'cancelled'};
+        }
+        return gateway.defaults(method, params);
+      };
+      final service = _service(gateway);
+
+      check(await service.removeQueuedTurn('local-1', 'adm-2'))
+          .equals(HermesQueueOutcome.done);
+      check(gateway.calls('prompt.cancel')).length.equals(2);
+    });
   });
 }
