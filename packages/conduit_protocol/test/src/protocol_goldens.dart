@@ -7551,6 +7551,38 @@ const Map<String, String> protocolGoldens = <String, String>{
   "skipped": "tooShort"
 }''',
 
+  'chatElicitationField': r'''
+{
+  "name": "extras",
+  "title": "Extras",
+  "description": "What the ferry takes on at the berth.",
+  "required": false,
+  "kind": "choices",
+  "format": "none",
+  "integer": false,
+  "options": [
+    "Fuel",
+    "Water"
+  ],
+  "minItems": 1,
+  "maxItems": 2,
+  "defaultChoices": [
+    1
+  ]
+}''',
+
+  'chatElicitation': r'''
+{
+  "supported": false,
+  "fields": []
+}''',
+
+  'chatElicitationValue': r'''
+{
+  "name": "pilot",
+  "boolean": true
+}''',
+
   'chatPromptElicit': r'''
 {
   "chatId": "chat-7c1f0b2a",

@@ -3776,6 +3776,23 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     compacted: false,
     skipped: ChatCompactSkip.tooShort,
   ),
+  'chatElicitationField': const ChatElicitationFieldDto(
+    name: 'extras',
+    title: 'Extras',
+    description: 'What the ferry takes on at the berth.',
+    kind: ChatElicitationFieldKind.choices,
+    options: <String>['Fuel', 'Water'],
+    minItems: 1,
+    maxItems: 2,
+    defaultChoices: <int>[1],
+  ),
+  'chatElicitation': const ChatElicitationDto(
+    supported: false,
+  ),
+  'chatElicitationValue': const ChatElicitationValueDto(
+    name: 'pilot',
+    boolean: true,
+  ),
   'chatPromptElicit': const ChatPromptElicitation(
     chatId: 'chat-7c1f0b2a',
     promptId: 'live:44',
@@ -6171,6 +6188,9 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'chatPromptDecision': ChatPromptDecision.fromJson,
       'chatPromptElicitation': ChatPromptDto.fromJson,
       'chatPromptElicitationUrl': ChatPromptDto.fromJson,
+      'chatElicitationField': ChatElicitationFieldDto.fromJson,
+      'chatElicitation': ChatElicitationDto.fromJson,
+      'chatElicitationValue': ChatElicitationValueDto.fromJson,
       'chatPromptElicit': ChatPromptElicitation.fromJson,
       'compactChat': CompactChat.fromJson,
       'chatCompacted': ChatCompacted.fromJson,

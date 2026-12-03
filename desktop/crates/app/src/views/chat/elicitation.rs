@@ -111,7 +111,7 @@ impl ElicitDraft {
         match f.kind {
             ChatElicitationFieldKind::Boolean => {
                 self.booleans
-                    .insert(field.to_string(), Some(index == 0).filter(|_| index < 2));
+                    .insert(field.to_string(), (index < 2).then_some(index == 0));
             }
             ChatElicitationFieldKind::Choice if index < f.options.len() => {
                 self.choices.insert(field.to_string(), vec![index]);
