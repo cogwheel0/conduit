@@ -123,7 +123,7 @@ import 'features/notifications/providers/notification_socket_listener.dart'
     show notificationRouterProvider;
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
-    show kNativeScreensBuilt;
+    show kNativeScreensBuilt, nativeScreensOfferedProvider;
 import 'shared/theme/theme_extensions.dart';
 import 'shared/theme/theme_providers.dart';
 import 'platform/frame_profiler.dart';
@@ -377,6 +377,9 @@ void main() {
             const FlutterDatabaseOpener(),
           ),
           appLifecycleProvider.overrideWithValue(appLifecycle),
+          nativeScreensOfferedProvider.overrideWith(
+            (ref) => NativeScreens.instance.offered(),
+          ),
           viewLifecycleProvider.overrideWithValue(viewLifecycle),
           workerPortProvider.overrideWithValue(const FlutterWorkerPort()),
           connectivityPortProvider.overrideWithValue(FlutterConnectivityPort()),

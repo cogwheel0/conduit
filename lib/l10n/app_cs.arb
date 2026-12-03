@@ -7506,5 +7506,9 @@
     "description": "Button that loads the preview of an SVG code block."
   },
   "hermesFilesOnlyInHermesChats": "Hermes přijímá soubory jen ve svých vlastních chatech.",
-  "hermesFilesOnlyForHermesModels": "Soubory přidané pro Hermes jdou jen do Hermes. Vyberte model Hermes, nebo je odeberte."
+  "hermesFilesOnlyForHermesModels": "Soubory přidané pro Hermes jdou jen do Hermes. Vyberte model Hermes, nebo je odeberte.",
+  "labsTitle": "Laboratoř",
+  "labsArchivedChats": "Nativní archivované chaty",
+  "labsFooter": "Vyzkoušejte nativní verze některých obrazovek. Mohou se změnit nebo zmizet. Relace Hermes mají vlastní seznam Archivováno.",
+  "archivedChatsEmpty": "Žádné archivované chaty"
 }

@@ -29,7 +29,7 @@ void main() {
     final flagged = scan({
       executable: _binary(
         '15ConduitProtocol14HostConnectionC ConduitTheme ConduitStrings '
-        'conduit/protocol/control',
+        'ConduitScreens conduit/protocol/control',
       ),
       dartApp: _binary('conduit/protocol/rpc conduit/protocol/control'),
     });

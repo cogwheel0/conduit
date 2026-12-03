@@ -40,6 +40,11 @@ const List<({String binary, String marker, String source})> markers = [
   ),
   (
     binary: executable,
+    marker: 'ConduitScreens',
+    source: 'the ios/ConduitScreens package',
+  ),
+  (
+    binary: executable,
     marker: 'conduit/protocol/control',
     source: 'ios/Runner/FlutterHostChannel.swift',
   ),

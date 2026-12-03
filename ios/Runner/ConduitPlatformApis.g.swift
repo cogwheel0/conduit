@@ -274,6 +274,8 @@ enum PlatformKeyboardAttachmentActionKind: Int, CaseIterable {
 enum PlatformNativeScreen: Int, CaseIterable {
   /// Debug builds only: proves the way in and out.
   case placeholder = 0
+  /// The sidebar's archived chats, as a screen of their own.
+  case archivedChats = 1
 }
 
 /// How a native screen ended.
@@ -285,6 +287,9 @@ enum PlatformNativeScreenExit: Int, CaseIterable {
   case closed = 1
   /// The person picked a chat for Flutter to open, named by `chatId`.
   case openChat = 2
+  /// The person asked to share the chat named by `chatId`: Flutter shows its
+  /// share sheet for it.
+  case shareChat = 3
 }
 
 /// The activation of the window a native screen covers, as iOS reports it.
@@ -3998,8 +4003,9 @@ struct PlatformNativeScreenRequest: Hashable, CustomStringConvertible {
 /// Generated class from Pigeon that represents data sent in messages.
 struct PlatformNativeScreenResult: Hashable, CustomStringConvertible {
   var exit: PlatformNativeScreenExit
-  /// The chat to open, for [PlatformNativeScreenExit.openChat]: an id as the
-  /// protocol's `chats.list` gives it.
+  /// The chat to open, for [PlatformNativeScreenExit.openChat], or to share,
+  /// for [PlatformNativeScreenExit.shareChat]: an id as the protocol's
+  /// `chats.list` gives it.
   var chatId: String? = nil
 
 
@@ -5713,6 +5719,9 @@ protocol NativeScreenHostApi {
   /// Completes once the screen has gone, saying how, so Flutter acts after
   /// it is off screen.
   func present(request: PlatformNativeScreenRequest, completion: @escaping (Result<PlatformNativeScreenResult, Error>) -> Void)
+  /// Takes the screen shown away at once, if there is one: Flutter has gone
+  /// somewhere else underneath. Its `present` then completes as closed.
+  func dismiss() throws
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -5739,6 +5748,21 @@ class NativeScreenHostApiSetup {
       }
     } else {
       presentChannel.setMessageHandler(nil)
+    }
+    /// Takes the screen shown away at once, if there is one: Flutter has gone
+    /// somewhere else underneath. Its `present` then completes as closed.
+    let dismissChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeScreenHostApi.dismiss\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      dismissChannel.setMessageHandler { _, reply in
+        do {
+          try api.dismiss()
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      dismissChannel.setMessageHandler(nil)
     }
   }
 }
