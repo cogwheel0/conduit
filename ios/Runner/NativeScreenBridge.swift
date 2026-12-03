@@ -1,6 +1,10 @@
 import Flutter
 import UIKit
 
+#if CONDUIT_NATIVE_SCREENS
+  import ConduitScreens
+#endif
+
 /// Opens native screens over the Flutter view (`NativeScreenHostApi`).
 ///
 /// Only in a build with native screens: any other answers every request
@@ -36,6 +40,12 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
     #endif
   }
 
+  nonisolated func dismiss() throws {
+    #if CONDUIT_NATIVE_SCREENS
+      MainActor.assumeIsolated { shown?.close() }
+    #endif
+  }
+
   #if CONDUIT_NATIVE_SCREENS
     /// Pushes `screen` onto a cover whose root is a still picture of the
     /// window: the screen slides in as a pushed one does, with the system's
@@ -66,8 +76,8 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
         self?.stopReportingScene()
         completion(.success(PlatformNativeScreenResult(exit: exit, chatId: chatId)))
       }
-      let content = make { [weak navigation] chatId in
-        navigation?.leave(openingChat: chatId)
+      let content = make { [weak navigation] exit, chatId in
+        navigation?.leave(exit, chatId: chatId)
       }
       // The app's client of the host starts with the first screen, so a
       // launch builds nothing for screens nobody opens.
@@ -75,22 +85,38 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
       shown = navigation
       reportScene(window.windowScene)
       presenter.present(navigation, animated: false) {
-        navigation.pushViewController(content, animated: true)
+        // Flutter went somewhere else before the screen could slide in.
+        if navigation.closeRequested {
+          navigation.abandon()
+        } else {
+          navigation.pushViewController(content, animated: true)
+        }
       }
     }
 
-    /// Makes `screen`, given what hands a chat back to Flutter; nil for a
-    /// screen this build leaves out.
+    /// Makes `screen`, given what hands a chat back to Flutter (to open or
+    /// to share); nil for a screen this build leaves out.
     private static func maker(
       of screen: PlatformNativeScreen
-    ) -> ((@escaping (String) -> Void) -> UIViewController)? {
+    ) -> ((@escaping (PlatformNativeScreenExit, String) -> Void) -> UIViewController)? {
       switch screen {
       case .placeholder:
         #if DEBUG
-          return { openChat in NativePlaceholderScreen.make(openChat: openChat) }
+          return { handBack in
+            NativePlaceholderScreen.make(openChat: { handBack(.openChat, $0) })
+          }
         #else
           return nil
         #endif
+      case .archivedChats:
+        return { handBack in
+          ArchivedChatsScreen.make(client: ProtocolProbeBridge.shared.connection) { exit in
+            switch exit {
+            case .openChat(let chatId): handBack(.openChat, chatId)
+            case .shareChat(let chatId): handBack(.shareChat, chatId)
+            }
+          }
+        }
       }
     }
 
@@ -163,6 +189,8 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
     private var outcome: PlatformNativeScreenExit = .closed
     private var chatId: String?
     private var contentShown = false
+    /// Flutter asked for the cover to go before the screen was pushed.
+    private(set) var closeRequested = false
 
     init(
       picture: UIView?,
@@ -183,12 +211,32 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
 
     override var childForStatusBarStyle: UIViewController? { topViewController }
 
-    /// Goes back, then tells Flutter to open `chatId`.
-    func leave(openingChat chatId: String) {
+    /// Goes back, then tells Flutter what to do with `chatId`: open it or
+    /// share it.
+    func leave(_ exit: PlatformNativeScreenExit, chatId: String) {
       guard report != nil, outcome == .closed, topViewController !== backdrop else { return }
-      outcome = .openChat
+      outcome = exit
       self.chatId = chatId
       popToRootViewController(animated: true)
+    }
+
+    /// Takes the cover away at once, without the slide: Flutter has gone
+    /// somewhere else underneath, so the picture of it is stale. A chat
+    /// already handed back still goes to Flutter.
+    func close() {
+      guard report != nil else { return }
+      if contentShown, topViewController !== backdrop {
+        popToRootViewController(animated: false)
+      } else {
+        // Not pushed yet, still sliding in, or already on its way back:
+        // it goes once it can.
+        closeRequested = true
+      }
+    }
+
+    /// Goes before the screen was ever pushed.
+    func abandon() {
+      presentingViewController?.dismiss(animated: false) { [weak self] in self?.finish() }
     }
 
     func navigationController(
@@ -198,6 +246,7 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
     ) {
       guard viewController === backdrop else {
         contentShown = true
+        if closeRequested { popToRootViewController(animated: false) }
         return
       }
       // The root shows once before the screen is pushed.
