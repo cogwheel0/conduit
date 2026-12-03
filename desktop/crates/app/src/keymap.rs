@@ -484,6 +484,25 @@ pub fn apply_overrides_on(overrides: &BTreeMap<String, String>, os: KeyOs) -> Ve
             };
         }
     }
+    // A chord the user gave a command stays theirs: a command still on its
+    // default with that same chord (a newer default, such as the side
+    // pane's ⌥⌘0, in a profile that already used it) gets none.
+    let chosen: Vec<bool> = table
+        .iter()
+        .zip(&defaults)
+        .map(|(s, d)| s.stroke != d.stroke)
+        .collect();
+    for i in 0..table.len() {
+        let taken =
+            (0..table.len()).any(|j| j != i && chosen[j] && table[j].stroke == table[i].stroke);
+        if !chosen[i] && taken {
+            table[i] = Shortcut {
+                stroke: KeyStroke::new(""),
+                while_typing: false,
+                ..defaults[i].clone()
+            };
+        }
+    }
     table
 }
 
@@ -1391,6 +1410,24 @@ mod tests {
             Some(A::NewChat)
         );
         assert_eq!(resolve(&bare, &KeyStroke::new("n"), true), None);
+    }
+
+    /// A Mac profile that gave ⌥⌘0 to a command before the side pane
+    /// had it keeps it there; the side pane gets no chord, never a second
+    /// command on that key.
+    #[test]
+    fn a_saved_chord_wins_over_a_newer_default() {
+        let overrides = BTreeMap::from([("newChat".to_string(), "mod+alt+0".to_string())]);
+        let t = apply_overrides_on(&overrides, KeyOs::Mac);
+        let on = |stroke: &KeyStroke| t.iter().filter(|s| &s.stroke == stroke).count();
+        let chord = KeyStroke::new("0").primary().alt();
+        assert_eq!(on(&chord), 1);
+        assert_eq!(resolve(&t, &chord, true), Some(A::NewChat));
+        let pane = t.iter().find(|s| s.action == A::ToggleSidePane).unwrap();
+        assert!(!pane.while_typing, "left bound: {pane:?}");
+        // Without that, the side pane has its default.
+        let t = apply_overrides_on(&BTreeMap::new(), KeyOs::Mac);
+        assert_eq!(resolve(&t, &chord, true), Some(A::ToggleSidePane));
     }
 
     #[test]

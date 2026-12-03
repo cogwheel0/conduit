@@ -244,84 +244,71 @@ void main() {
     },
   );
 
-  test('chats.get carries each answer\'s blocks, parsed once', () async {
-    open('chat-window');
-    final accepted = await turns.send(
-      SendTurn(model: model, text: 'And low water?', toolIds: [toolId]),
-    );
-    subscribeWindow(events, turns, 'chat-window', <String>[accepted.chatId]);
-    await until(() => ended('chat-window', accepted.assistantMessageId));
-    await until(() => turns.activeChatIds.isEmpty);
+  test(
+    'chats.get carries each answer\'s blocks and artifacts, parsed once',
+    () async {
+      // The answer ends with a page: its frames carry it once its fence has
+      // closed, and so does the stored copy.
+      provider.answerTail = '\n\n```html\n<p>Tide chart</p>\n```';
+      addTearDown(() => provider.answerTail = '');
+      open('chat-window');
+      final accepted = await turns.send(
+        SendTurn(model: model, text: 'And low water?', toolIds: [toolId]),
+      );
+      subscribeWindow(events, turns, 'chat-window', <String>[accepted.chatId]);
+      await until(() => ended('chat-window', accepted.assistantMessageId));
+      await until(() => turns.activeChatIds.isEmpty);
 
-    final missesBefore = chats.blocks.misses;
-    final detail = (await chats.get(accepted.chatId))!;
-    final question = detail.messages.firstWhere((m) => m.role == 'user');
-    final answer = detail.messages.firstWhere(
-      (m) => m.id == accepted.assistantMessageId,
-    );
-    expect(question.blocks, isEmpty);
-    // The blocks follow the stored copy, which keeps a direct answer's
-    // reasoning beside its tool call and text (fix/direct-reasoning-persist),
-    // so reopening shows what the live turn ended on.
-    expect(answer.blocks.map((b) => b.kind), <MessageBlockKind>[
-      MessageBlockKind.reasoning,
-      MessageBlockKind.toolCalls,
-      MessageBlockKind.text,
-    ]);
-    expect(
-      answer.blocks.map((b) => b.kind),
-      frames('chat-window').last.blocks.map((b) => b.kind),
-    );
-    expect(answer.blocks.last, frames('chat-window').last.blocks.last);
-    expect(chats.blocks.misses, greaterThan(missesBefore));
+      final missesBefore = chats.blocks.misses;
+      final detail = (await chats.get(accepted.chatId))!;
+      final question = detail.messages.firstWhere((m) => m.role == 'user');
+      final answer = detail.messages.firstWhere(
+        (m) => m.id == accepted.assistantMessageId,
+      );
+      expect(question.blocks, isEmpty);
+      // The blocks follow the stored copy, which keeps a direct answer's
+      // reasoning beside its tool call and text (fix/direct-reasoning-persist),
+      // so reopening shows what the live turn ended on.
+      expect(answer.blocks.map((b) => b.kind), <MessageBlockKind>[
+        MessageBlockKind.reasoning,
+        MessageBlockKind.toolCalls,
+        MessageBlockKind.text,
+      ]);
+      expect(
+        answer.blocks.map((b) => b.kind),
+        frames('chat-window').last.blocks.map((b) => b.kind),
+      );
+      expect(answer.blocks.last, frames('chat-window').last.blocks.last);
+      expect(chats.blocks.misses, greaterThan(missesBefore));
 
-    // Opening it again parses nothing.
-    final hitsBefore = chats.blocks.hits;
-    final missesAfterFirst = chats.blocks.misses;
-    final again = (await chats.get(accepted.chatId))!;
-    expect(chats.blocks.misses, missesAfterFirst);
-    expect(chats.blocks.hits, greaterThan(hitsBefore));
-    expect(
-      again.messages
-          .firstWhere((m) => m.id == accepted.assistantMessageId)
-          .blocks,
-      answer.blocks,
-    );
-  });
+      final page = ArtifactDto(
+        kind: ArtifactKindDto.html,
+        content: md.artifactPage((html: '<p>Tide chart</p>', css: '', js: '')),
+      );
+      expect(frames('chat-window').last.artifacts, [page]);
+      // The block opened a word before it closed: no frame showed it half.
+      for (final frame in frames('chat-window')) {
+        expect(frame.artifacts, anyOf(isEmpty, [page]));
+      }
+      expect(question.artifacts, isEmpty);
+      expect(answer.artifacts, [page]);
+      // A Direct chat: the account's switch is not the one that applies.
+      expect(detail.abilities.openWebUi, isFalse);
 
-  test('an answer\'s artifacts come with its frames once a block is closed, '
-      'and chats.get carries them too', () async {
-    provider.answerTail = '\n\n```html\n<p>Tide chart</p>\n```';
-    addTearDown(() => provider.answerTail = '');
-    open('chat-window');
-    final accepted = await turns.send(
-      SendTurn(model: model, text: 'Chart the tide?', toolIds: [toolId]),
-    );
-    subscribeWindow(events, turns, 'chat-window', <String>[accepted.chatId]);
-    await until(() => ended('chat-window', accepted.assistantMessageId));
-    await until(() => turns.activeChatIds.isEmpty);
-
-    final page = ArtifactDto(
-      kind: ArtifactKindDto.html,
-      content: md.artifactPage((html: '<p>Tide chart</p>', css: '', js: '')),
-    );
-    final seen = frames('chat-window');
-    expect(seen.last.artifacts, [page]);
-    // The block opened a word before it closed: no frame showed it half.
-    for (final frame in seen) {
-      expect(frame.artifacts, anyOf(isEmpty, [page]));
-    }
-
-    final detail = (await chats.get(accepted.chatId))!;
-    final question = detail.messages.firstWhere((m) => m.role == 'user');
-    final answer = detail.messages.firstWhere(
-      (m) => m.id == accepted.assistantMessageId,
-    );
-    expect(question.artifacts, isEmpty);
-    expect(answer.artifacts, [page]);
-    // A Direct chat: the account's switch is not the one that applies.
-    expect(detail.abilities.openWebUi, isFalse);
-  });
+      // Opening it again parses nothing.
+      final hitsBefore = chats.blocks.hits;
+      final missesAfterFirst = chats.blocks.misses;
+      final again = (await chats.get(accepted.chatId))!;
+      expect(chats.blocks.misses, missesAfterFirst);
+      expect(chats.blocks.hits, greaterThan(hitsBefore));
+      expect(
+        again.messages
+            .firstWhere((m) => m.id == accepted.assistantMessageId)
+            .blocks,
+        answer.blocks,
+      );
+    },
+  );
 
   test('a failed turn tells every window, with its code', () async {
     open('chat-window');

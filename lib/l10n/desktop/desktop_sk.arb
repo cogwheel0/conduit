@@ -2163,9 +2163,9 @@
   "desktopHermesQueueRemoveGone": "Tá správa už nebola vo fronte.",
   "desktopHermesQueueRemoveUnknown": "Hermes neodpovedal, takže správa možno nebola odstránená. Front zobrazuje, čo má brána.",
   "desktopHermesQueueNoLongerQueued": "Už nie je vo fronte. Uložením sa vaše slová vložia do poľa správy.",
-  "desktopMenuShowSidePane": "Zobraziť bočný panel",
-  "desktopMenuHideSidePane": "Skryť bočný panel",
+  "desktopMenuShowSidePane": "Zobraziť vedľajší panel",
+  "desktopMenuHideSidePane": "Skryť vedľajší panel",
   "desktopOpenInWindow": "Otvoriť v okne",
   "desktopDetectArtifacts": "Automaticky rozpoznávať artefakty",
-  "desktopDetectArtifactsDescription": "Otvoriť bočný panel, keď odpoveď napíše stránku HTML alebo obrázok SVG."
+  "desktopDetectArtifactsDescription": "Otvoriť vedľajší panel, keď odpoveď napíše stránku HTML alebo obrázok SVG."
 }

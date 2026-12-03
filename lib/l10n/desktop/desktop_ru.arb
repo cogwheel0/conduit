@@ -2163,9 +2163,9 @@
   "desktopHermesQueueRemoveGone": "Этого сообщения уже не было в очереди.",
   "desktopHermesQueueRemoveUnknown": "Hermes не ответил, поэтому сообщение, возможно, не удалено. Очередь показывает то, что есть на шлюзе.",
   "desktopHermesQueueNoLongerQueued": "Уже не в очереди. При сохранении ваш текст попадёт в поле сообщения.",
-  "desktopMenuShowSidePane": "Показать боковую панель",
-  "desktopMenuHideSidePane": "Скрыть боковую панель",
+  "desktopMenuShowSidePane": "Показать дополнительную панель",
+  "desktopMenuHideSidePane": "Скрыть дополнительную панель",
   "desktopOpenInWindow": "Открыть в окне",
   "desktopDetectArtifacts": "Автоматически обнаруживать артефакты",
-  "desktopDetectArtifactsDescription": "Открывать боковую панель, когда ответ пишет страницу HTML или рисунок SVG."
+  "desktopDetectArtifactsDescription": "Открывать дополнительную панель, когда ответ пишет страницу HTML или рисунок SVG."
 }
