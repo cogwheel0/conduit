@@ -564,21 +564,34 @@ fn exports_dir(cx: &App) -> std::path::PathBuf {
         .unwrap_or_else(|| std::env::temp_dir().join("conduit-previews-exports"))
 }
 
+/// This run of the app, as its pages are named: its process and the moment
+/// it started, so a later run that gets the same process id never takes
+/// this one's names, and launch cleanup tells this run's pages from earlier
+/// ones'.
+fn run_id() -> &'static str {
+    static RUN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    RUN.get_or_init(|| {
+        let started = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        format!("{}x{started}", std::process::id())
+    })
+}
+
 /// Open in Browser: the sandboxed, network-less page `html`, written to
 /// [`exports_dir`] (readable by this user only) for the default browser to
-/// open. A page that can't be written says so.
-pub fn open_in_browser(title: &str, html: &str, cx: &mut App) {
+/// open. A page that can't be written says so; false then.
+pub fn open_in_browser(title: &str, html: &str, cx: &mut App) -> bool {
     // One file per export: two pages with the same title never write over
     // each other.
     static EXPORTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = EXPORTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let name = format!(
-        "{}-{n}-{}",
-        std::process::id(),
-        save_name(PreviewKind::Html, title)
-    );
+    let name = format!("{}-{n}-{}", run_id(), save_name(PreviewKind::Html, title));
     match write_export(&exports_dir(cx), &name, html.as_bytes()) {
-        Ok(path) => cx.open_with_system(&path),
+        Ok(path) => {
+            cx.open_with_system(&path);
+            true
+        }
         Err(e) => {
             log::warn!("preview: open in browser: {e}");
             let said = crate::l10n::ActiveL10n::l10n(cx).desktop_embed_load_failed();
@@ -590,6 +603,7 @@ pub fn open_in_browser(title: &str, html: &str, cx: &mut App) {
                     t.show(conduit_protocol::NoticeLevel::Error, said, cx)
                 });
             }
+            false
         }
     }
 }
@@ -631,13 +645,14 @@ fn write_export(
 
 /// At launch: the pages earlier runs of this app wrote for the browser
 /// ([`open_in_browser`]) are read by now. Only files in this app's own
-/// [`exports_dir`] named as it names them (`<pid>-<n>-<title>.html`) by
-/// another process than this one go; nothing else is touched.
+/// [`exports_dir`] named as it names them (`<run>-<n>-<title>.html`, the
+/// run being `<pid>x<start>`) by another run than this one go; nothing else
+/// is touched.
 pub fn clear_old_exports(cx: &App) {
-    clear_exports_in(&exports_dir(cx), std::process::id());
+    clear_exports_in(&exports_dir(cx), run_id());
 }
 
-fn clear_exports_in(dir: &std::path::Path, own_pid: u32) {
+fn clear_exports_in(dir: &std::path::Path, own_run: &str) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -650,9 +665,10 @@ fn clear_exports_in(dir: &std::path::Path, own_pid: u32) {
         let (Some(pid), Some(n), Some(rest)) = (parts.next(), parts.next(), parts.next()) else {
             continue;
         };
-        let ours = pid.parse::<u32>().is_ok_and(|p| p != own_pid)
-            && n.parse::<u64>().is_ok()
-            && rest.ends_with(".html");
+        let is_run = pid
+            .split_once('x')
+            .is_some_and(|(p, at)| p.parse::<u32>().is_ok() && at.parse::<u128>().is_ok());
+        let ours = is_run && pid != own_run && n.parse::<u64>().is_ok() && rest.ends_with(".html");
         if ours && entry.file_type().is_ok_and(|t| t.is_file()) {
             let _ = std::fs::remove_file(entry.path());
         }
@@ -729,6 +745,9 @@ mod macos {
         copied: bool,
         /// Saving failed: said in the toolbar.
         save_failed: bool,
+        /// Open in Browser couldn't write its page: said where a failed
+        /// Save… is.
+        browser_failed: bool,
         _reset: Option<Task<()>>,
     }
 
@@ -781,7 +800,9 @@ mod macos {
 
         /// Open in Browser: the same sandboxed, network-less page.
         fn open_in_browser(&mut self, cx: &mut Context<Self>) {
-            super::open_in_browser(&self.opened.title, &self.opened.html, cx);
+            self.browser_failed =
+                !super::open_in_browser(&self.opened.title, &self.opened.html, cx);
+            cx.notify();
         }
     }
 
@@ -832,7 +853,12 @@ mod macos {
                 .flex_none()
                 .items_center()
                 .gap(px(4.))
-                .when(self.save_failed, |d| {
+                .when(self.save_failed || self.browser_failed, |d| {
+                    let said = if self.browser_failed {
+                        l10n.desktop_embed_load_failed()
+                    } else {
+                        l10n.desktop_preview_save_failed()
+                    };
                     d.child(
                         div()
                             .id("preview-save-failed")
@@ -840,7 +866,7 @@ mod macos {
                             .pr(px(6.))
                             .text_size(px(m.small))
                             .text_color(r.danger)
-                            .child(SharedString::from(l10n.desktop_preview_save_failed())),
+                            .child(SharedString::from(said)),
                     )
                 })
                 .child(
@@ -942,6 +968,7 @@ mod macos {
                 webview,
                 copied: false,
                 save_failed: false,
+                browser_failed: false,
                 _reset: None,
             })
         });
@@ -999,16 +1026,30 @@ mod tests {
             std::fs::remove_file(dir.join("41-1-Tide board.html")).unwrap();
             std::fs::remove_file(dir.join("41-2-Tide board.html")).unwrap();
         }
-        write_export(&dir, "42-3-Mine now.html", b"x").unwrap();
+        // An earlier run's pages go at the next launch, one that had the
+        // same process id included; this run's stay, and nothing else is
+        // touched.
+        std::fs::remove_file(&path).unwrap();
+        write_export(&dir, "42x100-0-Tide board.html", b"earlier run").unwrap();
+        write_export(&dir, "42x200-0-Tide board.html", b"this run").unwrap();
         std::fs::write(dir.join("notes.txt"), b"not ours").unwrap();
-        std::fs::write(dir.join("7-1-page.png"), b"not ours").unwrap();
-        clear_exports_in(&dir, 42);
+        std::fs::write(dir.join("7x1-1-page.png"), b"not ours").unwrap();
+        std::fs::write(dir.join("Mine-0-page.html"), b"not ours").unwrap();
+        clear_exports_in(&dir, "42x200");
         let mut left: Vec<String> = std::fs::read_dir(&dir)
             .unwrap()
             .map(|e| e.unwrap().file_name().into_string().unwrap())
             .collect();
         left.sort();
-        assert_eq!(left, ["42-3-Mine now.html", "7-1-page.png", "notes.txt"]);
+        assert_eq!(
+            left,
+            [
+                "42x200-0-Tide board.html",
+                "7x1-1-page.png",
+                "Mine-0-page.html",
+                "notes.txt"
+            ]
+        );
     }
 
     use super::*;

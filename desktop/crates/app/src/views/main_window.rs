@@ -152,9 +152,12 @@ impl MaterialHold {
 impl MainWindow {
     /// The window leaves the screen, hidden to the menu bar or closed,
     /// however that was asked for ([`crate::desktop::main_window_leaving`]):
-    /// the chat it shows is left.
+    /// the chat it shows is left, and the side pane's page stops (a hidden
+    /// window draws nothing, so the drawing never lets it go; it is made
+    /// again when the pane draws).
     pub fn leaving_screen(&mut self, cx: &mut Context<Self>) {
         self.chat_pane.update(cx, |p, cx| p.window_closing(cx));
+        self.release_side_pane(cx);
     }
 
     pub fn new(
