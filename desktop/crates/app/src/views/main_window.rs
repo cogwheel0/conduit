@@ -236,10 +236,22 @@ impl MainWindow {
         let side_pane = {
             let pane = {
                 let (stores, settings, layout) = (stores.clone(), settings.clone(), layout.clone());
-                cx.new(|cx| crate::views::side_pane::SidePane::new(stores, settings, layout, cx))
+                let shown_chat = chat_pane.downgrade();
+                let on_screen: crate::views::side_pane::OnScreen = std::rc::Rc::new(move |cx| {
+                    shown_chat
+                        .upgrade()
+                        .is_some_and(|p| p.read(cx).chat_on_screen())
+                });
+                cx.new(|cx| {
+                    crate::views::side_pane::SidePane::new(stores, settings, layout, on_screen, cx)
+                })
             };
             subscriptions.push(cx.observe(&pane, |_, _, cx| cx.notify()));
-            // The pane follows the chat the chat pane shows, at once.
+            // The pane follows the chat the chat pane shows, at once: the one
+            // it opened as it was made (the chat restored at launch), then
+            // each it opens.
+            let store = chat_pane.read(cx).chat.as_ref().map(|c| c.store.clone());
+            pane.update(cx, |p, cx| p.bind(store, cx));
             subscriptions.push(cx.observe(&chat_pane, |this, chat_pane, cx| {
                 let store = chat_pane.read(cx).chat.as_ref().map(|c| c.store.clone());
                 this.side_pane.update(cx, |p, cx| p.bind(store, cx));
@@ -641,12 +653,9 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let state = &self.layout.read(cx).state;
-        let (open, wanted) = (state.side_pane_open, state.side_pane_width);
-        let sidebar = cx.conduit().metrics.sidebar_width * reveal;
-        let available = f32::from(window.viewport_size().width) - sidebar;
+        let open = self.layout.read(cx).state.side_pane_open;
         let width = open
-            .then(|| crate::views::side_pane::fitted_width(available, wanted))
+            .then(|| self.side_pane_width(reveal, window, cx))
             .flatten();
         match width {
             Some(width) => Some(
@@ -658,6 +667,26 @@ impl MainWindow {
                 None
             }
         }
+    }
+
+    /// The width the side pane takes in this window, open or not, with the
+    /// sidebar showing `reveal` of itself; `None` when the window has no
+    /// room for it beside a chat column.
+    #[cfg(target_os = "macos")]
+    fn side_pane_width(&self, reveal: f32, window: &Window, cx: &App) -> Option<f32> {
+        let wanted = self.layout.read(cx).state.side_pane_width;
+        let sidebar = cx.conduit().metrics.sidebar_width * reveal;
+        let available = f32::from(window.viewport_size().width) - sidebar;
+        crate::views::side_pane::fitted_width(available, wanted)
+    }
+
+    /// Whether the side pane has room in this window now: Preview on a block
+    /// opens it there, else in a Preview window.
+    #[cfg(target_os = "macos")]
+    pub fn side_pane_fits(&self, window: &Window, cx: &App) -> bool {
+        let visible = self.layout.read(cx).state.sidebar_visible;
+        let reveal = SidebarReveal::of(visible, cx);
+        self.side_pane_width(reveal, window, cx).is_some()
     }
 
     #[cfg(not(target_os = "macos"))]

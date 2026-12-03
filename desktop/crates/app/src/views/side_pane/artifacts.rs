@@ -45,8 +45,10 @@ pub struct Selection {
 impl Selection {
     /// Follows the chat's artifacts, now `entries`: a longer list shows its
     /// newest (and leaves a block shown on its own), a shorter one keeps
-    /// the place or its last. A block whose row is gone goes too.
-    pub fn sync(&mut self, entries: &[ShownArtifact], has_row: impl Fn(&str) -> bool) {
+    /// the place or its last. A block shown on its own stays only while
+    /// `on_screen` says its row still shows it (another version shown, an
+    /// edit or a deletion takes it away).
+    pub fn sync(&mut self, entries: &[ShownArtifact], on_screen: impl Fn(&Block) -> bool) {
         let len = entries.len();
         if len > self.len {
             self.index = len - 1;
@@ -57,7 +59,7 @@ impl Selection {
             self.index = len - 1;
         }
         self.len = len;
-        if self.block.as_ref().is_some_and(|b| !has_row(&b.key)) {
+        if self.block.as_ref().is_some_and(|b| !on_screen(b)) {
             self.block = None;
         }
     }
@@ -111,6 +113,16 @@ impl Selection {
         }
     }
 
+    /// The newest artifact of the answer `key` stands for (one that just
+    /// completed a page), else the chat's newest.
+    pub fn show_newest_of(&mut self, entries: &[ShownArtifact], key: &str) {
+        let at = entries.iter().rposition(|e| e.key == key);
+        self.reset(entries.len());
+        if let Some(at) = at {
+            self.index = at;
+        }
+    }
+
     /// Back to the newest artifact of a chat with `len` of them (another
     /// chat in front: nothing of the last one stays).
     pub fn reset(&mut self, len: usize) {
@@ -150,7 +162,7 @@ mod tests {
     #[test]
     fn a_new_artifact_is_shown_as_it_arrives_and_a_shorter_list_keeps_the_place() {
         let mut s = Selection::default();
-        let rows = |_: &str| true;
+        let rows = |_: &Block| true;
         let mut list = vec![page("a1", "<p>one</p>")];
         s.sync(&list, rows);
         assert_eq!(s.showing(), Showing::Artifact(0));
@@ -206,7 +218,7 @@ mod tests {
         s.sync(&list, |_| true);
         s.show_block(&list, block("a1", "graph TD; A-->B"));
         // The answer was deleted.
-        s.sync(&list, |key| key != "a1");
+        s.sync(&list, |b: &Block| b.key != "a1");
         assert_eq!(s.showing(), Showing::Artifact(0));
         s.show_block(&list, block("a1", "graph TD; A-->B"));
         let longer = vec![page("a1", "<p>one</p>"), page("a2", "<p>two</p>")];

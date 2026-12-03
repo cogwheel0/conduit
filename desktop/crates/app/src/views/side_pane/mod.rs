@@ -56,7 +56,7 @@ pub enum Tab {
 #[cfg(target_os = "macos")]
 mod view;
 #[cfg(target_os = "macos")]
-pub use view::SidePane;
+pub use view::{OnScreen, SidePane};
 
 #[cfg(test)]
 mod tests {

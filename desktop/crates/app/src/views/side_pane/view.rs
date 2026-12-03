@@ -45,8 +45,12 @@ type EntriesKey = (gpui_kit::EntityId, (u64, u64));
 /// A toolbar button's effect on the pane.
 type PaneAction = Rc<dyn Fn(&mut SidePane, &mut Context<SidePane>)>;
 
+/// Whether the chat the pane is bound to is on screen now.
+pub type OnScreen = Rc<dyn Fn(&App) -> bool>;
+
 pub struct SidePane {
     stores: Stores,
+    on_screen: OnScreen,
     settings: Entity<SettingsStore>,
     layout: Entity<LayoutStore>,
     /// The chat the window shows, and its artifact events.
@@ -64,6 +68,9 @@ pub struct SidePane {
     loaded: Option<u64>,
     copied: bool,
     save_failed: bool,
+    /// Bumped by each Save… and each change of what is shown: a save's
+    /// result tells only the round it began in.
+    save_round: u64,
     /// The leading edge is being dragged.
     resizing: bool,
     _reset: Option<Task<()>>,
@@ -75,6 +82,7 @@ impl SidePane {
         stores: Stores,
         settings: Entity<SettingsStore>,
         layout: Entity<LayoutStore>,
+        on_screen: OnScreen,
         cx: &mut Context<Self>,
     ) -> Self {
         let subscriptions = vec![
@@ -89,6 +97,7 @@ impl SidePane {
         ];
         Self {
             stores,
+            on_screen,
             settings,
             layout,
             chat: None,
@@ -100,6 +109,7 @@ impl SidePane {
             loaded: None,
             copied: false,
             save_failed: false,
+            save_round: 0,
             resizing: false,
             _reset: None,
             _subscriptions: subscriptions,
@@ -114,14 +124,15 @@ impl SidePane {
             return;
         }
         self.release();
+        self.save_round += 1;
         self.save_failed = false;
         self._chat_events = chat
             .as_ref()
             .map(|store| {
                 vec![
                     cx.subscribe(store, |this, store, event, cx| {
-                        if let ChatStoreEvent::ArtifactCompleted { .. } = event {
-                            this.artifact_completed(&store, cx);
+                        if let ChatStoreEvent::ArtifactCompleted { key, .. } = event {
+                            this.artifact_completed(&store, key, cx);
                         }
                     }),
                     // Its artifacts follow the chat as it changes.
@@ -136,25 +147,35 @@ impl SidePane {
         cx.notify();
     }
 
-    /// Drops the page: the pane is closed or not drawn.
+    /// The pane is closed or not drawn: its page stops, and a drag of its
+    /// edge ends.
     pub fn release(&mut self) {
-        self.web = None;
-        self.loaded = None;
+        self.drop_page();
         self.resizing = false;
     }
 
+    /// Drops the page (it stops) while the pane stays: a drag of the edge
+    /// under way goes on.
+    fn drop_page(&mut self) {
+        self.web = None;
+        self.loaded = None;
+    }
+
     /// An answer streaming in the chat shown here completed an artifact:
-    /// the pane opens by itself on the newest when Detect Artifacts
-    /// Automatically is on for this chat. Focus stays where it is.
-    fn artifact_completed(&mut self, store: &Entity<ChatStore>, cx: &mut Context<Self>) {
+    /// the pane opens by itself on that answer's newest when Detect
+    /// Artifacts Automatically is on for this chat, and only while the chat
+    /// is on screen. Focus stays where it is.
+    fn artifact_completed(&mut self, store: &Entity<ChatStore>, key: &str, cx: &mut Context<Self>) {
         if self.chat.as_ref().map(Entity::entity_id) != Some(store.entity_id()) {
             return;
         }
-        if !detects_artifacts(store, &self.settings, cx) {
+        if !(self.on_screen)(cx) || !detects_artifacts(store, &self.settings, cx) {
             return;
         }
-        let len = self.entries(cx).len();
-        self.selection.reset(len);
+        let entries = self.entries(cx);
+        self.selection.show_newest_of(&entries, key);
+        self.save_round += 1;
+        self.save_failed = false;
         self.layout
             .update(cx, |l, cx| l.set_side_pane_open(true, cx));
         cx.notify();
@@ -167,15 +188,22 @@ impl SidePane {
             return;
         };
         let entries = self.entries(cx);
+        // The answer's key as its pages have it (a regenerate's new answer
+        // goes by its row's).
+        let key = self
+            .chat
+            .as_ref()
+            .map_or_else(|| key.to_string(), |c| c.read(cx).artifact_key(key));
         self.selection.show_block(
             &entries,
             Block {
-                key: key.to_string(),
+                key,
                 kind,
                 lang: lang.to_string(),
                 code: code.to_string(),
             },
         );
+        self.save_round += 1;
         self.save_failed = false;
         self.layout
             .update(cx, |l, cx| l.set_side_pane_open(true, cx));
@@ -188,7 +216,7 @@ impl SidePane {
         let Some(store) = &self.chat else {
             return Rc::default();
         };
-        let key = (store.entity_id(), store.read(cx).revisions());
+        let key = (store.entity_id(), store.read(cx).artifacts_revision());
         match &self.entries {
             Some((at, list)) if *at == key => list.clone(),
             _ => {
@@ -241,6 +269,7 @@ impl SidePane {
 
     fn step(&mut self, by: isize, cx: &mut Context<Self>) {
         self.selection.step(by);
+        self.save_round += 1;
         self.save_failed = false;
         cx.notify();
     }
@@ -270,25 +299,36 @@ impl SidePane {
     fn save(&mut self, shown: &Shown, cx: &mut Context<Self>) {
         let stem = self.chat_title(cx).unwrap_or_else(|| shown.title.clone());
         let this = cx.entity().downgrade();
+        self.save_round += 1;
+        let round = self.save_round;
         preview::save_code(
             shown.kind,
             &stem,
             shown.code.clone(),
             move |failed, cx| {
-                this.update(cx, |s, cx| {
-                    s.save_failed = failed;
-                    cx.notify();
-                })
-                .ok();
+                this.update(cx, |s, cx| s.save_finished(round, failed, cx))
+                    .ok();
             },
             cx,
         );
     }
 
+    /// The save begun in `round` ended: its failure is said only while the
+    /// pane still shows what it saved.
+    fn save_finished(&mut self, round: u64, failed: bool, cx: &mut Context<Self>) {
+        if round == self.save_round {
+            self.save_failed = failed;
+            cx.notify();
+        }
+    }
+
     /// Open in Window: the page moves to a Preview window of its own.
+    /// In the colours the pane drew it in ([`page_theme`]): an HTML artifact
+    /// stays a white page in a dark window there too.
     fn open_in_window(&mut self, shown: &Shown, cx: &mut Context<Self>) {
         let subtitle = self.chat_title(cx);
-        if preview::open_preview_titled(&shown.lang, &shown.code, subtitle, cx).is_some() {
+        let theme = page_theme(shown, cx.conduit());
+        if preview::open_preview_themed(&shown.lang, &shown.code, subtitle, theme, cx).is_some() {
             self.layout
                 .update(cx, |l, cx| l.set_side_pane_open(false, cx));
         }
@@ -307,7 +347,7 @@ impl SidePane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Rc<InlineWebView>> {
-        let theme = page_theme(shown, cx);
+        let theme = page_theme(shown, cx.conduit());
         let hash = {
             let mut h = std::collections::hash_map::DefaultHasher::new();
             (
@@ -371,10 +411,14 @@ impl SidePane {
         let entries = self.entries(cx);
         if let Some(store) = &self.chat {
             let store = store.read(cx);
-            self.selection
-                .sync(&entries, |key| store.row_for_key(key).is_some());
+            self.selection.sync(&entries, |b| {
+                let code = b.code.trim();
+                store
+                    .shown_text(&b.key)
+                    .is_some_and(|text| !code.is_empty() && text.contains(code))
+            });
         }
-        let shown = self.shown(&entries, cx);
+        let shown = self.shown(&entries, cx).map(Rc::new);
         let this = cx.entity().downgrade();
         let act = |f: PaneAction| {
             let this = this.clone();
@@ -433,27 +477,12 @@ impl SidePane {
                 )
         });
 
-        let commands = shown.as_ref().map(|shown| {
-            let code = shown.code.clone();
-            let for_save = Shown {
-                title: shown.title.clone(),
-                kind: shown.kind,
-                lang: shown.lang.clone(),
-                code: shown.code.clone(),
-                light: shown.light,
-            };
-            let for_window = Shown {
-                title: shown.title.clone(),
-                kind: shown.kind,
-                lang: shown.lang.clone(),
-                code: shown.code.clone(),
-                light: shown.light,
-            };
-            let theme = page_theme(shown, cx);
-            let (browser_kind, browser_code) = (shown.kind, shown.code.clone());
-            let browser_title = shown.title.clone();
-            let for_save = Rc::new(for_save);
-            let for_window = Rc::new(for_window);
+        let commands = shown.clone().map(|shown| {
+            // One copy of what is shown for every command; each takes its
+            // own only when clicked.
+            let theme = page_theme(&shown, cx.conduit());
+            let (for_copy, for_save, for_browser, for_window) =
+                (shown.clone(), shown.clone(), shown.clone(), shown);
             div()
                 .flex()
                 .items_center()
@@ -475,7 +504,7 @@ impl SidePane {
                     } else {
                         l10n.desktop_preview_copy_code()
                     })
-                    .on_click(act(Rc::new(move |s, cx| s.copy(code.clone(), cx)))),
+                    .on_click(act(Rc::new(move |s, cx| s.copy(for_copy.code.clone(), cx)))),
                 )
                 .child(
                     IconButton::new(
@@ -497,8 +526,8 @@ impl SidePane {
                     .round()
                     .on_click(Rc::new(move |_, _, cx| {
                         let document =
-                            preview::preview_document(browser_kind, &browser_code, &theme);
-                        preview::open_in_browser(&browser_title, &document, cx)
+                            preview::preview_document(for_browser.kind, &for_browser.code, &theme);
+                        preview::open_in_browser(&for_browser.title, &document, cx)
                     })),
                 )
                 .child(
@@ -542,7 +571,7 @@ impl SidePane {
             },
             Some(_) => div().size_full().into_any_element(),
             None => {
-                self.release();
+                self.drop_page();
                 div()
                     .id("side-pane-empty")
                     .size_full()
@@ -562,7 +591,7 @@ impl SidePane {
             }
         };
         if covered {
-            self.release();
+            self.drop_page();
         }
 
         let save_failed = self.save_failed.then(|| {
@@ -652,28 +681,27 @@ impl SidePane {
 }
 
 /// The colours `shown`'s page is drawn in.
-fn page_theme(shown: &Shown, cx: &App) -> PreviewTheme {
+fn page_theme(shown: &Shown, t: &conduit_components::theme::ConduitTheme) -> PreviewTheme {
     if shown.light {
         PreviewTheme::plain(false)
     } else {
-        PreviewTheme::from_theme(cx.conduit())
+        PreviewTheme::from_theme(t)
     }
 }
 
 /// Whether Detect Artifacts Automatically is on for `store`'s chat: an
 /// Open WebUI account's chat follows the account's own setting (shared with
-/// the web), any other the one kept on this Mac.
+/// the web), any other the one kept on this Mac. Not before the chat has
+/// loaded: which of the two applies is not known yet.
 fn detects_artifacts(
     store: &Entity<ChatStore>,
     settings: &Entity<SettingsStore>,
     cx: &App,
 ) -> bool {
-    let account = store
-        .read(cx)
-        .detail
-        .as_ref()
-        .is_some_and(|d| d.abilities.open_web_ui);
-    if account {
+    let Some(detail) = store.read(cx).detail.as_ref() else {
+        return false;
+    };
+    if detail.abilities.open_web_ui {
         crate::stores::interface::InterfaceStore::applied(cx).detect_artifacts
     } else {
         settings.read(cx).prefs.desktop.detect_artifacts
@@ -682,15 +710,38 @@ fn detects_artifacts(
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use conduit_protocol::{ArtifactDto, ChatResult, Event, TurnBlocks, methods};
-    use gpui_kit::TestAppContext;
+    use gpui_kit::{
+        IntoElement, Modifiers, MouseButton, Render, TestAppContext, VisualTestContext, point,
+    };
 
     use super::*;
     use crate::stores::chat::Subscribe;
     use crate::stores::rpc::fake::FakeDaemon;
 
+    /// A chat as the daemon sends it, `abilities` and `messages` as JSON.
+    fn detail(id: &str, abilities: serde_json::Value, messages: serde_json::Value) -> ChatResult {
+        ChatResult {
+            chat: Some(
+                serde_json::from_value(serde_json::json!({
+                    "summary": {"id": id, "title": "A chat", "updatedAtMs": 1},
+                    "abilities": abilities,
+                    "messages": messages,
+                }))
+                .unwrap(),
+            ),
+        }
+    }
+
     fn chat_store(daemon: &FakeDaemon, id: &str, cx: &mut TestAppContext) -> Entity<ChatStore> {
-        chat_store_of(daemon, id, ChatResult { chat: None }, cx)
+        chat_store_of(
+            daemon,
+            id,
+            detail(id, serde_json::json!({}), serde_json::json!([])),
+            cx,
+        )
     }
 
     fn chat_store_of(
@@ -724,14 +775,22 @@ mod tests {
         })
     }
 
-    /// The pane belongs to the chat the window shows: an answer still
-    /// streaming in the chat left behind never opens it, and with Detect
-    /// Artifacts Automatically off nothing opens it by itself.
-    #[gpui_kit::test]
-    fn only_the_chat_shown_opens_the_pane_and_only_with_the_switch_on(cx: &mut TestAppContext) {
+    struct Bench {
+        settings: Entity<SettingsStore>,
+        layout: Entity<LayoutStore>,
+        pane: Entity<SidePane>,
+        interface: Entity<crate::stores::interface::InterfaceStore>,
+        /// Whether the bound chat is on screen.
+        on_screen: Rc<Cell<bool>>,
+        _scratch: tempfile::TempDir,
+    }
+
+    fn bench(daemon: &FakeDaemon, cx: &mut TestAppContext) -> Bench {
         let scratch = tempfile::tempdir().unwrap();
-        let daemon = FakeDaemon::new();
+        let on_screen = Rc::new(Cell::new(true));
+        let shown = on_screen.clone();
         let (settings, layout, pane, interface) = cx.update(|cx| {
+            crate::views::test_globals(cx);
             let stores = Stores::for_test(daemon.rpc(), scratch.path(), cx);
             crate::install_state_for_test(stores.clone(), cx);
             let interface = stores.interface.clone();
@@ -740,10 +799,59 @@ mod tests {
             let layout = cx.new(|_| LayoutStore::load(scratch.path().join("window-state.json")));
             let pane = {
                 let (settings, layout) = (settings.clone(), layout.clone());
-                cx.new(|cx| SidePane::new(stores, settings, layout, cx))
+                let on_screen: OnScreen = Rc::new(move |_| shown.get());
+                cx.new(|cx| SidePane::new(stores, settings, layout, on_screen, cx))
             };
             (settings, layout, pane, interface)
         });
+        Bench {
+            settings,
+            layout,
+            pane,
+            interface,
+            on_screen,
+            _scratch: scratch,
+        }
+    }
+
+    /// A window drawing the pane `WIDTH` wide at its right edge.
+    struct Root(Entity<SidePane>);
+
+    const WIDTH: f32 = 440.;
+
+    impl Render for Root {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let pane = self.0.update(cx, |p, cx| p.element(WIDTH, window, cx));
+            div().size_full().flex().child(div().flex_1()).child(pane)
+        }
+    }
+
+    fn window<'a>(
+        pane: &Entity<SidePane>,
+        cx: &'a mut TestAppContext,
+    ) -> &'a mut VisualTestContext {
+        let pane = pane.clone();
+        let (_, vcx) = cx.add_window_view(move |_, cx| {
+            cx.observe(&pane, |_, _, cx| cx.notify()).detach();
+            Root(pane)
+        });
+        vcx.run_until_parked();
+        vcx
+    }
+
+    /// The pane belongs to the chat the window shows: an answer still
+    /// streaming in the chat left behind never opens it, and with Detect
+    /// Artifacts Automatically off nothing opens it by itself.
+    #[gpui_kit::test]
+    fn only_the_chat_shown_opens_the_pane_and_only_with_the_switch_on(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let b = bench(&daemon, cx);
+        let (settings, layout, pane, interface) = (
+            b.settings.clone(),
+            b.layout.clone(),
+            b.pane.clone(),
+            b.interface.clone(),
+        );
         let open = |cx: &mut TestAppContext| layout.read_with(cx, |l, _| l.state.side_pane_open);
         let first = chat_store(&daemon, "c1", cx);
         let second = chat_store(&daemon, "c2", cx);
@@ -773,7 +881,13 @@ mod tests {
         stream(&second, "c2", 2, cx);
         assert!(!open(cx), "opened with the switch off");
         settings.update(cx, |s, cx| s.set_desktop(|d| d.detect_artifacts = true, cx));
+
+        // Kept loaded behind another area's item: not on screen.
+        b.on_screen.set(false);
         stream(&second, "c2", 3, cx);
+        assert!(!open(cx), "a chat not on screen opened the pane");
+        b.on_screen.set(true);
+        stream(&second, "c2", 4, cx);
         assert!(open(cx));
 
         // An Open WebUI account's chat follows the account's switch, off
@@ -785,16 +899,133 @@ mod tests {
         });
         interface.update(cx, |s, cx| s.refresh(cx));
         cx.run_until_parked();
-        let detail: conduit_protocol::ChatDetail = serde_json::from_value(serde_json::json!({
-            "summary": {"id": "c3", "title": "A chat", "updatedAtMs": 1},
-            "abilities": {"openWebUi": true},
-        }))
-        .unwrap();
-        let account_chat = chat_store_of(&daemon, "c3", ChatResult { chat: Some(detail) }, cx);
+        let account_chat = chat_store_of(
+            &daemon,
+            "c3",
+            detail(
+                "c3",
+                serde_json::json!({"openWebUi": true}),
+                serde_json::json!([]),
+            ),
+            cx,
+        );
         layout.update(cx, |l, cx| l.set_side_pane_open(false, cx));
         pane.update(cx, |p, cx| p.bind(Some(account_chat.clone()), cx));
         stream(&account_chat, "c3", 1, cx);
         stream(&account_chat, "c3", 2, cx);
         assert!(!open(cx), "the account's switch is off");
+
+        // A chat not loaded yet: which switch applies is not known, so it
+        // does not open by either.
+        let unknown = chat_store_of(&daemon, "c4", ChatResult { chat: None }, cx);
+        pane.update(cx, |p, cx| p.bind(Some(unknown.clone()), cx));
+        stream(&unknown, "c4", 1, cx);
+        stream(&unknown, "c4", 2, cx);
+        assert!(!open(cx), "opened before the chat was known");
+    }
+
+    /// The edge drags the pane's width while it is held, whatever the pane
+    /// shows (here nothing), and lets go on mouse-up.
+    #[gpui_kit::test]
+    fn the_edge_resizes_the_pane_while_it_is_held(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let b = bench(&daemon, cx);
+        let layout = b.layout.clone();
+        let vcx = window(&b.pane, cx);
+        let right = vcx.update(|window, _| f32::from(window.viewport_size().width));
+        let at = |x: f32| point(px(x), px(200.));
+        let none = Modifiers::default();
+        vcx.simulate_mouse_down(at(right - WIDTH), MouseButton::Left, none);
+        vcx.run_until_parked();
+        vcx.simulate_mouse_move(at(right - 520.), MouseButton::Left, none);
+        vcx.run_until_parked();
+        let width =
+            |vcx: &mut VisualTestContext| layout.read_with(vcx, |l, _| l.state.side_pane_width);
+        assert_eq!(width(vcx), 520.);
+        vcx.simulate_mouse_up(at(right - 520.), MouseButton::Left, none);
+        vcx.run_until_parked();
+        vcx.simulate_mouse_move(at(right - 600.), None, none);
+        vcx.run_until_parked();
+        assert_eq!(width(vcx), 520., "still resizing after mouse-up");
+    }
+
+    /// A diagram shown on its own goes when its answer shows another
+    /// version: the pane never keeps code that is no longer on screen.
+    #[gpui_kit::test]
+    fn a_block_shown_alone_goes_with_the_version_it_came_from(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let b = bench(&daemon, cx);
+        let store = chat_store_of(
+            &daemon,
+            "c1",
+            detail(
+                "c1",
+                serde_json::json!({}),
+                serde_json::json!([
+                    {"id": "u1", "role": "user", "content": "Draw it", "timestampMs": 1},
+                    {"id": "a1", "role": "assistant", "timestampMs": 2,
+                     "content": "```mermaid\ngraph TD; Low-->High\n```",
+                     "versions": [{"id": "a0", "timestampMs": 1,
+                                   "content": "```mermaid\ngraph TD; Ebb-->Flood\n```"}]},
+                ]),
+            ),
+            cx,
+        );
+        b.pane.update(cx, |p, cx| p.bind(Some(store.clone()), cx));
+        let vcx = window(&b.pane, cx);
+        b.pane.update(vcx, |p, cx| {
+            p.show_block("a1", "mermaid", "graph TD; Low-->High", cx)
+        });
+        vcx.run_until_parked();
+        let showing =
+            |vcx: &mut VisualTestContext| b.pane.read_with(vcx, |p, _| p.selection.showing());
+        assert!(
+            matches!(showing(vcx), Showing::Block(_)),
+            "{:?}",
+            showing(vcx)
+        );
+        store.update(vcx, |s, cx| s.show_version("a1", 0, cx));
+        vcx.run_until_parked();
+        assert_eq!(showing(vcx), Showing::Nothing);
+    }
+
+    /// A save's result tells only the save it came from: one that ends
+    /// after the pane moved on to another page says nothing over it.
+    #[gpui_kit::test]
+    fn a_save_result_tells_only_its_own_page(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let b = bench(&daemon, cx);
+        let round = b.pane.update(cx, |p, _| {
+            p.save_round += 1;
+            p.save_round
+        });
+        b.pane.update(cx, |p, cx| p.step(1, cx));
+        b.pane.update(cx, |p, cx| p.save_finished(round, true, cx));
+        assert!(!b.pane.read_with(cx, |p, _| p.save_failed));
+        let round = b.pane.read_with(cx, |p, _| p.save_round);
+        b.pane.update(cx, |p, cx| p.save_finished(round, true, cx));
+        assert!(b.pane.read_with(cx, |p, _| p.save_failed));
+    }
+
+    /// Open in Window and Open in Browser draw a page in the colours the
+    /// pane drew it in: an HTML artifact stays a white page with dark text
+    /// in a dark app; a diagram follows the app.
+    #[test]
+    fn a_page_keeps_the_panes_colours_wherever_it_moves() {
+        let dark = conduit_components::theme::ConduitTheme::new(
+            "conduit",
+            true,
+            Default::default(),
+            gpui_kit::black(),
+        );
+        let shown = |light| Shown {
+            title: "HTML Preview".into(),
+            kind: PreviewKind::Html,
+            lang: "html".into(),
+            code: "<p>Synthetic tide</p>".into(),
+            light,
+        };
+        assert_eq!(page_theme(&shown(true), &dark), PreviewTheme::plain(false));
+        assert!(page_theme(&shown(false), &dark).dark);
     }
 }

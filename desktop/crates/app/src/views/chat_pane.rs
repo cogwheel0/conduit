@@ -339,6 +339,12 @@ pub fn follow_daemon_http(connection: &Entity<ConnectionStore>, cx: &mut App) ->
 }
 
 impl ChatPane {
+    /// Whether its chat is on screen (not kept behind another area's item
+    /// or in a hidden window): the side pane opens by itself only then.
+    pub fn chat_on_screen(&self) -> bool {
+        self.chat.is_some() && self.chat_on_screen
+    }
+
     pub fn new(
         stores: Stores,
         layout: Entity<LayoutStore>,
