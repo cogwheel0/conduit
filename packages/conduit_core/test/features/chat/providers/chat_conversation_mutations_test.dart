@@ -634,38 +634,54 @@ void main() {
 
   group('deleteConversation', () {
     // A list names an on-device chat by this bare id, so a native screen over
-    // Flutter deletes the open one with it.
-    test('an unscoped on-device id is deleted here and never sent, and the '
-        'chat it names closes when it is the open one', () async {
-      final api = _MutationApi();
-      final container = containerWith(
-        pulls: <String>[],
-        apiOverride: apiServiceProvider.overrideWithValue(api),
-      );
-
-      await runAsync(() async {
-        await seedDirect('direct-local:chat-d', title: 'Direct');
-        await container.read(conversationsProvider.future);
-        final open = _conversation(
-          'direct-local:chat-d',
-          title: 'Direct',
-          storage: ChatStorageKind.directLocal,
-          messages: [_message('m1', 'hello')],
+    // Flutter deletes the open one with it. A server chat that shares the
+    // raw id is another chat and stays open.
+    for (final (open, closes) in [
+      (ChatStorageKind.directLocal, true),
+      (ChatStorageKind.openWebUi, false),
+    ]) {
+      final outcome = closes ? 'closes' : 'stays';
+      test('an unscoped on-device id is deleted here and never sent, and '
+          'the open chat (${open.name}) $outcome', () async {
+        final api = _MutationApi();
+        final container = containerWith(
+          pulls: <String>[],
+          apiOverride: apiServiceProvider.overrideWithValue(api),
         );
-        container.read(activeConversationProvider.notifier).set(open);
-        container
-            .read(chatMessagesProvider.notifier)
-            .setMessages(open.messages);
 
-        await deleteConversation(container, 'direct-local:chat-d');
+        await runAsync(() async {
+          await seedDirect('direct-local:chat-d', title: 'Direct');
+          await container.read(conversationsProvider.future);
+          final shown = _conversation(
+            'direct-local:chat-d',
+            title: 'Open',
+            storage: open,
+            messages: [_message('m1', 'hello')],
+          );
+          container.read(activeConversationProvider.notifier).set(shown);
+          container
+              .read(chatMessagesProvider.notifier)
+              .setMessages(shown.messages);
 
-        expect(await directDb.chatsDao.getChat('direct-local:chat-d'), isNull);
-        expect(listed(container), isEmpty);
-        expect(api.deleteCalls, isEmpty);
-        expect(container.read(activeConversationProvider), isNull);
-        expect(container.read(chatMessagesProvider), isEmpty);
+          await deleteConversation(container, 'direct-local:chat-d');
+
+          expect(
+            await directDb.chatsDao.getChat('direct-local:chat-d'),
+            isNull,
+          );
+          expect(listed(container), isEmpty);
+          expect(api.deleteCalls, isEmpty);
+          expect(
+            container.read(activeConversationProvider)?.title,
+            closes ? isNull : 'Open',
+          );
+          expect(
+            container.read(chatMessagesProvider),
+            closes ? isEmpty : hasLength(1),
+          );
+        });
       });
-    });
+    }
 
     // Whoever asks: the sidebar's menu by the scoped id, or a native screen
     // over Flutter through the protocol, which names the chat by its bare id.

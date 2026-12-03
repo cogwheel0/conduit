@@ -617,12 +617,11 @@ Future<void> deleteConversation(
       identity.storage == null &&
       (identity.rawId.startsWith('direct-local:') ||
           isDirectLocalConversation(named));
-  bool isDeleted(Conversation? open) =>
-      _activeConversationMatchesSelection(open, conversationId) ||
-      (onDevice &&
-          open != null &&
-          isDirectLocalConversation(open) &&
-          open.id == identity.rawId);
+  bool isDeleted(Conversation? open) => onDevice
+      ? open != null &&
+            isDirectLocalConversation(open) &&
+            open.id == identity.rawId
+      : _activeConversationMatchesSelection(open, conversationId);
   final wasOpen = isDeleted(_readProvider(ref, activeConversationProvider));
   final libreChat = _isLibreChatSelection(conversationId, named);
   final libreChatAccount = _readProvider(ref, activeLibreChatAccountProvider);
