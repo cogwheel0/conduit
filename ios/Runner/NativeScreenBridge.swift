@@ -89,6 +89,9 @@ final class NativeScreenBridge: ConduitBridge, NativeScreenHostApi {
         if navigation.closeRequested {
           navigation.abandon()
         } else {
+          // A screen may have learnt the app's light or dark choice before
+          // it had a bar to give it to.
+          navigation.overrideUserInterfaceStyle = content.overrideUserInterfaceStyle
           navigation.pushViewController(content, animated: true)
         }
       }
