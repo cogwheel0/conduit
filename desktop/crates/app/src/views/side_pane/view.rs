@@ -44,6 +44,10 @@ struct Shown {
 /// Which chat store, at which revisions, a list of artifacts was read from.
 type EntriesKey = (gpui_kit::EntityId, (u64, u64));
 
+/// What a block-on-screen answer was asked for: the chat's revisions, the
+/// block's key and its code.
+type BlockCheck = ((u64, u64), String, String);
+
 /// A toolbar button's effect on the pane.
 type PaneAction = Rc<dyn Fn(&mut SidePane, &mut Context<SidePane>)>;
 
@@ -64,7 +68,7 @@ pub struct SidePane {
     /// The page's document, by what it was made from.
     document: Option<(u64, Rc<String>)>,
     /// Whether the block shown alone is still on screen, as last asked.
-    block_checked: Option<(((u64, u64), String, String), bool)>,
+    block_checked: Option<(BlockCheck, bool)>,
     /// The page, while the pane is drawn.
     web: Option<Rc<InlineWebView>>,
     /// The document it holds (a hash): it loads again only when this
@@ -725,7 +729,7 @@ fn block_on_screen(store: &ChatStore, b: &Block) -> bool {
     drawn_texts(&item)
         .into_iter()
         .filter(|(key, _)| *key == b.key)
-        .any(|(_, markdown)| fenced_codes(&markdown).iter().any(|code| *code == b.code))
+        .any(|(_, markdown)| fenced_codes(&markdown).contains(&b.code))
 }
 
 /// The colours `shown`'s page is drawn in.
