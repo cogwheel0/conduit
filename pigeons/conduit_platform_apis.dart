@@ -1318,6 +1318,9 @@ abstract class NativeImageViewerHostApi {
 enum PlatformNativeScreen {
   /// Debug builds only: proves the way in and out.
   placeholder,
+
+  /// The sidebar's archived chats, as a screen of their own.
+  archivedChats,
 }
 
 /// How a native screen ended.
@@ -1331,6 +1334,10 @@ enum PlatformNativeScreenExit {
 
   /// The person picked a chat for Flutter to open, named by `chatId`.
   openChat,
+
+  /// The person asked to share the chat named by `chatId`: Flutter shows its
+  /// share sheet for it.
+  shareChat,
 }
 
 class PlatformNativeScreenRequest {
@@ -1344,8 +1351,9 @@ class PlatformNativeScreenResult {
 
   PlatformNativeScreenExit exit;
 
-  /// The chat to open, for [PlatformNativeScreenExit.openChat]: an id as the
-  /// protocol's `chats.list` gives it.
+  /// The chat to open, for [PlatformNativeScreenExit.openChat], or to share,
+  /// for [PlatformNativeScreenExit.shareChat]: an id as the protocol's
+  /// `chats.list` gives it.
   String? chatId;
 }
 
@@ -1357,6 +1365,10 @@ abstract class NativeScreenHostApi {
   /// it is off screen.
   @async
   PlatformNativeScreenResult present(PlatformNativeScreenRequest request);
+
+  /// Takes the screen shown away at once, if there is one: Flutter has gone
+  /// somewhere else underneath. Its `present` then completes as closed.
+  void dismiss();
 }
 
 /// The activation of the window a native screen covers, as iOS reports it.

@@ -117,6 +117,7 @@ jobs:
       protocol_swift: ${{ steps.diff.outputs.protocol_swift }}
       theme_swift: ${{ steps.diff.outputs.theme_swift }}
       strings_swift: ${{ steps.diff.outputs.strings_swift }}
+      screens_swift: ${{ steps.diff.outputs.screens_swift }}
       macos: ${{ steps.diff.outputs.macos }}
       full: ${{ steps.diff.outputs.full }}
     steps:
@@ -152,6 +153,7 @@ jobs:
             echo "protocol_swift=$(touches ios/ConduitProtocol packages/conduit_protocol)"
             echo "theme_swift=$(touches ios/ConduitTheme packages/conduit_theme)"
             echo "strings_swift=$(touches ios/ConduitStrings tool/generate_ios_strings.dart)"
+            echo "screens_swift=$(touches ios/ConduitScreens ios/ConduitProtocol ios/ConduitStrings ios/ConduitTheme packages/conduit_protocol)"
             echo "macos=$macos"
             echo "full=$FULL"
           } >> "$GITHUB_OUTPUT"
@@ -622,3 +624,17 @@ jobs:
           persist-credentials: false
       - name: Test
         run: swift test --package-path ios/ConduitStrings
+
+  # The native iPhone screens' models (ios/ConduitScreens), against a fake
+  # host, over the three packages above.
+  swift-screens:
+    name: Screens Swift
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || (needs.changes.outputs.screens_swift != 'false' && needs.changes.outputs.macos != 'false')) }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Test
+        run: swift test --package-path ios/ConduitScreens

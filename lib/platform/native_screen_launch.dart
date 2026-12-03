@@ -7,6 +7,7 @@ import 'package:conduit_core/providers/app_providers.dart'
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../features/chat/widgets/chat_share_sheet.dart';
 import '../features/navigation/widgets/chats_drawer.dart'
     show openSidebarConversation;
 import '../shared/utils/ui_utils.dart';
@@ -30,8 +31,9 @@ Future<void> openSwitchableScreen(
 }
 
 /// Shows [screen] over Flutter. A chat it hands back opens as a tap in the
-/// sidebar's Chats list opens one, once the screen has gone; one that cannot
-/// open here (the core's `handedBackChat`) says so.
+/// sidebar's Chats list opens one, or is shared as the list's menu shares
+/// it, once the screen has gone; one that cannot open here (the core's
+/// `handedBackChat`) says so.
 Future<NativeScreenOutcome> presentNativeScreen(
   BuildContext context,
   WidgetRef ref,
@@ -47,6 +49,10 @@ Future<NativeScreenOutcome> presentNativeScreen(
         )
       : null,
   openChat: (chat) => openSidebarConversation(context, ref, chat),
+  shareChat: (chat) async {
+    if (!context.mounted) return;
+    await showChatShareSheet(context: context, conversation: chat);
+  },
   cannotOpen: () {
     if (!context.mounted) return;
     UiUtils.showMessage(

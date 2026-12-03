@@ -493,6 +493,17 @@ Plan planChecks(
           path == 'tool/generate_ios_strings.dart',
     ))
       'iOS strings Swift (swift test)',
+    // Mirrors the changes job's `screens_swift` output: the screens' models
+    // and the three packages they are built on.
+    if (any(
+      (path) =>
+          path.startsWith('ios/ConduitScreens/') ||
+          path.startsWith('ios/ConduitProtocol/') ||
+          path.startsWith('ios/ConduitStrings/') ||
+          path.startsWith('ios/ConduitTheme/') ||
+          path.startsWith('packages/conduit_protocol/'),
+    ))
+      'Screens Swift (swift test)',
     if (any(
       (path) =>
           path.startsWith('tool/computer_viewer/') ||
