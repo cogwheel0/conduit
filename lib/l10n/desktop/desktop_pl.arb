@@ -2168,5 +2168,9 @@
   "desktopElicitationNo": "Nie",
   "desktopElicitationUnsupported": "Conduit nie może wyświetlić tego formularza. Odrzuć go lub anuluj.",
   "desktopElicitationInvalidValue": "{field}: nieprawidłowa wartość",
-  "desktopElicitationOpenLinkHint": "Otwórz ten link, aby kontynuować:"
+  "desktopElicitationOpenLinkHint": "Otwórz ten link, aby kontynuować:",
+  "desktopCompactChatMenu": "Kompaktuj czat",
+  "desktopCompactRunning": "Kompaktowanie czatu…",
+  "desktopCompactWait": "Przed kompaktowaniem poczekaj, aż bieżąca odpowiedź się zakończy.",
+  "desktopContextCompacted": "Kontekst skompaktowany"
 }

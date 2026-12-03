@@ -657,6 +657,11 @@
       "result": "GeneratedTitle"
     },
     {
+      "name": "chats.compact",
+      "params": "CompactChat",
+      "result": "ChatCompacted"
+    },
+    {
       "name": "chats.markUnread",
       "params": "MarkUnread",
       "result": "ChatList"

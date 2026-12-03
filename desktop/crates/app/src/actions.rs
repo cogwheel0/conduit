@@ -130,6 +130,9 @@ actions!(
         SaveTemporaryChat,
         // Chat › Context & Usage… (a Hermes chat's context window).
         ShowContextUsage,
+        // Chat › Compact Chat (an Open WebUI chat, on a server that
+        // compacts).
+        CompactChat,
         // Chat › Checkpoints… (a Hermes chat's working-directory
         // checkpoints, to look at and restore).
         ShowCheckpoints

@@ -207,6 +207,18 @@ final continueResponseSupportedProvider = Provider<bool>((ref) {
   );
 });
 
+/// Whether the active Open WebUI server compacts long chats on request
+/// (`features.enable_context_compaction`), as its web client offers Compact
+/// only then. Off until the server's config says so.
+final contextCompactionEnabledProvider = Provider<bool>((ref) {
+  final activeId = ref.watch(activeServerProvider).asData?.value?.id;
+  final config = ref.watch(backendConfigProvider).asData?.value;
+  if (activeId == null || config == null || config.serverId != activeId) {
+    return false;
+  }
+  return config.enableContextCompaction == true;
+});
+
 /// Whether the active Open WebUI server stores notes as pages, with their
 /// attachments as links in the page content (0.12.5 and later).
 ///

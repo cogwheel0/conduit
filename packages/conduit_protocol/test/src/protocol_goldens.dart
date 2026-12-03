@@ -6162,7 +6162,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "reasoningEffortRejected": false,
     "parentGone": false
   },
-  "held": false
+  "held": false,
+  "contextSummary": "The crew agreed on the north berth."
 }''',
 
   'chatDetail': r'''
@@ -6227,7 +6228,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "undoLastTurn": false,
     "hermesWork": false,
     "hermesContext": false,
-    "continueResponse": false
+    "continueResponse": false,
+    "compact": false
   },
   "temporary": false,
   "tasks": [
@@ -6597,7 +6599,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "undoLastTurn": false,
       "hermesWork": false,
       "hermesContext": false,
-      "continueResponse": false
+      "continueResponse": false,
+      "compact": false
     },
     "temporary": false,
     "tasks": []
@@ -7531,6 +7534,23 @@ const Map<String, String> protocolGoldens = <String, String>{
   }
 }''',
 
+  'compactChat': r'''
+{
+  "chatId": "chat-7c1f0b2a",
+  "modelId": "harbour-model"
+}''',
+
+  'chatCompacted': r'''
+{
+  "compacted": true
+}''',
+
+  'chatCompactSkipped': r'''
+{
+  "compacted": false,
+  "skipped": "tooShort"
+}''',
+
   'chatPromptElicit': r'''
 {
   "chatId": "chat-7c1f0b2a",
@@ -8406,7 +8426,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "undoLastTurn": true,
   "hermesWork": false,
   "hermesContext": false,
-  "continueResponse": true
+  "continueResponse": true,
+  "compact": false
 }''',
 
   'chatAbilitiesHermes': r'''
@@ -8428,7 +8449,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "undoLastTurn": true,
   "hermesWork": true,
   "hermesContext": true,
-  "continueResponse": false
+  "continueResponse": false,
+  "compact": false
 }''',
 
   'chatDetailHermes': r'''
@@ -8476,7 +8498,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "undoLastTurn": false,
     "hermesWork": false,
     "hermesContext": false,
-    "continueResponse": false
+    "continueResponse": false,
+    "compact": false
   },
   "temporary": false,
   "tasks": [],
@@ -8532,7 +8555,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "undoLastTurn": false,
     "hermesWork": false,
     "hermesContext": false,
-    "continueResponse": false
+    "continueResponse": false,
+    "compact": false
   },
   "temporary": false,
   "shareId": "b5c6d7e8-1f2a-4b3c-9d0e-6a7b8c9d0e1f",
@@ -8642,7 +8666,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "undoLastTurn": false,
     "hermesWork": false,
     "hermesContext": false,
-    "continueResponse": false
+    "continueResponse": false,
+    "compact": false
   },
   "temporary": false,
   "tasks": [],
@@ -8764,7 +8789,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "undoLastTurn": false,
       "hermesWork": false,
       "hermesContext": false,
-      "continueResponse": false
+      "continueResponse": false,
+      "compact": false
     },
     "temporary": false,
     "tasks": []
@@ -8858,7 +8884,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "undoLastTurn": false,
       "hermesWork": false,
       "hermesContext": false,
-      "continueResponse": false
+      "continueResponse": false,
+      "compact": false
     },
     "temporary": false,
     "tasks": []

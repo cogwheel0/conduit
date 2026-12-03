@@ -844,6 +844,7 @@ class RpcSession {
       ConduitMethodSpecs.chatsGenerateTitle,
       (r) => _requireChats().generateTitle(r.id),
     );
+    _on(ConduitMethodSpecs.chatsCompact, (r) => _requireChats().compact(r));
     _on(
       ConduitMethodSpecs.chatsMarkUnread,
       (r) => _requireChats().markUnread(r),

@@ -328,6 +328,10 @@ abstract final class ConduitMethods {
   /// renamed meanwhile.
   static const String chatsGenerateTitle = 'chats.generateTitle';
 
+  /// Compact: the server summarizes the chat's older messages, so later
+  /// requests send the summary in their place. Refused while it answers.
+  static const String chatsCompact = 'chats.compact';
+
   /// Marks a chat unread, or read again.
   static const String chatsMarkUnread = 'chats.markUnread';
 

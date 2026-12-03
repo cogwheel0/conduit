@@ -1644,7 +1644,8 @@ impl ChatPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.run_hermes_command(&text, window, cx) {
+        if self.run_compact_command(&text, window, cx) || self.run_hermes_command(&text, window, cx)
+        {
             return;
         }
         self.send_text_as_typed(text, mentions, window, cx);
@@ -2118,7 +2119,10 @@ impl ChatPane {
         }
         // A side question or another command the window answers goes as
         // that, not to the turn.
-        if mode != BusyMode::Redirect && self.run_hermes_command(&text, window, cx) {
+        if mode != BusyMode::Redirect
+            && (self.run_compact_command(&text, window, cx)
+                || self.run_hermes_command(&text, window, cx))
+        {
             return;
         }
         self.steer_text_as_typed(text, mentions, mode, window, cx);
@@ -3451,6 +3455,12 @@ impl ChatPane {
                 Box::new(crate::actions::ShowContextUsage),
             ));
         }
+        if self.can_compact(cx) {
+            items.push((
+                l10n.desktop_compact_chat_menu(),
+                Box::new(crate::actions::CompactChat),
+            ));
+        }
         if self.hermes_checkpoints(cx) {
             items.push((
                 l10n.desktop_hermes_checkpoints_menu(),
@@ -3493,6 +3503,84 @@ impl ChatPane {
         };
         let chat_id = chat.store.read(cx).chat_id().to_string();
         crate::views::hermes_checkpoints_sheet::open(chat_id, window, cx);
+    }
+
+    /// The open chat is an Open WebUI chat its server compacts.
+    pub fn can_compact(&self, cx: &App) -> bool {
+        self.chat
+            .as_ref()
+            .is_some_and(|chat| chat.store.read(cx).abilities().compact)
+    }
+
+    /// Chat › Compact Chat, and `/compact`, as Open WebUI's web client runs
+    /// it: the server summarizes the chat's older messages with the model
+    /// chosen for it, and a label in the transcript holds the summary. Says
+    /// when it is under way and what it came to; refused while an answer
+    /// runs.
+    pub fn compact_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(chat) = self.chat.as_ref() else {
+            return;
+        };
+        if !self.can_compact(cx) {
+            return;
+        }
+        let l10n = cx.l10n().clone();
+        if chat.store.read(cx).is_streaming() {
+            self.toast(NoticeLevel::Warning, l10n.desktop_compact_wait(), cx);
+            return;
+        }
+        let model = self
+            .composer_store
+            .read(cx)
+            .selected_model()
+            .map(|m| m.id.clone());
+        let Some(task) = chat.store.update(cx, |s, cx| s.compact(model, cx)) else {
+            return;
+        };
+        self.toast(NoticeLevel::Info, l10n.desktop_compact_running(), cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                let l10n = cx.l10n().clone();
+                let (level, words) = match result {
+                    Ok(r) if r.compacted => (NoticeLevel::Success, l10n.hermes_context_compacted()),
+                    Ok(r) if r.skipped == Some(conduit_protocol::ChatCompactSkip::Disabled) => {
+                        (NoticeLevel::Warning, l10n.hermes_context_compact_failed())
+                    }
+                    Ok(_) => (NoticeLevel::Info, l10n.hermes_context_compact_unchanged()),
+                    Err(e)
+                        if e.args.get("reason").map(String::as_str) == Some("responseRunning") =>
+                    {
+                        (NoticeLevel::Warning, l10n.desktop_compact_wait())
+                    }
+                    Err(e) => {
+                        log::warn!("chats.compact: {e}");
+                        (NoticeLevel::Warning, l10n.hermes_context_compact_failed())
+                    }
+                };
+                this.toast(level, words, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// `/compact` sent alone in an Open WebUI chat that offers Compact:
+    /// Compact runs, and the words never go as a message (Open WebUI's web
+    /// client reads it so). True when it was that.
+    fn run_compact_command(
+        &mut self,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if text.trim() != "/compact" || !self.can_compact(cx) {
+            return false;
+        }
+        let held = self.composer.update(cx, |c, _| c.take_sent_recordings());
+        self.compact_chat(window, cx);
+        self.composer
+            .update(cx, |c, cx| c.recordings_taken(held, cx));
+        true
     }
 
     /// The open chat is a Hermes session whose context window can be read.

@@ -10082,6 +10082,10 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
   /// ends, and answers then (Open WebUI 0.13.4). False for any other
   /// message.
   public var held: Bool
+  /// Open WebUI's summary of the messages before this one: the chat was
+  /// compacted here, and requests send the summary in their place. Plain
+  /// text written by the model; null where the chat was not compacted.
+  public var contextSummary: String?
 
   public init(
     id: String,
@@ -10106,7 +10110,8 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     mergeableIds: [String] = [],
     siblingIds: [String] = [],
     queued: QueuedCompletionDto? = nil,
-    held: Bool = false
+    held: Bool = false,
+    contextSummary: String? = nil
   ) {
     self.id = id
     self.role = role
@@ -10131,6 +10136,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.siblingIds = siblingIds
     self.queued = queued
     self.held = held
+    self.contextSummary = contextSummary
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -10157,6 +10163,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     case siblingIds
     case queued
     case held
+    case contextSummary
   }
 
   public init(from decoder: Decoder) throws {
@@ -10184,6 +10191,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.siblingIds = try container.decodeIfPresent([String].self, forKey: .siblingIds) ?? []
     self.queued = try container.decodeIfPresent(QueuedCompletionDto.self, forKey: .queued)
     self.held = try container.decodeIfPresent(Bool.self, forKey: .held) ?? false
+    self.contextSummary = try container.decodeIfPresent(String.self, forKey: .contextSummary)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -10211,6 +10219,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     try container.encode(self.siblingIds, forKey: .siblingIds)
     try container.encodeIfPresent(self.queued, forKey: .queued)
     try container.encode(self.held, forKey: .held)
+    try container.encodeIfPresent(self.contextSummary, forKey: .contextSummary)
   }
 }
 
@@ -10725,6 +10734,9 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
   /// (`turns.continue`): the account's own stored Open WebUI chat, with
   /// `chat.continue_response`, never a coding agent's.
   public var continueResponse: Bool
+  /// Compact (`chats.compact`): the account's own stored Open WebUI chat,
+  /// on a server with context compaction on. Refused while it answers.
+  public var compact: Bool
 
   public init(
     fork: Bool = false,
@@ -10744,7 +10756,8 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     undoLastTurn: Bool = false,
     hermesWork: Bool = false,
     hermesContext: Bool = false,
-    continueResponse: Bool = false
+    continueResponse: Bool = false,
+    compact: Bool = false
   ) {
     self.fork = fork
     self.export = export
@@ -10764,6 +10777,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     self.hermesWork = hermesWork
     self.hermesContext = hermesContext
     self.continueResponse = continueResponse
+    self.compact = compact
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -10785,6 +10799,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     case hermesWork
     case hermesContext
     case continueResponse
+    case compact
   }
 
   public init(from decoder: Decoder) throws {
@@ -10807,6 +10822,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     self.hermesWork = try container.decodeIfPresent(Bool.self, forKey: .hermesWork) ?? false
     self.hermesContext = try container.decodeIfPresent(Bool.self, forKey: .hermesContext) ?? false
     self.continueResponse = try container.decodeIfPresent(Bool.self, forKey: .continueResponse) ?? false
+    self.compact = try container.decodeIfPresent(Bool.self, forKey: .compact) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -10829,6 +10845,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     try container.encode(self.hermesWork, forKey: .hermesWork)
     try container.encode(self.hermesContext, forKey: .hermesContext)
     try container.encode(self.continueResponse, forKey: .continueResponse)
+    try container.encode(self.compact, forKey: .compact)
   }
 }
 
@@ -12982,6 +12999,124 @@ public enum GenerateTitleOutcome: Codable, Hashable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.singleValueContainer()
     try container.encode(rawValue)
+  }
+}
+
+/// Params for `chats.compact`.
+public struct CompactChat: Codable, Equatable, Sendable {
+  public var chatId: String
+  /// The model to write the summary with (the one chosen for the chat);
+  /// the server takes the last answer's when none.
+  public var modelId: String?
+
+  public init(
+    chatId: String,
+    modelId: String? = nil
+  ) {
+    self.chatId = chatId
+    self.modelId = modelId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case modelId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encodeIfPresent(self.modelId, forKey: .modelId)
+  }
+}
+
+/// Why Compact left a chat as it was.
+public enum ChatCompactSkip: Codable, Hashable, Sendable {
+  /// One message: nothing before it to summarize.
+  case tooShort
+  /// No messages.
+  case empty
+  /// The server's context compaction is off.
+  case disabled
+  /// A reason this app does not know.
+  case other
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "tooShort": self = .tooShort
+    case "empty": self = .empty
+    case "disabled": self = .disabled
+    case "other": self = .other
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .tooShort: return "tooShort"
+    case .empty: return "empty"
+    case .disabled: return "disabled"
+    case .other: return "other"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Reply to `chats.compact`.
+public struct ChatCompacted: Codable, Equatable, Sendable {
+  /// The server stored a summary.
+  public var compacted: Bool
+  /// Why it did not, when it did not.
+  public var skipped: ChatCompactSkip?
+  /// The chat as stored afterwards, for the account that asked; null when
+  /// another account is in charge by then.
+  public var chat: ChatDetail?
+
+  public init(
+    compacted: Bool,
+    skipped: ChatCompactSkip? = nil,
+    chat: ChatDetail? = nil
+  ) {
+    self.compacted = compacted
+    self.skipped = skipped
+    self.chat = chat
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case compacted
+    case skipped
+    case chat
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.compacted = try container.decode(Bool.self, forKey: .compacted)
+    self.skipped = try container.decodeIfPresent(ChatCompactSkip.self, forKey: .skipped)
+    self.chat = try container.decodeIfPresent(ChatDetail.self, forKey: .chat)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.compacted, forKey: .compacted)
+    try container.encodeIfPresent(self.skipped, forKey: .skipped)
+    try container.encodeIfPresent(self.chat, forKey: .chat)
   }
 }
 
@@ -41509,6 +41644,16 @@ public enum Methods {
     public typealias Result = ConduitProtocol.GeneratedTitle
   }
 
+  /// Compact: the server summarizes the chat's older messages, so later
+  /// requests send the summary in their place. Refused while it answers.
+  ///
+  /// `chats.compact`: CompactChat -> ChatCompacted.
+  public enum ChatsCompact: ConduitMethod {
+    public static let name = "chats.compact"
+    public typealias Params = ConduitProtocol.CompactChat
+    public typealias Result = ConduitProtocol.ChatCompacted
+  }
+
   /// Marks a chat unread, or read again.
   ///
   /// `chats.markUnread`: MarkUnread -> ChatList.
@@ -44529,6 +44674,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "chats.cloneShared", params: "ChatRef", result: "ChatForked"),
   MethodSpec(name: "chats.export", params: "ExportChat", result: "ChatExportFile"),
   MethodSpec(name: "chats.generateTitle", params: "ChatRef", result: "GeneratedTitle"),
+  MethodSpec(name: "chats.compact", params: "CompactChat", result: "ChatCompacted"),
   MethodSpec(name: "chats.markUnread", params: "MarkUnread", result: "ChatList"),
   MethodSpec(name: "chats.setShown", params: "ShownChat", result: "OkResult"),
   MethodSpec(name: "chats.saveTemporary", params: "ChatRef", result: "ChatForked"),
@@ -45660,6 +45806,7 @@ public enum Conformance {
     "ChannelTypingUsers",
     "ChannelUser",
     "ChatAbilities",
+    "ChatCompacted",
     "ChatCurrent",
     "ChatDataSummary",
     "ChatDetail",
@@ -45704,6 +45851,7 @@ public enum Conformance {
     "ChatTreeNode",
     "ChatUsageDto",
     "ChatsChanged",
+    "CompactChat",
     "ComparisonSlotDto",
     "ComposerInsertText",
     "ComposerMentionDto",
@@ -46374,6 +46522,7 @@ public enum Conformance {
     case "ChannelTypingUsers": return try json.roundTrip(ChannelTypingUsers.self)
     case "ChannelUser": return try json.roundTrip(ChannelUser.self)
     case "ChatAbilities": return try json.roundTrip(ChatAbilities.self)
+    case "ChatCompacted": return try json.roundTrip(ChatCompacted.self)
     case "ChatCurrent": return try json.roundTrip(ChatCurrent.self)
     case "ChatDataSummary": return try json.roundTrip(ChatDataSummary.self)
     case "ChatDetail": return try json.roundTrip(ChatDetail.self)
@@ -46418,6 +46567,7 @@ public enum Conformance {
     case "ChatTreeNode": return try json.roundTrip(ChatTreeNode.self)
     case "ChatUsageDto": return try json.roundTrip(ChatUsageDto.self)
     case "ChatsChanged": return try json.roundTrip(ChatsChanged.self)
+    case "CompactChat": return try json.roundTrip(CompactChat.self)
     case "ComparisonSlotDto": return try json.roundTrip(ComparisonSlotDto.self)
     case "ComposerInsertText": return try json.roundTrip(ComposerInsertText.self)
     case "ComposerMentionDto": return try json.roundTrip(ComposerMentionDto.self)

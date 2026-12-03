@@ -3949,6 +3949,19 @@ ActiveChatStream attachUnifiedChunkedStreaming({
               storeMetadataStatus: true,
             );
           } catch (_) {}
+          // The server compacted the chat for this answer: its summary
+          // belongs to the checkpoint message, as Open WebUI stores it.
+          final checkpoint = statusMap['checkpoint_message_id'];
+          final summary = statusMap['context_summary'];
+          if (type == 'context_compaction' &&
+              checkpoint is String &&
+              summary is String &&
+              summary.trim().isNotEmpty) {
+            updateMessageById(
+              checkpoint,
+              (message) => message.copyWith(contextSummary: summary),
+            );
+          }
         }
       } else if (type == 'chat:tasks:cancel') {
         final targetId = resolveTargetMessageIdForStream(

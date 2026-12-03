@@ -2168,5 +2168,9 @@
   "desktopElicitationNo": "Nee",
   "desktopElicitationUnsupported": "Conduit kan dit formulier niet tonen. Weiger of annuleer het.",
   "desktopElicitationInvalidValue": "{field}: ongeldige waarde",
-  "desktopElicitationOpenLinkHint": "Open deze link om verder te gaan:"
+  "desktopElicitationOpenLinkHint": "Open deze link om verder te gaan:",
+  "desktopCompactChatMenu": "Chat comprimeren",
+  "desktopCompactRunning": "Chat wordt gecomprimeerd…",
+  "desktopCompactWait": "Wacht tot het huidige antwoord klaar is voordat je comprimeert.",
+  "desktopContextCompacted": "Context gecomprimeerd"
 }

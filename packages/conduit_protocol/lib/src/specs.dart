@@ -789,6 +789,11 @@ abstract final class ConduitMethodSpecs {
     params: ChatRef.fromJson,
     result: GeneratedTitle.fromJson,
   );
+  static const chatsCompact = ConduitMethodSpec<CompactChat, ChatCompacted>(
+    ConduitMethods.chatsCompact,
+    params: CompactChat.fromJson,
+    result: ChatCompacted.fromJson,
+  );
   static const chatsMarkUnread = ConduitMethodSpec<MarkUnread, ChatList>(
     ConduitMethods.chatsMarkUnread,
     params: MarkUnread.fromJson,
@@ -2760,6 +2765,7 @@ abstract final class ConduitMethodSpecs {
         chatsCloneShared,
         chatsExport,
         chatsGenerateTitle,
+        chatsCompact,
         chatsMarkUnread,
         chatsSetShown,
         chatsSaveTemporary,

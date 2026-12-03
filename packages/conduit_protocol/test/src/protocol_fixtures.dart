@@ -3111,6 +3111,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     model: 'gpt-4o',
     modelName: 'GPT-4o',
     streaming: true,
+    contextSummary: 'The crew agreed on the north berth.',
     sources: <ChatSourceDto>[
       ChatSourceDto(
         label: 'Sync design notes',
@@ -3765,6 +3766,15 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     title: 'Harbour Desk',
     message: 'Sign in to the booking desk.',
     elicitation: ChatElicitationDto(url: 'https://desk.example.test/sign-in'),
+  ),
+  'compactChat': const CompactChat(
+    chatId: 'chat-7c1f0b2a',
+    modelId: 'harbour-model',
+  ),
+  'chatCompacted': const ChatCompacted(compacted: true),
+  'chatCompactSkipped': const ChatCompacted(
+    compacted: false,
+    skipped: ChatCompactSkip.tooShort,
   ),
   'chatPromptElicit': const ChatPromptElicitation(
     chatId: 'chat-7c1f0b2a',
@@ -6162,6 +6172,9 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'chatPromptElicitation': ChatPromptDto.fromJson,
       'chatPromptElicitationUrl': ChatPromptDto.fromJson,
       'chatPromptElicit': ChatPromptElicitation.fromJson,
+      'compactChat': CompactChat.fromJson,
+      'chatCompacted': ChatCompacted.fromJson,
+      'chatCompactSkipped': ChatCompacted.fromJson,
       'chatPromptElicitResult': ChatPromptElicitResult.fromJson,
       'mcpApp': McpAppDto.fromJson,
       'mcpAppOpen': McpAppOpen.fromJson,

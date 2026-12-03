@@ -2168,5 +2168,9 @@
   "desktopElicitationNo": "Non",
   "desktopElicitationUnsupported": "Conduit ne peut pas afficher ce formulaire. Refusez-le ou annulez-le.",
   "desktopElicitationInvalidValue": "{field} : valeur non valide",
-  "desktopElicitationOpenLinkHint": "Ouvrez ce lien pour continuer :"
+  "desktopElicitationOpenLinkHint": "Ouvrez ce lien pour continuer :",
+  "desktopCompactChatMenu": "Compacter la discussion",
+  "desktopCompactRunning": "Compactage de la discussion…",
+  "desktopCompactWait": "Attendez la fin de la réponse en cours avant de compacter.",
+  "desktopContextCompacted": "Contexte compacté"
 }

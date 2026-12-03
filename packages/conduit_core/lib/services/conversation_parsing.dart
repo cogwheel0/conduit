@@ -919,6 +919,15 @@ Map<String, dynamic> _parseOpenWebUIMessageToJson(
   final rawUsage = _coerceJsonMap(historyMsg?['usage'] ?? msgData['usage']);
   final Map<String, dynamic>? usage = rawUsage.isEmpty ? null : rawUsage;
 
+  // Where the chat was compacted: Open WebUI writes `contextSummary`; its
+  // reader also takes `context_summary`.
+  final summary = <Object?>[
+    historyMsg?['contextSummary'],
+    historyMsg?['context_summary'],
+    msgData['contextSummary'],
+    msgData['context_summary'],
+  ].whereType<String>().where((s) => s.trim().isNotEmpty).firstOrNull;
+
   return <String, dynamic>{
     'id': (msgData['id'] ?? _uuid.v4()).toString(),
     'role': role,
@@ -945,6 +954,7 @@ Map<String, dynamic> _parseOpenWebUIMessageToJson(
     ],
     if (outputItems.isNotEmpty) 'output': outputItems,
     'error': ?errorData,
+    'contextSummary': ?summary,
   };
 }
 

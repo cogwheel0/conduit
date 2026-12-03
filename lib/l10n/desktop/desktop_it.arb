@@ -2168,5 +2168,9 @@
   "desktopElicitationNo": "No",
   "desktopElicitationUnsupported": "Conduit non può mostrare questo modulo. Rifiutalo o annullalo.",
   "desktopElicitationInvalidValue": "{field}: valore non valido",
-  "desktopElicitationOpenLinkHint": "Apri questo link per continuare:"
+  "desktopElicitationOpenLinkHint": "Apri questo link per continuare:",
+  "desktopCompactChatMenu": "Compatta chat",
+  "desktopCompactRunning": "Compattazione della chat…",
+  "desktopCompactWait": "Attendi che la risposta in corso sia terminata prima di compattare.",
+  "desktopContextCompacted": "Contesto compattato"
 }

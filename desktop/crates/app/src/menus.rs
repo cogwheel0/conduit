@@ -601,6 +601,9 @@ pub struct MenuState {
     pub save_chat: bool,
     /// The open chat is a Hermes session: Chat › Context & Usage….
     pub hermes_context: bool,
+    /// The open chat is an Open WebUI chat its server compacts: Chat ›
+    /// Compact Chat.
+    pub compact: bool,
     /// The open Hermes chat's checkpoints can be looked at and restored:
     /// Chat › Checkpoints….
     pub hermes_checkpoints: bool,
@@ -642,6 +645,7 @@ impl Default for MenuState {
             tool_settings: false,
             save_chat: false,
             hermes_context: false,
+            compact: false,
             hermes_checkpoints: false,
             hermes_gateway: false,
             dictating: false,
@@ -781,6 +785,11 @@ pub fn menu_state(cx: &App) -> MenuState {
             .as_ref()
             .filter(|_| main)
             .is_some_and(|v| v.read(cx).chat_pane.read(cx).hermes_context(cx)),
+        compact: state
+            .main_view
+            .as_ref()
+            .filter(|_| main)
+            .is_some_and(|v| v.read(cx).chat_pane.read(cx).can_compact(cx)),
         hermes_checkpoints: state
             .main_view
             .as_ref()
@@ -1456,6 +1465,13 @@ fn chat_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
                     items.push(MenuItem::action(
                         l10n.desktop_hermes_context_usage_menu(),
                         crate::actions::ShowContextUsage,
+                    ));
+                }
+                // An Open WebUI chat its server compacts.
+                if state.compact {
+                    items.push(MenuItem::action(
+                        l10n.desktop_compact_chat_menu(),
+                        crate::actions::CompactChat,
                     ));
                 }
                 if state.hermes_checkpoints {

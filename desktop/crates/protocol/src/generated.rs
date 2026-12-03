@@ -4355,6 +4355,11 @@ pub struct ChatMessageDto {
     /// message.
     #[serde(default)]
     pub held: bool,
+    /// Open WebUI's summary of the messages before this one: the chat was
+    /// compacted here, and requests send the summary in their place. Plain
+    /// text written by the model; null where the chat was not compacted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_summary: Option<String>,
 }
 
 /// One model's column of a Compare Models answer.
@@ -4611,6 +4616,10 @@ pub struct ChatAbilities {
     /// `chat.continue_response`, never a coding agent's.
     #[serde(default)]
     pub continue_response: bool,
+    /// Compact (`chats.compact`): the account's own stored Open WebUI chat,
+    /// on a server with context compaction on. Refused while it answers.
+    #[serde(default)]
+    pub compact: bool,
 }
 
 /// What a queued answer is waiting for.
@@ -5406,6 +5415,53 @@ pub enum GenerateTitleOutcome {
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
     Unknown,
+}
+
+/// Params for `chats.compact`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactChat {
+    pub chat_id: String,
+    /// The model to write the summary with (the one chosen for the chat);
+    /// the server takes the last answer's when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
+}
+
+/// Why Compact left a chat as it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChatCompactSkip {
+    /// One message: nothing before it to summarize.
+    #[serde(rename = "tooShort")]
+    TooShort,
+    /// No messages.
+    #[serde(rename = "empty")]
+    Empty,
+    /// The server's context compaction is off.
+    #[serde(rename = "disabled")]
+    Disabled,
+    /// A reason this app does not know.
+    #[serde(rename = "other")]
+    Other,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Reply to `chats.compact`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatCompacted {
+    /// The server stored a summary.
+    pub compacted: bool,
+    /// Why it did not, when it did not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skipped: Option<ChatCompactSkip>,
+    /// The chat as stored afterwards, for the account that asked; null when
+    /// another account is in charge by then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<ChatDetail>,
 }
 
 /// Reply to `chats.generateTitle`.
@@ -18246,6 +18302,19 @@ pub mod methods {
         type Result = super::GeneratedTitle;
     }
 
+    /// Compact: the server summarizes the chat's older messages, so later
+    /// requests send the summary in their place. Refused while it answers.
+    ///
+    /// `chats.compact`: CompactChat -> ChatCompacted.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ChatsCompact;
+
+    impl RpcMethod for ChatsCompact {
+        const NAME: &'static str = "chats.compact";
+        type Params = super::CompactChat;
+        type Result = super::ChatCompacted;
+    }
+
     /// Marks a chat unread, or read again.
     ///
     /// `chats.markUnread`: MarkUnread -> ChatList.
@@ -22737,6 +22806,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("GeneratedTitle"),
     },
     MethodSpec {
+        name: "chats.compact",
+        params: Some("CompactChat"),
+        result: Some("ChatCompacted"),
+    },
+    MethodSpec {
         name: "chats.markUnread",
         params: Some("MarkUnread"),
         result: Some("ChatList"),
@@ -25385,6 +25459,7 @@ pub mod conformance {
         "ChannelTypingUsers",
         "ChannelUser",
         "ChatAbilities",
+        "ChatCompacted",
         "ChatCurrent",
         "ChatDataSummary",
         "ChatDetail",
@@ -25429,6 +25504,7 @@ pub mod conformance {
         "ChatTreeNode",
         "ChatUsageDto",
         "ChatsChanged",
+        "CompactChat",
         "ComparisonSlotDto",
         "ComposerInsertText",
         "ComposerMentionDto",
@@ -26109,6 +26185,7 @@ pub mod conformance {
             "ChannelTypingUsers" => roundtrip::<super::ChannelTypingUsers>(json),
             "ChannelUser" => roundtrip::<super::ChannelUser>(json),
             "ChatAbilities" => roundtrip::<super::ChatAbilities>(json),
+            "ChatCompacted" => roundtrip::<super::ChatCompacted>(json),
             "ChatCurrent" => roundtrip::<super::ChatCurrent>(json),
             "ChatDataSummary" => roundtrip::<super::ChatDataSummary>(json),
             "ChatDetail" => roundtrip::<super::ChatDetail>(json),
@@ -26153,6 +26230,7 @@ pub mod conformance {
             "ChatTreeNode" => roundtrip::<super::ChatTreeNode>(json),
             "ChatUsageDto" => roundtrip::<super::ChatUsageDto>(json),
             "ChatsChanged" => roundtrip::<super::ChatsChanged>(json),
+            "CompactChat" => roundtrip::<super::CompactChat>(json),
             "ComparisonSlotDto" => roundtrip::<super::ComparisonSlotDto>(json),
             "ComposerInsertText" => roundtrip::<super::ComposerInsertText>(json),
             "ComposerMentionDto" => roundtrip::<super::ComposerMentionDto>(json),

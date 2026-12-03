@@ -60,6 +60,7 @@ fn chat_value() -> Value {
                 format!("Show me part {} of the harbour's week.", i / 2)
             };
             ChatMessageDto {
+                context_summary: None,
                 sibling_ids: vec![],
                 parent_id: None,
                 slot: None,

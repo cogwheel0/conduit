@@ -7462,5 +7462,13 @@
   "desktopElicitationInvalidValue": "{field}: Invalid value",
   "@desktopElicitationInvalidValue": {"description": "Under an MCP server's form when Submit finds a field whose value doesn't fit (too long, out of range, not an email address, too many choices). {field} is the field's title as the server wrote it.", "placeholders": {"field": {"type": "String", "example": "Crew size"}}},
   "desktopElicitationOpenLinkHint": "Open this link to continue:",
-  "@desktopElicitationOpenLinkHint": {"description": "On the card of an MCP server's request that asks the user to open a web page instead of filling in a form; the page's address follows on the next line, and Open in Browser opens it."}
+  "@desktopElicitationOpenLinkHint": {"description": "On the card of an MCP server's request that asks the user to open a web page instead of filling in a form; the page's address follows on the next line, and Open in Browser opens it."},
+  "desktopCompactChatMenu": "Compact Chat",
+  "@desktopCompactChatMenu": {"description": "Item in the Chat menu and the toolbar's More menu of an Open WebUI chat whose server can compact chats: the server summarizes the chat's older messages so later requests send the summary instead of them. Typing /compact in the message box does the same."},
+  "desktopCompactRunning": "Compacting the chat…",
+  "@desktopCompactRunning": {"description": "Notice shown when Compact Chat starts on an Open WebUI chat; another notice says how it went when the server answers."},
+  "desktopCompactWait": "Wait for the current response to finish before compacting.",
+  "@desktopCompactWait": {"description": "Notice when Compact Chat (or /compact) is asked while an answer is still being written in that chat; the server refuses it then too."},
+  "desktopContextCompacted": "Context compacted",
+  "@desktopContextCompacted": {"description": "Label in the transcript of an Open WebUI chat, on the message where the chat was compacted (its older messages were replaced by a summary in later requests). Clicking it shows or hides that summary."}
 }

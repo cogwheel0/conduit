@@ -2168,5 +2168,9 @@
   "desktopElicitationNo": "Nein",
   "desktopElicitationUnsupported": "Conduit kann dieses Formular nicht anzeigen. Lehne es ab oder brich es ab.",
   "desktopElicitationInvalidValue": "{field}: Ungültiger Wert",
-  "desktopElicitationOpenLinkHint": "Öffne diesen Link, um fortzufahren:"
+  "desktopElicitationOpenLinkHint": "Öffne diesen Link, um fortzufahren:",
+  "desktopCompactChatMenu": "Chat komprimieren",
+  "desktopCompactRunning": "Chat wird komprimiert …",
+  "desktopCompactWait": "Warte, bis die aktuelle Antwort fertig ist, bevor du komprimierst.",
+  "desktopContextCompacted": "Kontext komprimiert"
 }

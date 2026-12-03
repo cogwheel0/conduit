@@ -145,6 +145,7 @@ fn chat_value() -> Value {
                 format!("Question {i}: how long is a day on moon {i}?")
             };
             ChatMessageDto {
+                context_summary: None,
                 sibling_ids: vec![],
                 parent_id: None,
                 slot: None,

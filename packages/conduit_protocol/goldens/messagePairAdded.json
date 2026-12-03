@@ -45,7 +45,8 @@
       "undoLastTurn": false,
       "hermesWork": false,
       "hermesContext": false,
-      "continueResponse": false
+      "continueResponse": false,
+      "compact": false
     },
     "temporary": false,
     "tasks": []

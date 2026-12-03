@@ -2168,5 +2168,9 @@
   "desktopElicitationNo": "Nie",
   "desktopElicitationUnsupported": "Conduit tento formulár nedokáže zobraziť. Odmietnite ho alebo ho zrušte.",
   "desktopElicitationInvalidValue": "{field}: Neplatná hodnota",
-  "desktopElicitationOpenLinkHint": "Pokračujte otvorením tohto odkazu:"
+  "desktopElicitationOpenLinkHint": "Pokračujte otvorením tohto odkazu:",
+  "desktopCompactChatMenu": "Zhustiť chat",
+  "desktopCompactRunning": "Chat sa zhusťuje…",
+  "desktopCompactWait": "Pred zhustením počkajte, kým sa dokončí aktuálna odpoveď.",
+  "desktopContextCompacted": "Kontext zhustený"
 }

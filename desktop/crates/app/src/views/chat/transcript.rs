@@ -2044,6 +2044,7 @@ mod tests {
 
     fn message(id: &str, role: &str, content: &str) -> ChatMessageDto {
         ChatMessageDto {
+            context_summary: None,
             sibling_ids: vec![],
             parent_id: None,
             slot: None,

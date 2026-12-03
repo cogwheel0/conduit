@@ -2856,8 +2856,11 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
             createdAt: message.createdAt,
             orderIndex: orderIndex,
             payload: jsonEncode(
-              withStoredTetherRecord(
-                withStoredMessageMeta(message.payload, existing?.payload),
+              withStoredContextSummary(
+                withStoredTetherRecord(
+                  withStoredMessageMeta(message.payload, existing?.payload),
+                  existing?.payload,
+                ),
                 existing?.payload,
               ),
             ),

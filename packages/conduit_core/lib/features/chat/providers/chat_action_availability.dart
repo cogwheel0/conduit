@@ -20,6 +20,7 @@ final class ChatActionAvailability {
     this.compare = false,
     this.continueResponse = false,
     this.stopAnswer = false,
+    this.compact = false,
   });
 
   /// Fork Chat ([chatForkAvailabilityProvider] not hidden).
@@ -67,6 +68,13 @@ final class ChatActionAvailability {
   /// chat. Not gated on Advanced: a comparison already running keeps its
   /// stop controls.
   final bool stopAnswer;
+
+  /// Compact: the server summarizes the chat's older messages
+  /// (`POST /api/v1/chats/{id}/compact`), as Open WebUI's web client offers
+  /// `/compact`: the account's own stored Open WebUI chat, on a server with
+  /// `enable_context_compaction`, with a message to compact from. Whether
+  /// an answer runs is checked when it is asked.
+  final bool compact;
 }
 
 /// What a chat's menus offer for it -- a host's chat list menu and its
@@ -351,5 +359,11 @@ Future<ChatActionAvailability> chatActionAvailability(
         durableOpenWebUi &&
         !readOnly &&
         ref.read(comparisonAnswerStopPermittedProvider) == true,
+    compact:
+        branch &&
+        durableOpenWebUi &&
+        !readOnly &&
+        conversation.messages.isNotEmpty &&
+        ref.read(contextCompactionEnabledProvider) == true,
   );
 }

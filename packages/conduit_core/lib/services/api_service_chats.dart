@@ -304,6 +304,28 @@ mixin _ChatsApi on _ApiServiceBase {
     await _dio.delete('/api/v1/chats/$id/share');
   }
 
+  /// Compacts [id]'s current branch on the server: Open WebUI summarizes
+  /// the messages before its last one with [model] (else the last answer's
+  /// model) and stores the summary on that message. Throws the server's
+  /// refusal (409 while an answer runs).
+  Future<OpenWebUiCompaction> compactConversation(
+    String id, {
+    String? model,
+  }) async {
+    _traceApi('Compacting conversation: $id');
+    final response = await _dio.post(
+      '/api/v1/chats/$id/compact',
+      data: <String, dynamic>{'model': ?model},
+    );
+    final data = response.data;
+    final map = data is Map ? data : const <String, dynamic>{};
+    final reason = map['reason'];
+    return OpenWebUiCompaction(
+      compacted: map['compacted'] == true,
+      reason: reason is String ? reason : null,
+    );
+  }
+
   // Clone conversation
   Future<Conversation> cloneConversation(String id) async {
     _traceApi('Cloning conversation: $id');

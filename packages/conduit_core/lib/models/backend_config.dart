@@ -121,6 +121,7 @@ class BackendConfig {
     this.codeInterpreterEngine,
     this.enableAutomations,
     this.enableCalendar,
+    this.enableContextCompaction,
     this.enableAudioInput,
     this.enableAudioOutput,
     this.sttProvider,
@@ -196,6 +197,10 @@ class BackendConfig {
   /// treat only `true` as enabled.
   final bool? enableCalendar;
 
+  /// Mirrors `features.enable_context_compaction`: the server can compact a
+  /// long chat (`POST /api/v1/chats/{id}/compact`). Only `true` enables it.
+  final bool? enableContextCompaction;
+
   final bool? enableAudioInput;
   final bool? enableAudioOutput;
   final String? sttProvider;
@@ -250,6 +255,7 @@ class BackendConfig {
     String? codeInterpreterEngine,
     bool? enableAutomations,
     bool? enableCalendar,
+    bool? enableContextCompaction,
     bool? enableAudioInput,
     bool? enableAudioOutput,
     String? sttProvider,
@@ -285,6 +291,8 @@ class BackendConfig {
           codeInterpreterEngine ?? this.codeInterpreterEngine,
       enableAutomations: enableAutomations ?? this.enableAutomations,
       enableCalendar: enableCalendar ?? this.enableCalendar,
+      enableContextCompaction:
+          enableContextCompaction ?? this.enableContextCompaction,
       enableAudioInput: enableAudioInput ?? this.enableAudioInput,
       enableAudioOutput: enableAudioOutput ?? this.enableAudioOutput,
       sttProvider: sttProvider ?? this.sttProvider,
@@ -338,6 +346,7 @@ class BackendConfig {
       'code_interpreter_engine': codeInterpreterEngine,
       'enable_automations': enableAutomations,
       'enable_calendar': enableCalendar,
+      'enable_context_compaction': enableContextCompaction,
       'enable_audio_input': enableAudioInput,
       'enable_audio_output': enableAudioOutput,
       'stt_provider': sttProvider,
@@ -371,6 +380,7 @@ class BackendConfig {
     String? codeInterpreterEngine;
     bool? enableAutomations;
     bool? enableCalendar;
+    bool? enableContextCompaction;
     bool? enableAudioInput;
     bool? enableAudioOutput;
     String? sttProvider;
@@ -436,6 +446,10 @@ class BackendConfig {
     final calendarValue = json['enable_calendar'];
     if (calendarValue is bool) {
       enableCalendar = calendarValue;
+    }
+    final compactionValue = json['enable_context_compaction'];
+    if (compactionValue is bool) {
+      enableContextCompaction = compactionValue;
     }
 
     final audioIn = json['enable_audio_input'];
@@ -557,6 +571,10 @@ class BackendConfig {
       if (nestedCalendar is bool && enableCalendar == null) {
         enableCalendar = nestedCalendar;
       }
+      final nestedCompaction = features['enable_context_compaction'];
+      if (nestedCompaction is bool && enableContextCompaction == null) {
+        enableContextCompaction = nestedCompaction;
+      }
       final nestedAudioIn = features['enable_audio_input'];
       if (nestedAudioIn is bool && enableAudioInput == null) {
         enableAudioInput = nestedAudioIn;
@@ -635,6 +653,7 @@ class BackendConfig {
       codeInterpreterEngine: codeInterpreterEngine,
       enableAutomations: enableAutomations,
       enableCalendar: enableCalendar,
+      enableContextCompaction: enableContextCompaction,
       enableAudioInput: enableAudioInput,
       enableAudioOutput: enableAudioOutput,
       sttProvider: sttProvider,

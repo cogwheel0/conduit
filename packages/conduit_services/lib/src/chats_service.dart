@@ -65,6 +65,7 @@ import 'package:conduit_core/models/openwebui_chat_settings.dart'
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart'
     show connectivityPortProvider;
+import 'package:conduit_core/models/openwebui_compaction.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/conversation_parsing.dart'
     show kMessageRatingMetadataKey;
@@ -809,6 +810,7 @@ final class ChatsService {
         compare: offered.compare,
         continueResponse: offered.continueResponse,
         stopAnswer: offered.stopAnswer,
+        compact: offered.compact,
         hermesWork: hermesWork,
         hermesContext: hermesContext,
       );
@@ -1959,6 +1961,109 @@ final class ChatsService {
     }
   }
 
+  /// Chats a Compact is running in: a second asks nothing of the server.
+  final Set<String> _compacting = <String>{};
+
+  /// Compact, as Open WebUI's web client runs `/compact`: the server
+  /// summarizes the chat's messages before its last one and stores the
+  /// summary on it (the next request sends the summary in their place).
+  /// Checked when asked, not when offered: refused while the chat answers
+  /// (as the server refuses it), and where the chat no longer offers it.
+  /// The chat is read back from the server afterwards, for the account
+  /// that asked only.
+  Future<ChatCompacted> compact(CompactChat request) async {
+    final account = AccountScope.capture(_container);
+    if (_moved(request.chatId) case final moved?) {
+      request = request.copyWith(chatId: await moved);
+    }
+    final chatId = request.chatId;
+    if (!_compacting.add(chatId)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.conflict,
+        debugMessage: 'that chat is already being compacted',
+      );
+    }
+    try {
+      _refuseWhileAnswering(chatId);
+      await turns?.settled(chatId);
+      account.require('compacting the chat');
+      final conversation = await _loadFor(account, chatId);
+      final offered = await chatActionAvailability(_container, conversation);
+      if (!offered.compact) {
+        throw const RpcError(
+          code: ConduitErrorCodes.unsupported,
+          debugMessage: 'that chat cannot be compacted',
+        );
+      }
+      // What this device changed goes first: the server compacts the chat
+      // it holds.
+      await _drain();
+      account.require('compacting the chat');
+      _refuseWhileAnswering(chatId);
+      final current = await _current(chatId);
+      account.require('compacting the chat');
+      final OpenWebUiCompaction result;
+      try {
+        result = await _api.compactConversation(
+          current,
+          model: request.modelId,
+        );
+      } on DioException catch (error) {
+        if (error.response?.statusCode == 409) {
+          throw RpcError(
+            code: ConduitErrorCodes.conflict,
+            args: const <String, String>{'reason': 'responseRunning'},
+            debugMessage: 'that chat is still answering',
+          );
+        }
+        throw RpcError(
+          code: ConduitErrorCodes.serverError,
+          debugMessage: 'the chat could not be compacted: ${error.message}',
+        );
+      }
+      final skipped = result.compacted
+          ? null
+          : switch (result.reason) {
+              'too_short' => ChatCompactSkip.tooShort,
+              'empty' => ChatCompactSkip.empty,
+              'disabled' => ChatCompactSkip.disabled,
+              _ => ChatCompactSkip.other,
+            };
+      if (!account.isCurrent) {
+        return ChatCompacted(compacted: result.compacted, skipped: skipped);
+      }
+      if (result.compacted) {
+        try {
+          await _container
+              .read(syncEngineProvider.notifier)
+              .pullChatNow(current);
+        } on Object catch (error) {
+          DebugLogger.error(
+            'pull-failed',
+            scope: 'daemon/chats',
+            error: error,
+          );
+        }
+        if (account.isCurrent) {
+          turns?.forgetIdle(current);
+          _container.invalidate(loadConversationProvider(current));
+          _events?.emit(
+            ConduitEventSpecs.chatsChanged,
+            ChatsChanged(chatId: current),
+          );
+        }
+      }
+      final chat = account.isCurrent ? await get(current) : null;
+      return ChatCompacted(
+        compacted: result.compacted,
+        skipped: skipped,
+        chat: account.isCurrent ? chat : null,
+      );
+    } finally {
+      _compacting.remove(chatId);
+    }
+  }
+
   /// Marks [MarkUnread.chatId] unread, as the web sidebar's Mark as Unread
   /// does, or read, as opening it does, or as the user's own Mark as Read
   /// does ([MarkUnread.explicit]).
@@ -2573,6 +2678,7 @@ final class ChatsService {
       modelName: answerModelNameOf(message),
       streaming: message.isStreaming,
       errorCode: message.error == null ? null : ConduitErrorCodes.serverError,
+      contextSummary: message.contextSummary,
       versions: <ChatMessageVersionDto>[
         for (final version in message.versions)
           ChatMessageVersionDto(

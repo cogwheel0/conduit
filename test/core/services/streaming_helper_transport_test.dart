@@ -818,6 +818,43 @@ void main() {
       check(log.finishCount).equals(0);
     });
 
+    test('a compaction summary goes on its checkpoint message', () {
+      final log = _CallbackLog(
+        initialMessages: [
+          ChatMessage(
+            id: 'q-1',
+            role: 'user',
+            content: 'Plan the trip.',
+            timestamp: DateTime.utc(2026),
+          ),
+          ...fakeStreamingAssistantMessages(),
+        ],
+      );
+      final registrar = FakeSocketInjector();
+      final stream = _attach(
+        session: ChatCompletionSession.taskSocket(
+          messageId: 'msg-1',
+          sessionId: 'sess-1',
+          taskId: 'task-1',
+        ),
+        log: log,
+        socketService: _MockSocketService(registrar),
+      );
+      addTearDown(stream.disposeWatchdog);
+      registrar.emitChatEvent(
+        'context_compaction',
+        {
+          'checkpoint_message_id': 'q-1',
+          'context_summary': 'The crew sails at dawn.',
+        },
+        messageId: 'msg-1',
+        sessionId: 'sess-1',
+      );
+      check(log.messages.first.contextSummary).equals('The crew sails at dawn.');
+      check(log.messages.last.contextSummary).isNull();
+      check(log.finishCount).equals(0);
+    });
+
     for (final type in ['password', 'select']) {
       testWidgets(
         'legacy $type input reaches the real dialog and acknowledges its exact value',

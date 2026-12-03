@@ -2521,6 +2521,25 @@ impl Render for AssistantRow {
             .row_focus
             .get_or_insert_with(|| cx.focus_handle())
             .clone();
+        let summary = item.context_summary.as_deref().map(|summary| {
+            let this = cx.entity().downgrade();
+            super::compaction::label(
+                &key,
+                summary,
+                self.expanded.contains(COMPACTION_SUMMARY),
+                Rc::new(move |_, cx| {
+                    let _ = this.update(cx, |row, cx| {
+                        if !row.expanded.remove(COMPACTION_SUMMARY) {
+                            row.expanded.insert(COMPACTION_SUMMARY.to_string());
+                        }
+                        cx.notify();
+                    });
+                }),
+                &l10n,
+                window,
+                cx,
+            )
+        });
         div()
             .id(ElementId::Name(format!("message-{key}").into()))
             .track_focus(&row_focus)
@@ -2608,6 +2627,7 @@ impl Render for AssistantRow {
                         )
                     }),
             )
+            .children(summary)
             .child(
                 div()
                     .when(
@@ -2618,6 +2638,9 @@ impl Render for AssistantRow {
             )
     }
 }
+
+/// The key of an answer's open compaction summary among its disclosures.
+const COMPACTION_SUMMARY: &str = "compaction-summary";
 
 /// "Waiting for the answer…": a soft band of highlight gliding along it, or
 /// under Reduce Motion a still line beside a spinner (an activity
@@ -2754,6 +2777,8 @@ pub struct UserRow {
     /// The text as Markdown (Render Markdown in Your Messages), with the
     /// text it was made from.
     markdown: Option<(String, Entity<TextViewState>)>,
+    /// The compaction summary on this message is open.
+    summary_open: bool,
 }
 
 impl UserRow {
@@ -2769,6 +2794,7 @@ impl UserRow {
             row_focus: None,
             find: vec![],
             markdown: None,
+            summary_open: false,
         }
     }
 
@@ -3188,7 +3214,24 @@ impl Render for UserRow {
                 })
                 .child(text)
         });
-        let article = article.children(files);
+        let summary = item.context_summary.as_deref().map(|summary| {
+            let this = cx.entity().downgrade();
+            super::compaction::label(
+                &key,
+                summary,
+                self.summary_open,
+                Rc::new(move |_, cx| {
+                    let _ = this.update(cx, |row, cx| {
+                        row.summary_open = !row.summary_open;
+                        cx.notify();
+                    });
+                }),
+                &l10n,
+                window,
+                cx,
+            )
+        });
+        let article = article.children(summary).children(files);
         let article = if bubbles {
             article.child(
                 div()
@@ -3717,6 +3760,7 @@ mod activity_tests {
 
     fn answer(blocks: Vec<conduit_protocol::MessageBlockDto>, text: &str) -> RowItem {
         RowItem {
+            context_summary: None,
             usage: None,
             merged: None,
             merging: false,

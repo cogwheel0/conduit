@@ -41,6 +41,8 @@ ChatRows rowsFor({
       'timestamp': spec['timestamp'] ?? 1000,
       if (spec['model'] != null) 'model': spec['model'],
       if (spec.containsKey('done')) 'done': spec['done'],
+      if (spec['contextSummary'] != null)
+        'contextSummary': spec['contextSummary'],
     };
   }
 
@@ -75,6 +77,50 @@ List<String> childrenOf(ChatRows rows, String id) {
 Set<String> idsOf(ChatRows rows) => {for (final m in rows.messages) m.id};
 
 void main() {
+  test('a message edited here keeps the compaction summary the server wrote '
+      'on it since', () {
+    // Compacted on the web while this device's edit of the answer waited.
+    final server = rowsFor(
+      chatId: 'c',
+      messages: {
+        'q1': {'role': 'user', 'content': 'How far apart?'},
+        'a1': {
+          'parentId': 'q1',
+          'role': 'assistant',
+          'content': 'About 45 cm.',
+          'contextSummary': 'Beans go 45 cm apart.',
+        },
+      },
+      currentId: 'a1',
+      updatedAt: 300,
+    );
+    final local = rowsFor(
+      chatId: 'c',
+      messages: {
+        'q1': {'role': 'user', 'content': 'How far apart?'},
+        'a1': {
+          'parentId': 'q1',
+          'role': 'assistant',
+          'content': 'About 50 cm.',
+        },
+      },
+      currentId: 'a1',
+      updatedAt: 200,
+    );
+    final result = mergeChat(
+      server: server,
+      local: local,
+      base: 200,
+      chatEnvelopeDirty: false,
+      dirtyMessageIds: {'a1'},
+    );
+    final answer = result.merged.messages.singleWhere((m) => m.id == 'a1');
+    check(answer.payload['content']).equals('About 50 cm.');
+    check(answer.payload['contextSummary']).equals('Beans go 45 cm apart.');
+    final question = result.merged.messages.singleWhere((m) => m.id == 'q1');
+    check(question.payload.containsKey('contextSummary')).isFalse();
+  });
+
   group('mergeChat case table (§7.4)', () {
     test('case 1: S.updatedAt == base → noRemoteChange, rows untouched', () {
       final server = rowsFor(

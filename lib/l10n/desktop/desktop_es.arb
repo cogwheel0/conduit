@@ -2168,5 +2168,9 @@
   "desktopElicitationNo": "No",
   "desktopElicitationUnsupported": "Conduit no puede mostrar este formulario. Recházalo o cancélalo.",
   "desktopElicitationInvalidValue": "{field}: Valor no válido",
-  "desktopElicitationOpenLinkHint": "Abre este enlace para continuar:"
+  "desktopElicitationOpenLinkHint": "Abre este enlace para continuar:",
+  "desktopCompactChatMenu": "Compactar chat",
+  "desktopCompactRunning": "Compactando el chat…",
+  "desktopCompactWait": "Espera a que termine la respuesta actual antes de compactar.",
+  "desktopContextCompacted": "Contexto compactado"
 }
