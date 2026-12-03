@@ -35,10 +35,26 @@ void main() {
   List<EventEnvelope> window(String id) =>
       windows.putIfAbsent(id, () => <EventEnvelope>[]);
 
+  /// Completes once window `id` has received an envelope `test` accepts
+  /// (one it already has included): an event milestone, never a poll.
+  final waiting = <(String, bool Function(EventEnvelope), Completer<void>)>[];
+  Future<void> received(String id, bool Function(EventEnvelope) test) {
+    if (window(id).any(test)) return Future<void>.value();
+    final done = Completer<void>();
+    waiting.add((id, test, done));
+    return done.future;
+  }
+
   void open(String id) {
     window(id);
     events.attach(id, (envelope) {
       window(id).add(envelope);
+      for (final (at, test, done) in [...waiting]) {
+        if (at == id && test(envelope)) {
+          waiting.removeWhere((w) => identical(w.$3, done));
+          done.complete();
+        }
+      }
       // Every window allows the tool, as a person would.
       if (envelope.event == ConduitEvents.uiRequest) {
         final request = UiRequest.fromJson(envelope.payload);
@@ -256,8 +272,14 @@ void main() {
         SendTurn(model: model, text: 'And low water?', toolIds: [toolId]),
       );
       subscribeWindow(events, turns, 'chat-window', <String>[accepted.chatId]);
-      await until(() => ended('chat-window', accepted.assistantMessageId));
-      await until(() => turns.activeChatIds.isEmpty);
+      // The answer's end reaches the window, then its chat settles.
+      await received(
+        'chat-window',
+        (e) =>
+            e.event == ConduitEvents.turnCompleted &&
+            e.payload['messageId'] == accepted.assistantMessageId,
+      );
+      await turns.settled(accepted.chatId);
 
       final missesBefore = chats.blocks.misses;
       final detail = (await chats.get(accepted.chatId))!;
