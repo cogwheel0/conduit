@@ -88,6 +88,9 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
   /// Whether the archived chats are expanded here although they open as a
   /// native screen: that screen could not show, so the tap expanded them.
   bool _archivedExpandedInstead = false;
+
+  /// The Archived row's tap is still opening the native screen, or it is up.
+  bool _archivedScreenRequested = false;
   bool _hasVisiblePaginatedRows = false;
   RefreshIndicatorStatus? _refreshStatus;
   Timer? _refreshDoneHideTimer;
@@ -1823,18 +1826,27 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
   /// back is done, the drawer's own choice is put back. Where it cannot
   /// show, the row expands as it does without it.
   Future<void> _openArchivedScreen() async {
+    // One at a time: a second tap while the screen is opening or up must
+    // not run what follows, which would take the archived chats out of the
+    // list the screen is showing.
+    if (_archivedScreenRequested) return;
+    _archivedScreenRequested = true;
     final conversations = ref.read(conversationsProvider.notifier);
     var expandedHere = false;
-    await openSwitchableScreen(
-      context,
-      ref,
-      archivedChatsScreen,
-      openFlutter: () async {
-        expandedHere = true;
-        if (!mounted) return;
-        setState(() => _archivedExpandedInstead = !_archivedExpandedInstead);
-      },
-    );
+    try {
+      await openSwitchableScreen(
+        context,
+        ref,
+        archivedChatsScreen,
+        openFlutter: () async {
+          expandedHere = true;
+          if (!mounted) return;
+          setState(() => _archivedExpandedInstead = !_archivedExpandedInstead);
+        },
+      );
+    } finally {
+      _archivedScreenRequested = false;
+    }
     // The screen showed this time: an expansion left from a time it could
     // not is over, or the row would lead to the screen with its chats still
     // listed here.
