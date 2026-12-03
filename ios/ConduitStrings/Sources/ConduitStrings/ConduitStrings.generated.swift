@@ -14,14 +14,14 @@ extension ConduitStrings {
     case "cs":
       return (.czech, [
         "archived": .text("Archivováno"),
-        "workspaceLoadMore": .text("Načíst další"),
+        "archivedChatsEmpty": .text("Žádné archivované chaty"),
         "failedToLoadChats": .text("Chaty se nepodařilo načíst"),
-        "hermesArchivedLoadError": .text("Archivované chaty se nepodařilo načíst."),
         "retry": .text("Zkusit znovu"),
+        "untitled": .text("Bez názvu"),
         "onDevice": .text("V zařízení"),
+        "chatUnreadState": .text("Nepřečtené"),
         "chatWaitingForApproval": .text("Čeká na schválení"),
-        "searchConversations": .text("Hledat konverzace..."),
-        "close": .text("Zavřít"),
+        "chatComparisonSlotResponding": .text("Odpovídá"),
         "noResults": .text("Žádné výsledky"),
         "unarchive": .text("Obnovit z archivu"),
         "pin": .text("Připnout"),
@@ -32,11 +32,15 @@ extension ConduitStrings {
         "markAsUnread": .text("Označit jako nepřečtené"),
         "libreChatDuplicateChat": .text("Duplikovat chat"),
         "move": .text("Přesunout"),
+        "newFolder": .text("Nová složka"),
+        "noFolder": .text("Žádná složka"),
         "delete": .text("Smazat"),
         "deleteChatTitle": .text("Smazat chat"),
         "deleteChatMessage": .text("Tento chat bude trvale smazán."),
         "renameChat": .text("Přejmenovat chat"),
         "enterChatName": .text("Zadejte název chatu"),
+        "folderName": .text("Název složky"),
+        "create": .text("Vytvořit"),
         "save": .text("Uložit"),
         "cancel": .text("Zrušit"),
         "errorMessage": .text("Něco se pokazilo. Zkuste to prosím znovu."),
@@ -47,6 +51,7 @@ extension ConduitStrings {
         "failedToRenameChat": .text("Chat se nepodařilo přejmenovat"),
         "failedToMarkChatUnread": .text("Chat se nepodařilo označit jako nepřečtený"),
         "failedToMoveChat": .text("Chat se nepodařilo přesunout"),
+        "failedToCreateFolder": .text("Složku se nepodařilo vytvořit"),
         "libreChatCopyFailed": .text("Chat se nepodařilo zkopírovat. Zkontrolujte připojení a zkuste to znovu."),
         "generateTitleNone": .text("Server pro tento chat nevytvořil název. Generování názvů může být vypnuté."),
         "generateTitleFailed": .text("Název se nepodařilo vygenerovat. Zkuste to znovu."),
@@ -54,14 +59,14 @@ extension ConduitStrings {
     case "de":
       return (.oneOther, [
         "archived": .text("Archiviert"),
-        "workspaceLoadMore": .text("Mehr laden"),
+        "archivedChatsEmpty": .text("Keine archivierten Chats"),
         "failedToLoadChats": .text("Chats konnten nicht geladen werden"),
-        "hermesArchivedLoadError": .text("Archivierte Chats konnten nicht geladen werden."),
         "retry": .text("Erneut versuchen"),
+        "untitled": .text("Unbenannt"),
         "onDevice": .text("Auf dem Gerät"),
+        "chatUnreadState": .text("Ungelesen"),
         "chatWaitingForApproval": .text("Wartet auf Freigabe"),
-        "searchConversations": .text("Konversationen durchsuchen..."),
-        "close": .text("Schließen"),
+        "chatComparisonSlotResponding": .text("Antwortet"),
         "noResults": .text("Keine Ergebnisse"),
         "unarchive": .text("Archivierung aufheben"),
         "pin": .text("Anheften"),
@@ -72,11 +77,15 @@ extension ConduitStrings {
         "markAsUnread": .text("Als ungelesen markieren"),
         "libreChatDuplicateChat": .text("Chat duplizieren"),
         "move": .text("Verschieben"),
+        "newFolder": .text("Neuer Ordner"),
+        "noFolder": .text("Kein Ordner"),
         "delete": .text("Löschen"),
         "deleteChatTitle": .text("Chat löschen"),
         "deleteChatMessage": .text("Dieser Chat wird dauerhaft gelöscht."),
         "renameChat": .text("Chat umbenennen"),
         "enterChatName": .text("Chat-Namen eingeben"),
+        "folderName": .text("Ordnername"),
+        "create": .text("Erstellen"),
         "save": .text("Speichern"),
         "cancel": .text("Abbrechen"),
         "errorMessage": .text("Etwas ist schief gelaufen. Bitte versuche es erneut."),
@@ -87,6 +96,7 @@ extension ConduitStrings {
         "failedToRenameChat": .text("Chat konnte nicht umbenannt werden"),
         "failedToMarkChatUnread": .text("Chat konnte nicht als ungelesen markiert werden"),
         "failedToMoveChat": .text("Chat konnte nicht verschoben werden"),
+        "failedToCreateFolder": .text("Ordner konnte nicht erstellt werden"),
         "libreChatCopyFailed": .text("Der Chat konnte nicht kopiert werden. Prüfe deine Verbindung und versuche es erneut."),
         "generateTitleNone": .text("Der Server hat keinen Titel für diesen Chat erstellt. Möglicherweise ist die Titelgenerierung deaktiviert."),
         "generateTitleFailed": .text("Der Titel konnte nicht generiert werden. Bitte versuche es erneut."),
@@ -94,14 +104,14 @@ extension ConduitStrings {
     case "es":
       return (.oneManyOther, [
         "archived": .text("Archivado"),
-        "workspaceLoadMore": .text("Cargar más"),
+        "archivedChatsEmpty": .text("No hay chats archivados"),
         "failedToLoadChats": .text("No se pudieron cargar las conversaciones"),
-        "hermesArchivedLoadError": .text("No se pudieron cargar los chats archivados."),
         "retry": .text("Reintentar"),
+        "untitled": .text("Sin título"),
         "onDevice": .text("En el dispositivo"),
+        "chatUnreadState": .text("No leída"),
         "chatWaitingForApproval": .text("Esperando aprobación"),
-        "searchConversations": .text("Buscar conversaciones..."),
-        "close": .text("Cerrar"),
+        "chatComparisonSlotResponding": .text("Respondiendo"),
         "noResults": .text("Sin resultados"),
         "unarchive": .text("Desarchivar"),
         "pin": .text("Anclar"),
@@ -112,11 +122,15 @@ extension ConduitStrings {
         "markAsUnread": .text("Marcar como no leída"),
         "libreChatDuplicateChat": .text("Duplicar chat"),
         "move": .text("Mover"),
+        "newFolder": .text("Nueva carpeta"),
+        "noFolder": .text("Sin carpeta"),
         "delete": .text("Eliminar"),
         "deleteChatTitle": .text("Eliminar conversación"),
         "deleteChatMessage": .text("Esta conversación se eliminará permanentemente."),
         "renameChat": .text("Renombrar conversación"),
         "enterChatName": .text("Ingresa nombre de conversación"),
+        "folderName": .text("Nombre de carpeta"),
+        "create": .text("Crear"),
         "save": .text("Guardar"),
         "cancel": .text("Cancelar"),
         "errorMessage": .text("Algo salió mal. Por favor, inténtalo de nuevo."),
@@ -127,6 +141,7 @@ extension ConduitStrings {
         "failedToRenameChat": .text("No se pudo renombrar la conversación"),
         "failedToMarkChatUnread": .text("No se pudo marcar la conversación como no leída"),
         "failedToMoveChat": .text("No se pudo mover la conversación"),
+        "failedToCreateFolder": .text("No se pudo crear la carpeta"),
         "libreChatCopyFailed": .text("No se pudo copiar el chat. Comprueba tu conexión e inténtalo de nuevo."),
         "generateTitleNone": .text("El servidor no creó un título para esta conversación. Puede que la generación de títulos esté desactivada."),
         "generateTitleFailed": .text("No se pudo generar un título. Inténtalo de nuevo."),
@@ -134,14 +149,14 @@ extension ConduitStrings {
     case "fr":
       return (.french, [
         "archived": .text("Archivé"),
-        "workspaceLoadMore": .text("Charger plus"),
+        "archivedChatsEmpty": .text("Aucune discussion archivée"),
         "failedToLoadChats": .text("Échec du chargement des chats"),
-        "hermesArchivedLoadError": .text("Impossible de charger les conversations archivées."),
         "retry": .text("Réessayer"),
+        "untitled": .text("Sans titre"),
         "onDevice": .text("Sur l’appareil"),
+        "chatUnreadState": .text("Non lu"),
         "chatWaitingForApproval": .text("En attente d'approbation"),
-        "searchConversations": .text("Rechercher des conversations..."),
-        "close": .text("Fermer"),
+        "chatComparisonSlotResponding": .text("En cours"),
         "noResults": .text("Aucun résultat"),
         "unarchive": .text("Désarchiver"),
         "pin": .text("Épingler"),
@@ -152,11 +167,15 @@ extension ConduitStrings {
         "markAsUnread": .text("Marquer comme non lu"),
         "libreChatDuplicateChat": .text("Dupliquer la discussion"),
         "move": .text("Déplacer"),
+        "newFolder": .text("Nouveau dossier"),
+        "noFolder": .text("Aucun dossier"),
         "delete": .text("Supprimer"),
         "deleteChatTitle": .text("Supprimer le chat"),
         "deleteChatMessage": .text("Ce chat sera supprimé définitivement."),
         "renameChat": .text("Renommer le chat"),
         "enterChatName": .text("Saisir le nom du chat"),
+        "folderName": .text("Nom du dossier"),
+        "create": .text("Créer"),
         "save": .text("Enregistrer"),
         "cancel": .text("Annuler"),
         "errorMessage": .text("Une erreur s'est produite. Veuillez réessayer."),
@@ -167,6 +186,7 @@ extension ConduitStrings {
         "failedToRenameChat": .text("Échec du renommage du chat"),
         "failedToMarkChatUnread": .text("Échec du marquage du chat comme non lu"),
         "failedToMoveChat": .text("Échec du déplacement du chat"),
+        "failedToCreateFolder": .text("Échec de la création du dossier"),
         "libreChatCopyFailed": .text("Impossible de copier la discussion. Vérifiez votre connexion et réessayez."),
         "generateTitleNone": .text("Le serveur n'a pas créé de titre pour ce chat. La génération de titres est peut-être désactivée."),
         "generateTitleFailed": .text("Impossible de générer un titre. Veuillez réessayer."),
@@ -174,14 +194,14 @@ extension ConduitStrings {
     case "it":
       return (.oneManyOther, [
         "archived": .text("Archiviati"),
-        "workspaceLoadMore": .text("Carica altro"),
+        "archivedChatsEmpty": .text("Nessuna chat archiviata"),
         "failedToLoadChats": .text("Impossibile caricare le chat"),
-        "hermesArchivedLoadError": .text("Impossibile caricare le chat archiviate."),
         "retry": .text("Riprova"),
+        "untitled": .text("Senza titolo"),
         "onDevice": .text("Sul dispositivo"),
+        "chatUnreadState": .text("Non letta"),
         "chatWaitingForApproval": .text("In attesa di approvazione"),
-        "searchConversations": .text("Cerca conversazioni..."),
-        "close": .text("Chiudi"),
+        "chatComparisonSlotResponding": .text("In risposta"),
         "noResults": .text("Nessun risultato"),
         "unarchive": .text("Ripristina"),
         "pin": .text("Fissa"),
@@ -192,11 +212,15 @@ extension ConduitStrings {
         "markAsUnread": .text("Segna come non letta"),
         "libreChatDuplicateChat": .text("Duplica chat"),
         "move": .text("Sposta"),
+        "newFolder": .text("Nuova cartella"),
+        "noFolder": .text("Nessuna cartella"),
         "delete": .text("Elimina"),
         "deleteChatTitle": .text("Elimina chat"),
         "deleteChatMessage": .text("Questa chat verrà eliminata definitivamente."),
         "renameChat": .text("Rinomina chat"),
         "enterChatName": .text("Inserisci nome chat"),
+        "folderName": .text("Nome cartella"),
+        "create": .text("Crea"),
         "save": .text("Salva"),
         "cancel": .text("Annulla"),
         "errorMessage": .text("Qualcosa è andato storto. Riprova."),
@@ -207,6 +231,7 @@ extension ConduitStrings {
         "failedToRenameChat": .text("Impossibile rinominare la chat"),
         "failedToMarkChatUnread": .text("Impossibile segnare la chat come non letta"),
         "failedToMoveChat": .text("Impossibile spostare la chat"),
+        "failedToCreateFolder": .text("Impossibile creare la cartella"),
         "libreChatCopyFailed": .text("Impossibile copiare la chat. Controlla la connessione e riprova."),
         "generateTitleNone": .text("Il server non ha creato un titolo per questa chat. La generazione dei titoli potrebbe essere disattivata."),
         "generateTitleFailed": .text("Impossibile generare un titolo. Riprova."),
@@ -214,14 +239,14 @@ extension ConduitStrings {
     case "ja":
       return (.otherOnly, [
         "archived": .text("アーカイブ済み"),
-        "workspaceLoadMore": .text("さらに読み込む"),
+        "archivedChatsEmpty": .text("アーカイブ済みのチャットはありません"),
         "failedToLoadChats": .text("チャットの読み込みに失敗しました"),
-        "hermesArchivedLoadError": .text("アーカイブ済みのチャットを読み込めませんでした。"),
         "retry": .text("再試行"),
+        "untitled": .text("無題"),
         "onDevice": .text("デバイス上"),
+        "chatUnreadState": .text("未読"),
         "chatWaitingForApproval": .text("承認待ち"),
-        "searchConversations": .text("会話を検索..."),
-        "close": .text("閉じる"),
+        "chatComparisonSlotResponding": .text("回答中"),
         "noResults": .text("結果がありません"),
         "unarchive": .text("アーカイブ解除"),
         "pin": .text("ピン留め"),
@@ -232,11 +257,15 @@ extension ConduitStrings {
         "markAsUnread": .text("未読にする"),
         "libreChatDuplicateChat": .text("チャットを複製"),
         "move": .text("移動"),
+        "newFolder": .text("新しいフォルダー"),
+        "noFolder": .text("フォルダーなし"),
         "delete": .text("削除"),
         "deleteChatTitle": .text("チャットを削除"),
         "deleteChatMessage": .text("このチャットは完全に削除されます。"),
         "renameChat": .text("チャット名を変更"),
         "enterChatName": .text("チャット名を入力"),
+        "folderName": .text("フォルダー名"),
+        "create": .text("作成"),
         "save": .text("保存"),
         "cancel": .text("キャンセル"),
         "errorMessage": .text("問題が発生しました。もう一度お試しください。"),
@@ -247,6 +276,7 @@ extension ConduitStrings {
         "failedToRenameChat": .text("チャット名の変更に失敗しました"),
         "failedToMarkChatUnread": .text("チャットを未読にできませんでした"),
         "failedToMoveChat": .text("チャットの移動に失敗しました"),
+        "failedToCreateFolder": .text("フォルダーの作成に失敗しました"),
         "libreChatCopyFailed": .text("チャットをコピーできませんでした。接続を確認してもう一度お試しください。"),
         "generateTitleNone": .text("サーバーはこのチャットのタイトルを作成しませんでした。タイトル生成がオフになっている可能性があります。"),
         "generateTitleFailed": .text("タイトルを生成できませんでした。もう一度お試しください。"),
@@ -254,14 +284,14 @@ extension ConduitStrings {
     case "ko":
       return (.otherOnly, [
         "archived": .text("보관됨"),
-        "workspaceLoadMore": .text("더 불러오기"),
+        "archivedChatsEmpty": .text("보관된 채팅이 없습니다"),
         "failedToLoadChats": .text("채팅 로드 실패"),
-        "hermesArchivedLoadError": .text("보관된 채팅을 불러올 수 없습니다."),
         "retry": .text("다시 시도"),
+        "untitled": .text("제목 없음"),
         "onDevice": .text("이 기기"),
+        "chatUnreadState": .text("읽지 않음"),
         "chatWaitingForApproval": .text("승인 대기 중"),
-        "searchConversations": .text("대화 검색..."),
-        "close": .text("닫기"),
+        "chatComparisonSlotResponding": .text("응답 중"),
         "noResults": .text("결과 없음"),
         "unarchive": .text("보관 해제"),
         "pin": .text("고정"),
@@ -272,11 +302,15 @@ extension ConduitStrings {
         "markAsUnread": .text("읽지 않음으로 표시"),
         "libreChatDuplicateChat": .text("채팅 복제"),
         "move": .text("이동"),
+        "newFolder": .text("새 폴더"),
+        "noFolder": .text("폴더 없음"),
         "delete": .text("삭제"),
         "deleteChatTitle": .text("채팅 삭제"),
         "deleteChatMessage": .text("이 채팅은 영구적으로 삭제됩니다."),
         "renameChat": .text("채팅 이름 변경"),
         "enterChatName": .text("채팅 이름 입력"),
+        "folderName": .text("폴더 이름"),
+        "create": .text("만들기"),
         "save": .text("저장"),
         "cancel": .text("취소"),
         "errorMessage": .text("문제가 발생했습니다. 다시 시도해주세요."),
@@ -287,6 +321,7 @@ extension ConduitStrings {
         "failedToRenameChat": .text("채팅 이름 변경 실패"),
         "failedToMarkChatUnread": .text("채팅을 읽지 않음으로 표시하지 못했습니다"),
         "failedToMoveChat": .text("채팅 이동 실패"),
+        "failedToCreateFolder": .text("폴더 생성 실패"),
         "libreChatCopyFailed": .text("채팅을 복사하지 못했습니다. 연결을 확인하고 다시 시도하세요."),
         "generateTitleNone": .text("서버가 이 채팅의 제목을 만들지 않았습니다. 제목 생성이 꺼져 있을 수 있습니다."),
         "generateTitleFailed": .text("제목을 생성할 수 없습니다. 다시 시도해 주세요."),
@@ -294,14 +329,14 @@ extension ConduitStrings {
     case "nl":
       return (.oneOther, [
         "archived": .text("Gearchiveerd"),
-        "workspaceLoadMore": .text("Meer laden"),
+        "archivedChatsEmpty": .text("Geen gearchiveerde chats"),
         "failedToLoadChats": .text("Kan chats niet laden"),
-        "hermesArchivedLoadError": .text("Gearchiveerde chats konden niet worden geladen."),
         "retry": .text("Opnieuw proberen"),
+        "untitled": .text("Naamloos"),
         "onDevice": .text("Op dit apparaat"),
+        "chatUnreadState": .text("Ongelezen"),
         "chatWaitingForApproval": .text("Wacht op goedkeuring"),
-        "searchConversations": .text("Gesprekken zoeken..."),
-        "close": .text("Sluiten"),
+        "chatComparisonSlotResponding": .text("Antwoordt"),
         "noResults": .text("Geen resultaten"),
         "unarchive": .text("Uit archief halen"),
         "pin": .text("Vastpinnen"),
@@ -312,11 +347,15 @@ extension ConduitStrings {
         "markAsUnread": .text("Markeren als ongelezen"),
         "libreChatDuplicateChat": .text("Chat dupliceren"),
         "move": .text("Verplaatsen"),
+        "newFolder": .text("Nieuwe map"),
+        "noFolder": .text("Geen map"),
         "delete": .text("Verwijderen"),
         "deleteChatTitle": .text("Chat verwijderen"),
         "deleteChatMessage": .text("Deze chat wordt permanent verwijderd."),
         "renameChat": .text("Chat hernoemen"),
         "enterChatName": .text("Chatnaam invoeren"),
+        "folderName": .text("Mapnaam"),
+        "create": .text("Aanmaken"),
         "save": .text("Opslaan"),
         "cancel": .text("Annuleren"),
         "errorMessage": .text("Er is iets misgegaan. Probeer het opnieuw."),
@@ -327,6 +366,7 @@ extension ConduitStrings {
         "failedToRenameChat": .text("Kan chat niet hernoemen"),
         "failedToMarkChatUnread": .text("Kan chat niet als ongelezen markeren"),
         "failedToMoveChat": .text("Kan chat niet verplaatsen"),
+        "failedToCreateFolder": .text("Kan map niet aanmaken"),
         "libreChatCopyFailed": .text("De chat kon niet worden gekopieerd. Controleer je verbinding en probeer het opnieuw."),
         "generateTitleNone": .text("De server heeft geen titel voor deze chat gemaakt. Mogelijk staat het genereren van titels uit."),
         "generateTitleFailed": .text("Kan geen titel genereren. Probeer het opnieuw."),
@@ -334,14 +374,14 @@ extension ConduitStrings {
     case "pl":
       return (.polish, [
         "archived": .text("Archiwum"),
-        "workspaceLoadMore": .text("Wczytaj więcej"),
+        "archivedChatsEmpty": .text("Brak zarchiwizowanych czatów"),
         "failedToLoadChats": .text("Nie udało się wczytać czatów"),
-        "hermesArchivedLoadError": .text("Nie można wczytać zarchiwizowanych czatów."),
         "retry": .text("Ponów"),
+        "untitled": .text("Bez tytułu"),
         "onDevice": .text("Na urządzeniu"),
+        "chatUnreadState": .text("Nieprzeczytany"),
         "chatWaitingForApproval": .text("Oczekuje na zatwierdzenie"),
-        "searchConversations": .text("Szukaj rozmów…"),
-        "close": .text("Zamknij"),
+        "chatComparisonSlotResponding": .text("Odpowiada"),
         "noResults": .text("Brak wyników"),
         "unarchive": .text("Przywróć z archiwum"),
         "pin": .text("Przypnij"),
@@ -352,11 +392,15 @@ extension ConduitStrings {
         "markAsUnread": .text("Oznacz jako nieprzeczytany"),
         "libreChatDuplicateChat": .text("Duplikuj czat"),
         "move": .text("Przenieś"),
+        "newFolder": .text("Nowy folder"),
+        "noFolder": .text("Bez folderu"),
         "delete": .text("Usuń"),
         "deleteChatTitle": .text("Usuń czat"),
         "deleteChatMessage": .text("Ten czat zostanie trwale usunięty."),
         "renameChat": .text("Zmień nazwę czatu"),
         "enterChatName": .text("Wpisz nazwę czatu"),
+        "folderName": .text("Nazwa folderu"),
+        "create": .text("Utwórz"),
         "save": .text("Zapisz"),
         "cancel": .text("Anuluj"),
         "errorMessage": .text("Coś poszło nie tak. Spróbuj ponownie."),
@@ -367,6 +411,7 @@ extension ConduitStrings {
         "failedToRenameChat": .text("Nie udało się zmienić nazwy czatu"),
         "failedToMarkChatUnread": .text("Nie udało się oznaczyć czatu jako nieprzeczytanego"),
         "failedToMoveChat": .text("Nie udało się przenieść czatu"),
+        "failedToCreateFolder": .text("Nie udało się utworzyć folderu"),
         "libreChatCopyFailed": .text("Nie udało się skopiować czatu. Sprawdź połączenie i spróbuj ponownie."),
         "generateTitleNone": .text("Serwer nie utworzył tytułu dla tego czatu. Generowanie tytułów może być wyłączone."),
         "generateTitleFailed": .text("Nie udało się wygenerować tytułu. Spróbuj ponownie."),
@@ -374,14 +419,14 @@ extension ConduitStrings {
     case "ru":
       return (.russian, [
         "archived": .text("Архивировано"),
-        "workspaceLoadMore": .text("Загрузить еще"),
+        "archivedChatsEmpty": .text("Нет архивных чатов"),
         "failedToLoadChats": .text("Не удалось загрузить чаты"),
-        "hermesArchivedLoadError": .text("Не удалось загрузить архивные чаты."),
         "retry": .text("Повторить"),
+        "untitled": .text("Без названия"),
         "onDevice": .text("На устройстве"),
+        "chatUnreadState": .text("Непрочитанный"),
         "chatWaitingForApproval": .text("Ожидает подтверждения"),
-        "searchConversations": .text("Поиск разговоров..."),
-        "close": .text("Закрыть"),
+        "chatComparisonSlotResponding": .text("Отвечает"),
         "noResults": .text("Нет результатов"),
         "unarchive": .text("Разархивировать"),
         "pin": .text("Закрепить"),
@@ -392,11 +437,15 @@ extension ConduitStrings {
         "markAsUnread": .text("Отметить как непрочитанный"),
         "libreChatDuplicateChat": .text("Дублировать чат"),
         "move": .text("Переместить"),
+        "newFolder": .text("Новая папка"),
+        "noFolder": .text("Без папки"),
         "delete": .text("Удалить"),
         "deleteChatTitle": .text("Удалить чат"),
         "deleteChatMessage": .text("Этот чат будет удален навсегда."),
         "renameChat": .text("Переименовать чат"),
         "enterChatName": .text("Введите имя чата"),
+        "folderName": .text("Имя папки"),
+        "create": .text("Создать"),
         "save": .text("Сохранить"),
         "cancel": .text("Отмена"),
         "errorMessage": .text("Что-то пошло не так. Пожалуйста, попробуйте еще раз."),
@@ -407,6 +456,7 @@ extension ConduitStrings {
         "failedToRenameChat": .text("Не удалось переименовать чат"),
         "failedToMarkChatUnread": .text("Не удалось отметить чат как непрочитанный"),
         "failedToMoveChat": .text("Не удалось переместить чат"),
+        "failedToCreateFolder": .text("Не удалось создать папку"),
         "libreChatCopyFailed": .text("Не удалось скопировать чат. Проверьте подключение и повторите попытку."),
         "generateTitleNone": .text("Сервер не создал название для этого чата. Возможно, генерация названий отключена."),
         "generateTitleFailed": .text("Не удалось сгенерировать название. Попробуйте ещё раз."),
@@ -414,14 +464,14 @@ extension ConduitStrings {
     case "sk":
       return (.czech, [
         "archived": .text("Archivované"),
-        "workspaceLoadMore": .text("Načítať ďalšie"),
+        "archivedChatsEmpty": .text("Žiadne archivované chaty"),
         "failedToLoadChats": .text("Chaty sa nepodarilo načítať"),
-        "hermesArchivedLoadError": .text("Archivované chaty sa nepodarilo načítať."),
         "retry": .text("Skúsiť znova"),
+        "untitled": .text("Bez názvu"),
         "onDevice": .text("V zariadení"),
+        "chatUnreadState": .text("Neprečítaný"),
         "chatWaitingForApproval": .text("Čaká na schválenie"),
-        "searchConversations": .text("Hľadať konverzácie..."),
-        "close": .text("Zavrieť"),
+        "chatComparisonSlotResponding": .text("Odpovedá"),
         "noResults": .text("Žiadne výsledky"),
         "unarchive": .text("Obnoviť z archívu"),
         "pin": .text("Pripnúť"),
@@ -432,11 +482,15 @@ extension ConduitStrings {
         "markAsUnread": .text("Označiť ako neprečítaný"),
         "libreChatDuplicateChat": .text("Duplikovať chat"),
         "move": .text("Presunúť"),
+        "newFolder": .text("Nový priečinok"),
+        "noFolder": .text("Žiadny priečinok"),
         "delete": .text("Odstrániť"),
         "deleteChatTitle": .text("Odstrániť chat"),
         "deleteChatMessage": .text("Tento chat bude natrvalo odstránený."),
         "renameChat": .text("Premenovať chat"),
         "enterChatName": .text("Zadajte názov chatu"),
+        "folderName": .text("Názov priečinka"),
+        "create": .text("Vytvoriť"),
         "save": .text("Uložiť"),
         "cancel": .text("Zrušiť"),
         "errorMessage": .text("Niečo sa pokazilo. Skúste to, prosím, znova."),
@@ -447,6 +501,7 @@ extension ConduitStrings {
         "failedToRenameChat": .text("Chat sa nepodarilo premenovať"),
         "failedToMarkChatUnread": .text("Chat sa nepodarilo označiť ako neprečítaný"),
         "failedToMoveChat": .text("Chat sa nepodarilo presunúť"),
+        "failedToCreateFolder": .text("Priečinok sa nepodarilo vytvoriť"),
         "libreChatCopyFailed": .text("Chat sa nepodarilo skopírovať. Skontrolujte pripojenie a skúste to znova."),
         "generateTitleNone": .text("Server pre tento chat nevytvoril názov. Generovanie názvov môže byť vypnuté."),
         "generateTitleFailed": .text("Názov sa nepodarilo vygenerovať. Skúste to znova."),
@@ -454,14 +509,14 @@ extension ConduitStrings {
     case "zh-Hans":
       return (.otherOnly, [
         "archived": .text("已存档"),
-        "workspaceLoadMore": .text("加载更多"),
+        "archivedChatsEmpty": .text("没有已存档的聊天"),
         "failedToLoadChats": .text("无法加载对话"),
-        "hermesArchivedLoadError": .text("无法加载已存档的聊天。"),
         "retry": .text("重试"),
+        "untitled": .text("无标题"),
         "onDevice": .text("设备端"),
+        "chatUnreadState": .text("未读"),
         "chatWaitingForApproval": .text("等待批准"),
-        "searchConversations": .text("搜索对话..."),
-        "close": .text("关闭"),
+        "chatComparisonSlotResponding": .text("正在回答"),
         "noResults": .text("无结果"),
         "unarchive": .text("取消存档"),
         "pin": .text("置顶"),
@@ -472,11 +527,15 @@ extension ConduitStrings {
         "markAsUnread": .text("标记为未读"),
         "libreChatDuplicateChat": .text("复制对话"),
         "move": .text("移动"),
+        "newFolder": .text("新文件夹"),
+        "noFolder": .text("无文件夹"),
         "delete": .text("删除"),
         "deleteChatTitle": .text("删除对话"),
         "deleteChatMessage": .text("此对话将被永久删除。"),
         "renameChat": .text("重命名对话"),
         "enterChatName": .text("输入对话名称"),
+        "folderName": .text("文件夹名称"),
+        "create": .text("创建"),
         "save": .text("保存"),
         "cancel": .text("取消"),
         "errorMessage": .text("出了点问题。请重试。"),
@@ -487,6 +546,7 @@ extension ConduitStrings {
         "failedToRenameChat": .text("无法重命名对话"),
         "failedToMarkChatUnread": .text("无法将对话标记为未读"),
         "failedToMoveChat": .text("无法移动对话"),
+        "failedToCreateFolder": .text("无法创建文件夹"),
         "libreChatCopyFailed": .text("无法复制对话。请检查网络连接后重试。"),
         "generateTitleNone": .text("服务器没有为此对话生成标题。标题生成可能已关闭。"),
         "generateTitleFailed": .text("无法生成标题，请重试。"),
@@ -494,14 +554,14 @@ extension ConduitStrings {
     case "zh-Hant":
       return (.otherOnly, [
         "archived": .text("已存檔"),
-        "workspaceLoadMore": .text("載入更多"),
+        "archivedChatsEmpty": .text("沒有已存檔的聊天"),
         "failedToLoadChats": .text("無法加載對話"),
-        "hermesArchivedLoadError": .text("無法載入已存檔的聊天。"),
         "retry": .text("重試"),
+        "untitled": .text("無標題"),
         "onDevice": .text("裝置端"),
+        "chatUnreadState": .text("未讀"),
         "chatWaitingForApproval": .text("等待核准"),
-        "searchConversations": .text("搜索對話..."),
-        "close": .text("關閉"),
+        "chatComparisonSlotResponding": .text("正在回答"),
         "noResults": .text("無結果"),
         "unarchive": .text("取消存檔"),
         "pin": .text("置頂"),
@@ -512,11 +572,15 @@ extension ConduitStrings {
         "markAsUnread": .text("標記為未讀"),
         "libreChatDuplicateChat": .text("複製對話"),
         "move": .text("移動"),
+        "newFolder": .text("新文件夾"),
+        "noFolder": .text("無資料夾"),
         "delete": .text("刪除"),
         "deleteChatTitle": .text("刪除對話"),
         "deleteChatMessage": .text("此對話將被永久刪除。"),
         "renameChat": .text("重命名對話"),
         "enterChatName": .text("輸入對話名稱"),
+        "folderName": .text("文件夾名稱"),
+        "create": .text("創建"),
         "save": .text("保存"),
         "cancel": .text("取消"),
         "errorMessage": .text("出了點問題。請重試。"),
@@ -527,6 +591,7 @@ extension ConduitStrings {
         "failedToRenameChat": .text("無法重命名對話"),
         "failedToMarkChatUnread": .text("無法將對話標記為未讀"),
         "failedToMoveChat": .text("無法移動對話"),
+        "failedToCreateFolder": .text("無法創建文件夾"),
         "libreChatCopyFailed": .text("無法複製對話。請檢查網路連線後再試一次。"),
         "generateTitleNone": .text("伺服器沒有為此對話產生標題。標題產生功能可能已關閉。"),
         "generateTitleFailed": .text("無法產生標題，請再試一次。"),
@@ -534,14 +599,14 @@ extension ConduitStrings {
     default:
       return (.oneOther, [
         "archived": .text("Archived"),
-        "workspaceLoadMore": .text("Load More"),
+        "archivedChatsEmpty": .text("No archived chats"),
         "failedToLoadChats": .text("Failed to load chats"),
-        "hermesArchivedLoadError": .text("Couldn't load archived chats."),
         "retry": .text("Retry"),
+        "untitled": .text("Untitled"),
         "onDevice": .text("On device"),
+        "chatUnreadState": .text("Unread"),
         "chatWaitingForApproval": .text("Waiting for approval"),
-        "searchConversations": .text("Search conversations..."),
-        "close": .text("Close"),
+        "chatComparisonSlotResponding": .text("Responding"),
         "noResults": .text("No results"),
         "unarchive": .text("Unarchive"),
         "pin": .text("Pin"),
@@ -552,11 +617,15 @@ extension ConduitStrings {
         "markAsUnread": .text("Mark as Unread"),
         "libreChatDuplicateChat": .text("Duplicate Chat"),
         "move": .text("Move"),
+        "newFolder": .text("New Folder"),
+        "noFolder": .text("No Folder"),
         "delete": .text("Delete"),
         "deleteChatTitle": .text("Delete Chat"),
         "deleteChatMessage": .text("This chat will be permanently deleted."),
         "renameChat": .text("Rename Chat"),
         "enterChatName": .text("Enter chat name"),
+        "folderName": .text("Folder Name"),
+        "create": .text("Create"),
         "save": .text("Save"),
         "cancel": .text("Cancel"),
         "errorMessage": .text("Something went wrong. Please try again."),
@@ -567,6 +636,7 @@ extension ConduitStrings {
         "failedToRenameChat": .text("Failed to rename chat"),
         "failedToMarkChatUnread": .text("Failed to mark chat as unread"),
         "failedToMoveChat": .text("Failed to move chat"),
+        "failedToCreateFolder": .text("Failed to create folder"),
         "libreChatCopyFailed": .text("Couldn't copy the chat. Check your connection and try again."),
         "generateTitleNone": .text("The server didn't make a title for this chat. Title generation may be turned off."),
         "generateTitleFailed": .text("Couldn't generate a title. Please try again."),
@@ -577,14 +647,14 @@ extension ConduitStrings {
   /// The accessors without placeholders by key, for the tests.
   static let textAccessors: [(key: String, accessor: KeyPath<ConduitStrings, String>)] = [
     ("archived", \.archived),
-    ("workspaceLoadMore", \.workspaceLoadMore),
+    ("archivedChatsEmpty", \.archivedChatsEmpty),
     ("failedToLoadChats", \.failedToLoadChats),
-    ("hermesArchivedLoadError", \.hermesArchivedLoadError),
     ("retry", \.retry),
+    ("untitled", \.untitled),
     ("onDevice", \.onDevice),
+    ("chatUnreadState", \.chatUnreadState),
     ("chatWaitingForApproval", \.chatWaitingForApproval),
-    ("searchConversations", \.searchConversations),
-    ("close", \.close),
+    ("chatComparisonSlotResponding", \.chatComparisonSlotResponding),
     ("noResults", \.noResults),
     ("unarchive", \.unarchive),
     ("pin", \.pin),
@@ -595,11 +665,15 @@ extension ConduitStrings {
     ("markAsUnread", \.markAsUnread),
     ("libreChatDuplicateChat", \.libreChatDuplicateChat),
     ("move", \.move),
+    ("newFolder", \.newFolder),
+    ("noFolder", \.noFolder),
     ("delete", \.delete),
     ("deleteChatTitle", \.deleteChatTitle),
     ("deleteChatMessage", \.deleteChatMessage),
     ("renameChat", \.renameChat),
     ("enterChatName", \.enterChatName),
+    ("folderName", \.folderName),
+    ("create", \.create),
     ("save", \.save),
     ("cancel", \.cancel),
     ("errorMessage", \.errorMessage),
@@ -610,6 +684,7 @@ extension ConduitStrings {
     ("failedToRenameChat", \.failedToRenameChat),
     ("failedToMarkChatUnread", \.failedToMarkChatUnread),
     ("failedToMoveChat", \.failedToMoveChat),
+    ("failedToCreateFolder", \.failedToCreateFolder),
     ("libreChatCopyFailed", \.libreChatCopyFailed),
     ("generateTitleNone", \.generateTitleNone),
     ("generateTitleFailed", \.generateTitleFailed),
@@ -620,45 +695,45 @@ extension ConduitStrings {
   /// Filter/tab for archived chats.
   public var archived: String { self.table.text("archived") }
 
-  /// Load More
+  /// No archived chats
   ///
-  /// Button label to load the next page of workspace resources.
-  public var workspaceLoadMore: String { self.table.text("workspaceLoadMore") }
+  /// Shown on the native Archived chats screen when no chat is archived, for example after the last one was unarchived.
+  public var archivedChatsEmpty: String { self.table.text("archivedChatsEmpty") }
 
   /// Failed to load chats
   ///
   /// Error notice when fetching chat list fails.
   public var failedToLoadChats: String { self.table.text("failedToLoadChats") }
 
-  /// Couldn't load archived chats.
-  ///
-  /// Shown in the Hermes sessions list when its archived chats could not be loaded; a Retry button follows.
-  public var hermesArchivedLoadError: String { self.table.text("hermesArchivedLoadError") }
-
   /// Retry
   ///
   /// Button label to try an action again.
   public var retry: String { self.table.text("retry") }
+
+  /// Untitled
+  ///
+  /// Default title for notes without a title.
+  public var untitled: String { self.table.text("untitled") }
 
   /// On device
   ///
   /// Badge for chats and data stored only on this device.
   public var onDevice: String { self.table.text("onDevice") }
 
+  /// Unread
+  ///
+  /// VoiceOver value of a chat in the sidebar list whose newest reply the user has not read yet.
+  public var chatUnreadState: String { self.table.text("chatUnreadState") }
+
   /// Waiting for approval
   ///
   /// Tooltip and accessibility label of the icon on a chat in the chat list while a tool call in it waits for the user to allow or deny it.
   public var chatWaitingForApproval: String { self.table.text("chatWaitingForApproval") }
 
-  /// Search conversations...
+  /// Responding
   ///
-  /// Search input hint scoped to conversations.
-  public var searchConversations: String { self.table.text("searchConversations") }
-
-  /// Close
-  ///
-  /// Button label to close a dialog or sheet.
-  public var close: String { self.table.text("close") }
+  /// Short status on a model response tab while that model is still writing its response.
+  public var chatComparisonSlotResponding: String { self.table.text("chatComparisonSlotResponding") }
 
   /// No results
   ///
@@ -710,6 +785,16 @@ extension ConduitStrings {
   /// Context action to move an item.
   public var move: String { self.table.text("move") }
 
+  /// New Folder
+  ///
+  /// Action to create a new folder.
+  public var newFolder: String { self.table.text("newFolder") }
+
+  /// No Folder
+  ///
+  /// Option to remove a chat from any folder.
+  public var noFolder: String { self.table.text("noFolder") }
+
   /// Delete
   ///
   /// Context action to delete an item.
@@ -734,6 +819,16 @@ extension ConduitStrings {
   ///
   /// Input hint/label for new chat name.
   public var enterChatName: String { self.table.text("enterChatName") }
+
+  /// Folder Name
+  ///
+  /// Label for entering a folder's name.
+  public var folderName: String { self.table.text("folderName") }
+
+  /// Create
+  ///
+  /// Primary action to create a resource.
+  public var create: String { self.table.text("create") }
 
   /// Save
   ///
@@ -784,6 +879,11 @@ extension ConduitStrings {
   ///
   /// Error notice when moving a chat fails.
   public var failedToMoveChat: String { self.table.text("failedToMoveChat") }
+
+  /// Failed to create folder
+  ///
+  /// Error notice when folder creation fails.
+  public var failedToCreateFolder: String { self.table.text("failedToCreateFolder") }
 
   /// Couldn't copy the chat. Check your connection and try again.
   ///

@@ -206,12 +206,26 @@ which stays the default. The core decides
 native screens are offered on an iPhone in a build with them, not on an
 iPad, not to the iPhone app on a Mac, and not on Android; there a screen is
 native once the person chose it, kept device-wide in
-`PreferenceKeys.nativeScreens`. A build without them keeps that list and
-does not follow it. A call site asks `openSwitchableScreen`
+`PreferenceKeys.nativeScreens` by id (`nativeScreenEntries`, ids never
+renamed). A build without them keeps that list and does not follow it. The
+person chooses in Labs, a Settings page listed only where native screens are
+offered. A call site asks `openSwitchableScreen`
 ([`native_screen_launch.dart`](../../lib/platform/native_screen_launch.dart)),
 which opens the Flutter screen whenever the native one is not chosen or
-cannot show, so a tap never ends in nothing. The device's idiom is asked of
-iOS the first time, never at launch.
+cannot show, so a tap never ends in nothing; a widget that draws differently
+for a native screen watches `nativeScreenChosenProvider`. The device's idiom
+is asked of iOS the first time it matters, when Settings opens in a build
+with native screens or for a screen the person chose, never at a launch
+where nothing is chosen.
+
+The first screen, Archived chats
+([`ios/ConduitScreens`](../../ios/ConduitScreens)), stands for no Flutter
+screen of its own: the archived chats are a section of the sidebar's Chats
+list. With the native screen chosen, the section's row leads to it, and the
+list leaves the archived chats out; where it cannot show, the row expands
+them as before. Search keeps its own Archived group. The screens' models are
+in that package, which a fake host tests on a Mac; the Runner only makes
+them.
 
 ## Native screens over Flutter
 
@@ -227,14 +241,35 @@ again takes the cover away, and only then does `present` complete, so
 Flutter acts on a screen already gone.
 
 A screen hands work back to Flutter as the answer to `present`, not through
-a second router: "open this chat" goes back, and Flutter opens the chat as
-the sidebar's Chats list does. That list is `chats.list`'s: the account's
-chats (Open WebUI or LibreChat) and the device's Direct and Apple ones, which
-it opens alike. Hermes sessions are not in it. The core's `handedBackChat`
-decides: while Hermes is the only backend there is no Chats list, so no
-listed chat opens (a native screen shows that from `Capabilities.hermesOnly`),
-and a chat deleted or left with another account while the screen was up no
-longer opens either; Flutter says so.
+a second router: "open this chat" or "share this chat" goes back, and
+Flutter opens the chat as the sidebar's Chats list does, or shows its share
+sheet for it. That list is `chats.list`'s: the account's chats (Open WebUI or
+LibreChat) and the device's Direct and Apple ones, which it opens alike.
+Hermes sessions are not in it. The core's `handedBackChat` decides, from the
+chats Flutter has listed: while Hermes is the only backend there is no Chats
+list, so no listed chat opens (a native screen shows that from
+`Capabilities.hermesOnly`), and a chat deleted or left with another account
+while the screen was up no longer opens either; Flutter says so.
+
+Archived chats are listed only while the shared list includes them
+(`chats.setArchivedVisible`), which is the sidebar's own choice too: the
+screen includes them and leaves them in, so the chat it hands back is found,
+and the sidebar's call site puts its own choice back only after `present`
+has returned, the chat opened or shared.
+
+**Going somewhere underneath.** A notification tap, a share into the app, a
+link or an intent may move Flutter's router while a screen covers it. The
+screen would then hide where Flutter went, so `NativeScreens` follows the
+router in a build with native screens and calls `NativeScreenHostApi.dismiss`
+for every `go`, push or replace, a `go` to the page already shown included
+(a notification opening another chat on the chat page), and for a location
+the platform reports; not for a `restore`, which is the router redrawing its
+pages (`routeChangeClosesNativeScreen`). The cover goes without the slide,
+since its picture of Flutter is stale, and `present` answers `closed`; a
+chat already handed back still goes to Flutter. The screen itself moves no
+route: what it hands back runs once it has gone. What reaches Flutter without
+moving the router, such as a sheet over the page shown, does not take the
+screen away.
 
 While the cover is up, Flutter's view is out of the window: Flutter draws
 nothing, and its lifecycle follows the view, not the app. It reports
@@ -256,7 +291,9 @@ streamed text only while the view draws: it follows `viewLifecycleProvider`
 for that alone, publishes at its cadence without a frame while the view is
 gone, and publishes at once a flush that was waiting for a frame when the
 cover went up. A socket provider that rebuilds connects after a frame, so its
-new socket waits for the cover to go.
+new socket waits for the cover to go: until then a screen hears of changes
+made elsewhere only through the pulls the core still runs, and pull to
+refresh (`chats.refresh`) pulls at once.
 
 A build without native screens, a screen the build leaves out, and Android
 answer `unavailable`.

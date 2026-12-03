@@ -577,6 +577,7 @@
 				C7E3A1F62F6B4D5E8A9B0C11 /* ConduitProtocol */,
 				C7E3A1FC2F6B4D5E8A9B0C11 /* ConduitTheme */,
 				C7E3A1FE2F6B4D5E8A9B0C11 /* ConduitStrings */,
+				C7E3A2002F6B4D5E8A9B0C11 /* ConduitScreens */,
 			);
 			productName = Runner;
 			productReference = 97C146EE1CF9000F007C117D /* Runner.app */;
@@ -699,6 +700,7 @@
 				C7E3A1F52F6B4D5E8A9B0C11 /* XCLocalSwiftPackageReference "ConduitProtocol" */,
 				C7E3A1FB2F6B4D5E8A9B0C11 /* XCLocalSwiftPackageReference "ConduitTheme" */,
 				C7E3A1FD2F6B4D5E8A9B0C11 /* XCLocalSwiftPackageReference "ConduitStrings" */,
+				C7E3A1FF2F6B4D5E8A9B0C11 /* XCLocalSwiftPackageReference "ConduitScreens" */,
 			);
 			productRefGroup = 97C146EF1CF9000F007C117D /* Products */;
 			projectDirPath = "";
@@ -1864,6 +1866,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = ConduitStrings;
 		};
+		C7E3A1FF2F6B4D5E8A9B0C11 /* XCLocalSwiftPackageReference "ConduitScreens" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ConduitScreens;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -1885,6 +1891,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = C7E3A1FD2F6B4D5E8A9B0C11 /* XCLocalSwiftPackageReference "ConduitStrings" */;
 			productName = ConduitStrings;
+		};
+		C7E3A2002F6B4D5E8A9B0C11 /* ConduitScreens */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C7E3A1FF2F6B4D5E8A9B0C11 /* XCLocalSwiftPackageReference "ConduitScreens" */;
+			productName = ConduitScreens;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

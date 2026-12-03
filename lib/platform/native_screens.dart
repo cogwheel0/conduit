@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit_core/conduit_core.dart'
     show AppLifecyclePhase, CoverableAppLifecycle;
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
@@ -5,6 +7,9 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show RouteInformation;
+import 'package:go_router/go_router.dart'
+    show NavigatingType, RouteInformationState;
 
 import '../shared/widgets/platform_ui/platform_ui.dart'
     show PlatformUiCapabilities;
@@ -14,7 +19,10 @@ import 'conduit_platform_apis.g.dart';
 enum NativeScreen {
   /// Debug builds only: proves the way in and out. No Flutter screen stands
   /// behind it, so it has no [entry] and no switch.
-  placeholder(PlatformNativeScreen.placeholder, null);
+  placeholder(PlatformNativeScreen.placeholder, null),
+
+  /// The sidebar's archived chats.
+  archivedChats(PlatformNativeScreen.archivedChats, archivedChatsScreen);
 
   const NativeScreen(this._platform, this.entry);
 
@@ -56,6 +64,28 @@ final class NativeScreenOpensChat extends NativeScreenOutcome {
   final String chatId;
 }
 
+/// The person asked to share chat [chatId], an id as the protocol's
+/// `chats.list` gives it.
+final class NativeScreenSharesChat extends NativeScreenOutcome {
+  const NativeScreenSharesChat(this.chatId);
+
+  final String chatId;
+}
+
+/// Whether Flutter's router going to [route] while a native screen covers it
+/// takes the screen away: a notification tap, a share into the app, a link
+/// or an intent went somewhere underneath, and showing the screen on would
+/// hide it. Every `go`, push or replace counts, a `go` to the page already
+/// shown included (a notification opening another chat on the chat page),
+/// and so does a location the platform reports. A `restore` does not: it is
+/// the router redrawing the pages it has, after a pop or a redirect, not a
+/// new destination.
+bool routeChangeClosesNativeScreen(RouteInformation route) {
+  final state = route.state;
+  return !(state is RouteInformationState &&
+      state.type == NavigatingType.restore);
+}
+
 /// Opens native screens over Flutter (`NativeScreenHostApi`). Flutter stays
 /// underneath, as it was, and acts on what the screen hands back once the
 /// screen is gone.
@@ -68,6 +98,11 @@ class NativeScreens implements NativeScreenFlutterApi {
   final NativeScreenHostApi _api;
 
   CoverableAppLifecycle? _lifecycle;
+
+  /// Whether a screen is shown, from the request until it has gone.
+  bool _shown = false;
+
+  ValueListenable<RouteInformation>? _routes;
 
   Future<bool>? _offered;
 
@@ -116,6 +151,39 @@ class NativeScreens implements NativeScreenFlutterApi {
     NativeScreenFlutterApi.setUp(this);
   }
 
+  /// Takes a shown screen away when [routes], the router's, go somewhere
+  /// while it is up ([routeChangeClosesNativeScreen]). The screen itself
+  /// changes no route: what it hands back runs once it has gone.
+  void followRoutes(ValueListenable<RouteInformation> routes) {
+    _routes?.removeListener(_routeChanged);
+    _routes = routes..addListener(_routeChanged);
+    _route = routes.value;
+  }
+
+  /// The router's last navigation. It also notifies when it only refreshes
+  /// (a redirect check), with this same value: that is no navigation.
+  RouteInformation? _route;
+
+  void _routeChanged() {
+    final routes = _routes;
+    if (routes == null) return;
+    final navigated = !identical(routes.value, _route);
+    _route = routes.value;
+    if (!_shown || !navigated) return;
+    if (!routeChangeClosesNativeScreen(routes.value)) return;
+    DebugLogger.log('dismiss-on-route', scope: 'platform/native-screens');
+    unawaited(
+      _api.dismiss().catchError((Object error, StackTrace stackTrace) {
+        DebugLogger.error(
+          'dismiss-failed',
+          scope: 'platform/native-screens',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }),
+    );
+  }
+
   @override
   void sceneActivationChanged(PlatformSceneActivation activation) {
     final lifecycle = _lifecycle;
@@ -146,22 +214,30 @@ class NativeScreens implements NativeScreenFlutterApi {
 
   /// Shows [screen] and completes once it has gone, saying how.
   ///
-  /// A chat the screen picks is looked up by [resolveChat] once the screen
-  /// has gone (the core's `handedBackChat`), and opens through [openChat];
-  /// one that cannot open here goes to [cannotOpen]. A screen that cannot
-  /// show runs [orElse], the Flutter screen it stands for.
+  /// A chat the screen picks, to open or to share, is looked up by
+  /// [resolveChat] once the screen has gone (the core's `handedBackChat`),
+  /// and opens through [openChat] or is shared through [shareChat]; one that
+  /// cannot be found here goes to [cannotOpen]. A screen that cannot show
+  /// runs [orElse], the Flutter screen it stands for.
   Future<NativeScreenOutcome> present(
     NativeScreen screen, {
     required Conversation? Function(String chatId) resolveChat,
     required Future<void> Function(Conversation chat) openChat,
     required void Function() cannotOpen,
+    Future<void> Function(Conversation chat)? shareChat,
     Future<void> Function()? orElse,
   }) async {
     final outcome = await _show(screen);
     if (outcome is NativeScreenUnavailable) await orElse?.call();
-    if (outcome case NativeScreenOpensChat(:final chatId)) {
+    final (String chatId, Future<void> Function(Conversation)? act)? handed =
+        switch (outcome) {
+          NativeScreenOpensChat(:final chatId) => (chatId, openChat),
+          NativeScreenSharesChat(:final chatId) => (chatId, shareChat),
+          _ => null,
+        };
+    if (handed case (final chatId, final act?)) {
       if (resolveChat(chatId) case final chat?) {
-        await openChat(chat);
+        await act(chat);
       } else {
         cannotOpen();
       }
@@ -170,12 +246,17 @@ class NativeScreens implements NativeScreenFlutterApi {
   }
 
   Future<NativeScreenOutcome> _show(NativeScreen screen) async {
+    // One screen at a time: a second tap before the first screen covers
+    // Flutter is not a second request, and must not end the first one's
+    // bookkeeping when iOS refuses it.
+    if (_shown) return const NativeScreenClosed();
     final PlatformNativeScreenResult result;
     final lifecycle = _lifecycle;
     if (lifecycle != null) {
       lifecycle.cover();
       _logLifecycle('cover', lifecycle, {'screen': screen.name});
     }
+    _shown = true;
     try {
       result = await _api.present(
         PlatformNativeScreenRequest(screen: screen._platform),
@@ -191,6 +272,7 @@ class NativeScreens implements NativeScreenFlutterApi {
       );
       return const NativeScreenUnavailable();
     } finally {
+      _shown = false;
       // iOS answers once Flutter's view is back, after telling Flutter so.
       if (lifecycle != null) {
         lifecycle.uncover();
@@ -202,6 +284,10 @@ class NativeScreens implements NativeScreenFlutterApi {
       PlatformNativeScreenExit.closed => const NativeScreenClosed(),
       PlatformNativeScreenExit.openChat => switch (result.chatId) {
         final chatId? when chatId.isNotEmpty => NativeScreenOpensChat(chatId),
+        _ => const NativeScreenClosed(),
+      },
+      PlatformNativeScreenExit.shareChat => switch (result.chatId) {
+        final chatId? when chatId.isNotEmpty => NativeScreenSharesChat(chatId),
         _ => const NativeScreenClosed(),
       },
     };
