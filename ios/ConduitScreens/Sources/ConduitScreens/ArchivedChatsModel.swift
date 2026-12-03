@@ -184,6 +184,16 @@ public final class ArchivedChatsModel: ObservableObject {
   /// gone, as the sidebar's refresh does.
   public func refresh() async {
     guard let client else { return }
+    // A session the host refused is never opened again by itself. With rows
+    // shown, pulling them down is the one way to ask: the new session reads
+    // everything again.
+    switch connection {
+    case .disconnected(.refused), .disconnected(.handshakeFailed):
+      client.reconnect()
+      return
+    default:
+      break
+    }
     lists += 1
     let list = lists
     do {

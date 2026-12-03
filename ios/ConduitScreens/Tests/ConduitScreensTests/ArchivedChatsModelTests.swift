@@ -337,6 +337,18 @@ final class ArchivedChatsModelTests: XCTestCase {
     await model.retry()
     XCTAssertEqual(host.reconnects, 1)
     XCTAssertEqual(host.count(Methods.ChatsSetArchivedVisible.self), 0)
+
+    // With rows already shown they stay, and pulling the list down is the
+    // way to a session again: a refused one is never retried by itself.
+    host.state = .connected
+    let shown = await opened(list([chat("a")]))
+    host.state = .disconnected(.refused(.unavailable))
+    host.emit(.disconnected(.refused(.unavailable)))
+    XCTAssertEqual(shown.content, .rows)
+
+    await shown.refresh()
+    XCTAssertEqual(host.reconnects, 2)
+    XCTAssertEqual(host.count(Methods.ChatsRefresh.self), 0)
   }
 
   func testWithoutAClientItSaysItCannotReachTheApp() {
