@@ -995,6 +995,9 @@ mod tests {
     fn chat(id: &str) -> ChatSummary {
         ChatSummary {
             unread: false,
+            on_device: false,
+            answering: false,
+            awaiting_approval: false,
             read_only: false,
             id: id.into(),
             title: id.into(),

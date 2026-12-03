@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.91.0";
+pub const PROTOCOL_VERSION: &str = "1.92.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -3937,6 +3937,25 @@ pub struct ChatSummary {
     /// is answering; a window draws no dot on the chat it shows.
     #[serde(default)]
     pub unread: bool,
+    /// Kept on this device only: a Direct or Apple chat with no account
+    /// behind it (the core's `isDirectLocalConversation`), which a list
+    /// marks "On device".
+    #[serde(default)]
+    pub on_device: bool,
+    /// An answer is being written in it: a turn this host's turns run, or a
+    /// chat the core lists as answering (one a server holds, as the server
+    /// reports it or as the app marked it on sending). A LibreChat, Direct
+    /// or Apple turn the phone app runs itself is not listed, as its own
+    /// sidebar shows none. `chats.changed` is announced again when it
+    /// starts or stops.
+    #[serde(default)]
+    pub answering: bool,
+    /// It waits for the user to approve a tool call, as the core lists it
+    /// for an Open WebUI chat; a LibreChat run's paused tool call and a
+    /// Direct connection's own tool approvals are not listed.
+    /// `chats.changed` is announced again when that changes.
+    #[serde(default)]
+    pub awaiting_approval: bool,
     /// What its menus offer (the sidebar's context menu, the Chat menu), by
     /// the core's rule for the chat's backend: an Open WebUI chat, a
     /// LibreChat one, an on-device Direct one.
@@ -17580,6 +17599,42 @@ pub mod methods {
         type Result = super::ChatList;
     }
 
+    /// Extends the archived chats in the list by the next page, as the
+    /// phone's Load More under Archived does. Does nothing until
+    /// `chats.setArchivedVisible` has included them, or while a page is still
+    /// loading. Returns the whole list again. More remain while
+    /// `ChatList.archivedCount` is above the number of listed chats that are
+    /// archived and not pinned: a pinned chat is listed with the pinned ones
+    /// and never counted as archived.
+    ///
+    /// `chats.loadMoreArchived`: no params -> ChatList.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ChatsLoadMoreArchived;
+
+    impl RpcMethod for ChatsLoadMoreArchived {
+        const NAME: &'static str = "chats.loadMoreArchived";
+        type Params = NoParams;
+        type Result = super::ChatList;
+    }
+
+    /// Pulls the chats now and removes those deleted elsewhere, as the phone's
+    /// pull to refresh does, then lists them. Unlike `chats.list` it is never
+    /// skipped for a pull that ran moments before. It pulls for the account in
+    /// charge, Open WebUI's or the LibreChat account's; Direct and Apple chats
+    /// are kept on this device and need none. With no account, or offline,
+    /// nothing is pulled or the pull fails: the list is answered as this
+    /// device has it, and a failed pull shows in `sync.status`.
+    ///
+    /// `chats.refresh`: no params -> ChatList.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ChatsRefresh;
+
+    impl RpcMethod for ChatsRefresh {
+        const NAME: &'static str = "chats.refresh";
+        type Params = NoParams;
+        type Result = super::ChatList;
+    }
+
     /// One conversation with its transcript.
     ///
     /// `chats.get`: ChatRef -> ChatResult.
@@ -22301,6 +22356,16 @@ pub const METHODS: &[MethodSpec] = &[
     },
     MethodSpec {
         name: "chats.loadMore",
+        params: None,
+        result: Some("ChatList"),
+    },
+    MethodSpec {
+        name: "chats.loadMoreArchived",
+        params: None,
+        result: Some("ChatList"),
+    },
+    MethodSpec {
+        name: "chats.refresh",
         params: None,
         result: Some("ChatList"),
     },

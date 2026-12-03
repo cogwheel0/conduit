@@ -609,6 +609,14 @@ abstract final class ConduitMethodSpecs {
     ConduitMethods.chatsLoadMore,
     result: ChatList.fromJson,
   );
+  static const chatsLoadMoreArchived = ConduitMethodSpec<void, ChatList>(
+    ConduitMethods.chatsLoadMoreArchived,
+    result: ChatList.fromJson,
+  );
+  static const chatsRefresh = ConduitMethodSpec<void, ChatList>(
+    ConduitMethods.chatsRefresh,
+    result: ChatList.fromJson,
+  );
   static const chatsGet = ConduitMethodSpec<ChatRef, ChatResult>(
     ConduitMethods.chatsGet,
     params: ChatRef.fromJson,
@@ -2710,6 +2718,8 @@ abstract final class ConduitMethodSpecs {
         dataReconnect,
         chatsList,
         chatsLoadMore,
+        chatsLoadMoreArchived,
+        chatsRefresh,
         chatsGet,
         chatsSearch,
         chatsMove,

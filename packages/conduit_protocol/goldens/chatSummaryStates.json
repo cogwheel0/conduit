@@ -1,0 +1,23 @@
+{
+  "id": "direct-local:chat-91d3",
+  "title": "Packing list",
+  "updatedAtMs": 1758413000000,
+  "pinned": false,
+  "archived": true,
+  "tags": [],
+  "shared": false,
+  "readOnly": false,
+  "unread": false,
+  "onDevice": true,
+  "answering": true,
+  "awaitingApproval": true,
+  "menu": {
+    "share": false,
+    "duplicate": false,
+    "move": false,
+    "markUnread": false,
+    "generateTitle": false,
+    "export": false,
+    "tags": false
+  }
+}

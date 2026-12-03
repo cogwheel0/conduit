@@ -108,11 +108,14 @@ import 'hermes_service.dart';
 /// ([isReadOnlySharedConversation]): the server refuses every write to it.
 ///
 /// [menu] is what its menus offer (the core's `chatMenuAvailability`); a
-/// caller without a container leaves them all off.
+/// caller without a container leaves them all off. [generating] says an
+/// answer is being written in it, and [awaitingApproval] that it waits for
+/// a tool call's approval.
 ChatSummary chatSummaryOf(
   Conversation conversation, {
   required String? currentUserId,
   bool generating = false,
+  bool awaitingApproval = false,
   ChatMenuAbilities menu = const ChatMenuAbilities(),
 }) => ChatSummary(
   id: conversation.id,
@@ -128,6 +131,9 @@ ChatSummary chatSummaryOf(
   shared: (conversation.shareId ?? '').isNotEmpty,
   readOnly: isReadOnlySharedConversation(conversation, currentUserId),
   unread: isConversationUnread(conversation, generating: generating),
+  onDevice: isDirectLocalConversation(conversation),
+  answering: generating,
+  awaitingApproval: awaitingApproval,
   menu: menu,
 );
 
@@ -415,6 +421,9 @@ final class ChatsService {
     follow(chatMarkUnreadSupportedProvider);
     follow(foldersAvailableProvider);
     follow(isOnlineProvider);
+    // A chat that starts or stops answering, or waiting for an approval.
+    follow(activeChatIdsProvider);
+    follow(pendingApprovalChatIdsProvider);
   }
 
   final ProviderContainer _container;
@@ -453,8 +462,13 @@ final class ChatsService {
   /// `chats.changed`, faster than a pull finishes during a conversation. The
   /// database answers at once; if the pull changes the list, the projection
   /// listener publishes another `chats.changed`.
-  Future<ChatList> list() async {
+  Future<ChatList> list() {
     _refreshInBackground();
+    return _listed();
+  }
+
+  /// The list as this device has it now, asking for no pull.
+  Future<ChatList> _listed() async {
     final conversations = await readSettled(
       _container,
       conversationsProvider.future,
@@ -551,6 +565,22 @@ final class ChatsService {
   Future<ChatList> loadMore() async {
     await _conversations.loadMore();
     return list();
+  }
+
+  /// The next page of archived chats, once they are included.
+  Future<ChatList> loadMoreArchived() async {
+    await _conversations.loadMoreArchived();
+    return list();
+  }
+
+  /// What the phone's pull to refresh does: a pull now, with the check for
+  /// chats deleted elsewhere, whatever pulled a moment ago.
+  Future<ChatList> refresh() async {
+    await _conversations.refresh(includeFolders: true);
+    // That was the pull: the list answered here asks for no other. The
+    // lists' own throttle is left as it was, whichever account pulled and
+    // whether or not it reached its server.
+    return _listed();
   }
 
   /// The account in charge now, for a request that checks it again after
@@ -2449,10 +2479,21 @@ final class ChatsService {
     }
   }
 
+  /// On the phone the app runs its own turns, which the turns here never
+  /// see: the core's answering chats say so for them.
   ChatSummary _summarize(Conversation conversation) => chatSummaryOf(
     conversation,
     currentUserId: _container.read(currentUserProvider2)?.id,
-    generating: turns?.isRunning(conversation.id) ?? false,
+    generating:
+        (turns?.isRunning(conversation.id) ?? false) ||
+        conversationIsAmong(
+          conversation,
+          _container.read(activeChatIdsProvider),
+        ),
+    awaitingApproval: conversationIsAmong(
+      conversation,
+      _container.read(pendingApprovalChatIdsProvider),
+    ),
     menu: chatMenuAbilitiesOf(_container, conversation),
   );
 

@@ -633,28 +633,99 @@ void main() {
   });
 
   group('deleteConversation', () {
-    test('an unscoped on-device id is deleted here and never sent', () async {
-      final api = _MutationApi();
-      final container = containerWith(
-        pulls: <String>[],
-        apiOverride: apiServiceProvider.overrideWithValue(api),
-      );
+    // A list names an on-device chat by this bare id, so a native screen over
+    // Flutter deletes the open one with it. A server chat that shares the
+    // raw id is another chat and stays open.
+    for (final (open, closes) in [
+      (ChatStorageKind.directLocal, true),
+      (ChatStorageKind.openWebUi, false),
+    ]) {
+      final outcome = closes ? 'closes' : 'stays';
+      test('an unscoped on-device id is deleted here and never sent, and '
+          'the open chat (${open.name}) $outcome', () async {
+        final api = _MutationApi();
+        final container = containerWith(
+          pulls: <String>[],
+          apiOverride: apiServiceProvider.overrideWithValue(api),
+        );
 
-      await runAsync(() async {
-        await seedDirect('direct-local:chat-d', title: 'Direct');
-        await container.read(conversationsProvider.future);
+        await runAsync(() async {
+          await seedDirect('direct-local:chat-d', title: 'Direct');
+          await container.read(conversationsProvider.future);
+          final shown = _conversation(
+            'direct-local:chat-d',
+            title: 'Open',
+            storage: open,
+            messages: [_message('m1', 'hello')],
+          );
+          container.read(activeConversationProvider.notifier).set(shown);
+          container
+              .read(chatMessagesProvider.notifier)
+              .setMessages(shown.messages);
 
-        await deleteConversation(container, 'direct-local:chat-d');
+          await deleteConversation(container, 'direct-local:chat-d');
 
-        expect(await directDb.chatsDao.getChat('direct-local:chat-d'), isNull);
-        expect(listed(container), isEmpty);
-        expect(api.deleteCalls, isEmpty);
+          expect(
+            await directDb.chatsDao.getChat('direct-local:chat-d'),
+            isNull,
+          );
+          expect(listed(container), isEmpty);
+          expect(api.deleteCalls, isEmpty);
+          expect(
+            container.read(activeConversationProvider)?.title,
+            closes ? isNull : 'Open',
+          );
+          expect(
+            container.read(chatMessagesProvider),
+            closes ? isEmpty : hasLength(1),
+          );
+        });
       });
-    });
+    }
 
-    test('an Open WebUI chat is deleted on the server by its raw id and '
-        'leaves the list', () async {
-      final api = _MutationApi();
+    // Whoever asks: the sidebar's menu by the scoped id, or a native screen
+    // over Flutter through the protocol, which names the chat by its bare id.
+    for (final selection in <String>['chat-s', _openWebUiScoped('chat-s')]) {
+      test('an Open WebUI chat ($selection) is deleted on the server by its '
+          'raw id, leaves the list, and closes when it is the open '
+          'one', () async {
+        final api = _MutationApi();
+        final container = containerWith(
+          pulls: <String>[],
+          apiOverride: apiServiceProvider.overrideWithValue(api),
+        );
+
+        await runAsync(() async {
+          await seedServer('chat-s', title: 'Server');
+          await container.read(conversationsProvider.future);
+          final open = _conversation(
+            'chat-s',
+            title: 'Server',
+            storage: ChatStorageKind.openWebUi,
+            messages: [_message('m1', 'hello')],
+          );
+          container.read(activeConversationProvider.notifier).set(open);
+          container
+              .read(chatMessagesProvider.notifier)
+              .setMessages(open.messages);
+
+          await deleteConversation(container, selection);
+
+          expect(api.deleteCalls, ['chat-s']);
+          expect(listed(container), isEmpty);
+          await waitUntil(
+            () async => await serverDb.chatsDao.getChat('chat-s') == null,
+          );
+          expect(container.read(activeConversationProvider), isNull);
+          expect(container.read(chatMessagesProvider), isEmpty);
+        });
+      });
+    }
+
+    test('another chat opened while the delete ran stays open', () async {
+      final api = _MutationApi()
+        ..gate = Completer<void>()
+        ..callStarted = Completer<void>();
       final container = containerWith(
         pulls: <String>[],
         apiOverride: apiServiceProvider.overrideWithValue(api),
@@ -663,14 +734,26 @@ void main() {
       await runAsync(() async {
         await seedServer('chat-s', title: 'Server');
         await container.read(conversationsProvider.future);
+        container
+            .read(activeConversationProvider.notifier)
+            .set(_conversation('chat-s', storage: ChatStorageKind.openWebUi));
 
-        await deleteConversation(container, _openWebUiScoped('chat-s'));
-
-        expect(api.deleteCalls, ['chat-s']);
-        expect(listed(container), isEmpty);
-        await waitUntil(
-          () async => await serverDb.chatsDao.getChat('chat-s') == null,
+        final deleting = deleteConversation(container, 'chat-s');
+        await api.callStarted!.future;
+        final other = _conversation(
+          'chat-t',
+          storage: ChatStorageKind.openWebUi,
+          messages: [_message('m2', 'still here')],
         );
+        container.read(activeConversationProvider.notifier).set(other);
+        container
+            .read(chatMessagesProvider.notifier)
+            .setMessages(other.messages);
+        api.gate!.complete();
+        await deleting;
+
+        expect(container.read(activeConversationProvider)?.id, 'chat-t');
+        expect(container.read(chatMessagesProvider), hasLength(1));
       });
     });
 

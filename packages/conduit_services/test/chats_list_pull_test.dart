@@ -23,13 +23,17 @@ import 'package:conduit_core/providers/backend_mode_providers.dart'
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
+import 'package:conduit_core/sync/primary_sync.dart';
+import 'package:conduit_core/sync/primary_sync_provider.dart';
 import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
+import 'package:conduit_core/testing.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:drift/drift.dart'
     show ApplyInterceptor, QueryExecutor, QueryInterceptor, driftRuntimeOptions;
 import 'package:drift/native.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -75,9 +79,54 @@ final class _FailingReadMarks extends QueryInterceptor {
 }
 
 final class _Conversations extends Conversations {
+  _Conversations([this.listed = const <Conversation>[]]);
+
+  final List<Conversation> listed;
+
   @override
-  Future<List<Conversation>> build() async => const <Conversation>[];
+  Future<List<Conversation>> build() async => listed;
 }
+
+/// The account's sync, recording each pull by its reason and each check for
+/// chats deleted elsewhere.
+final class _Sync implements PrimarySync {
+  _Sync({this.canSync = true});
+
+  @override
+  final bool canSync;
+
+  final pulls = <String>[];
+  var reconciles = 0;
+
+  @override
+  Future<PullResult?> requestPull({required String reason}) async {
+    pulls.add(reason);
+    return null;
+  }
+
+  @override
+  Future<void> reconcileNow() async => reconciles++;
+
+  @override
+  Future<void> drainNow() async {}
+
+  @override
+  Future<void> drainOutbox() async {}
+
+  @override
+  Future<Conversation?> pullChatNow(String chatId) async => null;
+}
+
+Conversation _listed(String id, ChatStorageKind storage) =>
+    withChatStorageProvenance(
+      Conversation(
+        id: id,
+        title: id,
+        createdAt: DateTime.utc(2026, 11, 1),
+        updatedAt: DateTime.utc(2026, 11, 2),
+      ),
+      storage,
+    );
 
 final class _Folders extends Folders {
   @override
@@ -140,6 +189,207 @@ void main() {
     now = now.add(const Duration(seconds: 5));
     await list();
     expect(engine.pulls, 2);
+  });
+
+  group('chats.refresh', () {
+    ProviderContainer refreshing(_Sync sync) {
+      final scoped = ProviderContainer(
+        overrides: [
+          syncEngineProvider.overrideWith(() => engine),
+          primarySyncProvider.overrideWithValue(sync),
+          conversationsProvider.overrideWith(_Conversations.new),
+          foldersProvider.overrideWith(_Folders.new),
+          currentUserProvider2.overrideWithValue(null),
+        ],
+      );
+      addTearDown(scoped.dispose);
+      return scoped;
+    }
+
+    test('pulls and removes chats deleted elsewhere each time, however '
+        'recently it last did, as pull to refresh does', () async {
+      final sync = _Sync();
+      final service = ChatsService(refreshing(sync), now: () => now);
+
+      await service.refresh();
+      await service.refresh();
+
+      expect(sync.pulls.where((reason) => reason == 'refresh'), hasLength(2));
+      expect(sync.reconciles, 2);
+      // The list each refresh answers with is as fresh as it gets: it asks
+      // for no pull of its own.
+      expect(sync.pulls.where((reason) => reason == 'chats.list'), isEmpty);
+
+      // And it leaves the lists' own throttle alone: whether the refresh
+      // reached its server is not known here, so the next list still pulls.
+      await service.list();
+      expect(
+        sync.pulls.where((reason) => reason == 'chats.list'),
+        hasLength(1),
+      );
+    });
+
+    test('with no account to sync, pulls nothing and answers the list as '
+        'this device has it', () async {
+      final sync = _Sync(canSync: false);
+      final service = ChatsService(refreshing(sync), now: () => now);
+
+      final listed = await service.refresh();
+
+      expect(sync.pulls.where((reason) => reason == 'refresh'), isEmpty);
+      expect(sync.reconciles, 0);
+      expect(listed.chats, isEmpty);
+    });
+  });
+
+  group('chats.loadMoreArchived', () {
+    test('pages archived chats in once they are included, and says how many '
+        'there are in all', () async {
+      final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      addTearDown(
+        () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
+      );
+      final db = AppDatabase(NativeDatabase.memory());
+      final direct = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      addTearDown(direct.close);
+      await db.transaction(() async {
+        await db.chatsDao.upsertEnvelopeStub(
+          id: 'active',
+          title: 'Active',
+          createdAt: 1000,
+          updatedAt: 1000,
+        );
+        for (var i = 0; i < 450; i++) {
+          await db.chatsDao.upsertEnvelopeStub(
+            id: 'archived-$i',
+            title: 'Archived $i',
+            createdAt: i,
+            updatedAt: i,
+            archived: true,
+          );
+        }
+      });
+      final scoped = ProviderContainer(
+        overrides: [
+          ...openWebUiStorageOpenOverrides(database: db),
+          directLocalDatabaseProvider.overrideWithValue(direct),
+          isAuthenticatedProvider2.overrideWithValue(true),
+          reviewerModeProvider.overrideWithValue(false),
+          legacyConversationCachePurgerProvider.overrideWith(
+            (ref) => () async {},
+          ),
+          syncEngineProvider.overrideWith(() => engine),
+          foldersProvider.overrideWith(_Folders.new),
+          currentUserProvider2.overrideWithValue(null),
+        ],
+      );
+      addTearDown(scoped.dispose);
+      final service = ChatsService(scoped, now: () => now);
+      int archived(ChatList list) =>
+          list.chats.where((chat) => chat.archived && !chat.pinned).length;
+
+      // Not included yet: nothing to page.
+      final before = await service.loadMoreArchived();
+      expect((archived(before), before.archivedVisible), (0, false));
+
+      final first = await service.setArchivedVisible(visible: true);
+      expect((archived(first), first.archivedCount), (200, 450));
+
+      final second = await service.loadMoreArchived();
+      expect(archived(second), 400);
+
+      final last = await service.loadMoreArchived();
+      expect(archived(last), 450);
+      expect(archived(last), last.archivedCount);
+      expect(last.chats.where((chat) => !chat.archived), hasLength(1));
+    });
+  });
+
+  group('a listed chat\'s state', () {
+    ProviderContainer listing(List<Conversation> chats) {
+      final scoped = ProviderContainer(
+        overrides: [
+          syncEngineProvider.overrideWith(() => engine),
+          conversationsProvider.overrideWith(() => _Conversations(chats)),
+          foldersProvider.overrideWith(_Folders.new),
+          currentUserProvider2.overrideWithValue(null),
+        ],
+      );
+      addTearDown(scoped.dispose);
+      return scoped;
+    }
+
+    test('an answer the app writes, which the turns here never see, shows '
+        'the chat answering and not unread', () async {
+      final scoped = listing([_listed('chat-a', ChatStorageKind.openWebUi)]);
+      // As the socket reports a chat a server holds: by its raw id.
+      scoped.read(activeChatIdsProvider.notifier).setActive('chat-a');
+
+      final chat = (await ChatsService(scoped).list()).chats.single;
+
+      expect((chat.answering, chat.unread), (true, false));
+    });
+
+    test('a chat waiting for an approval says so', () async {
+      final scoped = listing([
+        _listed('chat-a', ChatStorageKind.openWebUi),
+        _listed('chat-b', ChatStorageKind.openWebUi),
+      ]);
+      scoped
+          .read(pendingApprovalChatIdsProvider.notifier)
+          .set('chat-b', pending: true);
+
+      final chats = (await ChatsService(scoped).list()).chats;
+
+      expect(chats.map((chat) => (chat.id, chat.awaitingApproval)), [
+        ('chat-a', false),
+        ('chat-b', true),
+      ]);
+    });
+
+    test('a chat kept on this device is marked so, and is not one the '
+        'socket names by the same raw id', () async {
+      final scoped = listing([
+        _listed('chat-a', ChatStorageKind.directLocal),
+        _listed('chat-b', ChatStorageKind.libreChat),
+      ]);
+      scoped.read(activeChatIdsProvider.notifier).setActive('chat-a');
+
+      final chats = (await ChatsService(scoped).list()).chats;
+
+      expect(chats.map((chat) => (chat.id, chat.onDevice, chat.answering)), [
+        ('chat-a', true, false),
+        ('chat-b', false, false),
+      ]);
+    });
+
+    test('chats.changed is announced again when a chat starts or stops '
+        'answering, or waiting for an approval', () {
+      fakeAsync((time) {
+        final scoped = listing(const <Conversation>[]);
+        final events = EventBus();
+        final announced = <String>[];
+        events.attach('window', (envelope) => announced.add(envelope.event));
+        ChatsService(scoped, events: events);
+        scoped.read(conversationsProvider);
+        time.elapse(const Duration(seconds: 1));
+        announced.clear();
+
+        scoped.read(activeChatIdsProvider.notifier).setActive('chat-a');
+        time.elapse(const Duration(milliseconds: 250));
+        expect(announced, [ConduitEvents.chatsChanged]);
+
+        scoped
+            .read(pendingApprovalChatIdsProvider.notifier)
+            .set('chat-a', pending: true);
+        time.elapse(const Duration(milliseconds: 250));
+        scoped.read(activeChatIdsProvider.notifier).setInactive('chat-a');
+        time.elapse(const Duration(milliseconds: 250));
+        expect(announced, List.filled(3, ConduitEvents.chatsChanged));
+      });
+    });
   });
 
   test('a read that could not be stored is answered as a failure, which a '
