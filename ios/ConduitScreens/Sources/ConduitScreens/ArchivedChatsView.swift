@@ -307,6 +307,7 @@
       case .createFolder: strings.failedToCreateFolder
       case .generateTitle: strings.generateTitleFailed
       case .generateTitleNone: strings.generateTitleNone
+      case .refresh: strings.failedToLoadChats
       case nil: nil
       }
     }

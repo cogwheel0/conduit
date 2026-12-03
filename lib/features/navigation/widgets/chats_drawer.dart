@@ -1824,15 +1824,23 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
   /// show, the row expands as it does without it.
   Future<void> _openArchivedScreen() async {
     final conversations = ref.read(conversationsProvider.notifier);
+    var expandedHere = false;
     await openSwitchableScreen(
       context,
       ref,
       archivedChatsScreen,
       openFlutter: () async {
+        expandedHere = true;
         if (!mounted) return;
         setState(() => _archivedExpandedInstead = !_archivedExpandedInstead);
       },
     );
+    // The screen showed this time: an expansion left from a time it could
+    // not is over, or the row would lead to the screen with its chats still
+    // listed here.
+    if (!expandedHere && mounted && _archivedExpandedInstead) {
+      setState(() => _archivedExpandedInstead = false);
+    }
     unawaited(
       conversations.setArchivedChatsVisible(
         mounted && _query.isEmpty && _archivedShownHere(),

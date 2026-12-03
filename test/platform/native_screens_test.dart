@@ -16,6 +16,14 @@ import 'package:mocktail/mocktail.dart';
 
 class _MockScreenApi extends Mock implements NativeScreenHostApi {}
 
+/// The router's route information, which also notifies when it only
+/// refreshes.
+class _Routes extends ValueNotifier<RouteInformation> {
+  _Routes(super.value);
+
+  void refresh() => notifyListeners();
+}
+
 Conversation _chat(String id) => Conversation(
   id: id,
   title: 'Tide tables',
@@ -127,7 +135,7 @@ void main() {
     });
 
     test('dismisses only while a screen is up', () async {
-      final routes = ValueNotifier(to('/chat', RouteInformationState.go()));
+      final routes = _Routes(to('/chat', RouteInformationState.go()));
       addTearDown(routes.dispose);
       when(() => api.dismiss()).thenAnswer((_) async {});
       final shownBy = Completer<PlatformNativeScreenResult>();
@@ -166,6 +174,11 @@ void main() {
       );
       check(second).isA<NativeScreenClosed>();
       check((asked, secondFellBack)).equals((1, 0));
+
+      // The router refreshing (a redirect check) notifies with the route
+      // it already had: nothing went anywhere.
+      routes.refresh();
+      verifyNever(() => api.dismiss());
 
       // A notification opens a chat on the chat page under the screen.
       routes.value = to('/chat', RouteInformationState.go());

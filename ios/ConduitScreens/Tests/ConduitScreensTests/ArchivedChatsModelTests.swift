@@ -19,15 +19,16 @@ private final class FakeHost: ScreenHostClient {
 
   func call<M: ConduitMethod>(_ method: M.Type, _ params: M.Params) async throws -> M.Result {
     calls.append((M.name, params))
-    if held.contains(M.name) {
-      await withCheckedContinuation { waiting[M.name, default: []].append($0) }
-    }
+    // Its answer is the one waiting when the call starts, whenever it lands.
     guard var queue = answers[M.name], let answer = queue.first else {
       throw RpcError(code: .methodNotFound, debugMessage: M.name)
     }
     if queue.count > 1 {
       queue.removeFirst()
       answers[M.name] = queue
+    }
+    if held.contains(M.name) {
+      await withCheckedContinuation { waiting[M.name, default: []].append($0) }
     }
     return try answer.get() as! M.Result
   }
@@ -49,10 +50,10 @@ private final class FakeHost: ScreenHostClient {
 
   func hold<M: ConduitMethod>(_ method: M.Type) { held.insert(M.name) }
 
-  /// Lets the oldest held call of `method` go on.
-  func release<M: ConduitMethod>(_ method: M.Type) {
+  /// Lets the oldest held call of `method` go on, or the `newest`.
+  func release<M: ConduitMethod>(_ method: M.Type, newest: Bool = false) {
     guard var queue = waiting[M.name], !queue.isEmpty else { return }
-    let first = queue.removeFirst()
+    let first = newest ? queue.removeLast() : queue.removeFirst()
     waiting[M.name] = queue
     if queue.isEmpty { held.remove(M.name) }
     first.resume()
@@ -152,7 +153,9 @@ final class ArchivedChatsModelTests: XCTestCase {
     await settle()
 
     // The second list answers first; the first, older one, then arrives.
-    host.release(Methods.ChatsSetArchivedVisible.self)
+    host.release(Methods.ChatsSetArchivedVisible.self, newest: true)
+    await settle()
+    XCTAssertEqual(model.chats?.map(\.id), ["new"])
     host.release(Methods.ChatsSetArchivedVisible.self)
     await settle()
     XCTAssertEqual(host.count(Methods.ChatsSetArchivedVisible.self), 2)
@@ -183,6 +186,12 @@ final class ArchivedChatsModelTests: XCTestCase {
 
     XCTAssertEqual(host.count(Methods.ChatsRefresh.self), 1)
     XCTAssertEqual(model.chats?.map(\.id), ["a"])
+
+    // One that fails keeps the rows, and says so over them.
+    host.fail(Methods.ChatsRefresh.self, .internal)
+    await model.refresh()
+    XCTAssertEqual(model.chats?.map(\.id), ["a"])
+    XCTAssertEqual(model.failure, .refresh)
   }
 
   func testEachRowActionSendsItsCallAndTheRowsItTakesOffLeaveAtOnce() async {

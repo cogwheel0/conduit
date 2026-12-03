@@ -157,11 +157,19 @@ class NativeScreens implements NativeScreenFlutterApi {
   void followRoutes(ValueListenable<RouteInformation> routes) {
     _routes?.removeListener(_routeChanged);
     _routes = routes..addListener(_routeChanged);
+    _route = routes.value;
   }
+
+  /// The router's last navigation. It also notifies when it only refreshes
+  /// (a redirect check), with this same value: that is no navigation.
+  RouteInformation? _route;
 
   void _routeChanged() {
     final routes = _routes;
-    if (!_shown || routes == null) return;
+    if (routes == null) return;
+    final navigated = !identical(routes.value, _route);
+    _route = routes.value;
+    if (!_shown || !navigated) return;
     if (!routeChangeClosesNativeScreen(routes.value)) return;
     DebugLogger.log('dismiss-on-route', scope: 'platform/native-screens');
     unawaited(

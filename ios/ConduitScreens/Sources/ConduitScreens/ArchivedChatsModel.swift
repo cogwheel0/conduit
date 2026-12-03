@@ -24,6 +24,8 @@ public final class ArchivedChatsModel: ObservableObject {
   public enum Failure: Equatable, Sendable {
     case unarchive, pin, delete, rename, markUnread, duplicate, move, createFolder
     case generateTitle
+    /// A pull to refresh failed with the list already shown.
+    case refresh
     /// The model wrote no title.
     case generateTitleNone
   }
@@ -211,6 +213,8 @@ public final class ArchivedChatsModel: ObservableObject {
     } catch {
       guard list == lists else { return }
       loadError = Self.code(of: error)
+      // The rows stay, and hide the list's own error: say it over them.
+      if chats != nil { failure = .refresh }
     }
   }
 
