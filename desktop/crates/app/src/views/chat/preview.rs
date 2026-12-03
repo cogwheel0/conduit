@@ -965,6 +965,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("Previews");
         let path = write_export(&dir, "41-0-Tide board.html", b"<p>synthetic</p>").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"<p>synthetic</p>");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
