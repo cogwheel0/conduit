@@ -1842,6 +1842,11 @@ impl ChatPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // `/compact` is never queued as words: while an answer runs it is
+        // refused, as Open WebUI's web client refuses it.
+        if self.run_compact_command(&text, window, cx) {
+            return;
+        }
         let Some(chat) = &self.chat else {
             return;
         };
