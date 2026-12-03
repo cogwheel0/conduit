@@ -931,6 +931,8 @@ pub fn run() {
             settings_window: None,
             _network: network,
         });
+        // Pages earlier runs handed to the browser are read by now.
+        views::chat::preview::clear_old_exports(cx);
 
         let keymap = settings.read(cx).keymap();
         sync_keyboard_access(cx);

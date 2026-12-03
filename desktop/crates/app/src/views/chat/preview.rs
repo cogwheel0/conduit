@@ -431,7 +431,8 @@ pub fn open_code_preview(lang: &str, code: &str, window: &mut Window, cx: &mut A
 
 /// Preview on a block of row `key` (`message`): in the main window on the
 /// Mac, the side pane opens on the artifact holding it; elsewhere (Quick
-/// Ask, a window of its own, Windows and Linux) [`open_code_preview`].
+/// Ask, a window of its own, a main window too narrow for the pane, Windows
+/// and Linux) [`open_code_preview`].
 pub fn open_block_preview(
     message: &str,
     lang: &str,
@@ -443,8 +444,11 @@ pub fn open_block_preview(
     {
         let state = cx.try_global::<crate::AppState>();
         let main = state.and_then(|s| s.main_window.zip(s.main_view.clone()));
+        // A window too narrow for the pane beside the chat: a Preview
+        // window, as before, so Preview always shows something.
         if let Some((handle, view)) = main
             && handle == window.window_handle()
+            && view.read(cx).side_pane_fits(window, cx)
         {
             let pane = view.read(cx).side_pane.clone();
             pane.update(cx, |p, cx| p.show_block(message, lang, code, cx));
@@ -507,8 +511,20 @@ pub fn open_preview_titled(
     subtitle: Option<String>,
     cx: &mut App,
 ) -> Option<gpui_kit::AnyWindowHandle> {
-    let kind = preview_kind(lang)?;
     let theme = PreviewTheme::from_theme(conduit_components::ActiveConduitTheme::conduit(cx));
+    open_preview_themed(lang, code, subtitle, theme, cx)
+}
+
+/// [`open_preview_titled`] in the colours of `theme` (the side pane's,
+/// when it moves its page to a window).
+pub fn open_preview_themed(
+    lang: &str,
+    code: &str,
+    subtitle: Option<String>,
+    theme: PreviewTheme,
+    cx: &mut App,
+) -> Option<gpui_kit::AnyWindowHandle> {
+    let kind = preview_kind(lang)?;
     let html = preview_document(kind, code, &theme);
     let l10n = crate::l10n::ActiveL10n::l10n(cx);
     let title = match kind {
@@ -540,26 +556,106 @@ pub fn open_preview_titled(
     }
 }
 
-/// Open in Browser: the sandboxed, network-less page `html`, written to a
-/// temporary file (`conduit-previews` in the system's temporary folder,
-/// named after `title`) that the default browser opens.
+/// The folder Open in Browser writes its pages to: `Previews` in this
+/// app's own data folder (`exports` without the app's state, in tests).
+fn exports_dir(cx: &App) -> std::path::PathBuf {
+    cx.try_global::<crate::AppState>()
+        .map(|s| s.paths.user_data.join("Previews"))
+        .unwrap_or_else(|| std::env::temp_dir().join("conduit-previews-exports"))
+}
+
+/// Open in Browser: the sandboxed, network-less page `html`, written to
+/// [`exports_dir`] (readable by this user only) for the default browser to
+/// open. A page that can't be written says so.
 pub fn open_in_browser(title: &str, html: &str, cx: &mut App) {
     // One file per export: two pages with the same title never write over
     // each other.
     static EXPORTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = EXPORTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join("conduit-previews");
     let name = format!(
         "{}-{n}-{}",
         std::process::id(),
         save_name(PreviewKind::Html, title)
     );
+    match write_export(&exports_dir(cx), &name, html.as_bytes()) {
+        Ok(path) => cx.open_with_system(&path),
+        Err(e) => {
+            log::warn!("preview: open in browser: {e}");
+            let said = crate::l10n::ActiveL10n::l10n(cx).desktop_embed_load_failed();
+            if let Some(toasts) = cx
+                .try_global::<crate::AppState>()
+                .map(|s| s.stores.toasts.clone())
+            {
+                toasts.update(cx, |t, cx| {
+                    t.show(conduit_protocol::NoticeLevel::Error, said, cx)
+                });
+            }
+        }
+    }
+}
+
+/// Writes `bytes` as a new file `name` in `dir`: the folder made (or kept)
+/// readable by this user only and the file created afresh, never written
+/// through one already there. Windows keeps a user's own data folder to
+/// that user.
+fn write_export(
+    dir: &std::path::Path,
+    name: &str,
+    bytes: &[u8],
+) -> std::io::Result<std::path::PathBuf> {
+    use std::io::Write as _;
+    let mut folder = std::fs::DirBuilder::new();
+    folder.recursive(true);
+    let mut file = std::fs::OpenOptions::new();
+    file.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+        folder.mode(0o700);
+        file.mode(0o600);
+    }
+    folder.create(dir)?;
+    // The folder itself, never one a link leads to.
+    if !std::fs::symlink_metadata(dir)?.is_dir() {
+        return Err(std::io::Error::other("the exports folder is not a folder"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
     let path = dir.join(name);
-    let written =
-        std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, html.as_bytes()));
-    match written {
-        Ok(()) => cx.open_with_system(&path),
-        Err(e) => log::warn!("preview: open in browser: {e}"),
+    file.open(&path)?.write_all(bytes)?;
+    Ok(path)
+}
+
+/// At launch: the pages earlier runs of this app wrote for the browser
+/// ([`open_in_browser`]) are read by now. Only files in this app's own
+/// [`exports_dir`] named as it names them (`<pid>-<n>-<title>.html`) by
+/// another process than this one go; nothing else is touched.
+pub fn clear_old_exports(cx: &App) {
+    clear_exports_in(&exports_dir(cx), std::process::id());
+}
+
+fn clear_exports_in(dir: &std::path::Path, own_pid: u32) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        let mut parts = name.splitn(3, '-');
+        let (Some(pid), Some(n), Some(rest)) = (parts.next(), parts.next(), parts.next()) else {
+            continue;
+        };
+        let ours = pid.parse::<u32>().is_ok_and(|p| p != own_pid)
+            && n.parse::<u64>().is_ok()
+            && rest.ends_with(".html");
+        if ours && entry.file_type().is_ok_and(|t| t.is_file()) {
+            let _ = std::fs::remove_file(entry.path());
+        }
     }
 }
 
@@ -861,6 +957,59 @@ mod macos {
 
 #[cfg(test)]
 mod tests {
+    /// Open in Browser's pages: a folder only this user can read, a file
+    /// made afresh (never written through one already there), and at the
+    /// next launch only that app's own pages from earlier runs cleared.
+    #[test]
+    fn browser_pages_are_private_and_cleared_at_the_next_launch() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("Previews");
+        let path = write_export(&dir, "41-0-Tide board.html", b"<p>synthetic</p>").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode =
+                |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&dir), 0o700);
+            assert_eq!(mode(&path), 0o600);
+        }
+        assert!(write_export(&dir, "41-0-Tide board.html", b"again").is_err());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            // A link planted at the name a page will take is never followed.
+            let target = root.path().join("someone-elses.txt");
+            std::fs::write(&target, b"untouched").unwrap();
+            std::os::unix::fs::symlink(&target, dir.join("41-1-Tide board.html")).unwrap();
+            assert!(write_export(&dir, "41-1-Tide board.html", b"<p>x</p>").is_err());
+            assert_eq!(std::fs::read(&target).unwrap(), b"untouched");
+            // A folder left open to others is closed again before writing.
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
+            write_export(&dir, "41-2-Tide board.html", b"x").unwrap();
+            let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o700);
+            // A link in the folder's place is refused.
+            let elsewhere = root.path().join("elsewhere");
+            std::fs::create_dir(&elsewhere).unwrap();
+            let linked = root.path().join("Linked");
+            std::os::unix::fs::symlink(&elsewhere, &linked).unwrap();
+            assert!(write_export(&linked, "41-3-Tide board.html", b"x").is_err());
+            assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0);
+            std::fs::remove_file(dir.join("41-1-Tide board.html")).unwrap();
+            std::fs::remove_file(dir.join("41-2-Tide board.html")).unwrap();
+        }
+        write_export(&dir, "42-3-Mine now.html", b"x").unwrap();
+        std::fs::write(dir.join("notes.txt"), b"not ours").unwrap();
+        std::fs::write(dir.join("7-1-page.png"), b"not ours").unwrap();
+        clear_exports_in(&dir, 42);
+        let mut left: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["42-3-Mine now.html", "7-1-page.png", "notes.txt"]);
+    }
+
     use super::*;
 
     /// The vendored mermaid is the version its README pins: the file's
