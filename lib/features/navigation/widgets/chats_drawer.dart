@@ -154,6 +154,11 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
   void _queueArchivedVisibilitySync(bool visible) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _query.isNotEmpty) return;
+      // The native Archived screen pages archived chats into this shared
+      // list, and what it hands back is looked up there once it has gone:
+      // the list is the screen's until its request has finished, which
+      // puts the drawer's own choice back.
+      if (_archivedScreenRequested) return;
       final notifier = ref.read(conversationsProvider.notifier);
       if (notifier.archivedChatsVisible() == visible) return;
       unawaited(notifier.setArchivedChatsVisible(visible));
