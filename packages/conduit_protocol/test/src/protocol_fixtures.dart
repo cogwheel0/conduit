@@ -3083,6 +3083,15 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       export: true,
     ),
   ),
+  'chatSummaryStates': const ChatSummary(
+    id: 'direct-local:chat-91d3',
+    title: 'Packing list',
+    updatedAtMs: 1758413000000,
+    archived: true,
+    onDevice: true,
+    answering: true,
+    awaitingApproval: true,
+  ),
   'chatMenuAbilities': const ChatMenuAbilities(
     share: true,
     duplicate: true,
@@ -5904,6 +5913,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'regenerateTurnWithComposer': RegenerateTurn.fromJson,
       'chatSummary': ChatSummary.fromJson,
       'chatSummaryMenu': ChatSummary.fromJson,
+      'chatSummaryStates': ChatSummary.fromJson,
       'chatMenuAbilities': ChatMenuAbilities.fromJson,
       'chatList': ChatList.fromJson,
       'chatMessage': ChatMessageDto.fromJson,

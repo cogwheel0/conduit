@@ -381,6 +381,9 @@ mod tests {
             shared: true,
             read_only: false,
             unread: true,
+            on_device: false,
+            answering: false,
+            awaiting_approval: false,
             menu: Default::default(),
         }
     }

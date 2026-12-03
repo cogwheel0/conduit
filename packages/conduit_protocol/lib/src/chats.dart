@@ -37,6 +37,25 @@ abstract class ChatSummary with _$ChatSummary {
     /// is answering; a window draws no dot on the chat it shows.
     @Default(false) bool unread,
 
+    /// Kept on this device only: a Direct or Apple chat with no account
+    /// behind it (the core's `isDirectLocalConversation`), which a list
+    /// marks "On device".
+    @Default(false) bool onDevice,
+
+    /// An answer is being written in it: a turn this host's turns run, or a
+    /// chat the core lists as answering (one a server holds, as the server
+    /// reports it or as the app marked it on sending). A LibreChat, Direct
+    /// or Apple turn the phone app runs itself is not listed, as its own
+    /// sidebar shows none. `chats.changed` is announced again when it
+    /// starts or stops.
+    @Default(false) bool answering,
+
+    /// It waits for the user to approve a tool call, as the core lists it
+    /// for an Open WebUI chat; a LibreChat run's paused tool call and a
+    /// Direct connection's own tool approvals are not listed.
+    /// `chats.changed` is announced again when that changes.
+    @Default(false) bool awaitingApproval,
+
     /// What its menus offer (the sidebar's context menu, the Chat menu), by
     /// the core's rule for the chat's backend: an Open WebUI chat, a
     /// LibreChat one, an on-device Direct one.

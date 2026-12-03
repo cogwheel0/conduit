@@ -5837,6 +5837,9 @@ const Map<String, String> protocolGoldens = <String, String>{
       "shared": false,
       "readOnly": false,
       "unread": false,
+      "onDevice": false,
+      "answering": false,
+      "awaitingApproval": false,
       "menu": {
         "share": false,
         "duplicate": false,
@@ -6015,6 +6018,9 @@ const Map<String, String> protocolGoldens = <String, String>{
   "shared": true,
   "readOnly": true,
   "unread": false,
+  "onDevice": false,
+  "answering": false,
+  "awaitingApproval": false,
   "menu": {
     "share": false,
     "duplicate": false,
@@ -6037,6 +6043,9 @@ const Map<String, String> protocolGoldens = <String, String>{
   "shared": false,
   "readOnly": false,
   "unread": false,
+  "onDevice": false,
+  "answering": false,
+  "awaitingApproval": false,
   "menu": {
     "share": true,
     "duplicate": false,
@@ -6044,6 +6053,31 @@ const Map<String, String> protocolGoldens = <String, String>{
     "markUnread": true,
     "generateTitle": true,
     "export": true,
+    "tags": false
+  }
+}''',
+
+  'chatSummaryStates': r'''
+{
+  "id": "direct-local:chat-91d3",
+  "title": "Packing list",
+  "updatedAtMs": 1758413000000,
+  "pinned": false,
+  "archived": true,
+  "tags": [],
+  "shared": false,
+  "readOnly": false,
+  "unread": false,
+  "onDevice": true,
+  "answering": true,
+  "awaitingApproval": true,
+  "menu": {
+    "share": false,
+    "duplicate": false,
+    "move": false,
+    "markUnread": false,
+    "generateTitle": false,
+    "export": false,
     "tags": false
   }
 }''',
@@ -6072,6 +6106,9 @@ const Map<String, String> protocolGoldens = <String, String>{
       "shared": false,
       "readOnly": false,
       "unread": false,
+      "onDevice": false,
+      "answering": false,
+      "awaitingApproval": false,
       "menu": {
         "share": false,
         "duplicate": false,
@@ -6154,6 +6191,9 @@ const Map<String, String> protocolGoldens = <String, String>{
     "shared": false,
     "readOnly": true,
     "unread": false,
+    "onDevice": false,
+    "answering": false,
+    "awaitingApproval": false,
     "menu": {
       "share": false,
       "duplicate": false,
@@ -6539,6 +6579,9 @@ const Map<String, String> protocolGoldens = <String, String>{
       "shared": false,
       "readOnly": false,
       "unread": false,
+      "onDevice": false,
+      "answering": false,
+      "awaitingApproval": false,
       "menu": {
         "share": false,
         "duplicate": false,
@@ -8165,6 +8208,9 @@ const Map<String, String> protocolGoldens = <String, String>{
   "shared": false,
   "readOnly": false,
   "unread": true,
+  "onDevice": false,
+  "answering": false,
+  "awaitingApproval": false,
   "menu": {
     "share": false,
     "duplicate": false,
@@ -8329,6 +8375,9 @@ const Map<String, String> protocolGoldens = <String, String>{
     "shared": false,
     "readOnly": false,
     "unread": false,
+    "onDevice": false,
+    "answering": false,
+    "awaitingApproval": false,
     "menu": {
       "share": false,
       "duplicate": false,
@@ -8383,6 +8432,9 @@ const Map<String, String> protocolGoldens = <String, String>{
     "shared": true,
     "readOnly": false,
     "unread": false,
+    "onDevice": false,
+    "answering": false,
+    "awaitingApproval": false,
     "menu": {
       "share": false,
       "duplicate": false,
@@ -8491,6 +8543,9 @@ const Map<String, String> protocolGoldens = <String, String>{
     "shared": false,
     "readOnly": true,
     "unread": false,
+    "onDevice": false,
+    "answering": false,
+    "awaitingApproval": false,
     "menu": {
       "share": false,
       "duplicate": false,
@@ -8611,6 +8666,9 @@ const Map<String, String> protocolGoldens = <String, String>{
       "shared": false,
       "readOnly": false,
       "unread": false,
+      "onDevice": false,
+      "answering": false,
+      "awaitingApproval": false,
       "menu": {
         "share": false,
         "duplicate": false,
@@ -8703,6 +8761,9 @@ const Map<String, String> protocolGoldens = <String, String>{
       "shared": false,
       "readOnly": false,
       "unread": false,
+      "onDevice": false,
+      "answering": false,
+      "awaitingApproval": false,
       "menu": {
         "share": false,
         "duplicate": false,

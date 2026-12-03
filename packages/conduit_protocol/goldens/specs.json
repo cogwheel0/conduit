@@ -477,6 +477,16 @@
       "result": "ChatList"
     },
     {
+      "name": "chats.loadMoreArchived",
+      "params": null,
+      "result": "ChatList"
+    },
+    {
+      "name": "chats.refresh",
+      "params": null,
+      "result": "ChatList"
+    },
+    {
       "name": "chats.get",
       "params": "ChatRef",
       "result": "ChatResult"

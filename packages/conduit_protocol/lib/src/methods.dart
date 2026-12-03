@@ -185,6 +185,24 @@ abstract final class ConduitMethods {
   /// the renderer is how two clients end up disagreeing about the order.
   static const String chatsLoadMore = 'chats.loadMore';
 
+  /// Extends the archived chats in the list by the next page, as the
+  /// phone's Load More under Archived does. Does nothing until
+  /// `chats.setArchivedVisible` has included them, or while a page is still
+  /// loading. Returns the whole list again. More remain while
+  /// `ChatList.archivedCount` is above the number of listed chats that are
+  /// archived and not pinned: a pinned chat is listed with the pinned ones
+  /// and never counted as archived.
+  static const String chatsLoadMoreArchived = 'chats.loadMoreArchived';
+
+  /// Pulls the chats now and removes those deleted elsewhere, as the phone's
+  /// pull to refresh does, then lists them. Unlike `chats.list` it is never
+  /// skipped for a pull that ran moments before. It pulls for the account in
+  /// charge, Open WebUI's or the LibreChat account's; Direct and Apple chats
+  /// are kept on this device and need none. With no account, or offline,
+  /// nothing is pulled or the pull fails: the list is answered as this
+  /// device has it, and a failed pull shows in `sync.status`.
+  static const String chatsRefresh = 'chats.refresh';
+
   /// One conversation with its transcript.
   static const String chatsGet = 'chats.get';
 

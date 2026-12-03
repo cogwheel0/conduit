@@ -444,6 +444,9 @@ impl MainWindow {
                 shared: false,
                 read_only: false,
                 unread: false,
+                on_device: false,
+                answering: false,
+                awaiting_approval: false,
                 menu: Default::default(),
             };
             let hermes = match command(&probe) {
