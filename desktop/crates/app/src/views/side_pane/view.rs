@@ -690,7 +690,16 @@ mod tests {
     use crate::stores::rpc::fake::FakeDaemon;
 
     fn chat_store(daemon: &FakeDaemon, id: &str, cx: &mut TestAppContext) -> Entity<ChatStore> {
-        daemon.returns::<methods::ChatsGet>(ChatResult { chat: None });
+        chat_store_of(daemon, id, ChatResult { chat: None }, cx)
+    }
+
+    fn chat_store_of(
+        daemon: &FakeDaemon,
+        id: &str,
+        result: ChatResult,
+        cx: &mut TestAppContext,
+    ) -> Entity<ChatStore> {
+        daemon.returns::<methods::ChatsGet>(result);
         let subscribe: Subscribe = Rc::new(|_, _| {});
         let rpc = daemon.rpc();
         let id = id.to_string();
@@ -722,8 +731,10 @@ mod tests {
     fn only_the_chat_shown_opens_the_pane_and_only_with_the_switch_on(cx: &mut TestAppContext) {
         let scratch = tempfile::tempdir().unwrap();
         let daemon = FakeDaemon::new();
-        let (settings, layout, pane) = cx.update(|cx| {
+        let (settings, layout, pane, interface) = cx.update(|cx| {
             let stores = Stores::for_test(daemon.rpc(), scratch.path(), cx);
+            crate::install_state_for_test(stores.clone(), cx);
+            let interface = stores.interface.clone();
             let settings =
                 cx.new(|_| SettingsStore::load(scratch.path().join("prefs.json"), false, vec![]));
             let layout = cx.new(|_| LayoutStore::load(scratch.path().join("window-state.json")));
@@ -731,7 +742,7 @@ mod tests {
                 let (settings, layout) = (settings.clone(), layout.clone());
                 cx.new(|cx| SidePane::new(stores, settings, layout, cx))
             };
-            (settings, layout, pane)
+            (settings, layout, pane, interface)
         });
         let open = |cx: &mut TestAppContext| layout.read_with(cx, |l, _| l.state.side_pane_open);
         let first = chat_store(&daemon, "c1", cx);
@@ -764,5 +775,26 @@ mod tests {
         settings.update(cx, |s, cx| s.set_desktop(|d| d.detect_artifacts = true, cx));
         stream(&second, "c2", 3, cx);
         assert!(open(cx));
+
+        // An Open WebUI account's chat follows the account's switch, off
+        // there while this Mac's copy is on.
+        daemon.returns::<methods::SettingsInterface>(conduit_protocol::InterfaceSettingsDto {
+            available: true,
+            detect_artifacts: false,
+            ..Default::default()
+        });
+        interface.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        let detail: conduit_protocol::ChatDetail = serde_json::from_value(serde_json::json!({
+            "summary": {"id": "c3", "title": "A chat", "updatedAtMs": 1},
+            "abilities": {"openWebUi": true},
+        }))
+        .unwrap();
+        let account_chat = chat_store_of(&daemon, "c3", ChatResult { chat: Some(detail) }, cx);
+        layout.update(cx, |l, cx| l.set_side_pane_open(false, cx));
+        pane.update(cx, |p, cx| p.bind(Some(account_chat.clone()), cx));
+        stream(&account_chat, "c3", 1, cx);
+        stream(&account_chat, "c3", 2, cx);
+        assert!(!open(cx), "the account's switch is off");
     }
 }
