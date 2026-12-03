@@ -564,6 +564,19 @@ impl ArtifactsSeen {
     }
 }
 
+/// The artifacts of answer `id` of `m`: the message itself or one of the
+/// versions it keeps (a comparison's other columns).
+fn answer_artifacts(m: &ChatMessageDto, id: &str) -> Vec<ArtifactDto> {
+    if m.id == id {
+        return m.artifacts.clone();
+    }
+    m.versions
+        .iter()
+        .find(|v| v.id == id)
+        .map(|v| v.artifacts.clone())
+        .unwrap_or_default()
+}
+
 /// One artifact of the chat as this window shows it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShownArtifact {
@@ -1602,15 +1615,7 @@ impl ChatStore {
                 return compare_columns(m)
                     .into_iter()
                     .map(|c| {
-                        let artifacts = if c.answer_id == m.id {
-                            m.artifacts.clone()
-                        } else {
-                            m.versions
-                                .iter()
-                                .find(|v| v.id == c.answer_id)
-                                .map(|v| v.artifacts.clone())
-                                .unwrap_or_default()
-                        };
+                        let artifacts = answer_artifacts(m, &c.answer_id);
                         let key = if c.current { key.clone() } else { c.answer_id };
                         (key, artifacts)
                     })
@@ -1638,18 +1643,39 @@ impl ChatStore {
             let key = self.row_key(row);
             let answers = match row {
                 Row::Stored(i) => stored(i, key),
-                // The answer being written, then a comparison's other
-                // answers in their columns' order.
-                Row::Live => self
-                    .live
-                    .iter()
-                    .map(|l| (key.clone(), l.artifacts.clone()))
-                    .chain(
-                        self.companions
-                            .iter()
-                            .map(|c| (c.message_id.clone(), c.artifacts.clone())),
-                    )
-                    .collect(),
+                Row::Live => {
+                    let Some(l) = &self.live else { continue };
+                    // One answer of a stored comparison run again: its column
+                    // shows the answer being written, the others stay as
+                    // they are (as the row draws them).
+                    let regenerated = l
+                        .replaces
+                        .as_deref()
+                        .and_then(|id| messages.iter().find(|m| m.id == id))
+                        .filter(|m| m.comparison.len() > 1 && self.companions.is_empty());
+                    match regenerated {
+                        Some(m) => compare_columns(m)
+                            .into_iter()
+                            .map(|c| {
+                                if l.replaces.as_deref() == Some(c.answer_id.as_str()) {
+                                    (l.message_id.clone(), l.artifacts.clone())
+                                } else {
+                                    let artifacts = answer_artifacts(m, &c.answer_id);
+                                    (c.answer_id, artifacts)
+                                }
+                            })
+                            .collect(),
+                        // The answer being written, then a comparison's other
+                        // answers in their columns' order.
+                        None => std::iter::once((key.clone(), l.artifacts.clone()))
+                            .chain(
+                                self.companions
+                                    .iter()
+                                    .map(|c| (c.message_id.clone(), c.artifacts.clone())),
+                            )
+                            .collect(),
+                    }
+                }
                 Row::Pending | Row::Waiting => continue,
             };
             for (key, artifacts) in answers {
@@ -1666,55 +1692,6 @@ impl ChatStore {
             }
         }
         out
-    }
-
-    /// The text the window shows now for `key` (a row's key, a message's
-    /// id, or a Compare Models column's answer): the version its arrows
-    /// show, or the answer being written. `None` when nothing on screen
-    /// goes by that key.
-    pub fn shown_text(&self, key: &str) -> Option<String> {
-        if let Some(c) = self.companions.iter().find(|c| c.message_id == key) {
-            return Some(c.text.clone());
-        }
-        let messages = self.messages();
-        let older = (0..self.hidden).map(Row::Stored);
-        for row in older.chain(self.rows.iter().copied()) {
-            match row {
-                Row::Live => {
-                    if let Some(live) = &self.live
-                        && (live.message_id == key || self.row_key(row) == key)
-                    {
-                        return Some(live.text.clone());
-                    }
-                }
-                Row::Stored(i) => {
-                    let Some(m) = messages.get(i) else { continue };
-                    if m.comparison.len() > 1 {
-                        if let Some(c) = compare_columns(m)
-                            .into_iter()
-                            .find(|c| c.answer_id == key || (c.current && self.row_key(row) == key))
-                        {
-                            return Some(c.text);
-                        }
-                        continue;
-                    }
-                    if m.id != key && self.row_key(row) != key {
-                        continue;
-                    }
-                    let shown = self
-                        .versions
-                        .get(&m.id)
-                        .copied()
-                        .filter(|ix| *ix < m.versions.len());
-                    return Some(match shown {
-                        Some(ix) => m.versions[ix].content.clone(),
-                        None => m.content.clone(),
-                    });
-                }
-                Row::Pending | Row::Waiting => {}
-            }
-        }
-        None
     }
 
     /// Tells the views that answer `message_id`, which this chat waited
@@ -5593,26 +5570,29 @@ mod tests {
     #[gpui_kit::test]
     fn each_new_page_is_told_by_place_and_kind(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        let mut answer = message("a1", "assistant", "first");
-        answer.artifacts = vec![page("<p>kept</p>")];
-        daemon.returns::<methods::ChatsGet>(chat("c1", vec![message("u1", "user", "hi"), answer]));
-        let (store, _) = open(&daemon, "c1", cx);
-        let told: Rc<RefCell<Vec<(String, String)>>> = Rc::default();
-        {
-            let told = told.clone();
+        let with_page = || {
+            let mut answer = message("a1", "assistant", "first");
+            answer.artifacts = vec![page("<p>kept</p>")];
+            chat("c1", vec![message("u1", "user", "hi"), answer])
+        };
+        type Told = Rc<RefCell<Vec<(String, String)>>>;
+        let listen = |store: &Entity<ChatStore>, cx: &mut TestAppContext| -> Told {
+            let told: Told = Rc::default();
+            let into = told.clone();
             cx.update(|cx| {
-                cx.subscribe(&store, move |_, e: &ChatStoreEvent, _| {
+                cx.subscribe(store, move |_, e: &ChatStoreEvent, _| {
                     if let ChatStoreEvent::ArtifactCompleted { message_id, key } = e {
-                        told.borrow_mut().push((message_id.clone(), key.clone()));
+                        into.borrow_mut().push((message_id.clone(), key.clone()));
                     }
                 })
                 .detach()
             });
-        }
+            told
+        };
         let frame = |id: &str, artifacts: Vec<ArtifactDto>| {
             with_artifacts(blocks("c1", id, vec![text_block("Tide")]), artifacts)
         };
-        let told_ids = |told: &Rc<RefCell<Vec<(String, String)>>>| {
+        let ids = |told: &Told| {
             told.borrow()
                 .iter()
                 .map(|(id, _)| id.clone())
@@ -5621,34 +5601,44 @@ mod tests {
 
         // Heard mid-way with a picture: not news. Its first page is, though
         // the count is still one; a page growing CSS is not.
+        daemon.returns::<methods::ChatsGet>(with_page());
+        let (store, _) = open(&daemon, "c1", cx);
+        let told = listen(&store, cx);
         store.update(cx, |s, cx| {
             s.on_event(&frame("a9", vec![svg("<svg/>")]), cx);
             s.on_event(&frame("a9", vec![page("<p>p</p>")]), cx);
             s.on_event(&frame("a9", vec![page("<style>p{}</style><p>p</p>")]), cx);
         });
-        assert_eq!(told_ids(&told), ["a9"]);
+        assert_eq!(ids(&told), ["a9"]);
 
-        // Continue Response on an answer with a page: that page is not news,
-        // and it stays listed while the answer goes on; a new one is.
+        // Continue Response, in a chat with nothing else running: the
+        // request goes out and the answer goes on from the page it has,
+        // which stays listed; that page is not news, a new one is.
+        daemon.returns::<methods::ChatsGet>(with_page());
+        let (store, _) = open(&daemon, "c1", cx);
+        let told = listen(&store, cx);
         daemon.returns::<methods::TurnsContinue>(SendTurnAccepted {
             chat_id: "c1".into(),
             user_message_id: "u1".into(),
             assistant_message_id: "a1".into(),
         });
         store.update(cx, |s, cx| s.continue_response("a1", cx));
-        assert!(
-            store.read_with(cx, |s, _| s
-                .artifacts()
-                .iter()
-                .any(|a| a.artifact.content == "<p>kept</p>")),
-            "the page left the list while the answer went on"
-        );
         cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::TurnsContinue>().len(), 1);
+        store.read_with(cx, |s, _| {
+            assert!(s.live.as_ref().is_some_and(|l| l.message_id == "a1"));
+            assert!(
+                s.artifacts()
+                    .iter()
+                    .any(|a| a.artifact.content == "<p>kept</p>"),
+                "the page left the list while the answer went on"
+            );
+        });
         store.update(cx, |s, cx| {
             s.on_event(&turn_started("a1", &[]), cx);
             s.on_event(&frame("a1", vec![page("<p>kept</p>")]), cx);
         });
-        assert_eq!(told_ids(&told), ["a9"], "the page it already had was told");
+        assert!(ids(&told).is_empty(), "the page it already had was told");
         store.update(cx, |s, cx| {
             s.on_event(
                 &frame("a1", vec![page("<p>kept</p>"), page("<p>more</p>")]),
@@ -5656,7 +5646,7 @@ mod tests {
             );
             s.on_event(&completed_turn("a1"), cx);
         });
-        assert_eq!(told_ids(&told), ["a9", "a1"]);
+        assert_eq!(ids(&told), ["a1"]);
         cx.run_until_parked();
 
         // A regenerate under the same id (Direct, Hermes): its first page is
@@ -5668,12 +5658,13 @@ mod tests {
         });
         store.update(cx, |s, cx| s.regenerate("a1", None, cx));
         cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::TurnsRegenerate>().len(), 1);
         store.update(cx, |s, cx| {
             s.on_event(&turn_started("a1", &["b1"]), cx);
             s.on_event(&frame("a1", vec![]), cx);
             s.on_event(&frame("a1", vec![page("<p>again</p>")]), cx);
         });
-        assert_eq!(told_ids(&told), ["a9", "a1", "a1"]);
+        assert_eq!(ids(&told), ["a1", "a1"]);
 
         // The comparison's other answer: listed after the first, in its
         // column's order, and told under its own key.
@@ -5776,6 +5767,50 @@ mod tests {
             [
                 ("a1".to_string(), "<p>column a</p>".to_string()),
                 ("b1".to_string(), "<p>column b</p>".to_string()),
+            ]
+        );
+
+        // Column b run again (made the chat's current answer first, as
+        // Regenerate on a column does): column a's page stays listed
+        // meanwhile, and the new answer's page takes column b's place.
+        let mut current = message("b1", "assistant", "second column");
+        current.artifacts = vec![page("<p>column b</p>")];
+        current.versions = vec![ChatMessageVersionDto {
+            artifacts: vec![page("<p>column a</p>")],
+            ..column_version("a1", 0, "m")
+        }];
+        current.comparison = vec![slot(0, &["a1"]), slot(1, &["b1"])];
+        current.sibling_ids = vec!["a1".into(), "b1".into()];
+        daemon.returns::<methods::ChatsGet>(chat("c1", vec![message("u1", "user", "hi"), current]));
+        let (store, _) = open(&daemon, "c1", cx);
+        daemon.returns::<methods::TurnsRegenerate>(SendTurnAccepted {
+            chat_id: "c1".into(),
+            user_message_id: "u1".into(),
+            assistant_message_id: "b2".into(),
+        });
+        store.update(cx, |s, cx| s.regenerate("b1", None, cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            s.on_event(&turn_started("b2", &[]), cx);
+            s.on_event(
+                &with_artifacts(
+                    blocks("c1", "b2", vec![text_block("Again")]),
+                    vec![page("<p>column b again</p>")],
+                ),
+                cx,
+            );
+        });
+        let listed = store.read_with(cx, |s, _| {
+            s.artifacts()
+                .into_iter()
+                .map(|a| (a.key, a.artifact.content))
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(
+            listed,
+            [
+                ("a1".to_string(), "<p>column a</p>".to_string()),
+                ("b2".to_string(), "<p>column b again</p>".to_string()),
             ]
         );
     }
