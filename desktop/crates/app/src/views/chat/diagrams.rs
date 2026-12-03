@@ -97,6 +97,29 @@ struct CodeData {
     at: usize,
 }
 
+/// The code of each fenced block in `markdown`, as the chat's text views
+/// parse it: the same mdast `Code` values [`ChatCodePlugin`] hands Preview,
+/// read with the options `TextView` parses with (GFM, with math).
+pub fn fenced_codes(markdown: &str) -> Vec<String> {
+    let mut options = markdown::ParseOptions::gfm();
+    options.constructs.math_text = true;
+    options.constructs.math_flow = true;
+    let Ok(root) = markdown::to_mdast(markdown, &options) else {
+        return vec![];
+    };
+    fn collect(node: &mdast::Node, out: &mut Vec<String>) {
+        if let mdast::Node::Code(c) = node {
+            out.push(c.value.clone());
+        }
+        for child in node.children().into_iter().flatten() {
+            collect(child, out);
+        }
+    }
+    let mut out = vec![];
+    collect(&root, &mut out);
+    out
+}
+
 /// Whether a fenced block's source ends with its closing fence.
 pub fn fence_closed(source: &str) -> bool {
     let mut lines = source.trim_end_matches(['\n', '\r']).lines();

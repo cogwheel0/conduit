@@ -22,8 +22,10 @@ use crate::stores::Stores;
 use crate::stores::chat::{ChatStore, ChatStoreEvent, ShownArtifact};
 use crate::stores::layout::LayoutStore;
 use crate::stores::settings::SettingsStore;
+use crate::views::chat::diagrams::fenced_codes;
 use crate::views::chat::inline_web::{InlineWebView, inline_web_fill};
 use crate::views::chat::preview::{self, PreviewKind, PreviewTheme};
+use crate::views::chat::rows::drawn_texts;
 
 /// What the pane shows, ready to draw and act on.
 struct Shown {
@@ -61,16 +63,17 @@ pub struct SidePane {
     entries: Option<(EntriesKey, Rc<Vec<ShownArtifact>>)>,
     /// The page's document, by what it was made from.
     document: Option<(u64, Rc<String>)>,
+    /// Whether the block shown alone is still on screen, as last asked.
+    block_checked: Option<(((u64, u64), String, String), bool)>,
     /// The page, while the pane is drawn.
     web: Option<Rc<InlineWebView>>,
     /// The document it holds (a hash): it loads again only when this
     /// changes.
     loaded: Option<u64>,
     copied: bool,
-    save_failed: bool,
-    /// Bumped by each Save… and each change of what is shown: a save's
-    /// result tells only the round it began in.
-    save_round: u64,
+    /// What a Save… that failed saved (kind and text): said while the
+    /// pane shows that very thing.
+    save_failed: Option<(PreviewKind, String)>,
     /// The leading edge is being dragged.
     resizing: bool,
     _reset: Option<Task<()>>,
@@ -105,11 +108,11 @@ impl SidePane {
             selection: Selection::default(),
             entries: None,
             document: None,
+            block_checked: None,
             web: None,
             loaded: None,
             copied: false,
-            save_failed: false,
-            save_round: 0,
+            save_failed: None,
             resizing: false,
             _reset: None,
             _subscriptions: subscriptions,
@@ -124,8 +127,7 @@ impl SidePane {
             return;
         }
         self.release();
-        self.save_round += 1;
-        self.save_failed = false;
+        self.save_failed = None;
         self._chat_events = chat
             .as_ref()
             .map(|store| {
@@ -174,8 +176,7 @@ impl SidePane {
         }
         let entries = self.entries(cx);
         self.selection.show_newest_of(&entries, key);
-        self.save_round += 1;
-        self.save_failed = false;
+        self.save_failed = None;
         self.layout
             .update(cx, |l, cx| l.set_side_pane_open(true, cx));
         cx.notify();
@@ -203,8 +204,7 @@ impl SidePane {
                 code: code.to_string(),
             },
         );
-        self.save_round += 1;
-        self.save_failed = false;
+        self.save_failed = None;
         self.layout
             .update(cx, |l, cx| l.set_side_pane_open(true, cx));
         cx.notify();
@@ -269,8 +269,7 @@ impl SidePane {
 
     fn step(&mut self, by: isize, cx: &mut Context<Self>) {
         self.selection.step(by);
-        self.save_round += 1;
-        self.save_failed = false;
+        self.save_failed = None;
         cx.notify();
     }
 
@@ -299,27 +298,40 @@ impl SidePane {
     fn save(&mut self, shown: &Shown, cx: &mut Context<Self>) {
         let stem = self.chat_title(cx).unwrap_or_else(|| shown.title.clone());
         let this = cx.entity().downgrade();
-        self.save_round += 1;
-        let round = self.save_round;
+        let saved = (shown.kind, shown.code.clone());
         preview::save_code(
             shown.kind,
             &stem,
             shown.code.clone(),
             move |failed, cx| {
-                this.update(cx, |s, cx| s.save_finished(round, failed, cx))
+                this.update(cx, |s, cx| s.save_finished(saved, failed, cx))
                     .ok();
             },
             cx,
         );
     }
 
-    /// The save begun in `round` ended: its failure is said only while the
-    /// pane still shows what it saved.
-    fn save_finished(&mut self, round: u64, failed: bool, cx: &mut Context<Self>) {
-        if round == self.save_round {
-            self.save_failed = failed;
-            cx.notify();
+    /// A save of `saved` ended: told only if the pane still shows that very
+    /// thing as it answers, whatever changed meanwhile (another page chosen
+    /// or arriving, another version shown).
+    fn save_finished(
+        &mut self,
+        saved: (PreviewKind, String),
+        failed: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.shows(&saved, cx) {
+            return;
         }
+        self.save_failed = failed.then_some(saved);
+        cx.notify();
+    }
+
+    /// Whether the pane shows `what` (kind and text) now.
+    fn shows(&mut self, what: &(PreviewKind, String), cx: &App) -> bool {
+        let entries = self.entries(cx);
+        self.shown(&entries, cx)
+            .is_some_and(|s| s.kind == what.0 && s.code == what.1)
     }
 
     /// Open in Window: the page moves to a Preview window of its own.
@@ -409,13 +421,20 @@ impl SidePane {
         let m = t.metrics;
         let l10n = cx.l10n().clone();
         let entries = self.entries(cx);
-        if let Some(store) = &self.chat {
+        if let Some(store) = self.chat.clone() {
             let store = store.read(cx);
+            let checked = &mut self.block_checked;
             self.selection.sync(&entries, |b| {
-                let code = b.code.trim();
-                store
-                    .shown_text(&b.key)
-                    .is_some_and(|text| !code.is_empty() && text.contains(code))
+                // Asked again only when the chat changed.
+                let at = (store.revisions(), b.key.clone(), b.code.clone());
+                match checked {
+                    Some((when, on)) if *when == at => *on,
+                    _ => {
+                        let on = block_on_screen(store, b);
+                        *checked = Some((at, on));
+                        on
+                    }
+                }
             });
         }
         let shown = self.shown(&entries, cx).map(Rc::new);
@@ -527,7 +546,7 @@ impl SidePane {
                     .on_click(Rc::new(move |_, _, cx| {
                         let document =
                             preview::preview_document(for_browser.kind, &for_browser.code, &theme);
-                        preview::open_in_browser(&for_browser.title, &document, cx)
+                        preview::open_in_browser(&for_browser.title, &document, cx);
                     })),
                 )
                 .child(
@@ -594,7 +613,11 @@ impl SidePane {
             self.drop_page();
         }
 
-        let save_failed = self.save_failed.then(|| {
+        let failed_here = matches!(
+            (&self.save_failed, &shown),
+            (Some((kind, code)), Some(s)) if *kind == s.kind && *code == s.code
+        );
+        let save_failed = failed_here.then(|| {
             div()
                 .id("side-pane-save-failed")
                 .role(Role::Status)
@@ -678,6 +701,31 @@ impl SidePane {
             .children(tracker)
             .into_any_element()
     }
+}
+
+/// Whether a row still shows block `b`: one of the texts it hands its text
+/// views under `b`'s key ([`drawn_texts`]) holds a fenced block with this
+/// very code, as the text view parses it ([`fenced_codes`]). Another
+/// version, an edit or a deletion takes it away; a user message's block,
+/// a merged response's, a comparison column's and one inside a list or a
+/// quote stay.
+fn block_on_screen(store: &ChatStore, b: &Block) -> bool {
+    let base = b.key.strip_prefix("user-").unwrap_or(&b.key);
+    let row = store.row_for_key(base).or_else(|| {
+        // A comparison column's answer: the row whose columns show it.
+        store.rows().iter().copied().find(|row| {
+            store
+                .item(*row)
+                .is_some_and(|item| item.columns.iter().any(|c| c.answer_id == base))
+        })
+    });
+    let Some(item) = row.and_then(|row| store.item(row)) else {
+        return false;
+    };
+    drawn_texts(&item)
+        .into_iter()
+        .filter(|(key, _)| *key == b.key)
+        .any(|(_, markdown)| fenced_codes(&markdown).iter().any(|code| *code == b.code))
 }
 
 /// The colours `shown`'s page is drawn in.
@@ -949,62 +997,159 @@ mod tests {
         assert_eq!(width(vcx), 520., "still resizing after mouse-up");
     }
 
-    /// A diagram shown on its own goes when its answer shows another
-    /// version: the pane never keeps code that is no longer on screen.
+    const LIST: &str = "- Steps:\n\n  ```mermaid\n  graph TD;\n    Low-->High\n  ```\n";
+    const QUOTE: &str = "> ```mermaid\n> graph TD;\n>   Ebb-->Flood\n> ```\n";
+    const MERGED: &str = "Both agree:\n\n```mermaid\ngraph TD;\n  Neap-->Spring\n```\n";
+    const MINE: &str = "Please draw:\n\n```mermaid\ngraph TD;\n  Slack-->Surge\n```\n";
+
+    /// A chat whose answer `a1` shows `answer` (its text block), keeps an
+    /// older version `a0` showing `older`, and has a merged response; and
+    /// whose question `u1` holds a block of its own.
+    fn tides(answer: &str, older: &str) -> ChatResult {
+        let text = |md: &str| serde_json::json!([{"kind": "text", "markdown": md}]);
+        detail(
+            "c1",
+            serde_json::json!({}),
+            serde_json::json!([
+                {"id": "u1", "role": "user", "content": MINE, "timestampMs": 1},
+                {"id": "a1", "role": "assistant", "timestampMs": 2, "content": answer,
+                 "blocks": text(answer), "merged": MERGED,
+                 "versions": [{"id": "a0", "timestampMs": 1, "content": older,
+                               "blocks": text(older)}]},
+            ]),
+        )
+    }
+
+    /// A block shown on its own stays while its row shows it, wherever the
+    /// row draws it (an answer's text inside a list or a quote, a merged
+    /// response, your own message), and goes when the row stops showing it:
+    /// another version, an edit, the message deleted.
     #[gpui_kit::test]
-    fn a_block_shown_alone_goes_with_the_version_it_came_from(cx: &mut TestAppContext) {
+    fn a_block_shown_alone_stays_while_its_row_shows_it(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         let b = bench(&daemon, cx);
-        let store = chat_store_of(
-            &daemon,
-            "c1",
-            detail(
-                "c1",
-                serde_json::json!({}),
-                serde_json::json!([
-                    {"id": "u1", "role": "user", "content": "Draw it", "timestampMs": 1},
-                    {"id": "a1", "role": "assistant", "timestampMs": 2,
-                     "content": "```mermaid\ngraph TD; Low-->High\n```",
-                     "versions": [{"id": "a0", "timestampMs": 1,
-                                   "content": "```mermaid\ngraph TD; Ebb-->Flood\n```"}]},
-                ]),
-            ),
-            cx,
-        );
+        let answer = format!("{LIST}\n{QUOTE}");
+        let extended = LIST.replace("Low-->High", "Low-->High\n    High-->Low");
+        let store = chat_store_of(&daemon, "c1", tides(&answer, &extended), cx);
         b.pane.update(cx, |p, cx| p.bind(Some(store.clone()), cx));
         let vcx = window(&b.pane, cx);
-        b.pane.update(vcx, |p, cx| {
-            p.show_block("a1", "mermaid", "graph TD; Low-->High", cx)
-        });
-        vcx.run_until_parked();
         let showing =
             |vcx: &mut VisualTestContext| b.pane.read_with(vcx, |p, _| p.selection.showing());
-        assert!(
-            matches!(showing(vcx), Showing::Block(_)),
-            "{:?}",
-            showing(vcx)
-        );
+        let stays = |key: &str, code: &str, vcx: &mut VisualTestContext| {
+            b.pane
+                .update(vcx, |p, cx| p.show_block(key, "mermaid", code, cx));
+            vcx.run_until_parked();
+            assert!(
+                matches!(showing(vcx), Showing::Block(ref b) if b.code == code),
+                "{key}: {:?}",
+                showing(vcx)
+            );
+        };
+        stays("a1", "graph TD;\n  Low-->High", vcx);
+        stays("a1", "graph TD;\n  Ebb-->Flood", vcx);
+        stays("a1", "graph TD;\n  Neap-->Spring", vcx);
+        stays("user-u1", "graph TD;\n  Slack-->Surge", vcx);
+
+        // Another version of the answer, its diagram only extended (an edge
+        // added): the block it showed is not on screen any more, so it goes.
+        stays("a1", "graph TD;\n  Low-->High", vcx);
         store.update(vcx, |s, cx| s.show_version("a1", 0, cx));
+        vcx.run_until_parked();
+        assert_eq!(showing(vcx), Showing::Nothing);
+        store.update(vcx, |s, cx| s.show_version("a1", 1, cx));
+
+        // An edit that changes the block: it goes.
+        stays("a1", "graph TD;\n  Ebb-->Flood", vcx);
+        let edited = answer.replace("Ebb-->Flood", "Ebb-->Slack");
+        daemon.returns::<methods::ChatsGet>(tides(&edited, "No diagram."));
+        store.update(vcx, |s, cx| s.fetch(cx));
+        vcx.run_until_parked();
+        assert_eq!(showing(vcx), Showing::Nothing);
+
+        // The message deleted: its block goes.
+        stays("user-u1", "graph TD;\n  Slack-->Surge", vcx);
+        daemon.returns::<methods::ChatsGet>(detail(
+            "c1",
+            serde_json::json!({}),
+            serde_json::json!([]),
+        ));
+        store.update(vcx, |s, cx| s.fetch(cx));
         vcx.run_until_parked();
         assert_eq!(showing(vcx), Showing::Nothing);
     }
 
-    /// A save's result tells only the save it came from: one that ends
-    /// after the pane moved on to another page says nothing over it.
+    /// A chat whose answer `a1` shows page `shown`, keeps an older version
+    /// with page `older`.
+    fn paged(shown: &str, older: &str) -> ChatResult {
+        let page = |c: &str| serde_json::json!([{"kind": "html", "content": c}]);
+        detail(
+            "c1",
+            serde_json::json!({}),
+            serde_json::json!([
+                {"id": "u1", "role": "user", "content": "Make it", "timestampMs": 1},
+                {"id": "a1", "role": "assistant", "timestampMs": 2, "content": "Page",
+                 "artifacts": page(shown),
+                 "versions": [{"id": "a0", "timestampMs": 1, "content": "Older",
+                               "artifacts": page(older)}]},
+            ]),
+        )
+    }
+
+    fn save_failed(pane: &Entity<SidePane>, vcx: &mut VisualTestContext) -> bool {
+        pane.read_with(vcx, |p, _| p.save_failed.is_some())
+    }
+
+    /// A save's result is told only while the pane shows the very thing
+    /// saved, as the save answers: not once another page arrived and was
+    /// chosen while drawing (Detect Artifacts off, so nothing else moved the
+    /// pane on), nor once another version of the answer is shown.
     #[gpui_kit::test]
-    fn a_save_result_tells_only_its_own_page(cx: &mut TestAppContext) {
+    fn a_save_result_tells_only_what_is_still_shown(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         let b = bench(&daemon, cx);
-        let round = b.pane.update(cx, |p, _| {
-            p.save_round += 1;
-            p.save_round
+        b.settings.update(cx, |s, cx| {
+            s.set_desktop(|d| d.detect_artifacts = false, cx)
         });
-        b.pane.update(cx, |p, cx| p.step(1, cx));
-        b.pane.update(cx, |p, cx| p.save_finished(round, true, cx));
-        assert!(!b.pane.read_with(cx, |p, _| p.save_failed));
-        let round = b.pane.read_with(cx, |p, _| p.save_round);
-        b.pane.update(cx, |p, cx| p.save_finished(round, true, cx));
-        assert!(b.pane.read_with(cx, |p, _| p.save_failed));
+        let store = chat_store_of(&daemon, "c1", paged("<p>one</p>", "<p>zero</p>"), cx);
+        let versioned = chat_store_of(&daemon, "c1", paged("<p>one</p>", "<p>zero</p>"), cx);
+        b.pane.update(cx, |p, cx| p.bind(Some(store.clone()), cx));
+        let vcx = window(&b.pane, cx);
+        let saved = |code: &str| (PreviewKind::Html, code.to_string());
+
+        // Another answer brings a page; drawing chooses it.
+        store.update(vcx, |s, cx| {
+            s.on_event(
+                &Event::TurnBlocks(TurnBlocks {
+                    chat_id: "c1".into(),
+                    message_id: "a2".into(),
+                    blocks: vec![],
+                    artifacts: vec![ArtifactDto {
+                        kind: ArtifactKindDto::Html,
+                        content: "<p>two</p>".into(),
+                    }],
+                    tasks: None,
+                }),
+                cx,
+            )
+        });
+        vcx.run_until_parked();
+        b.pane
+            .update(vcx, |p, cx| p.save_finished(saved("<p>one</p>"), true, cx));
+        assert!(!save_failed(&b.pane, vcx), "told over another page");
+        b.pane
+            .update(vcx, |p, cx| p.save_finished(saved("<p>two</p>"), true, cx));
+        assert!(save_failed(&b.pane, vcx));
+
+        // Another version shown: the save of the page it replaced says
+        // nothing.
+        b.pane
+            .update(vcx, |p, cx| p.bind(Some(versioned.clone()), cx));
+        vcx.run_until_parked();
+        versioned.update(vcx, |s, cx| s.show_version("a1", 0, cx));
+        vcx.run_until_parked();
+        b.pane
+            .update(vcx, |p, cx| p.save_finished(saved("<p>one</p>"), true, cx));
+        assert!(!save_failed(&b.pane, vcx), "told over another version");
     }
 
     /// Open in Window and Open in Browser draw a page in the colours the

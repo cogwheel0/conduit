@@ -48,7 +48,7 @@ impl Selection {
     /// the place or its last. A block shown on its own stays only while
     /// `on_screen` says its row still shows it (another version shown, an
     /// edit or a deletion takes it away).
-    pub fn sync(&mut self, entries: &[ShownArtifact], on_screen: impl Fn(&Block) -> bool) {
+    pub fn sync(&mut self, entries: &[ShownArtifact], mut on_screen: impl FnMut(&Block) -> bool) {
         let len = entries.len();
         if len > self.len {
             self.index = len - 1;
