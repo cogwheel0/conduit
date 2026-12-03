@@ -104,6 +104,7 @@
       case .empty:
         // Pull to refresh still works on the empty list.
         List {}
+          .listStyle(.plain)
           .scrollContentBackground(.hidden)
           .overlay { empty }
           .refreshable { await model.refresh() }
@@ -143,15 +144,19 @@
       List {
         ForEach(model.chats ?? [], id: \.id) { chat in
           row(chat)
-            .listRowBackground(palette.color(.card))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
             .task(id: chat.id) { await model.rowAppeared(chat.id) }
         }
         if model.loadingMore {
           ProgressView()
             .frame(maxWidth: .infinity)
             .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         }
       }
+      // Flat, as the app's own chat lists are: no card and no separators.
+      .listStyle(.plain)
       .scrollContentBackground(.hidden)
       .refreshable { await model.refresh() }
     }
