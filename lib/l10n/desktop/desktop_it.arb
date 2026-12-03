@@ -2162,5 +2162,9 @@
   "desktopHermesQueueRemoveStarted": "Quel messaggio era già partito, quindi Hermes lo ha fermato.",
   "desktopHermesQueueRemoveGone": "Quel messaggio non era più in coda.",
   "desktopHermesQueueRemoveUnknown": "Hermes non ha risposto, quindi il messaggio potrebbe non essere stato rimosso. La coda mostra ciò che ha il gateway.",
-  "desktopHermesQueueNoLongerQueued": "Non è più in coda. Salvando, le tue parole vanno nella casella del messaggio."
+  "desktopHermesQueueNoLongerQueued": "Non è più in coda. Salvando, le tue parole vanno nella casella del messaggio.",
+  "desktopRunCode": "Esegui",
+  "desktopRunCodeFailed": "Impossibile eseguire questo codice.",
+  "desktopRunCodeOutcomeUnknown": "La connessione si è interrotta, quindi non si sa se questo codice è stato eseguito.",
+  "desktopRunCodeOutputCut": "Parte dell’output era troppo lunga per essere mostrata."
 }

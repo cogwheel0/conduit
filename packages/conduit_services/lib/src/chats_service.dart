@@ -86,6 +86,12 @@ import 'package:conduit_core/features/hermes/services/hermes_session_provenance.
     show isNativeHermesConversation;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesTransport;
+import 'package:conduit_core/features/chat/services/code_execution.dart'
+    show
+        CodeRunOutput,
+        chatRunsCode,
+        codeExecutionAvailableProvider,
+        runCodeOnServer;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
@@ -95,6 +101,7 @@ import 'chat_settings_service.dart';
 import 'event_bus.dart';
 import 'message_blocks.dart';
 import 'queued_completions_service.dart';
+import 'server_rules.dart';
 import 'settled.dart';
 import 'shared_link_chats.dart';
 import 'temporary_chats.dart';
@@ -607,6 +614,8 @@ final class ChatsService {
         ),
         messages: _messages(conversation.messages, conversation: conversation),
         readOnly: true,
+        // Open WebUI's shared page offers Run as a chat does.
+        abilities: ChatAbilities(runCode: chatRunsCode(conversation)),
         sharedLink: SharedLinkChatDto(
           url: shared.url,
           canClone: shared.canClone,
@@ -811,6 +820,10 @@ final class ChatsService {
         stopAnswer: offered.stopAnswer,
         hermesWork: hermesWork,
         hermesContext: hermesContext,
+        runCode: chatRunsCode(
+          conversation,
+          temporary: temporary || isTemporaryChat(conversation.id),
+        ),
       );
     } on Object catch (error) {
       DebugLogger.error(
@@ -823,6 +836,112 @@ final class ChatsService {
         hermesContext: hermesContext,
       );
     }
+  }
+
+  /// Run on a code block of [RunCode.chatId]: its code, as shown, runs once
+  /// on the Open WebUI server's own engine (`chats.runCode`).
+  ///
+  /// Refused (`capability.unsupported`) unless the chat is an Open WebUI
+  /// chat ([chatRunsCode]) and its server runs code
+  /// ([codeExecutionAvailableProvider], the rule `capabilities.codeExecution`
+  /// follows). Sent only with the sign-in in charge when it was asked; an
+  /// answer that comes back once another account is in charge is refused
+  /// (`auth.sessionExpired`, `reason: account`), never shown. A connection
+  /// lost, or no answer at all, is `net.connectionFailed` with
+  /// `outcome: unknown`: the code may have run.
+  Future<CodeRunResult> runCode(RunCode request) async {
+    final account = AccountScope.capture(_container);
+    final api = _container.read(apiServiceProvider);
+    final auth = api?.captureAuthSnapshot();
+    final chatId = request.chatId;
+    final Conversation? conversation;
+    var temporary = false;
+    if (mutations.isSharedLinkChatId(chatId)) {
+      conversation = _sharedLinks.read(chatId)?.conversation;
+    } else if (_temporary.contains(chatId)) {
+      temporary = true;
+      final now = DateTime.now();
+      conversation = Conversation(
+        id: chatId,
+        title: '',
+        createdAt: now,
+        updatedAt: now,
+        messages: _temporary.transcript(chatId),
+      );
+    } else if (hermesSessionOf(chatId) != null) {
+      conversation = null;
+    } else {
+      conversation = await _loadFor(account, chatId);
+    }
+    final offered = await readServerRule(
+      _container,
+      () => _container.read(codeExecutionAvailableProvider),
+      stale: (offered) => !offered,
+    );
+    account.require('running the code');
+    if (api == null ||
+        auth == null ||
+        !offered ||
+        !chatRunsCode(conversation, temporary: temporary)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.unsupported,
+        debugMessage: 'this chat\'s server does not run code',
+      );
+    }
+    final CodeRunOutput output;
+    try {
+      output = await runCodeOnServer(api, request.code, auth: auth);
+    } on DioException catch (error) {
+      account.require('showing the run');
+      throw _runCodeError(error);
+    }
+    account.require('showing the run');
+    return CodeRunResult(
+      stdout: output.stdout,
+      stderr: output.stderr,
+      result: output.result,
+      images: output.images,
+      truncated: output.truncated,
+    );
+  }
+
+  /// What a failed run says. The server refusing because its settings
+  /// changed (code execution off, another engine) reads them again, so the
+  /// offer follows.
+  RpcError _runCodeError(DioException error) {
+    final status = error.response?.statusCode;
+    if (status == 400 || status == 403) {
+      unawaited(
+        _container
+            .read(backendConfigProvider.notifier)
+            .refresh()
+            .catchError((Object _) {}),
+      );
+    }
+    if (status != null) {
+      return RpcError(
+        code: status == 401
+            ? ConduitErrorCodes.sessionExpired
+            : ConduitErrorCodes.serverError,
+        args: <String, String>{'status': '$status'},
+        debugMessage: error.message,
+      );
+    }
+    return switch (error.type) {
+      // A request held back for another sign-in never went out.
+      DioExceptionType.cancel => const RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        args: <String, String>{'reason': 'account'},
+        debugMessage: 'the sign-in changed before the code was sent',
+      ),
+      // No answer came back. A connection reset after the code went out
+      // reads as a connection error too, so it may have run.
+      _ => RpcError(
+        code: ConduitErrorCodes.connectionFailed,
+        args: const <String, String>{'outcome': 'unknown'},
+        debugMessage: error.message,
+      ),
+    };
   }
 
   /// Full-text search over titles and message bodies.

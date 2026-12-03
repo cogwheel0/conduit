@@ -20,8 +20,8 @@ use gpui_kit::component::highlighter::{LanguageRegistry, SyntaxHighlighter};
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, ClipboardItem, ElementId, Entity, FontWeight, HighlightStyle, Hsla, RenderImage, Rgba,
-    Role, SharedString, StyledText, Window, div, img, px, relative,
+    AnyElement, App, ClipboardItem, ElementId, Entity, FontWeight, HighlightStyle, Hsla,
+    RenderImage, Rgba, Role, SharedString, StyledText, Window, div, img, px, relative,
 };
 
 use crate::assets::{IconName, icon};
@@ -406,6 +406,13 @@ fn shows_preview(lang: Option<&str>, has_handler: bool) -> bool {
     has_handler && lang.is_some_and(previewable)
 }
 
+/// A code block's Run, in its header: its label, and what a press does
+/// (none while it runs: shown, not pressable).
+pub struct RunButton {
+    pub label: SharedString,
+    pub on_click: Option<ClickHandler>,
+}
+
 /// A fenced code block: header with the language and Copy (plus Preview for
 /// previewable languages, when it has a handler), then the highlighted code.
 #[derive(IntoElement)]
@@ -413,6 +420,9 @@ pub struct CodeBlock {
     code: SharedString,
     lang: Option<String>,
     on_preview: Option<ClickHandler>,
+    run: Option<RunButton>,
+    /// Drawn under the code, inside the block (a run's output).
+    footer: Option<AnyElement>,
     /// Starts folded to its header (Always Collapse Code Blocks).
     collapsed: bool,
     /// What the reader's fold choice is kept under: the block in its
@@ -426,9 +436,21 @@ impl CodeBlock {
             code: code.into(),
             lang: None,
             on_preview: None,
+            run: None,
+            footer: None,
             collapsed: false,
             fold_key: None,
         }
+    }
+    /// Run in the header (a Python block whose chat's server runs code).
+    pub fn run(mut self, run: RunButton) -> Self {
+        self.run = Some(run);
+        self
+    }
+    /// Something drawn under the code, inside the block.
+    pub fn footer(mut self, footer: impl IntoElement) -> Self {
+        self.footer = Some(footer.into_any_element());
+        self
     }
     /// Keeps the fold choice under `key` (the block in its message) rather
     /// than under the code, which a streamed block grows.
@@ -577,6 +599,18 @@ impl RenderOnce for CodeBlock {
                             .text_color(header_fg)
                             .child(SharedString::from(language_name(&lang))),
                     )
+                    .when_some(self.run, |d, run| {
+                        let button =
+                            header_button(format!("{id}-run"), run.label, IconName::Play, true);
+                        d.child(match run.on_click {
+                            Some(h) => button
+                                .on_click(move |ev, w, cx| h(ev, w, cx))
+                                .keyboard_control(Ring::Outset(5.), window, cx)
+                                .into_any_element(),
+                            // Running: says so, and takes no press.
+                            None => button.cursor_default().opacity(0.6).into_any_element(),
+                        })
+                    })
                     .when(preview, |d| {
                         d.child(
                             header_button(
@@ -626,6 +660,14 @@ impl RenderOnce for CodeBlock {
                         .flex()
                         .flex_col()
                         .children(code_lines(&self.code, &styles)),
+                )
+            })
+            .when_some(self.footer, |d, footer| {
+                d.child(
+                    div()
+                        .border_t_1()
+                        .border_color(with_alpha(r.border, 0.8))
+                        .child(footer),
                 )
             })
     }

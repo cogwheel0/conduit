@@ -2162,5 +2162,9 @@
   "desktopHermesQueueRemoveStarted": "그 메시지가 이미 시작되어 Hermes가 중지했습니다.",
   "desktopHermesQueueRemoveGone": "그 메시지는 더 이상 대기열에 없었습니다.",
   "desktopHermesQueueRemoveUnknown": "Hermes가 응답하지 않아 메시지가 제거되지 않았을 수 있습니다. 대기열에는 게이트웨이에 있는 내용이 표시됩니다.",
-  "desktopHermesQueueNoLongerQueued": "더 이상 대기열에 없습니다. 저장하면 입력한 내용이 메시지 입력란에 들어갑니다."
+  "desktopHermesQueueNoLongerQueued": "더 이상 대기열에 없습니다. 저장하면 입력한 내용이 메시지 입력란에 들어갑니다.",
+  "desktopRunCode": "실행",
+  "desktopRunCodeFailed": "이 코드를 실행할 수 없습니다.",
+  "desktopRunCodeOutcomeUnknown": "연결이 끊겨 이 코드가 실행되었는지 알 수 없습니다.",
+  "desktopRunCodeOutputCut": "출력의 일부가 너무 길어 표시할 수 없습니다."
 }

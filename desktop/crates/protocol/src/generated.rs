@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.92.0";
+pub const PROTOCOL_VERSION: &str = "1.94.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -2712,6 +2712,11 @@ pub struct Capabilities {
     pub memories: bool,
     #[serde(default)]
     pub code_interpreter: bool,
+    /// The server runs a code block when asked (Run on a Python block of an
+    /// Open WebUI chat, `chats.runCode`): code execution on, its engine
+    /// the server's own.
+    #[serde(default)]
+    pub code_execution: bool,
     #[serde(default)]
     pub image_generation: bool,
     #[serde(default)]
@@ -4427,6 +4432,44 @@ pub struct ChatAbilities {
     /// `chat.continue_response`, never a coding agent's.
     #[serde(default)]
     pub continue_response: bool,
+    /// Run on its Python code blocks, when `capabilities.codeExecution`
+    /// says the server runs them: an Open WebUI chat (never a Direct,
+    /// LibreChat or Hermes session's chat).
+    #[serde(default)]
+    pub run_code: bool,
+}
+
+/// Params for `chats.runCode`: a code block of `chatId` to run on the
+/// server, as it is shown.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunCode {
+    pub chat_id: String,
+    pub code: String,
+}
+
+/// Reply to `chats.runCode`: what the run printed and returned, as plain
+/// text (terminal colour codes taken out), and the pictures it drew.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CodeRunResult {
+    /// What the code printed.
+    #[serde(default)]
+    pub stdout: String,
+    /// Its errors: a traceback, or the server's own note (a run that went
+    /// past the server's time limit says so here).
+    #[serde(default)]
+    pub stderr: String,
+    /// The value of the last line, as text.
+    #[serde(default)]
+    pub result: String,
+    /// Each picture it drew, PNG bytes in base64.
+    #[serde(default)]
+    pub images: Vec<String>,
+    /// Some of the output was left out (each text is kept to 100,000
+    /// characters, and at most 10 pictures of 16 MB together).
+    #[serde(default)]
+    pub truncated: bool,
 }
 
 /// What a queued answer is waiting for.
@@ -18100,6 +18143,20 @@ pub mod methods {
         type Result = super::ChatForked;
     }
 
+    /// Run on a Python code block of an Open WebUI chat: the code runs once
+    /// on the server's own engine and its output comes back. Gated on
+    /// `capabilities.codeExecution` and the chat's `abilities.runCode`.
+    ///
+    /// `chats.runCode`: RunCode -> CodeRunResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ChatsRunCode;
+
+    impl RpcMethod for ChatsRunCode {
+        const NAME: &'static str = "chats.runCode";
+        type Params = super::RunCode;
+        type Result = super::CodeRunResult;
+    }
+
     /// Deletes messages (with the answers to them), or counts what would go.
     ///
     /// `messages.delete`: DeleteMessages -> MessagesDeleted.
@@ -22555,6 +22612,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("ChatForked"),
     },
     MethodSpec {
+        name: "chats.runCode",
+        params: Some("RunCode"),
+        result: Some("CodeRunResult"),
+    },
+    MethodSpec {
         name: "messages.delete",
         params: Some("DeleteMessages"),
         result: Some("MessagesDeleted"),
@@ -25222,6 +25284,7 @@ pub mod conformance {
         "ChatTreeNode",
         "ChatUsageDto",
         "ChatsChanged",
+        "CodeRunResult",
         "ComparisonSlotDto",
         "ComposerInsertText",
         "ComposerMentionDto",
@@ -25594,6 +25657,7 @@ pub mod conformance {
         "ReviewerMode",
         "RouteRemap",
         "RpcError",
+        "RunCode",
         "SavedCredentialsResult",
         "SelectModel",
         "SendTurn",
@@ -25941,6 +26005,7 @@ pub mod conformance {
             "ChatTreeNode" => roundtrip::<super::ChatTreeNode>(json),
             "ChatUsageDto" => roundtrip::<super::ChatUsageDto>(json),
             "ChatsChanged" => roundtrip::<super::ChatsChanged>(json),
+            "CodeRunResult" => roundtrip::<super::CodeRunResult>(json),
             "ComparisonSlotDto" => roundtrip::<super::ComparisonSlotDto>(json),
             "ComposerInsertText" => roundtrip::<super::ComposerInsertText>(json),
             "ComposerMentionDto" => roundtrip::<super::ComposerMentionDto>(json),
@@ -26317,6 +26382,7 @@ pub mod conformance {
             "ReviewerMode" => roundtrip::<super::ReviewerMode>(json),
             "RouteRemap" => roundtrip::<super::RouteRemap>(json),
             "RpcError" => roundtrip::<crate::RpcError>(json),
+            "RunCode" => roundtrip::<super::RunCode>(json),
             "SavedCredentialsResult" => roundtrip::<super::SavedCredentialsResult>(json),
             "SelectModel" => roundtrip::<super::SelectModel>(json),
             "SendTurn" => roundtrip::<super::SendTurn>(json),

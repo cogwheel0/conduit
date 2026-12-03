@@ -112,6 +112,21 @@ session the way the web client does and saves what the server sent;
 (`chat.json` holds the saved chat). The desktop app's `--e2e offline`
 pass uses it to change the server while the app is closed.
 
+## The fake Jupyter server
+
+Open WebUI runs a code block (Run, `POST /api/v1/utils/code/execute`) only
+on a Jupyter server, which this tool does not install. `fake_jupyter.py`
+answers the part of Jupyter's kernels API that Open WebUI uses, with
+synthetic outputs chosen by what the code holds (`raise`: a traceback,
+`sleep`: no answer until Open WebUI's own time limit, `plot`: a small PNG,
+otherwise the `print("...")` text and a bare number as the result); nothing
+is run. It is not started by `owui.sh`: run it with the venv's python
+(`$VENV/bin/python -I fake_jupyter.py --port N [--token T]`), then set the
+server's code execution to the `jupyter` engine at that address (Admin
+Settings › Code Execution, or `POST /api/v1/configs/code_execution`). The
+setting lasts until the server restarts: `owui.sh start` brings back the
+default (the browser's Pyodide, which offers no Run in the desktop app).
+
 ## The fake Hermes server
 
 `fake_hermes.dart` serves the daemon tests' fake Hermes Agent API server

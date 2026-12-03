@@ -67,6 +67,9 @@ use gpui_kit::{
 use super::hermes_work::HermesWorkStore;
 use super::rpc::Rpc;
 
+mod code_runs;
+pub use code_runs::{CodeBlockAt, CodeRun};
+
 /// The events an open chat follows (`turn.*` scoped to its id;
 /// `chats.changed` and `turn.finished` are unscoped).
 pub const CHAT_EVENTS: &[&str] = &[
@@ -381,6 +384,9 @@ pub struct RowItem {
     pub held: bool,
     /// The answer is open for editing in place.
     pub editing: bool,
+    /// Counts the changes to its code blocks' runs (Run): a run starting
+    /// or ending draws the row again.
+    pub code_runs: u64,
 }
 
 /// A rating's save on its way ([`ChatStore::rating_save`]): done once the
@@ -845,6 +851,13 @@ pub struct ChatStore {
     /// The composer's switches and tools now, for a regenerate or an edit:
     /// the turn goes out with what the composer shows, as a send does.
     switches: Option<ReadSwitches>,
+    /// Code blocks run here (Run), each with the round it was started in:
+    /// on screen only, as Open WebUI's web client keeps them, and gone with
+    /// the store.
+    code_runs: HashMap<CodeBlockAt, (u64, CodeRun)>,
+    code_round: u64,
+    /// [`RowItem::code_runs`], by the answer (shown version) the runs are of.
+    code_run_revs: HashMap<String, u64>,
 }
 
 impl EventEmitter<ChatStoreEvent> for ChatStore {}
@@ -914,6 +927,9 @@ impl ChatStore {
             _queue: None,
             _hermes: hermes_seen,
             switches: None,
+            code_runs: HashMap::new(),
+            code_round: 0,
+            code_run_revs: HashMap::new(),
         };
         store.queue.chat_id = store.chat_id.clone();
         // Edits left open when this chat was last shown come back.
@@ -2179,6 +2195,11 @@ impl ChatStore {
                     queued: if assistant { m.queued.clone() } else { None },
                     held: !assistant && m.held,
                     editing: false,
+                    code_runs: if assistant {
+                        self.code_run_revs.get(shown_id).copied().unwrap_or(0)
+                    } else {
+                        0
+                    },
                 })
             }
             Row::Pending => {
@@ -3913,7 +3934,7 @@ mod tests {
         assert_eq!(columns[0].versions, ["a0", "a1"]);
     }
 
-    fn message(id: &str, role: &str, content: &str) -> ChatMessageDto {
+    pub(super) fn message(id: &str, role: &str, content: &str) -> ChatMessageDto {
         ChatMessageDto {
             sibling_ids: vec![],
             parent_id: None,
@@ -3952,7 +3973,7 @@ mod tests {
         }
     }
 
-    fn chat(id: &str, messages: Vec<ChatMessageDto>) -> ChatResult {
+    pub(super) fn chat(id: &str, messages: Vec<ChatMessageDto>) -> ChatResult {
         ChatResult {
             chat: Some(ChatDetail {
                 shared_link: None,
@@ -3994,9 +4015,9 @@ mod tests {
         })
     }
 
-    type Subscribed = Rc<RefCell<Vec<Option<String>>>>;
+    pub(super) type Subscribed = Rc<RefCell<Vec<Option<String>>>>;
 
-    fn open(
+    pub(super) fn open(
         daemon: &FakeDaemon,
         id: &str,
         cx: &mut TestAppContext,

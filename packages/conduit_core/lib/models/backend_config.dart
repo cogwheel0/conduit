@@ -119,6 +119,8 @@ class BackendConfig {
     this.enableUserWebhooks,
     this.enableCodeInterpreter,
     this.codeInterpreterEngine,
+    this.enableCodeExecution,
+    this.codeExecutionEngine,
     this.enableAutomations,
     this.enableCalendar,
     this.enableAudioInput,
@@ -185,6 +187,23 @@ class BackendConfig {
   /// run the code, which this app does not do. Null means unknown.
   final String? codeInterpreterEngine;
 
+  /// Mirrors `features.enable_code_execution`: whether a code block may be
+  /// run (Run). Reported only to a signed-in account; Open WebUI's own
+  /// client offers Run unless this is exactly false.
+  final bool? enableCodeExecution;
+
+  /// Mirrors `code.engine`, the engine Run uses, reported only to a
+  /// signed-in account with the `user` or `admin` role. The server runs
+  /// `jupyter` itself; with `pyodide` the browser runs the code, which this
+  /// app does not do. Null means unknown.
+  final String? codeExecutionEngine;
+
+  /// Whether the server runs a code block itself when asked (Run on a
+  /// Python block): code execution not turned off and its engine the
+  /// server's Jupyter, as `POST /api/v1/utils/code/execute` requires.
+  bool get runsCodeOnServer =>
+      enableCodeExecution != false && codeExecutionEngine == 'jupyter';
+
   /// Mirrors `features.enable_automations`, which the server reports only to a
   /// signed-in account. Null means the server did not say; Open WebUI's own
   /// client reads that as off, so callers treat only `true` as enabled.
@@ -248,6 +267,8 @@ class BackendConfig {
     bool? enableUserWebhooks,
     bool? enableCodeInterpreter,
     String? codeInterpreterEngine,
+    bool? enableCodeExecution,
+    String? codeExecutionEngine,
     bool? enableAutomations,
     bool? enableCalendar,
     bool? enableAudioInput,
@@ -283,6 +304,8 @@ class BackendConfig {
           enableCodeInterpreter ?? this.enableCodeInterpreter,
       codeInterpreterEngine:
           codeInterpreterEngine ?? this.codeInterpreterEngine,
+      enableCodeExecution: enableCodeExecution ?? this.enableCodeExecution,
+      codeExecutionEngine: codeExecutionEngine ?? this.codeExecutionEngine,
       enableAutomations: enableAutomations ?? this.enableAutomations,
       enableCalendar: enableCalendar ?? this.enableCalendar,
       enableAudioInput: enableAudioInput ?? this.enableAudioInput,
@@ -336,6 +359,8 @@ class BackendConfig {
       'enable_user_webhooks': enableUserWebhooks,
       'enable_code_interpreter': enableCodeInterpreter,
       'code_interpreter_engine': codeInterpreterEngine,
+      'enable_code_execution': enableCodeExecution,
+      'code_execution_engine': codeExecutionEngine,
       'enable_automations': enableAutomations,
       'enable_calendar': enableCalendar,
       'enable_audio_input': enableAudioInput,
@@ -369,6 +394,8 @@ class BackendConfig {
     bool? enableUserWebhooks;
     bool? enableCodeInterpreter;
     String? codeInterpreterEngine;
+    bool? enableCodeExecution;
+    String? codeExecutionEngine;
     bool? enableAutomations;
     bool? enableCalendar;
     bool? enableAudioInput;
@@ -429,6 +456,11 @@ class BackendConfig {
       enableCodeInterpreter = codeInterpreterValue;
     }
     codeInterpreterEngine = _normalizeString(json['code_interpreter_engine']);
+    final codeExecutionValue = json['enable_code_execution'];
+    if (codeExecutionValue is bool) {
+      enableCodeExecution = codeExecutionValue;
+    }
+    codeExecutionEngine = _normalizeString(json['code_execution_engine']);
     final automationsValue = json['enable_automations'];
     if (automationsValue is bool) {
       enableAutomations = automationsValue;
@@ -510,6 +542,7 @@ class BackendConfig {
     // sandbox engine, only to a signed-in account.
     final code = _coerceJsonMap(json['code']);
     codeInterpreterEngine ??= _normalizeString(code?['interpreter_engine']);
+    codeExecutionEngine ??= _normalizeString(code?['engine']);
 
     // Parse auth features from top-level
     final ldapValue = json['enable_ldap'];
@@ -548,6 +581,10 @@ class BackendConfig {
       final nestedCodeInterpreter = features['enable_code_interpreter'];
       if (nestedCodeInterpreter is bool && enableCodeInterpreter == null) {
         enableCodeInterpreter = nestedCodeInterpreter;
+      }
+      final nestedCodeExecution = features['enable_code_execution'];
+      if (nestedCodeExecution is bool && enableCodeExecution == null) {
+        enableCodeExecution = nestedCodeExecution;
       }
       final nestedAutomations = features['enable_automations'];
       if (nestedAutomations is bool && enableAutomations == null) {
@@ -633,6 +670,8 @@ class BackendConfig {
       enableUserWebhooks: enableUserWebhooks,
       enableCodeInterpreter: enableCodeInterpreter,
       codeInterpreterEngine: codeInterpreterEngine,
+      enableCodeExecution: enableCodeExecution,
+      codeExecutionEngine: codeExecutionEngine,
       enableAutomations: enableAutomations,
       enableCalendar: enableCalendar,
       enableAudioInput: enableAudioInput,

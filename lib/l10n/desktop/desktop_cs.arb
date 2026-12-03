@@ -2162,5 +2162,9 @@
   "desktopHermesQueueRemoveStarted": "Ta zpráva už začala, takže ji Hermes zastavil.",
   "desktopHermesQueueRemoveGone": "Ta zpráva už nebyla ve frontě.",
   "desktopHermesQueueRemoveUnknown": "Hermes neodpověděl, takže zpráva možná nebyla odebrána. Fronta ukazuje, co má brána.",
-  "desktopHermesQueueNoLongerQueued": "Už není ve frontě. Uložením se vaše slova vloží do pole zprávy."
+  "desktopHermesQueueNoLongerQueued": "Už není ve frontě. Uložením se vaše slova vloží do pole zprávy.",
+  "desktopRunCode": "Spustit",
+  "desktopRunCodeFailed": "Tento kód se nepodařilo spustit.",
+  "desktopRunCodeOutcomeUnknown": "Spojení se přerušilo, takže není známo, zda se tento kód spustil.",
+  "desktopRunCodeOutputCut": "Část výstupu byla příliš dlouhá na zobrazení."
 }

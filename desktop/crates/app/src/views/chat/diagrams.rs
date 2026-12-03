@@ -175,23 +175,30 @@ impl MarkdownPlugin for ChatCodePlugin {
                 data.code,
                 crate::stores::interface::InterfaceStore::applied(cx).collapse_code_blocks,
                 SharedString::from(format!("{}-{}", self.key, data.at)),
+                (&self.key, data.at),
+                cx,
             ),
         }
     }
 }
 
-/// Code as a code block, with Preview for HTML, Mermaid and charts; folded
-/// to its header with Always Collapse Code Blocks.
+/// Code as a code block, with Preview for HTML, Mermaid and charts, and
+/// Run for Python where the chat's server runs code (`run`: the answer
+/// row's key and where the block starts); folded to its header with
+/// Always Collapse Code Blocks.
 fn code_block(
     lang: Option<String>,
     code: String,
     collapsed: bool,
     key: SharedString,
+    run: (&str, usize),
+    cx: &mut App,
 ) -> AnyElement {
     let block = CodeBlock::new(code.clone())
         .lang(lang.clone())
         .collapsed(collapsed)
         .fold_key(key);
+    let block = super::code_runs::decorate(block, run.0, run.1, lang.as_deref(), &code, cx);
     match lang {
         Some(lang) if preview::preview_kind(&lang).is_some() => block
             .on_preview(Rc::new(move |_, window, cx| {

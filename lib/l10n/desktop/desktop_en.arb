@@ -7450,5 +7450,21 @@
   "desktopHermesQueueNoLongerQueued": "No longer queued. Saving puts your words in the message box.",
   "@desktopHermesQueueNoLongerQueued": {
     "description": "Caption under the editor of a queued Hermes message that is no longer in the queue (it started, or another client changed it) while it was being edited. Saving puts the edited words in the message box."
+  },
+  "desktopRunCode": "Run",
+  "@desktopRunCode": {
+    "description": "Button in a Python code block's header in an answer: runs the code once on the Open WebUI server (only when the server runs code itself). Its output shows under the block."
+  },
+  "desktopRunCodeFailed": "Couldn't run this code.",
+  "@desktopRunCodeFailed": {
+    "description": "Under a Python code block after Run, when the server refused or failed to run it (for example code execution was turned off on the server)."
+  },
+  "desktopRunCodeOutcomeUnknown": "The connection was lost, so it isn't known whether this code ran.",
+  "@desktopRunCodeOutcomeUnknown": {
+    "description": "Under a Python code block after Run, when the connection was lost after the code was sent, so it may or may not have run on the server."
+  },
+  "desktopRunCodeOutputCut": "Some of the output was too long to show.",
+  "@desktopRunCodeOutputCut": {
+    "description": "Under a code block's run output when some of it was left out: text past 100,000 characters, or pictures past ten (16 MB together)."
   }
 }
