@@ -4,6 +4,8 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/automations/providers/automation_providers.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/code_execution.dart'
+    show codeExecutionAvailableProvider;
 import 'package:conduit_core/features/navigation/models/account_features.dart';
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
 import 'package:conduit_core/features/navigation/providers/account_features_provider.dart';
@@ -188,6 +190,7 @@ void main() {
           notificationTargetsAvailableProvider.overrideWithValue(flags),
           memoriesPermittedProvider.overrideWith((ref) async => flags),
           codeInterpreterAvailableProvider.overrideWithValue(flags),
+          codeExecutionAvailableProvider.overrideWithValue(flags),
           if (permissions == null) ...[
             openWebUiImageGenerationAllowedProvider.overrideWithValue(flags),
             openWebUiWebSearchAllowedProvider.overrideWithValue(flags),
@@ -226,6 +229,7 @@ void main() {
       check(features.webhooks).isTrue();
       check(features.memories).isTrue();
       check(features.codeInterpreter).isTrue();
+      check(features.codeExecution).isTrue();
       check(features.imageGeneration).isTrue();
       check(features.webSearch).isTrue();
       check(features.workspaceSections).deepEquals(<WorkspaceSection>[
