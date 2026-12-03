@@ -176,15 +176,19 @@ void main() {
       'follows it', () async {
     await signIn();
     await adasChat();
-    check(runtime.container.read(codeExecutionAvailableProvider)).isTrue();
+    // Offered once the account's config has loaded; then taken away.
+    final on = Completer<void>();
     final off = Completer<void>();
     final watch = runtime.container.listen<bool>(
       codeExecutionAvailableProvider,
-      (_, on) {
-        if (!on && !off.isCompleted) off.complete();
+      (_, offered) {
+        if (offered && !on.isCompleted) on.complete();
+        if (!offered && on.isCompleted && !off.isCompleted) off.complete();
       },
+      fireImmediately: true,
     );
     addTearDown(watch.close);
+    await on.future;
     owui.codeExecution = false;
 
     final error = await refusal(
