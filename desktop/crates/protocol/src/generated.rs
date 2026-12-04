@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.94.0";
+pub const PROTOCOL_VERSION: &str = "1.95.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -1615,6 +1615,32 @@ pub struct EmbedDto {
     /// `EmbedKind.mcpApp`: the app, to open with `mcpApps.open`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<McpAppDto>,
+}
+
+/// What an `ArtifactDto` is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ArtifactKindDto {
+    /// A page made from the answer's HTML, CSS and JavaScript.
+    #[serde(rename = "html")]
+    Html,
+    /// An SVG picture.
+    #[serde(rename = "svg")]
+    Svg,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// One of an answer's artifacts: a page the side pane shows, made by Open
+/// WebUI's rule (`answerArtifacts` in `conduit_markdown`), in the order the
+/// web's Artifacts panel lists them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactDto {
+    pub kind: ArtifactKindDto,
+    /// `ArtifactKindDto.html`: the whole document. `ArtifactKindDto.svg`: the SVG.
+    pub content: String,
 }
 
 /// What a reasoning block's header reads.
@@ -4133,6 +4159,10 @@ pub struct ChatMessageDto {
     /// `MessageBlockKind` gives. Empty for the user's messages.
     #[serde(default)]
     pub blocks: Vec<MessageBlockDto>,
+    /// An assistant message's artifacts, in order; empty for the user's
+    /// messages and for answers without any.
+    #[serde(default)]
+    pub artifacts: Vec<ArtifactDto>,
     /// The message this one answers or follows; null for the first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_id: Option<String>,
@@ -4304,6 +4334,9 @@ pub struct ChatMessageVersionDto {
     /// keeps no status timeline.
     #[serde(default)]
     pub blocks: Vec<MessageBlockDto>,
+    /// This answer's artifacts, as `ChatMessageDto.artifacts`.
+    #[serde(default)]
+    pub artifacts: Vec<ArtifactDto>,
     /// Its model column, as `ChatMessageDto.slot`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<i64>,
@@ -4368,6 +4401,11 @@ pub struct ChatAbilities {
     /// the account's `chat.import`).
     #[serde(default)]
     pub fork: bool,
+    /// An Open WebUI account's chat (a temporary one too): the account's own
+    /// settings apply to it. Direct, Hermes and LibreChat chats keep what is
+    /// set on this device instead (Detect Artifacts Automatically).
+    #[serde(default)]
+    pub open_web_ui: bool,
     /// Export: a JSON backup or a Markdown transcript (`chat.export`).
     #[serde(default)]
     pub export: bool,
@@ -13373,6 +13411,10 @@ pub struct InterfaceSettingsDto {
     /// open.
     #[serde(default)]
     pub expand_details: bool,
+    /// The side pane opens by itself when an answer being written completes
+    /// an HTML or SVG block (`detectArtifacts`).
+    #[serde(default = "default_interface_settings_dto_detect_artifacts")]
+    pub detect_artifacts: bool,
     /// Copy puts the formatted answer on the clipboard (HTML beside the
     /// text where the system keeps both); off, plain text.
     #[serde(default)]
@@ -13423,6 +13465,7 @@ impl Default for InterfaceSettingsDto {
                 default_interface_settings_dto_render_markdown_in_user_messages(),
             collapse_code_blocks: Default::default(),
             expand_details: Default::default(),
+            detect_artifacts: default_interface_settings_dto_detect_artifacts(),
             copy_formatted: Default::default(),
             response_auto_copy: Default::default(),
             large_text_as_file: Default::default(),
@@ -13471,6 +13514,10 @@ fn default_interface_settings_dto_render_markdown_in_user_messages() -> bool {
     true
 }
 
+fn default_interface_settings_dto_detect_artifacts() -> bool {
+    true
+}
+
 fn default_interface_settings_dto_pasted_text_character_limit() -> i64 {
     1000
 }
@@ -13512,6 +13559,8 @@ pub struct InterfaceSettingsPatch {
     pub collapse_code_blocks: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expand_details: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detect_artifacts: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy_formatted: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -14699,6 +14748,10 @@ pub struct TurnBlocks {
     /// The answer's blocks, in order (see `MessageBlockKind`).
     #[serde(default)]
     pub blocks: Vec<MessageBlockDto>,
+    /// The answer's artifacts so far (`ChatMessageDto.artifacts`): a block
+    /// counts once its closing fence has come.
+    #[serde(default)]
+    pub artifacts: Vec<ArtifactDto>,
     /// The chat's task checklist as the turn left it (`ChatDetail.tasks`);
     /// null when the turn has not touched it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -25156,6 +25209,7 @@ pub mod conformance {
         "AppleReport",
         "AppleToolDefinition",
         "ArchivedVisibility",
+        "ArtifactDto",
         "AttachmentAvailability",
         "AuthSnapshot",
         "AuthUser",
@@ -25877,6 +25931,7 @@ pub mod conformance {
             "AppleReport" => roundtrip::<super::AppleReport>(json),
             "AppleToolDefinition" => roundtrip::<super::AppleToolDefinition>(json),
             "ArchivedVisibility" => roundtrip::<super::ArchivedVisibility>(json),
+            "ArtifactDto" => roundtrip::<super::ArtifactDto>(json),
             "AttachmentAvailability" => roundtrip::<super::AttachmentAvailability>(json),
             "AuthSnapshot" => roundtrip::<super::AuthSnapshot>(json),
             "AuthUser" => roundtrip::<super::AuthUser>(json),

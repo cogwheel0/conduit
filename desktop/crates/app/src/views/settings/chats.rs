@@ -783,6 +783,19 @@ impl Render for ChatsPane {
             window,
             cx,
         ));
+        // The side pane's switch, where the side pane is offered (the Mac).
+        if crate::views::side_pane::OFFERED
+            && let Some(settings) = cx
+                .try_global::<crate::AppState>()
+                .map(|s| s.settings.clone())
+        {
+            sections.push(super::interface::detect_artifacts_section(
+                &self.stores.interface,
+                &settings,
+                &l10n,
+                cx,
+            ));
+        }
         sections.push(remote_content_section(&l10n, cx));
         if signed_in && let Some(prompts) = self.prompts_group(&l10n, window, cx) {
             sections.push(prompts);

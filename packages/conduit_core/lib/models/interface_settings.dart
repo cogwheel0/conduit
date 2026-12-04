@@ -24,6 +24,7 @@ enum InterfaceSwitch {
   renderMarkdownInUserMessages('renderMarkdownInUserMessages', true),
   collapseCodeBlocks('collapseCodeBlocks', false),
   expandDetails('expandDetails', false),
+  detectArtifacts('detectArtifacts', true),
 
   // Copying.
   copyFormatted('copyFormatted', false),

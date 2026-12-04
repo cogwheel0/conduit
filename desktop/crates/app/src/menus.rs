@@ -581,6 +581,9 @@ pub struct MenuState {
     pub can_go_back: bool,
     pub can_go_forward: bool,
     pub sidebar_visible: bool,
+    /// View › Show or Hide Side Pane: whether it is open; `None` where the
+    /// side pane is not offered (off the Mac).
+    pub side_pane: Option<bool>,
     pub full_screen: bool,
     /// The open chat, when it takes changes (not another user's).
     pub chat: Option<ChatMenuState>,
@@ -632,6 +635,7 @@ impl Default for MenuState {
             can_go_back: false,
             can_go_forward: false,
             sidebar_visible: true,
+            side_pane: None,
             full_screen: false,
             chat: None,
             hermes: None,
@@ -684,6 +688,8 @@ pub fn menu_state(cx: &App) -> MenuState {
         };
     };
     let sidebar_visible = state.layout.read(cx).state.sidebar_visible;
+    let side_pane =
+        crate::views::side_pane::OFFERED.then(|| state.layout.read(cx).state.side_pane_open);
     let zoom = ZoomState::of(&state.settings.read(cx).prefs.appearance);
     let chat_list = state.stores.chat_list.read(cx);
     let branches = state
@@ -763,6 +769,7 @@ pub fn menu_state(cx: &App) -> MenuState {
         can_go_back,
         can_go_forward,
         sidebar_visible,
+        side_pane,
         full_screen,
         chat,
         hermes,
@@ -996,15 +1003,26 @@ fn edit_menu_items(l10n: &L10n) -> Vec<MenuItem> {
 
 fn view_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
     let zoom = state.zoom;
-    vec![
+    vec![MenuItem::action(
+        if state.sidebar_visible {
+            l10n.desktop_menu_hide_sidebar()
+        } else {
+            l10n.desktop_menu_show_sidebar()
+        },
+        ToggleSidebar,
+    )]
+    .into_iter()
+    .chain(state.side_pane.map(|open| {
         MenuItem::action(
-            if state.sidebar_visible {
-                l10n.desktop_menu_hide_sidebar()
+            if open {
+                l10n.desktop_menu_hide_side_pane()
             } else {
-                l10n.desktop_menu_show_sidebar()
+                l10n.desktop_menu_show_side_pane()
             },
-            ToggleSidebar,
-        ),
+            ToggleSidePane,
+        )
+    }))
+    .chain([
         MenuItem::separator(),
         MenuItem::action(l10n.desktop_menu_search_chats_and_commands(), OpenPalette),
         MenuItem::separator(),
@@ -1020,7 +1038,8 @@ fn view_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
             },
             ToggleFullScreen,
         ),
-    ]
+    ])
+    .collect()
 }
 
 fn help_menu_items(l10n: &L10n) -> Vec<MenuItem> {
@@ -1839,6 +1858,26 @@ mod tests {
             titles(menu(&hidden, "View")).last().map(String::as_str),
             Some("Exit Full Screen")
         );
+    }
+
+    /// View › Show or Hide Side Pane, after the sidebar's, only where the
+    /// side pane is offered.
+    #[test]
+    fn view_offers_the_side_pane_only_where_it_is_offered() {
+        let l = L10n::new("en");
+        let view = |side_pane| {
+            let menus = build_menus(
+                &l,
+                &MenuState {
+                    side_pane,
+                    ..MenuState::default()
+                },
+            );
+            titles(menu(&menus, "View"))
+        };
+        assert_eq!(view(Some(false))[1], "Show Side Pane");
+        assert_eq!(view(Some(true))[1], "Hide Side Pane");
+        assert!(!view(None).iter().any(|t| t.contains("Side Pane")));
     }
 
     #[test]

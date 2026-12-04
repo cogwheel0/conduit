@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.94.0"
+public let protocolVersion = "1.95.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -3614,6 +3614,76 @@ public struct EmbedDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.source, forKey: .source)
     try container.encode(self.argsText, forKey: .argsText)
     try container.encodeIfPresent(self.app, forKey: .app)
+  }
+}
+
+/// What an [ArtifactDto] is.
+public enum ArtifactKindDto: Codable, Hashable, Sendable {
+  /// A page made from the answer's HTML, CSS and JavaScript.
+  case html
+  /// An SVG picture.
+  case svg
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "html": self = .html
+    case "svg": self = .svg
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .html: return "html"
+    case .svg: return "svg"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// One of an answer's artifacts: a page the side pane shows, made by Open
+/// WebUI's rule (`answerArtifacts` in `conduit_markdown`), in the order the
+/// web's Artifacts panel lists them.
+public struct ArtifactDto: Codable, Equatable, Sendable {
+  public var kind: ArtifactKindDto
+  /// [ArtifactKindDto.html]: the whole document. [ArtifactKindDto.svg]: the SVG.
+  public var content: String
+
+  public init(
+    kind: ArtifactKindDto,
+    content: String
+  ) {
+    self.kind = kind
+    self.content = content
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+    case content
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try container.decode(ArtifactKindDto.self, forKey: .kind)
+    self.content = try container.decode(String.self, forKey: .content)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encode(self.content, forKey: .content)
   }
 }
 
@@ -9623,6 +9693,9 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
   /// error, code executions, sources and follow-ups, in the order
   /// [MessageBlockKind] gives. Empty for the user's messages.
   public var blocks: [MessageBlockDto]
+  /// An assistant message's artifacts, in order; empty for the user's
+  /// messages and for answers without any.
+  public var artifacts: [ArtifactDto]
   /// The message this one answers or follows; null for the first.
   public var parentId: String?
   /// The model column (Open WebUI's `modelIdx`) of an answer whose
@@ -9673,6 +9746,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     rating: Int? = nil,
     files: [ChatFileDto] = [],
     blocks: [MessageBlockDto] = [],
+    artifacts: [ArtifactDto] = [],
     parentId: String? = nil,
     slot: Int? = nil,
     merged: String? = nil,
@@ -9697,6 +9771,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.rating = rating
     self.files = files
     self.blocks = blocks
+    self.artifacts = artifacts
     self.parentId = parentId
     self.slot = slot
     self.merged = merged
@@ -9723,6 +9798,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     case rating
     case files
     case blocks
+    case artifacts
     case parentId
     case slot
     case merged
@@ -9750,6 +9826,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.rating = try container.decodeIfPresent(Int.self, forKey: .rating)
     self.files = try container.decodeIfPresent([ChatFileDto].self, forKey: .files) ?? []
     self.blocks = try container.decodeIfPresent([MessageBlockDto].self, forKey: .blocks) ?? []
+    self.artifacts = try container.decodeIfPresent([ArtifactDto].self, forKey: .artifacts) ?? []
     self.parentId = try container.decodeIfPresent(String.self, forKey: .parentId)
     self.slot = try container.decodeIfPresent(Int.self, forKey: .slot)
     self.merged = try container.decodeIfPresent(String.self, forKey: .merged)
@@ -9777,6 +9854,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.rating, forKey: .rating)
     try container.encode(self.files, forKey: .files)
     try container.encode(self.blocks, forKey: .blocks)
+    try container.encode(self.artifacts, forKey: .artifacts)
     try container.encodeIfPresent(self.parentId, forKey: .parentId)
     try container.encodeIfPresent(self.slot, forKey: .slot)
     try container.encodeIfPresent(self.merged, forKey: .merged)
@@ -10067,6 +10145,8 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
   /// This answer, ready to draw, as [ChatMessageDto.blocks]. A version
   /// keeps no status timeline.
   public var blocks: [MessageBlockDto]
+  /// This answer's artifacts, as [ChatMessageDto.artifacts].
+  public var artifacts: [ArtifactDto]
   /// Its model column, as [ChatMessageDto.slot].
   public var slot: Int?
   /// Its saved merged response, as [ChatMessageDto.merged].
@@ -10086,6 +10166,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     sources: [ChatSourceDto] = [],
     usage: ChatUsageDto? = nil,
     blocks: [MessageBlockDto] = [],
+    artifacts: [ArtifactDto] = [],
     slot: Int? = nil,
     merged: String? = nil,
     streaming: Bool = false,
@@ -10099,6 +10180,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     self.sources = sources
     self.usage = usage
     self.blocks = blocks
+    self.artifacts = artifacts
     self.slot = slot
     self.merged = merged
     self.streaming = streaming
@@ -10114,6 +10196,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     case sources
     case usage
     case blocks
+    case artifacts
     case slot
     case merged
     case streaming
@@ -10130,6 +10213,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     self.sources = try container.decodeIfPresent([ChatSourceDto].self, forKey: .sources) ?? []
     self.usage = try container.decodeIfPresent(ChatUsageDto.self, forKey: .usage)
     self.blocks = try container.decodeIfPresent([MessageBlockDto].self, forKey: .blocks) ?? []
+    self.artifacts = try container.decodeIfPresent([ArtifactDto].self, forKey: .artifacts) ?? []
     self.slot = try container.decodeIfPresent(Int.self, forKey: .slot)
     self.merged = try container.decodeIfPresent(String.self, forKey: .merged)
     self.streaming = try container.decodeIfPresent(Bool.self, forKey: .streaming) ?? false
@@ -10146,6 +10230,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     try container.encode(self.sources, forKey: .sources)
     try container.encodeIfPresent(self.usage, forKey: .usage)
     try container.encode(self.blocks, forKey: .blocks)
+    try container.encode(self.artifacts, forKey: .artifacts)
     try container.encodeIfPresent(self.slot, forKey: .slot)
     try container.encodeIfPresent(self.merged, forKey: .merged)
     try container.encode(self.streaming, forKey: .streaming)
@@ -10253,6 +10338,10 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
   /// Fork Chat: a new chat from a message (Open WebUI's fork, which needs
   /// the account's `chat.import`).
   public var fork: Bool
+  /// An Open WebUI account's chat (a temporary one too): the account's own
+  /// settings apply to it. Direct, Hermes and LibreChat chats keep what is
+  /// set on this device instead (Detect Artifacts Automatically).
+  public var openWebUi: Bool
   /// Export: a JSON backup or a Markdown transcript (`chat.export`).
   public var export: Bool
   /// Export offers the JSON backup only (a Hermes chat's file, as Hermes
@@ -10307,6 +10396,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
 
   public init(
     fork: Bool = false,
+    openWebUi: Bool = false,
     export: Bool = false,
     exportJsonOnly: Bool = false,
     rollback: Bool = false,
@@ -10327,6 +10417,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     runCode: Bool = false
   ) {
     self.fork = fork
+    self.openWebUi = openWebUi
     self.export = export
     self.exportJsonOnly = exportJsonOnly
     self.rollback = rollback
@@ -10349,6 +10440,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
 
   private enum CodingKeys: String, CodingKey {
     case fork
+    case openWebUi
     case export
     case exportJsonOnly
     case rollback
@@ -10372,6 +10464,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.fork = try container.decodeIfPresent(Bool.self, forKey: .fork) ?? false
+    self.openWebUi = try container.decodeIfPresent(Bool.self, forKey: .openWebUi) ?? false
     self.export = try container.decodeIfPresent(Bool.self, forKey: .export) ?? false
     self.exportJsonOnly = try container.decodeIfPresent(Bool.self, forKey: .exportJsonOnly) ?? false
     self.rollback = try container.decodeIfPresent(Bool.self, forKey: .rollback) ?? false
@@ -10395,6 +10488,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.fork, forKey: .fork)
+    try container.encode(self.openWebUi, forKey: .openWebUi)
     try container.encode(self.export, forKey: .export)
     try container.encode(self.exportJsonOnly, forKey: .exportJsonOnly)
     try container.encode(self.rollback, forKey: .rollback)
@@ -32508,6 +32602,9 @@ public struct InterfaceSettingsDto: Codable, Equatable, Sendable {
   /// Collapsible sections (reasoning, tool calls, `<details>`) start
   /// open.
   public var expandDetails: Bool
+  /// The side pane opens by itself when an answer being written completes
+  /// an HTML or SVG block (`detectArtifacts`).
+  public var detectArtifacts: Bool
   /// Copy puts the formatted answer on the clipboard (HTML beside the
   /// text where the system keeps both); off, plain text.
   public var copyFormatted: Bool
@@ -32543,6 +32640,7 @@ public struct InterfaceSettingsDto: Codable, Equatable, Sendable {
     renderMarkdownInUserMessages: Bool = true,
     collapseCodeBlocks: Bool = false,
     expandDetails: Bool = false,
+    detectArtifacts: Bool = true,
     copyFormatted: Bool = false,
     responseAutoCopy: Bool = false,
     largeTextAsFile: Bool = false,
@@ -32568,6 +32666,7 @@ public struct InterfaceSettingsDto: Codable, Equatable, Sendable {
     self.renderMarkdownInUserMessages = renderMarkdownInUserMessages
     self.collapseCodeBlocks = collapseCodeBlocks
     self.expandDetails = expandDetails
+    self.detectArtifacts = detectArtifacts
     self.copyFormatted = copyFormatted
     self.responseAutoCopy = responseAutoCopy
     self.largeTextAsFile = largeTextAsFile
@@ -32595,6 +32694,7 @@ public struct InterfaceSettingsDto: Codable, Equatable, Sendable {
     case renderMarkdownInUserMessages
     case collapseCodeBlocks
     case expandDetails
+    case detectArtifacts
     case copyFormatted
     case responseAutoCopy
     case largeTextAsFile
@@ -32623,6 +32723,7 @@ public struct InterfaceSettingsDto: Codable, Equatable, Sendable {
     self.renderMarkdownInUserMessages = try container.decodeIfPresent(Bool.self, forKey: .renderMarkdownInUserMessages) ?? true
     self.collapseCodeBlocks = try container.decodeIfPresent(Bool.self, forKey: .collapseCodeBlocks) ?? false
     self.expandDetails = try container.decodeIfPresent(Bool.self, forKey: .expandDetails) ?? false
+    self.detectArtifacts = try container.decodeIfPresent(Bool.self, forKey: .detectArtifacts) ?? true
     self.copyFormatted = try container.decodeIfPresent(Bool.self, forKey: .copyFormatted) ?? false
     self.responseAutoCopy = try container.decodeIfPresent(Bool.self, forKey: .responseAutoCopy) ?? false
     self.largeTextAsFile = try container.decodeIfPresent(Bool.self, forKey: .largeTextAsFile) ?? false
@@ -32651,6 +32752,7 @@ public struct InterfaceSettingsDto: Codable, Equatable, Sendable {
     try container.encode(self.renderMarkdownInUserMessages, forKey: .renderMarkdownInUserMessages)
     try container.encode(self.collapseCodeBlocks, forKey: .collapseCodeBlocks)
     try container.encode(self.expandDetails, forKey: .expandDetails)
+    try container.encode(self.detectArtifacts, forKey: .detectArtifacts)
     try container.encode(self.copyFormatted, forKey: .copyFormatted)
     try container.encode(self.responseAutoCopy, forKey: .responseAutoCopy)
     try container.encode(self.largeTextAsFile, forKey: .largeTextAsFile)
@@ -32682,6 +32784,7 @@ public struct InterfaceSettingsPatch: Codable, Equatable, Sendable {
   public var renderMarkdownInUserMessages: Bool?
   public var collapseCodeBlocks: Bool?
   public var expandDetails: Bool?
+  public var detectArtifacts: Bool?
   public var copyFormatted: Bool?
   public var responseAutoCopy: Bool?
   public var largeTextAsFile: Bool?
@@ -32707,6 +32810,7 @@ public struct InterfaceSettingsPatch: Codable, Equatable, Sendable {
     renderMarkdownInUserMessages: Bool? = nil,
     collapseCodeBlocks: Bool? = nil,
     expandDetails: Bool? = nil,
+    detectArtifacts: Bool? = nil,
     copyFormatted: Bool? = nil,
     responseAutoCopy: Bool? = nil,
     largeTextAsFile: Bool? = nil,
@@ -32731,6 +32835,7 @@ public struct InterfaceSettingsPatch: Codable, Equatable, Sendable {
     self.renderMarkdownInUserMessages = renderMarkdownInUserMessages
     self.collapseCodeBlocks = collapseCodeBlocks
     self.expandDetails = expandDetails
+    self.detectArtifacts = detectArtifacts
     self.copyFormatted = copyFormatted
     self.responseAutoCopy = responseAutoCopy
     self.largeTextAsFile = largeTextAsFile
@@ -32757,6 +32862,7 @@ public struct InterfaceSettingsPatch: Codable, Equatable, Sendable {
     case renderMarkdownInUserMessages
     case collapseCodeBlocks
     case expandDetails
+    case detectArtifacts
     case copyFormatted
     case responseAutoCopy
     case largeTextAsFile
@@ -32784,6 +32890,7 @@ public struct InterfaceSettingsPatch: Codable, Equatable, Sendable {
     self.renderMarkdownInUserMessages = try container.decodeIfPresent(Bool.self, forKey: .renderMarkdownInUserMessages)
     self.collapseCodeBlocks = try container.decodeIfPresent(Bool.self, forKey: .collapseCodeBlocks)
     self.expandDetails = try container.decodeIfPresent(Bool.self, forKey: .expandDetails)
+    self.detectArtifacts = try container.decodeIfPresent(Bool.self, forKey: .detectArtifacts)
     self.copyFormatted = try container.decodeIfPresent(Bool.self, forKey: .copyFormatted)
     self.responseAutoCopy = try container.decodeIfPresent(Bool.self, forKey: .responseAutoCopy)
     self.largeTextAsFile = try container.decodeIfPresent(Bool.self, forKey: .largeTextAsFile)
@@ -32811,6 +32918,7 @@ public struct InterfaceSettingsPatch: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.renderMarkdownInUserMessages, forKey: .renderMarkdownInUserMessages)
     try container.encodeIfPresent(self.collapseCodeBlocks, forKey: .collapseCodeBlocks)
     try container.encodeIfPresent(self.expandDetails, forKey: .expandDetails)
+    try container.encodeIfPresent(self.detectArtifacts, forKey: .detectArtifacts)
     try container.encodeIfPresent(self.copyFormatted, forKey: .copyFormatted)
     try container.encodeIfPresent(self.responseAutoCopy, forKey: .responseAutoCopy)
     try container.encodeIfPresent(self.largeTextAsFile, forKey: .largeTextAsFile)
@@ -35573,6 +35681,9 @@ public struct TurnBlocks: Codable, Equatable, Sendable {
   public var messageId: String
   /// The answer's blocks, in order (see [MessageBlockKind]).
   public var blocks: [MessageBlockDto]
+  /// The answer's artifacts so far ([ChatMessageDto.artifacts]): a block
+  /// counts once its closing fence has come.
+  public var artifacts: [ArtifactDto]
   /// The chat's task checklist as the turn left it ([ChatDetail.tasks]);
   /// null when the turn has not touched it.
   public var tasks: [ChatTaskDto]?
@@ -35581,11 +35692,13 @@ public struct TurnBlocks: Codable, Equatable, Sendable {
     chatId: String,
     messageId: String,
     blocks: [MessageBlockDto] = [],
+    artifacts: [ArtifactDto] = [],
     tasks: [ChatTaskDto]? = nil
   ) {
     self.chatId = chatId
     self.messageId = messageId
     self.blocks = blocks
+    self.artifacts = artifacts
     self.tasks = tasks
   }
 
@@ -35593,6 +35706,7 @@ public struct TurnBlocks: Codable, Equatable, Sendable {
     case chatId
     case messageId
     case blocks
+    case artifacts
     case tasks
   }
 
@@ -35601,6 +35715,7 @@ public struct TurnBlocks: Codable, Equatable, Sendable {
     self.chatId = try container.decode(String.self, forKey: .chatId)
     self.messageId = try container.decode(String.self, forKey: .messageId)
     self.blocks = try container.decodeIfPresent([MessageBlockDto].self, forKey: .blocks) ?? []
+    self.artifacts = try container.decodeIfPresent([ArtifactDto].self, forKey: .artifacts) ?? []
     self.tasks = try container.decodeIfPresent([ChatTaskDto].self, forKey: .tasks)
   }
 
@@ -35609,6 +35724,7 @@ public struct TurnBlocks: Codable, Equatable, Sendable {
     try container.encode(self.chatId, forKey: .chatId)
     try container.encode(self.messageId, forKey: .messageId)
     try container.encode(self.blocks, forKey: .blocks)
+    try container.encode(self.artifacts, forKey: .artifacts)
     try container.encodeIfPresent(self.tasks, forKey: .tasks)
   }
 }
@@ -45245,6 +45361,7 @@ public enum Conformance {
     "AppleReport",
     "AppleToolDefinition",
     "ArchivedVisibility",
+    "ArtifactDto",
     "AttachmentAvailability",
     "AuthSnapshot",
     "AuthUser",
@@ -45956,6 +46073,7 @@ public enum Conformance {
     case "AppleReport": return try json.roundTrip(AppleReport.self)
     case "AppleToolDefinition": return try json.roundTrip(AppleToolDefinition.self)
     case "ArchivedVisibility": return try json.roundTrip(ArchivedVisibility.self)
+    case "ArtifactDto": return try json.roundTrip(ArtifactDto.self)
     case "AttachmentAvailability": return try json.roundTrip(AttachmentAvailability.self)
     case "AuthSnapshot": return try json.roundTrip(AuthSnapshot.self)
     case "AuthUser": return try json.roundTrip(AuthUser.self)
