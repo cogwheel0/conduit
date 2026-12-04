@@ -15,6 +15,7 @@ import '../../../shared/widgets/markdown/renderer/markdown_style.dart';
 
 import 'package:conduit_core/services/structured_output.dart'
     show displayedChatFiles;
+import 'package:conduit_core/utils/conversation_citations.dart';
 import 'package:conduit_core/utils/usage_summary.dart';
 import 'package:conduit_core/utils/model_display_name.dart';
 import 'package:conduit_core/features/direct_connections/services/model_logo_catalog.dart'
@@ -177,6 +178,10 @@ class AssistantMessageWidget extends ConsumerStatefulWidget {
   final VoidCallback? onDislike;
   final FutureOr<void> Function(String suggestion)? onFollowUpSelected;
 
+  /// The chat's citation numbering, which finds the sources of earlier turns
+  /// this answer cites; without it, the answer shows only its own.
+  final ConversationCitations? citations;
+
   @visibleForTesting
   final VoidCallback? debugOnShellBuild;
 
@@ -206,6 +211,7 @@ class AssistantMessageWidget extends ConsumerStatefulWidget {
     this.onLike,
     this.onDislike,
     this.onFollowUpSelected,
+    this.citations,
     this.debugOnShellBuild,
     this.debugOnStreamingContentBuild,
   });
@@ -1001,7 +1007,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
 
   Widget _buildStreamingContentBody({
     required AssistantResponseBuilder? responseBuilder,
-    required List<ChatSourceReference> activeSources,
+    required List<ChatSourceReference> Function(String content) sourcesFor,
   }) {
     return ValueListenableBuilder<String>(
       valueListenable: _displayedContentListenable,
@@ -1010,7 +1016,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         final body = _buildMessageContent(
           displayedContent,
           responseBuilder: responseBuilder,
-          activeSources: activeSources,
+          activeSources: sourcesFor(displayedContent),
         );
         // Always wrap in a FadeTransition with a stable key/type so the widget
         // at this slot survives the streaming/completed boundary.
@@ -1429,6 +1435,17 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         queuedCompletion != null && !showQueuedAsEmptyState;
     final shouldBuildActionFooter = _showActionRowNow && !hasQueuedCompletion;
     final contentSources = _resolveActiveSources();
+    final citations = widget.citations;
+    final message = _chatMessage;
+    // Its own sources, then those of earlier turns [content] cites.
+    List<ChatSourceReference> citedSources(String content) =>
+        citations == null || message == null
+        ? contentSources
+        : citations.citedSources(
+            message,
+            content: content,
+            sources: contentSources,
+          );
     final responseBuilder = ref.watch(assistantResponseBuilderProvider);
     final activeFollowUps = shouldBuildActionFooter
         ? _resolveVisibleFollowUps()
@@ -1439,7 +1456,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         activeFollowUps.isNotEmpty &&
         _responseCompleted;
     final activeSources = shouldBuildActionFooter
-        ? contentSources
+        ? citedSources(_displayedContent)
         : const <ChatSourceReference>[];
     final footer = shouldBuildActionFooter
         ? _buildFooterBar(
@@ -1533,7 +1550,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                   // switched and only obscured the one-shot content fade.
                   _buildStreamingContentBody(
                     responseBuilder: responseBuilder,
-                    activeSources: contentSources,
+                    sourcesFor: citedSources,
                   ),
 
                 if (showQueuedRecoveryBanner) ...[

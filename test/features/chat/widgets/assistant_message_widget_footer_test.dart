@@ -14,6 +14,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/utils/conversation_citations.dart';
 import 'package:conduit/features/chat/providers/assistant_response_builder_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show ChatModelPick, ChatModelPickNotifier, chatModelPickProvider;
@@ -167,6 +168,7 @@ Widget _buildAssistantHarness(
   List<Override> overrides = const [],
   bool deletable = true,
   bool allowsRegenerate = true,
+  ConversationCitations? citations,
 }) {
   return ProviderScope(
     overrides: [
@@ -204,6 +206,7 @@ Widget _buildAssistantHarness(
           allowsRegenerate: allowsRegenerate,
           onDelete: deletable ? () {} : null,
           onFollowUpSelected: onFollowUpSelected,
+          citations: citations,
         ),
       ),
     ),
@@ -707,6 +710,54 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets("a citation of an earlier answer's source shows it, and the "
+      "chip counts it after the answer's own", (tester) async {
+    ChatSourceReference source(String title, int number) =>
+        ChatSourceReference(id: title, title: title, citationNumber: number);
+    ChatMessage turn(
+      String id,
+      String role, {
+      String? parent,
+      String content = 'And neap tides?',
+      List<ChatSourceReference> sources = const <ChatSourceReference>[],
+    }) => ChatMessage(
+      id: id,
+      role: role,
+      content: content,
+      timestamp: DateTime.utc(2026, 1, 1),
+      metadata: <String, dynamic>{'parentId': ?parent},
+      sources: sources,
+    );
+    final answer = turn(
+      'tides-a2',
+      'assistant',
+      parent: 'tides-q2',
+      content: 'Neap tides [3] are weaker than spring tides [1].',
+      sources: [source('Neap notes', 3)],
+    );
+    final citations = ConversationCitations([
+      turn('tides-q1', 'user'),
+      turn(
+        'tides-a1',
+        'assistant',
+        parent: 'tides-q1',
+        sources: [source('Tide table', 1), source('Moon chart', 2)],
+      ),
+      turn('tides-q2', 'user', parent: 'tides-a1'),
+      answer,
+    ]);
+
+    await tester.pumpWidget(
+      _buildAssistantHarness(answer, citations: citations),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Neap notes'), findsOneWidget);
+    expect(find.text('Tide table'), findsOneWidget);
+    expect(find.text('Moon chart'), findsNothing);
+    expect(find.text('2 Sources'), findsOneWidget);
   });
 
   testWidgets('source chip opens a details bottom sheet', (tester) async {

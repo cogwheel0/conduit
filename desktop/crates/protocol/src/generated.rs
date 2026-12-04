@@ -4145,7 +4145,9 @@ pub struct ChatMessageDto {
     #[serde(default)]
     pub versions: Vec<ChatMessageVersionDto>,
     /// What the answer drew on -- web results, files, a knowledge base --
-    /// in the order its `[1]`, `[2]` markers count.
+    /// then the sources of earlier answers it cites (Open WebUI numbers
+    /// sources across a chat), in the order its `conduit-cite:` links count
+    /// them.
     #[serde(default)]
     pub sources: Vec<ChatSourceDto>,
     /// Tokens and timing, when the provider reported them.
@@ -4328,7 +4330,8 @@ pub struct ChatMessageVersionDto {
     /// Its model's name when it answered, as `ChatMessageDto.modelName`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_name: Option<String>,
-    /// This version's own sources; a regenerated answer searches again.
+    /// This version's own sources (a regenerated answer searches again),
+    /// then those of earlier answers it cites, as `ChatMessageDto.sources`.
     #[serde(default)]
     pub sources: Vec<ChatSourceDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

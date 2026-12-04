@@ -47,26 +47,36 @@ final class MessageBlocks {
   int misses = 0;
 
   /// [message]'s blocks; empty for anything but an assistant message.
-  List<MessageBlockDto> forMessage(core.ChatMessage message) {
+  /// [carried] are the sources of earlier turns it cites
+  /// (`ConversationCitations.carriedSources`).
+  List<MessageBlockDto> forMessage(
+    core.ChatMessage message, {
+    List<core.ChatSourceReference> carried = const <core.ChatSourceReference>[],
+  }) {
     if (message.role != 'assistant') return const <MessageBlockDto>[];
     return _cached(
       message.id,
       message.content,
-      messageBlockInputsHash(message),
-      () => toDtos(assistantMessageBlocks(message)),
+      _withCarried(messageBlockInputsHash(message), carried),
+      () => toDtos(assistantMessageBlocks(message, carriedSources: carried)),
     );
   }
 
-  /// The blocks of [version], an earlier answer kept on [message].
+  /// The blocks of [version], an earlier answer kept on [message], with the
+  /// sources of earlier turns it cites, [carried].
   List<MessageBlockDto> forVersion(
     core.ChatMessage message,
-    core.ChatMessageVersion version,
-  ) => _cached(
+    core.ChatMessageVersion version, {
+    List<core.ChatSourceReference> carried = const <core.ChatSourceReference>[],
+  }) => _cached(
     '${message.id}#${version.id}',
     version.content,
-    _versionInputsHash(version),
-    () => toDtos(assistantVersionBlocks(version)),
+    _withCarried(_versionInputsHash(version), carried),
+    () => toDtos(assistantVersionBlocks(version, carriedSources: carried)),
   );
+
+  static int _withCarried(int inputs, List<core.ChatSourceReference> carried) =>
+      carried.isEmpty ? inputs : Object.hash(inputs, _deep.hash(carried));
 
   List<MessageBlockDto> _cached(
     String key,

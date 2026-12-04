@@ -78,6 +78,7 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
         ContinueAnswerUnsupported;
 import 'package:conduit_core/services/message_rating.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
+import 'package:conduit_core/utils/conversation_citations.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart'
@@ -3429,6 +3430,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
           content: companion.text,
           streaming: finished ? false : null,
           live: finished ? null : companion.live,
+          carriedSources: _citations(
+            session,
+            turn,
+          ).carriedSources(answer, content: companion.text),
         ),
       );
     }
@@ -3928,6 +3933,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
           content: turn.text,
           streaming: finished ? false : null,
           live: finished ? null : turn.live,
+          carriedSources: _citations(
+            session,
+            turn,
+          ).carriedSources(answer, content: turn.text),
         ),
       );
     }
@@ -5624,6 +5633,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
   // Helpers
   // ---------------------------------------------------------------------------
 
+  /// The citation numbering of [turn]'s chat. The turns before its answer
+  /// stay as they are while it streams, so it is built once.
+  static ConversationCitations _citations(_ChatSession session, _Turn turn) =>
+      turn.citations ??= ConversationCitations(session.scope.messages);
+
   static ChatMessage? _answerOf(_ChatSession session, _Turn turn) {
     if (session.scope.isDisposed) return null;
     return _find(session, session.scope.messages, turn.messageId);
@@ -6038,6 +6052,9 @@ final class _Turn {
   /// The blocks last built, for a frame where the answer is gone from the
   /// transcript.
   List<MessageBlockDto> lastBlocks = const <MessageBlockDto>[];
+
+  /// [TurnsService._citations].
+  ConversationCitations? citations;
   bool announced = false;
   bool finished = false;
   bool stopped = false;

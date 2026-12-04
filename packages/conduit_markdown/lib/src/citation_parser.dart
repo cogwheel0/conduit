@@ -123,6 +123,39 @@ class CitationParser {
     return _citationPattern.hasMatch(content);
   }
 
+  // [1], [1, 2] or [1#page]; not a link's text like [1](url).
+  static final _citedPattern = RegExp(
+    r'\[(\d+(?:#[^,\]\s]+)?(?:,\s*\d+(?:#[^,\]\s]+)?)*)\](?!\()',
+  );
+  static final _codePattern = RegExp(r'```[\s\S]*?```|`[\s\S]*?`');
+  static final _leadingNumber = RegExp(r'^\s*(\d+)');
+
+  /// The numbers [content] cites outside code, as Open WebUI's web client
+  /// reads them to find the sources an answer cites from earlier turns
+  /// (`getCitedNumbers` in `src/lib/utils/citations.ts`).
+  static Set<int> citedNumbers(String content) {
+    final numbers = <int>{};
+    if (!content.contains('[')) return numbers;
+    void scan(String prose) {
+      for (final match in _citedPattern.allMatches(prose)) {
+        for (final part in match.group(1)!.split(',')) {
+          final number = int.tryParse(
+            _leadingNumber.firstMatch(part)?.group(1) ?? '',
+          );
+          if (number != null && number > 0) numbers.add(number);
+        }
+      }
+    }
+
+    var start = 0;
+    for (final code in _codePattern.allMatches(content)) {
+      scan(content.substring(start, code.start));
+      start = code.end;
+    }
+    scan(content.substring(start));
+    return numbers;
+  }
+
   /// Extracts all unique source IDs from content (1-based).
   static List<int> extractSourceIds(String content) {
     final segments = parse(content);
