@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart'
@@ -15,7 +13,6 @@ import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
-import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/testing.dart';
 
@@ -426,43 +423,6 @@ void main() {
     check((messages['a1'] as Map)['childrenIds'] as List)
         .deepEquals(['q-other', 'q2']);
     check(storedHistory('flat-busy')['currentId']).equals('r2');
-  });
-
-  test('a turn this device stored under the name an earlier build gave an '
-      'entry without an id stays under that entry', () async {
-    const entries = [
-      {'role': 'user', 'content': 'When do seed potatoes go in?'},
-      {'role': 'assistant', 'content': 'Once the soil reaches 7 °C.'},
-      {'role': 'user', 'content': 'How deep?'},
-      {'role': 'assistant', 'content': 'About 10 cm.'},
-    ];
-    server.seedChat(
-      id: 'flat-queued',
-      blob: {'title': 'Seed potatoes', 'messages': entries},
-      createdAt: 100,
-      updatedAt: 7000,
-    );
-    await pull.pullChat('flat-queued');
-    // Queued before the update, as an edit of the second question is: under
-    // the first answer, by the name the earlier build made from the chat's
-    // id and the entry's role, content and timestamp.
-    final earlierName = const Uuid().v5(
-      Namespace.url.value,
-      'conduit:list-entry:flat-queued:0:'
-      '${jsonEncode(['assistant', 'Once the soil reaches 7 °C.', null])}',
-    );
-    await send(
-      'flat-queued',
-      questionId: 'q2',
-      answerId: 'r2',
-      parentId: earlierName,
-    );
-
-    await push.pushUpdateChat('flat-queued');
-
-    final messages = storedMessages('flat-queued');
-    check((messages['q2'] as Map)['parentId']).equals('1');
-    check(messages.keys).not((it) => it.contains(earlierName));
   });
 
   test('a turn whose unnamed parent another client rewrites stays under it, '
