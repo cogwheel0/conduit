@@ -9,6 +9,9 @@ import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/chat/services/code_execution.dart'
     show codeExecutionAvailableProvider;
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show kDirectTransport;
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -185,6 +188,38 @@ void main() {
     check(owui.codeRuns).length.equals(1);
     check(error.code).equals(ConduitErrorCodes.connectionFailed);
     check(error.args['outcome']).equals('unknown');
+  });
+
+  test('a temporary chat whose answers came from the Open WebUI account '
+      'goes by the account, as Run does; one a Direct answer came to does '
+      'not', () async {
+    await signIn();
+    ChatMessage answer(String id, {String? transport}) => ChatMessage(
+      id: id,
+      role: 'assistant',
+      content: 'Glaze notes.',
+      timestamp: DateTime.utc(2026),
+      model: 'kiln-model',
+      metadata: transport == null
+          ? null
+          : <String, dynamic>{'transport': transport},
+    );
+    final temporary = TemporaryChats()
+      ..append('local:server', answer('answer-1'))
+      ..append('local:direct', answer('answer-2', transport: kDirectTransport));
+    final scratch = ChatsService(
+      runtime.container,
+      temporary: temporary,
+      pause: (_) async {},
+    );
+    addTearDown(scratch.dispose);
+
+    final server = (await scratch.get('local:server'))!.abilities;
+    check(server.openWebUi).isTrue();
+    check(server.runCode).isTrue();
+    final direct = (await scratch.get('local:direct'))!.abilities;
+    check(direct.openWebUi).isFalse();
+    check(direct.runCode).isFalse();
   });
 
   test('a server that turned code execution off refuses, and the offer '

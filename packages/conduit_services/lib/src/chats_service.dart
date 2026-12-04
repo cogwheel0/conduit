@@ -798,10 +798,11 @@ final class ChatsService {
               (m) => m.metadata?['transport'] == kHermesTransport,
             ));
     final hermesContext = hermes && native;
+    // An Open WebUI chat, as Run tells it: a temporary one (no storage to
+    // tell by) is one when no answer came to it as a Direct or Hermes one.
+    final openWebUiChat = _runsCode(conversation, temporary: temporary);
     final openWebUi =
-        _container.read(apiServiceProvider) != null &&
-        !native &&
-        chatStorageKindOf(conversation) == ChatStorageKind.openWebUi;
+        _container.read(apiServiceProvider) != null && !native && openWebUiChat;
     try {
       final offered = await chatActionAvailability(
         _container,
@@ -825,7 +826,7 @@ final class ChatsService {
         hermesWork: hermesWork,
         hermesContext: hermesContext,
         openWebUi: openWebUi,
-        runCode: _runsCode(conversation, temporary: temporary),
+        runCode: openWebUiChat,
       );
     } on Object catch (error) {
       DebugLogger.error(

@@ -807,6 +807,14 @@ pub struct ChatStore {
     /// ([`ArtifactsSeen`]): what [`ChatStoreEvent::ArtifactCompleted`]
     /// tells is measured against it.
     artifacts_told: HashMap<String, ArtifactsSeen>,
+    /// Answers asked for from this window (a send's, an edit's or a
+    /// regenerate's, by id) whose start has not been heard yet: that start
+    /// makes every page they write news. Apart from [`Self::expected`],
+    /// which also holds answers only heard starting.
+    asked: std::collections::HashSet<String>,
+    /// Answers (by [`Self::artifact_key`]) whose next snapshot is taken as
+    /// their count without being told ([`Self::tell_artifacts`]).
+    artifacts_baseline: std::collections::HashSet<String>,
     /// Shown answer version per message (index into `versions`, or
     /// `versions.len()` for the message's own content).
     versions: HashMap<String, usize>,
@@ -946,6 +954,8 @@ impl ChatStore {
             expected: Default::default(),
             stop_requested: false,
             artifacts_told: HashMap::new(),
+            asked: Default::default(),
+            artifacts_baseline: Default::default(),
             versions: HashMap::new(),
             ratings: HashMap::new(),
             rating_round: 0,
@@ -1566,13 +1576,12 @@ impl ChatStore {
 
     /// What "an artifact completed" means, in one place. Answer
     /// `message_id`, streaming, now has `artifacts`: told when one is new to
-    /// it ([`ArtifactsSeen`]). What an answer starts from:
-    /// * one this window sent, or its comparison's other answers: nothing,
-    ///   so its first page is news ([`Self::start_artifacts`] on its start);
-    /// * a regenerate: nothing, even under the same id;
-    /// * Continue Response: the pages the answer already has;
-    /// * any other (a chat opened again mid-answer, a reconnect's replay):
-    ///   whatever it has when first heard, which is never news.
+    /// it ([`ArtifactsSeen`]). The rule: an answer's next snapshot is a
+    /// silent baseline whenever its start (or a reconnect's catch-up) is
+    /// heard and this window did not ask for it at that moment, and when it
+    /// was never heard before; only a start this window asked for begins
+    /// from what it set (nothing for a send or a regenerate, the pages it
+    /// has for Continue Response); pages added after that are told.
     fn tell_artifacts(
         &mut self,
         message_id: &str,
@@ -1582,9 +1591,10 @@ impl ChatStore {
         // Counted, and told, under the answer's one key: a regenerate's new
         // id shares the count its start reset under the row's key.
         let key = self.artifact_key(message_id);
+        let resumed = self.artifacts_baseline.remove(&key);
         let new = match self.artifacts_told.get_mut(&key) {
-            Some(seen) => seen.take(artifacts),
-            None => {
+            Some(seen) if !resumed => seen.take(artifacts),
+            _ => {
                 self.artifacts_told
                     .insert(key.clone(), ArtifactsSeen::of(artifacts));
                 false
@@ -1598,10 +1608,12 @@ impl ChatStore {
         }
     }
 
-    /// Answer `message_id` starts (again) from `artifacts`, whatever was
-    /// heard of it before ([`Self::tell_artifacts`]).
+    /// Answer `message_id`, asked for here, starts (again) from
+    /// `artifacts`, whatever was heard of it before
+    /// ([`Self::tell_artifacts`]).
     fn start_artifacts(&mut self, message_id: &str, artifacts: &[ArtifactDto]) {
         let key = self.artifact_key(message_id);
+        self.artifacts_baseline.remove(&key);
         self.artifacts_told
             .insert(key, ArtifactsSeen::of(artifacts));
     }
@@ -1623,19 +1635,26 @@ impl ChatStore {
         // Each answer the row shows, with the key its blocks go by: the
         // row's, or for a Compare Models answer each column's answer, in
         // the columns' order.
+        let columns = |m: &ChatMessageDto, key: &str| -> Vec<(String, Vec<ArtifactDto>)> {
+            compare_columns(m)
+                .into_iter()
+                .map(|c| {
+                    let artifacts = answer_artifacts(m, &c.answer_id);
+                    let key = if c.current {
+                        key.to_string()
+                    } else {
+                        c.answer_id
+                    };
+                    (key, artifacts)
+                })
+                .collect()
+        };
         let stored = |i: usize, key: String| -> Vec<(String, Vec<ArtifactDto>)> {
             let Some(m) = messages.get(i).filter(|m| m.role == "assistant") else {
                 return vec![];
             };
             if m.comparison.len() > 1 {
-                return compare_columns(m)
-                    .into_iter()
-                    .map(|c| {
-                        let artifacts = answer_artifacts(m, &c.answer_id);
-                        let key = if c.current { key.clone() } else { c.answer_id };
-                        (key, artifacts)
-                    })
-                    .collect();
+                return columns(m, &key);
             }
             let shown = self
                 .versions
@@ -1657,9 +1676,21 @@ impl ChatStore {
         let mut out = vec![];
         for row in rows {
             let key = self.row_key(row);
-            let answers = match row {
-                Row::Stored(i) => stored(i, key),
-                Row::Live => {
+            // A regenerate whose row still draws the answer it replaces:
+            // that answer's pages, as the row shows them, until the new
+            // one's words take its place.
+            let replaced = match row {
+                Row::Live => self
+                    .live
+                    .as_ref()
+                    .and_then(|l| self.replaced_answer_shown(l)),
+                _ => None,
+            };
+            let answers = match (row, replaced) {
+                (Row::Stored(i), _) => stored(i, key),
+                (Row::Live, Some(old)) if old.comparison.len() > 1 => columns(old, &key),
+                (Row::Live, Some(old)) => vec![(key, old.artifacts.clone())],
+                (Row::Live, None) => {
                     let Some(l) = &self.live else { continue };
                     // One answer of a stored comparison run again: its column
                     // shows the answer being written, the others stay as
@@ -1692,7 +1723,7 @@ impl ChatStore {
                             .collect(),
                     }
                 }
-                Row::Pending | Row::Waiting => continue,
+                (Row::Pending | Row::Waiting, _) => continue,
             };
             for (key, artifacts) in answers {
                 let key = self.artifact_key(&key);
@@ -1775,15 +1806,12 @@ impl ChatStore {
         }
         match event {
             Event::TurnStarted(e) if e.chat_id == self.chat_id => {
-                // An answer this window asked for: every artifact it makes
-                // is news. One heard of otherwise starts from what it had.
-                if self.awaiting || self.expected.contains(&e.message_id) {
-                    for id in std::iter::once(&e.message_id).chain(&e.companion_ids) {
-                        if !self.artifacts_told.contains_key(&self.artifact_key(id)) {
-                            self.start_artifacts(id, &[]);
-                        }
-                    }
-                }
+                // Asked for from this window at this moment: a send on its
+                // way, one whose reply named it, or a regenerate or
+                // Continue Response still waiting for its id.
+                let asked = self.asked.remove(&e.message_id)
+                    || self.awaiting
+                    || self.live.as_ref().is_some_and(|l| l.awaiting_id);
                 // A comparison's other answers are waited for only in the
                 // window whose turn this is: one opened while it runs is
                 // told of each answer's start again, finished ones too.
@@ -1797,6 +1825,16 @@ impl ChatStore {
                 live.heard = true;
                 live.model = Some(e.model.clone());
                 live.phase = LivePhase::Streaming;
+                // Under the keys the answers now go by ([`Self::live_for`]
+                // may have named a regenerate's placeholder).
+                for id in std::iter::once(&e.message_id).chain(&e.companion_ids) {
+                    let key = self.artifact_key(id);
+                    if !asked {
+                        self.artifacts_baseline.insert(key);
+                    } else if !self.artifacts_told.contains_key(&key) {
+                        self.start_artifacts(id, &[]);
+                    }
+                }
                 let hints = self.compare_hint.clone();
                 self.companions = e
                     .companion_ids
@@ -1842,12 +1880,17 @@ impl ChatStore {
                     self.tasks = tasks.clone();
                 }
                 let blocks = known_blocks(&e.blocks);
+                // The row draws the answer it replaces until these blocks
+                // show something: [`Self::artifacts`] follows that too.
+                let replaced = self.shows_replaced_answer();
                 let live = self.live_for(&e.message_id);
                 live.heard = true;
                 live.blocks = blocks;
                 let changed = live.artifacts != e.artifacts;
                 if changed {
                     live.artifacts = e.artifacts.clone();
+                }
+                if changed || self.shows_replaced_answer() != replaced {
                     self.artifacts_rev += 1;
                 }
                 self.live_rev += 1;
@@ -2079,6 +2122,10 @@ impl ChatStore {
         if replaces.as_deref() != Some(message_id) {
             live.replaces = replaces.or(live.replaces.take());
         }
+        // Its start not heard yet: when it is, its every page is news.
+        if !live.heard {
+            self.asked.insert(message_id.to_string());
+        }
     }
 
     /// `new` (a regenerate's answer) keeps the row key of `old`, the answer
@@ -2099,6 +2146,10 @@ impl ChatStore {
     /// A new daemon session or lost events: subscribe again (the daemon
     /// replays a running turn) and refetch.
     pub fn on_reconnected(&mut self, cx: &mut Context<Self>) {
+        // A catch-up is heard, not asked for: pages written while away are
+        // not news.
+        self.artifacts_baseline
+            .extend(self.artifacts_told.keys().cloned());
         self.resubscribe(cx);
         self.fetch(cx);
         // A queue read that failed, or one the new daemon session holds.
@@ -2346,6 +2397,26 @@ impl ChatStore {
         Some(item)
     }
 
+    /// The stored answer a regenerate's row still draws while `l`, the
+    /// answer taking its place, has nothing to show yet (no blocks, or only
+    /// an empty text): what the row and [`Self::artifacts`] both go by.
+    fn replaced_answer_shown(&self, l: &LiveTurn) -> Option<&ChatMessageDto> {
+        if !l.streaming() || shows_anything(&l.blocks) {
+            return None;
+        }
+        let id = l.replaces.as_deref().unwrap_or(&l.message_id);
+        self.messages()
+            .iter()
+            .find(|m| m.id == id && m.role == "assistant" && !m.blocks.is_empty())
+    }
+
+    /// Whether the live row draws the answer a regenerate replaces.
+    fn shows_replaced_answer(&self) -> bool {
+        self.live
+            .as_ref()
+            .is_some_and(|l| self.replaced_answer_shown(l).is_some())
+    }
+
     fn item_as_stored(&self, row: Row) -> Option<RowItem> {
         let last_answer = self.last_answer_row() == Some(row);
         match row {
@@ -2510,17 +2581,10 @@ impl ChatStore {
                         .and_then(|id| self.messages().iter().find(|m| m.id == id))
                         .map(|m| (m.versions.len() + 2, m.versions.len() + 2)),
                 };
-                // A regenerate with nothing new to show yet (no blocks, or
-                // only an empty text): the answer it replaces, dimmed
-                // (rather than a "waiting" line for a moment).
-                if l.streaming()
-                    && !shows_anything(&l.blocks)
-                    && let Some(old) = self.messages().iter().find(|m| {
-                        m.id == l.replaces.as_deref().unwrap_or(&l.message_id)
-                            && m.role == "assistant"
-                            && !m.blocks.is_empty()
-                    })
-                {
+                // A regenerate with nothing new to show yet: the answer it
+                // replaces, dimmed (rather than a "waiting" line for a
+                // moment).
+                if let Some(old) = self.replaced_answer_shown(l) {
                     return Some(RowItem {
                         key: l.message_id.clone(),
                         role: Role::Assistant,
@@ -5582,6 +5646,93 @@ mod tests {
         assert_eq!(*told.borrow(), ["a1", "a2"]);
     }
 
+    /// What an answer has when this window hears it again is never news:
+    /// a reconnect's catch-up, and a start heard again (a replay, before or
+    /// after its first pages), of an answer sent from here or elsewhere,
+    /// each take the pages it then has as the baseline; a later page is
+    /// told as before.
+    #[gpui_kit::test]
+    fn an_answer_heard_again_starts_from_the_pages_it_has(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(chat("c1", vec![message("u1", "user", "hi")]));
+        daemon.returns::<methods::TurnsSend>(SendTurnAccepted {
+            chat_id: "c1".into(),
+            user_message_id: "u2".into(),
+            assistant_message_id: "a2".into(),
+        });
+        let (store, _) = open(&daemon, "c1", cx);
+        let told: Rc<RefCell<Vec<String>>> = Rc::default();
+        {
+            let told = told.clone();
+            cx.update(|cx| {
+                cx.subscribe(&store, move |_, e: &ChatStoreEvent, _| {
+                    if let ChatStoreEvent::ArtifactCompleted { message_id, .. } = e {
+                        told.borrow_mut().push(message_id.clone());
+                    }
+                })
+                .detach()
+            });
+        }
+        let frame = |id: &str, n: usize| {
+            let pages = (0..n).map(|i| page(&format!("<p>{i}</p>"))).collect();
+            with_artifacts(blocks("c1", id, vec![text_block("Tide")]), pages)
+        };
+        // Heard starting elsewhere, then again (a replay) before its first
+        // snapshot: the two pages that snapshot holds are not news.
+        store.update(cx, |s, cx| {
+            s.on_event(&turn_started("a1", &[]), cx);
+            s.on_event(&turn_started("a1", &[]), cx);
+            s.on_event(&frame("a1", 2), cx);
+        });
+        assert!(told.borrow().is_empty(), "{:?}", told.borrow());
+        store.update(cx, |s, cx| s.on_event(&frame("a1", 3), cx));
+        assert_eq!(*told.borrow(), ["a1"]);
+        // Its start replayed after its pages: the replay's snapshot is the
+        // baseline, though it holds one more.
+        store.update(cx, |s, cx| {
+            s.on_event(&turn_started("a1", &[]), cx);
+            s.on_event(&frame("a1", 4), cx);
+        });
+        assert_eq!(*told.borrow(), ["a1"], "a replayed start's page was told");
+        store.update(cx, |s, cx| s.on_event(&frame("a1", 5), cx));
+        assert_eq!(*told.borrow(), ["a1", "a1"]);
+        store.update(cx, |s, cx| s.on_event(&completed_turn("a1"), cx));
+        cx.run_until_parked();
+
+        // Sent from here: its first page is news. A page gained while the
+        // window was disconnected comes with the catch-up, and is not.
+        store.update(cx, |s, cx| {
+            let turn = TurnOptions::default().into_turn("again".into(), None, false);
+            s.send(turn, PendingMessage::new("again"), cx).detach();
+        });
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            s.on_event(&turn_started("a2", &[]), cx);
+            s.on_event(&frame("a2", 1), cx);
+        });
+        assert_eq!(*told.borrow(), ["a1", "a1", "a2"]);
+        // Its start replayed (no reconnect): the replay's page is not news.
+        store.update(cx, |s, cx| {
+            s.on_event(&turn_started("a2", &[]), cx);
+            s.on_event(&frame("a2", 2), cx);
+        });
+        assert_eq!(
+            *told.borrow(),
+            ["a1", "a1", "a2"],
+            "a replayed start's page was told"
+        );
+        store.update(cx, |s, cx| s.on_reconnected(cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.on_event(&frame("a2", 3), cx));
+        assert_eq!(
+            *told.borrow(),
+            ["a1", "a1", "a2"],
+            "the catch-up's page was told"
+        );
+        store.update(cx, |s, cx| s.on_event(&frame("a2", 4), cx));
+        assert_eq!(*told.borrow(), ["a1", "a1", "a2", "a2"]);
+    }
+
     fn svg(content: &str) -> ArtifactDto {
         ArtifactDto {
             kind: conduit_protocol::ArtifactKindDto::Svg,
@@ -6861,6 +7012,59 @@ mod tests {
             assert_eq!(item.blocks, vec![text_block("new")]);
             assert_eq!(item.version, Some((2, 2)), "the pager keeps its place");
         });
+    }
+
+    /// The pane lists what the rows show: while a regenerate's row still
+    /// draws the answer it replaces, that answer's page stays listed; the
+    /// new answer's pages take its place once the row draws the new one.
+    #[gpui_kit::test]
+    fn a_regenerate_keeps_the_old_pages_listed_while_the_row_shows_them(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(chat(
+            "c1",
+            vec![
+                message("u1", "user", "q"),
+                ChatMessageDto {
+                    blocks: vec![text_block("old")],
+                    artifacts: vec![page("<p>old</p>")],
+                    ..message("a1", "assistant", "old")
+                },
+            ],
+        ));
+        daemon.returns::<methods::TurnsRegenerate>(SendTurnAccepted {
+            chat_id: "c1".into(),
+            user_message_id: "u1".into(),
+            assistant_message_id: "a2".into(),
+        });
+        let (store, _) = open(&daemon, "c1", cx);
+        let listed = |cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| {
+                s.artifacts()
+                    .into_iter()
+                    .map(|a| (a.key, a.artifact.content))
+                    .collect::<Vec<_>>()
+            })
+        };
+        let old = vec![("a1".to_string(), "<p>old</p>".to_string())];
+        store.update(cx, |s, cx| s.regenerate("a1", None, cx));
+        cx.run_until_parked();
+        assert!(store.read_with(cx, |s, _| s.item(Row::Live).unwrap().stale));
+        assert_eq!(listed(cx), old);
+        store.update(cx, |s, cx| {
+            s.on_event(&turn_started("a2", &[]), cx);
+            s.on_event(&blocks("c1", "a2", vec![text_block("  ")]), cx);
+        });
+        assert_eq!(listed(cx), old, "the row still shows the old answer");
+        store.update(cx, |s, cx| {
+            s.on_event(
+                &with_artifacts(
+                    blocks("c1", "a2", vec![text_block("new")]),
+                    vec![page("<p>new</p>")],
+                ),
+                cx,
+            );
+        });
+        assert_eq!(listed(cx), [("a1".to_string(), "<p>new</p>".to_string())]);
     }
 
     #[test]
