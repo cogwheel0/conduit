@@ -535,6 +535,15 @@ class FakeSocketInjector {
     _handler?.call(raw, acknowledge);
   }
 
+  /// Injects [raw] as it is, so a test can read what the handler wrote on
+  /// it.
+  void emitRawChatEvent(
+    Map<String, dynamic> raw, {
+    void Function(dynamic)? acknowledge,
+  }) {
+    _handler?.call(raw, acknowledge);
+  }
+
   /// Delivers through the most recently registered handler even after its
   /// subscription was disposed, modelling an event already queued locally at
   /// teardown time.
@@ -862,6 +871,51 @@ void main() {
       check(asked)
           .deepEquals(['request:elicitation', 'request:interaction:done']);
     });
+
+    test(
+      'an MCP form naming the server id bound to the answer reaches it',
+      () async {
+        final asked = <String>[];
+        final registrar = FakeSocketInjector();
+        final stream = _attach(
+          session: ChatCompletionSession.taskSocket(
+            messageId: 'msg-1',
+            sessionId: 'sess-1',
+            taskId: 'task-1',
+          ),
+          log: _CallbackLog(),
+          socketService: _MockSocketService(registrar),
+          onInteractivePrompt: (type, _, _) => asked.add(type),
+        );
+        addTearDown(stream.disposeWatchdog);
+        // The server names the answer by its own id from its first chunk on.
+        registrar.emitChatEvent(
+          'chat:completion',
+          {
+            'choices': [
+              {
+                'delta': {'content': 'Checking the berths.'},
+              },
+            ],
+          },
+          messageId: 'server-msg-1',
+          sessionId: 'sess-1',
+        );
+        await pumpMicrotasks();
+        final request = <String, dynamic>{
+          'data': {
+            'type': 'request:elicitation',
+            'data': {'interaction_id': 'i-1'},
+          },
+          'message_id': 'server-msg-1',
+          'session_id': 'sess-1',
+        };
+        registrar.emitRawChatEvent(request, acknowledge: (_) {});
+
+        check(asked).deepEquals(['request:elicitation']);
+        check(SocketService.interactionTaken(request)).isTrue();
+      },
+    );
 
     test('a compaction summary goes on its checkpoint message', () {
       final log = _CallbackLog(

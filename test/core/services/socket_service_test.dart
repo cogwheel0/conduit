@@ -126,20 +126,29 @@ void main() {
       await service.connect();
       factory.sockets.single.id = 'local-session';
       final seen = <String>[];
-      // The open chat's answer stream.
+      // The open chat's answer stream, which takes requests for its answer:
+      // by its own id, or the server id it bound to it.
       service.addChatEventHandler(
         conversationId: 'open-chat',
         sessionId: 'local-session',
         messageId: 'answer-1',
         requireFocus: false,
-        handler: (event, _) =>
-            seen.add(((event['data'] as Map)['type']).toString()),
+        handler: (event, _) {
+          seen.add(((event['data'] as Map)['type']).toString());
+          if (const {'answer-1', 'server-answer-1'}.contains(
+                event['message_id'],
+              ) &&
+              event['chat_id'] == 'open-chat') {
+            SocketService.markInteractionTaken(event);
+          }
+        },
       );
       // A listener that watches every chat and answers nothing.
       service.addChatEventHandler(requireFocus: false, handler: (_, _) {});
       final replies = <String, dynamic>{};
       for (final (chat, message) in [
         ('open-chat', 'answer-1'),
+        ('open-chat', 'server-answer-1'),
         ('open-chat', 'answer-2'),
         ('other-chat', 'answer-9'),
       ]) {
@@ -170,6 +179,7 @@ void main() {
       // and another chat, have no stream here that asked, so theirs are
       // cancelled at once.
       expect(replies.containsKey('open-chat/answer-1'), isFalse);
+      expect(replies.containsKey('open-chat/server-answer-1'), isFalse);
       expect(replies['open-chat/answer-2'], {'action': 'cancel'});
       expect(replies['other-chat/answer-9'], {'action': 'cancel'});
       expect(seen, contains('request:interaction:done'));

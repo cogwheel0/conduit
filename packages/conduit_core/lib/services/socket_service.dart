@@ -657,6 +657,19 @@ class SocketService {
   /// account.
   bool answersElicitation = false;
 
+  static const String _takenKey = 'conduit:interaction_taken';
+
+  /// Called by the handler that answers an interactive request [event]
+  /// handed to it: the stream of the answer whose tool asked, by its own
+  /// reading of the event's ids (a server id it has bound included). A
+  /// request no handler takes is cancelled at once.
+  static void markInteractionTaken(Map<String, dynamic> event) =>
+      event[_takenKey] = true;
+
+  /// Whether a handler took the interactive request [event].
+  static bool interactionTaken(Map<String, dynamic> event) =>
+      event[_takenKey] == true;
+
   /// Told when the user's Tether devices change what they offer (Open
   /// WebUI's `terminals:changed`, sent to the account rather than a chat).
   /// Set by the owner that ties the service to an account, and cleared
@@ -1758,10 +1771,6 @@ class SocketService {
       );
     }
 
-    // An MCP form is taken only by the stream of the answer whose tool
-    // asked: its chat's and its message's. Listeners that merely watch the
-    // chat or the session do not count.
-    var claimed = false;
     for (final registration in List<_ChatEventRegistration>.from(
       _chatEventHandlers.values,
     )) {
@@ -1778,12 +1787,6 @@ class SocketService {
         continue;
       }
 
-      if (registration.conversationId != null &&
-          registration.conversationId == chatId &&
-          registration.messageId != null &&
-          registration.messageId == messageId) {
-        claimed = true;
-      }
       try {
         registration.handler(map, ackFn);
       } catch (_) {}
@@ -1792,7 +1795,7 @@ class SocketService {
     // web client cancels one for a chat that is not open, rather than left
     // for the server's timeout.
     if (type == 'request:elicitation' &&
-        !claimed &&
+        !interactionTaken(map) &&
         ackFn != null &&
         (sessionId == null || sessionId == this.sessionId)) {
       ackFn(const <String, dynamic>{'action': 'cancel'});
