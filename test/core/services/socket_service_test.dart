@@ -207,6 +207,7 @@ void main() {
         messageId: 'answer-3',
         requireFocus: false,
         handler: (event, _) {
+          if (event['message_id'] != 'answer-3') return;
           replayed += 1;
           SocketService.markInteractionTaken(event);
         },
@@ -220,6 +221,24 @@ void main() {
         messageId: 'answer-3',
       );
       expect(replies.containsKey('sending-chat/answer-3'), isFalse);
+
+      // Another chat's pending send on this session holds nothing of this
+      // chat's: its form is cancelled at once.
+      service.startBuffering(
+        'busy-chat',
+        sessionId: 'local-session',
+        messageId: 'answer-4',
+      );
+      service.debugHandleChatEvent({
+        'chat_id': 'quiet-chat',
+        'message_id': 'answer-5',
+        'session_id': 'local-session',
+        'data': {
+          'type': 'request:elicitation',
+          'data': {'mode': 'form', 'message': 'Pick one', 'server_name': 'mcp'},
+        },
+      }, (dynamic result) => replies['quiet-chat/answer-5'] = result);
+      expect(replies['quiet-chat/answer-5'], {'action': 'cancel'});
     },
   );
 

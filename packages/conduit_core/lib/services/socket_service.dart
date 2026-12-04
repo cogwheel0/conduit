@@ -1834,7 +1834,17 @@ class SocketService {
     // An MCP form neither an answer's stream nor a pending send here takes:
     // cancelled at once, as the web client cancels one for a chat that is
     // not open, rather than left for the server's timeout.
-    if (bufferScope == null && _cancelUnownedForm(map, ackFn)) return;
+    // A pending send holds a form only for its own chat or answer: one
+    // buffering another chat's answer on this session owns nothing of it.
+    final holdsForm =
+        bufferScope != null &&
+        ((chatId != null &&
+                bufferScope.aliases.contains(
+                  _conversationBufferAlias(chatId),
+                )) ||
+            (messageId != null &&
+                bufferScope.aliases.contains(_messageBufferAlias(messageId))));
+    if (!holdsForm && _cancelUnownedForm(map, ackFn)) return;
     if (bufferScope != null) {
       _bufferChatEvent(bufferScope, map, ackFn);
     }
