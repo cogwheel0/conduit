@@ -326,6 +326,12 @@ abstract class ChatSourceReference with _$ChatSourceReference {
     @JsonKey(fromJson: _nullableString) String? snippet,
     @JsonKey(fromJson: _nullableString) String? type,
     @JsonKey(fromJson: _safeJsonMap) Map<String, dynamic>? metadata,
+
+    /// The number an inline citation names this source by, as Open WebUI
+    /// saved it (`citation_ids`, from 0.13.5): numbers run across the whole
+    /// chat, so they need not match the source's place in the list. Null
+    /// when the server saved none; the source's place then numbers it.
+    @JsonKey(fromJson: _safeInt, includeIfNull: false) int? citationNumber,
   }) = _ChatSourceReference;
 
   factory ChatSourceReference.fromJson(Map<String, dynamic> json) =>
