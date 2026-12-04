@@ -403,8 +403,12 @@ void main() {
       );
 
       final request = session.server.requests.single;
-      check(request.uri.queryParameters)
-          .deepEquals({'query': 'digest', 'status': 'paused', 'page': '1'});
+      check(request.uri.queryParameters).deepEquals({
+        'query': 'digest',
+        'status': 'paused',
+        'page': '1',
+        'view': 'mine',
+      });
       final data = session.container.read(automationsProvider).requireValue;
       check(data.query).equals('digest');
       check(data.status).equals(AutomationStatusFilter.paused);
