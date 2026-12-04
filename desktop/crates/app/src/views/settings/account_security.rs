@@ -1425,6 +1425,29 @@ mod tests {
         assert_eq!(daemon.calls::<methods::ProfileApiKeyCreate>().len(), 1);
     }
 
+    /// A failed read leaves the sections out with Try Again, which reads
+    /// them again; they never just vanish.
+    #[gpui_kit::test]
+    fn a_failed_read_offers_try_again(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::ProfileSecurity>(Err(conduit_daemon::protocol::error(
+            "net.serverError",
+            "down",
+        )));
+        daemon.returns::<methods::ProfileSecurity>(security(true));
+        let (_stores, view, vcx) = pane(&daemon, "read-failed", cx);
+        assert!(
+            view.read_with(vcx, |v, _| v.load_failed),
+            "the failure was not shown"
+        );
+        view.update(vcx, |v, cx| v.retry(cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| {
+            assert!(!v.load_failed);
+            assert!(v.security.is_some(), "Try Again read nothing");
+        });
+    }
+
     /// Each change names the account it was asked for.
     #[gpui_kit::test]
     fn a_change_names_the_account_it_was_asked_for(cx: &mut TestAppContext) {
