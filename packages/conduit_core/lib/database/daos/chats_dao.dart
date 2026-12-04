@@ -445,7 +445,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     controller = StreamController<T>(
       onListen: () {
         changes = tableUpdates(TableUpdateQuery.onTable(chats))
-            .listen((_) => readLatest());
+            .listen((_) => readLatest(), onDone: controller.close);
         readLatest();
       },
       onCancel: () => changes?.cancel(),

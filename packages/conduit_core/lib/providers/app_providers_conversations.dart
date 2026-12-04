@@ -615,7 +615,11 @@ class Conversations extends _$Conversations {
     final key = (db, rawId);
     final own = listed == null
         ? null
-        : _ownReadStates[key] = _OwnReadState(id, readAt);
+        : _ownReadStates[key] = _OwnReadState(
+            id,
+            readAt,
+            before: _ownReadStates[key],
+          );
     // Pre-existing UI-only read marks come from the device clock; the DAO's
     // max() rule means the column is never lowered and the value never enters
     // watermark logic.
@@ -642,14 +646,25 @@ class Conversations extends _$Conversations {
 
     write.then(
       (_) {
-        own?.storedAt = db.chatsDao.readStatesStored;
+        own
+          ?..storedAt = db.chatsDao.readStatesStored
+          ..before = null;
         writes.stored = _latestDateTime(writes.stored, readAt);
         settled();
       },
       onError: (Object _) {
         settled();
-        if (own != null && identical(_ownReadStates[key], own)) {
-          _ownReadStates.remove(key);
+        if (own != null) {
+          own.failed = true;
+          if (identical(_ownReadStates[key], own)) {
+            // A read this one replaced still needs its own record.
+            final standing = own.standing;
+            if (standing == null) {
+              _ownReadStates.remove(key);
+            } else {
+              _ownReadStates[key] = standing;
+            }
+          }
         }
         if (listed != null) {
           _takeBackRead(id, readAt, writes.goingBackTo, db);
@@ -1117,7 +1132,7 @@ class Conversations extends _$Conversations {
 /// A read state this device has shown for a chat, until the list shows it
 /// from the database.
 final class _OwnReadState {
-  _OwnReadState(this.id, this.shown);
+  _OwnReadState(this.id, this.shown, {this.before});
 
   /// The chat, as the list selects it.
   final String id;
@@ -1128,6 +1143,21 @@ final class _OwnReadState {
   /// [ChatsDao.readStatesStored] once [shown] is stored; null while its
   /// write runs.
   int? storedAt;
+
+  /// The record this one replaced, kept until this one is stored.
+  _OwnReadState? before;
+
+  /// Whether this one's write failed.
+  bool failed = false;
+
+  /// The latest of the records this one replaced whose write has not failed.
+  _OwnReadState? get standing {
+    var record = before;
+    while (record != null && record.failed) {
+      record = record.before;
+    }
+    return record;
+  }
 }
 
 /// A chat's reads still being written, and the read last stored.

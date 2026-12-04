@@ -1232,6 +1232,38 @@ void main() {
       expect(listedFor(container, chat).lastReadAt, readAt);
     });
 
+    test('a read stays listed when a later read of the chat fails, while '
+        'the list next shows rows read before both', () async {
+      final list = _HeldChatList();
+      final marks = _HeldReadMarks();
+      final container = await readingFrom(
+        AppDatabase(
+          NativeDatabase.memory().interceptWith(list).interceptWith(marks),
+        ),
+      );
+      final chat = _openWebUiScoped('chat-s');
+      DateTime at(int seconds) =>
+          DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+      final listHeld = list.hold = Completer<void>();
+      addTearDown(() => listHeld.isCompleted ? null : listHeld.complete());
+
+      expect(
+        await markConversationRead(container, chat, readAt: at(300)),
+        isTrue,
+      );
+      final failing = marks.hold = Completer<void>();
+      marks.fails = true;
+      final later = markConversationRead(container, chat, readAt: at(400));
+      await marks.reached.future;
+      failing.complete();
+      expect(await later, isFalse);
+      // An on-device chat changes: the list shows both stores again, the
+      // account's rows as last read, before either read.
+      await seedDirect('chat-d', title: 'On this device');
+      await listShows(container, (list) => list.any((c) => c.id == 'chat-d'));
+      expect(listedFor(container, chat).lastReadAt, at(300));
+    });
+
     test('a read no later than the one shown reports the write that stores '
         'that one, not a Mark as Read made since that left the list as it '
         'was', () async {

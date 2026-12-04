@@ -548,6 +548,19 @@ void main() {
       },
     );
 
+    test(
+      'the list ends when its database closes, as drift\'s streams do',
+      () async {
+        final closing = AppDatabase(NativeDatabase.memory());
+        final list = closing.chatsDao.watchChatList();
+        final ended = Completer<void>();
+        final sub = list.listen((_) {}, onDone: ended.complete);
+        addTearDown(sub.cancel);
+        await closing.close();
+        await ended.future;
+      },
+    );
+
     test('writing 50 chats in one transaction emits exactly once', () async {
       final emissions = <List<ChatListEntry>>[];
       final sub = db.chatsDao.watchChatList().listen(emissions.add);
