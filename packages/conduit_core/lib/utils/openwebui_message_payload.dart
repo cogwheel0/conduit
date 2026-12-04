@@ -67,6 +67,14 @@ List<Map<String, dynamic>> convertSourcesToOpenWebUIFormat(
       result['distances'] = distances;
     }
 
+    // Open WebUI renumbers a chat's sources from the ones saved without
+    // numbers, so the number the model was shown has to go back with them.
+    final number = ref.citationNumber;
+    final documentCount = (result['document'] as List?)?.length ?? 0;
+    if (number != null && documentCount > 0) {
+      result['citation_ids'] = List<int>.filled(documentCount, number);
+    }
+
     return result;
   }).toList();
 }

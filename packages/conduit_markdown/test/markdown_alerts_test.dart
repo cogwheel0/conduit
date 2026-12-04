@@ -123,7 +123,7 @@ void main() {
           ),
         ],
         hasSources: true,
-        sourceCount: 1,
+        sourceNumbers: const [1],
       ),
     );
     check(blocks.single.toJson()).deepEquals({

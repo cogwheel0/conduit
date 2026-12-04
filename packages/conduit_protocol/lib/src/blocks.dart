@@ -155,7 +155,9 @@ enum ReasoningTitle {
 /// and [output] of a code-interpreter run) are written for a plain markdown
 /// renderer (CommonMark + GFM + `$` math): prose dollars are escaped, math
 /// is `$…$` or a `$$` block, raw HTML is escaped, and a citation `[n]` is a
-/// link to `conduit-cite:n`. Code, tool arguments and results are as
+/// link to `conduit-cite:m`, where `m` is the place of the source it cites
+/// in the answer's `sources` block (Open WebUI numbers sources across a
+/// chat, so `m` need not be `n`). Code, tool arguments and results are as
 /// written.
 @freezed
 abstract class MessageBlockDto with _$MessageBlockDto {
@@ -235,7 +237,8 @@ abstract class MessageBlockDto with _$MessageBlockDto {
     /// `files`: the answer's files. `codeExecution`: files it wrote.
     List<ChatFileDto>? files,
 
-    /// `sources`: what `[n]` cites, in order.
+    /// `sources`: what the answer cites, in the order `conduit-cite:`
+    /// links count them.
     List<ChatSourceDto>? sources,
 
     /// `followUps`: the suggestions.

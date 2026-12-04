@@ -34,10 +34,11 @@ use crate::l10n::ActiveL10n as _;
 /// The longest excerpt a preview shows, in characters (the phone's).
 const PREVIEW_EXCERPT: usize = 240;
 
-/// What an inline citation of `numbers` (1-based) reads, from the answer's
-/// `sources`: the first source's site (or title, with `show_titles`), then
-/// "+N" for the others. `None` when a number names no source, or the
-/// daemon sent no label (the pill then shows the numbers).
+/// What an inline citation of `numbers` (1-based places in the answer's
+/// `sources`, from its `conduit-cite:` link) reads: the first source's site
+/// (or title, with `show_titles`), then "+N" for the others. `None` when a
+/// number names no source, or the daemon sent no label (the pill then shows
+/// the numbers).
 pub fn inline_label(
     sources: &[ChatSourceDto],
     numbers: &[usize],
