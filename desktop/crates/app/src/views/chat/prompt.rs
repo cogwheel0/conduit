@@ -115,6 +115,8 @@ pub struct PromptCard {
     other_for: Option<(String, usize)>,
     /// What an MCP server's form holds so far.
     elicit: Option<ElicitDraft>,
+    /// Marks the form's text fields the user types in.
+    _elicit_inputs: Vec<Subscription>,
     _store: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
@@ -160,6 +162,7 @@ impl PromptCard {
             last: None,
             other_for: None,
             elicit: None,
+            _elicit_inputs: Vec::new(),
             _store: None,
             _subscriptions: subscriptions,
         }
@@ -215,6 +218,21 @@ impl PromptCard {
             .as_ref()
             .filter(|_| prompt.kind == ChatPromptKind::Elicitation)
             .map(|form| ElicitDraft::new(&prompt.id, form, window, cx));
+        self._elicit_inputs = self
+            .elicit
+            .iter()
+            .flat_map(|d| d.inputs.iter())
+            .map(|(name, state)| {
+                let name = name.clone();
+                cx.subscribe(state, move |this: &mut Self, _, e: &InputEvent, _| {
+                    if matches!(e, InputEvent::Change)
+                        && let Some(draft) = this.elicit.as_mut()
+                    {
+                        draft.touched.insert(name.clone());
+                    }
+                })
+            })
+            .collect();
     }
 
     /// Picks an option of the MCP form's field `field`.

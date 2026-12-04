@@ -14,7 +14,7 @@
 //! Every word here is the MCP server's and is drawn as plain text, never as
 //! markdown or a link. The daemon bounds its length.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
@@ -43,8 +43,11 @@ pub struct ElicitDraft {
     pub inputs: HashMap<String, Entity<InputState>>,
     /// Yes-or-no fields: none until one is picked.
     pub booleans: HashMap<String, Option<bool>>,
-    /// Choice fields: the picked options' indices.
+    /// Choice fields: the picked options' indices. A field never picked
+    /// has none; a list whose every choice was let go has an empty one.
     pub choices: HashMap<String, Vec<usize>>,
+    /// Text fields the user typed in.
+    pub touched: HashSet<String>,
 }
 
 /// Picks option `index` of `field` (for a yes-or-no field, 0 is Yes).
@@ -82,15 +85,15 @@ impl ElicitDraft {
                 ChatElicitationFieldKind::Choice
                 | ChatElicitationFieldKind::Choices
                 | ChatElicitationFieldKind::Unknown => {
-                    choices.insert(
-                        field.name.clone(),
-                        field
-                            .default_choices
-                            .iter()
-                            .filter_map(|&i| usize::try_from(i).ok())
-                            .filter(|&i| i < field.options.len())
-                            .collect(),
-                    );
+                    let picked: Vec<usize> = field
+                        .default_choices
+                        .iter()
+                        .filter_map(|&i| usize::try_from(i).ok())
+                        .filter(|&i| i < field.options.len())
+                        .collect();
+                    if !picked.is_empty() {
+                        choices.insert(field.name.clone(), picked);
+                    }
                 }
             }
         }
@@ -99,22 +102,29 @@ impl ElicitDraft {
             inputs,
             booleans,
             choices,
+            touched: HashSet::new(),
         }
     }
 
     /// Picks option `index` of `field`: the one choice of a list (or Yes
-    /// and No), or one more of several (picked again, it is let go).
+    /// and No), or one more of several. Picked again, it is let go: the
+    /// field is unset again, as the web form's "Select an option" leaves it.
     pub fn pick(&mut self, form: &ChatElicitationDto, field: &str, index: usize) {
         let Some(f) = form.fields.iter().find(|f| f.name == field) else {
             return;
         };
         match f.kind {
-            ChatElicitationFieldKind::Boolean => {
-                self.booleans
-                    .insert(field.to_string(), (index < 2).then_some(index == 0));
+            ChatElicitationFieldKind::Boolean if index < 2 => {
+                let value = index == 0;
+                let now = self.booleans.entry(field.to_string()).or_default();
+                *now = (*now != Some(value)).then_some(value);
             }
             ChatElicitationFieldKind::Choice if index < f.options.len() => {
-                self.choices.insert(field.to_string(), vec![index]);
+                if self.choices.get(field) == Some(&vec![index]) {
+                    self.choices.remove(field);
+                } else {
+                    self.choices.insert(field.to_string(), vec![index]);
+                }
             }
             ChatElicitationFieldKind::Choices if index < f.options.len() => {
                 let picked = self.choices.entry(field.to_string()).or_default();
@@ -132,15 +142,19 @@ impl ElicitDraft {
     /// What `chatPrompts.elicit` sends with an accept.
     pub fn values(&self, form: &ChatElicitationDto, cx: &App) -> Vec<ChatElicitationValueDto> {
         let typed = |name: &str| self.inputs.get(name).map(|s| forms::raw(s, cx));
-        values(form, typed, &self.booleans, &self.choices)
+        values(form, typed, &self.touched, &self.booleans, &self.choices)
     }
 }
 
-/// [`ElicitDraft::values`] from what each field holds; a field left empty
-/// is left out.
+/// [`ElicitDraft::values`] from what each field holds, as the web form
+/// sends it: a field never set is left out; a text field typed in (or given
+/// a default) goes as it reads, emptied too; a list whose every choice was
+/// let go goes empty. An emptied number is left out (the web's would go as
+/// `null`, which no number schema takes).
 pub fn values(
     form: &ChatElicitationDto,
     typed: impl Fn(&str) -> Option<String>,
+    touched: &HashSet<String>,
     booleans: &HashMap<String, Option<bool>>,
     choices: &HashMap<String, Vec<usize>>,
 ) -> Vec<ChatElicitationValueDto> {
@@ -154,7 +168,9 @@ pub fn values(
         .iter()
         .filter_map(|f| match f.kind {
             ChatElicitationFieldKind::Text | ChatElicitationFieldKind::Number => {
-                let text = typed(&f.name).filter(|t| !t.is_empty())?;
+                let set = f.kind == ChatElicitationFieldKind::Text
+                    && (touched.contains(&f.name) || f.default_text.is_some());
+                let text = typed(&f.name).filter(|t| set || !t.is_empty())?;
                 Some(ChatElicitationValueDto {
                     text: Some(text),
                     ..empty(&f.name)
@@ -168,7 +184,9 @@ pub fn values(
                 })
             }
             ChatElicitationFieldKind::Choice | ChatElicitationFieldKind::Choices => {
-                let picked = choices.get(&f.name).filter(|p| !p.is_empty())?;
+                let picked = choices
+                    .get(&f.name)
+                    .filter(|p| f.kind == ChatElicitationFieldKind::Choices || !p.is_empty())?;
                 Some(ChatElicitationValueDto {
                     choices: Some(picked.iter().map(|&i| i as i64).collect()),
                     ..empty(&f.name)
@@ -491,13 +509,16 @@ mod tests {
     }
 
     #[test]
-    fn picking_follows_each_field_kind_and_empty_fields_are_left_out() {
-        let form = form();
+    fn picking_follows_each_field_kind_and_emptied_fields_go_as_the_web_sends_them() {
+        let mut form = form();
+        form.fields
+            .push(field("note", ChatElicitationFieldKind::Text, &[]));
         let mut draft = ElicitDraft {
             prompt_id: "p".into(),
             inputs: HashMap::new(),
             booleans: HashMap::from([("pilot".to_string(), None)]),
             choices: HashMap::new(),
+            touched: HashSet::from(["note".to_string()]),
         };
         draft.pick(&form, "berth", 0);
         draft.pick(&form, "berth", 1);
@@ -507,20 +528,36 @@ mod tests {
         draft.pick(&form, "pilot", 1);
         // An option past the list picks nothing.
         draft.pick(&form, "berth", 7);
-        let sent = values(
-            &form,
-            |name| (name == "vessel").then(|| "Kite".to_string()),
-            &draft.booleans,
-            &draft.choices,
-        );
-        let wire = serde_json::to_value(&sent).unwrap();
+        let typed = |name: &str| match name {
+            "vessel" => Some("Kite".to_string()),
+            _ => Some(String::new()),
+        };
+        let wire = |d: &ElicitDraft| {
+            serde_json::to_value(values(&form, typed, &d.touched, &d.booleans, &d.choices)).unwrap()
+        };
+        // An untouched empty field is left out; one emptied by the user goes
+        // empty.
         assert_eq!(
-            wire,
+            wire(&draft),
             serde_json::json!([
                 {"name": "vessel", "text": "Kite"},
                 {"name": "pilot", "boolean": false},
                 {"name": "berth", "choices": [1]},
                 {"name": "extras", "choices": [0]},
+                {"name": "note", "text": ""},
+            ])
+        );
+        // Picked again, a choice and Yes/No are unset; a list's last choice
+        // let go leaves it empty.
+        draft.pick(&form, "berth", 1);
+        draft.pick(&form, "pilot", 1);
+        draft.pick(&form, "extras", 0);
+        assert_eq!(
+            wire(&draft),
+            serde_json::json!([
+                {"name": "vessel", "text": "Kite"},
+                {"name": "extras", "choices": []},
+                {"name": "note", "text": ""},
             ])
         );
         assert_eq!(field_title(&form, "crew"), "CREW");

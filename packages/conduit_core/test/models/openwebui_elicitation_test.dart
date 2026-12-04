@@ -165,7 +165,8 @@ void main() {
           ...values,
         ]).invalidField;
 
-    test('accepts the filled fields, leaving out the empty ones', () {
+    test('accepts the filled fields and an emptied one, leaving out the '
+        'unset ones', () {
       final check0 = checkOpenWebUiElicitation(form, const [
         OpenWebUiElicitationValue(name: 'vessel', text: 'Kite'),
         OpenWebUiElicitationValue(name: 'contact', text: ''),
@@ -180,6 +181,7 @@ void main() {
         'action': 'accept',
         'content': {
           'vessel': 'Kite',
+          'contact': '',
           'crew': 6,
           'draft': 2.5,
           'pilot': false,
@@ -187,6 +189,56 @@ void main() {
           'extras': ['fuel'],
         },
       });
+    });
+
+    test('an emptied field is answered empty only where the web form '
+        'lets it be', () {
+      // Required words and a list under its minimum fail; so does a
+      // required list left empty.
+      check(
+        checkOpenWebUiElicitation(form, const [
+          OpenWebUiElicitationValue(name: 'vessel', text: ''),
+        ]).invalidField,
+      ).equals('vessel');
+      check(
+        invalid(const [OpenWebUiElicitationValue(name: 'extras', choices: [])]),
+      ).equals('extras');
+      final lists = _parse(
+        _form(
+          {
+            'crew': {
+              'type': 'array',
+              'items': {
+                'enum': ['ada', 'bo'],
+              },
+            },
+            'cargo': {
+              'type': 'array',
+              'items': {
+                'enum': ['salt', 'tea'],
+              },
+            },
+          },
+          required: ['cargo'],
+        ),
+      );
+      check(
+        checkOpenWebUiElicitation(lists, const [
+          OpenWebUiElicitationValue(name: 'crew', choices: []),
+          OpenWebUiElicitationValue(name: 'cargo', choices: [1]),
+        ]).answer,
+      ).isNotNull().deepEquals({
+        'action': 'accept',
+        'content': {
+          'crew': <Object?>[],
+          'cargo': ['tea'],
+        },
+      });
+      check(
+        checkOpenWebUiElicitation(lists, const [
+          OpenWebUiElicitationValue(name: 'cargo', choices: []),
+        ]).invalidField,
+      ).equals('cargo');
     });
 
     test('names the first field that fails', () {

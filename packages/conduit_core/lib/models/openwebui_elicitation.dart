@@ -141,7 +141,9 @@ class OpenWebUiElicitationField {
 
 /// One field's value as the user left it: typed [text] (text and number
 /// fields), a [boolean], or the picked [choices] (option indices). A field
-/// left empty is absent.
+/// the user never set is absent (or null). As in the web form, a text field
+/// the user emptied holds `""` and a multi-choice field with every choice
+/// let go holds `[]`; both are answered as such.
 @immutable
 class OpenWebUiElicitationValue {
   const OpenWebUiElicitationValue({
@@ -373,9 +375,12 @@ OpenWebUiElicitationCheck checkOpenWebUiElicitation(
     final value = byName[field.name];
     switch (field.kind) {
       case OpenWebUiElicitationFieldKind.text:
-        final text = value?.text ?? '';
-        if (text.isEmpty) {
+        final text = value?.text;
+        if (text == null || text.isEmpty) {
           if (field.required) return invalid(field);
+          // An emptied field is sent empty, unchecked, as the browser's own
+          // checks skip an empty value.
+          if (text != null) content[field.name] = text;
           continue;
         }
         final length = text.runes.length;
@@ -429,15 +434,17 @@ OpenWebUiElicitationCheck checkOpenWebUiElicitation(
         }
         content[field.name] = field.options[index].value;
       case OpenWebUiElicitationFieldKind.choices:
-        final picked = (value?.choices ?? const <int>[]).toSet().toList()
-          ..sort();
-        if (picked.any((i) => i < 0 || i >= field.options.length)) {
-          return invalid(field);
-        }
-        if (picked.isEmpty) {
+        final chosen = value?.choices;
+        if (chosen == null) {
           if (field.required) return invalid(field);
           continue;
         }
+        final picked = chosen.toSet().toList()..sort();
+        if (picked.any((i) => i < 0 || i >= field.options.length)) {
+          return invalid(field);
+        }
+        // A required list takes at least one choice, as the browser has it.
+        if (picked.isEmpty && field.required) return invalid(field);
         if (picked.length < (field.minItems ?? 0) ||
             (field.maxItems != null && picked.length > field.maxItems!)) {
           return invalid(field);
