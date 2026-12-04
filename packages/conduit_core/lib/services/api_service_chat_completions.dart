@@ -143,6 +143,14 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     /// older request shape.
     bool continueAnswer = false,
 
+    /// Asks the server to hold this new question, rather than answer it
+    /// beside a reply still running in its chat (`queue`): Open WebUI 0.13.5
+    /// holds one only when asked. Sent only to a server known to read it, and
+    /// only in this send's first request. The server first moves the question
+    /// to the newest message below [parentId], so the caller must know that
+    /// no answer to it is stored there yet.
+    bool queueIfRunning = false,
+
     /// The session every request of this send goes as, captured here when
     /// null. Once another session has replaced it, nothing more is sent and
     /// the send ends as a stopped one does ([ChatCompletionStopped]).
@@ -256,6 +264,9 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     var includeClientModelFields = _sendsClientModelFields ?? true;
     // Another send can learn the version while this one waits on its refusal.
     final versionUnknown = _sendsClientModelFields == null;
+    // A request sent again follows a refusal of the first, which may have
+    // stored the answer by then.
+    var askToQueue = queueIfRunning && _queuesMessages == true;
 
     Future<Response<ResponseBody>> postWithMetadataFormat(
       _ChatRequestMetadataFormat metadataFormat,
@@ -302,9 +313,11 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
             ? regenerationMessageId
             : null,
         continuedMessageId: continueAnswer ? messageId : null,
+        queue: askToQueue,
         metadataFormat: metadataFormat,
         includeClientModelFields: includeClientModelFields,
       );
+      askToQueue = false;
 
       _traceApi(
         'sendMessageSession: posting to /api/chat/completions '

@@ -562,6 +562,7 @@ Future<void> durableSend(
     RequestCompletionPayload completionFor(
       Map<String, dynamic> chatParams, {
       required String? legacyChatSystem,
+      bool queue = false,
     }) => RequestCompletionPayload(
       assistantMessageId: assistantMessageId,
       model: selectedModel.id,
@@ -579,6 +580,7 @@ Future<void> durableSend(
         legacyChatSystem: legacyChatSystem,
       ),
       stopped: admissionApi?.sendStopped(assistantMessageId) ?? false,
+      queue: queue,
     );
 
     var activeConversation = activeAtSendStart;
@@ -719,6 +721,11 @@ Future<void> durableSend(
               : completionFor(
                   storedChatParams,
                   legacyChatSystem: activeConversation!.systemPrompt,
+                  // A reply may be running here, which Open WebUI 0.13.5
+                  // holds a message under only when asked.
+                  queue:
+                      parentId != null &&
+                      (admissionApi?.queuesHeldMessages ?? false),
                 ),
         );
       });
