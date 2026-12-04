@@ -26,7 +26,11 @@ import 'package:conduit_core/ports/ports.dart';
 import 'package:conduit_core/persistence/persistence_providers.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show activeServerProvider, apiServiceProvider, socketServiceManagerProvider;
+    show
+        activeChatsSyncProvider,
+        activeServerProvider,
+        apiServiceProvider,
+        socketServiceManagerProvider;
 import 'package:conduit_core/features/chat/services/request_completion_runner.dart'
     show chatRequestCompletionRunnerProvider;
 import 'package:conduit_core/providers/backend_mode_providers.dart';
@@ -508,6 +512,12 @@ void holdCoreSession(ProviderContainer container) {
     openWebUiDirectCompletionSocketRelayProvider,
     (_, _) {},
   );
+  // The chats answering on the server, which the chat list says and shows
+  // none of unread meanwhile. A send marks its chat at once; Open WebUI says
+  // when the chat's last task ends (`chat:active`), often after the answer's
+  // own stream has gone, so only a listener held for the session hears it.
+  // Mobile's startup keeps the same one.
+  container.listen<void>(activeChatsSyncProvider, (_, _) {});
   // Folds a sign-in into the account the same user already has on that
   // server, so adding an account as someone already saved there does not
   // leave two accounts for one person. The core asks its host to keep it

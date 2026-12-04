@@ -677,6 +677,14 @@ final class FakeOwuiChats {
     ])}',
   );
 
+  /// Says on the socket whether [chatId] has a task running, as Open WebUI's
+  /// `chat:active` does when the chat's first task starts and its last ends.
+  void chatActive(String chatId, {required bool active}) =>
+      _event(chatId, '', <String, dynamic>{
+        'type': 'chat:active',
+        'data': <String, dynamic>{'active': active},
+      });
+
   var _refusing = false;
 
   /// From now on the server offers no socket, as one behind a proxy that
