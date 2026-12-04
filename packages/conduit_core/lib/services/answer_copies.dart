@@ -66,11 +66,12 @@ String storedAnswerShows(String content, List<Map<String, dynamic>>? output) =>
     : renderStructuredOutputBlocks(parseOpenWebUIStructuredOutput(output));
 
 /// Whether [shown] holds more text than [other], each as a copy of one
-/// answer shows it ([storedAnswerShows]), its reasoning and tool blocks left
-/// out, which two renders of one answer write differently.
+/// answer shows it ([storedAnswerShows]): more of its own text, or more in
+/// its reasoning and tool blocks ([answerBlockTextLength]).
 bool showsMoreTextThan(String shown, String other) =>
     comparableAssistantBody(shown).length >
-    comparableAssistantBody(other).length;
+        comparableAssistantBody(other).length ||
+    answerBlockTextLength(shown) > answerBlockTextLength(other);
 
 /// Whether a stored copy of an answer ([content], [output]) shows more when
 /// read again than another ([otherContent], [otherOutput]), by

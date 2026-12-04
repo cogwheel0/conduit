@@ -673,6 +673,9 @@ void main() {
         'terminal:write_file',
         'terminal:replace_file_content',
         'terminal:run_command',
+        // Open WebUI 0.13.5 names them after machines.
+        'machine:display_file',
+        'machine:write_file',
       ]) {
         registrar.emitChatEvent(
           type,
@@ -687,6 +690,8 @@ void main() {
         'terminal:write_file',
         'terminal:replace_file_content',
         'terminal:run_command',
+        'terminal:display_file',
+        'terminal:write_file',
       ]);
     });
 

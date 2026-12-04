@@ -13,6 +13,10 @@ import 'package:conduit_core/models/chat_comparison.dart'
         kSettledHereMetadataKey,
         kStoppedHereMetadataKey,
         kTakenFromServerMetadataKey;
+import 'package:conduit_core/services/structured_output.dart'
+    show parseOpenWebUIStructuredOutput;
+import 'package:conduit_core/services/structured_output_renderer.dart'
+    show renderStructuredOutputBlocks;
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
@@ -2360,6 +2364,39 @@ void main() {
 
       check(onServer('a1'))
         ..has((it) => it['content'], 'content').equals(kept)
+        ..has((it) => it.containsKey('output'), 'sends output').isTrue()
+        ..has((it) => it['output'], 'output').isNull();
+    });
+
+    test('a cut-off answer with the same text as the output stored on the '
+        'server but more reasoning clears that output by name', () async {
+      List<Map<String, dynamic>> output(String reasoning) => [
+        {
+          'type': 'reasoning',
+          'summary': [
+            {'type': 'summary_text', 'text': reasoning},
+          ],
+        },
+        {
+          'type': 'message',
+          'role': 'assistant',
+          'content': [
+            {'type': 'output_text', 'text': 'Gales veer'},
+          ],
+        },
+      ];
+      await seed(stored: 'Gales veer', output: output('Fronts turn.'));
+      await settleCutOff(
+        renderStructuredOutputBlocks(
+          parseOpenWebUIStructuredOutput(
+            output('Fronts turn the wind, and the sea answers.'),
+          ),
+        ),
+      );
+
+      await push.pushUpdateChat(chatId);
+
+      check(onServer('a1'))
         ..has((it) => it.containsKey('output'), 'sends output').isTrue()
         ..has((it) => it['output'], 'output').isNull();
     });
