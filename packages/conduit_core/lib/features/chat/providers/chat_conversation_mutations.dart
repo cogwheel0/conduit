@@ -828,10 +828,10 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
     // Every stored mark reaches finishUnread, or later lists stay blocked
     // from this chat's read state.
     var refused = true;
+    Object? shown;
     try {
-      conversations
-        ..showConversationUnread(conversationId, readBefore: previous)
-        ..refreshFolderConversations();
+      shown = conversations.showConversationUnread(conversationId);
+      conversations.refreshFolderConversations();
       await api.markConversationUnread(rawId);
       refused = false;
     } catch (e) {
@@ -849,7 +849,7 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
         );
         if (refused) {
           conversations
-            ..forgetConversationUnread(conversationId)
+            ..forgetConversationUnread(shown)
             ..refreshFolderConversations();
         }
       } catch (error, stackTrace) {
