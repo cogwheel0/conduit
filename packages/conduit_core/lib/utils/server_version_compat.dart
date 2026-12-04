@@ -85,6 +85,11 @@ class ServerVersionCompat {
   /// field on to the provider.
   static const String heldMessagesVersion = '0.13.4';
 
+  /// The first Open WebUI release that holds such a message only when its
+  /// request asks with `queue`, and that first moves it to the newest message
+  /// below its parent.
+  static const String queuedMessagesVersion = '0.13.5';
+
   /// The first Open WebUI release that serves its terminals as machines, at
   /// `/api/v1/machines` instead of `/api/v1/terminals`.
   static const String machinesVersion = '0.13.5';

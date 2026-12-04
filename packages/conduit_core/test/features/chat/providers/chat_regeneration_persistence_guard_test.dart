@@ -139,6 +139,7 @@ class _RecordingCompletionApi extends ApiService {
     bool viaTether = false,
     String? regenerationMessageId,
     bool continueAnswer = false,
+    bool queueIfRunning = false,
     ApiAuthSnapshot? authSnapshot,
   }) async {
     completionCalls += 1;

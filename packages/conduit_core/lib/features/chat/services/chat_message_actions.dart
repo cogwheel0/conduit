@@ -360,6 +360,7 @@ Future<bool> resendEditedUserMessage(
       toolIds: toolIds.isNotEmpty ? toolIds : null,
       onAssistantPlaceholderCreated: (handle) => pendingSend = handle,
       backendPrepared: true,
+      mayBeHeld: false,
     );
     return true;
   } catch (error) {

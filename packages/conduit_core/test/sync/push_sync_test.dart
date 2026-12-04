@@ -1641,6 +1641,75 @@ void main() {
           .deepEquals({'status': 'pending'});
     });
 
+    test('leaves out the answer of a turn that will ask to be held until its '
+        'request takes the ask', () async {
+      // Open WebUI 0.13.5 walks from the question's parent to the newest
+      // message before it holds the question: the answer must not be there.
+      server.seedChat(
+        id: 'srv-queue',
+        blob: {
+          'title': 'Title srv-queue',
+          'history': {'messages': <String, dynamic>{}, 'currentId': null},
+        },
+        createdAt: 100,
+        updatedAt: 150,
+      );
+      await seedLocalChat(db, id: 'srv-queue', messageCount: 1, dirty: true);
+      await db
+          .into(db.messages)
+          .insert(
+            MessagesCompanion.insert(
+              id: 'srv-queue-a1',
+              chatId: 'srv-queue',
+              parentId: const Value('srv-queue-m1'),
+              role: 'assistant',
+              content: '',
+              createdAt: 1002,
+              orderIndex: 1,
+              dirty: const Value(true),
+              payload: jsonEncode(<String, dynamic>{
+                'id': 'srv-queue-a1',
+                'parentId': 'srv-queue-m1',
+                'childrenIds': <String>[],
+                'role': 'assistant',
+                'content': '',
+                'timestamp': 1002,
+              }),
+            ),
+          );
+      await (db.update(db.chats)..where((t) => t.id.equals('srv-queue'))).write(
+        const ChatsCompanion(currentMessageId: Value('srv-queue-a1')),
+      );
+      await db.transaction(
+        () => db.outboxDao.enqueue(
+          kind: OutboxKind.requestCompletion,
+          chatId: 'srv-queue',
+          payload: const RequestCompletionPayload(
+            assistantMessageId: 'srv-queue-a1',
+            model: 'm',
+            queue: true,
+          ).toJson(),
+        ),
+      );
+
+      Map<dynamic, dynamic> storedHistory() =>
+          (server.getChatById('srv-queue')!['chat'] as Map)['history'] as Map;
+
+      await push.pushUpdateChat('srv-queue');
+      check((storedHistory()['messages'] as Map).keys.toSet())
+          .deepEquals({'srv-queue-m1'});
+      check(storedHistory()['currentId']).equals('srv-queue-m1');
+
+      // Taken once, as the first attempt sends: a later one never asks.
+      check(await db.outboxDao.takeQueueAsk('srv-queue', 'srv-queue-a1'))
+          .isTrue();
+      check(await db.outboxDao.takeQueueAsk('srv-queue', 'srv-queue-a1'))
+          .isFalse();
+      await push.pushUpdateChat('srv-queue');
+      check((storedHistory()['messages'] as Map).keys.toSet())
+          .deepEquals({'srv-queue-m1', 'srv-queue-a1'});
+    });
+
     test('defers update when the chat body is only an envelope stub', () async {
       server.seedChat(
         id: 'stub',

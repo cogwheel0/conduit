@@ -349,6 +349,7 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
         sessionIdOverride: decoded.sessionIdOverride,
         completionOwner: owner,
         chatSettings: decoded.chatSettings,
+        askToQueue: decoded.queue,
       );
       return;
     }
@@ -388,6 +389,7 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
       sessionIdOverride: decoded.sessionIdOverride,
       completionOwner: owner,
       chatSettings: decoded.chatSettings,
+      askToQueue: decoded.queue,
     );
   }
 
