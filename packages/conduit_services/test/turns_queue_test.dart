@@ -371,6 +371,65 @@ void main() {
     });
   }
 
+  test('an ordinary follow-up on Open WebUI 0.13.5 asks to be held, finds '
+      'nothing running there, and is answered at once; an edit sent again '
+      'does not ask', () async {
+    await serverVersion('0.13.5');
+    const chatId = 'chat-follow-up';
+    final chats = owui.chats..seed(chatId, userId: 'user-ada');
+    final completed = <String>[];
+    events.attach('probe', (envelope) {
+      if (envelope.event == ConduitEvents.turnCompleted) {
+        completed.add(TurnCompleted.fromJson(envelope.payload).messageId);
+      }
+    });
+    await clock.during(
+      turns.send(
+        const SendTurn(
+          chatId: chatId,
+          model: 'kettle-model',
+          text: 'Is the kettle on?',
+        ),
+      ),
+    );
+    subscribeWindow(events, turns, 'probe', <String>[chatId]);
+    await until(() => completed.isNotEmpty);
+
+    final sent = await clock.during(
+      turns.send(
+        const SendTurn(
+          chatId: chatId,
+          model: 'kettle-model',
+          text: 'And the pantry?',
+        ),
+      ),
+    );
+    await until(() => completed.contains(sent.assistantMessageId));
+
+    expect(chats.completions.last['queue'], isTrue);
+    expect(chats.heldCompletions, isEmpty);
+    final storedMessages =
+        ((chats.stored[chatId]!['chat'] as Map)['history'] as Map)['messages']
+            as Map;
+    final answer = storedMessages[sent.assistantMessageId] as Map;
+    expect(answer['parentId'], sent.userMessageId);
+    expect(answer['content'], chats.answer);
+
+    final asked = chats.completions.length;
+    await clock.during(
+      turns.edit(
+        EditTurn(
+          chatId: chatId,
+          messageId: sent.userMessageId,
+          text: 'And the cellar?',
+          model: 'kettle-model',
+        ),
+      ),
+    );
+    await until(() => chats.completions.length > asked);
+    expect(chats.completions.last['queue'], isNull);
+  });
+
   test('a held message answered before its chat\'s scope would linger to a '
       'close is announced too', () async {
     final linger = TurnsService.lingerAfterTurn;

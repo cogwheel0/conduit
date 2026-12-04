@@ -260,7 +260,9 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     // Whether the server reads [regenerationMessageId] or passes it on to
     // the provider is its version's to say. The version is the server's, the
     // same for every account, so the read is not bound to [sender].
-    if (regenerationMessageId != null) await _readServerVersionIfUnknown();
+    if (regenerationMessageId != null || queueIfRunning) {
+      await _readServerVersionIfUnknown();
+    }
     var includeClientModelFields = _sendsClientModelFields ?? true;
     // Another send can learn the version while this one waits on its refusal.
     final versionUnknown = _sendsClientModelFields == null;

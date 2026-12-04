@@ -301,6 +301,10 @@ Future<void> durableSend(
   /// holds files itself ([hermesConnectionIdentity]): the turn is refused on
   /// any other.
   String? filesHermesConnection,
+
+  /// A new message, which Open WebUI 0.13.5 may hold under a reply still
+  /// running when asked. False for an edit sent again.
+  bool mayBeHeld = true,
 }) async {
   // The files' states the Hermes check reads are the ones the send takes.
   final sentStates =
@@ -724,6 +728,7 @@ Future<void> durableSend(
                   // A reply may be running here, which Open WebUI 0.13.5
                   // holds a message under only when asked.
                   queue:
+                      mayBeHeld &&
                       parentId != null &&
                       (admissionApi?.queuesHeldMessages ?? false),
                 ),
