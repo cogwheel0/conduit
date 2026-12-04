@@ -113,6 +113,186 @@ void main() {
     },
   );
 
+  test(
+    'a host that draws MCP forms gets the request in the answer that asked, '
+    'and cancels one no answer here takes',
+    () async {
+      final factory = _RecordingSocketFactory();
+      final service = SocketService(
+        serverConfig: _serverConfig,
+        socketFactory: factory.create,
+      )..answersElicitation = true;
+      addTearDown(service.dispose);
+      await service.connect();
+      factory.sockets.single.id = 'local-session';
+      final seen = <String>[];
+      // The open chat's answer stream, which takes requests for its answer:
+      // by its own id, or the server id it bound to it.
+      service.addChatEventHandler(
+        conversationId: 'open-chat',
+        sessionId: 'local-session',
+        messageId: 'answer-1',
+        requireFocus: false,
+        handler: (event, _) {
+          seen.add(((event['data'] as Map)['type']).toString());
+          if (const {'answer-1', 'server-answer-1'}.contains(
+                event['message_id'],
+              ) &&
+              event['chat_id'] == 'open-chat') {
+            SocketService.markInteractionTaken(event);
+          }
+        },
+      );
+      // A listener that watches every chat and answers nothing.
+      service.addChatEventHandler(requireFocus: false, handler: (_, _) {});
+      final replies = <String, dynamic>{};
+      for (final (chat, message) in [
+        ('open-chat', 'answer-1'),
+        ('open-chat', 'server-answer-1'),
+        ('open-chat', 'answer-2'),
+        ('other-chat', 'answer-9'),
+      ]) {
+        service.debugHandleChatEvent({
+          'chat_id': chat,
+          'message_id': message,
+          'data': {
+            'type': 'request:elicitation',
+            'data': {
+              'mode': 'form',
+              'message': 'Pick one',
+              'server_name': 'mcp',
+              'interaction_id': 'interaction-$message',
+            },
+          },
+        }, (dynamic result) => replies['$chat/$message'] = result);
+      }
+      service.debugHandleChatEvent({
+        'chat_id': 'open-chat',
+        'message_id': 'answer-1',
+        'data': {
+          'type': 'request:interaction:done',
+          'data': {'interaction_id': 'interaction-answer-1'},
+        },
+      });
+
+      // The answer that asked takes its form; another answer of the chat,
+      // and another chat, have no stream here that asked, so theirs are
+      // cancelled at once.
+      expect(replies.containsKey('open-chat/answer-1'), isFalse);
+      expect(replies.containsKey('open-chat/server-answer-1'), isFalse);
+      expect(replies['open-chat/answer-2'], {'action': 'cancel'});
+      expect(replies['other-chat/answer-9'], {'action': 'cancel'});
+      expect(seen, contains('request:interaction:done'));
+
+      // A send still waiting on its request holds what arrives for its
+      // answer until the stream attaches, forms included.
+      service.startBuffering(
+        'sending-chat',
+        sessionId: 'local-session',
+        messageId: 'answer-3',
+      );
+      service.debugHandleChatEvent({
+        'chat_id': 'sending-chat',
+        'message_id': 'answer-3',
+        'data': {
+          'type': 'request:elicitation',
+          'data': {'mode': 'form', 'message': 'Pick one', 'server_name': 'mcp'},
+        },
+      }, (dynamic result) => replies['sending-chat/answer-3'] = result);
+      expect(replies.containsKey('sending-chat/answer-3'), isFalse);
+      var replayed = 0;
+      service.addChatEventHandler(
+        conversationId: 'sending-chat',
+        sessionId: 'local-session',
+        messageId: 'answer-3',
+        requireFocus: false,
+        handler: (event, _) {
+          if (event['message_id'] != 'answer-3') return;
+          replayed += 1;
+          SocketService.markInteractionTaken(event);
+        },
+      );
+      expect(replayed, 1);
+      expect(replies.containsKey('sending-chat/answer-3'), isFalse);
+      // Handed to its stream: the send's end leaves it to the stream.
+      service.stopBuffering(
+        'sending-chat',
+        sessionId: 'local-session',
+        messageId: 'answer-3',
+      );
+      expect(replies.containsKey('sending-chat/answer-3'), isFalse);
+
+      // Another chat's pending send on this session holds nothing of this
+      // chat's: its form is cancelled at once.
+      service.startBuffering(
+        'busy-chat',
+        sessionId: 'local-session',
+        messageId: 'answer-4',
+      );
+      service.debugHandleChatEvent({
+        'chat_id': 'quiet-chat',
+        'message_id': 'answer-5',
+        'session_id': 'local-session',
+        'data': {
+          'type': 'request:elicitation',
+          'data': {'mode': 'form', 'message': 'Pick one', 'server_name': 'mcp'},
+        },
+      }, (dynamic result) => replies['quiet-chat/answer-5'] = result);
+      expect(replies['quiet-chat/answer-5'], {'action': 'cancel'});
+    },
+  );
+
+  test('a form held for a send whose stream never takes it is cancelled '
+      'once', () {
+    var now = DateTime(2026);
+    final service = SocketService(
+      serverConfig: _serverConfig,
+      now: () => now,
+    )..answersElicitation = true;
+    addTearDown(service.dispose);
+    final replies = <String, List<dynamic>>{};
+    void form(String chat) => service.debugHandleChatEvent({
+      'chat_id': chat,
+      'message_id': 'answer-1',
+      'data': {
+        'type': 'request:elicitation',
+        'data': {'mode': 'form', 'message': 'Pick one', 'server_name': 'mcp'},
+      },
+    }, (dynamic result) => (replies[chat] ??= []).add(result));
+
+    // The send fails before its stream attaches.
+    service.startBuffering('failed-send', messageId: 'answer-1');
+    form('failed-send');
+    expect(replies['failed-send'], isNull);
+    service.stopBuffering('failed-send', messageId: 'answer-1');
+    service.stopBuffering('failed-send', messageId: 'answer-1');
+    expect(replies['failed-send'], [
+      {'action': 'cancel'},
+    ]);
+
+    // The buffer outlives its limit.
+    service.startBuffering('slow-send');
+    form('slow-send');
+    now = now.add(SocketService.bufferedEventExpiry);
+    service.startBuffering('another-send');
+    service.stopBuffering('slow-send');
+    expect(replies['slow-send'], [
+      {'action': 'cancel'},
+    ]);
+
+    // Replayed to a handler that is not its answer's stream.
+    service.startBuffering('passive-chat');
+    form('passive-chat');
+    service.addChatEventHandler(
+      conversationId: 'passive-chat',
+      requireFocus: false,
+      handler: (_, _) {},
+    );
+    expect(replies['passive-chat'], [
+      {'action': 'cancel'},
+    ]);
+  });
+
   test('a voice avatar gesture is answered as unavailable', () async {
     // Open WebUI 0.12.1 waits up to 3 s for each gesture in a voice call.
     final factory = _RecordingSocketFactory();

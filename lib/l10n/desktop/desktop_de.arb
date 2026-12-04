@@ -2171,5 +2171,15 @@
   "desktopRunCode": "Ausführen",
   "desktopRunCodeFailed": "Dieser Code konnte nicht ausgeführt werden.",
   "desktopRunCodeOutcomeUnknown": "Die Verbindung wurde unterbrochen, daher ist nicht bekannt, ob dieser Code ausgeführt wurde.",
-  "desktopRunCodeOutputCut": "Ein Teil der Ausgabe wird nicht angezeigt."
+  "desktopRunCodeOutputCut": "Ein Teil der Ausgabe wird nicht angezeigt.",
+  "desktopElicitationDecline": "Ablehnen",
+  "desktopElicitationYes": "Ja",
+  "desktopElicitationNo": "Nein",
+  "desktopElicitationUnsupported": "Conduit kann dieses Formular nicht anzeigen. Lehne es ab oder brich es ab.",
+  "desktopElicitationInvalidValue": "{field}: Ungültiger Wert",
+  "desktopElicitationOpenLinkHint": "Öffne diesen Link, um fortzufahren:",
+  "desktopCompactChatMenu": "Chat komprimieren",
+  "desktopCompactRunning": "Chat wird komprimiert …",
+  "desktopCompactWait": "Warte, bis die aktuelle Antwort fertig ist, bevor du komprimierst.",
+  "desktopContextCompacted": "Kontext komprimiert"
 }

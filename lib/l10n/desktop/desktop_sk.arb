@@ -2171,5 +2171,15 @@
   "desktopRunCode": "Spustiť",
   "desktopRunCodeFailed": "Tento kód sa nepodarilo spustiť.",
   "desktopRunCodeOutcomeUnknown": "Spojenie sa prerušilo, takže nie je známe, či sa tento kód spustil.",
-  "desktopRunCodeOutputCut": "Časť výstupu nie je zobrazená."
+  "desktopRunCodeOutputCut": "Časť výstupu nie je zobrazená.",
+  "desktopElicitationDecline": "Odmietnuť",
+  "desktopElicitationYes": "Áno",
+  "desktopElicitationNo": "Nie",
+  "desktopElicitationUnsupported": "Conduit tento formulár nedokáže zobraziť. Odmietnite ho alebo ho zrušte.",
+  "desktopElicitationInvalidValue": "{field}: Neplatná hodnota",
+  "desktopElicitationOpenLinkHint": "Pokračujte otvorením tohto odkazu:",
+  "desktopCompactChatMenu": "Zhustiť chat",
+  "desktopCompactRunning": "Chat sa zhusťuje…",
+  "desktopCompactWait": "Pred zhustením počkajte, kým sa dokončí aktuálna odpoveď.",
+  "desktopContextCompacted": "Kontext zhustený"
 }

@@ -172,6 +172,9 @@ final class FakeOwuiAuthServer {
   /// the legacy request shape, saving the pending turn first.
   String version = '0.13.1';
 
+  /// `features.enable_context_compaction` in `/api/config`.
+  bool contextCompaction = false;
+
   Future<void> close() {
     chats._close();
     final run = holdCodeRun;
@@ -285,6 +288,7 @@ final class FakeOwuiAuthServer {
           'enable_login_form': true,
           'enable_websocket': models.isNotEmpty && !chats.servesPolling,
           'enable_code_execution': codeExecution,
+          'enable_context_compaction': contextCompaction,
         },
         if (codeEngine != null) 'code': <String, dynamic>{'engine': codeEngine},
       });
@@ -534,6 +538,28 @@ final class FakeOwuiChats {
 
   Map<String, dynamic>? refusal;
 
+  /// The summary a Compact (`POST /api/v1/chats/{id}/compact`) writes on
+  /// the chat's current message, as Open WebUI stores it.
+  String compactSummary = 'The kettle was put on.';
+
+  /// Each Compact asked, by chat id and the model it named.
+  final List<({String chatId, String? model})> compactions =
+      <({String chatId, String? model})>[];
+
+  /// While set, a Compact waits for it once it has been asked
+  /// ([compactAsked]), before anything is stored.
+  Completer<void>? holdCompaction;
+  Completer<void> compactAsked = Completer<void>();
+
+  /// While set, a Compact that stored its summary waits for it before it
+  /// answers ([compactStored] completes once the summary is stored).
+  Completer<void>? holdCompactionReply;
+  Completer<void> compactStored = Completer<void>();
+
+  /// A Compact that stored its summary never answers: its connection is
+  /// cut, as a reply lost on the way is.
+  bool dropCompactionReply = false;
+
   /// While set, a new chat (`POST /api/v1/chats/new`) waits for it before it
   /// is made; [newChatAsked] completes as one reaches it.
   Completer<void>? holdNewChats;
@@ -676,6 +702,14 @@ final class FakeOwuiChats {
       <String, dynamic>{'chat_id': chatId, 'message_id': messageId, 'data': data},
     ])}',
   );
+
+  /// Says on the socket whether [chatId] has a task running, as Open WebUI's
+  /// `chat:active` does when the chat's first task starts and its last ends.
+  void chatActive(String chatId, {required bool active}) =>
+      _event(chatId, '', <String, dynamic>{
+        'type': 'chat:active',
+        'data': <String, dynamic>{'active': active},
+      });
 
   var _refusing = false;
 
@@ -1276,6 +1310,49 @@ final class FakeOwuiChats {
         ..['title'] = title;
       stored[id] = copy;
       return json(copy);
+    }
+    // Compact, as Open WebUI's `/{id}/compact` runs it: refused while an
+    // answer runs in the chat; otherwise the summary goes on the current
+    // message, without moving the chat's `updated_at`.
+    final compact = RegExp(r'^/api/v1/chats/([^/]+)/compact$').firstMatch(path);
+    if (post && compact != null && stored.containsKey(compact[1])) {
+      final id = compact[1]!;
+      final form = await body();
+      compactions.add((chatId: id, model: form['model'] as String?));
+      // Refused while an answer runs, checked when asked, as Open WebUI's
+      // route does before it writes the summary.
+      if (_running.values.contains(id)) {
+        return json(<String, dynamic>{
+          'detail': 'Wait for the current response to finish before compacting.',
+        }, 409);
+      }
+      if (!compactAsked.isCompleted) compactAsked.complete();
+      if (holdCompaction case final held?) await held.future;
+      final history =
+          (stored[id]!['chat'] as Map<String, dynamic>)['history'] as Map?;
+      final messages = history?['messages'] as Map?;
+      final current = history?['currentId'];
+      if (messages == null || messages.length < 2 || current is! String) {
+        return json(<String, dynamic>{
+          'ok': true,
+          'compacted': false,
+          'reason': messages == null || messages.isEmpty ? 'empty' : 'too_short',
+        });
+      }
+      (messages[current] as Map)['contextSummary'] = compactSummary;
+      if (!compactStored.isCompleted) compactStored.complete();
+      if (holdCompactionReply case final held?) await held.future;
+      if (dropCompactionReply) {
+        final socket = await response.detachSocket(writeHeaders: false);
+        socket.destroy();
+        return true;
+      }
+      return json(<String, dynamic>{
+        'ok': true,
+        'compacted': true,
+        'dropped_messages': messages.length - 1,
+        'kept_messages': 1,
+      });
     }
     // A copy of the whole chat, as Open WebUI's `/{id}/clone` makes it:
     // "Clone of …", its own id, the copy as stored.

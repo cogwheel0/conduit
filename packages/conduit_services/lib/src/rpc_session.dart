@@ -844,6 +844,7 @@ class RpcSession {
       ConduitMethodSpecs.chatsGenerateTitle,
       (r) => _requireChats().generateTitle(r.id),
     );
+    _on(ConduitMethodSpecs.chatsCompact, (r) => _requireChats().compact(r));
     _on(
       ConduitMethodSpecs.chatsMarkUnread,
       (r) => _requireChats().markUnread(r),
@@ -1085,6 +1086,10 @@ class RpcSession {
     _on(
       ConduitMethodSpecs.chatPromptsDecide,
       (r) => _need(_chatPrompts).decide(r),
+    );
+    _on(
+      ConduitMethodSpecs.chatPromptsElicit,
+      (r) => _need(_chatPrompts).elicit(r),
     );
 
     // mcpApps.*: MCP Apps in Open WebUI chats, hosted here.

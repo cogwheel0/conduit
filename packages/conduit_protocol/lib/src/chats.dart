@@ -268,6 +268,11 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     /// ends, and answers then (Open WebUI 0.13.4). False for any other
     /// message.
     @Default(false) bool held,
+
+    /// Open WebUI's summary of the messages before this one: the chat was
+    /// compacted here, and requests send the summary in their place. Plain
+    /// text written by the model; null where the chat was not compacted.
+    String? contextSummary,
   }) = _ChatMessageDto;
 
   factory ChatMessageDto.fromJson(Map<String, dynamic> json) =>
@@ -548,6 +553,10 @@ abstract class ChatAbilities with _$ChatAbilities {
     /// says the server runs them: an Open WebUI chat (never a Direct,
     /// LibreChat or Hermes session's chat).
     @Default(false) bool runCode,
+
+    /// Compact (`chats.compact`): the account's own stored Open WebUI chat,
+    /// on a server with context compaction on. Refused while it answers.
+    @Default(false) bool compact,
   }) = _ChatAbilities;
 
   factory ChatAbilities.fromJson(Map<String, dynamic> json) =>
@@ -1428,6 +1437,55 @@ enum GenerateTitleOutcome {
 
   /// The model wrote no title.
   none,
+}
+
+/// Params for `chats.compact`.
+@freezed
+abstract class CompactChat with _$CompactChat {
+  const factory CompactChat({
+    required String chatId,
+
+    /// The model to write the summary with (the one chosen for the chat);
+    /// the server takes the last answer's when none.
+    String? modelId,
+  }) = _CompactChat;
+
+  factory CompactChat.fromJson(Map<String, dynamic> json) =>
+      _$CompactChatFromJson(json);
+}
+
+/// Why Compact left a chat as it was.
+enum ChatCompactSkip {
+  /// One message: nothing before it to summarize.
+  tooShort,
+
+  /// No messages.
+  empty,
+
+  /// The server's context compaction is off.
+  disabled,
+
+  /// A reason this app does not know.
+  other,
+}
+
+/// Reply to `chats.compact`.
+@freezed
+abstract class ChatCompacted with _$ChatCompacted {
+  const factory ChatCompacted({
+    /// The server stored a summary.
+    required bool compacted,
+
+    /// Why it did not, when it did not.
+    ChatCompactSkip? skipped,
+
+    /// The chat as stored afterwards, for the account that asked; null when
+    /// another account is in charge by then.
+    ChatDetail? chat,
+  }) = _ChatCompacted;
+
+  factory ChatCompacted.fromJson(Map<String, dynamic> json) =>
+      _$ChatCompactedFromJson(json);
 }
 
 /// Reply to `chats.generateTitle`.

@@ -46,7 +46,8 @@
       "hermesWork": false,
       "hermesContext": false,
       "continueResponse": false,
-      "runCode": false
+      "runCode": false,
+      "compact": false
     },
     "temporary": false,
     "tasks": []
