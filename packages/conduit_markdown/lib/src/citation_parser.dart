@@ -6,6 +6,8 @@
 /// Reference: openwebui-src/src/lib/utils/marked/citation-extension.ts
 library;
 
+import 'markdown_code_regions.dart';
+
 /// Represents a parsed citation with one or more source IDs.
 class Citation {
   /// 1-based source indices referenced by this citation.
@@ -127,12 +129,13 @@ class CitationParser {
   static final _citedPattern = RegExp(
     r'\[(\d+(?:#[^,\]\s]+)?(?:,\s*\d+(?:#[^,\]\s]+)?)*)\](?!\()',
   );
-  static final _codePattern = RegExp(r'```[\s\S]*?```|`[\s\S]*?`');
   static final _leadingNumber = RegExp(r'^\s*(\d+)');
 
   /// The numbers [content] cites outside code, as Open WebUI's web client
   /// reads them to find the sources an answer cites from earlier turns
-  /// (`getCitedNumbers` in `src/lib/utils/citations.ts`).
+  /// (`getCitedNumbers` in `src/lib/utils/citations.ts`). Code is what
+  /// Conduit's renderers show verbatim, short of the code only a full parse
+  /// finds, which would cost too much on every streamed frame.
   static Set<int> citedNumbers(String content) {
     final numbers = <int>{};
     if (!content.contains('[')) return numbers;
@@ -148,7 +151,7 @@ class CitationParser {
     }
 
     var start = 0;
-    for (final code in _codePattern.allMatches(content)) {
+    for (final code in findVerbatimMarkdownRanges(content, parse: false)) {
       scan(content.substring(start, code.start));
       start = code.end;
     }

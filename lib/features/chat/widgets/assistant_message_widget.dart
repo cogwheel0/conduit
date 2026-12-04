@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -567,13 +568,19 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     if (contentChanged) {
       final shellPresentationChanged =
           _displayedContent.trim().isEmpty != raw.trim().isEmpty;
+      // The shown footer lists the earlier sources the text cites.
+      final footerSourcesChanged =
+          _showActionRowNow &&
+          widget.citations != null &&
+          !listEquals(_citedSources(_displayedContent), _citedSources(raw));
       if (shouldFadeStreamingContent) {
         _streamingContentFadeController.value = 0.0;
       }
-      if (mounted && shellPresentationChanged) {
+      if (mounted && (shellPresentationChanged || footerSourcesChanged)) {
         // The shell only needs the empty/non-empty boundary so queued and empty
-        // states can hand off to the live body. Later token batches remain
-        // isolated to the ValueListenableBuilder below.
+        // states can hand off to the live body, and the footer's sources.
+        // Later token batches remain isolated to the ValueListenableBuilder
+        // below.
         setState(() {
           _displayedContent = raw;
         });
@@ -1434,18 +1441,6 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     final showQueuedRecoveryBanner =
         queuedCompletion != null && !showQueuedAsEmptyState;
     final shouldBuildActionFooter = _showActionRowNow && !hasQueuedCompletion;
-    final contentSources = _resolveActiveSources();
-    final citations = widget.citations;
-    final message = _chatMessage;
-    // Its own sources, then those of earlier turns [content] cites.
-    List<ChatSourceReference> citedSources(String content) =>
-        citations == null || message == null
-        ? contentSources
-        : citations.citedSources(
-            message,
-            content: content,
-            sources: contentSources,
-          );
     final responseBuilder = ref.watch(assistantResponseBuilderProvider);
     final activeFollowUps = shouldBuildActionFooter
         ? _resolveVisibleFollowUps()
@@ -1455,12 +1450,9 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         widget.showFollowUps &&
         activeFollowUps.isNotEmpty &&
         _responseCompleted;
-    final activeSources = shouldBuildActionFooter
-        ? citedSources(_displayedContent)
-        : const <ChatSourceReference>[];
     final footer = shouldBuildActionFooter
         ? _buildFooterBar(
-            activeSources: activeSources,
+            activeSources: _citedSources(_displayedContent),
             includeActions: widget.showActionBar,
           )
         : null;
@@ -1550,7 +1542,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                   // switched and only obscured the one-shot content fade.
                   _buildStreamingContentBody(
                     responseBuilder: responseBuilder,
-                    sourcesFor: citedSources,
+                    sourcesFor: _citedSources,
                   ),
 
                 if (showQueuedRecoveryBanner) ...[
@@ -2090,6 +2082,17 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       return widget.message.versions[_activeVersionIndex].sources;
     }
     return widget.message.sources;
+  }
+
+  /// The shown answer's own sources, then those of earlier turns [content]
+  /// cites.
+  List<ChatSourceReference> _citedSources(String content) {
+    final sources = _resolveActiveSources();
+    final citations = widget.citations;
+    final message = _chatMessage;
+    return citations == null || message == null
+        ? sources
+        : citations.citedSources(message, content: content, sources: sources);
   }
 
   List<String> _resolveActiveFollowUps() {

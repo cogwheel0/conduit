@@ -48,7 +48,8 @@ import 'package:conduit/shared/widgets/markdown/streaming_markdown_widget.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart'
     show CNPopupMenuSubmenu;
-import 'package:flutter/foundation.dart' show SynchronousFuture;
+import 'package:flutter/foundation.dart'
+    show SynchronousFuture, ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -169,7 +170,24 @@ Widget _buildAssistantHarness(
   bool deletable = true,
   bool allowsRegenerate = true,
   ConversationCitations? citations,
+  ValueListenable<ChatMessage>? updates,
 }) {
+  Widget assistant(ChatMessage message) => AssistantMessageWidget(
+    message: message,
+    isStreaming: isStreaming,
+    showFollowUps: showFollowUps,
+    showActionBar: showActionBar,
+    readOnly: readOnly,
+    resolveGroupedResponseText: resolveGroupedResponseText,
+    animateOnMount: false,
+    modelName: message.model,
+    onCopy: onCopy ?? () {},
+    onRegenerate: onRegenerate ?? () {},
+    allowsRegenerate: allowsRegenerate,
+    onDelete: deletable ? () {} : null,
+    onFollowUpSelected: onFollowUpSelected,
+    citations: citations,
+  );
   return ProviderScope(
     overrides: [
       ...overrides,
@@ -192,22 +210,12 @@ Widget _buildAssistantHarness(
         child: child!,
       ),
       home: Scaffold(
-        body: AssistantMessageWidget(
-          message: message,
-          isStreaming: isStreaming,
-          showFollowUps: showFollowUps,
-          showActionBar: showActionBar,
-          readOnly: readOnly,
-          resolveGroupedResponseText: resolveGroupedResponseText,
-          animateOnMount: false,
-          modelName: message.model,
-          onCopy: onCopy ?? () {},
-          onRegenerate: onRegenerate ?? () {},
-          allowsRegenerate: allowsRegenerate,
-          onDelete: deletable ? () {} : null,
-          onFollowUpSelected: onFollowUpSelected,
-          citations: citations,
-        ),
+        body: updates == null
+            ? assistant(message)
+            : ValueListenableBuilder<ChatMessage>(
+                valueListenable: updates,
+                builder: (context, message, _) => assistant(message),
+              ),
       ),
     ),
   );
@@ -713,7 +721,9 @@ void main() {
   });
 
   testWidgets("a citation of an earlier answer's source shows it, and the "
-      "chip counts it after the answer's own", (tester) async {
+      "chip counts it after the answer's own once the text cites it", (
+    tester,
+  ) async {
     ChatSourceReference source(String title, int number) =>
         ChatSourceReference(id: title, title: title, citationNumber: number);
     ChatMessage turn(
@@ -734,7 +744,7 @@ void main() {
       'tides-a2',
       'assistant',
       parent: 'tides-q2',
-      content: 'Neap tides [3] are weaker than spring tides [1].',
+      content: 'Neap tides [3] are weaker than spring tides.',
       sources: [source('Neap notes', 3)],
     );
     final citations = ConversationCitations([
@@ -749,8 +759,18 @@ void main() {
       answer,
     ]);
 
+    final shown = ValueNotifier(answer);
+    addTearDown(shown.dispose);
     await tester.pumpWidget(
-      _buildAssistantHarness(answer, citations: citations),
+      _buildAssistantHarness(answer, citations: citations, updates: shown),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Tide table'), findsNothing);
+    expect(find.text('1 Source'), findsOneWidget);
+
+    // The stored text gains the citation in place, as a sync can bring it.
+    shown.value = answer.copyWith(
+      content: 'Neap tides [3] are weaker than spring tides [1].',
     );
     await tester.pumpAndSettle();
 

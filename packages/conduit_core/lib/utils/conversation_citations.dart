@@ -13,8 +13,9 @@ import 'source_reference_helper.dart';
 /// `src/lib/utils/citations.ts`), and lists it after the answer's own.
 ///
 /// Built from each message's id, parent and sources alone, so a host can
-/// keep one while an answer's words stream in. Each answer's chain is
-/// numbered once, when first asked for.
+/// keep one while an answer's words stream in. A branch is numbered when an
+/// answer on it is first asked about; the few numbered last are kept
+/// ([_keptChains]), so a long chat holds no copy per turn.
 final class ConversationCitations {
   ConversationCitations(Iterable<ChatMessage> messages) {
     for (final message in messages) {
@@ -34,7 +35,10 @@ final class ConversationCitations {
   /// 0.13.5 saved none, and its numbers start again with each answer.
   bool _numbered = false;
 
+  /// Branches numbered lately, the latest last.
   final Map<String, _Chain> _chains = {};
+
+  static const _keptChains = 16;
 
   final Map<String, _Cited> _cited = {};
 
@@ -89,16 +93,19 @@ final class ConversationCitations {
     return all;
   }
 
-  /// The numbering after message [id] and the turns before it.
+  /// The numbering after message [id] and the turns before it, from the
+  /// nearest branch numbered lately.
   _Chain _chainAfter(String id) {
+    final hit = _chains.remove(id);
+    if (hit != null) return _chains[id] = hit;
     final path = <String>[];
     final seen = <String>{};
-    var chain = _Chain.empty;
+    var base = _Chain.empty;
     String? at = id;
     while (at != null) {
       final known = _chains[at];
       if (known != null) {
-        chain = known;
+        base = known;
         break;
       }
       final turn = _turns[at];
@@ -106,9 +113,11 @@ final class ConversationCitations {
       path.add(at);
       at = turn.parentId;
     }
-    for (final id in path.reversed) {
-      chain = _chains[id] = chain.then(_turns[id]!.sources);
-    }
+    final chain = base.then([
+      for (final turn in path.reversed) _turns[turn]!.sources,
+    ]);
+    _chains[id] = chain;
+    if (_chains.length > _keptChains) _chains.remove(_chains.keys.first);
     return chain;
   }
 
@@ -135,27 +144,35 @@ final class _Chain {
   /// order the branch first held the numbers.
   final Map<int, List<ChatSourceReference>> held;
 
-  _Chain then(List<ChatSourceReference> sources) {
-    if (sources.isEmpty) return this;
+  /// This numbering after [turns], oldest first: one pass, with one copy of
+  /// the maps.
+  _Chain then(List<List<ChatSourceReference>> turns) {
+    if (turns.every((sources) => sources.isEmpty)) return this;
     final numbers = Map<String, int>.of(this.numbers);
-    final found = <int, List<ChatSourceReference>>{};
-    for (final source in sources) {
-      // Open WebUI's name for a document without an id.
-      final id = source.id ?? 'N/A';
-      final saved = source.citationNumber;
-      if (saved != null) {
-        numbers[id] = saved;
-      } else if (!numbers.containsKey(id)) {
-        numbers[id] = numbers.values.fold(0, math.max) + 1;
+    final held = Map<int, List<ChatSourceReference>>.of(this.held);
+    for (final sources in turns) {
+      if (sources.isEmpty) continue;
+      final found = <int, List<ChatSourceReference>>{};
+      for (final source in sources) {
+        // Open WebUI's name for a document without an id.
+        final id = source.id ?? 'N/A';
+        final saved = source.citationNumber;
+        if (saved != null) {
+          numbers[id] = saved;
+        } else if (!numbers.containsKey(id)) {
+          // As the server does: one past the highest number held now.
+          numbers[id] = numbers.values.fold(0, math.max) + 1;
+        }
+        final number = numbers[id]!;
+        (found[number] ??= <ChatSourceReference>[]).add(
+          saved == number ? source : source.copyWith(citationNumber: number),
+        );
       }
-      final number = numbers[id]!;
-      (found[number] ??= <ChatSourceReference>[]).add(
-        saved == number ? source : source.copyWith(citationNumber: number),
-      );
+      // When several turns hold a number, the latest is the copy the model
+      // saw last; it keeps the place the branch first gave the number.
+      held.addAll(found);
     }
-    // When several turns hold a number, the latest is the copy the model
-    // saw last.
-    return _Chain(numbers, {...held, ...found});
+    return _Chain(numbers, held);
   }
 }
 
