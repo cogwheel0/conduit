@@ -9,6 +9,12 @@ saves the stored chat once the reply is done: <out-dir>/events.json and
 <out-dir>/chat.json. Handy for seeing what the server sends before the
 daemon or the app parses it. Run it with the venv's python (owui.sh setup),
 which has aiohttp and python-socketio.
+
+Optional environment: DRIVE_FEATURES and DRIVE_PARAMS (JSON objects sent as
+the request's `features` and `params`, e.g. '{"code_interpreter": true}'),
+DRIVE_TITLE (the chat's title), DRIVE_TOKEN (a token to use instead of
+signing in, which Open WebUI rate-limits) and DRIVE_WAIT (seconds to wait for the
+reply, default 60).
 """
 
 import asyncio
@@ -37,10 +43,12 @@ async def main(env_file, out, prompt):
     base, model = env['OWUI_URL'].rstrip('/'), env.get('OWUI_MODEL', 'fake-model')
     os.makedirs(out, exist_ok=True)
 
-    async with aiohttp.ClientSession() as http:
-        async with http.post(f'{base}/api/v1/auths/signin',
-                             json={'email': env['OWUI_EMAIL'], 'password': env['OWUI_PASSWORD']}) as resp:
-            token = (await resp.json())['token']
+    token = os.environ.get('DRIVE_TOKEN')
+    if not token:
+        async with aiohttp.ClientSession() as http:
+            async with http.post(f'{base}/api/v1/auths/signin',
+                                 json={'email': env['OWUI_EMAIL'], 'password': env['OWUI_PASSWORD']}) as resp:
+                token = (await resp.json())['token']
 
     events = []
     done = asyncio.Event()
@@ -68,7 +76,7 @@ async def main(env_file, out, prompt):
     headers = {'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'}
     async with aiohttp.ClientSession(headers=headers) as http:
         async with http.post(f'{base}/api/v1/chats/new', json={'chat': {
-            'title': 'Local check',
+            'title': os.environ.get('DRIVE_TITLE', 'Local check'),
             'models': [model],
             'history': {'messages': {user_id: user_message, reply_id: reply}, 'currentId': reply_id},
             'messages': [user_message, reply],
@@ -80,8 +88,8 @@ async def main(env_file, out, prompt):
             'stream': True,
             'model': model,
             'messages': [{'role': 'user', 'content': prompt}],
-            'params': {},
-            'features': {},
+            'params': json.loads(os.environ.get('DRIVE_PARAMS', '{}')),
+            'features': json.loads(os.environ.get('DRIVE_FEATURES', '{}')),
             'session_id': sid,
             'chat_id': chat_id,
             'id': reply_id,
@@ -92,7 +100,7 @@ async def main(env_file, out, prompt):
             started = {'status': resp.status, 'body': await resp.text()}
 
         try:
-            await asyncio.wait_for(done.wait(), 60)
+            await asyncio.wait_for(done.wait(), float(os.environ.get('DRIVE_WAIT', '60')))
         except asyncio.TimeoutError:
             started['timed_out'] = True
         await asyncio.sleep(1.5)
