@@ -183,6 +183,36 @@ void main() {
       expect(replies['open-chat/answer-2'], {'action': 'cancel'});
       expect(replies['other-chat/answer-9'], {'action': 'cancel'});
       expect(seen, contains('request:interaction:done'));
+
+      // A send still waiting on its request holds what arrives for its
+      // answer until the stream attaches, forms included.
+      service.startBuffering(
+        'sending-chat',
+        sessionId: 'local-session',
+        messageId: 'answer-3',
+      );
+      service.debugHandleChatEvent({
+        'chat_id': 'sending-chat',
+        'message_id': 'answer-3',
+        'data': {
+          'type': 'request:elicitation',
+          'data': {'mode': 'form', 'message': 'Pick one', 'server_name': 'mcp'},
+        },
+      }, (dynamic result) => replies['sending-chat/answer-3'] = result);
+      expect(replies.containsKey('sending-chat/answer-3'), isFalse);
+      var replayed = 0;
+      service.addChatEventHandler(
+        conversationId: 'sending-chat',
+        sessionId: 'local-session',
+        messageId: 'answer-3',
+        requireFocus: false,
+        handler: (event, _) {
+          replayed += 1;
+          SocketService.markInteractionTaken(event);
+        },
+      );
+      expect(replayed, 1);
+      expect(replies.containsKey('sending-chat/answer-3'), isFalse);
     },
   );
 

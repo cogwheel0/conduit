@@ -1791,16 +1791,6 @@ class SocketService {
         registration.handler(map, ackFn);
       } catch (_) {}
     }
-    // An MCP form no answer's stream here takes: cancelled at once, as the
-    // web client cancels one for a chat that is not open, rather than left
-    // for the server's timeout.
-    if (type == 'request:elicitation' &&
-        !interactionTaken(map) &&
-        ackFn != null &&
-        (sessionId == null || sessionId == this.sessionId)) {
-      ackFn(const <String, dynamic>{'action': 'cancel'});
-      return;
-    }
     // Retain early events for any active pre-buffer scope even if another
     // handler already matched them. This allows passive listeners to coexist
     // with the later-attaching streaming helper without losing task bootstrap
@@ -1810,6 +1800,17 @@ class SocketService {
       sessionId: sessionId,
       messageId: messageId,
     );
+    // An MCP form neither an answer's stream nor a pending send here takes:
+    // cancelled at once, as the web client cancels one for a chat that is
+    // not open, rather than left for the server's timeout.
+    if (type == 'request:elicitation' &&
+        bufferScope == null &&
+        !interactionTaken(map) &&
+        ackFn != null &&
+        (sessionId == null || sessionId == this.sessionId)) {
+      ackFn(const <String, dynamic>{'action': 'cancel'});
+      return;
+    }
     if (bufferScope != null) {
       _bufferChatEvent(bufferScope, map, ackFn);
     }
