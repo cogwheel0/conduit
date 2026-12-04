@@ -2193,5 +2193,6 @@
   "desktopTwoStepReplace": "認証アプリを置き換える",
   "desktopTwoStepRegenerate": "リカバリーコードを生成",
   "desktopTwoStepSignInFirst": "認証アプリの設定を変更する前に、もう一度サインインしてください。",
-  "desktopTwoStepSignInAgain": "もう一度サインイン"
+  "desktopTwoStepSignInAgain": "もう一度サインイン",
+  "desktopAccountChangeUnverified": "接続が切れたため、変更が行われたかどうかは不明で、サーバーにも再度確認できませんでした。"
 }

@@ -2193,5 +2193,6 @@
   "desktopTwoStepReplace": "Remplacer l’authentificateur",
   "desktopTwoStepRegenerate": "Générer des codes de récupération",
   "desktopTwoStepSignInFirst": "Reconnectez-vous avant de modifier les réglages de l’authentificateur.",
-  "desktopTwoStepSignInAgain": "Se reconnecter"
+  "desktopTwoStepSignInAgain": "Se reconnecter",
+  "desktopAccountChangeUnverified": "La connexion a été perdue : on ne sait pas si la modification a été faite, et le serveur n’a pas pu être interrogé de nouveau."
 }

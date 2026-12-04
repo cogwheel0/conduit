@@ -2193,5 +2193,6 @@
   "desktopTwoStepReplace": "替換驗證器",
   "desktopTwoStepRegenerate": "產生復原碼",
   "desktopTwoStepSignInFirst": "變更驗證器設定前，請重新登入。",
-  "desktopTwoStepSignInAgain": "重新登入"
+  "desktopTwoStepSignInAgain": "重新登入",
+  "desktopAccountChangeUnverified": "連線已中斷，無法確定是否已完成變更，也無法再次向伺服器確認。"
 }

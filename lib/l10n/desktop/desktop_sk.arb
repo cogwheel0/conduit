@@ -2193,5 +2193,6 @@
   "desktopTwoStepReplace": "Nahradiť overovaciu aplikáciu",
   "desktopTwoStepRegenerate": "Vygenerovať záchranné kódy",
   "desktopTwoStepSignInFirst": "Pred zmenou nastavení overovacej aplikácie sa znova prihláste.",
-  "desktopTwoStepSignInAgain": "Znova sa prihlásiť"
+  "desktopTwoStepSignInAgain": "Znova sa prihlásiť",
+  "desktopAccountChangeUnverified": "Spojenie sa prerušilo, takže nie je známe, či sa zmena vykonala, a server sa nepodarilo znova opýtať."
 }

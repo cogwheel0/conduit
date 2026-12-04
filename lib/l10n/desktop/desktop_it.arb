@@ -2193,5 +2193,6 @@
   "desktopTwoStepReplace": "Sostituisci autenticatore",
   "desktopTwoStepRegenerate": "Genera codici di recupero",
   "desktopTwoStepSignInFirst": "Accedi di nuovo prima di modificare le impostazioni dell’autenticatore.",
-  "desktopTwoStepSignInAgain": "Accedi di nuovo"
+  "desktopTwoStepSignInAgain": "Accedi di nuovo",
+  "desktopAccountChangeUnverified": "La connessione si è interrotta, quindi non si sa se la modifica è stata fatta, e non è stato possibile interrogare di nuovo il server."
 }

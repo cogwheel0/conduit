@@ -2193,5 +2193,6 @@
   "desktopTwoStepReplace": "Authenticator vervangen",
   "desktopTwoStepRegenerate": "Herstelcodes genereren",
   "desktopTwoStepSignInFirst": "Log opnieuw in voordat je de authenticatorinstellingen wijzigt.",
-  "desktopTwoStepSignInAgain": "Opnieuw inloggen"
+  "desktopTwoStepSignInAgain": "Opnieuw inloggen",
+  "desktopAccountChangeUnverified": "De verbinding is verbroken, dus het is niet bekend of de wijziging is doorgevoerd, en de server kon niet opnieuw worden gevraagd."
 }

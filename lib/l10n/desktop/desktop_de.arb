@@ -2193,5 +2193,6 @@
   "desktopTwoStepReplace": "Authenticator ersetzen",
   "desktopTwoStepRegenerate": "Wiederherstellungscodes erzeugen",
   "desktopTwoStepSignInFirst": "Melde dich erneut an, bevor du die Authenticator-Einstellungen änderst.",
-  "desktopTwoStepSignInAgain": "Erneut anmelden"
+  "desktopTwoStepSignInAgain": "Erneut anmelden",
+  "desktopAccountChangeUnverified": "Die Verbindung wurde unterbrochen, daher ist nicht bekannt, ob die Änderung vorgenommen wurde, und der Server konnte nicht erneut gefragt werden."
 }

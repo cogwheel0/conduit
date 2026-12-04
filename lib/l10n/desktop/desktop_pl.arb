@@ -2193,5 +2193,6 @@
   "desktopTwoStepReplace": "Zastąp uwierzytelniacz",
   "desktopTwoStepRegenerate": "Wygeneruj kody odzyskiwania",
   "desktopTwoStepSignInFirst": "Zaloguj się ponownie, zanim zmienisz ustawienia uwierzytelniacza.",
-  "desktopTwoStepSignInAgain": "Zaloguj się ponownie"
+  "desktopTwoStepSignInAgain": "Zaloguj się ponownie",
+  "desktopAccountChangeUnverified": "Połączenie zostało przerwane, więc nie wiadomo, czy zmiana została wprowadzona, a serwera nie udało się ponownie zapytać."
 }

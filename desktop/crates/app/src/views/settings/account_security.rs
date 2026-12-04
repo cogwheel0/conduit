@@ -27,7 +27,8 @@ use conduit_components::views::onboarding::link;
 use conduit_components::views::settings::settings_section;
 use conduit_daemon::RpcError;
 use conduit_protocol::{
-    AccountSecurityDto, NoParams, NoticeLevel, TwoStepCode, TwoStepSetup, methods,
+    AccountChangeRef, AccountSecurityDto, AccountTwoStepCode, NoParams, NoticeLevel, TwoStepSetup,
+    methods,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -65,18 +66,24 @@ pub struct AccountSecurityPane {
     /// The account this pane was opened for: an answer that comes back
     /// after another one took charge is dropped unseen.
     account: Option<String>,
-    /// Moves on whenever what was asked no longer applies (another
-    /// account, a sign-out, the pane forgetting): an answer for an older
-    /// round is dropped.
+    /// The API key section's work: moves on when the pane forgets (another
+    /// account, a sign-out). An older answer is dropped.
+    key_round: u64,
+    /// A key being read to show or copy it: moves on when the window leaves
+    /// the front or the screen, so a late answer shows and copies nothing.
+    reveal_round: u64,
+    /// Two-step work: moves on when the pane forgets, and with Cancel.
     round: u64,
     pub security: Option<AccountSecurityDto>,
     /// The session was signed in when last seen.
     signed_in: bool,
+    /// The last read of the sections failed: they are not shown as current.
     pub load_failed: bool,
     /// The API key's value, only while it is shown.
     pub key: Option<String>,
+    /// An API key action is out, or its change is being read back.
     pub key_busy: bool,
-    /// A change whose outcome is not known; the section was read again.
+    /// A change whose outcome is not known; the sections are read again.
     pub unknown: bool,
     pub manage: Manage,
     /// The current code, recovery code, or the new authenticator's code.
@@ -89,8 +96,14 @@ pub struct AccountSecurityPane {
     pub setup: Option<TwoStepSetup>,
     pub setup_state: SetupState,
     qr: Option<Arc<Image>>,
+    /// Replace Authenticator's start is out: leaving cancels it as well.
+    replace_out: bool,
     _subscriptions: Vec<Subscription>,
 }
+
+/// The section an answer was asked in, the account it was for, and that
+/// section's generation then.
+type Asked = (Option<String>, u64);
 
 impl AccountSecurityPane {
     pub fn new(stores: Stores, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -122,8 +135,8 @@ impl AccountSecurityPane {
                 |this: &mut Self, accounts, window, cx| {
                     let now = accounts.read(cx).scope_key();
                     if now.is_some() && now != this.account {
-                        this.account = now;
                         this.forget(window, cx);
+                        this.account = now;
                         this.refresh(cx);
                     }
                 },
@@ -142,37 +155,36 @@ impl AccountSecurityPane {
                     }
                     this.signed_in = signed_in;
                     if signed_in {
-                        // Back in (a two-step change signs the account
-                        // out): what the server holds now.
+                        // Back in (a two-step change ends the session):
+                        // what the server holds now.
                         this.refresh(cx);
                     } else {
                         this.forget(window, cx);
                         this.security = None;
+                        this.load_failed = false;
                         cx.notify();
                     }
                 },
             ),
             // The key is shown only while the window is in front.
             cx.observe_window_activation(window, |this: &mut Self, window, cx| {
-                if !window.is_window_active() && this.key.take().is_some() {
-                    cx.notify();
+                if !window.is_window_active() {
+                    this.hide_key(cx);
+                }
+            }),
+            // Minimised, hidden with the app or on another Space, the window
+            // shows nothing (`NSWindow.occlusionState`): the key goes too.
+            cx.observe_window_visibility(window, |this: &mut Self, visibility, _, cx| {
+                if !visibility.is_visible() {
+                    this.hide_key(cx);
                 }
             }),
         ];
         // A replacement not confirmed ends with the pane (the tab left,
-        // Settings closed, another account).
+        // Settings closed), started or still starting.
         cx.on_release(|this: &mut Self, cx: &mut App| {
-            if this.manage == Manage::Replacing {
-                let call = this
-                    .stores
-                    .connection
-                    .read(cx)
-                    .rpc()
-                    .call::<methods::ProfileTwoStepCancel>(&NoParams);
-                cx.background_spawn(async move {
-                    let _ = call.await;
-                })
-                .detach();
+            if this.manage == Manage::Replacing || this.replace_out {
+                this.send_cancel(cx);
             }
         })
         .detach();
@@ -186,6 +198,8 @@ impl AccountSecurityPane {
         let mut this = Self {
             stores,
             account,
+            key_round: 0,
+            reveal_round: 0,
             round: 0,
             security: None,
             signed_in,
@@ -202,6 +216,7 @@ impl AccountSecurityPane {
             setup: None,
             setup_state: SetupState::Idle,
             qr: None,
+            replace_out: false,
             _subscriptions: subscriptions,
         };
         this.refresh(cx);
@@ -212,31 +227,63 @@ impl AccountSecurityPane {
         self.stores.connection.read(cx).rpc()
     }
 
-    /// Still the round and the account `asked` was taken in.
-    fn current(&self, asked: &(u64, Option<String>), cx: &App) -> bool {
-        asked.0 == self.round && asked.1 == self.stores.accounts.read(cx).scope_key()
+    /// The Open WebUI account in charge now, which a change names.
+    fn account_id(&self, cx: &App) -> Option<String> {
+        self.stores.accounts.read(cx).in_charge_id()
     }
 
-    fn asked(&self, cx: &App) -> (u64, Option<String>) {
-        (self.round, self.stores.accounts.read(cx).scope_key())
+    fn key_asked(&self, cx: &App) -> Asked {
+        (self.stores.accounts.read(cx).scope_key(), self.key_round)
+    }
+
+    fn key_current(&self, asked: &Asked, cx: &App) -> bool {
+        *asked == self.key_asked(cx)
+    }
+
+    fn asked(&self, cx: &App) -> Asked {
+        (self.stores.accounts.read(cx).scope_key(), self.round)
+    }
+
+    fn current(&self, asked: &Asked, cx: &App) -> bool {
+        *asked == self.asked(cx)
+    }
+
+    /// Abandons a replacement at the daemon, for the account it began for.
+    fn send_cancel(&self, cx: &mut App) {
+        let Some(account_id) = self.account.clone() else {
+            return;
+        };
+        let call = self
+            .rpc(cx)
+            .call::<methods::ProfileTwoStepCancel>(&AccountChangeRef { account_id });
+        cx.background_spawn(async move {
+            let _ = call.await;
+        })
+        .detach();
+    }
+
+    /// The window left the front or the screen: a shown key goes, and a key
+    /// still being read for Show or Copy is never shown or copied.
+    fn hide_key(&mut self, cx: &mut Context<Self>) {
+        self.reveal_round += 1;
+        if self.key.take().is_some() {
+            cx.notify();
+        }
     }
 
     /// Drops every secret and step: the key, the code typed, a setup key.
-    /// A replacement under way is cancelled at the daemon.
+    /// A replacement under way, or starting, is cancelled at the daemon.
     pub fn forget(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.manage == Manage::Replacing {
-            let call = self
-                .rpc(cx)
-                .call::<methods::ProfileTwoStepCancel>(&NoParams);
-            cx.background_spawn(async move {
-                let _ = call.await;
-            })
-            .detach();
+        if self.manage == Manage::Replacing || self.replace_out {
+            self.send_cancel(cx);
         }
+        self.key_round += 1;
+        self.reveal_round += 1;
         self.round += 1;
         self.key = None;
         self.key_busy = false;
         self.unknown = false;
+        self.replace_out = false;
         self.close_manage(window, cx);
     }
 
@@ -253,22 +300,25 @@ impl AccountSecurityPane {
         cx.notify();
     }
 
-    /// Reads what the server holds now (`profile.security`).
+    /// Reads what the server holds now (`profile.security`). An API key
+    /// change keeps its controls locked until this read settles.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         let call = self.rpc(cx).call::<methods::ProfileSecurity>(&NoParams);
-        let asked = self.asked(cx);
+        let asked = self.key_asked(cx);
         cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
-                    if !s.current(&asked, cx) {
+                    if !s.key_current(&asked, cx) {
                         return;
                     }
+                    s.key_busy = false;
                     match result {
                         Ok(security) => s.adopt(security, cx),
                         Err(e) => {
                             log::warn!("profile.security: {}", e.code.as_str());
                             s.load_failed = true;
+                            s.key = None;
                             cx.notify();
                         }
                     }
@@ -278,11 +328,20 @@ impl AccountSecurityPane {
         .detach();
     }
 
+    /// Try Again after a failed read.
+    pub fn retry(&mut self, cx: &mut Context<Self>) {
+        self.load_failed = false;
+        self.key_busy = true;
+        cx.notify();
+        self.refresh(cx);
+    }
+
     fn adopt(&mut self, security: AccountSecurityDto, cx: &mut Context<Self>) {
         if !security.has_api_key {
             self.key = None;
         }
         self.load_failed = false;
+        self.unknown = false;
         self.security = Some(security);
         cx.notify();
     }
@@ -293,15 +352,24 @@ impl AccountSecurityPane {
             .update(cx, |t, cx| t.show(level, text, cx));
     }
 
-    /// Whether `e` says the change may or may not have been made.
+    /// Whether `e` leaves it unknown if the change was made: the daemon
+    /// lost the server's answer, or this window lost the daemon's (core's
+    /// one rule, `openWebUiChangeOutcome`, as Run's).
     fn outcome_unknown(e: &RpcError) -> bool {
         e.args.get("reason").map(String::as_str) == Some("outcomeUnknown")
+            || matches!(
+                e.code.as_str(),
+                "rpc.timeout" | "rpc.shuttingDown" | "transport.disconnected" | "transport.closed"
+            )
     }
 
-    /// A change whose answer was lost: said so, and the section read again.
+    /// A change whose outcome is not known: said so, and the sections read
+    /// again (their controls locked until that read settles); a read that
+    /// fails then says the state could not be checked.
     fn changed_unknown(&mut self, cx: &mut Context<Self>) {
         self.unknown = true;
         self.key = None;
+        self.key_busy = true;
         self.refresh(cx);
         cx.notify();
     }
@@ -332,7 +400,8 @@ impl AccountSecurityPane {
         self.toast(NoticeLevel::Success, copied, cx);
     }
 
-    /// The key from the server, to show it or (`copy`) to copy it.
+    /// The key from the server, to show it or (`copy`) to copy it: only if
+    /// the window stayed in front and on screen while it was read.
     fn read_key(&mut self, copy: bool, cx: &mut Context<Self>) {
         if self.key_busy {
             return;
@@ -340,22 +409,26 @@ impl AccountSecurityPane {
         self.key_busy = true;
         cx.notify();
         let call = self.rpc(cx).call::<methods::ProfileApiKeyGet>(&NoParams);
-        let asked = self.asked(cx);
+        let asked = self.key_asked(cx);
+        let reveal = self.reveal_round;
         cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
-                    if !s.current(&asked, cx) {
+                    if !s.key_current(&asked, cx) {
                         return;
                     }
                     s.key_busy = false;
+                    let in_front = s.reveal_round == reveal;
                     match result {
+                        Ok(value) if !in_front => drop(value),
                         Ok(value) if copy => s.write_key(value.key, cx),
                         Ok(value) => s.key = Some(value.key),
                         Err(e) => {
                             log::warn!("profile.apiKey.get: {}", e.code.as_str());
                             let text = cx.l10n().desktop_action_failed();
                             s.toast(NoticeLevel::Error, text, cx);
+                            s.key_busy = true;
                             s.refresh(cx);
                         }
                     }
@@ -367,35 +440,56 @@ impl AccountSecurityPane {
     }
 
     /// Create API Key, or Create New Key in place of the current one (as
-    /// the web makes one, unasked).
+    /// the web makes one, unasked). The controls stay locked until the key
+    /// is read back.
     pub fn create_key(&mut self, cx: &mut Context<Self>) {
+        let Some(account_id) = self.account_id(cx) else {
+            return;
+        };
         if self.key_busy {
             return;
         }
+        let call = self
+            .rpc(cx)
+            .call::<methods::ProfileApiKeyCreate>(&AccountChangeRef { account_id });
+        self.key_change(call, true, cx);
+    }
+
+    /// Sends an API key change, then reads the state back, the controls
+    /// locked until that read settles.
+    fn key_change(
+        &mut self,
+        call: impl std::future::Future<Output = Result<conduit_protocol::OkResult, RpcError>>
+        + Send
+        + 'static,
+        created: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.key_busy = true;
         self.unknown = false;
+        self.key = None;
         cx.notify();
-        let call = self.rpc(cx).call::<methods::ProfileApiKeyCreate>(&NoParams);
-        let asked = self.asked(cx);
+        let asked = self.key_asked(cx);
         cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
-                // The new key itself is not kept: it shows hidden, as any key.
-                let result = call.await.map(|_| ());
+                let result = call.await;
                 let _ = this.update(cx, |s, cx| {
-                    if !s.current(&asked, cx) {
+                    if !s.key_current(&asked, cx) {
                         return;
                     }
-                    s.key_busy = false;
-                    s.key = None;
                     match result {
-                        Ok(()) => {
-                            let text = cx.l10n().desktop_account_api_key_created();
+                        Ok(_) => {
+                            let text = if created {
+                                cx.l10n().desktop_account_api_key_created()
+                            } else {
+                                cx.l10n().desktop_account_api_key_deleted()
+                            };
                             s.toast(NoticeLevel::Success, text, cx);
                             s.refresh(cx);
                         }
                         Err(e) if Self::outcome_unknown(&e) => s.changed_unknown(cx),
                         Err(e) => {
-                            log::warn!("profile.apiKey.create: {}", e.code.as_str());
+                            log::warn!("profile.apiKey: {}", e.code.as_str());
                             let text = cx.l10n().desktop_action_failed();
                             s.toast(NoticeLevel::Error, text, cx);
                             s.refresh(cx);
@@ -408,12 +502,15 @@ impl AccountSecurityPane {
         .detach();
     }
 
-    /// Delete…: asked first, for the account in charge, then deleted and
-    /// read back.
+    /// Delete…: asked first, for the account in charge, then deleted for
+    /// that account only and read back.
     pub fn delete_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.key_busy {
             return;
         }
+        let Some(account_id) = self.account_id(cx) else {
+            return;
+        };
         let l = cx.l10n().clone();
         let spec = crate::shell::sheet::SheetSpec::new(
             l.desktop_account_api_key_delete_title(),
@@ -423,50 +520,21 @@ impl AccountSecurityPane {
         )
         .destructive();
         let ask = crate::views::sheet::ask_for_account(&self.stores, window, spec, cx);
-        let asked = self.asked(cx);
+        let asked = self.key_asked(cx);
         let rpc = self.rpc(cx);
         cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
                 if !ask.await {
                     return;
                 }
-                // Checked again as it is sent: the pane may have moved on.
-                let go = this
-                    .update(cx, |s, cx| {
-                        let go = s.current(&asked, cx) && !s.key_busy;
-                        if go {
-                            s.key_busy = true;
-                            s.unknown = false;
-                            cx.notify();
-                        }
-                        go
-                    })
-                    .unwrap_or(false);
-                if !go {
-                    return;
-                }
-                let result = rpc.call::<methods::ProfileApiKeyDelete>(&NoParams).await;
                 let _ = this.update(cx, |s, cx| {
-                    if !s.current(&asked, cx) {
+                    // Checked again as it is sent: the pane may have moved on.
+                    if !s.key_current(&asked, cx) || s.key_busy {
                         return;
                     }
-                    s.key_busy = false;
-                    s.key = None;
-                    match result {
-                        Ok(security) => {
-                            s.adopt(security, cx);
-                            let text = cx.l10n().desktop_account_api_key_deleted();
-                            s.toast(NoticeLevel::Success, text, cx);
-                        }
-                        Err(e) if Self::outcome_unknown(&e) => s.changed_unknown(cx),
-                        Err(e) => {
-                            log::warn!("profile.apiKey.delete: {}", e.code.as_str());
-                            let text = cx.l10n().desktop_action_failed();
-                            s.toast(NoticeLevel::Error, text, cx);
-                            s.refresh(cx);
-                        }
-                    }
-                    cx.notify();
+                    let call =
+                        rpc.call::<methods::ProfileApiKeyDelete>(&AccountChangeRef { account_id });
+                    s.key_change(call, false, cx);
                 });
             },
         )
@@ -477,27 +545,19 @@ impl AccountSecurityPane {
 
     pub fn open_manage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_manage(window, cx);
-        self.unknown = false;
         self.manage = Manage::Open;
         self.code.update(cx, |i, cx| i.focus(window, cx));
         cx.notify();
     }
 
-    /// Cancel: the panel closes; a replacement under way is abandoned.
+    /// Cancel: the panel closes; a replacement under way, or starting, is
+    /// abandoned. The API key's work is not this panel's.
     pub fn cancel_manage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
-            return;
-        }
-        if self.manage == Manage::Replacing {
-            let call = self
-                .rpc(cx)
-                .call::<methods::ProfileTwoStepCancel>(&NoParams);
-            cx.background_spawn(async move {
-                let _ = call.await;
-            })
-            .detach();
+        if self.manage == Manage::Replacing || self.replace_out {
+            self.send_cancel(cx);
         }
         self.round += 1;
+        self.replace_out = false;
         self.close_manage(window, cx);
     }
 
@@ -520,8 +580,9 @@ impl AccountSecurityPane {
             && (self.manage != Manage::Replacing || self.setup.is_some())
     }
 
-    fn typed_code(&self, cx: &App) -> TwoStepCode {
-        TwoStepCode {
+    fn typed_code(&self, account_id: String, cx: &App) -> AccountTwoStepCode {
+        AccountTwoStepCode {
+            account_id,
             code: forms::text(&self.code, cx),
             recovery: self.recovery && self.manage == Manage::Open,
         }
@@ -530,17 +591,22 @@ impl AccountSecurityPane {
     /// Replace Authenticator: the current code checked, then the new
     /// authenticator's setup.
     pub fn replace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(account_id) = self.account_id(cx) else {
+            return;
+        };
         if self.manage != Manage::Open || !self.ready(cx) {
             return;
         }
         let call = self
             .rpc(cx)
-            .call::<methods::ProfileTwoStepReplace>(&self.typed_code(cx));
+            .call::<methods::ProfileTwoStepReplace>(&self.typed_code(account_id, cx));
+        self.replace_out = true;
         self.run(
             window,
             cx,
             async move { call.await.map(|_| ()) },
             |s, window, cx| {
+                s.replace_out = false;
                 s.manage = Manage::Replacing;
                 s.recovery = false;
                 s.code.update(cx, |i, cx| i.set_value("", window, cx));
@@ -549,15 +615,18 @@ impl AccountSecurityPane {
         );
     }
 
-    /// Generate Recovery Codes: the account is signed out, and the sign-in
-    /// shows the new codes.
+    /// Generate Recovery Codes: the session ends, and the sign-in shows the
+    /// new codes.
     pub fn regenerate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(account_id) = self.account_id(cx) else {
+            return;
+        };
         if self.manage != Manage::Open || !self.ready(cx) {
             return;
         }
         let call = self
             .rpc(cx)
-            .call::<methods::ProfileTwoStepRegenerate>(&self.typed_code(cx));
+            .call::<methods::ProfileTwoStepRegenerate>(&self.typed_code(account_id, cx));
         self.run(
             window,
             cx,
@@ -567,14 +636,17 @@ impl AccountSecurityPane {
     }
 
     /// Continue, with a code from the new authenticator: it replaces the
-    /// old one; the account is signed out and the sign-in shows the codes.
+    /// old one; the session ends and the sign-in shows the codes.
     pub fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(account_id) = self.account_id(cx) else {
+            return;
+        };
         if self.manage != Manage::Replacing || !self.ready(cx) {
             return;
         }
         let call = self
             .rpc(cx)
-            .call::<methods::ProfileTwoStepConfirm>(&self.typed_code(cx));
+            .call::<methods::ProfileTwoStepConfirm>(&self.typed_code(account_id, cx));
         self.run(
             window,
             cx,
@@ -614,21 +686,14 @@ impl AccountSecurityPane {
                     match result {
                         Ok(()) => done(s, window, cx),
                         Err(e) if Self::outcome_unknown(&e) => {
+                            s.replace_out = false;
                             s.close_manage(window, cx);
                             s.changed_unknown(cx);
                         }
                         Err(e) => {
                             log::warn!("profile.twoStep: {}", e.code.as_str());
-                            s.reauthenticate = e.code.as_str() == "auth.twoStepReauthenticate";
-                            s.error = Some(Self::error_text(&e, cx.l10n()));
-                            if e.code.as_str() == "auth.twoStepExpired"
-                                && s.manage == Manage::Replacing
-                            {
-                                // The step is gone: start again from a code.
-                                s.manage = Manage::Open;
-                                s.setup = None;
-                                s.qr = None;
-                            }
+                            s.replace_out = false;
+                            s.show_two_step_error(&e, cx);
                             forms::focus_invalid(&s.code.clone(), window, cx);
                         }
                     }
@@ -639,6 +704,19 @@ impl AccountSecurityPane {
         .detach();
     }
 
+    /// A refused two-step step, under the code field. An expired step
+    /// starts again from a current code.
+    fn show_two_step_error(&mut self, e: &RpcError, cx: &mut Context<Self>) {
+        self.reauthenticate = e.code.as_str() == "auth.twoStepReauthenticate";
+        self.error = Some(Self::error_text(e, cx.l10n()));
+        if e.code.as_str() == "auth.twoStepExpired" && self.manage == Manage::Replacing {
+            self.manage = Manage::Open;
+            self.setup = None;
+            self.qr = None;
+            self.setup_state = SetupState::Idle;
+        }
+    }
+
     fn error_text(e: &RpcError, l10n: &L10n) -> String {
         match e.code.as_str() {
             "auth.twoStepReauthenticate" => l10n.desktop_two_step_sign_in_first(),
@@ -647,7 +725,8 @@ impl AccountSecurityPane {
         }
     }
 
-    /// The new authenticator's setup key and QR code.
+    /// The new authenticator's setup key and QR code. An expired step goes
+    /// back to a current code, as a refused step does.
     pub fn load_setup(&mut self, cx: &mut Context<Self>) {
         if self.setup_state == SetupState::Loading {
             return;
@@ -668,6 +747,9 @@ impl AccountSecurityPane {
                             s.qr = setup.qr_svg.as_deref().map(qr_image);
                             s.setup = Some(setup);
                             s.setup_state = SetupState::Idle;
+                        }
+                        Err(e) if e.code.as_str() == "auth.twoStepExpired" => {
+                            s.show_two_step_error(&e, cx);
                         }
                         Err(e) => {
                             log::warn!("profile.twoStep.setup: {}", e.code.as_str());
@@ -716,15 +798,40 @@ impl AccountSecurityPane {
         .detach();
     }
 
-    /// Sign In Again: the account is signed out, to sign in again.
+    /// Sign In Again: the session ends, to sign in again (nothing stored
+    /// for the account is removed). If it cannot, the panel says so and
+    /// keeps the button.
     pub fn sign_in_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let call = self.rpc(cx).call::<methods::ProfileSignInAgain>(&NoParams);
-        self.forget(window, cx);
-        cx.background_spawn(async move {
-            if let Err(e) = call.await {
-                log::warn!("profile.signInAgain: {}", e.code.as_str());
-            }
-        })
+        let Some(account_id) = self.account_id(cx) else {
+            return;
+        };
+        let call = self
+            .rpc(cx)
+            .call::<methods::ProfileSignInAgain>(&AccountChangeRef { account_id });
+        self.busy = true;
+        self.error = None;
+        cx.notify();
+        let asked = self.asked(cx);
+        cx.spawn_in(
+            window,
+            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+                let result = call.await;
+                let _ = this.update_in(cx, |s, _, cx| {
+                    if !s.current(&asked, cx) {
+                        return;
+                    }
+                    s.busy = false;
+                    // Success is the session store's to show (the panel
+                    // goes with the sign-out).
+                    if let Err(e) = result {
+                        log::warn!("profile.signInAgain: {}", e.code.as_str());
+                        s.error = Some(cx.l10n().desktop_action_failed());
+                        s.reauthenticate = true;
+                    }
+                    cx.notify();
+                });
+            },
+        )
         .detach();
     }
 
@@ -1052,6 +1159,33 @@ impl AccountSecurityPane {
 impl Render for AccountSecurityPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l10n = cx.l10n().clone();
+        // A read that failed shows nothing as current: what was shown before
+        // may no longer be what the server holds.
+        if self.load_failed {
+            let text = if self.unknown {
+                l10n.desktop_account_change_unverified()
+            } else {
+                l10n.desktop_action_failed()
+            };
+            let view = cx.entity().downgrade();
+            return div().id("account-security").child(
+                div()
+                    .id("account-security-failed")
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(div().flex_1().child(forms::form_note(text, false, cx)))
+                    .child(
+                        Button::new("account-security-retry", l10n.desktop_try_again())
+                            .disabled(self.key_busy)
+                            .on_click(Rc::new(
+                                move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                                    let _ = view.update(cx, |v, cx| v.retry(cx));
+                                },
+                            )),
+                    ),
+            );
+        }
         let api_key = self.api_key_section(&l10n, cx);
         let two_step = self.two_step_section(&l10n, window, cx);
         let unknown = self
@@ -1167,6 +1301,166 @@ mod tests {
         vcx.deactivate_window();
         vcx.run_until_parked();
         assert_eq!(shown_key(&view, vcx), None, "the key stayed in memory");
+    }
+
+    /// Minimised, hidden with the app or on another Space, the window shows
+    /// nothing; the platform says so without the window losing focus first.
+    #[gpui_kit::test]
+    fn a_shown_key_is_hidden_once_the_window_leaves_the_screen(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(security(true));
+        daemon.returns::<methods::ProfileApiKeyGet>(conduit_protocol::ApiKeyValue {
+            key: "demo-key-avery".into(),
+        });
+        let (_stores, view, vcx) = pane(&daemon, "key-hidden-window", cx);
+        vcx.update(|window, _| window.activate_window());
+        vcx.run_until_parked();
+        view.update(vcx, |v, cx| v.toggle_key(cx));
+        vcx.run_until_parked();
+        assert!(shown_key(&view, vcx).is_some());
+        vcx.simulate_visibility_change(gpui_kit::WindowVisibility::Hidden);
+        vcx.run_until_parked();
+        assert_eq!(shown_key(&view, vcx), None, "the key stayed in memory");
+    }
+
+    /// A Show Key still being read when the window goes to the back shows
+    /// nothing when its answer comes, then or later, and frees the buttons.
+    #[gpui_kit::test]
+    fn a_reveal_asked_before_the_window_went_to_the_back_shows_nothing(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(security(true));
+        daemon.returns::<methods::ProfileApiKeyGet>(conduit_protocol::ApiKeyValue {
+            key: "demo-key-avery".into(),
+        });
+        let (_stores, view, vcx) = pane(&daemon, "key-pending-reveal", cx);
+        vcx.update(|window, _| window.activate_window());
+        vcx.run_until_parked();
+        let held = daemon.hold::<methods::ProfileApiKeyGet>();
+        view.update(vcx, |v, cx| v.toggle_key(cx));
+        vcx.run_until_parked();
+        vcx.deactivate_window();
+        vcx.run_until_parked();
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(shown_key(&view, vcx), None, "a late answer showed the key");
+        vcx.update(|window, _| window.activate_window());
+        vcx.run_until_parked();
+        assert_eq!(shown_key(&view, vcx), None, "the key came back on return");
+        assert!(
+            !view.read_with(vcx, |v, _| v.key_busy),
+            "the buttons stayed off"
+        );
+    }
+
+    /// Cancel closes two-step management only: an API key action still out
+    /// finishes, and its buttons come back.
+    #[gpui_kit::test]
+    fn cancelling_two_step_management_leaves_the_key_buttons_working(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(security(true));
+        daemon.returns::<methods::ProfileApiKeyGet>(conduit_protocol::ApiKeyValue {
+            key: "demo-key-avery".into(),
+        });
+        let (_stores, view, vcx) = pane(&daemon, "cancel-key-busy", cx);
+        let held = daemon.hold::<methods::ProfileApiKeyGet>();
+        view.update_in(vcx, |v, window, cx| {
+            v.open_manage(window, cx);
+            v.copy_key(cx);
+        });
+        vcx.run_until_parked();
+        view.update_in(vcx, |v, window, cx| v.cancel_manage(window, cx));
+        held.release();
+        vcx.run_until_parked();
+        assert!(
+            !view.read_with(vcx, |v, _| v.key_busy),
+            "the key buttons stayed off"
+        );
+    }
+
+    /// Create's buttons stay off until the new key has been read back, so a
+    /// second Create cannot replace the key just made.
+    #[gpui_kit::test]
+    fn a_made_key_is_read_back_before_its_buttons_come_back(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(security(false));
+        daemon.returns::<methods::ProfileApiKeyCreate>(conduit_protocol::OkResult { ok: true });
+        let (_stores, view, vcx) = pane(&daemon, "create-read-back", cx);
+        let held = daemon.hold::<methods::ProfileSecurity>();
+        view.update(vcx, |v, cx| v.create_key(cx));
+        vcx.run_until_parked();
+        assert!(
+            view.read_with(vcx, |v, _| v.key_busy),
+            "Create came back before the read"
+        );
+        held.release();
+        vcx.run_until_parked();
+        assert!(!view.read_with(vcx, |v, _| v.key_busy));
+        assert_eq!(daemon.calls::<methods::ProfileApiKeyCreate>().len(), 1);
+    }
+
+    /// A change whose reply this window lost (the daemon dropped) is not
+    /// known, not failed; and when the read after it fails too, nothing is
+    /// shown as current.
+    #[gpui_kit::test]
+    fn a_change_lost_with_the_daemon_is_not_known_and_unverified_if_unread(
+        cx: &mut TestAppContext,
+    ) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(security(true));
+        daemon.once::<methods::ProfileApiKeyCreate>(Err(conduit_daemon::protocol::error(
+            "transport.disconnected",
+            "dropped",
+        )));
+        let (_stores, view, vcx) = pane(&daemon, "lost-with-daemon", cx);
+        daemon.once::<methods::ProfileSecurity>(Err(conduit_daemon::protocol::error(
+            "transport.disconnected",
+            "dropped",
+        )));
+        view.update(vcx, |v, cx| v.create_key(cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| {
+            assert!(v.unknown, "told as failed");
+            assert!(v.load_failed, "the old state shown as current");
+        });
+        assert_eq!(daemon.calls::<methods::ProfileApiKeyCreate>().len(), 1);
+    }
+
+    /// Each change names the account it was asked for.
+    #[gpui_kit::test]
+    fn a_change_names_the_account_it_was_asked_for(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(security(false));
+        daemon.returns::<methods::ProfileApiKeyCreate>(conduit_protocol::OkResult { ok: true });
+        let (_stores, view, vcx) = pane(&daemon, "names-account", cx);
+        view.update(vcx, |v, cx| v.create_key(cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::ProfileApiKeyCreate>(),
+            vec![serde_json::json!({"accountId": "a"})]
+        );
+    }
+
+    /// Leaving while Replace Authenticator's start is still out cancels it
+    /// at the daemon too.
+    #[gpui_kit::test]
+    fn a_replacement_still_starting_is_cancelled_when_the_pane_moves_on(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(security(false));
+        daemon.returns::<methods::ProfileTwoStepReplace>(conduit_protocol::OkResult { ok: true });
+        daemon.returns::<methods::ProfileTwoStepCancel>(conduit_protocol::OkResult { ok: true });
+        let _held = daemon.hold::<methods::ProfileTwoStepReplace>();
+        let (stores, view, vcx) = pane(&daemon, "two-step-starting", cx);
+        view.update_in(vcx, |v, window, cx| {
+            v.open_manage(window, cx);
+            v.code.update(cx, |i, cx| i.set_value("123456", window, cx));
+            v.replace(window, cx);
+        });
+        vcx.run_until_parked();
+        blake_takes_charge(&stores, vcx);
+        assert_eq!(
+            daemon.calls::<methods::ProfileTwoStepCancel>(),
+            vec![serde_json::json!({"accountId": "a"})]
+        );
     }
 
     #[gpui_kit::test]

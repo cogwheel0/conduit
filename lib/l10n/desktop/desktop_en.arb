@@ -7530,5 +7530,7 @@
   "desktopTwoStepSignInFirst": "Sign in again before changing your authenticator settings.",
   "@desktopTwoStepSignInFirst": {"description": "Settings › Profile › Two-Step Verification: the server needs a sign-in less than five minutes old before the authenticator or recovery codes change. Shown beside the Sign In Again button."},
   "desktopTwoStepSignInAgain": "Sign In Again",
-  "@desktopTwoStepSignInAgain": {"description": "Settings › Profile › Two-Step Verification: button beside 'Sign in again before changing your authenticator settings.' It signs the account out so it can sign in again (its chats on this computer stay); the server allows authenticator changes only within five minutes of a sign-in."}
+  "@desktopTwoStepSignInAgain": {"description": "Settings › Profile › Two-Step Verification: button beside 'Sign in again before changing your authenticator settings.' It signs the account out so it can sign in again (its chats on this computer stay); the server allows authenticator changes only within five minutes of a sign-in."},
+  "desktopAccountChangeUnverified": "The connection was lost, so it isn't known whether the change was made, and the server couldn't be asked again.",
+  "@desktopAccountChangeUnverified": {"description": "Settings › Profile, in place of the API key and two-step sections: a change's outcome is not known (the connection was lost after it was sent), and reading the server's state again failed too, so nothing is shown as current. Beside Try Again."}
 }

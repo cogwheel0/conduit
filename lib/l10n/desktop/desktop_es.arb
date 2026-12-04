@@ -2193,5 +2193,6 @@
   "desktopTwoStepReplace": "Reemplazar autenticador",
   "desktopTwoStepRegenerate": "Generar códigos de recuperación",
   "desktopTwoStepSignInFirst": "Vuelve a iniciar sesión antes de cambiar la configuración del autenticador.",
-  "desktopTwoStepSignInAgain": "Volver a iniciar sesión"
+  "desktopTwoStepSignInAgain": "Volver a iniciar sesión",
+  "desktopAccountChangeUnverified": "Se perdió la conexión, así que no se sabe si se hizo el cambio, y no se pudo volver a consultar al servidor."
 }

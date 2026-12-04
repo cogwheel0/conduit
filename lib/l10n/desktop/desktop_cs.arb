@@ -2193,5 +2193,6 @@
   "desktopTwoStepReplace": "Nahradit ověřovací aplikaci",
   "desktopTwoStepRegenerate": "Vygenerovat záchranné kódy",
   "desktopTwoStepSignInFirst": "Před změnou nastavení ověřovací aplikace se znovu přihlaste.",
-  "desktopTwoStepSignInAgain": "Znovu se přihlásit"
+  "desktopTwoStepSignInAgain": "Znovu se přihlásit",
+  "desktopAccountChangeUnverified": "Spojení bylo přerušeno, takže není známo, zda se změna provedla, a server se nepodařilo znovu dotázat."
 }

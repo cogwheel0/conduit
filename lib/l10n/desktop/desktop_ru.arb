@@ -2193,5 +2193,6 @@
   "desktopTwoStepReplace": "Заменить аутентификатор",
   "desktopTwoStepRegenerate": "Создать коды восстановления",
   "desktopTwoStepSignInFirst": "Войдите снова, прежде чем менять настройки аутентификатора.",
-  "desktopTwoStepSignInAgain": "Войти снова"
+  "desktopTwoStepSignInAgain": "Войти снова",
+  "desktopAccountChangeUnverified": "Соединение прервалось, поэтому неизвестно, внесено ли изменение, и сервер не удалось опросить повторно."
 }
