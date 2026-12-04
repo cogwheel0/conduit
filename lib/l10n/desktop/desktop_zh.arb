@@ -2166,5 +2166,5 @@
   "desktopRunCode": "运行",
   "desktopRunCodeFailed": "无法运行此代码。",
   "desktopRunCodeOutcomeUnknown": "连接已断开，因此无法确定此代码是否已运行。",
-  "desktopRunCodeOutputCut": "部分输出过长，无法显示。"
+  "desktopRunCodeOutputCut": "部分输出未显示。"
 }

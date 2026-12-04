@@ -7463,8 +7463,8 @@
   "@desktopRunCodeOutcomeUnknown": {
     "description": "Under a Python code block after Run, when the connection was lost after the code was sent, so it may or may not have run on the server."
   },
-  "desktopRunCodeOutputCut": "Some of the output was too long to show.",
+  "desktopRunCodeOutputCut": "Some of the output isn't shown.",
   "@desktopRunCodeOutputCut": {
-    "description": "Under a code block's run output when some of it was left out: text past 100,000 characters, or pictures past ten (16 MB together)."
+    "description": "Under a code block's run output when some of it is not shown: text cut at the limit (100,000 characters), or a picture left out (past ten, past 16 MB together, or too large to decode)."
   }
 }

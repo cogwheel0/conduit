@@ -2166,5 +2166,5 @@
   "desktopRunCode": "Ausführen",
   "desktopRunCodeFailed": "Dieser Code konnte nicht ausgeführt werden.",
   "desktopRunCodeOutcomeUnknown": "Die Verbindung wurde unterbrochen, daher ist nicht bekannt, ob dieser Code ausgeführt wurde.",
-  "desktopRunCodeOutputCut": "Ein Teil der Ausgabe war zu lang zum Anzeigen."
+  "desktopRunCodeOutputCut": "Ein Teil der Ausgabe wird nicht angezeigt."
 }

@@ -120,7 +120,7 @@ final class CodeRunOutput {
         // Weighed from its base64 before anything is decoded, so a picture
         // past the limits is never held decoded.
         if (images.length >= kCodeRunImageLimit ||
-            imageBytes + data.length * 3 ~/ 4 > kCodeRunImageBytesLimit) {
+            imageBytes + _decodedLength(data) > kCodeRunImageBytesLimit) {
           truncated = true;
           continue;
         }
@@ -157,6 +157,16 @@ final class CodeRunOutput {
       truncated: truncated,
     );
   }
+}
+
+/// The bytes [data] (base64) decodes to: three per four characters, less
+/// one per `=` of padding.
+int _decodedLength(String data) {
+  var padding = 0;
+  for (var i = data.length - 1; i >= 0 && data[i] == '='; i--) {
+    padding++;
+  }
+  return data.length * 3 ~/ 4 - padding;
 }
 
 /// ANSI escape sequences (Jupyter colours its tracebacks): the output is

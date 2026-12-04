@@ -2166,5 +2166,5 @@
   "desktopRunCode": "執行",
   "desktopRunCodeFailed": "無法執行此程式碼。",
   "desktopRunCodeOutcomeUnknown": "連線已中斷，因此無法確定此程式碼是否已執行。",
-  "desktopRunCodeOutputCut": "部分輸出過長，無法顯示。"
+  "desktopRunCodeOutputCut": "部分輸出未顯示。"
 }

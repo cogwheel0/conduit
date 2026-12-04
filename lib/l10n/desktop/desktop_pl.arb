@@ -2166,5 +2166,5 @@
   "desktopRunCode": "Uruchom",
   "desktopRunCodeFailed": "Nie udało się uruchomić tego kodu.",
   "desktopRunCodeOutcomeUnknown": "Połączenie zostało przerwane, więc nie wiadomo, czy ten kod został uruchomiony.",
-  "desktopRunCodeOutputCut": "Część wyniku była zbyt długa, by ją pokazać."
+  "desktopRunCodeOutputCut": "Część wyniku nie jest pokazana."
 }

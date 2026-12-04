@@ -2166,5 +2166,5 @@
   "desktopRunCode": "Exécuter",
   "desktopRunCodeFailed": "Impossible d’exécuter ce code.",
   "desktopRunCodeOutcomeUnknown": "La connexion a été perdue : on ne sait pas si ce code s’est exécuté.",
-  "desktopRunCodeOutputCut": "Une partie de la sortie était trop longue pour être affichée."
+  "desktopRunCodeOutputCut": "Une partie de la sortie n’est pas affichée."
 }

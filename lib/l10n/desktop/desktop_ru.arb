@@ -2166,5 +2166,5 @@
   "desktopRunCode": "Запустить",
   "desktopRunCodeFailed": "Не удалось запустить этот код.",
   "desktopRunCodeOutcomeUnknown": "Соединение прервалось, поэтому неизвестно, был ли выполнен этот код.",
-  "desktopRunCodeOutputCut": "Часть вывода слишком длинная для показа."
+  "desktopRunCodeOutputCut": "Часть вывода не показана."
 }

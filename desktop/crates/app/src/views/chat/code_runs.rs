@@ -218,7 +218,10 @@ fn done(output: &RunOutput, id: &str, t: &ConduitTheme, cx: &mut App) -> Option<
         .collect::<Vec<_>>()
         .join("\n");
     let images = output.pictures.clone();
-    if printed.is_empty() && result.result.is_empty() && images.is_empty() && !result.truncated {
+    // Some left out: by the daemon's limits, or here, a picture too large
+    // to decode.
+    let cut = result.truncated || images.len() < result.images.len();
+    if printed.is_empty() && result.result.is_empty() && images.is_empty() && !cut {
         return None;
     }
     let label = |text: String| {
@@ -273,7 +276,7 @@ fn done(output: &RunOutput, id: &str, t: &ConduitTheme, cx: &mut App) -> Option<
                         })),
                 )
             })
-            .when(result.truncated, |d| {
+            .when(cut, |d| {
                 d.child(
                     div()
                         .text_size(px(t.metrics.small))

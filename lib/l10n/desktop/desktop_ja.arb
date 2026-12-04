@@ -2166,5 +2166,5 @@
   "desktopRunCode": "実行",
   "desktopRunCodeFailed": "このコードを実行できませんでした。",
   "desktopRunCodeOutcomeUnknown": "接続が切れたため、このコードが実行されたかどうかは不明です。",
-  "desktopRunCodeOutputCut": "出力の一部が長すぎるため表示できません。"
+  "desktopRunCodeOutputCut": "出力の一部は表示されていません。"
 }

@@ -2166,5 +2166,5 @@
   "desktopRunCode": "Spustit",
   "desktopRunCodeFailed": "Tento kód se nepodařilo spustit.",
   "desktopRunCodeOutcomeUnknown": "Spojení se přerušilo, takže není známo, zda se tento kód spustil.",
-  "desktopRunCodeOutputCut": "Část výstupu byla příliš dlouhá na zobrazení."
+  "desktopRunCodeOutputCut": "Část výstupu není zobrazena."
 }

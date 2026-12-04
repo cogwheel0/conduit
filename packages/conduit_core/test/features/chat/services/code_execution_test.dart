@@ -265,6 +265,20 @@ void main() {
       check(output.truncated).isTrue();
     });
 
+    test('a picture of exactly the byte limit is kept, one byte more is '
+        'not', () {
+      CodeRunOutput run(int size) => CodeRunOutput.fromServer(<String, dynamic>{
+        'result': 'data:image/png;base64,${_png(size)}',
+      });
+
+      final fits = run(kCodeRunImageBytesLimit);
+      check(fits.images.length).equals(1);
+      check(fits.truncated).isFalse();
+      final over = run(kCodeRunImageBytesLimit + 1);
+      check(over.images).isEmpty();
+      check(over.truncated).isTrue();
+    });
+
     test('a line that is not a picture is dropped, not shown as text', () {
       final output = CodeRunOutput.fromServer(<String, dynamic>{
         'stdout': 'data:image/png;base64,not base64!\nok',

@@ -2166,5 +2166,5 @@
   "desktopRunCode": "실행",
   "desktopRunCodeFailed": "이 코드를 실행할 수 없습니다.",
   "desktopRunCodeOutcomeUnknown": "연결이 끊겨 이 코드가 실행되었는지 알 수 없습니다.",
-  "desktopRunCodeOutputCut": "출력의 일부가 너무 길어 표시할 수 없습니다."
+  "desktopRunCodeOutputCut": "출력의 일부가 표시되지 않습니다."
 }
