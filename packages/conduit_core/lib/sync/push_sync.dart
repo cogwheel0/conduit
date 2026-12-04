@@ -17,7 +17,7 @@ import 'package:conduit_core/models/chat_comparison.dart'
 import 'package:conduit_core/models/openwebui_chat_prompt.dart'
     show openWebUiChatStopRejectsPrompt;
 import 'package:conduit_core/services/answer_copies.dart'
-    show storedAnswerHoldsMoreThan, storedAnswerShows;
+    show showsMoreTextThan, storedAnswerHoldsMoreThan, storedAnswerShows;
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -926,7 +926,19 @@ class PushSync {
       ..._payloadWithout(local.payload, kStoppedHereMetadataKey),
       'done': true,
     };
-    if (!local.payload.containsKey('output')) payload.remove('output');
+    if (!local.payload.containsKey('output')) {
+      payload.remove('output');
+      // An output that shows less text is cleared by name: Open WebUI
+      // 0.13.5 keeps a stored field an update leaves out.
+      final stale = _outputOf(server);
+      if (stale != null &&
+          showsMoreTextThan(
+            local.content,
+            storedAnswerShows(server.content, stale),
+          )) {
+        payload['output'] = null;
+      }
+    }
     return _settledMarked(
       _rowWith(local, content: local.content, payload: payload),
     );

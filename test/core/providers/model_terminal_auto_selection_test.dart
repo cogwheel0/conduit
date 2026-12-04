@@ -7,6 +7,30 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('modelTerminalAutoSelectionProvider', () {
+    test('applies a default machine saved as Open WebUI 0.13.5 names it, '
+        'before the name older servers used', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      container.read(modelTerminalAutoSelectionProvider);
+
+      container
+          .read(selectedModelProvider.notifier)
+          .set(
+            Model(
+              id: 'code-model',
+              name: 'code-model',
+              metadata: const {
+                'info': {
+                  'meta': {'terminalId': 'old-box', 'machineId': 'box'},
+                },
+              },
+            ),
+          );
+      await _flushMicrotasks();
+
+      expect(container.read(selectedTerminalIdProvider), 'box');
+    });
+
     test('applies a model terminal default on model change', () async {
       final container = ProviderContainer();
       addTearDown(container.dispose);

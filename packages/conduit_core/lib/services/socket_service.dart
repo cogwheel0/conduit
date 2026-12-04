@@ -1706,7 +1706,8 @@ class SocketService {
     // Conduit's prompts keep their own deadline, so there is nothing to do.
     if (type == 'request:interaction:done') return;
 
-    if (type == 'terminals:changed') {
+    // Open WebUI 0.13.5 names it `machines:changed`.
+    if (type == 'terminals:changed' || type == 'machines:changed') {
       tetherDevicesChangedHandler?.call();
       return;
     }
