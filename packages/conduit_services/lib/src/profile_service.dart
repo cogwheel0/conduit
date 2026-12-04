@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:conduit_core/auth/openwebui_account_security.dart';
+import 'package:conduit_core/auth/openwebui_two_step.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/account_metadata.dart';
 import 'package:conduit_core/persistence/account_scoped_preferences.dart';
@@ -17,6 +19,7 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'accounts_service.dart';
+import 'auth_service.dart';
 import 'settled.dart';
 
 /// `profile.*`: the signed-in Open WebUI account's profile, as the phone's
@@ -26,11 +29,16 @@ import 'settled.dart';
 /// `profile_image_url` (an upload scaled to fit 250 px, or a picture of the
 /// initials), and the server's stock `/user.png` when it is removed.
 final class ProfileService {
-  ProfileService(this._container, {AccountsService? accounts})
-    : _accounts = accounts;
+  ProfileService(
+    this._container, {
+    AccountsService? accounts,
+    AuthService? auth,
+  }) : _accounts = accounts,
+       _auth = auth;
 
   final ProviderContainer _container;
   final AccountsService? _accounts;
+  final AuthService? _auth;
 
   /// The largest image file `profile.setImage` reads.
   static const int maxImageBytes = 32 * 1024 * 1024;
@@ -447,4 +455,373 @@ final class ProfileService {
     }
     return result;
   }
+
+  // ---------------------------------------------------------------------
+  // The API key and two-step verification (Open WebUI's Settings ›
+  // Account). An API key, a setup key, a code or a recovery code is never
+  // logged, kept or put in an error: each goes out in a reply and nowhere
+  // else, and an error says only what kind of failure it was.
+  // ---------------------------------------------------------------------
+
+  /// Whether this account may make an API key ([openWebUiApiKeysOffered]),
+  /// read for [api]: the server's flag, the role and the permissions.
+  Future<bool> _apiKeysOffered(ApiService api, Object session) async {
+    final about = await _about();
+    _stillIn(session, api);
+    final role = _container.read(currentUserProvider2)?.role;
+    Map<String, dynamic>? permissions;
+    if (role != 'admin') {
+      try {
+        permissions = await readSettled(
+          _container,
+          userPermissionsProvider.future,
+        );
+      } on Object {
+        permissions = null;
+      }
+      _stillIn(session, api);
+    }
+    return openWebUiApiKeysOffered(
+      enableApiKeys: about?.enableApiKeys,
+      role: role,
+      permissions: permissions,
+    );
+  }
+
+  /// `profile.security`: whether the API key is offered and exists (its
+  /// value is read and dropped), and two-step verification.
+  Future<AccountSecurityDto> security() async {
+    final session = _session();
+    final api = _api();
+    return _security(session, api);
+  }
+
+  Future<AccountSecurityDto> _security(Object session, ApiService api) async {
+    var offered = await _apiKeysOffered(api, session);
+    var hasKey = false;
+    if (offered) {
+      try {
+        hasKey = await api.getApiKey() != null;
+      } on OpenWebUiAccountSecurityException catch (error) {
+        if (error.failure != OpenWebUiAccountSecurityFailure.refused) {
+          _stillIn(session, api);
+          throw _apiKeyError(error.failure);
+        }
+        offered = false;
+      }
+      _stillIn(session, api);
+    }
+    TwoStepStatusDto? twoStep;
+    try {
+      final status = await api.getTwoStepStatus();
+      twoStep = TwoStepStatusDto(
+        enabled: status.enabled,
+        required: status.required,
+        recoveryCodesRemaining: status.recoveryCodesRemaining,
+      );
+    } on OpenWebUiTwoStepException {
+      // An API-key session, or a server that cannot say: nothing shown.
+      twoStep = null;
+    }
+    _stillIn(session, api);
+    return AccountSecurityDto(
+      apiKeyOffered: offered,
+      hasApiKey: hasKey,
+      twoStep: twoStep,
+    );
+  }
+
+  /// Refused unless the account may make an API key: the same rule as the
+  /// offer.
+  Future<void> _requireApiKeys(Object session, ApiService api) async {
+    if (!await _apiKeysOffered(api, session)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.unsupported,
+        debugMessage: 'this account may not make an API key',
+      );
+    }
+  }
+
+  /// `profile.apiKey.get`: the key, to show or copy it.
+  Future<ApiKeyValue> apiKey() async {
+    final session = _session();
+    final api = _api();
+    await _requireApiKeys(session, api);
+    final String? key;
+    try {
+      key = await api.getApiKey();
+    } on OpenWebUiAccountSecurityException catch (error) {
+      _stillIn(session, api);
+      throw _apiKeyError(error.failure);
+    }
+    _stillIn(session, api);
+    return ApiKeyValue(
+      key:
+          key ??
+          (throw const RpcError(
+            code: ConduitErrorCodes.notFound,
+            debugMessage: 'the account has no API key',
+          )),
+    );
+  }
+
+  /// `profile.apiKey.create`: a new key, in place of any the account had,
+  /// as the web's Create New Key makes one.
+  Future<ApiKeyValue> createApiKey() {
+    final session = _session();
+    return _oneAtATime(() async {
+      final api = _api();
+      _stillIn(session, api);
+      await _requireApiKeys(session, api);
+      final String key;
+      try {
+        key = await api.createApiKey();
+      } on OpenWebUiAccountSecurityException catch (error) {
+        _stillIn(session, api);
+        throw _apiKeyError(error.failure);
+      }
+      _stillIn(session, api);
+      return ApiKeyValue(key: key);
+    });
+  }
+
+  /// `profile.apiKey.delete`, then the state read back from the server.
+  Future<AccountSecurityDto> deleteApiKey() {
+    final session = _session();
+    return _oneAtATime(() async {
+      final api = _api();
+      _stillIn(session, api);
+      await _requireApiKeys(session, api);
+      try {
+        await api.deleteApiKey();
+      } on OpenWebUiAccountSecurityException catch (error) {
+        _stillIn(session, api);
+        throw _apiKeyError(error.failure);
+      }
+      _stillIn(session, api);
+      return _security(session, api);
+    });
+  }
+
+  static RpcError _apiKeyError(OpenWebUiAccountSecurityFailure failure) =>
+      switch (failure) {
+        OpenWebUiAccountSecurityFailure.refused => const RpcError(
+          code: ConduitErrorCodes.unsupported,
+          debugMessage: 'the server refused the API key request',
+        ),
+        OpenWebUiAccountSecurityFailure.outcomeUnknown => const RpcError(
+          code: ConduitErrorCodes.connectionFailed,
+          args: <String, String>{'reason': 'outcomeUnknown'},
+        ),
+        OpenWebUiAccountSecurityFailure.failed => const RpcError(
+          code: ConduitErrorCodes.serverError,
+        ),
+      };
+
+  /// A replacement of the authenticator under way: the account session
+  /// and client it began in, and the server's step. Held here, as a
+  /// sign-in's step is; the challenge token never leaves.
+  _Replacement? _replacement;
+
+  /// The account's email or username, which labels the authenticator.
+  String _accountLabel() {
+    final user = _container.read(currentUserProvider2);
+    if (user == null) return '';
+    return user.email.isNotEmpty ? user.email : user.username;
+  }
+
+  /// `profile.twoStep.replace`: checks a current [TwoStepCode] and starts
+  /// replacing the authenticator. Nothing changes until it is confirmed.
+  Future<OkResult> replaceTwoStep(TwoStepCode params) async {
+    final session = _session();
+    final api = _api();
+    _replacement = null;
+    if (params.code.trim().isEmpty) {
+      throw const RpcError(code: ConduitErrorCodes.twoStepInvalidCode);
+    }
+    final OpenWebUiTwoStepChallenge challenge;
+    try {
+      challenge = await api.startTwoStepReplacement(
+        params.code,
+        recovery: params.recovery,
+      );
+    } on Object catch (error) {
+      _stillIn(session, api);
+      throw _twoStepError(error);
+    }
+    _stillIn(session, api);
+    _replacement = _Replacement(session, api, challenge, _accountLabel());
+    return const OkResult(ok: true);
+  }
+
+  /// The replacement under way, if it is still this account session's.
+  _Replacement _currentReplacement() {
+    final replacement = _replacement;
+    if (replacement == null ||
+        !identical(replacement.session, _session()) ||
+        !identical(replacement.api, _container.read(apiServiceProvider))) {
+      _replacement = null;
+      throw const RpcError(code: ConduitErrorCodes.twoStepExpired);
+    }
+    return replacement;
+  }
+
+  /// `profile.twoStep.setup`: what to add to the new authenticator app.
+  Future<TwoStepSetup> twoStepSetup() async {
+    final replacement = _currentReplacement();
+    final OpenWebUiTwoStepSetup setup;
+    try {
+      setup = await replacement.api.startTwoStepEnrollment(
+        replacement.challenge.challengeToken,
+      );
+    } on Object catch (error) {
+      throw _twoStepError(error);
+    }
+    // Cancelled, or another account, meanwhile: not this one's key.
+    if (!identical(_replacement, replacement)) {
+      throw const RpcError(code: ConduitErrorCodes.twoStepExpired);
+    }
+    _stillIn(replacement.session, replacement.api);
+    return TwoStepSetup(
+      manualKey: setup.manualKey,
+      qrSvg: setup.qrSvg,
+      authenticatorUri: setup
+          .authenticatorUri(account: replacement.account)
+          .toString(),
+    );
+  }
+
+  /// `profile.twoStep.confirm`: a code from the new authenticator replaces
+  /// the old one. The server signs every session of the account out; this
+  /// one follows, and the sign-in shows the new recovery codes.
+  Future<OkResult> confirmTwoStep(TwoStepCode params) async {
+    final replacement = _currentReplacement();
+    if (params.code.trim().isEmpty) {
+      throw const RpcError(code: ConduitErrorCodes.twoStepInvalidCode);
+    }
+    final List<String> codes;
+    try {
+      codes = await replacement.api.confirmTwoStepReplacement(
+        replacement.challenge.challengeToken,
+        params.code,
+      );
+    } on Object catch (error) {
+      final failure = error is OpenWebUiTwoStepException ? error.failure : null;
+      // An answer lost after the server may have replaced it: the step is
+      // spent either way.
+      if (failure == OpenWebUiTwoStepFailure.outcomeUnknown &&
+          identical(_replacement, replacement)) {
+        _replacement = null;
+      }
+      throw _twoStepError(error);
+    }
+    if (identical(_replacement, replacement)) _replacement = null;
+    await _showCodes(codes, replacement.session, replacement.api);
+    return const OkResult(ok: true);
+  }
+
+  /// `profile.twoStep.cancel`: abandons a replacement not yet confirmed.
+  OkResult cancelTwoStep() {
+    _replacement = null;
+    return const OkResult(ok: true);
+  }
+
+  /// `profile.twoStep.regenerate`: new recovery codes, checked with a
+  /// current [TwoStepCode]. The server signs every session of the account
+  /// out; this one follows, and the sign-in shows the codes.
+  Future<OkResult> regenerateTwoStep(TwoStepCode params) async {
+    final session = _session();
+    final api = _api();
+    _replacement = null;
+    if (params.code.trim().isEmpty) {
+      throw const RpcError(code: ConduitErrorCodes.twoStepInvalidCode);
+    }
+    final List<String> codes;
+    try {
+      codes = await api.regenerateTwoStepRecoveryCodes(
+        params.code,
+        recovery: params.recovery,
+      );
+    } on Object catch (error) {
+      throw _twoStepError(error);
+    }
+    await _showCodes(codes, session, api);
+    return const OkResult(ok: true);
+  }
+
+  /// Hands new recovery codes to the sign-in, which shows them after this
+  /// account is signed out. Codes for an account no longer in use are
+  /// dropped unseen.
+  Future<void> _showCodes(
+    List<String> codes,
+    Object session,
+    ApiService api,
+  ) async {
+    _stillIn(session, api);
+    final auth =
+        _auth ??
+        (throw const RpcError(
+          code: ConduitErrorCodes.daemonUnavailable,
+          debugMessage: 'the core is not up yet',
+        ));
+    await auth.signOutShowingRecoveryCodes(codes, account: _accountLabel());
+  }
+
+  /// `profile.signInAgain`: signs the account out to sign in again.
+  Future<OkResult> signInAgain() async {
+    final session = _session();
+    final api = _api();
+    _replacement = null;
+    _stillIn(session, api);
+    final auth =
+        _auth ??
+        (throw const RpcError(
+          code: ConduitErrorCodes.daemonUnavailable,
+          debugMessage: 'the core is not up yet',
+        ));
+    await auth.signOutToSignInAgain();
+    return const OkResult(ok: true);
+  }
+
+  static RpcError _twoStepError(Object error) {
+    if (error is RpcError) return error;
+    final failure = error is OpenWebUiTwoStepException
+        ? error.failure
+        : OpenWebUiTwoStepFailure.failed;
+    return switch (failure) {
+      OpenWebUiTwoStepFailure.invalidCode => const RpcError(
+        code: ConduitErrorCodes.twoStepInvalidCode,
+      ),
+      OpenWebUiTwoStepFailure.expired => const RpcError(
+        code: ConduitErrorCodes.twoStepExpired,
+      ),
+      OpenWebUiTwoStepFailure.tooManyAttempts => const RpcError(
+        code: ConduitErrorCodes.twoStepTooManyAttempts,
+      ),
+      OpenWebUiTwoStepFailure.reauthenticationRequired => const RpcError(
+        code: ConduitErrorCodes.twoStepReauthenticate,
+      ),
+      OpenWebUiTwoStepFailure.outcomeUnknown => const RpcError(
+        code: ConduitErrorCodes.connectionFailed,
+        args: <String, String>{'reason': 'outcomeUnknown'},
+      ),
+      OpenWebUiTwoStepFailure.failed => const RpcError(
+        code: ConduitErrorCodes.twoStepFailed,
+      ),
+    };
+  }
+}
+
+/// A replacement of the authenticator under way (see
+/// [ProfileService.replaceTwoStep]).
+final class _Replacement {
+  _Replacement(this.session, this.api, this.challenge, this.account);
+
+  final Object session;
+  final ApiService api;
+  final OpenWebUiTwoStepChallenge challenge;
+  final String account;
+
+  @override
+  String toString() => '_Replacement(<redacted>)';
 }

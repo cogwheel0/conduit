@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.95.0",
+  "protocolVersion": "1.97.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -300,6 +300,56 @@
       "name": "profile.signOutAll",
       "params": "SignOutAll",
       "result": "AccountChangeResult"
+    },
+    {
+      "name": "profile.security",
+      "params": null,
+      "result": "AccountSecurityDto"
+    },
+    {
+      "name": "profile.apiKey.get",
+      "params": null,
+      "result": "ApiKeyValue"
+    },
+    {
+      "name": "profile.apiKey.create",
+      "params": null,
+      "result": "ApiKeyValue"
+    },
+    {
+      "name": "profile.apiKey.delete",
+      "params": null,
+      "result": "AccountSecurityDto"
+    },
+    {
+      "name": "profile.twoStep.replace",
+      "params": "TwoStepCode",
+      "result": "OkResult"
+    },
+    {
+      "name": "profile.twoStep.setup",
+      "params": null,
+      "result": "TwoStepSetup"
+    },
+    {
+      "name": "profile.twoStep.confirm",
+      "params": "TwoStepCode",
+      "result": "OkResult"
+    },
+    {
+      "name": "profile.twoStep.cancel",
+      "params": null,
+      "result": "OkResult"
+    },
+    {
+      "name": "profile.twoStep.regenerate",
+      "params": "TwoStepCode",
+      "result": "OkResult"
+    },
+    {
+      "name": "profile.signInAgain",
+      "params": null,
+      "result": "OkResult"
     },
     {
       "name": "memories.list",

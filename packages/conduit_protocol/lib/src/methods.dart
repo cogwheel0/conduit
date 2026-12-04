@@ -816,6 +816,41 @@ abstract final class ConduitMethods {
   /// Signs out of every account (Settings' "Sign Out of All Accounts").
   static const String profileSignOutAll = 'profile.signOutAll';
 
+  /// The account's API key offer and two-step verification
+  /// ([AccountSecurityDto]): no secret.
+  static const String profileSecurity = 'profile.security';
+
+  /// The account's API key, to show or copy it.
+  static const String profileApiKeyGet = 'profile.apiKey.get';
+
+  /// A new API key, in place of any the account had.
+  static const String profileApiKeyCreate = 'profile.apiKey.create';
+
+  /// Deletes the account's API key.
+  static const String profileApiKeyDelete = 'profile.apiKey.delete';
+
+  /// Starts replacing the authenticator, checked with a current code: the
+  /// daemon holds the step; `profile.twoStep.setup` gives the new key.
+  static const String profileTwoStepReplace = 'profile.twoStep.replace';
+
+  /// What to add to the new authenticator app.
+  static const String profileTwoStepSetup = 'profile.twoStep.setup';
+
+  /// Confirms the new authenticator with a code from it. Every session of
+  /// the account is signed out; the sign-in shows the new recovery codes.
+  static const String profileTwoStepConfirm = 'profile.twoStep.confirm';
+
+  /// Abandons a replacement not yet confirmed.
+  static const String profileTwoStepCancel = 'profile.twoStep.cancel';
+
+  /// New recovery codes, checked with a current code. Every session of the
+  /// account is signed out; the sign-in shows the codes.
+  static const String profileTwoStepRegenerate = 'profile.twoStep.regenerate';
+
+  /// Signs the account out to sign in again, as two-step changes need a
+  /// recent sign-in. Its chats on this computer stay.
+  static const String profileSignInAgain = 'profile.signInAgain';
+
   // ---------------------------------------------------------------------
   // memories.* -- the account's memories on its Open WebUI server.
   // ---------------------------------------------------------------------

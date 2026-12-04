@@ -361,6 +361,168 @@ mixin _AuthApi on _ApiServiceBase {
     throw const OpenWebUiTwoStepException(OpenWebUiTwoStepFailure.failed);
   }
 
+  // Two-step management from Settings, for the signed-in account: the
+  // session's token goes with each, and the server asks for a current code
+  // (or a recovery code) and a sign-in less than five minutes old. Codes,
+  // secrets and recovery codes are never logged: only the step and status.
+
+  /// The account's two-step verification (`/mfa/status`).
+  Future<OpenWebUiTwoStepStatus> getTwoStepStatus() async {
+    final data = await _manageTwoStep('status', null, changes: false);
+    return OpenWebUiTwoStepStatus.fromJson(data);
+  }
+
+  /// Starts replacing the authenticator, checked with a current [code]: an
+  /// `enroll` step for the new one ([startTwoStepEnrollment], then
+  /// [confirmTwoStepReplacement]). Nothing is replaced until it is
+  /// confirmed.
+  Future<OpenWebUiTwoStepChallenge> startTwoStepReplacement(
+    String code, {
+    bool recovery = false,
+  }) async {
+    final data = await _manageTwoStep('replace', {
+      'code': code,
+      'recovery': recovery,
+    }, changes: false);
+    return OpenWebUiTwoStepChallenge.fromJson(data) ??
+        (throw const OpenWebUiTwoStepException(OpenWebUiTwoStepFailure.failed));
+  }
+
+  /// Confirms the new authenticator with a [code] from it: it replaces the
+  /// old one, every session of the account is signed out, and the new
+  /// recovery codes are returned, shown only this once.
+  Future<List<String>> confirmTwoStepReplacement(
+    String challengeToken,
+    String code,
+  ) async {
+    final data = await _manageTwoStep('enroll/confirm', {
+      'challenge_token': challengeToken,
+      'code': code,
+    }, changes: true);
+    return _recoveryCodes(data);
+  }
+
+  /// New recovery codes in place of the old ones, checked with a current
+  /// [code]. Every session of the account is signed out.
+  Future<List<String>> regenerateTwoStepRecoveryCodes(
+    String code, {
+    bool recovery = false,
+  }) async {
+    final data = await _manageTwoStep('recovery/codes', {
+      'code': code,
+      'recovery': recovery,
+    }, changes: true);
+    return _recoveryCodes(data);
+  }
+
+  List<String> _recoveryCodes(Map<String, dynamic> data) {
+    final codes = data['recovery_codes'];
+    if (codes is! List || codes.isEmpty) {
+      throw const OpenWebUiTwoStepException(OpenWebUiTwoStepFailure.failed);
+    }
+    return [for (final code in codes) code.toString()];
+  }
+
+  /// A two-step management request. A refusal is a code, never the
+  /// session ending: a wrong code is a 401 too. A lost answer to a request
+  /// that [changes] the account is [OpenWebUiTwoStepFailure.outcomeUnknown].
+  Future<Map<String, dynamic>> _manageTwoStep(
+    String path,
+    Map<String, dynamic>? body, {
+    required bool changes,
+  }) async {
+    final options = Options(extra: {'suppressAuthFailureNotification': true});
+    try {
+      final response = body == null
+          ? await _dio.get('/api/v1/auths/mfa/$path', options: options)
+          : await _dio.post(
+              '/api/v1/auths/mfa/$path',
+              data: body,
+              options: options,
+            );
+      final data = response.data;
+      if (data is Map) return Map<String, dynamic>.from(data);
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      final data = e.response?.data;
+      final detail = data is Map ? data['detail'] : null;
+      final OpenWebUiTwoStepFailure failure;
+      if (status == null && changes) {
+        failure = OpenWebUiTwoStepFailure.outcomeUnknown;
+      } else if (status == 401 &&
+          detail is String &&
+          detail.toLowerCase().contains('sign in again')) {
+        // The session itself was signed out ("Session expired. Please sign
+        // in again."), not the code refused.
+        failure = OpenWebUiTwoStepFailure.reauthenticationRequired;
+      } else {
+        failure = classifyOpenWebUiTwoStepError(status, detail);
+      }
+      DebugLogger.warning(
+        'two-step-manage-refused',
+        scope: 'auth/mfa',
+        data: {'step': path, 'status': status, 'failure': failure.name},
+      );
+      throw OpenWebUiTwoStepException(failure);
+    }
+    throw const OpenWebUiTwoStepException(OpenWebUiTwoStepFailure.failed);
+  }
+
+  // The account's API key (`/api/v1/auths/api_key`). The key is never
+  // logged: only the request and its status.
+
+  /// The account's API key, or null when it has none.
+  Future<String?> getApiKey() async {
+    try {
+      final response = await _dio.get('/api/v1/auths/api_key');
+      return _apiKeyFrom(response.data);
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 404) return null;
+      throw _apiKeyError('get', e);
+    }
+  }
+
+  /// A new API key, in place of any the account had.
+  Future<String> createApiKey() async {
+    try {
+      final response = await _dio.post('/api/v1/auths/api_key');
+      return _apiKeyFrom(response.data) ??
+          (throw const OpenWebUiAccountSecurityException(
+            OpenWebUiAccountSecurityFailure.failed,
+          ));
+    } on DioException catch (e) {
+      throw _apiKeyError('create', e);
+    }
+  }
+
+  /// Deletes the account's API key: it no longer signs in.
+  Future<void> deleteApiKey() async {
+    try {
+      await _dio.delete('/api/v1/auths/api_key');
+    } on DioException catch (e) {
+      throw _apiKeyError('delete', e);
+    }
+  }
+
+  String? _apiKeyFrom(Object? data) {
+    final key = data is Map ? data['api_key'] : null;
+    return key is String && key.isNotEmpty ? key : null;
+  }
+
+  OpenWebUiAccountSecurityException _apiKeyError(
+    String action,
+    DioException e,
+  ) {
+    final status = e.response?.statusCode;
+    final failure = classifyOpenWebUiAccountSecurityError(status);
+    DebugLogger.warning(
+      'api-key-failed',
+      scope: 'auth/api-key',
+      data: {'action': action, 'status': status, 'failure': failure.name},
+    );
+    return OpenWebUiAccountSecurityException(failure);
+  }
+
   // User info
   Future<User> getCurrentUser({
     bool suppressAuthFailureNotification = false,

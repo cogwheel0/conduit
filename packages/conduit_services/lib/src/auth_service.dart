@@ -231,15 +231,50 @@ final class AuthService {
     return _snapshot();
   }
 
-  /// Signs in with the session whose recovery codes were just shown.
+  /// Signs in with the session whose recovery codes were just shown, or,
+  /// after a change from Settings, goes on to the sign-in form.
   Future<AuthSnapshot> twoStepFinish() async {
     final pending = _currentTwoStep();
     final issued = pending?.issued;
     if (pending == null || issued == null) {
       throw const RpcError(code: ConduitErrorCodes.twoStepExpired);
     }
+    if (pending.signInAfter) {
+      _twoStep = null;
+      _announce();
+      return _snapshot();
+    }
     return _finishTwoStep(pending, issued);
   }
+
+  /// After Settings replaced the authenticator or made new recovery codes:
+  /// the server signed every session of the account out, so this one is
+  /// signed out too, and the sign-in shows [codes] once, as it does after
+  /// enrolling, before its form (Continue). [account] labels nothing; it
+  /// is kept as a sign-in's is. The codes live here, in memory, until
+  /// Continue, another sign-in, or another server.
+  Future<void> signOutShowingRecoveryCodes(
+    List<String> codes, {
+    required String account,
+  }) async {
+    final serverId = _container.read(activeServerProvider).asData?.value?.id;
+    await _manager.logout();
+    _twoStep = _PendingTwoStep(
+      serverId: serverId,
+      account: account,
+      challenge: const OpenWebUiTwoStepChallenge(
+        kind: OpenWebUiTwoStepKind.verify,
+        challengeToken: '',
+        expiresIn: Duration.zero,
+      ),
+      signInAfter: true,
+    )..issued = OpenWebUiTwoStepSession(token: '', recoveryCodes: codes);
+    _announce();
+  }
+
+  /// Signs the account out so it can sign in again (its chats here stay),
+  /// as Settings' two-step changes need a recent sign-in.
+  Future<void> signOutToSignInAgain() => _manager.logout();
 
   /// Back to the sign-in form. The attempt ends in the core too, where its
   /// session would be committed: a code still being checked signs nobody in.
@@ -359,6 +394,9 @@ final class AuthService {
         OpenWebUiTwoStepFailure.expired => ConduitErrorCodes.twoStepExpired,
         OpenWebUiTwoStepFailure.tooManyAttempts =>
           ConduitErrorCodes.twoStepTooManyAttempts,
+        // Settings' management only: a sign-in never meets these.
+        OpenWebUiTwoStepFailure.reauthenticationRequired ||
+        OpenWebUiTwoStepFailure.outcomeUnknown ||
         OpenWebUiTwoStepFailure.failed => ConduitErrorCodes.twoStepFailed,
       },
     );
@@ -754,10 +792,15 @@ final class _PendingTwoStep {
     required this.serverId,
     required this.account,
     required this.challenge,
+    this.signInAfter = false,
   });
 
   final String? serverId;
   final String account;
+
+  /// Codes from a change made in Settings, shown after its sign-out: no
+  /// session waits on them, and Continue goes to the sign-in form.
+  final bool signInAfter;
   OpenWebUiTwoStepChallenge challenge;
   OpenWebUiTwoStepSession? issued;
 

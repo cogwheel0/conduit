@@ -417,6 +417,51 @@ abstract final class ConduitMethodSpecs {
         params: SignOutAll.fromJson,
         result: AccountChangeResult.fromJson,
       );
+  static const profileSecurity = ConduitMethodSpec<void, AccountSecurityDto>(
+    ConduitMethods.profileSecurity,
+    result: AccountSecurityDto.fromJson,
+  );
+  static const profileApiKeyGet = ConduitMethodSpec<void, ApiKeyValue>(
+    ConduitMethods.profileApiKeyGet,
+    result: ApiKeyValue.fromJson,
+  );
+  static const profileApiKeyCreate = ConduitMethodSpec<void, ApiKeyValue>(
+    ConduitMethods.profileApiKeyCreate,
+    result: ApiKeyValue.fromJson,
+  );
+  static const profileApiKeyDelete =
+      ConduitMethodSpec<void, AccountSecurityDto>(
+        ConduitMethods.profileApiKeyDelete,
+        result: AccountSecurityDto.fromJson,
+      );
+  static const profileTwoStepReplace = ConduitMethodSpec<TwoStepCode, OkResult>(
+    ConduitMethods.profileTwoStepReplace,
+    params: TwoStepCode.fromJson,
+    result: OkResult.fromJson,
+  );
+  static const profileTwoStepSetup = ConduitMethodSpec<void, TwoStepSetup>(
+    ConduitMethods.profileTwoStepSetup,
+    result: TwoStepSetup.fromJson,
+  );
+  static const profileTwoStepConfirm = ConduitMethodSpec<TwoStepCode, OkResult>(
+    ConduitMethods.profileTwoStepConfirm,
+    params: TwoStepCode.fromJson,
+    result: OkResult.fromJson,
+  );
+  static const profileTwoStepCancel = ConduitMethodSpec<void, OkResult>(
+    ConduitMethods.profileTwoStepCancel,
+    result: OkResult.fromJson,
+  );
+  static const profileTwoStepRegenerate =
+      ConduitMethodSpec<TwoStepCode, OkResult>(
+        ConduitMethods.profileTwoStepRegenerate,
+        params: TwoStepCode.fromJson,
+        result: OkResult.fromJson,
+      );
+  static const profileSignInAgain = ConduitMethodSpec<void, OkResult>(
+    ConduitMethods.profileSignInAgain,
+    result: OkResult.fromJson,
+  );
 
   // memories.*
 
@@ -2688,6 +2733,16 @@ abstract final class ConduitMethodSpecs {
         profileSetStatus,
         profileChangePassword,
         profileSignOutAll,
+        profileSecurity,
+        profileApiKeyGet,
+        profileApiKeyCreate,
+        profileApiKeyDelete,
+        profileTwoStepReplace,
+        profileTwoStepSetup,
+        profileTwoStepConfirm,
+        profileTwoStepCancel,
+        profileTwoStepRegenerate,
+        profileSignInAgain,
         memoriesList,
         memoriesAdd,
         memoriesUpdate,

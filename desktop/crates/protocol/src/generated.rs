@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.95.0";
+pub const PROTOCOL_VERSION: &str = "1.97.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -11949,6 +11949,50 @@ pub struct SignOutAll {
     pub force: bool,
 }
 
+/// The Open WebUI account's API key and two-step verification, as Settings
+/// › Profile shows them. Reply to `profile.security` and
+/// `profile.apiKey.delete`. Carries no secret: the key's value comes only
+/// from `profile.apiKey.get`, when it is shown or copied.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountSecurityDto {
+    /// The server lets this account make an API key: API keys are on, and
+    /// the account is an admin or holds the API keys permission.
+    #[serde(default)]
+    pub api_key_offered: bool,
+    /// The account has an API key.
+    #[serde(default)]
+    pub has_api_key: bool,
+    /// Two-step verification, or null when the server could not say (as
+    /// for a session signed in with an API key).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub two_step: Option<TwoStepStatusDto>,
+}
+
+/// The account's two-step verification. Open WebUI shows it in Settings
+/// only while the server `required`s it, and manages it there (a new
+/// authenticator, new recovery codes) only once `enabled` too.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TwoStepStatusDto {
+    /// An authenticator is set up.
+    #[serde(default)]
+    pub enabled: bool,
+    /// The server requires two-step verification for this account.
+    #[serde(default)]
+    pub required: bool,
+    #[serde(default)]
+    pub recovery_codes_remaining: i64,
+}
+
+/// Reply to `profile.apiKey.get` and `profile.apiKey.create`: the key. The
+/// window keeps it only while it shows or copies it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiKeyValue {
+    pub key: String,
+}
+
 /// A saved prompt, as the `/` menu lists it.
 ///
 /// Without its content: the menu shows what a prompt is called, and the
@@ -16476,6 +16520,11 @@ pub enum ErrorCode {
     TwoStepTooManyAttempts,
     /// `auth.twoStepFailed`
     TwoStepFailed,
+    /// A two-step change from Settings needs a sign-in less than five
+    /// minutes old: sign in again first (`profile.signInAgain`).
+    ///
+    /// `auth.twoStepReauthenticate`
+    TwoStepReauthenticate,
     /// `resource.notFound`
     NotFound,
     /// `resource.conflict`
@@ -16519,6 +16568,7 @@ impl ErrorCode {
             Self::TwoStepExpired => "auth.twoStepExpired",
             Self::TwoStepTooManyAttempts => "auth.twoStepTooManyAttempts",
             Self::TwoStepFailed => "auth.twoStepFailed",
+            Self::TwoStepReauthenticate => "auth.twoStepReauthenticate",
             Self::NotFound => "resource.notFound",
             Self::Conflict => "resource.conflict",
             Self::Unsupported => "capability.unsupported",
@@ -16558,6 +16608,7 @@ impl ErrorCode {
             "auth.twoStepExpired" => Self::TwoStepExpired,
             "auth.twoStepTooManyAttempts" => Self::TwoStepTooManyAttempts,
             "auth.twoStepFailed" => Self::TwoStepFailed,
+            "auth.twoStepReauthenticate" => Self::TwoStepReauthenticate,
             "resource.notFound" => Self::NotFound,
             "resource.conflict" => Self::Conflict,
             "capability.unsupported" => Self::Unsupported,
@@ -17290,6 +17341,131 @@ pub mod methods {
         const NAME: &'static str = "profile.signOutAll";
         type Params = super::SignOutAll;
         type Result = super::AccountChangeResult;
+    }
+
+    /// The account's API key offer and two-step verification
+    /// (`AccountSecurityDto`): no secret.
+    ///
+    /// `profile.security`: no params -> AccountSecurityDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileSecurity;
+
+    impl RpcMethod for ProfileSecurity {
+        const NAME: &'static str = "profile.security";
+        type Params = NoParams;
+        type Result = super::AccountSecurityDto;
+    }
+
+    /// The account's API key, to show or copy it.
+    ///
+    /// `profile.apiKey.get`: no params -> ApiKeyValue.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileApiKeyGet;
+
+    impl RpcMethod for ProfileApiKeyGet {
+        const NAME: &'static str = "profile.apiKey.get";
+        type Params = NoParams;
+        type Result = super::ApiKeyValue;
+    }
+
+    /// A new API key, in place of any the account had.
+    ///
+    /// `profile.apiKey.create`: no params -> ApiKeyValue.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileApiKeyCreate;
+
+    impl RpcMethod for ProfileApiKeyCreate {
+        const NAME: &'static str = "profile.apiKey.create";
+        type Params = NoParams;
+        type Result = super::ApiKeyValue;
+    }
+
+    /// Deletes the account's API key.
+    ///
+    /// `profile.apiKey.delete`: no params -> AccountSecurityDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileApiKeyDelete;
+
+    impl RpcMethod for ProfileApiKeyDelete {
+        const NAME: &'static str = "profile.apiKey.delete";
+        type Params = NoParams;
+        type Result = super::AccountSecurityDto;
+    }
+
+    /// Starts replacing the authenticator, checked with a current code: the
+    /// daemon holds the step; `profile.twoStep.setup` gives the new key.
+    ///
+    /// `profile.twoStep.replace`: TwoStepCode -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileTwoStepReplace;
+
+    impl RpcMethod for ProfileTwoStepReplace {
+        const NAME: &'static str = "profile.twoStep.replace";
+        type Params = super::TwoStepCode;
+        type Result = super::OkResult;
+    }
+
+    /// What to add to the new authenticator app.
+    ///
+    /// `profile.twoStep.setup`: no params -> TwoStepSetup.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileTwoStepSetup;
+
+    impl RpcMethod for ProfileTwoStepSetup {
+        const NAME: &'static str = "profile.twoStep.setup";
+        type Params = NoParams;
+        type Result = super::TwoStepSetup;
+    }
+
+    /// Confirms the new authenticator with a code from it. Every session of
+    /// the account is signed out; the sign-in shows the new recovery codes.
+    ///
+    /// `profile.twoStep.confirm`: TwoStepCode -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileTwoStepConfirm;
+
+    impl RpcMethod for ProfileTwoStepConfirm {
+        const NAME: &'static str = "profile.twoStep.confirm";
+        type Params = super::TwoStepCode;
+        type Result = super::OkResult;
+    }
+
+    /// Abandons a replacement not yet confirmed.
+    ///
+    /// `profile.twoStep.cancel`: no params -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileTwoStepCancel;
+
+    impl RpcMethod for ProfileTwoStepCancel {
+        const NAME: &'static str = "profile.twoStep.cancel";
+        type Params = NoParams;
+        type Result = super::OkResult;
+    }
+
+    /// New recovery codes, checked with a current code. Every session of the
+    /// account is signed out; the sign-in shows the codes.
+    ///
+    /// `profile.twoStep.regenerate`: TwoStepCode -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileTwoStepRegenerate;
+
+    impl RpcMethod for ProfileTwoStepRegenerate {
+        const NAME: &'static str = "profile.twoStep.regenerate";
+        type Params = super::TwoStepCode;
+        type Result = super::OkResult;
+    }
+
+    /// Signs the account out to sign in again, as two-step changes need a
+    /// recent sign-in. Its chats on this computer stay.
+    ///
+    /// `profile.signInAgain`: no params -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileSignInAgain;
+
+    impl RpcMethod for ProfileSignInAgain {
+        const NAME: &'static str = "profile.signInAgain";
+        type Params = NoParams;
+        type Result = super::OkResult;
     }
 
     /// `memories.list`: no params -> MemoryList.
@@ -22295,6 +22471,56 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("AccountChangeResult"),
     },
     MethodSpec {
+        name: "profile.security",
+        params: None,
+        result: Some("AccountSecurityDto"),
+    },
+    MethodSpec {
+        name: "profile.apiKey.get",
+        params: None,
+        result: Some("ApiKeyValue"),
+    },
+    MethodSpec {
+        name: "profile.apiKey.create",
+        params: None,
+        result: Some("ApiKeyValue"),
+    },
+    MethodSpec {
+        name: "profile.apiKey.delete",
+        params: None,
+        result: Some("AccountSecurityDto"),
+    },
+    MethodSpec {
+        name: "profile.twoStep.replace",
+        params: Some("TwoStepCode"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
+        name: "profile.twoStep.setup",
+        params: None,
+        result: Some("TwoStepSetup"),
+    },
+    MethodSpec {
+        name: "profile.twoStep.confirm",
+        params: Some("TwoStepCode"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
+        name: "profile.twoStep.cancel",
+        params: None,
+        result: Some("OkResult"),
+    },
+    MethodSpec {
+        name: "profile.twoStep.regenerate",
+        params: Some("TwoStepCode"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
+        name: "profile.signInAgain",
+        params: None,
+        result: Some("OkResult"),
+    },
+    MethodSpec {
         name: "memories.list",
         params: None,
         result: Some("MemoryList"),
@@ -25184,6 +25410,7 @@ pub mod conformance {
         "AccountChangeResult",
         "AccountList",
         "AccountRef",
+        "AccountSecurityDto",
         "AccountSettingsDto",
         "AccountSettingsPatch",
         "AccountSignOut",
@@ -25196,6 +25423,7 @@ pub mod conformance {
         "AnswerRef",
         "AnswerText",
         "ApiKeyLogin",
+        "ApiKeyValue",
         "AppPreferences",
         "AppPreferencesPatch",
         "AppSettingsDto",
@@ -25799,6 +26027,7 @@ pub mod conformance {
         "TwoStepCode",
         "TwoStepResetToken",
         "TwoStepSetup",
+        "TwoStepStatusDto",
         "UiInputOption",
         "UiRequest",
         "UiResponse",
@@ -25906,6 +26135,7 @@ pub mod conformance {
             "AccountChangeResult" => roundtrip::<super::AccountChangeResult>(json),
             "AccountList" => roundtrip::<super::AccountList>(json),
             "AccountRef" => roundtrip::<super::AccountRef>(json),
+            "AccountSecurityDto" => roundtrip::<super::AccountSecurityDto>(json),
             "AccountSettingsDto" => roundtrip::<super::AccountSettingsDto>(json),
             "AccountSettingsPatch" => roundtrip::<super::AccountSettingsPatch>(json),
             "AccountSignOut" => roundtrip::<super::AccountSignOut>(json),
@@ -25918,6 +26148,7 @@ pub mod conformance {
             "AnswerRef" => roundtrip::<super::AnswerRef>(json),
             "AnswerText" => roundtrip::<super::AnswerText>(json),
             "ApiKeyLogin" => roundtrip::<super::ApiKeyLogin>(json),
+            "ApiKeyValue" => roundtrip::<super::ApiKeyValue>(json),
             "AppPreferences" => roundtrip::<super::AppPreferences>(json),
             "AppPreferencesPatch" => roundtrip::<super::AppPreferencesPatch>(json),
             "AppSettingsDto" => roundtrip::<super::AppSettingsDto>(json),
@@ -26525,6 +26756,7 @@ pub mod conformance {
             "TwoStepCode" => roundtrip::<super::TwoStepCode>(json),
             "TwoStepResetToken" => roundtrip::<super::TwoStepResetToken>(json),
             "TwoStepSetup" => roundtrip::<super::TwoStepSetup>(json),
+            "TwoStepStatusDto" => roundtrip::<super::TwoStepStatusDto>(json),
             "UiInputOption" => roundtrip::<super::UiInputOption>(json),
             "UiRequest" => roundtrip::<super::UiRequest>(json),
             "UiResponse" => roundtrip::<super::UiResponse>(json),

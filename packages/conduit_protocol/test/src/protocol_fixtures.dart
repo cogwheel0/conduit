@@ -3440,6 +3440,21 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'passwordChangeResult': const PasswordChangeResult(failure: 'wrongPassword'),
   'signOutAll': const SignOutAll(force: true),
+  'accountSecurityDto': const AccountSecurityDto(
+    apiKeyOffered: true,
+    hasApiKey: true,
+    twoStep: TwoStepStatusDto(
+      enabled: true,
+      required: true,
+      recoveryCodesRemaining: 8,
+    ),
+  ),
+  'twoStepStatusDto': const TwoStepStatusDto(
+    enabled: true,
+    required: true,
+    recoveryCodesRemaining: 3,
+  ),
+  'apiKeyValue': const ApiKeyValue(key: 'demo-api-key'),
   'memoryDto': const MemoryDto(
     id: 'm1',
     content: 'Prefers metric units.',
@@ -5990,6 +6005,9 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'passwordChange': PasswordChange.fromJson,
       'passwordChangeResult': PasswordChangeResult.fromJson,
       'signOutAll': SignOutAll.fromJson,
+      'accountSecurityDto': AccountSecurityDto.fromJson,
+      'twoStepStatusDto': TwoStepStatusDto.fromJson,
+      'apiKeyValue': ApiKeyValue.fromJson,
       'memoryDto': MemoryDto.fromJson,
       'memoryList': MemoryList.fromJson,
       'memoryEdit': MemoryEdit.fromJson,

@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.95.0"
+public let protocolVersion = "1.97.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -29252,6 +29252,118 @@ public struct SignOutAll: Codable, Equatable, Sendable {
   }
 }
 
+/// The Open WebUI account's API key and two-step verification, as Settings
+/// › Profile shows them. Reply to `profile.security` and
+/// `profile.apiKey.delete`. Carries no secret: the key's value comes only
+/// from `profile.apiKey.get`, when it is shown or copied.
+public struct AccountSecurityDto: Codable, Equatable, Sendable {
+  /// The server lets this account make an API key: API keys are on, and
+  /// the account is an admin or holds the API keys permission.
+  public var apiKeyOffered: Bool
+  /// The account has an API key.
+  public var hasApiKey: Bool
+  /// Two-step verification, or null when the server could not say (as
+  /// for a session signed in with an API key).
+  public var twoStep: TwoStepStatusDto?
+
+  public init(
+    apiKeyOffered: Bool = false,
+    hasApiKey: Bool = false,
+    twoStep: TwoStepStatusDto? = nil
+  ) {
+    self.apiKeyOffered = apiKeyOffered
+    self.hasApiKey = hasApiKey
+    self.twoStep = twoStep
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case apiKeyOffered
+    case hasApiKey
+    case twoStep
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.apiKeyOffered = try container.decodeIfPresent(Bool.self, forKey: .apiKeyOffered) ?? false
+    self.hasApiKey = try container.decodeIfPresent(Bool.self, forKey: .hasApiKey) ?? false
+    self.twoStep = try container.decodeIfPresent(TwoStepStatusDto.self, forKey: .twoStep)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.apiKeyOffered, forKey: .apiKeyOffered)
+    try container.encode(self.hasApiKey, forKey: .hasApiKey)
+    try container.encodeIfPresent(self.twoStep, forKey: .twoStep)
+  }
+}
+
+/// The account's two-step verification. Open WebUI shows it in Settings
+/// only while the server [required]s it, and manages it there (a new
+/// authenticator, new recovery codes) only once [enabled] too.
+public struct TwoStepStatusDto: Codable, Equatable, Sendable {
+  /// An authenticator is set up.
+  public var enabled: Bool
+  /// The server requires two-step verification for this account.
+  public var required: Bool
+  public var recoveryCodesRemaining: Int
+
+  public init(
+    enabled: Bool = false,
+    required: Bool = false,
+    recoveryCodesRemaining: Int = 0
+  ) {
+    self.enabled = enabled
+    self.required = required
+    self.recoveryCodesRemaining = recoveryCodesRemaining
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case enabled
+    case required
+    case recoveryCodesRemaining
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+    self.required = try container.decodeIfPresent(Bool.self, forKey: .required) ?? false
+    self.recoveryCodesRemaining = try container.decodeIfPresent(Int.self, forKey: .recoveryCodesRemaining) ?? 0
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.enabled, forKey: .enabled)
+    try container.encode(self.required, forKey: .required)
+    try container.encode(self.recoveryCodesRemaining, forKey: .recoveryCodesRemaining)
+  }
+}
+
+/// Reply to `profile.apiKey.get` and `profile.apiKey.create`: the key. The
+/// window keeps it only while it shows or copies it.
+public struct ApiKeyValue: Codable, Equatable, Sendable {
+  public var key: String
+
+  public init(
+    key: String
+  ) {
+    self.key = key
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case key
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.key = try container.decode(String.self, forKey: .key)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.key, forKey: .key)
+  }
+}
+
 /// A saved prompt, as the `/` menu lists it.
 ///
 /// Without its content: the menu shows what a prompt is called, and the
@@ -39991,6 +40103,11 @@ public enum ErrorCode: Codable, Hashable, Sendable, CustomStringConvertible {
   case twoStepTooManyAttempts
   /// `auth.twoStepFailed`
   case twoStepFailed
+  /// A two-step change from Settings needs a sign-in less than five
+  /// minutes old: sign in again first (`profile.signInAgain`).
+  ///
+  /// `auth.twoStepReauthenticate`
+  case twoStepReauthenticate
   /// `resource.notFound`
   case notFound
   /// `resource.conflict`
@@ -40032,6 +40149,7 @@ public enum ErrorCode: Codable, Hashable, Sendable, CustomStringConvertible {
     case "auth.twoStepExpired": self = .twoStepExpired
     case "auth.twoStepTooManyAttempts": self = .twoStepTooManyAttempts
     case "auth.twoStepFailed": self = .twoStepFailed
+    case "auth.twoStepReauthenticate": self = .twoStepReauthenticate
     case "resource.notFound": self = .notFound
     case "resource.conflict": self = .conflict
     case "capability.unsupported": self = .unsupported
@@ -40071,6 +40189,7 @@ public enum ErrorCode: Codable, Hashable, Sendable, CustomStringConvertible {
     case .twoStepExpired: return "auth.twoStepExpired"
     case .twoStepTooManyAttempts: return "auth.twoStepTooManyAttempts"
     case .twoStepFailed: return "auth.twoStepFailed"
+    case .twoStepReauthenticate: return "auth.twoStepReauthenticate"
     case .notFound: return "resource.notFound"
     case .conflict: return "resource.conflict"
     case .unsupported: return "capability.unsupported"
@@ -40643,6 +40762,101 @@ public enum Methods {
     public static let name = "profile.signOutAll"
     public typealias Params = ConduitProtocol.SignOutAll
     public typealias Result = ConduitProtocol.AccountChangeResult
+  }
+
+  /// The account's API key offer and two-step verification
+  /// ([AccountSecurityDto]): no secret.
+  ///
+  /// `profile.security`: no params -> AccountSecurityDto.
+  public enum ProfileSecurity: ConduitMethod {
+    public static let name = "profile.security"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.AccountSecurityDto
+  }
+
+  /// The account's API key, to show or copy it.
+  ///
+  /// `profile.apiKey.get`: no params -> ApiKeyValue.
+  public enum ProfileApiKeyGet: ConduitMethod {
+    public static let name = "profile.apiKey.get"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.ApiKeyValue
+  }
+
+  /// A new API key, in place of any the account had.
+  ///
+  /// `profile.apiKey.create`: no params -> ApiKeyValue.
+  public enum ProfileApiKeyCreate: ConduitMethod {
+    public static let name = "profile.apiKey.create"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.ApiKeyValue
+  }
+
+  /// Deletes the account's API key.
+  ///
+  /// `profile.apiKey.delete`: no params -> AccountSecurityDto.
+  public enum ProfileApiKeyDelete: ConduitMethod {
+    public static let name = "profile.apiKey.delete"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.AccountSecurityDto
+  }
+
+  /// Starts replacing the authenticator, checked with a current code: the
+  /// daemon holds the step; `profile.twoStep.setup` gives the new key.
+  ///
+  /// `profile.twoStep.replace`: TwoStepCode -> OkResult.
+  public enum ProfileTwoStepReplace: ConduitMethod {
+    public static let name = "profile.twoStep.replace"
+    public typealias Params = ConduitProtocol.TwoStepCode
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
+  /// What to add to the new authenticator app.
+  ///
+  /// `profile.twoStep.setup`: no params -> TwoStepSetup.
+  public enum ProfileTwoStepSetup: ConduitMethod {
+    public static let name = "profile.twoStep.setup"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.TwoStepSetup
+  }
+
+  /// Confirms the new authenticator with a code from it. Every session of
+  /// the account is signed out; the sign-in shows the new recovery codes.
+  ///
+  /// `profile.twoStep.confirm`: TwoStepCode -> OkResult.
+  public enum ProfileTwoStepConfirm: ConduitMethod {
+    public static let name = "profile.twoStep.confirm"
+    public typealias Params = ConduitProtocol.TwoStepCode
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
+  /// Abandons a replacement not yet confirmed.
+  ///
+  /// `profile.twoStep.cancel`: no params -> OkResult.
+  public enum ProfileTwoStepCancel: ConduitMethod {
+    public static let name = "profile.twoStep.cancel"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
+  /// New recovery codes, checked with a current code. Every session of the
+  /// account is signed out; the sign-in shows the codes.
+  ///
+  /// `profile.twoStep.regenerate`: TwoStepCode -> OkResult.
+  public enum ProfileTwoStepRegenerate: ConduitMethod {
+    public static let name = "profile.twoStep.regenerate"
+    public typealias Params = ConduitProtocol.TwoStepCode
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
+  /// Signs the account out to sign in again, as two-step changes need a
+  /// recent sign-in. Its chats on this computer stay.
+  ///
+  /// `profile.signInAgain`: no params -> OkResult.
+  public enum ProfileSignInAgain: ConduitMethod {
+    public static let name = "profile.signInAgain"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.OkResult
   }
 
   /// `memories.list`: no params -> MemoryList.
@@ -44248,6 +44462,16 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "profile.setStatus", params: "ProfileStatusEdit", result: "ProfileDto"),
   MethodSpec(name: "profile.changePassword", params: "PasswordChange", result: "PasswordChangeResult"),
   MethodSpec(name: "profile.signOutAll", params: "SignOutAll", result: "AccountChangeResult"),
+  MethodSpec(name: "profile.security", params: nil, result: "AccountSecurityDto"),
+  MethodSpec(name: "profile.apiKey.get", params: nil, result: "ApiKeyValue"),
+  MethodSpec(name: "profile.apiKey.create", params: nil, result: "ApiKeyValue"),
+  MethodSpec(name: "profile.apiKey.delete", params: nil, result: "AccountSecurityDto"),
+  MethodSpec(name: "profile.twoStep.replace", params: "TwoStepCode", result: "OkResult"),
+  MethodSpec(name: "profile.twoStep.setup", params: nil, result: "TwoStepSetup"),
+  MethodSpec(name: "profile.twoStep.confirm", params: "TwoStepCode", result: "OkResult"),
+  MethodSpec(name: "profile.twoStep.cancel", params: nil, result: "OkResult"),
+  MethodSpec(name: "profile.twoStep.regenerate", params: "TwoStepCode", result: "OkResult"),
+  MethodSpec(name: "profile.signInAgain", params: nil, result: "OkResult"),
   MethodSpec(name: "memories.list", params: nil, result: "MemoryList"),
   MethodSpec(name: "memories.add", params: "MemoryEdit", result: "MemoryList"),
   MethodSpec(name: "memories.update", params: "MemoryEdit", result: "MemoryList"),
@@ -45336,6 +45560,7 @@ public enum Conformance {
     "AccountChangeResult",
     "AccountList",
     "AccountRef",
+    "AccountSecurityDto",
     "AccountSettingsDto",
     "AccountSettingsPatch",
     "AccountSignOut",
@@ -45348,6 +45573,7 @@ public enum Conformance {
     "AnswerRef",
     "AnswerText",
     "ApiKeyLogin",
+    "ApiKeyValue",
     "AppPreferences",
     "AppPreferencesPatch",
     "AppSettingsDto",
@@ -45951,6 +46177,7 @@ public enum Conformance {
     "TwoStepCode",
     "TwoStepResetToken",
     "TwoStepSetup",
+    "TwoStepStatusDto",
     "UiInputOption",
     "UiRequest",
     "UiResponse",
@@ -46048,6 +46275,7 @@ public enum Conformance {
     case "AccountChangeResult": return try json.roundTrip(AccountChangeResult.self)
     case "AccountList": return try json.roundTrip(AccountList.self)
     case "AccountRef": return try json.roundTrip(AccountRef.self)
+    case "AccountSecurityDto": return try json.roundTrip(AccountSecurityDto.self)
     case "AccountSettingsDto": return try json.roundTrip(AccountSettingsDto.self)
     case "AccountSettingsPatch": return try json.roundTrip(AccountSettingsPatch.self)
     case "AccountSignOut": return try json.roundTrip(AccountSignOut.self)
@@ -46060,6 +46288,7 @@ public enum Conformance {
     case "AnswerRef": return try json.roundTrip(AnswerRef.self)
     case "AnswerText": return try json.roundTrip(AnswerText.self)
     case "ApiKeyLogin": return try json.roundTrip(ApiKeyLogin.self)
+    case "ApiKeyValue": return try json.roundTrip(ApiKeyValue.self)
     case "AppPreferences": return try json.roundTrip(AppPreferences.self)
     case "AppPreferencesPatch": return try json.roundTrip(AppPreferencesPatch.self)
     case "AppSettingsDto": return try json.roundTrip(AppSettingsDto.self)
@@ -46663,6 +46892,7 @@ public enum Conformance {
     case "TwoStepCode": return try json.roundTrip(TwoStepCode.self)
     case "TwoStepResetToken": return try json.roundTrip(TwoStepResetToken.self)
     case "TwoStepSetup": return try json.roundTrip(TwoStepSetup.self)
+    case "TwoStepStatusDto": return try json.roundTrip(TwoStepStatusDto.self)
     case "UiInputOption": return try json.roundTrip(UiInputOption.self)
     case "UiRequest": return try json.roundTrip(UiRequest.self)
     case "UiResponse": return try json.roundTrip(UiResponse.self)

@@ -199,6 +199,9 @@ class _OpenWebUiTwoStepFormState extends ConsumerState<OpenWebUiTwoStepForm> {
       OpenWebUiTwoStepFailure.invalidCode => l10n.twoStepInvalidCode,
       OpenWebUiTwoStepFailure.expired => l10n.twoStepExpired,
       OpenWebUiTwoStepFailure.tooManyAttempts => l10n.twoStepTooManyAttempts,
+      // Settings' management only: a sign-in never meets these.
+      OpenWebUiTwoStepFailure.reauthenticationRequired ||
+      OpenWebUiTwoStepFailure.outcomeUnknown ||
       OpenWebUiTwoStepFailure.failed => l10n.twoStepFailed,
     };
   }

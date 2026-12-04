@@ -137,6 +137,14 @@ enum OpenWebUiTwoStepFailure {
   /// Too many codes for this step or this account; wait, then sign in again.
   tooManyAttempts,
 
+  /// Changing the authenticator from Settings needs a sign-in less than
+  /// five minutes old: sign in again first.
+  reauthenticationRequired,
+
+  /// A change asked of a signed-in account (new recovery codes, a new
+  /// authenticator) whose answer was lost: the server may have made it.
+  outcomeUnknown,
+
   /// Anything else, such as the server being unreachable.
   failed,
 }
@@ -163,6 +171,8 @@ OpenWebUiTwoStepFailure classifyOpenWebUiTwoStepError(
   final text = detail is String ? detail.toLowerCase() : '';
   return switch (statusCode) {
     429 => OpenWebUiTwoStepFailure.tooManyAttempts,
+    403 when text == 'reauthentication_required' =>
+      OpenWebUiTwoStepFailure.reauthenticationRequired,
     401 when text.contains('step expired') ||
         text.contains('invalid authentication request') =>
       OpenWebUiTwoStepFailure.expired,
