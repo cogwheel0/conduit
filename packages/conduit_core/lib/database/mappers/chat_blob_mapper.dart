@@ -19,6 +19,7 @@ library;
 
 import 'dart:convert';
 
+import 'package:uuid/uuid.dart';
 
 /// Normalized chat-level row data (CDT-RFC-001 §6.1).
 ///
@@ -388,10 +389,23 @@ class ChatRows {
       converted.remove(row.id);
     }
     final ids = {...converted.keys, for (final row in own) row.id};
+    // A turn this device stored before an update under the name an earlier
+    // build gave an entry without an id stays under that entry.
+    Map<String, String>? earlier;
+    String? knownParent(MessageRowData row) {
+      final parent = row.parentId;
+      if (parent == null || ids.contains(parent)) return parent;
+      final list = chat.rawExtra['messages'];
+      earlier ??= list is List
+          ? ChatBlobMapper.earlierListEntryIds(chat.id, list)
+          : const <String, String>{};
+      return earlier![parent] ?? parent;
+    }
+
     final placed = <MessageRowData>[
       for (final row in own)
-        if (row.parentId != null && ids.contains(row.parentId))
-          row
+        if (knownParent(row) case final parent? when ids.contains(parent))
+          parent == row.parentId ? row : _withParentId(row, parent)
         else if (listParents.containsKey(row.id))
           _withParentId(
             row,
@@ -805,6 +819,41 @@ class ChatBlobMapper {
           _ => '$index',
         },
   ];
+
+  /// The names an earlier build gave chat [chatId]'s [list] entries without
+  /// an id (a v5 uuid of the chat's id and the entry's role, content and
+  /// timestamp, with a count telling identical entries apart), each with the
+  /// name [listEntryIds] gives it now.
+  static Map<String, String> earlierListEntryIds(
+    String chatId,
+    List<dynamic> list,
+  ) {
+    final names = listEntryIds(list);
+    final seen = <String, int>{};
+    final earlier = <String, String>{};
+    for (final (index, entry) in list.indexed) {
+      final name = names[index];
+      if (name == null || entry is! Map) continue;
+      if (entry['id'] case final String id when id.isNotEmpty) continue;
+      String shape;
+      try {
+        shape = jsonEncode([
+          entry['role'],
+          entry['content'],
+          entry['timestamp'],
+        ]);
+      } on JsonUnsupportedObjectError {
+        shape = '${entry['role']}|${entry['content']}|${entry['timestamp']}';
+      }
+      final occurrence = seen[shape] = (seen[shape] ?? -1) + 1;
+      final earlierName = const Uuid().v5(
+        Namespace.url.value,
+        'conduit:list-entry:$chatId:$occurrence:$shape',
+      );
+      earlier[earlierName] = name;
+    }
+    return earlier;
+  }
 
   /// Returns the ids of [parentId]'s children among [all], ordered by
   /// `createdAt` ascending with ties broken by `orderIndex` ascending
