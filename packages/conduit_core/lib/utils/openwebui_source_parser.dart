@@ -42,6 +42,9 @@ List<ChatSourceReference> parseOpenWebUISourceList(dynamic raw) {
     final distances = entryMap['distances'] is List
         ? (entryMap['distances'] as List)
         : const [];
+    final citationIds = entryMap['citation_ids'] is List
+        ? (entryMap['citation_ids'] as List)
+        : const [];
 
     final counts = <int>[
       documents.length,
@@ -79,6 +82,9 @@ List<ChatSourceReference> parseOpenWebUISourceList(dynamic raw) {
         ),
       );
       final isFirstOccurrence = !accumulator.hasMergedData;
+      if (isFirstOccurrence && index < citationIds.length) {
+        accumulator.citationNumber = _citationNumber(citationIds[index]);
+      }
 
       accumulator.explicitId ??= idCandidate?.toString();
       accumulator.explicitType ??= _firstNonEmpty([
@@ -189,6 +195,7 @@ List<ChatSourceReference> parseOpenWebUISourceList(dynamic raw) {
         snippet: snippet.isNotEmpty ? snippet : null,
         type: accumulator.explicitType,
         metadata: metadata.isNotEmpty ? metadata : null,
+        citationNumber: accumulator.citationNumber,
       ),
     );
   }
@@ -218,6 +225,18 @@ String? _firstNonEmpty(Iterable<dynamic> values) {
     }
   }
   return null;
+}
+
+/// A saved citation number, as Open WebUI's web client accepts one: a
+/// whole number above zero.
+int? _citationNumber(dynamic value) {
+  final number = switch (value) {
+    int() => value,
+    double() when value.isFinite && value == value.roundToDouble() =>
+      value.toInt(),
+    _ => null,
+  };
+  return number != null && number > 0 ? number : null;
 }
 
 bool _looksLikeUrl(String? value) {
@@ -257,5 +276,6 @@ class _CitationAccumulator {
   final List<dynamic> distances = [];
   String? explicitId;
   String? explicitType;
+  int? citationNumber;
   bool hasMergedData = false;
 }
