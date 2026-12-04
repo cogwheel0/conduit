@@ -218,8 +218,9 @@ void main() {
     );
   }
 
-  test('entries without an id are named alike when read and on every push: '
-      'a send under the last one read is answered under it', () async {
+  test('entries without an id are named by their place in the list, as Open '
+      'WebUI 0.13.5 names them, when read and on every push: a send under the '
+      'last one read is answered under it', () async {
     server.seedChat(
       id: 'flat-ids',
       blob: {
@@ -235,8 +236,7 @@ void main() {
     await pull.pullChat('flat-ids');
     final shown = await readHere('flat-ids');
     final [root, last] = [for (final m in shown.messages) m.id];
-    check((await readHere('flat-ids')).messages.map((m) => m.id))
-        .deepEquals([root, last]);
+    check([root, last]).deepEquals(['0', '1']);
 
     await send('flat-ids', questionId: 'q2', answerId: 'r2', parentId: last);
     await push.pushUpdateChat('flat-ids');
@@ -425,52 +425,8 @@ void main() {
     check(storedHistory('flat-busy')['currentId']).equals('r2');
   });
 
-  test('an entry without an id keeps its name when another client inserts '
-      'one before it: the turn sent under it stays there', () async {
-    const plan = {'role': 'user', 'content': 'When do seed potatoes go in?'};
-    const answer = {
-      'role': 'assistant',
-      'content': 'Once the soil reaches 7 °C.',
-    };
-    server.seedChat(
-      id: 'flat-unnamed-busy',
-      blob: {
-        'title': 'Seed potatoes',
-        'messages': [plan, answer],
-      },
-      createdAt: 100,
-      updatedAt: 7000,
-    );
-    await pull.pullChat('flat-unnamed-busy');
-    final shown = (await readHere('flat-unnamed-busy')).messages;
-    await send(
-      'flat-unnamed-busy',
-      questionId: 'q2',
-      answerId: 'r2',
-      parentId: shown.last.id,
-    );
-
-    // Another client puts an entry of its own, also without an id, before
-    // the answer this device sent under.
-    serverNow = 7100;
-    server.saveFromTask('flat-unnamed-busy', {
-      'messages': [
-        plan,
-        {'role': 'user', 'content': 'Chitting first?'},
-        answer,
-      ],
-    });
-    await pull.pullChat('flat-unnamed-busy');
-    await push.pushUpdateChat('flat-unnamed-busy');
-
-    final messages = storedMessages('flat-unnamed-busy');
-    final parent = messages[(messages['q2'] as Map)['parentId']] as Map;
-    check(parent['content']).equals('Once the soil reaches 7 °C.');
-    check(messages.keys).contains(shown.last.id);
-  });
-
-  test('a turn whose unnamed parent another client rewrites follows the '
-      "list's last entry, never another message", () async {
+  test('a turn whose unnamed parent another client rewrites stays under it, '
+      'with its new words', () async {
     server.seedChat(
       id: 'flat-unnamed-edited',
       blob: {
@@ -509,8 +465,9 @@ void main() {
     await push.pushUpdateChat('flat-unnamed-edited');
 
     final messages = storedMessages('flat-unnamed-edited');
-    final parent = messages[(messages['q2'] as Map)['parentId']] as Map;
-    check(parent['content']).equals('About 10 cm.');
+    check((messages['q2'] as Map)['parentId']).equals(shown[1].id);
+    check((messages[shown[1].id] as Map)['content'])
+        .equals('Once the soil reaches 8 °C.');
     check(storedHistory('flat-unnamed-edited')['currentId']).equals('r2');
   });
 

@@ -235,9 +235,12 @@ class PushSync {
       final capturedMessageIds = [for (final m in messages) m.id];
       // A held turn's empty answers never go back: Open WebUI answers a held
       // message only while nothing answers it. One whose delete landed may
-      // still be here, its settle unfinished.
+      // still be here, its settle unfinished. Nor does the answer of a turn
+      // that will ask to be held: the server would move its question below
+      // it. A pull keeps it while the turn is queued.
       final heldAnswers = {
         ...await _db.outboxDao.unsentMessageDeletes(chatId),
+        ...await _db.outboxDao.answersKeptForQueue(chatId),
         for (final m in messages)
           if (_isHeldAnswer(m)) m.id,
       };

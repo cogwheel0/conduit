@@ -136,6 +136,9 @@ abstract class _ApiServiceBase {
   // Whether the server holds messages sent under a running reply, and reads
   // `regeneration_message_id`: null until its version says.
   bool? _holdsMessages;
+  // Whether the server holds such a message only when its request asks with
+  // `queue`: null until its version says.
+  bool? _queuesMessages;
   // Whether the server serves its terminals at `/api/v1/machines`: null until
   // its version says.
   bool? _servesMachines;
@@ -1295,6 +1298,11 @@ abstract class _ApiServiceBase {
     return _servesMachines;
   }
 
+  /// Whether the server is known to hold a message sent under a reply still
+  /// running only when its request asks with `queue` (Open WebUI 0.13.5 and
+  /// later). False while its version is not known.
+  bool get queuesHeldMessages => _queuesMessages == true;
+
   Future<void> _readServerVersionIfUnknown() async {
     if (_serverVersionRead) return;
     final reading = _serverVersionReading ??= () async {
@@ -1340,6 +1348,11 @@ abstract class _ApiServiceBase {
       _holdsMessages = holdsMessages;
       _serverVersionRead = true;
     }
+    final queuesMessages = ServerVersionCompat.knownAtLeast(
+      rawVersion?.toString(),
+      ServerVersionCompat.queuedMessagesVersion,
+    );
+    if (queuesMessages != null) _queuesMessages = queuesMessages;
     final servesMachines = ServerVersionCompat.knownAtLeast(
       rawVersion?.toString(),
       ServerVersionCompat.machinesVersion,
@@ -1665,6 +1678,7 @@ abstract class _ApiServiceBase {
     List<ChatCompletionTarget>? messageIds,
     String? regenerationMessageId,
     String? continuedMessageId,
+    bool queue = false,
     _ChatRequestMetadataFormat metadataFormat =
         _ChatRequestMetadataFormat.modernV09,
     bool includeClientModelFields = true,
@@ -1969,6 +1983,7 @@ abstract class _ApiServiceBase {
         // message object.
         data['parent_id'] = parentId;
         data['user_message'] = userMessage ?? <String, dynamic>{};
+        if (queue) data['queue'] = true;
       case _ChatRequestMetadataFormat.legacyPreV09:
         // OpenWebUI <0.9 expects the full message under `parent_message`,
         // while `parent_id` points at the current user message id.

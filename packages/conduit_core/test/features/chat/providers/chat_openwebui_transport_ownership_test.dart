@@ -669,6 +669,7 @@ class _GatedCompletionApi extends ApiService implements _AssistantIdSource {
     bool viaTether = false,
     String? regenerationMessageId,
     bool continueAnswer = false,
+    bool queueIfRunning = false,
     ApiAuthSnapshot? authSnapshot,
   }) async {
     completionCalls += 1;
@@ -15944,6 +15945,7 @@ class _FanOutApi extends ApiService implements _AssistantIdSource {
     bool viaTether = false,
     String? regenerationMessageId,
     bool continueAnswer = false,
+    bool queueIfRunning = false,
     ApiAuthSnapshot? authSnapshot,
   }) async {
     requests.add(

@@ -27,6 +27,7 @@ Future<void> runQueuedCompletion(
   String? sessionIdOverride,
   OpenWebUiCompletionOwner? completionOwner,
   OpenWebUiChatSettingsSnapshot? chatSettings,
+  bool askToQueue = false,
 }) async {
   final api = ref.read(apiServiceProvider);
   if (api == null) {
@@ -254,6 +255,7 @@ Future<void> runQueuedCompletion(
       );
       return;
     }
+    final queue = await _takeQueueAsk(owner, assistantMessageId, askToQueue);
     final ChatCompletionSession session;
     try {
       session = await api.sendMessageSession(
@@ -281,6 +283,7 @@ Future<void> runQueuedCompletion(
         variables: promptVars2,
         files: _extractTopLevelRequestFiles(parentMsgMap),
         viaTether: viaTether,
+        queueIfRunning: queue,
         authSnapshot: owner.authSnapshot,
       );
     } on ChatCompletionStopped {
@@ -443,6 +446,7 @@ Future<void> runHeadlessCompletion(
   String? sessionIdOverride,
   OpenWebUiCompletionOwner? completionOwner,
   OpenWebUiChatSettingsSnapshot? chatSettings,
+  bool askToQueue = false,
 }) async {
   final api = ref.read(apiServiceProvider);
   if (api == null) {
@@ -614,6 +618,7 @@ Future<void> runHeadlessCompletion(
     );
     return;
   }
+  final queue = await _takeQueueAsk(owner, assistantMessageId, askToQueue);
   final ChatCompletionSession session;
   try {
     session = await api.sendMessageSession(
@@ -641,6 +646,7 @@ Future<void> runHeadlessCompletion(
       variables: promptVars,
       files: _extractTopLevelRequestFiles(parentMsgMap),
       viaTether: viaTether,
+      queueIfRunning: queue,
       authSnapshot: owner.authSnapshot,
     );
   } on ChatCompletionStopped {
@@ -685,6 +691,21 @@ Future<void> runHeadlessCompletion(
     submissionAlreadyMarked: true,
     viaTether: viaTether,
   );
+}
+
+/// Whether this attempt of the turn writing [assistantMessageId] asks the
+/// server to hold its question ([RequestCompletionPayload.queue]), taking
+/// that ask from its op first: a later attempt may find the answer this one
+/// stores, and must not ask. A take that fails sends nothing.
+Future<bool> _takeQueueAsk(
+  OpenWebUiCompletionOwner owner,
+  String assistantMessageId,
+  bool askToQueue,
+) async {
+  if (!askToQueue) return false;
+  final database = owner.database;
+  if (database == null) return false;
+  return database.outboxDao.takeQueueAsk(owner.chatId, assistantMessageId);
 }
 
 /// The answers whose request the server held ([ChatCompletionHeld]), as
