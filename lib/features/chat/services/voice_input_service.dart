@@ -303,9 +303,7 @@ class VoiceInputService implements VoiceModeInput {
   bool get isUsingNativeLocalStt => _usingNativeLocalStt;
   @override
   bool get willUseNativeLocalStt =>
-      supportsNativeResponseWaitCapture &&
-      _nativeLocalSttAvailable &&
-      !prefersServerOnly;
+      _nativeLocalSttAvailable && !prefersServerOnly;
   @override
   bool get isHoldingServerRecorderForResponse =>
       _serverVadRecorderSession?.isHoldingForResponse == true;
