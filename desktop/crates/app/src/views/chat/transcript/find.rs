@@ -457,6 +457,7 @@ mod tests {
     fn message(id: &str, role: &str, content: &str) -> ChatMessageDto {
         ChatMessageDto {
             context_summary: None,
+            artifacts: vec![],
             sibling_ids: vec![],
             parent_id: None,
             slot: None,
@@ -709,6 +710,7 @@ mod tests {
             store.update(cx, |s, cx| {
                 s.on_event(
                     &Event::TurnBlocks(TurnBlocks {
+                        artifacts: vec![],
                         chat_id: "c1".into(),
                         message_id: "a1".into(),
                         blocks: vec![MessageBlockDto {

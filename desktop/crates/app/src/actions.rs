@@ -34,6 +34,7 @@ actions!(
         ToggleSidebar,
         ReadAloud,
         VoiceCall,
+        ToggleSidePane,
     ]
 );
 
@@ -246,5 +247,6 @@ pub fn for_shortcut(action: ShortcutAction) -> Box<dyn Action> {
         S::ToggleSidebar => Box::new(ToggleSidebar),
         S::ReadAloud => Box::new(ReadAloud),
         S::VoiceCall => Box::new(VoiceCall),
+        S::ToggleSidePane => Box::new(ToggleSidePane),
     }
 }

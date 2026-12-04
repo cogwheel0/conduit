@@ -478,6 +478,7 @@ mod tests {
         if let Some(detail) = result.chat.as_mut() {
             let shown = &detail.messages[1];
             detail.messages[1].versions = vec![conduit_protocol::ChatMessageVersionDto {
+                artifacts: vec![],
                 id: "a1v".into(),
                 content: shown.content.clone(),
                 timestamp_ms: 1,

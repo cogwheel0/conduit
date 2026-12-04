@@ -7451,6 +7451,26 @@
   "@desktopHermesQueueNoLongerQueued": {
     "description": "Caption under the editor of a queued Hermes message that is no longer in the queue (it started, or another client changed it) while it was being edited. Saving puts the edited words in the message box."
   },
+  "desktopMenuShowSidePane": "Show Side Pane",
+  "@desktopMenuShowSidePane": {
+    "description": "View menu item and chat toolbar button (Mac): shows the side pane beside the conversation, where an answer's artifacts (HTML pages, SVG pictures) show."
+  },
+  "desktopMenuHideSidePane": "Hide Side Pane",
+  "@desktopMenuHideSidePane": {
+    "description": "View menu item and chat toolbar button (Mac): hides the side pane beside the conversation."
+  },
+  "desktopOpenInWindow": "Open in Window",
+  "@desktopOpenInWindow": {
+    "description": "Side pane toolbar button: moves the page shown in the side pane to a Preview window of its own."
+  },
+  "desktopDetectArtifacts": "Detect Artifacts Automatically",
+  "@desktopDetectArtifacts": {
+    "description": "Settings switch, as Open WebUI names it (its 'Detect Artifacts Automatically'): the side pane opens by itself when an answer being written completes an HTML or SVG block."
+  },
+  "desktopDetectArtifactsDescription": "Open the side pane when an answer writes an HTML page or an SVG picture.",
+  "@desktopDetectArtifactsDescription": {
+    "description": "Subtitle of the Detect Artifacts Automatically switch."
+  },
   "desktopRunCode": "Run",
   "@desktopRunCode": {
     "description": "Button in a Python code block's header in an answer: runs the code once on the Open WebUI server (only when the server runs code itself). Its output shows under the block."

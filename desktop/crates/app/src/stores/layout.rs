@@ -44,6 +44,25 @@ impl LayoutStore {
         ));
     }
 
+    /// Opens or closes the side pane.
+    pub fn set_side_pane_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        if self.state.side_pane_open != open {
+            self.state.side_pane_open = open;
+            self.save_soon(cx);
+            cx.notify();
+        }
+    }
+
+    /// The side pane's width, as its edge is dragged.
+    pub fn set_side_pane_width(&mut self, width: f32, cx: &mut Context<Self>) {
+        let width = width.max(crate::prefs::SIDE_PANE_MIN_WIDTH);
+        if (self.state.side_pane_width - width).abs() >= 0.5 {
+            self.state.side_pane_width = width;
+            self.save_soon(cx);
+            cx.notify();
+        }
+    }
+
     pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
         self.state.sidebar_visible = !self.state.sidebar_visible;
         self.save_soon(cx);
@@ -79,6 +98,8 @@ impl LayoutStore {
             height: f32::from(rect.size.height),
             maximized,
             sidebar_visible: self.state.sidebar_visible,
+            side_pane_open: self.state.side_pane_open,
+            side_pane_width: self.state.side_pane_width,
             last_main: self.state.last_main,
         }
         .sanitized();

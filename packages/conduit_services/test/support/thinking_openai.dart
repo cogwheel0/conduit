@@ -28,6 +28,9 @@ final class ThinkingOpenAi {
   /// When set, the answer text waits for it, after the tool's result.
   Completer<void>? answerGate;
 
+  /// Written after the answer's own words, word by word as they are.
+  String answerTail = '';
+
   /// Pause between streamed words.
   static const Duration wordDelay = Duration(milliseconds: 40);
 
@@ -131,7 +134,8 @@ final class ThinkingOpenAi {
         await Future<void>.delayed(const Duration(milliseconds: 200));
         final said = toolResult == null
             ? 'no tool'
-            : 'The tool says ${_text(toolResult['content'])}, which costs \$5.';
+            : 'The tool says ${_text(toolResult['content'])}, which costs '
+                  '\$5.$answerTail';
         final words = said.split(' ');
         for (final (index, word) in words.indexed) {
           await chunk(<String, dynamic>{

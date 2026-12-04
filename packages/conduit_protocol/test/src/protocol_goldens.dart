@@ -1027,6 +1027,12 @@ const Map<String, String> protocolGoldens = <String, String>{
       "markdown": "The outbox"
     }
   ],
+  "artifacts": [
+    {
+      "kind": "svg",
+      "content": "<svg></svg>"
+    }
+  ],
   "tasks": [
     {
       "id": "1",
@@ -1034,6 +1040,12 @@ const Map<String, String> protocolGoldens = <String, String>{
       "status": "pending"
     }
   ]
+}''',
+
+  'artifactDto': r'''
+{
+  "kind": "html",
+  "content": "<!DOCTYPE html><p>Tide chart</p>"
 }''',
 
   'turnFinished': r'''
@@ -5491,6 +5503,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "markdown": "The first answer."
     }
   ],
+  "artifacts": [],
   "streaming": false
 }''',
 
@@ -6157,6 +6170,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       ]
     }
   ],
+  "artifacts": [],
   "retryWithoutEffort": false,
   "comparison": [],
   "mergeableIds": [],
@@ -6207,6 +6221,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "sources": [],
       "files": [],
       "blocks": [],
+      "artifacts": [],
       "retryWithoutEffort": false,
       "comparison": [],
       "mergeableIds": [],
@@ -6217,6 +6232,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "readOnly": true,
   "abilities": {
     "fork": false,
+    "openWebUi": false,
     "export": false,
     "exportJsonOnly": false,
     "rollback": false,
@@ -6593,6 +6609,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "readOnly": false,
     "abilities": {
       "fork": false,
+      "openWebUi": false,
       "export": false,
       "exportJsonOnly": false,
       "rollback": false,
@@ -6774,6 +6791,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "renderMarkdownInUserMessages": true,
   "collapseCodeBlocks": false,
   "expandDetails": false,
+  "detectArtifacts": false,
   "copyFormatted": false,
   "responseAutoCopy": false,
   "largeTextAsFile": false,
@@ -6790,6 +6808,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "autoTags": false,
   "multiModelTabs": true,
   "chatDirection": "leftToRight",
+  "detectArtifacts": false,
   "setImageCompressionSize": true,
   "imageCompressionWidth": 800
 }''',
@@ -8394,6 +8413,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "model": "fake-model-b",
       "sources": [],
       "blocks": [],
+      "artifacts": [],
       "slot": 1,
       "streaming": true
     }
@@ -8407,6 +8427,12 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "files": [],
   "blocks": [],
+  "artifacts": [
+    {
+      "kind": "html",
+      "content": "<p>Coats</p>"
+    }
+  ],
   "parentId": "msg-q1",
   "slot": 0,
   "merged": "Two coats, a day apart.",
@@ -8444,6 +8470,12 @@ const Map<String, String> protocolGoldens = <String, String>{
   "timestampMs": 1758412800000,
   "sources": [],
   "blocks": [],
+  "artifacts": [
+    {
+      "kind": "svg",
+      "content": "<svg/>"
+    }
+  ],
   "slot": 1,
   "merged": "Merged.",
   "streaming": false,
@@ -8453,6 +8485,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   'chatAbilities': r'''
 {
   "fork": true,
+  "openWebUi": true,
   "export": true,
   "exportJsonOnly": false,
   "rollback": false,
@@ -8503,6 +8536,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   'chatAbilitiesHermes': r'''
 {
   "fork": false,
+  "openWebUi": false,
   "export": true,
   "exportJsonOnly": true,
   "rollback": true,
@@ -8553,6 +8587,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "readOnly": false,
   "abilities": {
     "fork": false,
+    "openWebUi": false,
     "export": false,
     "exportJsonOnly": false,
     "rollback": false,
@@ -8611,6 +8646,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "readOnly": false,
   "abilities": {
     "fork": true,
+    "openWebUi": false,
     "export": true,
     "exportJsonOnly": false,
     "rollback": false,
@@ -8723,6 +8759,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "readOnly": true,
   "abilities": {
     "fork": false,
+    "openWebUi": false,
     "export": false,
     "exportJsonOnly": false,
     "rollback": false,
@@ -8847,6 +8884,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "readOnly": false,
     "abilities": {
       "fork": false,
+      "openWebUi": false,
       "export": false,
       "exportJsonOnly": false,
       "rollback": false,
@@ -8943,6 +8981,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "readOnly": false,
     "abilities": {
       "fork": false,
+      "openWebUi": false,
       "export": false,
       "exportJsonOnly": false,
       "rollback": false,

@@ -166,6 +166,7 @@ fn chat_value() -> Value {
                 usage: None,
                 rating: None,
                 files: vec![],
+                artifacts: vec![],
                 blocks: if assistant {
                     vec![text_block(content)]
                 } else {
@@ -410,6 +411,7 @@ fn ticker(store: Entity<ChatStore>, cx: &mut App) {
             let event = Event::TurnBlocks(TurnBlocks {
                 chat_id: "fixture".into(),
                 message_id: "live".into(),
+                artifacts: vec![],
                 blocks: vec![text_block(markdown)],
                 tasks: None,
             });
@@ -529,6 +531,7 @@ pub fn run(
         let event = Event::TurnBlocks(TurnBlocks {
             chat_id: "fixture".into(),
             message_id: "live".into(),
+            artifacts: vec![],
             blocks: vec![text_block("The answer, *finished*.".into())],
             tasks: None,
         });
@@ -710,6 +713,7 @@ fn shots_run(
                 let event = Event::TurnBlocks(TurnBlocks {
                     chat_id: "fixture".into(),
                     message_id: "live".into(),
+                    artifacts: vec![],
                     blocks: vec![text_block(answer[..revealed].to_string())],
                     tasks: None,
                 });

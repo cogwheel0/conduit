@@ -58,6 +58,7 @@ void main() {
     check(read.titleAutoGenerate).isFalse();
     check(read.autoTags).isTrue();
     check(read.chatDirection).equals(ChatTextDirectionDto.auto);
+    check(read.detectArtifacts).isTrue();
 
     final saved = await settings.setInterface(
       const InterfaceSettingsPatch(
@@ -68,6 +69,7 @@ void main() {
         responseAutoPlayback: true,
         setImageCompressionSize: true,
         imageCompressionWidth: 1024,
+        detectArtifacts: false,
       ),
     );
     await told.future;
@@ -83,8 +85,10 @@ void main() {
         'chatDirection': 'RTL',
         'responseAutoPlayback': true,
         'imageCompressionSize': <String, dynamic>{'width': 1024, 'height': ''},
+        'detectArtifacts': false,
       },
     );
+    check(saved.detectArtifacts).isFalse();
     check(saved.autoTags).isFalse();
     check(saved.widescreenMode).isTrue();
     check(saved.multiModelTabs).isTrue();

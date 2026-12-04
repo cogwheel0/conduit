@@ -81,6 +81,7 @@ fn chat_value() -> Value {
                 usage: None,
                 rating: None,
                 files: vec![],
+                artifacts: vec![],
                 blocks: if assistant {
                     vec![text_block(content)]
                 } else {

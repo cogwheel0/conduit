@@ -198,7 +198,9 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     ],
     removable: true,
   ),
-  'serverRef': const ServerRef(serverId: 'b5e2c4d6-7f80-4a1b-9c2d-3e4f5a6b7c8d'),
+  'serverRef': const ServerRef(
+    serverId: 'b5e2c4d6-7f80-4a1b-9c2d-3e4f5a6b7c8d',
+  ),
   'serverAddressHeader': const ServerAddressHeader(
     name: 'X-Conduit-Tenant',
     value: 'acme',
@@ -522,7 +524,14 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       ),
       MessageBlockDto(kind: MessageBlockKind.text, markdown: 'The outbox'),
     ],
+    artifacts: <ArtifactDto>[
+      ArtifactDto(kind: ArtifactKindDto.svg, content: '<svg></svg>'),
+    ],
     tasks: <ChatTaskDto>[ChatTaskDto(id: '1', content: 'Read the DAO')],
+  ),
+  'artifactDto': const ArtifactDto(
+    kind: ArtifactKindDto.html,
+    content: '<!DOCTYPE html><p>Tide chart</p>',
   ),
   'turnFinished': const TurnFinished(
     chatId: 'chat-7c1f0b2a',
@@ -3347,6 +3356,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     imageCompression: true,
     imageCompressionWidth: 1024,
     responseAutoPlayback: true,
+    detectArtifacts: false,
   ),
   'interfaceSettingsPatch': const InterfaceSettingsPatch(
     autoTags: false,
@@ -3354,6 +3364,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     chatDirection: ChatTextDirectionDto.leftToRight,
     setImageCompressionSize: true,
     imageCompressionWidth: 800,
+    detectArtifacts: false,
   ),
   'modelPromptRef': const ModelPromptRef(modelId: 'fake-model'),
   'modelPrompt': const ModelPrompt(
@@ -4229,6 +4240,9 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     ],
     mergeableIds: <String>['msg-a1'],
     siblingIds: <String>['msg-a1', 'msg-b1'],
+    artifacts: <ArtifactDto>[
+      ArtifactDto(kind: ArtifactKindDto.html, content: '<p>Coats</p>'),
+    ],
   ),
   'chatMessageVersionFailed': const ChatMessageVersionDto(
     id: 'msg-b2',
@@ -4237,9 +4251,13 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     slot: 1,
     merged: 'Merged.',
     errorCode: 'rpc.serverError',
+    artifacts: <ArtifactDto>[
+      ArtifactDto(kind: ArtifactKindDto.svg, content: '<svg/>'),
+    ],
   ),
   'chatAbilities': const ChatAbilities(
     fork: true,
+    openWebUi: true,
     export: true,
     merge: true,
     branch: true,
@@ -5337,9 +5355,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
         ),
       ),
     ],
-    agentNames: <String, String>{
-      'agent:buildbox:pi:default': 'Pi · default',
-    },
+    agentNames: <String, String>{'agent:buildbox:pi:default': 'Pi · default'},
     chatAgent: 'agent:buildbox:pi:default',
   ),
   'terminalAgent': const TerminalAgentDto(
@@ -5547,6 +5563,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'turnCompleted': TurnCompleted.fromJson,
       'turnFailed': TurnFailed.fromJson,
       'turnBlocks': TurnBlocks.fromJson,
+      'artifactDto': ArtifactDto.fromJson,
       'turnFinished': TurnFinished.fromJson,
       'turnFinishedFailed': TurnFinished.fromJson,
       'turnFinishedQueued': TurnFinished.fromJson,

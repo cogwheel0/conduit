@@ -225,6 +225,82 @@ fn size_row(
     setting_row(label, error, field, cx).into_any_element()
 }
 
+/// Detect Artifacts Automatically (the side pane opens by itself when an
+/// answer being written completes an HTML or SVG block), as Open WebUI's
+/// own switch: with an Open WebUI account it shows and writes the account's
+/// `detectArtifacts` (one writer, [`InterfaceStore::set`]), and the copy
+/// this Mac keeps for the chats no account holds (Direct, Hermes,
+/// LibreChat) follows it; without one, only this Mac's.
+pub fn detect_artifacts_section(
+    store: &Entity<InterfaceStore>,
+    settings: &Entity<crate::stores::settings::SettingsStore>,
+    l10n: &L10n,
+    cx: &App,
+) -> AnyElement {
+    let account = available(store, cx);
+    let on = match &account {
+        Some(s) => s.detect_artifacts,
+        None => settings.read(cx).prefs.desktop.detect_artifacts,
+    };
+    let (store, settings) = (store.clone(), settings.clone());
+    let writes_account = account.is_some();
+    let title = l10n.desktop_detect_artifacts();
+    let control =
+        Switch::new("detect-artifacts", title.clone(), on).on_click(Rc::new(move |_, _, cx| {
+            set_detect_artifacts(&store, &settings, writes_account, !on, cx)
+        }));
+    settings_section(
+        SharedString::default(),
+        None,
+        vec![
+            setting_row(
+                title,
+                Some(l10n.desktop_detect_artifacts_description().into()),
+                control,
+                cx,
+            )
+            .into_any_element(),
+        ],
+        cx,
+    )
+    .into_any_element()
+}
+
+/// Detect Artifacts Automatically turned to `on`: the account's switch
+/// when `writes_account`, and this Mac's copy only once the account has
+/// taken it (a refusal leaves both as they were); without an account, this
+/// Mac's copy alone.
+fn set_detect_artifacts(
+    store: &Entity<InterfaceStore>,
+    settings: &Entity<crate::stores::settings::SettingsStore>,
+    writes_account: bool,
+    on: bool,
+    cx: &mut App,
+) {
+    let mirror = settings.clone();
+    let follow = move |cx: &mut App| {
+        mirror.update(cx, |s, cx| s.set_desktop(|d| d.detect_artifacts = on, cx));
+    };
+    if !writes_account {
+        follow(cx);
+        return;
+    }
+    store.update(cx, |s, cx| {
+        s.set_then(
+            InterfaceSettingsPatch {
+                detect_artifacts: Some(on),
+                ..Default::default()
+            },
+            move |taken, cx| {
+                if taken {
+                    follow(cx);
+                }
+            },
+            cx,
+        )
+    });
+}
+
 /// Settings › Chat: Auto-Generation, Scrolling, Messages, Attachments and
 /// Default Parameters.
 pub fn chat_sections(
@@ -641,6 +717,44 @@ mod tests {
     use crate::stores::rpc::fake::FakeDaemon;
     use conduit_protocol::methods;
     use gpui_kit::{Render, TestAppContext, VisualTestContext};
+
+    /// With an account, this Mac's copy (what Direct, Hermes and LibreChat
+    /// chats follow) changes only once the account took the change: a
+    /// refused save leaves both as they were.
+    #[gpui_kit::test]
+    fn the_mac_copy_follows_only_what_the_account_took(cx: &mut TestAppContext) {
+        let scratch = tempfile::tempdir().unwrap();
+        let daemon = FakeDaemon::new();
+        let store = cx.new(|_| InterfaceStore::new(daemon.rpc()));
+        let settings = cx.new(|_| {
+            crate::stores::settings::SettingsStore::load(
+                scratch.path().join("prefs.json"),
+                false,
+                vec![],
+            )
+        });
+        let mac = |cx: &mut TestAppContext| {
+            settings.read_with(cx, |s, _| s.prefs.desktop.detect_artifacts)
+        };
+        daemon.on::<methods::SettingsSetInterface>(|_| {
+            Err(conduit_daemon::protocol::error(
+                conduit_daemon::protocol::codes::INVALID_PARAMS,
+                "no",
+            ))
+        });
+        cx.update(|cx| set_detect_artifacts(&store, &settings, true, false, cx));
+        cx.run_until_parked();
+        assert!(mac(cx), "the Mac copy took a change the account refused");
+
+        daemon.returns::<methods::SettingsSetInterface>(conduit_protocol::InterfaceSettingsDto {
+            available: true,
+            detect_artifacts: false,
+            ..Default::default()
+        });
+        cx.update(|cx| set_detect_artifacts(&store, &settings, true, false, cx));
+        cx.run_until_parked();
+        assert!(!mac(cx));
+    }
 
     #[test]
     fn a_side_is_a_size_no_limit_or_refused() {

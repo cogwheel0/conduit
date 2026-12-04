@@ -99,6 +99,9 @@ pub struct MainWindow {
     pub sidebar: Entity<SidebarView>,
     pub palette: Entity<PaletteView>,
     pub approvals: Entity<ApprovalsView>,
+    /// Right of the chat: the open chat's artifacts.
+    #[cfg(target_os = "macos")]
+    pub side_pane: Entity<crate::views::side_pane::SidePane>,
     focus: FocusHandle,
     /// The page drawn last.
     page: Option<Page>,
@@ -149,9 +152,12 @@ impl MaterialHold {
 impl MainWindow {
     /// The window leaves the screen, hidden to the menu bar or closed,
     /// however that was asked for ([`crate::desktop::main_window_leaving`]):
-    /// the chat it shows is left.
+    /// the chat it shows is left, and the side pane's page stops (a hidden
+    /// window draws nothing, so the drawing never lets it go; it is made
+    /// again when the pane draws).
     pub fn leaving_screen(&mut self, cx: &mut Context<Self>) {
         self.chat_pane.update(cx, |p, cx| p.window_closing(cx));
+        self.release_side_pane(cx);
     }
 
     pub fn new(
@@ -229,6 +235,32 @@ impl MainWindow {
             cx.new(|cx| MainMenu::new(style, name, items, window, cx).home(home))
         });
         let mut subscriptions = subscriptions;
+        #[cfg(target_os = "macos")]
+        let side_pane = {
+            let pane = {
+                let (stores, settings, layout) = (stores.clone(), settings.clone(), layout.clone());
+                let shown_chat = chat_pane.downgrade();
+                let on_screen: crate::views::side_pane::OnScreen = std::rc::Rc::new(move |cx| {
+                    shown_chat
+                        .upgrade()
+                        .is_some_and(|p| p.read(cx).chat_on_screen())
+                });
+                cx.new(|cx| {
+                    crate::views::side_pane::SidePane::new(stores, settings, layout, on_screen, cx)
+                })
+            };
+            subscriptions.push(cx.observe(&pane, |_, _, cx| cx.notify()));
+            // The pane follows the chat the chat pane shows, at once: the one
+            // it opened as it was made (the chat restored at launch), then
+            // each it opens.
+            let store = chat_pane.read(cx).chat.as_ref().map(|c| c.store.clone());
+            pane.update(cx, |p, cx| p.bind(store, cx));
+            subscriptions.push(cx.observe(&chat_pane, |this, chat_pane, cx| {
+                let store = chat_pane.read(cx).chat.as_ref().map(|c| c.store.clone());
+                this.side_pane.update(cx, |p, cx| p.bind(store, cx));
+            }));
+            pane
+        };
         if main_menu.is_some() {
             // The desktop's button-layout, and the frame's shadow and window
             // controls, which follow the window's focus and size.
@@ -246,6 +278,8 @@ impl MainWindow {
             sidebar,
             palette,
             approvals,
+            #[cfg(target_os = "macos")]
+            side_pane,
             focus,
             page: None,
             main_menu,
@@ -579,10 +613,25 @@ impl MainWindow {
             .update(cx, |s, cx| s.go_to_area(area, window, cx));
     }
 
-    fn main_frame(&self, reveal: f32, cx: &App) -> AnyElement {
+    fn main_frame(
+        &mut self,
+        reveal: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let content: AnyElement = if self.shows_chat(cx) {
-            self.chat_pane.clone().into_any_element()
+            let chat = self.chat_pane.clone().into_any_element();
+            match self.side_pane(reveal, window, cx) {
+                Some(pane) => div()
+                    .size_full()
+                    .flex()
+                    .child(div().flex_1().min_w_0().h_full().child(chat))
+                    .child(pane)
+                    .into_any_element(),
+                None => chat,
+            }
         } else {
+            self.release_side_pane(cx);
             self.area_pane.clone().into_any_element()
         };
         let mut frame = MainWindowFrame::new(content).sidebar_reveal(reveal);
@@ -593,6 +642,67 @@ impl MainWindow {
         // once gone).
         frame = frame.overlay(self.palette.clone());
         frame.into_any_element()
+    }
+}
+
+impl MainWindow {
+    /// The side pane beside the chat, when it is open and the window has
+    /// room for it beside a chat column ([`crate::views::side_pane::fitted_width`]);
+    /// otherwise its page is let go.
+    #[cfg(target_os = "macos")]
+    fn side_pane(
+        &mut self,
+        reveal: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let open = self.layout.read(cx).state.side_pane_open;
+        let width = open
+            .then(|| self.side_pane_width(reveal, window, cx))
+            .flatten();
+        match width {
+            Some(width) => Some(
+                self.side_pane
+                    .update(cx, |p, cx| p.element(width, window, cx)),
+            ),
+            None => {
+                self.release_side_pane(cx);
+                None
+            }
+        }
+    }
+
+    /// The width the side pane takes in this window, open or not, with the
+    /// sidebar showing `reveal` of itself; `None` when the window has no
+    /// room for it beside a chat column.
+    #[cfg(target_os = "macos")]
+    fn side_pane_width(&self, reveal: f32, window: &Window, cx: &App) -> Option<f32> {
+        let wanted = self.layout.read(cx).state.side_pane_width;
+        let sidebar = cx.conduit().metrics.sidebar_width * reveal;
+        let available = f32::from(window.viewport_size().width) - sidebar;
+        crate::views::side_pane::fitted_width(available, wanted)
+    }
+
+    /// Whether the side pane has room in this window now: Preview on a block
+    /// opens it there, else in a Preview window.
+    #[cfg(target_os = "macos")]
+    pub fn side_pane_fits(&self, window: &Window, cx: &App) -> bool {
+        let visible = self.layout.read(cx).state.sidebar_visible;
+        let reveal = SidebarReveal::of(visible, cx);
+        self.side_pane_width(reveal, window, cx).is_some()
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn side_pane(&mut self, _: f32, _: &mut Window, _: &mut Context<Self>) -> Option<AnyElement> {
+        None
+    }
+
+    /// The side pane is not drawn: its page stops.
+    fn release_side_pane(&mut self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        self.side_pane.update(cx, |p, _| p.release());
+        #[cfg(not(target_os = "macos"))]
+        let _ = cx;
     }
 }
 
@@ -665,9 +775,10 @@ impl Render for MainWindow {
         let (page, content): (Page, AnyElement) = if shows_main {
             (
                 Page::Main,
-                self.main_frame(if shows_sidebar { reveal } else { 0. }, cx),
+                self.main_frame(if shows_sidebar { reveal } else { 0. }, window, cx),
             )
         } else {
+            self.release_side_pane(cx);
             // Blocked, not routed yet, or a session that just ended (the
             // setup window is taking over). Off the Mac the window keeps its
             // own controls and a header to drag it by.
