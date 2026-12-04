@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A throwaway local Open WebUI 0.13.4 with a fake model and synthetic seed
+# A throwaway local Open WebUI 0.13.5 with a fake model and synthetic seed
 # data, for the daemon's live tests and the desktop app's E2E passes.
 #
 #   tool/local_owui/owui.sh setup          venv with open-webui (once, ~5 min)
@@ -55,7 +55,7 @@
 #
 #   CONDUIT_DEV_CACHE    the cache root (~/Library/Caches/conduit-dev on
 #                        macOS, ${XDG_CACHE_HOME:-~/.cache}/conduit-dev elsewhere)
-#   CONDUIT_OWUI_VENV    the venv (default $CONDUIT_DEV_CACHE/owui-0.13.4)
+#   CONDUIT_OWUI_VENV    the venv (default $CONDUIT_DEV_CACHE/owui-0.13.5)
 #   CONDUIT_OWUI_PYTHON  a CPython 3.11 for setup (default: uv's, then
 #                        python3.11 on PATH)
 #   CONDUIT_OWUI_ENV     the env file seed writes and the tests read
@@ -65,7 +65,7 @@
 # ever deleted: reset moves the old data into $CONDUIT_OWUI_DIR/old/.
 set -euo pipefail
 
-OWUI_VERSION=0.13.4
+OWUI_VERSION=0.13.5
 TOOL_DIR=$(cd "$(dirname "$0")" && pwd)
 
 if [ "$(uname -s)" = Darwin ]; then
