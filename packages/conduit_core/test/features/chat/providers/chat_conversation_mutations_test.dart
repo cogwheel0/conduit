@@ -99,6 +99,23 @@ final class _HeldReadMarks extends QueryInterceptor {
   }
 }
 
+/// Holds the chat list's query while [hold] is set, so the list goes on
+/// showing the rows it last read from this database.
+final class _HeldChatList extends QueryInterceptor {
+  Completer<void>? hold;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    final held = hold;
+    if (held != null && statement.contains('pinned_rows')) await held.future;
+    return executor.runSelect(statement, args);
+  }
+}
+
 final class _ActiveConversation extends ActiveConversationNotifier {
   @override
   Conversation? build() => null;
@@ -1165,6 +1182,29 @@ void main() {
       });
     }
 
+    test('a read stays listed while the list next shows rows read before it '
+        'was stored', () async {
+      final marks = _HeldReadMarks();
+      final container = await readingFrom(
+        AppDatabase(NativeDatabase.memory().interceptWith(marks)),
+      );
+      final chat = _openWebUiScoped('chat-s');
+      final held = marks.hold = Completer<void>();
+      addTearDown(() => held.isCompleted ? null : held.complete());
+
+      final reading = markConversationRead(container, chat, readAt: readAt);
+      await marks.reached.future;
+      // An on-device chat changes: the list shows both stores again, the
+      // account's rows as last read, before this read.
+      await seedDirect('chat-d', title: 'On this device');
+      await waitUntil(() => listed(container).any((c) => c.id == 'chat-d'));
+      expect(listedFor(container, chat).lastReadAt, readAt);
+
+      held.complete();
+      expect(await reading, isTrue);
+      expect(listedFor(container, chat).lastReadAt, readAt);
+    });
+
     test('a read no later than the one shown reports the write that stores '
         'that one, not a Mark as Read made since that left the list as it '
         'was', () async {
@@ -1255,6 +1295,37 @@ void main() {
       expect(api.unreadCalls, ['chat-s']);
       expect(await storedReadAt('chat-s'), 0);
       expect(listedReadSeconds(container, _openWebUiScoped('chat-s')), 0);
+    });
+
+    test('stays unread while the list next shows rows read before the '
+        'mark', () async {
+      final list = _HeldChatList();
+      final store = AppDatabase(NativeDatabase.memory().interceptWith(list));
+      addTearDown(store.close);
+      await store.chatsDao.upsertServerChat(
+        rows: _rows('chat-s', title: 'Server', updatedAt: 100),
+      );
+      await store.chatsDao.setLastReadAt('chat-s', 200);
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(_MutationApi()),
+        storageOverrides: openWebUiStorageOpenOverrides(database: store),
+      );
+      await container.read(conversationsProvider.future);
+      final chat = _openWebUiScoped('chat-s');
+      await waitUntil(() => listedReadSeconds(container, chat) == 200);
+      final held = list.hold = Completer<void>();
+      addTearDown(() => held.isCompleted ? null : held.complete());
+
+      await markConversationUnread(container, chat);
+      // An on-device chat changes: the list shows both stores again, the
+      // account's rows as last read, before the mark.
+      await seedDirect('chat-d', title: 'On this device');
+      await waitUntil(() => listed(container).any((c) => c.id == 'chat-d'));
+      expect(listedReadSeconds(container, chat), 0);
+
+      held.complete();
+      expect((await store.chatsDao.getChat('chat-s'))!.lastReadAt, 0);
     });
 
     test('a refused request restores the earlier read time', () async {

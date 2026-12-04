@@ -830,7 +830,7 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
     var refused = true;
     try {
       conversations
-        ..showConversationUnread(conversationId)
+        ..showConversationUnread(conversationId, readBefore: previous)
         ..refreshFolderConversations();
       await api.markConversationUnread(rawId);
       refused = false;
@@ -847,7 +847,11 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
           refused: refused,
           previous: previous,
         );
-        if (refused) conversations.refreshFolderConversations();
+        if (refused) {
+          conversations
+            ..forgetConversationUnread(conversationId)
+            ..refreshFolderConversations();
+        }
       } catch (error, stackTrace) {
         DebugLogger.error(
           'unread-finish-failed',

@@ -202,6 +202,7 @@ class Conversations extends _$Conversations {
           }),
         );
         _lastSuccessfulDatabaseProjection = conversations;
+        final shown = _withOwnReadStates(conversations);
         if (!completer.isCompleted) {
           coldStart.stop();
           DebugLogger.log(
@@ -209,7 +210,7 @@ class Conversations extends _$Conversations {
             scope: 'perf/list',
             data: {'ms': coldStart.elapsedMilliseconds, 'rows': entries.length},
           );
-          completer.complete(conversations);
+          completer.complete(shown);
           return;
         }
         // Drift invalidates table watchers on ANY chats write, including
@@ -220,14 +221,11 @@ class Conversations extends _$Conversations {
         // exactly; comparing against the published value (not the previous
         // raw projection) keeps emissions that must correct a diverged
         // optimistic in-memory update flowing through.
-        if (const ListEquality<Object?>().equals(
-          state.asData?.value,
-          conversations,
-        )) {
+        if (const ListEquality<Object?>().equals(state.asData?.value, shown)) {
           return;
         }
         if (ref.mounted) {
-          state = AsyncData<List<Conversation>>(conversations);
+          state = AsyncData<List<Conversation>>(shown);
         }
       },
       onError: (Object error, StackTrace stackTrace) {
@@ -502,6 +500,48 @@ class Conversations extends _$Conversations {
   final Map<(AppDatabase, String), _ReadWrites> _readWrites =
       <(AppDatabase, String), _ReadWrites>{};
 
+  /// The read states this device has shown, by database and raw id, until
+  /// the list shows them from the database ([_withOwnReadStates]).
+  final Map<(AppDatabase, String), _OwnReadState> _ownReadStates =
+      <(AppDatabase, String), _OwnReadState>{};
+
+  /// [listed], as just read from the database, with the read states this
+  /// device has shown since. A list can be read before such a change is
+  /// stored and reach here after it is shown: the merged stores' list holds
+  /// an emission back for a frame (`_combineChatLists`), and a query may
+  /// finish between the change and its write. Such a list shows a read state
+  /// from before the change ([_OwnReadState.predates]); any other is the
+  /// database's own.
+  List<Conversation> _withOwnReadStates(List<Conversation> listed) {
+    if (_ownReadStates.isEmpty) return listed;
+    List<Conversation>? kept;
+    _ownReadStates.removeWhere((key, own) {
+      final index = _conversationIndexForSelection(listed, own.id);
+      if (index < 0) return true;
+      final conversation = listed[index];
+      try {
+        final identity = ChatStorageIdentity.parse(own.id);
+        if (!identical(_readDatabase(conversation, identity), key.$1)) {
+          return true;
+        }
+      } catch (_) {
+        // Storage that cannot be read now cannot tell which chat is listed.
+        return true;
+      }
+      final read = conversation.lastReadAt;
+      if (!own.predates(read == null ? null : _epochSecondsOf(read))) {
+        return true;
+      }
+      (kept ??= <Conversation>[...listed])[index] = conversation.copyWith(
+        lastReadAt: own.shown,
+      );
+      // Once it is stored, only the list held back can still predate it.
+      return own.stored;
+    });
+    final shown = kept;
+    return shown == null ? listed : List<Conversation>.unmodifiable(shown);
+  }
+
   /// Completes once the read is stored, with an error when it could not be
   /// (no database holds the chat, or the write failed, which takes the read
   /// shown back); throws at once when the chat cannot be looked up. A read
@@ -547,6 +587,15 @@ class Conversations extends _$Conversations {
       _replaceState(updated);
     }
     if (db == null || temporary) return Future<void>.value();
+    final key = (db, rawId);
+    // The database keeps the newest read: it held an older one before.
+    final own = listed == null
+        ? null
+        : _ownReadStates[key] = _OwnReadState(
+            id,
+            readAt,
+            readBefore: _epochSecondsOf(readAt) - 1,
+          );
     // Pre-existing UI-only read marks come from the device clock; the DAO's
     // max() rule means the column is never lowered and the value never enters
     // watermark logic.
@@ -555,7 +604,6 @@ class Conversations extends _$Conversations {
       _epochSecondsOf(readAt),
       explicit: explicit,
     );
-    final key = (db, rawId);
     final writes = _readWrites.putIfAbsent(key, _ReadWrites.new);
     if (listed != null && !writes.seeded) {
       // Nothing optimistic is shown yet: the list holds what is stored.
@@ -574,11 +622,15 @@ class Conversations extends _$Conversations {
 
     write.then(
       (_) {
+        own?.stored = true;
         writes.stored = _latestDateTime(writes.stored, readAt);
         settled();
       },
       onError: (Object _) {
         settled();
+        if (own != null && identical(_ownReadStates[key], own)) {
+          _ownReadStates.remove(key);
+        }
         if (listed != null) {
           _takeBackRead(id, readAt, writes.goingBackTo, db);
         }
@@ -668,19 +720,43 @@ class Conversations extends _$Conversations {
   }
 
   /// Shows the chat [id] as unread at once. The database row, written by the
-  /// caller, takes over when the list stream next emits.
-  void showConversationUnread(String id) {
+  /// caller, takes over once the list stream shows it. [readBefore] is the
+  /// read the row held before (epoch seconds).
+  void showConversationUnread(String id, {int? readBefore}) {
     if (!ref.mounted) return;
     final current = state.asData?.value;
     final index = current == null
         ? -1
         : _conversationIndexForSelection(current, id);
     if (index < 0) return;
-    final updated = <Conversation>[...current!]
-      ..[index] = current[index].copyWith(
-        lastReadAt: DateTime.fromMillisecondsSinceEpoch(0),
-      );
-    _replaceState(updated);
+    final listed = current![index];
+    final unread = DateTime.fromMillisecondsSinceEpoch(0);
+    final identity = ChatStorageIdentity.parse(id);
+    final db = _readDatabase(listed, identity);
+    if (db != null) {
+      final shownRead = listed.lastReadAt;
+      _ownReadStates[(db, identity.rawId)] = _OwnReadState(
+        id,
+        unread,
+        readBefore: math.max(
+          readBefore ?? 0,
+          shownRead == null ? 0 : _epochSecondsOf(shownRead),
+        ),
+      )..stored = true;
+    }
+    _replaceState(
+      <Conversation>[...current]..[index] = listed.copyWith(lastReadAt: unread),
+    );
+  }
+
+  /// A Mark as Unread of chat [id] the server refused: the read the database
+  /// has back shows with the list stream's next emission.
+  void forgetConversationUnread(String id) {
+    if (!ref.mounted) return;
+    final db = _readDatabaseOf(id);
+    if (db != null) {
+      _ownReadStates.remove((db, ChatStorageIdentity.parse(id).rawId));
+    }
   }
 
   /// Applies a server-confirmed conversation summary mutation.
@@ -1023,6 +1099,32 @@ class Conversations extends _$Conversations {
       ],
     ),
   ];
+}
+
+/// A read state this device has shown for a chat, until the list shows it
+/// from the database.
+final class _OwnReadState {
+  _OwnReadState(this.id, this.shown, {required this.readBefore});
+
+  /// The chat, as the list selects it.
+  final String id;
+
+  /// The read shown, or the epoch for a Mark as Unread.
+  final DateTime shown;
+
+  /// The newest read (epoch seconds) the database held before [shown].
+  final int readBefore;
+
+  /// Whether the database holds [shown].
+  bool stored = false;
+
+  /// Whether a list showing [read] (epoch seconds; 0 for unread, null for
+  /// never read) was read from the database before [shown] was stored.
+  bool predates(int? read) {
+    if (read == null) return true;
+    if (read == 0) return shown.millisecondsSinceEpoch != 0;
+    return read <= readBefore;
+  }
 }
 
 /// A chat's reads still being written, and the read last stored.
