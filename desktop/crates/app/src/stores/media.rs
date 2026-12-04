@@ -808,7 +808,7 @@ mod quartz {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -926,7 +926,7 @@ mod tests {
 
     /// A PNG's signature, header (`w` × `h`) and the start of its data:
     /// what a decoder reads to tell its size.
-    fn png_header(w: u32, h: u32) -> Vec<u8> {
+    pub(crate) fn png_header(w: u32, h: u32) -> Vec<u8> {
         let mut ihdr = w.to_be_bytes().to_vec();
         ihdr.extend_from_slice(&h.to_be_bytes());
         ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);

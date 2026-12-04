@@ -59,7 +59,8 @@
     "undoLastTurn": false,
     "hermesWork": false,
     "hermesContext": false,
-    "continueResponse": false
+    "continueResponse": false,
+    "runCode": false
   },
   "temporary": false,
   "tasks": [

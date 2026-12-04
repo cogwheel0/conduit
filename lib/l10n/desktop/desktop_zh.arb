@@ -2162,5 +2162,9 @@
   "desktopHermesQueueRemoveStarted": "那条消息已经开始，因此 Hermes 已将其停止。",
   "desktopHermesQueueRemoveGone": "那条消息已不在队列中。",
   "desktopHermesQueueRemoveUnknown": "Hermes 没有响应，消息可能未被移除。队列显示的是网关上的内容。",
-  "desktopHermesQueueNoLongerQueued": "已不在队列中。保存后，您的文字会放入消息框。"
+  "desktopHermesQueueNoLongerQueued": "已不在队列中。保存后，您的文字会放入消息框。",
+  "desktopRunCode": "运行",
+  "desktopRunCodeFailed": "无法运行此代码。",
+  "desktopRunCodeOutcomeUnknown": "连接已断开，因此无法确定此代码是否已运行。",
+  "desktopRunCodeOutputCut": "部分输出未显示。"
 }

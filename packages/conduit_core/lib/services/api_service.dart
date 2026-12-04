@@ -110,6 +110,7 @@ part 'api_service_chat_data_controls.dart';
 part 'api_service_chat_lists.dart';
 part 'api_service_chats.dart';
 part 'api_service_chats_raw.dart';
+part 'api_service_code_execution.dart';
 part 'api_service_evaluations.dart';
 part 'api_service_files.dart';
 part 'api_service_folders_tags.dart';
@@ -356,7 +357,8 @@ class ApiService extends _ApiServiceBase
         _ResourceGrantsApi,
         _UserSettingsApi,
         _MediaRetrievalApi,
-        _EvaluationsApi {
+        _EvaluationsApi,
+        _CodeExecutionApi {
   ApiService({
     required super.serverConfig,
     required super.workerManager,

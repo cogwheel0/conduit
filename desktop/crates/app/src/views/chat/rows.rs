@@ -2449,6 +2449,8 @@ impl Render for AssistantRow {
         let m = t.metrics;
         let item = self.item.clone();
         let key = item.key.clone();
+        // Its code blocks find this chat's store by the row's key (Run).
+        super::code_runs::host(&self.host.store, cx);
         let mk = self.motion_key.clone();
         let model = item
             .model
@@ -3743,6 +3745,7 @@ mod activity_tests {
             queued: None,
             held: false,
             editing: false,
+            code_runs: 0,
         }
     }
 

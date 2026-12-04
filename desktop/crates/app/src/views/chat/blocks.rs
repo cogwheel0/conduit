@@ -39,8 +39,11 @@ use gpui_kit::{
     SharedString, Stateful, Transformation, Window, div, img, percentage, px, relative,
 };
 
+use super::code_runs::run_part;
 use super::lazy_chunk::LazyChunk;
-use super::markdown::{chat_text, chat_text_live, decode_data_image, stable_chunks, streaming_cut};
+use super::markdown::{
+    chat_answer_text, chat_text, decode_data_image, stable_chunks, streaming_cut,
+};
 use super::pace::Pace;
 use super::rows::AssistantRow;
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -807,6 +810,8 @@ impl AssistantRow {
         let r = t.roles;
         let m = t.metrics;
         let key = self.item.key.clone();
+        // Run on its code blocks goes to this row's chat store (the pane's).
+        let host = self.host.store.entity_id();
         Some(match block.kind {
             MessageBlockKind::Text => {
                 // No caret appended while streaming: each snapshot must
@@ -829,11 +834,16 @@ impl AssistantRow {
                 let chunks = stable_chunks(md);
                 let last = chunks.len() - 1;
                 let growing = self.item.streaming || pending;
+                let streaming = self.item.streaming;
+                let part = |state_key: String| run_part_for(streaming, pending, host, state_key);
                 let views: Vec<AnyElement> = if chunks.len() == 1 {
                     let state_key = format!("text{ordinal}");
                     let md = if held { self.held(&state_key, md) } else { md };
                     let state = self.text_state(&state_key, md, window, cx);
-                    vec![chat_text_live(&state, key.clone().into(), live).into_any_element()]
+                    vec![
+                        chat_answer_text(&state, key.clone().into(), part(state_key), live)
+                            .into_any_element(),
+                    ]
                 } else {
                     let selected = self.has_selection(cx);
                     let views = chunks
@@ -849,13 +859,22 @@ impl AssistantRow {
                             let state = self.text_state(&state_key, chunk, window, cx);
                             let tail = live && k == last;
                             if growing && k == last {
-                                return chat_text_live(&state, key.clone().into(), tail)
-                                    .into_any_element();
+                                return chat_answer_text(
+                                    &state,
+                                    key.clone().into(),
+                                    part(state_key),
+                                    tail,
+                                )
+                                .into_any_element();
                             }
                             // Made only if it is laid out.
                             let text = {
-                                let (state, key) = (state.clone(), key.clone());
-                                move || chat_text_live(&state, key.into(), tail).into_any_element()
+                                let (state, key, part) =
+                                    (state.clone(), key.clone(), part(state_key));
+                                move || {
+                                    chat_answer_text(&state, key.into(), part, tail)
+                                        .into_any_element()
+                                }
                             };
                             self.lazy_chunk(&state, chunk, selected, text, window, cx)
                                 .into_any_element()
@@ -2031,6 +2050,20 @@ fn image_tile(
 /// released only text free of them) and `live` (the message is still being
 /// written, so a diagram whose fence has not closed stays code: pacing
 /// never makes it final).
+/// The Run part for a stretch of an answer's text: only once the text has
+/// stopped growing (written, or a finished answer's paced text still being
+/// released). Until then its stretches, which name a run's block, can still
+/// change (`text{n}` becomes `text{n}.0` past the first chunk). An answer
+/// opened whole is never paced, so it has Run at once.
+fn run_part_for(
+    streaming: bool,
+    pending: bool,
+    host: gpui_kit::EntityId,
+    state_key: String,
+) -> Option<super::code_runs::RunPart> {
+    (!streaming && !pending).then(|| run_part(host, state_key))
+}
+
 fn text_mode(streaming: bool, paced: bool) -> (bool, bool) {
     (streaming && !paced, streaming)
 }
@@ -2039,6 +2072,58 @@ fn text_mode(streaming: bool, paced: bool) -> (bool, bool) {
 mod tests {
     use super::*;
     use crate::stores::chat::empty_block;
+
+    /// A finished answer whose paced text is still being released has no
+    /// Run: the drain crosses the chunk threshold, after which the same
+    /// block is in another stretch. Once released, every stretch has Run.
+    #[gpui_kit::test]
+    fn a_finished_answer_still_releasing_its_text_offers_no_run(cx: &mut gpui_kit::TestAppContext) {
+        use super::super::markdown::CHUNK_MIN;
+        cx.update(crate::views::test_globals);
+        let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+        let store = cx.new(|cx| {
+            crate::stores::chat::ChatStore::new(
+                daemon.rpc(),
+                std::rc::Rc::new(|_, _| {}),
+                "c1".into(),
+                cx,
+            )
+        });
+        let host = super::super::rows::RowHost {
+            store: store.downgrade(),
+            pane: super::super::rows::RowSink::None,
+            server_id: None,
+            composer: None,
+        };
+        let filler = "A plain sentence about the kiln log.\n\n".repeat(CHUNK_MIN / 30);
+        let md = format!("```python\nprint(1)\n```\n\n{filler}{filler}");
+        let item = crate::stores::chat::RowItem {
+            key: "a1".into(),
+            role: crate::stores::chat::Role::Assistant,
+            stored: true,
+            ..Default::default()
+        };
+        let vcx = cx.add_empty_window();
+        let row = vcx.update(|_, cx| {
+            cx.new(|_| super::super::rows::AssistantRow::new(host, item, Default::default()))
+        });
+        let t0 = std::time::Instant::now();
+        let id = store.entity_id();
+        row.update(vcx, |r, _| {
+            // Finished, with a pace begun while it streamed.
+            r.paces.insert(0, super::super::pace::Pace::new(&md, 1, t0));
+            let (shown, paced, pending) = r.shown_text(0, &md, true, t0, false);
+            assert!(paced && pending);
+            assert_eq!(stable_chunks(shown).len(), 1);
+            assert_eq!(run_part_for(false, pending, id, "text0".into()), None);
+
+            let later = t0 + std::time::Duration::from_secs(600);
+            let (shown, _, pending) = r.shown_text(0, &md, true, later, false);
+            assert!(!pending);
+            assert!(stable_chunks(shown).len() > 1);
+            assert!(run_part_for(false, pending, id, "text0.0".into()).is_some());
+        });
+    }
 
     /// A paced answer that is still streaming keeps its open diagram fence
     /// as code; only a finished message's diagram is drawn as final.

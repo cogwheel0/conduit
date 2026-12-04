@@ -176,6 +176,7 @@ final class CapabilitiesService {
       webhooks: features.webhooks,
       memories: features.memories,
       codeInterpreter: features.codeInterpreter,
+      codeExecution: features.codeExecution,
       imageGeneration: features.imageGeneration,
       webSearch: features.webSearch,
       libreChat: libreChat == null

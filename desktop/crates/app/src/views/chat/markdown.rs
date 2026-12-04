@@ -49,6 +49,27 @@ pub fn chat_text_live(
     key: SharedString,
     streaming: bool,
 ) -> TextView {
+    chat_text_in(state, key, None, streaming)
+}
+
+/// [`chat_text_live`] for one stretch of an answer's text, whose Python
+/// blocks can be run when `part` says which chat store and which stretch
+/// (none while the text still grows).
+pub fn chat_answer_text(
+    state: &Entity<TextViewState>,
+    key: SharedString,
+    part: Option<super::code_runs::RunPart>,
+    streaming: bool,
+) -> TextView {
+    chat_text_in(state, key, part, streaming)
+}
+
+fn chat_text_in(
+    state: &Entity<TextViewState>,
+    key: SharedString,
+    part: Option<super::code_runs::RunPart>,
+    streaming: bool,
+) -> TextView {
     let link_key = key.clone();
     TextView::new(state)
         .motion(stream_motion())
@@ -56,6 +77,7 @@ pub fn chat_text_live(
         .plugin(BlockMath)
         .plugin(super::diagrams::ChatCodePlugin {
             key: key.clone(),
+            part,
             streaming,
         })
         .plugin(super::remote_image::MediaBlockPlugin)
