@@ -337,6 +337,12 @@ void main() {
           ],
           'citation_ids': [2, 7],
         },
+        // A source whose document text is empty keeps its number too.
+        {
+          'source': {'id': 'file-blank', 'name': 'Blank page'},
+          'document': [''],
+          'citation_ids': [5],
+        },
         // An older server's source, and numbers Open WebUI would not use.
         for (final saved in <Object?>[null, 0, -1, '3', 2.5])
           {
@@ -351,6 +357,7 @@ void main() {
         [4, 4],
         [2],
         [7],
+        [5],
         null,
         null,
         null,

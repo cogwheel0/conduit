@@ -659,6 +659,22 @@ void main() {
       expectSameAsWholeParse('alerts, no sources', alerts, sources: 0);
     });
 
+    test('a closed paragraph takes new numbers for the same sources', () {
+      final live = StreamingContentBlocks();
+      const text =
+          'Tides lag the moon [2].\n\nSpring tides follow [1].\n\nStill writ';
+      live.blocks(text, sourceNumbers: const [1, 2]);
+      expect(live.closedLength, greaterThan(0));
+
+      final renumbered = live.blocks('${text}ing', sourceNumbers: const [2, 1]);
+      final whole = plainMarkdownContentBlocks(
+        '${text}ing',
+        streaming: true,
+        sourceNumbers: const [2, 1],
+      );
+      expect(canonical(renumbered), canonical(whole));
+    });
+
     test('keeps what is closed and re-reads only the tail', () {
       final live = StreamingContentBlocks();
       final long = [for (var i = 0; i < 50; i++) 'Paragraph $i costs \$$i.\n\n']
