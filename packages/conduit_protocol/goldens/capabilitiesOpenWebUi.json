@@ -17,6 +17,7 @@
   "webhooks": false,
   "memories": true,
   "codeInterpreter": false,
+  "codeExecution": true,
   "imageGeneration": true,
   "webSearch": true,
   "directConnections": false,

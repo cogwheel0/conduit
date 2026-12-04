@@ -60,6 +60,7 @@
     "hermesWork": false,
     "hermesContext": false,
     "continueResponse": false,
+    "runCode": false,
     "compact": false
   },
   "temporary": false,

@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.95.0"
+public let protocolVersion = "1.96.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -5991,6 +5991,10 @@ public struct Capabilities: Codable, Equatable, Sendable {
   public var webhooks: Bool
   public var memories: Bool
   public var codeInterpreter: Bool
+  /// The server runs a code block when asked (Run on a Python block of an
+  /// Open WebUI chat, `chats.runCode`): code execution on, its engine
+  /// the server's own.
+  public var codeExecution: Bool
   public var imageGeneration: Bool
   public var webSearch: Bool
   public var directConnections: Bool
@@ -6032,6 +6036,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     webhooks: Bool = false,
     memories: Bool = false,
     codeInterpreter: Bool = false,
+    codeExecution: Bool = false,
     imageGeneration: Bool = false,
     webSearch: Bool = false,
     directConnections: Bool = false,
@@ -6067,6 +6072,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     self.webhooks = webhooks
     self.memories = memories
     self.codeInterpreter = codeInterpreter
+    self.codeExecution = codeExecution
     self.imageGeneration = imageGeneration
     self.webSearch = webSearch
     self.directConnections = directConnections
@@ -6104,6 +6110,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     case webhooks
     case memories
     case codeInterpreter
+    case codeExecution
     case imageGeneration
     case webSearch
     case directConnections
@@ -6142,6 +6149,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     self.webhooks = try container.decodeIfPresent(Bool.self, forKey: .webhooks) ?? false
     self.memories = try container.decodeIfPresent(Bool.self, forKey: .memories) ?? false
     self.codeInterpreter = try container.decodeIfPresent(Bool.self, forKey: .codeInterpreter) ?? false
+    self.codeExecution = try container.decodeIfPresent(Bool.self, forKey: .codeExecution) ?? false
     self.imageGeneration = try container.decodeIfPresent(Bool.self, forKey: .imageGeneration) ?? false
     self.webSearch = try container.decodeIfPresent(Bool.self, forKey: .webSearch) ?? false
     self.directConnections = try container.decodeIfPresent(Bool.self, forKey: .directConnections) ?? false
@@ -6180,6 +6188,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     try container.encode(self.webhooks, forKey: .webhooks)
     try container.encode(self.memories, forKey: .memories)
     try container.encode(self.codeInterpreter, forKey: .codeInterpreter)
+    try container.encode(self.codeExecution, forKey: .codeExecution)
     try container.encode(self.imageGeneration, forKey: .imageGeneration)
     try container.encode(self.webSearch, forKey: .webSearch)
     try container.encode(self.directConnections, forKey: .directConnections)
@@ -10734,6 +10743,10 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
   /// (`turns.continue`): the account's own stored Open WebUI chat, with
   /// `chat.continue_response`, never a coding agent's.
   public var continueResponse: Bool
+  /// Run on its Python code blocks, when `capabilities.codeExecution`
+  /// says the server runs them: an Open WebUI chat (never a Direct,
+  /// LibreChat or Hermes session's chat).
+  public var runCode: Bool
   /// Compact (`chats.compact`): the account's own stored Open WebUI chat,
   /// on a server with context compaction on. Refused while it answers.
   public var compact: Bool
@@ -10757,6 +10770,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     hermesWork: Bool = false,
     hermesContext: Bool = false,
     continueResponse: Bool = false,
+    runCode: Bool = false,
     compact: Bool = false
   ) {
     self.fork = fork
@@ -10777,6 +10791,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     self.hermesWork = hermesWork
     self.hermesContext = hermesContext
     self.continueResponse = continueResponse
+    self.runCode = runCode
     self.compact = compact
   }
 
@@ -10799,6 +10814,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     case hermesWork
     case hermesContext
     case continueResponse
+    case runCode
     case compact
   }
 
@@ -10822,6 +10838,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     self.hermesWork = try container.decodeIfPresent(Bool.self, forKey: .hermesWork) ?? false
     self.hermesContext = try container.decodeIfPresent(Bool.self, forKey: .hermesContext) ?? false
     self.continueResponse = try container.decodeIfPresent(Bool.self, forKey: .continueResponse) ?? false
+    self.runCode = try container.decodeIfPresent(Bool.self, forKey: .runCode) ?? false
     self.compact = try container.decodeIfPresent(Bool.self, forKey: .compact) ?? false
   }
 
@@ -10845,7 +10862,97 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     try container.encode(self.hermesWork, forKey: .hermesWork)
     try container.encode(self.hermesContext, forKey: .hermesContext)
     try container.encode(self.continueResponse, forKey: .continueResponse)
+    try container.encode(self.runCode, forKey: .runCode)
     try container.encode(self.compact, forKey: .compact)
+  }
+}
+
+/// Params for `chats.runCode`: a code block of [chatId] to run on the
+/// server, as it is shown.
+public struct RunCode: Codable, Equatable, Sendable {
+  public var chatId: String
+  public var code: String
+
+  public init(
+    chatId: String,
+    code: String
+  ) {
+    self.chatId = chatId
+    self.code = code
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case code
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.code = try container.decode(String.self, forKey: .code)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.code, forKey: .code)
+  }
+}
+
+/// Reply to `chats.runCode`: what the run printed and returned, as plain
+/// text (terminal colour codes taken out), and the pictures it drew.
+public struct CodeRunResult: Codable, Equatable, Sendable {
+  /// What the code printed.
+  public var stdout: String
+  /// Its errors: a traceback, or the server's own note (a run that went
+  /// past the server's time limit says so here).
+  public var stderr: String
+  /// The value of the last line, as text.
+  public var result: String
+  /// Each picture it drew, PNG bytes in base64.
+  public var images: [String]
+  /// Some of the output was left out (each text is kept to 100,000
+  /// characters, and at most 10 pictures of 16 MB together).
+  public var truncated: Bool
+
+  public init(
+    stdout: String = "",
+    stderr: String = "",
+    result: String = "",
+    images: [String] = [],
+    truncated: Bool = false
+  ) {
+    self.stdout = stdout
+    self.stderr = stderr
+    self.result = result
+    self.images = images
+    self.truncated = truncated
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case stdout
+    case stderr
+    case result
+    case images
+    case truncated
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.stdout = try container.decodeIfPresent(String.self, forKey: .stdout) ?? ""
+    self.stderr = try container.decodeIfPresent(String.self, forKey: .stderr) ?? ""
+    self.result = try container.decodeIfPresent(String.self, forKey: .result) ?? ""
+    self.images = try container.decodeIfPresent([String].self, forKey: .images) ?? []
+    self.truncated = try container.decodeIfPresent(Bool.self, forKey: .truncated) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.stdout, forKey: .stdout)
+    try container.encode(self.stderr, forKey: .stderr)
+    try container.encode(self.result, forKey: .result)
+    try container.encode(self.images, forKey: .images)
+    try container.encode(self.truncated, forKey: .truncated)
   }
 }
 
@@ -41683,6 +41790,17 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ChatForked
   }
 
+  /// Run on a Python code block of an Open WebUI chat: the code runs once
+  /// on the server's own engine and its output comes back. Gated on
+  /// `capabilities.codeExecution` and the chat's `abilities.runCode`.
+  ///
+  /// `chats.runCode`: RunCode -> CodeRunResult.
+  public enum ChatsRunCode: ConduitMethod {
+    public static let name = "chats.runCode"
+    public typealias Params = ConduitProtocol.RunCode
+    public typealias Result = ConduitProtocol.CodeRunResult
+  }
+
   /// Deletes messages (with the answers to them), or counts what would go.
   ///
   /// `messages.delete`: DeleteMessages -> MessagesDeleted.
@@ -44678,6 +44796,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "chats.markUnread", params: "MarkUnread", result: "ChatList"),
   MethodSpec(name: "chats.setShown", params: "ShownChat", result: "OkResult"),
   MethodSpec(name: "chats.saveTemporary", params: "ChatRef", result: "ChatForked"),
+  MethodSpec(name: "chats.runCode", params: "RunCode", result: "CodeRunResult"),
   MethodSpec(name: "messages.delete", params: "DeleteMessages", result: "MessagesDeleted"),
   MethodSpec(name: "messages.answerText", params: "AnswerRef", result: "AnswerText"),
   MethodSpec(name: "messages.editAnswer", params: "EditAnswer", result: "ChatResult"),
@@ -45851,6 +45970,7 @@ public enum Conformance {
     "ChatTreeNode",
     "ChatUsageDto",
     "ChatsChanged",
+    "CodeRunResult",
     "CompactChat",
     "ComparisonSlotDto",
     "ComposerInsertText",
@@ -46224,6 +46344,7 @@ public enum Conformance {
     "ReviewerMode",
     "RouteRemap",
     "RpcError",
+    "RunCode",
     "SavedCredentialsResult",
     "SelectModel",
     "SendTurn",
@@ -46567,6 +46688,7 @@ public enum Conformance {
     case "ChatTreeNode": return try json.roundTrip(ChatTreeNode.self)
     case "ChatUsageDto": return try json.roundTrip(ChatUsageDto.self)
     case "ChatsChanged": return try json.roundTrip(ChatsChanged.self)
+    case "CodeRunResult": return try json.roundTrip(CodeRunResult.self)
     case "CompactChat": return try json.roundTrip(CompactChat.self)
     case "ComparisonSlotDto": return try json.roundTrip(ComparisonSlotDto.self)
     case "ComposerInsertText": return try json.roundTrip(ComposerInsertText.self)
@@ -46940,6 +47062,7 @@ public enum Conformance {
     case "ReviewerMode": return try json.roundTrip(ReviewerMode.self)
     case "RouteRemap": return try json.roundTrip(RouteRemap.self)
     case "RpcError": return try json.roundTrip(RpcError.self)
+    case "RunCode": return try json.roundTrip(RunCode.self)
     case "SavedCredentialsResult": return try json.roundTrip(SavedCredentialsResult.self)
     case "SelectModel": return try json.roundTrip(SelectModel.self)
     case "SendTurn": return try json.roundTrip(SendTurn.self)

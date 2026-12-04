@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.95.0",
+  "protocolVersion": "1.96.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -675,6 +675,11 @@
       "name": "chats.saveTemporary",
       "params": "ChatRef",
       "result": "ChatForked"
+    },
+    {
+      "name": "chats.runCode",
+      "params": "RunCode",
+      "result": "CodeRunResult"
     },
     {
       "name": "messages.delete",

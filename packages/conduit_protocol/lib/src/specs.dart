@@ -774,6 +774,11 @@ abstract final class ConduitMethodSpecs {
         params: SharedLinkRef.fromJson,
         result: SharedLinkOpened.fromJson,
       );
+  static const chatsRunCode = ConduitMethodSpec<RunCode, CodeRunResult>(
+    ConduitMethods.chatsRunCode,
+    params: RunCode.fromJson,
+    result: CodeRunResult.fromJson,
+  );
   static const chatsCloneShared = ConduitMethodSpec<ChatRef, ChatForked>(
     ConduitMethods.chatsCloneShared,
     params: ChatRef.fromJson,
@@ -2769,6 +2774,7 @@ abstract final class ConduitMethodSpecs {
         chatsMarkUnread,
         chatsSetShown,
         chatsSaveTemporary,
+        chatsRunCode,
         messagesDelete,
         messagesAnswerText,
         messagesEditAnswer,

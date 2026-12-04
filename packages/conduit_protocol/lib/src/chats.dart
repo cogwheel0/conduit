@@ -534,6 +534,11 @@ abstract class ChatAbilities with _$ChatAbilities {
     /// `chat.continue_response`, never a coding agent's.
     @Default(false) bool continueResponse,
 
+    /// Run on its Python code blocks, when `capabilities.codeExecution`
+    /// says the server runs them: an Open WebUI chat (never a Direct,
+    /// LibreChat or Hermes session's chat).
+    @Default(false) bool runCode,
+
     /// Compact (`chats.compact`): the account's own stored Open WebUI chat,
     /// on a server with context compaction on. Refused while it answers.
     @Default(false) bool compact,
@@ -541,6 +546,44 @@ abstract class ChatAbilities with _$ChatAbilities {
 
   factory ChatAbilities.fromJson(Map<String, dynamic> json) =>
       _$ChatAbilitiesFromJson(json);
+}
+
+/// Params for `chats.runCode`: a code block of [chatId] to run on the
+/// server, as it is shown.
+@freezed
+abstract class RunCode with _$RunCode {
+  const factory RunCode({required String chatId, required String code}) =
+      _RunCode;
+
+  factory RunCode.fromJson(Map<String, dynamic> json) =>
+      _$RunCodeFromJson(json);
+}
+
+/// Reply to `chats.runCode`: what the run printed and returned, as plain
+/// text (terminal colour codes taken out), and the pictures it drew.
+@freezed
+abstract class CodeRunResult with _$CodeRunResult {
+  const factory CodeRunResult({
+    /// What the code printed.
+    @Default('') String stdout,
+
+    /// Its errors: a traceback, or the server's own note (a run that went
+    /// past the server's time limit says so here).
+    @Default('') String stderr,
+
+    /// The value of the last line, as text.
+    @Default('') String result,
+
+    /// Each picture it drew, PNG bytes in base64.
+    @Default(<String>[]) List<String> images,
+
+    /// Some of the output was left out (each text is kept to 100,000
+    /// characters, and at most 10 pictures of 16 MB together).
+    @Default(false) bool truncated,
+  }) = _CodeRunResult;
+
+  factory CodeRunResult.fromJson(Map<String, dynamic> json) =>
+      _$CodeRunResultFromJson(json);
 }
 
 /// What a queued answer is waiting for.

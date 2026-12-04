@@ -858,6 +858,7 @@ class RpcSession {
       ConduitMethodSpecs.chatsSaveTemporary,
       (r) => _requireTurns().saveTemporary(r.id),
     );
+    _on(ConduitMethodSpecs.chatsRunCode, (r) => _requireChats().runCode(r));
     // The count from the chat's scope, then the chat as it is afterwards.
     _on(ConduitMethodSpecs.messagesDelete, (r) async {
       final account = _requireChats().captureAccount();

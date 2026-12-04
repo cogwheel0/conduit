@@ -117,6 +117,34 @@ final class FakeOwuiAuthServer {
   /// While set, every request waits for it before it is answered.
   Future<void>? hold;
 
+  /// Code execution (Run on a code block): whether it is on, and the engine
+  /// `/api/config` reports (null: none reported).
+  bool codeExecution = true;
+  String? codeEngine;
+
+  /// Each `POST /api/v1/utils/code/execute`: who sent it, and its code.
+  final codeRuns = <({String email, String code})>[];
+
+  /// What a run answers, in `execute_code_jupyter`'s shape.
+  Map<String, dynamic> codeRunOutput = const <String, dynamic>{
+    'stdout': '',
+    'stderr': '',
+    'result': '',
+  };
+
+  /// While set, a run waits for it before it is answered; [codeRunHeld]
+  /// completes when one starts waiting.
+  Completer<void>? holdCodeRun;
+  final Completer<void> codeRunHeld = Completer<void>();
+
+  /// A run's connection drops once its code has arrived, unanswered (the
+  /// server went away mid-run).
+  bool dropCodeRun = false;
+
+  /// A run is answered with this status instead (a proxy in front of the
+  /// server giving up on it, say).
+  int? codeRunStatus;
+
   /// Completed, and cleared, when a request starts waiting on [hold].
   Completer<void>? onHeld;
 
@@ -149,6 +177,8 @@ final class FakeOwuiAuthServer {
 
   Future<void> close() {
     chats._close();
+    final run = holdCodeRun;
+    if (run != null && !run.isCompleted) run.complete();
     final settings = holdSettings;
     if (settings != null && !settings.isCompleted) settings.complete();
     final models = holdModels;
@@ -257,8 +287,10 @@ final class FakeOwuiAuthServer {
           'enable_signup': false,
           'enable_login_form': true,
           'enable_websocket': models.isNotEmpty && !chats.servesPolling,
+          'enable_code_execution': codeExecution,
           'enable_context_compaction': contextCompaction,
         },
+        if (codeEngine != null) 'code': <String, dynamic>{'engine': codeEngine},
       });
     }
     if (path == '/api/v1/auths/signin' && request.method == 'POST') {
@@ -332,6 +364,37 @@ final class FakeOwuiAuthServer {
     if (email == null) {
       await request.drain<void>();
       return json(<String, dynamic>{'detail': 'Not authenticated'}, 401);
+    }
+    // Open WebUI's `routers/utils.py`: 403 while code execution is off,
+    // 400 for any engine but Jupyter.
+    if (path == '/api/v1/utils/code/execute' && request.method == 'POST') {
+      final body =
+          jsonDecode(await utf8.decodeStream(request)) as Map<String, dynamic>;
+      if (!codeExecution) {
+        return json(<String, dynamic>{
+          'detail': 'Code execution is disabled',
+        }, 403);
+      }
+      if (codeEngine != 'jupyter') {
+        return json(<String, dynamic>{
+          'detail': 'Code execution engine not supported',
+        }, 400);
+      }
+      codeRuns.add((email: email, code: body['code'] as String));
+      final held = holdCodeRun;
+      if (held != null) {
+        if (!codeRunHeld.isCompleted) codeRunHeld.complete();
+        await held.future;
+      }
+      if (codeRunStatus case final status?) {
+        return json(<String, dynamic>{'detail': 'Gateway Timeout'}, status);
+      }
+      if (dropCodeRun) {
+        final socket = await response.detachSocket(writeHeaders: false);
+        socket.destroy();
+        return;
+      }
+      return json(codeRunOutput);
     }
     if (models.isNotEmpty &&
         await chats._handle(request, path, _users[email]!)) {
