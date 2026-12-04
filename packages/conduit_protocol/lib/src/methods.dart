@@ -339,6 +339,11 @@ abstract final class ConduitMethods {
   /// its new id, and windows showing it hear `route.remap`.
   static const String chatsSaveTemporary = 'chats.saveTemporary';
 
+  /// Run on a Python code block of an Open WebUI chat: the code runs once
+  /// on the server's own engine and its output comes back. Gated on
+  /// `capabilities.codeExecution` and the chat's `abilities.runCode`.
+  static const String chatsRunCode = 'chats.runCode';
+
   // ---------------------------------------------------------------------
   // messages.* -- one message of a chat.
   // ---------------------------------------------------------------------

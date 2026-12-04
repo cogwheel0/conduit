@@ -22,6 +22,7 @@ final class AccountFeatures {
     this.webhooks = false,
     this.memories = false,
     this.codeInterpreter = false,
+    this.codeExecution = false,
     this.imageGeneration = false,
     this.webSearch = false,
     this.workspaceSections = const <WorkspaceSection>[],
@@ -63,6 +64,9 @@ final class AccountFeatures {
   /// The server runs the code interpreter for this account (any model).
   final bool codeInterpreter;
 
+  /// The server runs a code block when asked (Run on a Python block).
+  final bool codeExecution;
+
   /// The account may generate images (any model).
   final bool imageGeneration;
 
@@ -87,6 +91,7 @@ final class AccountFeatures {
       other.webhooks == webhooks &&
       other.memories == memories &&
       other.codeInterpreter == codeInterpreter &&
+      other.codeExecution == codeExecution &&
       other.imageGeneration == imageGeneration &&
       other.webSearch == webSearch &&
       _sameSections(other.workspaceSections, workspaceSections);
@@ -101,6 +106,7 @@ final class AccountFeatures {
     webhooks,
     memories,
     codeInterpreter,
+    codeExecution,
     imageGeneration,
     webSearch,
     Object.hashAll(workspaceSections),
@@ -123,7 +129,8 @@ final class AccountFeatures {
       'folders: $folders, calendar: $calendar, automations: $automations, '
       'scheduledTasks: $scheduledTasks, '
       'webhooks: $webhooks, memories: $memories, '
-      'codeInterpreter: $codeInterpreter, imageGeneration: $imageGeneration, '
+      'codeInterpreter: $codeInterpreter, codeExecution: $codeExecution, '
+      'imageGeneration: $imageGeneration, '
       'webSearch: $webSearch, '
       'workspace: ${workspaceSections.map((s) => s.name).join(',')})';
 }
