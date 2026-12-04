@@ -1637,19 +1637,26 @@ impl ChatStore {
         // Each answer the row shows, with the key its blocks go by: the
         // row's, or for a Compare Models answer each column's answer, in
         // the columns' order.
+        let columns = |m: &ChatMessageDto, key: &str| -> Vec<(String, Vec<ArtifactDto>)> {
+            compare_columns(m)
+                .into_iter()
+                .map(|c| {
+                    let artifacts = answer_artifacts(m, &c.answer_id);
+                    let key = if c.current {
+                        key.to_string()
+                    } else {
+                        c.answer_id
+                    };
+                    (key, artifacts)
+                })
+                .collect()
+        };
         let stored = |i: usize, key: String| -> Vec<(String, Vec<ArtifactDto>)> {
             let Some(m) = messages.get(i).filter(|m| m.role == "assistant") else {
                 return vec![];
             };
             if m.comparison.len() > 1 {
-                return compare_columns(m)
-                    .into_iter()
-                    .map(|c| {
-                        let artifacts = answer_artifacts(m, &c.answer_id);
-                        let key = if c.current { key.clone() } else { c.answer_id };
-                        (key, artifacts)
-                    })
-                    .collect();
+                return columns(m, &key);
             }
             let shown = self
                 .versions
@@ -1671,9 +1678,21 @@ impl ChatStore {
         let mut out = vec![];
         for row in rows {
             let key = self.row_key(row);
-            let answers = match row {
-                Row::Stored(i) => stored(i, key),
-                Row::Live => {
+            // A regenerate whose row still draws the answer it replaces:
+            // that answer's pages, as the row shows them, until the new
+            // one's words take its place.
+            let replaced = match row {
+                Row::Live => self
+                    .live
+                    .as_ref()
+                    .and_then(|l| self.replaced_answer_shown(l)),
+                _ => None,
+            };
+            let answers = match (row, replaced) {
+                (Row::Stored(i), _) => stored(i, key),
+                (Row::Live, Some(old)) if old.comparison.len() > 1 => columns(old, &key),
+                (Row::Live, Some(old)) => vec![(key, old.artifacts.clone())],
+                (Row::Live, None) => {
                     let Some(l) = &self.live else { continue };
                     // One answer of a stored comparison run again: its column
                     // shows the answer being written, the others stay as
@@ -1706,7 +1725,7 @@ impl ChatStore {
                             .collect(),
                     }
                 }
-                Row::Pending | Row::Waiting => continue,
+                (Row::Pending | Row::Waiting, _) => continue,
             };
             for (key, artifacts) in answers {
                 let key = self.artifact_key(&key);
@@ -2369,6 +2388,19 @@ impl ChatStore {
         Some(item)
     }
 
+    /// The stored answer a regenerate's row still draws while `l`, the
+    /// answer taking its place, has nothing to show yet (no blocks, or only
+    /// an empty text): what the row and [`Self::artifacts`] both go by.
+    fn replaced_answer_shown(&self, l: &LiveTurn) -> Option<&ChatMessageDto> {
+        if !l.streaming() || shows_anything(&l.blocks) {
+            return None;
+        }
+        let id = l.replaces.as_deref().unwrap_or(&l.message_id);
+        self.messages()
+            .iter()
+            .find(|m| m.id == id && m.role == "assistant" && !m.blocks.is_empty())
+    }
+
     fn item_as_stored(&self, row: Row) -> Option<RowItem> {
         let last_answer = self.last_answer_row() == Some(row);
         match row {
@@ -2533,17 +2565,10 @@ impl ChatStore {
                         .and_then(|id| self.messages().iter().find(|m| m.id == id))
                         .map(|m| (m.versions.len() + 2, m.versions.len() + 2)),
                 };
-                // A regenerate with nothing new to show yet (no blocks, or
-                // only an empty text): the answer it replaces, dimmed
-                // (rather than a "waiting" line for a moment).
-                if l.streaming()
-                    && !shows_anything(&l.blocks)
-                    && let Some(old) = self.messages().iter().find(|m| {
-                        m.id == l.replaces.as_deref().unwrap_or(&l.message_id)
-                            && m.role == "assistant"
-                            && !m.blocks.is_empty()
-                    })
-                {
+                // A regenerate with nothing new to show yet: the answer it
+                // replaces, dimmed (rather than a "waiting" line for a
+                // moment).
+                if let Some(old) = self.replaced_answer_shown(l) {
                     return Some(RowItem {
                         key: l.message_id.clone(),
                         role: Role::Assistant,
@@ -6951,6 +6976,59 @@ mod tests {
             assert_eq!(item.blocks, vec![text_block("new")]);
             assert_eq!(item.version, Some((2, 2)), "the pager keeps its place");
         });
+    }
+
+    /// The pane lists what the rows show: while a regenerate's row still
+    /// draws the answer it replaces, that answer's page stays listed; the
+    /// new answer's pages take its place once the row draws the new one.
+    #[gpui_kit::test]
+    fn a_regenerate_keeps_the_old_pages_listed_while_the_row_shows_them(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(chat(
+            "c1",
+            vec![
+                message("u1", "user", "q"),
+                ChatMessageDto {
+                    blocks: vec![text_block("old")],
+                    artifacts: vec![page("<p>old</p>")],
+                    ..message("a1", "assistant", "old")
+                },
+            ],
+        ));
+        daemon.returns::<methods::TurnsRegenerate>(SendTurnAccepted {
+            chat_id: "c1".into(),
+            user_message_id: "u1".into(),
+            assistant_message_id: "a2".into(),
+        });
+        let (store, _) = open(&daemon, "c1", cx);
+        let listed = |cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| {
+                s.artifacts()
+                    .into_iter()
+                    .map(|a| (a.key, a.artifact.content))
+                    .collect::<Vec<_>>()
+            })
+        };
+        let old = vec![("a1".to_string(), "<p>old</p>".to_string())];
+        store.update(cx, |s, cx| s.regenerate("a1", None, cx));
+        cx.run_until_parked();
+        assert!(store.read_with(cx, |s, _| s.item(Row::Live).unwrap().stale));
+        assert_eq!(listed(cx), old);
+        store.update(cx, |s, cx| {
+            s.on_event(&turn_started("a2", &[]), cx);
+            s.on_event(&blocks("c1", "a2", vec![text_block("  ")]), cx);
+        });
+        assert_eq!(listed(cx), old, "the row still shows the old answer");
+        store.update(cx, |s, cx| {
+            s.on_event(
+                &with_artifacts(
+                    blocks("c1", "a2", vec![text_block("new")]),
+                    vec![page("<p>new</p>")],
+                ),
+                cx,
+            );
+        });
+        assert_eq!(listed(cx), [("a1".to_string(), "<p>new</p>".to_string())]);
     }
 
     #[test]
