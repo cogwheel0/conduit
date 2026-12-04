@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.93.0",
+  "protocolVersion": "1.95.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -16,7 +16,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.93.0",
+  "protocolVersion": "1.95.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -38,6 +38,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "webhooks": false,
     "memories": false,
     "codeInterpreter": false,
+    "codeExecution": false,
     "imageGeneration": false,
     "webSearch": false,
     "directConnections": false,
@@ -85,6 +86,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "webhooks": false,
   "memories": false,
   "codeInterpreter": false,
+  "codeExecution": false,
   "imageGeneration": false,
   "webSearch": false,
   "directConnections": false,
@@ -122,6 +124,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "webhooks": false,
   "memories": true,
   "codeInterpreter": false,
+  "codeExecution": true,
   "imageGeneration": true,
   "webSearch": true,
   "directConnections": false,
@@ -159,6 +162,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "webhooks": false,
   "memories": false,
   "codeInterpreter": false,
+  "codeExecution": false,
   "imageGeneration": false,
   "webSearch": false,
   "directConnections": false,
@@ -196,6 +200,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "webhooks": false,
   "memories": false,
   "codeInterpreter": false,
+  "codeExecution": false,
   "imageGeneration": false,
   "webSearch": false,
   "directConnections": false,
@@ -6243,7 +6248,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "undoLastTurn": false,
     "hermesWork": false,
     "hermesContext": false,
-    "continueResponse": false
+    "continueResponse": false,
+    "runCode": false
   },
   "temporary": false,
   "tasks": [
@@ -6360,6 +6366,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "webhooks": false,
     "memories": false,
     "codeInterpreter": false,
+    "codeExecution": false,
     "imageGeneration": false,
     "webSearch": false,
     "directConnections": false,
@@ -6403,6 +6410,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "webhooks": false,
     "memories": false,
     "codeInterpreter": false,
+    "codeExecution": false,
     "imageGeneration": false,
     "webSearch": false,
     "directConnections": false,
@@ -6447,6 +6455,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "webhooks": false,
     "memories": false,
     "codeInterpreter": false,
+    "codeExecution": false,
     "imageGeneration": false,
     "webSearch": false,
     "directConnections": false,
@@ -6491,6 +6500,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "webhooks": false,
     "memories": false,
     "codeInterpreter": false,
+    "codeExecution": false,
     "imageGeneration": false,
     "webSearch": false,
     "directConnections": false,
@@ -6614,7 +6624,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "undoLastTurn": false,
       "hermesWork": false,
       "hermesContext": false,
-      "continueResponse": false
+      "continueResponse": false,
+      "runCode": false
     },
     "temporary": false,
     "tasks": []
@@ -8337,7 +8348,34 @@ const Map<String, String> protocolGoldens = <String, String>{
   "undoLastTurn": true,
   "hermesWork": false,
   "hermesContext": false,
-  "continueResponse": true
+  "continueResponse": true,
+  "runCode": true
+}''',
+
+  'runCode': r'''
+{
+  "chatId": "chat-7c1f0b2a",
+  "code": "print(sum(range(4)))"
+}''',
+
+  'codeRunResult': r'''
+{
+  "stdout": "6",
+  "stderr": "Execution timed out.",
+  "result": "42",
+  "images": [
+    "iVBORw0KGgo="
+  ],
+  "truncated": true
+}''',
+
+  'codeRunResultEmpty': r'''
+{
+  "stdout": "",
+  "stderr": "",
+  "result": "",
+  "images": [],
+  "truncated": false
 }''',
 
   'chatAbilitiesHermes': r'''
@@ -8360,7 +8398,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "undoLastTurn": true,
   "hermesWork": true,
   "hermesContext": true,
-  "continueResponse": false
+  "continueResponse": false,
+  "runCode": false
 }''',
 
   'chatDetailHermes': r'''
@@ -8409,7 +8448,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "undoLastTurn": false,
     "hermesWork": false,
     "hermesContext": false,
-    "continueResponse": false
+    "continueResponse": false,
+    "runCode": false
   },
   "temporary": false,
   "tasks": [],
@@ -8466,7 +8506,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "undoLastTurn": false,
     "hermesWork": false,
     "hermesContext": false,
-    "continueResponse": false
+    "continueResponse": false,
+    "runCode": false
   },
   "temporary": false,
   "shareId": "b5c6d7e8-1f2a-4b3c-9d0e-6a7b8c9d0e1f",
@@ -8577,7 +8618,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "undoLastTurn": false,
     "hermesWork": false,
     "hermesContext": false,
-    "continueResponse": false
+    "continueResponse": false,
+    "runCode": false
   },
   "temporary": false,
   "tasks": [],
@@ -8700,7 +8742,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "undoLastTurn": false,
       "hermesWork": false,
       "hermesContext": false,
-      "continueResponse": false
+      "continueResponse": false,
+      "runCode": false
     },
     "temporary": false,
     "tasks": []
@@ -8795,7 +8838,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "undoLastTurn": false,
       "hermesWork": false,
       "hermesContext": false,
-      "continueResponse": false
+      "continueResponse": false,
+      "runCode": false
     },
     "temporary": false,
     "tasks": []

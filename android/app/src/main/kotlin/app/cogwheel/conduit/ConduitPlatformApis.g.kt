@@ -344,7 +344,9 @@ enum class PlatformKeyboardAttachmentActionKind(val raw: Int) {
 /** A native screen Flutter can open: one value per screen moved to native. */
 enum class PlatformNativeScreen(val raw: Int) {
   /** Debug builds only: proves the way in and out. */
-  PLACEHOLDER(0);
+  PLACEHOLDER(0),
+  /** The sidebar's archived chats, as a screen of their own. */
+  ARCHIVED_CHATS(1);
 
   companion object {
     fun ofRaw(raw: Int): PlatformNativeScreen? {
@@ -363,7 +365,12 @@ enum class PlatformNativeScreenExit(val raw: Int) {
   /** The person went back. */
   CLOSED(1),
   /** The person picked a chat for Flutter to open, named by `chatId`. */
-  OPEN_CHAT(2);
+  OPEN_CHAT(2),
+  /**
+   * The person asked to share the chat named by `chatId`: Flutter shows its
+   * share sheet for it.
+   */
+  SHARE_CHAT(3);
 
   companion object {
     fun ofRaw(raw: Int): PlatformNativeScreenExit? {
@@ -3979,8 +3986,9 @@ data class PlatformNativeScreenRequest (
 data class PlatformNativeScreenResult (
   val exit: PlatformNativeScreenExit,
   /**
-   * The chat to open, for [PlatformNativeScreenExit.openChat]: an id as the
-   * protocol's `chats.list` gives it.
+   * The chat to open, for [PlatformNativeScreenExit.openChat], or to share,
+   * for [PlatformNativeScreenExit.shareChat]: an id as the protocol's
+   * `chats.list` gives it.
    */
   val chatId: String? = null
 )
@@ -5978,6 +5986,11 @@ interface NativeScreenHostApi {
    * it is off screen.
    */
   fun present(request: PlatformNativeScreenRequest, callback: (Result<PlatformNativeScreenResult>) -> Unit)
+  /**
+   * Takes the screen shown away at once, if there is one: Flutter has gone
+   * somewhere else underneath. Its `present` then completes as closed.
+   */
+  fun dismiss()
 
   companion object {
     /** The codec used by NativeScreenHostApi. */
@@ -6003,6 +6016,22 @@ interface NativeScreenHostApi {
                 reply.reply(ConduitPlatformApisPigeonUtils.wrapResult(data))
               }
             }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeScreenHostApi.dismiss$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              api.dismiss()
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)

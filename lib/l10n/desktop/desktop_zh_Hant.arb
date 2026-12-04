@@ -2167,5 +2167,9 @@
   "desktopMenuHideSidePane": "隱藏側邊面板",
   "desktopOpenInWindow": "在視窗中打開",
   "desktopDetectArtifacts": "自動偵測成品",
-  "desktopDetectArtifactsDescription": "當回答寫出 HTML 頁面或 SVG 圖片時打開側邊面板。"
+  "desktopDetectArtifactsDescription": "當回答寫出 HTML 頁面或 SVG 圖片時打開側邊面板。",
+  "desktopRunCode": "執行",
+  "desktopRunCodeFailed": "無法執行此程式碼。",
+  "desktopRunCodeOutcomeUnknown": "連線已中斷，因此無法確定此程式碼是否已執行。",
+  "desktopRunCodeOutputCut": "部分輸出未顯示。"
 }

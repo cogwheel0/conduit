@@ -9978,5 +9978,9 @@
     "description": "Button that loads the preview of an SVG code block."
   },
   "hermesFilesOnlyInHermesChats": "Hermes przyjmuje pliki tylko we własnych czatach.",
-  "hermesFilesOnlyForHermesModels": "Pliki dodane dla Hermes trafiają tylko do Hermes. Wybierz model Hermes albo je usuń."
+  "hermesFilesOnlyForHermesModels": "Pliki dodane dla Hermes trafiają tylko do Hermes. Wybierz model Hermes albo je usuń.",
+  "labsTitle": "Laboratorium",
+  "labsArchivedChats": "Natywne zarchiwizowane czaty",
+  "labsFooter": "Wypróbuj natywne wersje niektórych ekranów. Mogą się zmienić lub zniknąć. Sesje Hermes mają własną listę Archiwum.",
+  "archivedChatsEmpty": "Brak zarchiwizowanych czatów"
 }

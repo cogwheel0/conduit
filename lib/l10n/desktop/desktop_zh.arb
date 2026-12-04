@@ -2167,5 +2167,9 @@
   "desktopMenuHideSidePane": "隐藏侧边面板",
   "desktopOpenInWindow": "在窗口中打开",
   "desktopDetectArtifacts": "自动检测工件",
-  "desktopDetectArtifactsDescription": "当回答写出 HTML 页面或 SVG 图片时打开侧边面板。"
+  "desktopDetectArtifactsDescription": "当回答写出 HTML 页面或 SVG 图片时打开侧边面板。",
+  "desktopRunCode": "运行",
+  "desktopRunCodeFailed": "无法运行此代码。",
+  "desktopRunCodeOutcomeUnknown": "连接已断开，因此无法确定此代码是否已运行。",
+  "desktopRunCodeOutputCut": "部分输出未显示。"
 }

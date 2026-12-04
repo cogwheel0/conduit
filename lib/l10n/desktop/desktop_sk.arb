@@ -2167,5 +2167,9 @@
   "desktopMenuHideSidePane": "Skryť vedľajší panel",
   "desktopOpenInWindow": "Otvoriť v okne",
   "desktopDetectArtifacts": "Automaticky rozpoznávať artefakty",
-  "desktopDetectArtifactsDescription": "Otvoriť vedľajší panel, keď odpoveď napíše stránku HTML alebo obrázok SVG."
+  "desktopDetectArtifactsDescription": "Otvoriť vedľajší panel, keď odpoveď napíše stránku HTML alebo obrázok SVG.",
+  "desktopRunCode": "Spustiť",
+  "desktopRunCodeFailed": "Tento kód sa nepodarilo spustiť.",
+  "desktopRunCodeOutcomeUnknown": "Spojenie sa prerušilo, takže nie je známe, či sa tento kód spustil.",
+  "desktopRunCodeOutputCut": "Časť výstupu nie je zobrazená."
 }

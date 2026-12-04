@@ -17,5 +17,6 @@
   "undoLastTurn": true,
   "hermesWork": true,
   "hermesContext": true,
-  "continueResponse": false
+  "continueResponse": false,
+  "runCode": false
 }

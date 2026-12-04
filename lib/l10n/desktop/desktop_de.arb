@@ -2167,5 +2167,9 @@
   "desktopMenuHideSidePane": "Seitenbereich ausblenden",
   "desktopOpenInWindow": "In Fenster öffnen",
   "desktopDetectArtifacts": "Artefakte automatisch erkennen",
-  "desktopDetectArtifactsDescription": "Den Seitenbereich öffnen, wenn eine Antwort eine HTML-Seite oder ein SVG-Bild schreibt."
+  "desktopDetectArtifactsDescription": "Den Seitenbereich öffnen, wenn eine Antwort eine HTML-Seite oder ein SVG-Bild schreibt.",
+  "desktopRunCode": "Ausführen",
+  "desktopRunCodeFailed": "Dieser Code konnte nicht ausgeführt werden.",
+  "desktopRunCodeOutcomeUnknown": "Die Verbindung wurde unterbrochen, daher ist nicht bekannt, ob dieser Code ausgeführt wurde.",
+  "desktopRunCodeOutputCut": "Ein Teil der Ausgabe wird nicht angezeigt."
 }

@@ -2167,5 +2167,9 @@
   "desktopMenuHideSidePane": "Nascondi pannello laterale",
   "desktopOpenInWindow": "Apri in una finestra",
   "desktopDetectArtifacts": "Rileva automaticamente gli artefatti",
-  "desktopDetectArtifactsDescription": "Apri il pannello laterale quando una risposta scrive una pagina HTML o un'immagine SVG."
+  "desktopDetectArtifactsDescription": "Apri il pannello laterale quando una risposta scrive una pagina HTML o un'immagine SVG.",
+  "desktopRunCode": "Esegui",
+  "desktopRunCodeFailed": "Impossibile eseguire questo codice.",
+  "desktopRunCodeOutcomeUnknown": "La connessione si è interrotta, quindi non si sa se questo codice è stato eseguito.",
+  "desktopRunCodeOutputCut": "Parte dell’output non è mostrata."
 }

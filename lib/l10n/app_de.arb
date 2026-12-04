@@ -5378,5 +5378,9 @@
     "description": "Button that loads the preview of an SVG code block."
   },
   "hermesFilesOnlyInHermesChats": "Hermes nimmt Dateien nur in seinen eigenen Chats an.",
-  "hermesFilesOnlyForHermesModels": "Für Hermes hinzugefügte Dateien gehen nur an Hermes. Wähle ein Hermes-Modell oder entferne sie."
+  "hermesFilesOnlyForHermesModels": "Für Hermes hinzugefügte Dateien gehen nur an Hermes. Wähle ein Hermes-Modell oder entferne sie.",
+  "labsTitle": "Labor",
+  "labsArchivedChats": "Native archivierte Chats",
+  "labsFooter": "Probiere native Versionen einiger Bildschirme aus. Sie können sich ändern oder wegfallen. Hermes-Sitzungen behalten ihre eigene Liste „Archiviert“.",
+  "archivedChatsEmpty": "Keine archivierten Chats"
 }

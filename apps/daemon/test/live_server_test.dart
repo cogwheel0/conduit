@@ -3430,10 +3430,13 @@ void main() {
             await utf8.decoder.bind(shown).join(),
             contains('About the Log'),
           );
+          // Open WebUI 0.13.5 serves its terminals as machines.
+          final machines = await runtime.container
+              .read(apiServiceProvider)!
+              .servesMachines();
+          final root = machines == true ? 'machines' : 'terminals';
           final style = await client.getUrl(
-            entry.replace(
-              path: '/api/v1/terminals/buildbox/proxy/5173/style.css',
-            ),
+            entry.replace(path: '/api/v1/$root/buildbox/proxy/5173/style.css'),
           );
           style.cookies.add(cookie);
           final css = await style.close();

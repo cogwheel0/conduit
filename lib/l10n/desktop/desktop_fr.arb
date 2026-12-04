@@ -2167,5 +2167,9 @@
   "desktopMenuHideSidePane": "Masquer le panneau latéral",
   "desktopOpenInWindow": "Ouvrir dans une fenêtre",
   "desktopDetectArtifacts": "Détecter automatiquement les artefacts",
-  "desktopDetectArtifactsDescription": "Ouvrir le panneau latéral quand une réponse écrit une page HTML ou une image SVG."
+  "desktopDetectArtifactsDescription": "Ouvrir le panneau latéral quand une réponse écrit une page HTML ou une image SVG.",
+  "desktopRunCode": "Exécuter",
+  "desktopRunCodeFailed": "Impossible d’exécuter ce code.",
+  "desktopRunCodeOutcomeUnknown": "La connexion a été perdue : on ne sait pas si ce code s’est exécuté.",
+  "desktopRunCodeOutputCut": "Une partie de la sortie n’est pas affichée."
 }

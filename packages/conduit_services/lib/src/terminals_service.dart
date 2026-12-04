@@ -779,7 +779,7 @@ final class PortPreview {
   final Map<String, String> _headers;
   final HttpClient _client;
 
-  /// The upstream's path prefix (`/api/v1/terminals/{id}/proxy/{port}`),
+  /// The upstream's path prefix (`{terminal}/proxy/{port}`),
   /// without its trailing slash.
   String get _prefix => _upstream.path.replaceFirst(RegExp(r'/+$'), '');
 

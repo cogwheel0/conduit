@@ -2167,5 +2167,9 @@
   "desktopMenuHideSidePane": "Ukryj panel boczny",
   "desktopOpenInWindow": "Otwórz w oknie",
   "desktopDetectArtifacts": "Automatycznie wykrywaj artefakty",
-  "desktopDetectArtifactsDescription": "Otwieraj panel boczny, gdy odpowiedź tworzy stronę HTML lub obraz SVG."
+  "desktopDetectArtifactsDescription": "Otwieraj panel boczny, gdy odpowiedź tworzy stronę HTML lub obraz SVG.",
+  "desktopRunCode": "Uruchom",
+  "desktopRunCodeFailed": "Nie udało się uruchomić tego kodu.",
+  "desktopRunCodeOutcomeUnknown": "Połączenie zostało przerwane, więc nie wiadomo, czy ten kod został uruchomiony.",
+  "desktopRunCodeOutputCut": "Część wyniku nie jest pokazana."
 }

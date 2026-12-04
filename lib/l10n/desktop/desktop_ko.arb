@@ -2167,5 +2167,9 @@
   "desktopMenuHideSidePane": "사이드 패널 숨기기",
   "desktopOpenInWindow": "윈도우에서 열기",
   "desktopDetectArtifacts": "아티팩트 자동 감지",
-  "desktopDetectArtifactsDescription": "답변이 HTML 페이지나 SVG 그림을 작성하면 사이드 패널을 엽니다."
+  "desktopDetectArtifactsDescription": "답변이 HTML 페이지나 SVG 그림을 작성하면 사이드 패널을 엽니다.",
+  "desktopRunCode": "실행",
+  "desktopRunCodeFailed": "이 코드를 실행할 수 없습니다.",
+  "desktopRunCodeOutcomeUnknown": "연결이 끊겨 이 코드가 실행되었는지 알 수 없습니다.",
+  "desktopRunCodeOutputCut": "출력의 일부가 표시되지 않습니다."
 }

@@ -15,10 +15,10 @@ CONDUIT_NATIVE_SCREENS = NO
 
 // Xcode links a Swift package product into the app in every configuration.
 // Without native screens the packages' objects (ios/ConduitProtocol,
-// ios/ConduitTheme, ios/ConduitStrings) are left out of the link, so no
-// package code is in the build. None of the packages has resources, so
+// ios/ConduitTheme, ios/ConduitStrings, ios/ConduitScreens) are left out of
+// the link, so no package code is in the build. None of the packages has resources, so
 // nothing of theirs is copied into the app either.
-_NATIVE_SCREENS_EXCLUDED_NO = ConduitProtocol.o ConduitTheme.o ConduitStrings.o
+_NATIVE_SCREENS_EXCLUDED_NO = ConduitProtocol.o ConduitTheme.o ConduitStrings.o ConduitScreens.o
 EXCLUDED_SOURCE_FILE_NAMES = $(inherited) $(_NATIVE_SCREENS_EXCLUDED_$(CONDUIT_NATIVE_SCREENS))
 _NATIVE_SCREENS_CONDITION_YES = CONDUIT_NATIVE_SCREENS
 SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(_NATIVE_SCREENS_CONDITION_$(CONDUIT_NATIVE_SCREENS))

@@ -2167,5 +2167,9 @@
   "desktopMenuHideSidePane": "Verberg zijpaneel",
   "desktopOpenInWindow": "Open in venster",
   "desktopDetectArtifacts": "Artefacten automatisch detecteren",
-  "desktopDetectArtifactsDescription": "Open het zijpaneel wanneer een antwoord een HTML-pagina of een SVG-afbeelding schrijft."
+  "desktopDetectArtifactsDescription": "Open het zijpaneel wanneer een antwoord een HTML-pagina of een SVG-afbeelding schrijft.",
+  "desktopRunCode": "Uitvoeren",
+  "desktopRunCodeFailed": "Deze code kon niet worden uitgevoerd.",
+  "desktopRunCodeOutcomeUnknown": "De verbinding is verbroken, dus het is niet bekend of deze code is uitgevoerd.",
+  "desktopRunCodeOutputCut": "Een deel van de uitvoer wordt niet getoond."
 }

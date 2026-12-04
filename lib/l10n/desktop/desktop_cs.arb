@@ -2167,5 +2167,9 @@
   "desktopMenuHideSidePane": "Skrýt boční panel",
   "desktopOpenInWindow": "Otevřít v okně",
   "desktopDetectArtifacts": "Automaticky rozpoznávat artefakty",
-  "desktopDetectArtifactsDescription": "Otevřít boční panel, když odpověď napíše stránku HTML nebo obrázek SVG."
+  "desktopDetectArtifactsDescription": "Otevřít boční panel, když odpověď napíše stránku HTML nebo obrázek SVG.",
+  "desktopRunCode": "Spustit",
+  "desktopRunCodeFailed": "Tento kód se nepodařilo spustit.",
+  "desktopRunCodeOutcomeUnknown": "Spojení se přerušilo, takže není známo, zda se tento kód spustil.",
+  "desktopRunCodeOutputCut": "Část výstupu není zobrazena."
 }

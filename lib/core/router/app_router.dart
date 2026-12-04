@@ -1,12 +1,15 @@
 import 'dart:async';
 
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
+    show kNativeScreensBuilt;
 import 'package:flutter/foundation.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../platform/native_screens.dart' show NativeScreens;
 import '../../shared/services/navigation_service.dart';
 
 import 'package:conduit_core/services/performance_profiler.dart';
@@ -723,6 +726,9 @@ final goRouterProvider = Provider<GoRouter>((ref) {
   );
 
   NavigationService.attachRouter(router);
+  if (kNativeScreensBuilt) {
+    NativeScreens.instance.followRoutes(router.routeInformationProvider);
+  }
   return router;
 });
 

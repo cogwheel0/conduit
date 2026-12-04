@@ -5378,5 +5378,9 @@
     "description": "Button that loads the preview of an SVG code block."
   },
   "hermesFilesOnlyInHermesChats": "Hermes 只在它自己的聊天中接受文件。",
-  "hermesFilesOnlyForHermesModels": "为 Hermes 添加的文件只会发送给 Hermes。请选择 Hermes 模型，或移除这些文件。"
+  "hermesFilesOnlyForHermesModels": "为 Hermes 添加的文件只会发送给 Hermes。请选择 Hermes 模型，或移除这些文件。",
+  "labsTitle": "实验室",
+  "labsArchivedChats": "原生已存档聊天",
+  "labsFooter": "试用部分界面的原生版本。它们可能会更改或移除。Hermes 会话有自己的“已存档”列表。",
+  "archivedChatsEmpty": "没有已存档的聊天"
 }

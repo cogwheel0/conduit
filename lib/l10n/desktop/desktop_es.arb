@@ -2167,5 +2167,9 @@
   "desktopMenuHideSidePane": "Ocultar panel lateral",
   "desktopOpenInWindow": "Abrir en ventana",
   "desktopDetectArtifacts": "Detectar artefactos automáticamente",
-  "desktopDetectArtifactsDescription": "Abrir el panel lateral cuando una respuesta escribe una página HTML o una imagen SVG."
+  "desktopDetectArtifactsDescription": "Abrir el panel lateral cuando una respuesta escribe una página HTML o una imagen SVG.",
+  "desktopRunCode": "Ejecutar",
+  "desktopRunCodeFailed": "No se pudo ejecutar este código.",
+  "desktopRunCodeOutcomeUnknown": "Se perdió la conexión, así que no se sabe si este código se ejecutó.",
+  "desktopRunCodeOutputCut": "Parte de la salida no se muestra."
 }

@@ -3,19 +3,20 @@
 # what it writes. Renaming or removing a listed key in the ARB files fails
 # that run, and CI.
 
-# Archived chats: the sidebar's Archived section
-# (lib/features/navigation/widgets/chats_drawer.dart).
+# Archived chats: the screen and its rows
+# (ios/ConduitScreens, standing for the sidebar's Archived section in
+# lib/features/navigation/widgets/chats_drawer.dart).
 archived
-workspaceLoadMore
+archivedChatsEmpty
 failedToLoadChats
-hermesArchivedLoadError
 retry
+untitled
 onDevice
+chatUnreadState
 chatWaitingForApproval
+chatComparisonSlotResponding
 
-# Archived chats: search (lib/features/navigation/widgets/sidebar_page.dart).
-searchConversations
-close
+# The debug placeholder screen (ios/Runner/NativePlaceholderScreen.swift).
 noResults
 
 # Archived chats: a row's menu
@@ -29,6 +30,8 @@ generateTitle
 markAsUnread
 libreChatDuplicateChat
 move
+newFolder
+noFolder
 delete
 
 # Archived chats: the menu's dialogs and the errors they show. The move and
@@ -37,6 +40,8 @@ deleteChatTitle
 deleteChatMessage
 renameChat
 enterChatName
+folderName
+create
 save
 cancel
 errorMessage
@@ -47,6 +52,7 @@ failedToDeleteChat
 failedToRenameChat
 failedToMarkChatUnread
 failedToMoveChat
+failedToCreateFolder
 libreChatCopyFailed
 generateTitleNone
 generateTitleFailed
