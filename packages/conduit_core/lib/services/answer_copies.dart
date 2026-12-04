@@ -65,6 +65,13 @@ String storedAnswerShows(String content, List<Map<String, dynamic>>? output) =>
     ? content
     : renderStructuredOutputBlocks(parseOpenWebUIStructuredOutput(output));
 
+/// Whether [shown] holds more text than [other], each as a copy of one
+/// answer shows it ([storedAnswerShows]), its reasoning and tool blocks left
+/// out, which two renders of one answer write differently.
+bool showsMoreTextThan(String shown, String other) =>
+    comparableAssistantBody(shown).length >
+    comparableAssistantBody(other).length;
+
 /// Whether a stored copy of an answer ([content], [output]) shows more when
 /// read again than another ([otherContent], [otherOutput]), by
 /// [answerHoldsMoreThan]: each copy's output rendered with its text, so its

@@ -228,8 +228,12 @@ void main() {
     service.debugHandleChatEvent(<String, dynamic>{
       'data': <String, dynamic>{'type': 'terminals:changed'},
     });
+    // Open WebUI 0.13.5 renamed it.
+    service.debugHandleChatEvent(<String, dynamic>{
+      'data': <String, dynamic>{'type': 'machines:changed'},
+    });
 
-    check(changes).equals(1);
+    check(changes).equals(2);
     check(delivered).equals(0);
   });
 

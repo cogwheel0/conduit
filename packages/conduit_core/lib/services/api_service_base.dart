@@ -136,6 +136,9 @@ abstract class _ApiServiceBase {
   // Whether the server holds messages sent under a running reply, and reads
   // `regeneration_message_id`: null until its version says.
   bool? _holdsMessages;
+  // Whether the server serves its terminals at `/api/v1/machines`: null until
+  // its version says.
+  bool? _servesMachines;
   // Whether `/api/config` has answered with a version that can be told, and
   // the read of it a request is waiting on.
   bool _serverVersionRead = false;
@@ -1285,6 +1288,13 @@ abstract class _ApiServiceBase {
   /// once share one read, and wait at most 5 seconds: one that fails, takes
   /// longer, or finds no version that can be told leaves the version unknown,
   /// and a later request reads it again.
+  /// Whether the server serves its own terminals at `/api/v1/machines`
+  /// (Open WebUI 0.13.5 and later), or null when its version cannot be told.
+  Future<bool?> servesMachines() async {
+    await _readServerVersionIfUnknown();
+    return _servesMachines;
+  }
+
   Future<void> _readServerVersionIfUnknown() async {
     if (_serverVersionRead) return;
     final reading = _serverVersionReading ??= () async {
@@ -1330,6 +1340,11 @@ abstract class _ApiServiceBase {
       _holdsMessages = holdsMessages;
       _serverVersionRead = true;
     }
+    final servesMachines = ServerVersionCompat.knownAtLeast(
+      rawVersion?.toString(),
+      ServerVersionCompat.machinesVersion,
+    );
+    if (servesMachines != null) _servesMachines = servesMachines;
   }
 
   _ChatRequestMetadataFormat? _inferChatRequestMetadataFormatFromVersion(

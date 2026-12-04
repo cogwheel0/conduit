@@ -59,7 +59,10 @@ class Automation {
   String get rrule => _string(data['rrule']) ?? '';
 
   /// The terminal server configuration, verbatim, or null when none is set.
-  Map<String, dynamic>? get terminal => _map(data['terminal']);
+  /// Open WebUI 0.13.5 keeps it as `machine`; a task last saved before then
+  /// still has `terminal`.
+  Map<String, dynamic>? get terminal =>
+      _map(data['machine']) ?? _map(data['terminal']);
 
   AutomationTarget get target => AutomationTarget.fromJson(data['target']);
 

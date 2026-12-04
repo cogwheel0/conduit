@@ -2338,6 +2338,32 @@ void main() {
       check(isConversationUnread(await pulled())).isFalse();
     });
 
+    test('a cut-off answer that holds more than the output stored on the '
+        'server clears that output by name', () async {
+      // Open WebUI 0.13.5 keeps a stored field an update leaves out, and
+      // shows an output's text over the content.
+      await seed(
+        stored: 'Gales',
+        output: [
+          {
+            'type': 'message',
+            'role': 'assistant',
+            'content': [
+              {'type': 'output_text', 'text': 'Gales'},
+            ],
+          },
+        ],
+      );
+      await settleCutOff();
+
+      await push.pushUpdateChat(chatId);
+
+      check(onServer('a1'))
+        ..has((it) => it['content'], 'content').equals(kept)
+        ..has((it) => it.containsKey('output'), 'sends output').isTrue()
+        ..has((it) => it['output'], 'output').isNull();
+    });
+
     test('a cut-off answer whose unfinished copy on the server holds more '
         'text is finished with the server\'s text and the error here; that '
         'text was never shown here, so the chat goes unread', () async {
