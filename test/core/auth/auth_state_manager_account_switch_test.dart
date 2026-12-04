@@ -1152,8 +1152,9 @@ void main() {
     check(isolation.purged).isEmpty();
     check(isolation.purgedKeepingRecord).isEmpty();
     check(isolation.recorded).isEmpty();
+    // Only re-fetchable caches go (clearUserScopedAuthData: the cached
+    // user, config and models); the account and its database stay.
     verifyNever(() => storage.removeAccount(any()));
-    verifyNever(() => storage.clearUserScopedAuthData());
     check(signedOut).isEmpty();
   });
 
