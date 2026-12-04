@@ -271,7 +271,7 @@ void main() {
   });
 
   test('new recovery codes, a new authenticator and Sign In Again end the '
-      'session keeping everything stored for the account', () async {
+      'session as the server ends one, never by logging out', () async {
     owui.answer('POST', '/api/v1/auths/mfa/recovery/codes', 200, {
       'recovery_codes': _codes,
     });
@@ -283,7 +283,7 @@ void main() {
     owui.answer('POST', '/api/v1/auths/mfa/enroll/confirm', 200, {
       'recovery_codes': _codes,
     });
-    final kept = {...manager.stored};
+    var ended = 0;
     for (final change in <Future<Object?> Function()>[
       () => profile.regenerateTwoStep(_typed),
       () async {
@@ -293,10 +293,12 @@ void main() {
       () => profile.signInAgain(_mine),
     ]) {
       await change();
+      check(manager.ended).equals(++ended);
       check((await auth.status()).isAuthenticated).isFalse();
       manager.signBackIn();
-      check(manager.stored).deepEquals(kept);
     }
+    // What the server-ended path keeps is core's to prove, against the
+    // real store; here, only that it is the path taken.
     check(manager.loggedOut).equals(0);
   });
 
@@ -380,18 +382,115 @@ void main() {
     check(owui.asked).contains('GET /api/v1/auths/');
   });
 
+  test('a two-step status the server would not give is told, so the window '
+      'offers Try Again; a session that cannot manage it shows none', () async {
+    owui.answer('GET', '/api/v1/auths/api_key', 404, {'detail': 'none'});
+    owui.answer('GET', '/api/v1/auths/mfa/status', 503, {'detail': 'x'});
+    await refused(profile.security(), ConduitErrorCodes.serverError);
+    owui.answer('GET', '/api/v1/auths/mfa/status', 403, {
+      'detail': 'A human session is required.',
+    });
+    check((await profile.security()).twoStep).isNull();
+    owui.answer('GET', '/api/v1/auths/mfa/status', 401, {
+      'detail': 'Session expired. Please sign in again.',
+    });
+    await refused(profile.security(), ConduitErrorCodes.sessionExpired);
+  });
+
+  test("Cancel ends the replacement of the account it names, even once "
+      'another account is in use', () async {
+    owui.answer('POST', '/api/v1/auths/mfa/replace', 200, {
+      'next_step': 'enroll',
+      'challenge_token': 'replace-challenge',
+      'expires_in': 300,
+    });
+    owui.answer('POST', '/api/v1/auths/mfa/enroll/start', 200, {
+      'manual_key': _setupKey,
+      'qr_code': '',
+    });
+    await profile.replaceTwoStep(_typed);
+    // Cancel for another account leaves this one's replacement alone.
+    profile.cancelTwoStep(const AccountChangeRef(accountId: 'account-blake'));
+    check((await profile.twoStepSetup()).manualKey).equals(_setupKey);
+    // Another account's client is in use when this one's Cancel arrives.
+    final mine = api;
+    api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'account-blake',
+        name: 'Other',
+        url: 'https://other.example.test',
+      ),
+      workerManager: WorkerManager(),
+    );
+    container.invalidate(apiServiceProvider);
+    profile.cancelTwoStep(_mine);
+    api = mine;
+    container.invalidate(apiServiceProvider);
+    await refused(profile.twoStepSetup(), ConduitErrorCodes.twoStepExpired);
+  });
+
+  test(
+    'a blank code for new recovery codes leaves a replacement under way',
+    () async {
+      owui.answer('POST', '/api/v1/auths/mfa/replace', 200, {
+        'next_step': 'enroll',
+        'challenge_token': 'replace-challenge',
+        'expires_in': 300,
+      });
+      owui.answer('POST', '/api/v1/auths/mfa/enroll/start', 200, {
+        'manual_key': _setupKey,
+        'qr_code': '',
+      });
+      await profile.replaceTwoStep(_typed);
+      await refused(
+        profile.regenerateTwoStep(
+          const AccountTwoStepCode(accountId: 'account-robin', code: ' '),
+        ),
+        ConduitErrorCodes.twoStepInvalidCode,
+      );
+      check((await profile.twoStepSetup()).manualKey).equals(_setupKey);
+    },
+  );
+
+  test('codes handed over after the session ends never replace a sign-in '
+      'begun meanwhile', () async {
+    owui.answer('POST', '/api/v1/auths/mfa/recovery/codes', 200, {
+      'recovery_codes': _codes,
+    });
+    manager.ending = Completer<void>();
+    final making = profile.regenerateTwoStep(_typed);
+    await manager.endingAsked.future;
+    // The user signs in again while the session is still ending.
+    unawaited(
+      auth.loginWithPassword(
+        const PasswordLogin(username: 'robin', password: 'tide-tables'),
+      ),
+    );
+    manager.ending!.complete();
+    await making;
+    check((await auth.status()).twoStep).isNull();
+  });
+
   test(
     'no key, setup key, code or recovery code reaches a log or an error',
     () async {
       final errors = <String>[];
+      final outcomes = <String>[];
       Future<void> attempt(Future<Object?> Function() call) async {
         try {
           await call();
+          outcomes.add('ok');
         } on RpcError catch (error) {
+          outcomes.add(error.code);
           errors.add('$error ${error.debugMessage}');
         }
       }
 
+      owui.answer('GET', '/api/v1/auths/mfa/status', 200, {
+        'enabled': true,
+        'required': true,
+        'recovery_codes_remaining': 2,
+      });
       owui.answer('GET', '/api/v1/auths/api_key', 200, {'api_key': _key});
       owui.answer('POST', '/api/v1/auths/api_key', 200, {'api_key': _key});
       owui.answer('POST', '/api/v1/auths/mfa/replace', 200, {
@@ -420,8 +519,20 @@ void main() {
       await attempt(() => profile.regenerateTwoStep(_typed));
       await attempt(auth.status);
 
+      // Each step went the way it should, setup handing over its key and
+      // the codes reaching the sign-in, before the records are read.
+      check(outcomes).deepEquals([
+        'ok',
+        'ok',
+        'ok',
+        'ok',
+        'ok',
+        ConduitErrorCodes.twoStepInvalidCode,
+        ConduitErrorCodes.connectionFailed,
+        'ok',
+        'ok',
+      ]);
       check(records.lines).isNotEmpty();
-      check(errors).isNotEmpty();
       for (final secret in [_key, _setupKey, _code, ..._codes]) {
         check(records.lines).every((it) => it.not((it) => it.contains(secret)));
         check(errors).every((it) => it.not((it) => it.contains(secret)));
@@ -447,15 +558,11 @@ final class _Records implements LogSink {
   }) => lines.add('$level $scope $message $error $stackTrace');
 }
 
-/// The core's manager, signed in, keeping what the core keeps: its plain
-/// [logout] purges the account's stored data (`purgeAccount`), a session
-/// the server ended ([onTokenInvalidated]) only loses its token.
+/// The core's manager, signed in, counting how sessions end: a plain
+/// [logout], or a session the server ended ([onTokenInvalidated]).
 final class _Manager extends AuthStateManager {
   var ended = 0;
   var loggedOut = 0;
-
-  /// The account's drafts, unsynced notes and unsent changes.
-  final stored = <String>{'draft', 'unsynced note', 'unsent change'};
 
   @override
   Future<AuthState> build() async =>
@@ -464,15 +571,30 @@ final class _Manager extends AuthStateManager {
   @override
   Future<void> logout() async {
     loggedOut++;
-    stored.clear();
     state = const AsyncData(AuthState(status: AuthStatus.unauthenticated));
   }
+
+  /// Holds [onTokenInvalidated] until completed; [endingAsked] completes
+  /// as it starts.
+  Completer<void>? ending;
+  final endingAsked = Completer<void>();
 
   @override
   Future<void> onTokenInvalidated() async {
     ended++;
     state = const AsyncData(AuthState(status: AuthStatus.tokenExpired));
+    if (!endingAsked.isCompleted) endingAsked.complete();
+    await ending?.future;
   }
+
+  @override
+  Future<bool> login(
+    String username,
+    String password, {
+    bool rememberCredentials = false,
+    bool showLoading = true,
+    bool publishErrors = true,
+  }) async => false;
 
   /// Signs back in to the same account.
   void signBackIn() => state = const AsyncData(

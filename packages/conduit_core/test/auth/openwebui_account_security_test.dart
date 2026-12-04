@@ -107,6 +107,16 @@ void main() {
       },
     );
 
+    test('an answer without a key this app can read is a failure, not '
+        '"no key"', () async {
+      server.answer('GET', '/api/v1/auths/api_key', 200, '<html>proxy</html>');
+      await check(api.getApiKey()).throws<OpenWebUiAccountSecurityException>(
+        (e) => e
+            .has((e) => e.failure, 'failure')
+            .equals(OpenWebUiAccountSecurityFailure.failed),
+      );
+    });
+
     test('a key made whose answer was lost is not known to be made', () async {
       server.lose('POST', '/api/v1/auths/api_key');
       await check(api.createApiKey()).throws<OpenWebUiAccountSecurityException>(

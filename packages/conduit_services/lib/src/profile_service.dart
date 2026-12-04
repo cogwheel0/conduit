@@ -533,9 +533,26 @@ final class ProfileService {
         required: status.required,
         recoveryCodesRemaining: status.recoveryCodesRemaining,
       );
-    } on OpenWebUiTwoStepException {
-      // An API-key session, or a server that cannot say: nothing shown.
-      twoStep = null;
+    } on OpenWebUiTwoStepException catch (error) {
+      _stillIn(session, api);
+      switch (error.failure) {
+        // A session that cannot manage two-step verification (Open WebUI
+        // refuses one signed in with an API key: "A human session is
+        // required."): nothing to show.
+        case OpenWebUiTwoStepFailure.expired:
+          twoStep = null;
+        // The session itself was refused.
+        case OpenWebUiTwoStepFailure.reauthenticationRequired ||
+            OpenWebUiTwoStepFailure.invalidCode:
+          throw await _apiKeyError(
+            OpenWebUiAccountSecurityFailure.sessionExpired,
+            api,
+          );
+        // Not read: told, so the window offers Try Again rather than
+        // hiding the section.
+        case _:
+          throw const RpcError(code: ConduitErrorCodes.serverError);
+      }
     }
     _stillIn(session, api);
     return AccountSecurityDto(
@@ -665,11 +682,11 @@ final class ProfileService {
   Future<OkResult> replaceTwoStep(AccountTwoStepCode params) async {
     final session = _session();
     final api = _apiFor(params.accountId);
-    _replacement = null;
-    final ticket = ++_replacements;
     if (params.code.trim().isEmpty) {
       throw const RpcError(code: ConduitErrorCodes.twoStepInvalidCode);
     }
+    _replacement = null;
+    final ticket = ++_replacements;
     final OpenWebUiTwoStepChallenge challenge;
     try {
       challenge = await api.startTwoStepReplacement(
@@ -765,9 +782,13 @@ final class ProfileService {
   /// `profile.twoStep.cancel`: abandons a replacement, started or still
   /// starting, for [ref]'s account.
   OkResult cancelTwoStep(AccountChangeRef ref) {
+    // The replacement held for [ref]'s account goes, even once another
+    // account is in use; one another account started is left alone.
+    if (_replacement?.api.serverConfig.id == ref.accountId) {
+      _replacement = null;
+    }
     final api = _container.read(apiServiceProvider);
     if (api == null || api.serverConfig.id == ref.accountId) {
-      _replacement = null;
       _replacements++;
     }
     return const OkResult(ok: true);
@@ -779,11 +800,11 @@ final class ProfileService {
   Future<OkResult> regenerateTwoStep(AccountTwoStepCode params) async {
     final session = _session();
     final api = _apiFor(params.accountId);
-    _replacement = null;
-    _replacements++;
     if (params.code.trim().isEmpty) {
       throw const RpcError(code: ConduitErrorCodes.twoStepInvalidCode);
     }
+    _replacement = null;
+    _replacements++;
     final List<String> codes;
     try {
       codes = await api.regenerateTwoStepRecoveryCodes(

@@ -474,11 +474,16 @@ mixin _AuthApi on _ApiServiceBase {
   // The account's API key (`/api/v1/auths/api_key`). The key is never
   // logged: only the request and its status.
 
-  /// The account's API key, or null when it has none.
+  /// The account's API key, or null when it has none (the server answers
+  /// 404). An answer without a key this app can read is a failure, never
+  /// "no key".
   Future<String?> getApiKey() async {
     try {
       final response = await _dio.get('/api/v1/auths/api_key');
-      return _apiKeyFrom(response.data);
+      return _apiKeyFrom(response.data) ??
+          (throw const OpenWebUiAccountSecurityException(
+            OpenWebUiAccountSecurityFailure.failed,
+          ));
     } on DioException catch (e) {
       if (e.response?.statusCode == 404) return null;
       throw _apiKeyError('get', e, changes: false);

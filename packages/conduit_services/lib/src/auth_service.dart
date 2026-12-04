@@ -125,10 +125,15 @@ final class AuthService {
 
   /// Runs a sign-in. A second step is not a failure: the snapshot carries
   /// it for the window to ask for the code. A failure leaves as a code.
+  /// Moves on with every sign-in begun here: what a Settings change hands
+  /// to the sign-in after its session ends never replaces a newer one's.
+  int _signIns = 0;
+
   Future<AuthSnapshot> _signIn(
     Future<bool> Function() run, {
     String account = '',
   }) async {
+    _signIns++;
     _twoStep = null;
     // The server a second step belongs to, once it has settled: during
     // startup it is still being read, and a step filed under none would be
@@ -260,8 +265,14 @@ final class AuthService {
     required String account,
   }) async {
     final serverId = _container.read(activeServerProvider).asData?.value?.id;
+    final signIns = _signIns;
+    final before = _twoStep;
     await _manager.onTokenInvalidated();
-    if (codes.isEmpty) return;
+    // A sign-in begun, or a step it asked for, while the session ended is
+    // the newer one: the codes do not replace it.
+    if (codes.isEmpty || signIns != _signIns || !identical(_twoStep, before)) {
+      return;
+    }
     _twoStep = _PendingTwoStep(
       serverId: serverId,
       account: account,
