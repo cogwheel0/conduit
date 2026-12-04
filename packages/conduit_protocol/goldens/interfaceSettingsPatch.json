@@ -2,6 +2,7 @@
   "autoTags": false,
   "multiModelTabs": true,
   "chatDirection": "leftToRight",
+  "detectArtifacts": false,
   "setImageCompressionSize": true,
   "imageCompressionWidth": 800
 }

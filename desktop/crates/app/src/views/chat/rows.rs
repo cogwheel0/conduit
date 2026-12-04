@@ -608,6 +608,37 @@ pub(super) fn take_copy_turn(cx: &mut App) -> u64 {
 /// `<$id|Plain English>`) shown as their names (`@Riley`, `$Plain English`),
 /// as conduit_markdown's `MentionInlineSyntax` shows the `@` ones on the
 /// phone.
+/// What a row hands its text views ([`super::markdown::chat_text`]), as
+/// `(key, markdown)`: the key the code blocks in it carry (and Preview is
+/// given) and the text they are parsed from. An answer's blocks (text,
+/// reasoning, alerts, outputs, details) and its merged response go by the
+/// row's key, a comparison column's blocks by that column's answer, and
+/// your message (Render Markdown in Your Messages) by `user-` and the key.
+pub fn drawn_texts(item: &RowItem) -> Vec<(String, String)> {
+    let fields = |blocks: &[conduit_protocol::MessageBlockDto],
+                  key: &str,
+                  out: &mut Vec<(String, String)>| {
+        for b in blocks {
+            for text in [&b.markdown, &b.body, &b.output].into_iter().flatten() {
+                out.push((key.to_string(), text.clone()));
+            }
+        }
+    };
+    let mut out = vec![];
+    if item.role == crate::stores::chat::Role::User {
+        out.push((format!("user-{}", item.key), shown_mentions(&item.text)));
+        return out;
+    }
+    fields(&item.blocks, &item.key, &mut out);
+    if let Some(merged) = &item.merged {
+        out.push((item.key.clone(), merged.clone()));
+    }
+    for column in &item.columns {
+        fields(&column.blocks, &column.answer_id, &mut out);
+    }
+    out
+}
+
 pub fn shown_mentions(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;

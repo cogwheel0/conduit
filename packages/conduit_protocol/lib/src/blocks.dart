@@ -133,6 +133,31 @@ abstract class EmbedDto with _$EmbedDto {
       _$EmbedDtoFromJson(json);
 }
 
+/// What an [ArtifactDto] is.
+enum ArtifactKindDto {
+  /// A page made from the answer's HTML, CSS and JavaScript.
+  html,
+
+  /// An SVG picture.
+  svg,
+}
+
+/// One of an answer's artifacts: a page the side pane shows, made by Open
+/// WebUI's rule (`answerArtifacts` in `conduit_markdown`), in the order the
+/// web's Artifacts panel lists them.
+@freezed
+abstract class ArtifactDto with _$ArtifactDto {
+  const factory ArtifactDto({
+    required ArtifactKindDto kind,
+
+    /// [ArtifactKindDto.html]: the whole document. [ArtifactKindDto.svg]: the SVG.
+    required String content,
+  }) = _ArtifactDto;
+
+  factory ArtifactDto.fromJson(Map<String, dynamic> json) =>
+      _$ArtifactDtoFromJson(json);
+}
+
 /// What a reasoning block's header reads.
 enum ReasoningTitle {
   /// "Thinking…": not done yet.

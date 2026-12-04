@@ -15,6 +15,12 @@
       "markdown": "The outbox"
     }
   ],
+  "artifacts": [
+    {
+      "kind": "svg",
+      "content": "<svg></svg>"
+    }
+  ],
   "tasks": [
     {
       "id": "1",

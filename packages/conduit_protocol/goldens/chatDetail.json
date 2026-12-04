@@ -33,6 +33,7 @@
       "sources": [],
       "files": [],
       "blocks": [],
+      "artifacts": [],
       "retryWithoutEffort": false,
       "comparison": [],
       "mergeableIds": [],
@@ -43,6 +44,7 @@
   "readOnly": true,
   "abilities": {
     "fork": false,
+    "openWebUi": false,
     "export": false,
     "exportJsonOnly": false,
     "rollback": false,

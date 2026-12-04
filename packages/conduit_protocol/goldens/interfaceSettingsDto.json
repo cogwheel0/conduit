@@ -13,6 +13,7 @@
   "renderMarkdownInUserMessages": true,
   "collapseCodeBlocks": false,
   "expandDetails": false,
+  "detectArtifacts": false,
   "copyFormatted": false,
   "responseAutoCopy": false,
   "largeTextAsFile": false,

@@ -429,6 +429,36 @@ pub fn open_code_preview(lang: &str, code: &str, window: &mut Window, cx: &mut A
     open_preview_titled(lang, code, subtitle, cx);
 }
 
+/// Preview on a block of row `key` (`message`): in the main window on the
+/// Mac, the side pane opens on the artifact holding it; elsewhere (Quick
+/// Ask, a window of its own, a main window too narrow for the pane, Windows
+/// and Linux) [`open_code_preview`].
+pub fn open_block_preview(
+    message: &str,
+    lang: &str,
+    code: &str,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    #[cfg(target_os = "macos")]
+    {
+        let state = cx.try_global::<crate::AppState>();
+        let main = state.and_then(|s| s.main_window.zip(s.main_view.clone()));
+        // A window too narrow for the pane beside the chat: a Preview
+        // window, as before, so Preview always shows something.
+        if let Some((handle, view)) = main
+            && handle == window.window_handle()
+            && view.read(cx).side_pane_fits(window, cx)
+        {
+            let pane = view.read(cx).side_pane.clone();
+            pane.update(cx, |p, cx| p.show_block(message, lang, code, cx));
+            return;
+        }
+    }
+    let _ = message;
+    open_code_preview(lang, code, window, cx)
+}
+
 /// The main window's open chat's title, if it has one.
 fn open_chat_title(cx: &App) -> Option<String> {
     let state = cx.try_global::<crate::AppState>()?;
@@ -481,8 +511,20 @@ pub fn open_preview_titled(
     subtitle: Option<String>,
     cx: &mut App,
 ) -> Option<gpui_kit::AnyWindowHandle> {
-    let kind = preview_kind(lang)?;
     let theme = PreviewTheme::from_theme(conduit_components::ActiveConduitTheme::conduit(cx));
+    open_preview_themed(lang, code, subtitle, theme, cx)
+}
+
+/// [`open_preview_titled`] in the colours of `theme` (the side pane's,
+/// when it moves its page to a window).
+pub fn open_preview_themed(
+    lang: &str,
+    code: &str,
+    subtitle: Option<String>,
+    theme: PreviewTheme,
+    cx: &mut App,
+) -> Option<gpui_kit::AnyWindowHandle> {
+    let kind = preview_kind(lang)?;
     let html = preview_document(kind, code, &theme);
     let l10n = crate::l10n::ActiveL10n::l10n(cx);
     let title = match kind {
@@ -504,11 +546,162 @@ pub fn open_preview_titled(
             cx,
         )
     }
+    // No web view off the Mac yet: the same sandboxed page opens in the
+    // default browser, as the Preview window's Open in Browser does.
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (title, subtitle, html, theme, cx);
+        let _ = (subtitle, theme);
+        open_in_browser(&title, &html, cx);
         None
     }
+}
+
+/// The folder Open in Browser writes its pages to: `Previews` in this
+/// app's own data folder (`exports` without the app's state, in tests).
+fn exports_dir(cx: &App) -> std::path::PathBuf {
+    cx.try_global::<crate::AppState>()
+        .map(|s| s.paths.user_data.join("Previews"))
+        .unwrap_or_else(|| std::env::temp_dir().join("conduit-previews-exports"))
+}
+
+/// This run of the app, as its pages are named: its process and the moment
+/// it started, so a later run that gets the same process id never takes
+/// this one's names, and launch cleanup tells this run's pages from earlier
+/// ones'.
+fn run_id() -> &'static str {
+    static RUN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    RUN.get_or_init(|| {
+        let started = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        format!("{}x{started}", std::process::id())
+    })
+}
+
+/// Open in Browser: the sandboxed, network-less page `html`, written to
+/// [`exports_dir`] (readable by this user only) for the default browser to
+/// open. A page that can't be written says so; false then.
+pub fn open_in_browser(title: &str, html: &str, cx: &mut App) -> bool {
+    // One file per export: two pages with the same title never write over
+    // each other.
+    static EXPORTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = EXPORTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let name = format!("{}-{n}-{}", run_id(), save_name(PreviewKind::Html, title));
+    match write_export(&exports_dir(cx), &name, html.as_bytes()) {
+        Ok(path) => {
+            cx.open_with_system(&path);
+            true
+        }
+        Err(e) => {
+            log::warn!("preview: open in browser: {e}");
+            let said = crate::l10n::ActiveL10n::l10n(cx).desktop_embed_load_failed();
+            if let Some(toasts) = cx
+                .try_global::<crate::AppState>()
+                .map(|s| s.stores.toasts.clone())
+            {
+                toasts.update(cx, |t, cx| {
+                    t.show(conduit_protocol::NoticeLevel::Error, said, cx)
+                });
+            }
+            false
+        }
+    }
+}
+
+/// Writes `bytes` as a new file `name` in `dir`: the folder made (or kept)
+/// readable by this user only and the file created afresh, never written
+/// through one already there. Windows keeps a user's own data folder to
+/// that user.
+fn write_export(
+    dir: &std::path::Path,
+    name: &str,
+    bytes: &[u8],
+) -> std::io::Result<std::path::PathBuf> {
+    use std::io::Write as _;
+    let mut folder = std::fs::DirBuilder::new();
+    folder.recursive(true);
+    let mut file = std::fs::OpenOptions::new();
+    file.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+        folder.mode(0o700);
+        file.mode(0o600);
+    }
+    folder.create(dir)?;
+    // The folder itself, never one a link leads to.
+    if !std::fs::symlink_metadata(dir)?.is_dir() {
+        return Err(std::io::Error::other("the exports folder is not a folder"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    let path = dir.join(name);
+    file.open(&path)?.write_all(bytes)?;
+    Ok(path)
+}
+
+/// At launch: the pages earlier runs of this app wrote for the browser
+/// ([`open_in_browser`]) are read by now. Only files in this app's own
+/// [`exports_dir`] named as it names them (`<run>-<n>-<title>.html`, the
+/// run being `<pid>x<start>`) by another run than this one go; nothing else
+/// is touched.
+pub fn clear_old_exports(cx: &App) {
+    clear_exports_in(&exports_dir(cx), run_id());
+}
+
+fn clear_exports_in(dir: &std::path::Path, own_run: &str) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        let mut parts = name.splitn(3, '-');
+        let (Some(pid), Some(n), Some(rest)) = (parts.next(), parts.next(), parts.next()) else {
+            continue;
+        };
+        let is_run = pid
+            .split_once('x')
+            .is_some_and(|(p, at)| p.parse::<u32>().is_ok() && at.parse::<u128>().is_ok());
+        let ours = is_run && pid != own_run && n.parse::<u64>().is_ok() && rest.ends_with(".html");
+        if ours && entry.file_type().is_ok_and(|t| t.is_file()) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Save…: `code` as a file of `kind`, where the save panel says (in
+/// Downloads at first, named after `stem`). `failed` hears whether the
+/// write failed.
+pub fn save_code(
+    kind: PreviewKind,
+    stem: &str,
+    code: String,
+    failed: impl FnOnce(bool, &mut App) + 'static,
+    cx: &mut App,
+) {
+    let name = save_name(kind, stem);
+    let dir = conduit_daemon::paths::downloads();
+    let asked = cx.prompt_for_new_path(&dir, Some(&name));
+    cx.spawn(async move |cx| {
+        let Ok(Ok(Some(path))) = asked.await else {
+            return;
+        };
+        let result = match std::fs::write(&path, code) {
+            Ok(()) => false,
+            Err(e) => {
+                log::warn!("preview: save to {}: {e}", path.display());
+                true
+            }
+        };
+        cx.update(|cx| failed(result, cx));
+    })
+    .detach();
 }
 
 #[cfg(target_os = "macos")]
@@ -529,7 +722,7 @@ mod macos {
     };
     use gpui_webview::WebView;
 
-    use super::{PreviewKind, save_name};
+    use super::PreviewKind;
     use crate::l10n::ActiveL10n as _;
 
     /// What a Preview window shows and offers.
@@ -552,6 +745,9 @@ mod macos {
         copied: bool,
         /// Saving failed: said in the toolbar.
         save_failed: bool,
+        /// Open in Browser couldn't write its page: said where a failed
+        /// Save… is.
+        browser_failed: bool,
         _reset: Option<Task<()>>,
     }
 
@@ -586,50 +782,27 @@ mod macos {
                 .subtitle
                 .clone()
                 .unwrap_or_else(|| self.opened.title.clone());
-            let name = save_name(self.opened.kind, &stem);
-            let dir = conduit_daemon::paths::downloads();
-            let asked = cx.prompt_for_new_path(&dir, Some(&name));
-            let code = self.opened.code.clone();
-            cx.spawn(async move |this: WeakEntity<Self>, cx| {
-                let Ok(Ok(Some(path))) = asked.await else {
-                    return;
-                };
-                let failed = match std::fs::write(&path, code) {
-                    Ok(()) => false,
-                    Err(e) => {
-                        log::warn!("preview: save to {}: {e}", path.display());
-                        true
-                    }
-                };
-                this.update(cx, |s, cx| {
-                    s.save_failed = failed;
-                    cx.notify();
-                })
-                .ok();
-            })
-            .detach();
+            let this = cx.entity().downgrade();
+            super::save_code(
+                self.opened.kind,
+                &stem,
+                self.opened.code.clone(),
+                move |failed, cx| {
+                    this.update(cx, |s, cx| {
+                        s.save_failed = failed;
+                        cx.notify();
+                    })
+                    .ok();
+                },
+                cx,
+            );
         }
 
-        /// Open in Browser: the same sandboxed, network-less page, written
-        /// to a temporary file the default browser opens.
+        /// Open in Browser: the same sandboxed, network-less page.
         fn open_in_browser(&mut self, cx: &mut Context<Self>) {
-            // One file per export: two windows with the same title never
-            // write over each other's page.
-            static EXPORTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-            let n = EXPORTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let dir = std::env::temp_dir().join("conduit-previews");
-            let name = format!(
-                "{}-{n}-{}",
-                std::process::id(),
-                save_name(PreviewKind::Html, &self.opened.title)
-            );
-            let path = dir.join(name);
-            let written = std::fs::create_dir_all(&dir)
-                .and_then(|_| std::fs::write(&path, self.opened.html.as_bytes()));
-            match written {
-                Ok(()) => cx.open_with_system(&path),
-                Err(e) => log::warn!("preview: open in browser: {e}"),
-            }
+            self.browser_failed =
+                !super::open_in_browser(&self.opened.title, &self.opened.html, cx);
+            cx.notify();
         }
     }
 
@@ -680,7 +853,12 @@ mod macos {
                 .flex_none()
                 .items_center()
                 .gap(px(4.))
-                .when(self.save_failed, |d| {
+                .when(self.save_failed || self.browser_failed, |d| {
+                    let said = if self.browser_failed {
+                        l10n.desktop_embed_load_failed()
+                    } else {
+                        l10n.desktop_preview_save_failed()
+                    };
                     d.child(
                         div()
                             .id("preview-save-failed")
@@ -688,7 +866,7 @@ mod macos {
                             .pr(px(6.))
                             .text_size(px(m.small))
                             .text_color(r.danger)
-                            .child(SharedString::from(l10n.desktop_preview_save_failed())),
+                            .child(SharedString::from(said)),
                     )
                 })
                 .child(
@@ -790,6 +968,7 @@ mod macos {
                 webview,
                 copied: false,
                 save_failed: false,
+                browser_failed: false,
                 _reset: None,
             })
         });
@@ -805,6 +984,74 @@ mod macos {
 
 #[cfg(test)]
 mod tests {
+    /// Open in Browser's pages: a folder only this user can read, a file
+    /// made afresh (never written through one already there), and at the
+    /// next launch only that app's own pages from earlier runs cleared.
+    #[test]
+    fn browser_pages_are_private_and_cleared_at_the_next_launch() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("Previews");
+        let path = write_export(&dir, "41-0-Tide board.html", b"<p>synthetic</p>").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"<p>synthetic</p>");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode =
+                |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&dir), 0o700);
+            assert_eq!(mode(&path), 0o600);
+        }
+        assert!(write_export(&dir, "41-0-Tide board.html", b"again").is_err());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            // A link planted at the name a page will take is never followed.
+            let target = root.path().join("someone-elses.txt");
+            std::fs::write(&target, b"untouched").unwrap();
+            std::os::unix::fs::symlink(&target, dir.join("41-1-Tide board.html")).unwrap();
+            assert!(write_export(&dir, "41-1-Tide board.html", b"<p>x</p>").is_err());
+            assert_eq!(std::fs::read(&target).unwrap(), b"untouched");
+            // A folder left open to others is closed again before writing.
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
+            write_export(&dir, "41-2-Tide board.html", b"x").unwrap();
+            let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o700);
+            // A link in the folder's place is refused.
+            let elsewhere = root.path().join("elsewhere");
+            std::fs::create_dir(&elsewhere).unwrap();
+            let linked = root.path().join("Linked");
+            std::os::unix::fs::symlink(&elsewhere, &linked).unwrap();
+            assert!(write_export(&linked, "41-3-Tide board.html", b"x").is_err());
+            assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0);
+            std::fs::remove_file(dir.join("41-1-Tide board.html")).unwrap();
+            std::fs::remove_file(dir.join("41-2-Tide board.html")).unwrap();
+        }
+        // An earlier run's pages go at the next launch, one that had the
+        // same process id included; this run's stay, and nothing else is
+        // touched.
+        std::fs::remove_file(&path).unwrap();
+        write_export(&dir, "42x100-0-Tide board.html", b"earlier run").unwrap();
+        write_export(&dir, "42x200-0-Tide board.html", b"this run").unwrap();
+        std::fs::write(dir.join("notes.txt"), b"not ours").unwrap();
+        std::fs::write(dir.join("7x1-1-page.png"), b"not ours").unwrap();
+        std::fs::write(dir.join("Mine-0-page.html"), b"not ours").unwrap();
+        clear_exports_in(&dir, "42x200");
+        let mut left: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            [
+                "42x200-0-Tide board.html",
+                "7x1-1-page.png",
+                "Mine-0-page.html",
+                "notes.txt"
+            ]
+        );
+    }
+
     use super::*;
 
     /// The vendored mermaid is the version its README pins: the file's
