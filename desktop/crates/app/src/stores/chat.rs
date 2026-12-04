@@ -812,9 +812,9 @@ pub struct ChatStore {
     /// makes every page they write news. Apart from [`Self::expected`],
     /// which also holds answers only heard starting.
     asked: std::collections::HashSet<String>,
-    /// Counts ([`Self::artifacts_told`]) heard before a reconnect: the next
-    /// snapshot of each (the catch-up's) is taken as it is, not told.
-    artifacts_resumed: std::collections::HashSet<String>,
+    /// Answers (by [`Self::artifact_key`]) whose next snapshot is taken as
+    /// their count without being told ([`Self::tell_artifacts`]).
+    artifacts_baseline: std::collections::HashSet<String>,
     /// Shown answer version per message (index into `versions`, or
     /// `versions.len()` for the message's own content).
     versions: HashMap<String, usize>,
@@ -955,7 +955,7 @@ impl ChatStore {
             stop_requested: false,
             artifacts_told: HashMap::new(),
             asked: Default::default(),
-            artifacts_resumed: Default::default(),
+            artifacts_baseline: Default::default(),
             versions: HashMap::new(),
             ratings: HashMap::new(),
             rating_round: 0,
@@ -1576,15 +1576,12 @@ impl ChatStore {
 
     /// What "an artifact completed" means, in one place. Answer
     /// `message_id`, streaming, now has `artifacts`: told when one is new to
-    /// it ([`ArtifactsSeen`]). What an answer starts from:
-    /// * one this window sent, or its comparison's other answers: nothing,
-    ///   so its first page is news ([`Self::start_artifacts`] on its start);
-    /// * a regenerate: nothing, even under the same id;
-    /// * Continue Response: the pages the answer already has;
-    /// * any other (a chat opened again mid-answer, a reconnect's replay):
-    ///   whatever it has when first heard, which is never news;
-    /// * after a reconnect, any of these: what the catch-up's first snapshot
-    ///   holds (pages written while the window was away are not news).
+    /// it ([`ArtifactsSeen`]). The rule: an answer's next snapshot is a
+    /// silent baseline whenever its start (or a reconnect's catch-up) is
+    /// heard and this window did not ask for it at that moment, and when it
+    /// was never heard before; only a start this window asked for begins
+    /// from what it set (nothing for a send or a regenerate, the pages it
+    /// has for Continue Response); pages added after that are told.
     fn tell_artifacts(
         &mut self,
         message_id: &str,
@@ -1594,7 +1591,7 @@ impl ChatStore {
         // Counted, and told, under the answer's one key: a regenerate's new
         // id shares the count its start reset under the row's key.
         let key = self.artifact_key(message_id);
-        let resumed = self.artifacts_resumed.remove(&key);
+        let resumed = self.artifacts_baseline.remove(&key);
         let new = match self.artifacts_told.get_mut(&key) {
             Some(seen) if !resumed => seen.take(artifacts),
             _ => {
@@ -1611,11 +1608,12 @@ impl ChatStore {
         }
     }
 
-    /// Answer `message_id` starts (again) from `artifacts`, whatever was
-    /// heard of it before ([`Self::tell_artifacts`]).
+    /// Answer `message_id`, asked for here, starts (again) from
+    /// `artifacts`, whatever was heard of it before
+    /// ([`Self::tell_artifacts`]).
     fn start_artifacts(&mut self, message_id: &str, artifacts: &[ArtifactDto]) {
         let key = self.artifact_key(message_id);
-        self.artifacts_resumed.remove(&key);
+        self.artifacts_baseline.remove(&key);
         self.artifacts_told
             .insert(key, ArtifactsSeen::of(artifacts));
     }
@@ -1808,17 +1806,12 @@ impl ChatStore {
         }
         match event {
             Event::TurnStarted(e) if e.chat_id == self.chat_id => {
-                // An answer this window asked for: every artifact it makes
-                // is news. One heard of otherwise starts from what it had,
-                // however often its start is heard.
-                let asked = self.asked.remove(&e.message_id);
-                if self.awaiting || asked {
-                    for id in std::iter::once(&e.message_id).chain(&e.companion_ids) {
-                        if !self.artifacts_told.contains_key(&self.artifact_key(id)) {
-                            self.start_artifacts(id, &[]);
-                        }
-                    }
-                }
+                // Asked for from this window at this moment: a send on its
+                // way, one whose reply named it, or a regenerate or
+                // Continue Response still waiting for its id.
+                let asked = self.asked.remove(&e.message_id)
+                    || self.awaiting
+                    || self.live.as_ref().is_some_and(|l| l.awaiting_id);
                 // A comparison's other answers are waited for only in the
                 // window whose turn this is: one opened while it runs is
                 // told of each answer's start again, finished ones too.
@@ -1832,6 +1825,16 @@ impl ChatStore {
                 live.heard = true;
                 live.model = Some(e.model.clone());
                 live.phase = LivePhase::Streaming;
+                // Under the keys the answers now go by ([`Self::live_for`]
+                // may have named a regenerate's placeholder).
+                for id in std::iter::once(&e.message_id).chain(&e.companion_ids) {
+                    let key = self.artifact_key(id);
+                    if !asked {
+                        self.artifacts_baseline.insert(key);
+                    } else if !self.artifacts_told.contains_key(&key) {
+                        self.start_artifacts(id, &[]);
+                    }
+                }
                 let hints = self.compare_hint.clone();
                 self.companions = e
                     .companion_ids
@@ -2143,8 +2146,9 @@ impl ChatStore {
     /// A new daemon session or lost events: subscribe again (the daemon
     /// replays a running turn) and refetch.
     pub fn on_reconnected(&mut self, cx: &mut Context<Self>) {
-        // Pages written while away come with the catch-up: not news.
-        self.artifacts_resumed
+        // A catch-up is heard, not asked for: pages written while away are
+        // not news.
+        self.artifacts_baseline
             .extend(self.artifacts_told.keys().cloned());
         self.resubscribe(cx);
         self.fetch(cx);
@@ -5643,8 +5647,8 @@ mod tests {
     }
 
     /// What an answer has when this window hears it again is never news:
-    /// a reconnect's catch-up of an answer sent from here, and a second
-    /// start of one heard starting elsewhere (before any of its pages),
+    /// a reconnect's catch-up, and a start heard again (a replay, before or
+    /// after its first pages), of an answer sent from here or elsewhere,
     /// each take the pages it then has as the baseline; a later page is
     /// told as before.
     #[gpui_kit::test]
@@ -5683,6 +5687,15 @@ mod tests {
         assert!(told.borrow().is_empty(), "{:?}", told.borrow());
         store.update(cx, |s, cx| s.on_event(&frame("a1", 3), cx));
         assert_eq!(*told.borrow(), ["a1"]);
+        // Its start replayed after its pages: the replay's snapshot is the
+        // baseline, though it holds one more.
+        store.update(cx, |s, cx| {
+            s.on_event(&turn_started("a1", &[]), cx);
+            s.on_event(&frame("a1", 4), cx);
+        });
+        assert_eq!(*told.borrow(), ["a1"], "a replayed start's page was told");
+        store.update(cx, |s, cx| s.on_event(&frame("a1", 5), cx));
+        assert_eq!(*told.borrow(), ["a1", "a1"]);
         store.update(cx, |s, cx| s.on_event(&completed_turn("a1"), cx));
         cx.run_until_parked();
 
@@ -5697,16 +5710,27 @@ mod tests {
             s.on_event(&turn_started("a2", &[]), cx);
             s.on_event(&frame("a2", 1), cx);
         });
-        assert_eq!(*told.borrow(), ["a1", "a2"]);
-        store.update(cx, |s, cx| s.on_reconnected(cx));
-        cx.run_until_parked();
+        assert_eq!(*told.borrow(), ["a1", "a1", "a2"]);
+        // Its start replayed (no reconnect): the replay's page is not news.
         store.update(cx, |s, cx| {
             s.on_event(&turn_started("a2", &[]), cx);
             s.on_event(&frame("a2", 2), cx);
         });
-        assert_eq!(*told.borrow(), ["a1", "a2"], "the catch-up's page was told");
+        assert_eq!(
+            *told.borrow(),
+            ["a1", "a1", "a2"],
+            "a replayed start's page was told"
+        );
+        store.update(cx, |s, cx| s.on_reconnected(cx));
+        cx.run_until_parked();
         store.update(cx, |s, cx| s.on_event(&frame("a2", 3), cx));
-        assert_eq!(*told.borrow(), ["a1", "a2", "a2"]);
+        assert_eq!(
+            *told.borrow(),
+            ["a1", "a1", "a2"],
+            "the catch-up's page was told"
+        );
+        store.update(cx, |s, cx| s.on_event(&frame("a2", 4), cx));
+        assert_eq!(*told.borrow(), ["a1", "a1", "a2", "a2"]);
     }
 
     fn svg(content: &str) -> ArtifactDto {
