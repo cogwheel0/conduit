@@ -3696,9 +3696,9 @@ impl ChatStore {
     }
 
     /// Compact (`chats.compact`): the server summarizes the chat's older
-    /// messages with `model_id` (else the last answer's). The chat it
-    /// answers with is shown; what it came to is the caller's to say. None
-    /// when the chat offers no Compact, or one is already on its way.
+    /// messages with `model_id` (else the last answer's). The chat is read
+    /// again once it has; what it came to is the caller's to say. None when
+    /// the chat offers no Compact, or one is already on its way.
     pub fn compact(
         &mut self,
         model_id: Option<String>,
@@ -3723,10 +3723,14 @@ impl ChatStore {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
                     s.compacting = false;
+                    // Sends go on while the server writes the summary, so
+                    // the copy Compact answers with can be older than the
+                    // one shown: the chat is read again instead.
                     if let Ok(r) = &result
                         && r.compacted
+                        && s.chat_id == asked
                     {
-                        s.adopt_result(&asked, Ok(r.chat.clone()), cx);
+                        s.fetch(cx);
                     }
                     cx.notify();
                 });
@@ -4455,11 +4459,13 @@ mod tests {
         .unwrap()
     }
 
-    /// Compact: asked once with the chosen model while it runs; the chat it
-    /// answers with shows the summary's label on its message, and only on
-    /// that message as it is shown.
+    /// Compact: asked once with the chosen model while it runs. The chat
+    /// read after it shows the summary's label on its message, and only
+    /// there, and keeps a message answered while the summary was written.
     #[gpui_kit::test]
-    fn compact_is_asked_once_and_its_chat_shows_the_label(cx: &mut TestAppContext) {
+    fn compact_is_asked_once_and_the_chat_read_after_it_shows_the_label(
+        cx: &mut TestAppContext,
+    ) {
         let daemon = FakeDaemon::new();
         let mut detail = chat("c1", vec![message("q1", "user", "Plan the trip.")]);
         detail.chat.as_mut().unwrap().abilities.compact = true;
@@ -4471,7 +4477,7 @@ mod tests {
         daemon.returns::<methods::ChatsCompact>(ChatCompacted {
             compacted: true,
             skipped: None,
-            chat: Some(after),
+            chat: Some(after.clone()),
         });
         let (store, _) = open(&daemon, "c1", cx);
         let held = daemon.hold::<methods::ChatsCompact>();
@@ -4481,18 +4487,32 @@ mod tests {
             first.unwrap()
         });
         cx.run_until_parked();
+        // A message sent meanwhile is answered, and shown.
+        let mut later = detail.clone();
+        let mut newer = after;
+        newer.messages.push(message("q2", "user", "Pack the charts."));
+        newer.messages.push(message("a2", "assistant", "Charts packed."));
+        later.chat = Some(newer);
+        daemon.returns::<methods::ChatsGet>(later);
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
         held.release();
         let result = cx.foreground_executor().block_test(task);
         assert!(result.unwrap().compacted);
+        cx.run_until_parked();
         let calls = daemon.calls::<methods::ChatsCompact>();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0]["modelId"], "harbour-model");
         store.read_with(cx, |s, _| {
             assert!(!s.compacting);
-            let labels: Vec<Option<String>> = (0..2)
+            assert_eq!(s.rows().len(), 4, "the answered message went");
+            let labels: Vec<Option<String>> = (0..4)
                 .map(|i| s.item(Row::Stored(i)).unwrap().context_summary)
                 .collect();
-            assert_eq!(labels, [None, Some("The crew sails at dawn.".into())]);
+            assert_eq!(
+                labels,
+                [None, Some("The crew sails at dawn.".into()), None, None]
+            );
         });
     }
 
