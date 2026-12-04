@@ -2381,11 +2381,19 @@ void main() {
           EditTurn? edit,
         }) async {
           final before = seen[ConduitEvents.turnCompleted]?.length ?? 0;
+          // Regenerate and Edit name no model: as the daemon's session runs
+          // them, on the one the chat shows now. Without it they would take
+          // the account's selection, a server model this chat cannot use.
           final accepted = edit != null
-              ? await turns.edit(edit)
+              ? await turns.edit(
+                  edit.copyWith(model: await models.modelFor(edit.chatId)),
+                )
               : regenerate == null
               ? await turns.send(request)
-              : await turns.regenerate(regenerate);
+              : await turns.regenerate(
+                  regenerate,
+                  selectedNow: () => models.modelFor(regenerate.chatId),
+                );
           subscribeWindow(events, turns, 'probe', <String>[accepted.chatId]);
           await _waitFor(
             () =>
