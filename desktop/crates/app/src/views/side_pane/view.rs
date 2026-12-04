@@ -193,8 +193,8 @@ impl SidePane {
             return;
         };
         let entries = self.entries(cx);
-        // The answer's key as its pages have it (a regenerate's new answer
-        // goes by its row's).
+        // The answer's key in its one form, as the list, the completions and
+        // the on-screen check have it.
         let key = self
             .chat
             .as_ref()
@@ -713,14 +713,18 @@ impl SidePane {
 /// version, an edit or a deletion takes it away; a user message's block,
 /// a merged response's, a comparison column's and one inside a list or a
 /// quote stay.
+/// `b.key` is in its one form ([`ChatStore::artifact_key`]), and so is
+/// each key a row draws under before it is compared.
 fn block_on_screen(store: &ChatStore, b: &Block) -> bool {
     let base = b.key.strip_prefix("user-").unwrap_or(&b.key);
     let row = store.row_for_key(base).or_else(|| {
         // A comparison column's answer: the row whose columns show it.
         store.rows().iter().copied().find(|row| {
-            store
-                .item(*row)
-                .is_some_and(|item| item.columns.iter().any(|c| c.answer_id == base))
+            store.item(*row).is_some_and(|item| {
+                item.columns
+                    .iter()
+                    .any(|c| store.artifact_key(&c.answer_id) == base)
+            })
         })
     });
     let Some(item) = row.and_then(|row| store.item(row)) else {
@@ -728,7 +732,7 @@ fn block_on_screen(store: &ChatStore, b: &Block) -> bool {
     };
     drawn_texts(&item)
         .into_iter()
-        .filter(|(key, _)| *key == b.key)
+        .filter(|(key, _)| store.artifact_key(key) == b.key)
         .any(|(_, markdown)| fenced_codes(&markdown).contains(&b.code))
 }
 
@@ -1080,6 +1084,133 @@ mod tests {
         store.update(vcx, |s, cx| s.fetch(cx));
         vcx.run_until_parked();
         assert_eq!(showing(vcx), Showing::Nothing);
+    }
+
+    /// An answer run again under a new id (as Open WebUI does): its row keeps
+    /// the old answer's key while it draws the new answer, and Preview on
+    /// a block of it, given the new id, stays shown.
+    #[gpui_kit::test]
+    fn a_regenerated_answers_block_stays_shown(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let b = bench(&daemon, cx);
+        let store = chat_store_of(&daemon, "c1", tides("Plain.", "No diagram."), cx);
+        daemon.returns::<methods::TurnsRegenerate>(conduit_protocol::SendTurnAccepted {
+            chat_id: "c1".into(),
+            user_message_id: "u1".into(),
+            assistant_message_id: "a2".into(),
+        });
+        store.update(cx, |s, cx| s.regenerate("a1", None, cx));
+        cx.run_until_parked();
+        let text = conduit_protocol::MessageBlockDto {
+            markdown: Some(LIST.into()),
+            ..crate::stores::chat::empty_block(conduit_protocol::MessageBlockKind::Text)
+        };
+        store.update(cx, |s, cx| {
+            s.on_event(
+                &Event::TurnBlocks(TurnBlocks {
+                    chat_id: "c1".into(),
+                    message_id: "a2".into(),
+                    blocks: vec![text],
+                    artifacts: vec![],
+                    tasks: None,
+                }),
+                cx,
+            )
+        });
+        b.pane.update(cx, |p, cx| p.bind(Some(store.clone()), cx));
+        let vcx = window(&b.pane, cx);
+        b.pane.update(vcx, |p, cx| {
+            p.show_block("a2", "mermaid", "graph TD;\n  Low-->High", cx)
+        });
+        vcx.run_until_parked();
+        let showing = b.pane.read_with(vcx, |p, _| p.selection.showing());
+        assert!(matches!(showing, Showing::Block(_)), "{showing:?}");
+    }
+
+    /// A comparison whose column b is run again under a new id: the pane
+    /// opens on that column's new page as it completes, and Preview on the
+    /// new answer's block opens that page, not the block alone.
+    #[gpui_kit::test]
+    fn a_regenerated_columns_page_is_the_one_shown(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let b = bench(&daemon, cx);
+        let page = |c: &str| serde_json::json!([{"kind": "html", "content": c}]);
+        let store = chat_store_of(
+            &daemon,
+            "c1",
+            detail(
+                "c1",
+                serde_json::json!({"branch": true}),
+                serde_json::json!([
+                    {"id": "u1", "role": "user", "content": "Compare", "timestampMs": 1},
+                    {"id": "b1", "role": "assistant", "timestampMs": 3, "content": "B",
+                     "model": "m2", "artifacts": page("<p>column b</p>"),
+                     "siblingIds": ["a1", "b1"],
+                     "comparison": [
+                         {"index": 0, "answerIds": ["a1"], "model": "m"},
+                         {"index": 1, "answerIds": ["b1"], "model": "m2"}],
+                     "versions": [{"id": "a1", "timestampMs": 2, "content": "A", "model": "m",
+                                   "slot": 0, "artifacts": page("<p>column a</p>")}]},
+                ]),
+            ),
+            cx,
+        );
+        daemon.returns::<methods::TurnsRegenerate>(conduit_protocol::SendTurnAccepted {
+            chat_id: "c1".into(),
+            user_message_id: "u1".into(),
+            assistant_message_id: "b2".into(),
+        });
+        store.update(cx, |s, cx| s.regenerate("b1", None, cx));
+        cx.run_until_parked();
+        b.pane.update(cx, |p, cx| p.bind(Some(store.clone()), cx));
+        let vcx = window(&b.pane, cx);
+        let shown = |vcx: &mut VisualTestContext| {
+            b.pane.update(vcx, |p, cx| {
+                let entries = p.entries(cx);
+                match p.selection.showing() {
+                    Showing::Artifact(i) => entries.get(i).map(|e| e.artifact.content.clone()),
+                    _ => None,
+                }
+            })
+        };
+        let again = "<p>column b again</p>";
+        store.update(vcx, |s, cx| {
+            s.on_event(&frame_of("b2", vec![]), cx);
+            s.on_event(&frame_of("b2", vec![again]), cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(
+            shown(vcx).as_deref(),
+            Some(again),
+            "the completion chose another page"
+        );
+
+        b.pane.update(vcx, |p, cx| p.step(-1, cx));
+        b.pane
+            .update(vcx, |p, cx| p.show_block("b2", "html", again, cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            shown(vcx).as_deref(),
+            Some(again),
+            "Preview showed the block alone"
+        );
+    }
+
+    /// An answer `id` streaming with these pages.
+    fn frame_of(id: &str, pages: Vec<&str>) -> Event {
+        Event::TurnBlocks(TurnBlocks {
+            chat_id: "c1".into(),
+            message_id: id.into(),
+            blocks: vec![],
+            artifacts: pages
+                .into_iter()
+                .map(|c| ArtifactDto {
+                    kind: ArtifactKindDto::Html,
+                    content: c.into(),
+                })
+                .collect(),
+            tasks: None,
+        })
     }
 
     /// A chat whose answer `a1` shows page `shown`, keeps an older version

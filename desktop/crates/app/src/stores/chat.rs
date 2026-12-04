@@ -1563,19 +1563,18 @@ impl ChatStore {
         artifacts: &[ArtifactDto],
         cx: &mut Context<Self>,
     ) {
-        let new = match self.artifacts_told.get_mut(message_id) {
+        // Counted, and told, under the answer's one key: a regenerate's new
+        // id shares the count its start reset under the row's key.
+        let key = self.artifact_key(message_id);
+        let new = match self.artifacts_told.get_mut(&key) {
             Some(seen) => seen.take(artifacts),
             None => {
                 self.artifacts_told
-                    .insert(message_id.to_string(), ArtifactsSeen::of(artifacts));
+                    .insert(key.clone(), ArtifactsSeen::of(artifacts));
                 false
             }
         };
         if new {
-            let key = match &self.live {
-                Some(live) if live.message_id == message_id => self.row_key(Row::Live),
-                _ => message_id.to_string(),
-            };
             cx.emit(ChatStoreEvent::ArtifactCompleted {
                 message_id: message_id.to_string(),
                 key,
@@ -1586,8 +1585,9 @@ impl ChatStore {
     /// Answer `message_id` starts (again) from `artifacts`, whatever was
     /// heard of it before ([`Self::tell_artifacts`]).
     fn start_artifacts(&mut self, message_id: &str, artifacts: &[ArtifactDto]) {
+        let key = self.artifact_key(message_id);
         self.artifacts_told
-            .insert(message_id.to_string(), ArtifactsSeen::of(artifacts));
+            .insert(key, ArtifactsSeen::of(artifacts));
     }
 
     /// The artifacts of the chat as this window shows it, oldest first:
@@ -1679,6 +1679,7 @@ impl ChatStore {
                 Row::Pending | Row::Waiting => continue,
             };
             for (key, artifacts) in answers {
+                let key = self.artifact_key(&key);
                 out.extend(
                     artifacts
                         .into_iter()
@@ -1762,7 +1763,7 @@ impl ChatStore {
                 // is news. One heard of otherwise starts from what it had.
                 if self.awaiting || self.expected.contains(&e.message_id) {
                     for id in std::iter::once(&e.message_id).chain(&e.companion_ids) {
-                        if !self.artifacts_told.contains_key(id) {
+                        if !self.artifacts_told.contains_key(&self.artifact_key(id)) {
                             self.start_artifacts(id, &[]);
                         }
                     }
@@ -2253,11 +2254,17 @@ impl ChatStore {
         (self.stored_rev, self.artifacts_rev)
     }
 
-    /// The key an answer's artifacts go by ([`ShownArtifact::key`]): the
-    /// key of the row showing `id` (a regenerate's new answer keeps the row
-    /// of the one it replaced), else `id` itself (a comparison's other
-    /// column).
+    /// The one form of an answer's key, which every artifact list entry
+    /// ([`ShownArtifact::key`]), completion
+    /// ([`ChatStoreEvent::ArtifactCompleted`]), count and side pane
+    /// lookup uses: the key of the row showing `id` (a regenerate's new
+    /// answer, under either id, goes by the row it took over), else `id`
+    /// itself (a comparison's other column). A key a row draws your message
+    /// under (`user-` and the message) keeps its prefix.
     pub fn artifact_key(&self, id: &str) -> String {
+        if let Some(message) = id.strip_prefix("user-") {
+            return format!("user-{}", self.artifact_key(message));
+        }
         self.row_for_key(id)
             .map_or_else(|| id.to_string(), |row| self.row_key(row))
     }
@@ -5701,7 +5708,9 @@ mod tests {
     }
 
     /// A regenerate's answer under a new id goes by the row it took over:
-    /// Preview on its blocks finds the pages listed under that row's key.
+    /// Preview on its blocks finds the pages listed under that row's key,
+    /// and its first page is told under it, even when the answer's events
+    /// come before `turns.regenerate` replies.
     #[gpui_kit::test]
     fn a_regenerated_answer_goes_by_its_rows_key(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
@@ -5718,9 +5727,20 @@ mod tests {
             assistant_message_id: "a2".into(),
         });
         let (store, _) = open(&daemon, "c1", cx);
-        store.update(cx, |s, cx| s.regenerate("a1", None, cx));
-        cx.run_until_parked();
+        let told: Rc<RefCell<Vec<(String, String)>>> = Rc::default();
+        {
+            let told = told.clone();
+            cx.update(|cx| {
+                cx.subscribe(&store, move |_, e: &ChatStoreEvent, _| {
+                    if let ChatStoreEvent::ArtifactCompleted { message_id, key } = e {
+                        told.borrow_mut().push((message_id.clone(), key.clone()));
+                    }
+                })
+                .detach()
+            });
+        }
         store.update(cx, |s, cx| {
+            s.regenerate("a1", None, cx);
             s.on_event(&turn_started("a2", &[]), cx);
             s.on_event(
                 &with_artifacts(
@@ -5730,10 +5750,12 @@ mod tests {
                 cx,
             );
         });
+        cx.run_until_parked();
         store.read_with(cx, |s, _| {
             assert_eq!(s.artifact_key("a2"), "a1");
             assert_eq!(s.artifacts().last().map(|a| a.key.as_str()), Some("a1"));
         });
+        assert_eq!(*told.borrow(), [("a2".to_string(), "a1".to_string())]);
     }
 
     /// A stored Compare Models answer lists each column's pages, in the
@@ -5783,6 +5805,18 @@ mod tests {
         current.sibling_ids = vec!["a1".into(), "b1".into()];
         daemon.returns::<methods::ChatsGet>(chat("c1", vec![message("u1", "user", "hi"), current]));
         let (store, _) = open(&daemon, "c1", cx);
+        let told: Rc<RefCell<Vec<(String, String)>>> = Rc::default();
+        {
+            let told = told.clone();
+            cx.update(|cx| {
+                cx.subscribe(&store, move |_, e: &ChatStoreEvent, _| {
+                    if let ChatStoreEvent::ArtifactCompleted { message_id, key } = e {
+                        told.borrow_mut().push((message_id.clone(), key.clone()));
+                    }
+                })
+                .detach()
+            });
+        }
         daemon.returns::<methods::TurnsRegenerate>(SendTurnAccepted {
             chat_id: "c1".into(),
             user_message_id: "u1".into(),
@@ -5806,12 +5840,17 @@ mod tests {
                 .map(|a| (a.key, a.artifact.content))
                 .collect::<Vec<_>>()
         });
+        // The new answer goes by the row's key, as its completion does.
         assert_eq!(
             listed,
             [
                 ("a1".to_string(), "<p>column a</p>".to_string()),
-                ("b2".to_string(), "<p>column b again</p>".to_string()),
+                ("b1".to_string(), "<p>column b again</p>".to_string()),
             ]
+        );
+        assert_eq!(
+            told.borrow().last().map(|(_, key)| key.as_str()),
+            Some("b1")
         );
     }
 
