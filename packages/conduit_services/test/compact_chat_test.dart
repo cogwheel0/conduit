@@ -2,12 +2,10 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:conduit_core/database/database_provider.dart'
-    show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
-import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
+    show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:checks/checks.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -156,31 +154,54 @@ void main() {
         .isFalse();
   });
 
-  test('a save of the chat made while Compact runs waits for it, and '
-      'finds the summary stored', () async {
+  test('a message sent while Compact is out gets its answer at once, and '
+      'the summary still lands on its message', () async {
+    final ended = <String, Completer<void>>{};
+    events.attach('probe', (envelope) {
+      if (envelope.event != ConduitEvents.turnCompleted &&
+          envelope.event != ConduitEvents.turnFailed) {
+        return;
+      }
+      final id = envelope.payload['messageId'];
+      if (id is! String) return;
+      final done = ended.putIfAbsent(id, Completer<void>.new);
+      if (!done.isCompleted) done.complete();
+    });
     await signIn();
     await answeredChat();
-    final reply = owui.chats.holdCompactionReply = Completer<void>();
+    final held = owui.chats.holdCompaction = Completer<void>();
     addTearDown(() {
-      if (!reply.isCompleted) reply.complete();
+      if (!held.isCompleted) held.complete();
     });
 
     final compacting = chats.compact(compact);
-    await owui.chats.compactStored.future;
-    // A save takes the chat's lock and builds the chat from the stored rows:
-    // here, what it would find, asked while the server's reply is out.
-    final database = runtime.container.read(appDatabaseProvider)!;
-    final seen = runtime.container.read(chatLocksProvider).runExclusive(
-      chatId,
-      () async {
-        final row = await database.messagesDao.getMessage(chatId, 'glaze-a');
-        return (jsonDecode(row!.payload) as Map)['contextSummary'];
-      },
+    await owui.chats.compactAsked.future;
+    final sent = await turns.send(
+      const SendTurn(chatId: chatId, model: 'kiln-model', text: 'And then?'),
     );
-    reply.complete();
+    // It may have ended before the send returned.
+    final answered = ended.putIfAbsent(
+      sent.assistantMessageId,
+      Completer<void>.new,
+    );
+    // The answer starts while the summary is still being written.
+    await owui.chats.taskStarted.future;
+    await answered.future;
+    held.complete();
 
-    check((await compacting).compacted).isTrue();
-    check(await seen).equals(summary);
+    final result = await compacting;
+    check(result.compacted).isTrue();
+    final onServer = <String, String>{
+      for (final entry in serverMessages().entries)
+        if ((entry.value as Map)['contextSummary'] case final String summary)
+          entry.key: summary,
+    };
+    check(onServer.values).deepEquals([summary]);
+    final shown = <String, String>{
+      for (final message in result.chat!.messages)
+        message.id: ?message.contextSummary,
+    };
+    check(shown).deepEquals(onServer);
   });
 
   test('a reply lost after the server stored the summary counts as '

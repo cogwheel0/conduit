@@ -1180,13 +1180,15 @@ final class FakeOwuiChats {
       final id = compact[1]!;
       final form = await body();
       compactions.add((chatId: id, model: form['model'] as String?));
-      if (!compactAsked.isCompleted) compactAsked.complete();
-      if (holdCompaction case final held?) await held.future;
+      // Refused while an answer runs, checked when asked, as Open WebUI's
+      // route does before it writes the summary.
       if (_running.values.contains(id)) {
         return json(<String, dynamic>{
           'detail': 'Wait for the current response to finish before compacting.',
         }, 409);
       }
+      if (!compactAsked.isCompleted) compactAsked.complete();
+      if (holdCompaction case final held?) await held.future;
       final history =
           (stored[id]!['chat'] as Map<String, dynamic>)['history'] as Map?;
       final messages = history?['messages'] as Map?;
