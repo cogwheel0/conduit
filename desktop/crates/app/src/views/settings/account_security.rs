@@ -98,6 +98,8 @@ pub struct AccountSecurityPane {
     qr: Option<Arc<Image>>,
     /// Replace Authenticator's start is out: leaving cancels it as well.
     replace_out: bool,
+    /// An API key change is out: only its own read-back frees the buttons.
+    key_change_out: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -137,6 +139,11 @@ impl AccountSecurityPane {
                     if now.is_some() && now != this.account {
                         this.forget(window, cx);
                         this.account = now;
+                        // The last account's state is not this one's: none
+                        // shown, and no control acts, until this one's read.
+                        this.security = None;
+                        this.load_failed = false;
+                        this.key_busy = true;
                         this.refresh(cx);
                     }
                 },
@@ -217,6 +224,7 @@ impl AccountSecurityPane {
             setup_state: SetupState::Idle,
             qr: None,
             replace_out: false,
+            key_change_out: false,
             _subscriptions: subscriptions,
         };
         this.refresh(cx);
@@ -282,6 +290,7 @@ impl AccountSecurityPane {
         self.round += 1;
         self.key = None;
         self.key_busy = false;
+        self.key_change_out = false;
         self.unknown = false;
         self.replace_out = false;
         self.close_manage(window, cx);
@@ -312,7 +321,9 @@ impl AccountSecurityPane {
                     if !s.key_current(&asked, cx) {
                         return;
                     }
-                    s.key_busy = false;
+                    if !s.key_change_out {
+                        s.key_busy = false;
+                    }
                     match result {
                         Ok(security) => s.adopt(security, cx),
                         Err(e) => {
@@ -330,7 +341,8 @@ impl AccountSecurityPane {
 
     /// Try Again after a failed read.
     pub fn retry(&mut self, cx: &mut Context<Self>) {
-        self.load_failed = false;
+        // The failure stays shown until this read lands: nothing earlier
+        // comes back meanwhile.
         self.key_busy = true;
         cx.notify();
         self.refresh(cx);
@@ -465,6 +477,7 @@ impl AccountSecurityPane {
         cx: &mut Context<Self>,
     ) {
         self.key_busy = true;
+        self.key_change_out = true;
         self.unknown = false;
         self.key = None;
         cx.notify();
@@ -476,6 +489,7 @@ impl AccountSecurityPane {
                     if !s.key_current(&asked, cx) {
                         return;
                     }
+                    s.key_change_out = false;
                     match result {
                         Ok(_) => {
                             let text = if created {
@@ -716,6 +730,16 @@ impl AccountSecurityPane {
         }
     }
 
+    /// The line under the code field: the last refusal, or, while the
+    /// server still wants a recent sign-in (the code edited since), what to
+    /// do about it, beside Sign In Again.
+    fn two_step_note(&self, l10n: &L10n) -> Option<String> {
+        self.error.clone().or_else(|| {
+            self.reauthenticate
+                .then(|| l10n.desktop_two_step_sign_in_first())
+        })
+    }
+
     fn error_text(e: &RpcError, l10n: &L10n) -> String {
         match e.code.as_str() {
             "auth.twoStepReauthenticate" => l10n.desktop_two_step_sign_in_first(),
@@ -782,7 +806,13 @@ impl AccountSecurityPane {
             async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
                 let answer = lookup.await;
                 let _ = this.update(cx, |s, cx| {
-                    if !s.current(&asked, cx) || s.manage != Manage::Replacing {
+                    // Only for the setup that asked: one that expired and was
+                    // started again meanwhile has another key.
+                    let same_setup = s
+                        .setup
+                        .as_ref()
+                        .is_some_and(|setup| setup.authenticator_uri == uri);
+                    if !s.current(&asked, cx) || s.manage != Manage::Replacing || !same_setup {
                         return;
                     }
                     if crate::shell::open_url::opens(answer) {
@@ -1115,7 +1145,7 @@ impl AccountSecurityPane {
                     .into_any_element(),
             );
         }
-        let error = self.error.clone().map(|e| {
+        let error = self.two_step_note(l10n).map(|e| {
             div()
                 .flex()
                 .items_center()
@@ -1184,6 +1214,11 @@ impl Render for AccountSecurityPane {
                             )),
                     ),
             );
+        }
+        // A change whose outcome is not known: nothing is shown as current
+        // until the read after it lands.
+        if self.unknown && self.key_busy {
+            return div().id("account-security");
         }
         let api_key = self.api_key_section(&l10n, cx);
         let two_step = self.two_step_section(&l10n, window, cx);
@@ -1627,9 +1662,115 @@ mod tests {
         });
         vcx.run_until_parked();
         assert_eq!(view.read_with(vcx, |v, _| v.manage), Manage::Replacing);
-        // Another account: the pane forgets, and the daemon is told.
+        // The pane goes (its window closes), nothing else changing: the
+        // daemon is told by the pane's release alone.
+        drop(view);
+        let _ = &stores;
+        vcx.update(|window, _| window.remove_window());
+        vcx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::ProfileTwoStepCancel>(),
+            vec![serde_json::json!({"accountId": "a"})]
+        );
+    }
+
+    /// Another account in charge: the last one's state is not shown, and no
+    /// control acts, until this one's read lands.
+    #[gpui_kit::test]
+    fn another_account_shows_nothing_until_its_own_read(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(security(true));
+        let (stores, view, vcx) = pane(&daemon, "account-boundary", cx);
+        assert!(view.read_with(vcx, |v, _| v.security.is_some()));
+        let held = daemon.hold::<methods::ProfileSecurity>();
         blake_takes_charge(&stores, vcx);
-        assert_eq!(daemon.calls::<methods::ProfileTwoStepCancel>().len(), 1);
-        assert_eq!(view.read_with(vcx, |v, _| v.manage), Manage::Closed);
+        view.read_with(vcx, |v, _| {
+            assert!(v.security.is_none(), "A's state shown under B");
+            assert!(v.key_busy, "controls acting before B's read");
+        });
+        held.release();
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| assert!(v.security.is_some() && !v.key_busy));
+    }
+
+    /// A status read that lands while a key change is still out never frees
+    /// its buttons: only the change's own read-back does.
+    #[gpui_kit::test]
+    fn a_status_read_never_frees_a_key_change_still_out(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(security(false));
+        daemon.returns::<methods::ProfileApiKeyCreate>(conduit_protocol::OkResult { ok: true });
+        let (_stores, view, vcx) = pane(&daemon, "status-under-change", cx);
+        let held = daemon.hold::<methods::ProfileApiKeyCreate>();
+        view.update(vcx, |v, cx| {
+            v.create_key(cx);
+            v.refresh(cx);
+        });
+        vcx.run_until_parked();
+        assert!(
+            view.read_with(vcx, |v, _| v.key_busy),
+            "freed while Create was out"
+        );
+        held.release();
+        vcx.run_until_parked();
+        assert!(!view.read_with(vcx, |v, _| v.key_busy));
+    }
+
+    /// Sign In Again stays offered after the code is edited: the server
+    /// still wants a recent sign-in.
+    #[gpui_kit::test]
+    fn sign_in_again_stays_offered_after_the_code_is_edited(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(security(false));
+        daemon.once::<methods::ProfileTwoStepRegenerate>(Err(conduit_daemon::protocol::error(
+            "auth.twoStepReauthenticate",
+            "old sign-in",
+        )));
+        let (_stores, view, vcx) = pane(&daemon, "reauth-edit", cx);
+        view.update_in(vcx, |v, window, cx| {
+            v.open_manage(window, cx);
+            v.code.update(cx, |i, cx| i.set_value("123456", window, cx));
+            v.regenerate(window, cx);
+        });
+        vcx.run_until_parked();
+        view.update_in(vcx, |v, window, cx| {
+            v.code.update(cx, |i, cx| i.set_value("654321", window, cx))
+        });
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, cx| {
+            assert!(
+                v.reauthenticate && v.two_step_note(cx.l10n()).is_some(),
+                "Sign In Again went"
+            )
+        });
+    }
+
+    /// While a change's outcome is not known and its read is out, and after
+    /// that read failed until Try Again's lands, nothing is shown as current.
+    #[gpui_kit::test]
+    fn an_unknown_change_shows_no_state_until_a_read_succeeds(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(security(true));
+        let (_stores, view, vcx) = pane(&daemon, "unknown-hidden", cx);
+        let mut lost = RpcError::new(conduit_protocol::ErrorCode::ConnectionFailed);
+        lost.args.insert("reason".into(), "outcomeUnknown".into());
+        daemon.once::<methods::ProfileApiKeyCreate>(Err(lost));
+        daemon.once::<methods::ProfileSecurity>(Err(conduit_daemon::protocol::error(
+            "net.serverError",
+            "down",
+        )));
+        view.update(vcx, |v, cx| v.create_key(cx));
+        vcx.run_until_parked();
+        assert!(view.read_with(vcx, |v, _| v.load_failed));
+        let held = daemon.hold::<methods::ProfileSecurity>();
+        view.update(vcx, |v, cx| v.retry(cx));
+        vcx.run_until_parked();
+        assert!(
+            view.read_with(vcx, |v, _| v.load_failed),
+            "the old state came back before Try Again's read"
+        );
+        held.release();
+        vcx.run_until_parked();
+        assert!(!view.read_with(vcx, |v, _| v.load_failed));
     }
 }
