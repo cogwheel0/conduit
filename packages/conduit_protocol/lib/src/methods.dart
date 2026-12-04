@@ -823,7 +823,8 @@ abstract final class ConduitMethods {
   /// The account's API key, to show or copy it.
   static const String profileApiKeyGet = 'profile.apiKey.get';
 
-  /// A new API key, in place of any the account had.
+  /// A new API key, in place of any the account had. Its value is never
+  /// in the reply: `profile.security` and `profile.apiKey.get` read it back.
   static const String profileApiKeyCreate = 'profile.apiKey.create';
 
   /// Deletes the account's API key.
@@ -847,8 +848,8 @@ abstract final class ConduitMethods {
   /// account is signed out; the sign-in shows the codes.
   static const String profileTwoStepRegenerate = 'profile.twoStep.regenerate';
 
-  /// Signs the account out to sign in again, as two-step changes need a
-  /// recent sign-in. Its chats on this computer stay.
+  /// Ends the account's session to sign in again, as two-step changes need
+  /// a recent sign-in. Nothing stored on this computer for it is removed.
   static const String profileSignInAgain = 'profile.signInAgain';
 
   // ---------------------------------------------------------------------

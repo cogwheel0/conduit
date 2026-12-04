@@ -415,11 +415,11 @@ mixin _AuthApi on _ApiServiceBase {
     return _recoveryCodes(data);
   }
 
+  /// The recovery codes a made change answered with; empty when its body
+  /// carries none this app can read (the change was made all the same).
   List<String> _recoveryCodes(Map<String, dynamic> data) {
     final codes = data['recovery_codes'];
-    if (codes is! List || codes.isEmpty) {
-      throw const OpenWebUiTwoStepException(OpenWebUiTwoStepFailure.failed);
-    }
+    if (codes is! List) return const <String>[];
     return [for (final code in codes) code.toString()];
   }
 
@@ -442,12 +442,15 @@ mixin _AuthApi on _ApiServiceBase {
             );
       final data = response.data;
       if (data is Map) return Map<String, dynamic>.from(data);
+      // Made, with a body this app cannot read.
+      if (changes) return const <String, dynamic>{};
     } on DioException catch (e) {
       final status = e.response?.statusCode;
       final data = e.response?.data;
       final detail = data is Map ? data['detail'] : null;
       final OpenWebUiTwoStepFailure failure;
-      if (status == null && changes) {
+      if (changes &&
+          openWebUiChangeOutcome(status) == OpenWebUiChangeOutcome.unknown) {
         failure = OpenWebUiTwoStepFailure.outcomeUnknown;
       } else if (status == 401 &&
           detail is String &&
@@ -478,20 +481,17 @@ mixin _AuthApi on _ApiServiceBase {
       return _apiKeyFrom(response.data);
     } on DioException catch (e) {
       if (e.response?.statusCode == 404) return null;
-      throw _apiKeyError('get', e);
+      throw _apiKeyError('get', e, changes: false);
     }
   }
 
-  /// A new API key, in place of any the account had.
-  Future<String> createApiKey() async {
+  /// A new API key, in place of any the account had. Made whatever its
+  /// answer's body says: the key is read back, never taken from here.
+  Future<void> createApiKey() async {
     try {
-      final response = await _dio.post('/api/v1/auths/api_key');
-      return _apiKeyFrom(response.data) ??
-          (throw const OpenWebUiAccountSecurityException(
-            OpenWebUiAccountSecurityFailure.failed,
-          ));
+      await _dio.post('/api/v1/auths/api_key');
     } on DioException catch (e) {
-      throw _apiKeyError('create', e);
+      throw _apiKeyError('create', e, changes: true);
     }
   }
 
@@ -500,7 +500,7 @@ mixin _AuthApi on _ApiServiceBase {
     try {
       await _dio.delete('/api/v1/auths/api_key');
     } on DioException catch (e) {
-      throw _apiKeyError('delete', e);
+      throw _apiKeyError('delete', e, changes: true);
     }
   }
 
@@ -511,10 +511,14 @@ mixin _AuthApi on _ApiServiceBase {
 
   OpenWebUiAccountSecurityException _apiKeyError(
     String action,
-    DioException e,
-  ) {
+    DioException e, {
+    required bool changes,
+  }) {
     final status = e.response?.statusCode;
-    final failure = classifyOpenWebUiAccountSecurityError(status);
+    final failure = classifyOpenWebUiAccountSecurityError(
+      status,
+      changes: changes,
+    );
     DebugLogger.warning(
       'api-key-failed',
       scope: 'auth/api-key',

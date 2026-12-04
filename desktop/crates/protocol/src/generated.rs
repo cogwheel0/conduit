@@ -11988,8 +11988,32 @@ pub struct TwoStepStatusDto {
     pub recovery_codes_remaining: i64,
 }
 
-/// Reply to `profile.apiKey.get` and `profile.apiKey.create`: the key. The
-/// window keeps it only while it shows or copies it.
+/// Params for a `profile.*` change made for one Open WebUI account
+/// (`profile.apiKey.create`/`delete`, `profile.twoStep.cancel`,
+/// `profile.signInAgain`): refused (`auth.sessionExpired`), with nothing
+/// changed, unless that account is the one in use.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountChangeRef {
+    pub account_id: String,
+}
+
+/// Params for `profile.twoStep.replace`, `confirm` and `regenerate`: a
+/// code, for the account it was typed for (refused, with nothing changed,
+/// unless that account is the one in use).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountTwoStepCode {
+    pub account_id: String,
+    pub code: String,
+    /// `code` is one of the account's recovery codes (replace and
+    /// regenerate only).
+    #[serde(default)]
+    pub recovery: bool,
+}
+
+/// Reply to `profile.apiKey.get`: the key. The window keeps it only while
+/// it shows or copies it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiKeyValue {
@@ -17371,40 +17395,41 @@ pub mod methods {
         type Result = super::ApiKeyValue;
     }
 
-    /// A new API key, in place of any the account had.
+    /// A new API key, in place of any the account had. Its value is never
+    /// in the reply: `profile.security` and `profile.apiKey.get` read it back.
     ///
-    /// `profile.apiKey.create`: no params -> ApiKeyValue.
+    /// `profile.apiKey.create`: AccountChangeRef -> OkResult.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct ProfileApiKeyCreate;
 
     impl RpcMethod for ProfileApiKeyCreate {
         const NAME: &'static str = "profile.apiKey.create";
-        type Params = NoParams;
-        type Result = super::ApiKeyValue;
+        type Params = super::AccountChangeRef;
+        type Result = super::OkResult;
     }
 
     /// Deletes the account's API key.
     ///
-    /// `profile.apiKey.delete`: no params -> AccountSecurityDto.
+    /// `profile.apiKey.delete`: AccountChangeRef -> OkResult.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct ProfileApiKeyDelete;
 
     impl RpcMethod for ProfileApiKeyDelete {
         const NAME: &'static str = "profile.apiKey.delete";
-        type Params = NoParams;
-        type Result = super::AccountSecurityDto;
+        type Params = super::AccountChangeRef;
+        type Result = super::OkResult;
     }
 
     /// Starts replacing the authenticator, checked with a current code: the
     /// daemon holds the step; `profile.twoStep.setup` gives the new key.
     ///
-    /// `profile.twoStep.replace`: TwoStepCode -> OkResult.
+    /// `profile.twoStep.replace`: AccountTwoStepCode -> OkResult.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct ProfileTwoStepReplace;
 
     impl RpcMethod for ProfileTwoStepReplace {
         const NAME: &'static str = "profile.twoStep.replace";
-        type Params = super::TwoStepCode;
+        type Params = super::AccountTwoStepCode;
         type Result = super::OkResult;
     }
 
@@ -17423,51 +17448,51 @@ pub mod methods {
     /// Confirms the new authenticator with a code from it. Every session of
     /// the account is signed out; the sign-in shows the new recovery codes.
     ///
-    /// `profile.twoStep.confirm`: TwoStepCode -> OkResult.
+    /// `profile.twoStep.confirm`: AccountTwoStepCode -> OkResult.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct ProfileTwoStepConfirm;
 
     impl RpcMethod for ProfileTwoStepConfirm {
         const NAME: &'static str = "profile.twoStep.confirm";
-        type Params = super::TwoStepCode;
+        type Params = super::AccountTwoStepCode;
         type Result = super::OkResult;
     }
 
     /// Abandons a replacement not yet confirmed.
     ///
-    /// `profile.twoStep.cancel`: no params -> OkResult.
+    /// `profile.twoStep.cancel`: AccountChangeRef -> OkResult.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct ProfileTwoStepCancel;
 
     impl RpcMethod for ProfileTwoStepCancel {
         const NAME: &'static str = "profile.twoStep.cancel";
-        type Params = NoParams;
+        type Params = super::AccountChangeRef;
         type Result = super::OkResult;
     }
 
     /// New recovery codes, checked with a current code. Every session of the
     /// account is signed out; the sign-in shows the codes.
     ///
-    /// `profile.twoStep.regenerate`: TwoStepCode -> OkResult.
+    /// `profile.twoStep.regenerate`: AccountTwoStepCode -> OkResult.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct ProfileTwoStepRegenerate;
 
     impl RpcMethod for ProfileTwoStepRegenerate {
         const NAME: &'static str = "profile.twoStep.regenerate";
-        type Params = super::TwoStepCode;
+        type Params = super::AccountTwoStepCode;
         type Result = super::OkResult;
     }
 
-    /// Signs the account out to sign in again, as two-step changes need a
-    /// recent sign-in. Its chats on this computer stay.
+    /// Ends the account's session to sign in again, as two-step changes need
+    /// a recent sign-in. Nothing stored on this computer for it is removed.
     ///
-    /// `profile.signInAgain`: no params -> OkResult.
+    /// `profile.signInAgain`: AccountChangeRef -> OkResult.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct ProfileSignInAgain;
 
     impl RpcMethod for ProfileSignInAgain {
         const NAME: &'static str = "profile.signInAgain";
-        type Params = NoParams;
+        type Params = super::AccountChangeRef;
         type Result = super::OkResult;
     }
 
@@ -22485,17 +22510,17 @@ pub const METHODS: &[MethodSpec] = &[
     },
     MethodSpec {
         name: "profile.apiKey.create",
-        params: None,
-        result: Some("ApiKeyValue"),
+        params: Some("AccountChangeRef"),
+        result: Some("OkResult"),
     },
     MethodSpec {
         name: "profile.apiKey.delete",
-        params: None,
-        result: Some("AccountSecurityDto"),
+        params: Some("AccountChangeRef"),
+        result: Some("OkResult"),
     },
     MethodSpec {
         name: "profile.twoStep.replace",
-        params: Some("TwoStepCode"),
+        params: Some("AccountTwoStepCode"),
         result: Some("OkResult"),
     },
     MethodSpec {
@@ -22505,22 +22530,22 @@ pub const METHODS: &[MethodSpec] = &[
     },
     MethodSpec {
         name: "profile.twoStep.confirm",
-        params: Some("TwoStepCode"),
+        params: Some("AccountTwoStepCode"),
         result: Some("OkResult"),
     },
     MethodSpec {
         name: "profile.twoStep.cancel",
-        params: None,
+        params: Some("AccountChangeRef"),
         result: Some("OkResult"),
     },
     MethodSpec {
         name: "profile.twoStep.regenerate",
-        params: Some("TwoStepCode"),
+        params: Some("AccountTwoStepCode"),
         result: Some("OkResult"),
     },
     MethodSpec {
         name: "profile.signInAgain",
-        params: None,
+        params: Some("AccountChangeRef"),
         result: Some("OkResult"),
     },
     MethodSpec {
@@ -25410,6 +25435,7 @@ pub mod conformance {
         "AccessPrincipals",
         "AccessRef",
         "AccessState",
+        "AccountChangeRef",
         "AccountChangeResult",
         "AccountList",
         "AccountRef",
@@ -25418,6 +25444,7 @@ pub mod conformance {
         "AccountSettingsPatch",
         "AccountSignOut",
         "AccountSummary",
+        "AccountTwoStepCode",
         "AccountUser",
         "AccountsChanged",
         "AddAccount",
@@ -26135,6 +26162,7 @@ pub mod conformance {
             "AccessPrincipals" => roundtrip::<super::AccessPrincipals>(json),
             "AccessRef" => roundtrip::<super::AccessRef>(json),
             "AccessState" => roundtrip::<super::AccessState>(json),
+            "AccountChangeRef" => roundtrip::<super::AccountChangeRef>(json),
             "AccountChangeResult" => roundtrip::<super::AccountChangeResult>(json),
             "AccountList" => roundtrip::<super::AccountList>(json),
             "AccountRef" => roundtrip::<super::AccountRef>(json),
@@ -26143,6 +26171,7 @@ pub mod conformance {
             "AccountSettingsPatch" => roundtrip::<super::AccountSettingsPatch>(json),
             "AccountSignOut" => roundtrip::<super::AccountSignOut>(json),
             "AccountSummary" => roundtrip::<super::AccountSummary>(json),
+            "AccountTwoStepCode" => roundtrip::<super::AccountTwoStepCode>(json),
             "AccountUser" => roundtrip::<super::AccountUser>(json),
             "AccountsChanged" => roundtrip::<super::AccountsChanged>(json),
             "AddAccount" => roundtrip::<super::AddAccount>(json),

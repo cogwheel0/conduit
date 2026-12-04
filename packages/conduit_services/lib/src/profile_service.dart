@@ -461,7 +461,25 @@ final class ProfileService {
   // Account). An API key, a setup key, a code or a recovery code is never
   // logged, kept or put in an error: each goes out in a reply and nowhere
   // else, and an error says only what kind of failure it was.
+  //
+  // A change names the account it was asked for, and is refused, with
+  // nothing sent, unless that account is the one in use. Its outcome follows
+  // core's one rule ([openWebUiChangeOutcome]): made, refused, or not known
+  // (`connectionFailed` with `reason: outcomeUnknown`), which the window
+  // settles by reading the state again.
   // ---------------------------------------------------------------------
+
+  /// Refused unless [accountId] is the account whose client is in use.
+  ApiService _apiFor(String accountId) {
+    final api = _api();
+    if (api.serverConfig.id != accountId) {
+      throw const RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        debugMessage: 'another account is in use',
+      );
+    }
+    return api;
+  }
 
   /// Whether this account may make an API key ([openWebUiApiKeysOffered]),
   /// read for [api]: the server's flag, the role and the permissions.
@@ -493,19 +511,15 @@ final class ProfileService {
   Future<AccountSecurityDto> security() async {
     final session = _session();
     final api = _api();
-    return _security(session, api);
-  }
-
-  Future<AccountSecurityDto> _security(Object session, ApiService api) async {
     var offered = await _apiKeysOffered(api, session);
     var hasKey = false;
     if (offered) {
       try {
         hasKey = await api.getApiKey() != null;
       } on OpenWebUiAccountSecurityException catch (error) {
+        _stillIn(session, api);
         if (error.failure != OpenWebUiAccountSecurityFailure.refused) {
-          _stillIn(session, api);
-          throw _apiKeyError(error.failure);
+          throw await _apiKeyError(error.failure, api);
         }
         offered = false;
       }
@@ -552,7 +566,7 @@ final class ProfileService {
       key = await api.getApiKey();
     } on OpenWebUiAccountSecurityException catch (error) {
       _stillIn(session, api);
-      throw _apiKeyError(error.failure);
+      throw await _apiKeyError(error.failure, api);
     }
     _stillIn(session, api);
     return ApiKeyValue(
@@ -566,62 +580,78 @@ final class ProfileService {
   }
 
   /// `profile.apiKey.create`: a new key, in place of any the account had,
-  /// as the web's Create New Key makes one.
-  Future<ApiKeyValue> createApiKey() {
+  /// as the web's Create New Key makes one. The window reads it back.
+  Future<OkResult> createApiKey(AccountChangeRef ref) {
     final session = _session();
     return _oneAtATime(() async {
-      final api = _api();
+      final api = _apiFor(ref.accountId);
       _stillIn(session, api);
       await _requireApiKeys(session, api);
-      final String key;
       try {
-        key = await api.createApiKey();
+        await api.createApiKey();
       } on OpenWebUiAccountSecurityException catch (error) {
-        _stillIn(session, api);
-        throw _apiKeyError(error.failure);
+        throw await _apiKeyError(error.failure, api);
       }
-      _stillIn(session, api);
-      return ApiKeyValue(key: key);
+      return const OkResult(ok: true);
     });
   }
 
-  /// `profile.apiKey.delete`, then the state read back from the server.
-  Future<AccountSecurityDto> deleteApiKey() {
+  /// `profile.apiKey.delete`. The window reads the state back.
+  Future<OkResult> deleteApiKey(AccountChangeRef ref) {
     final session = _session();
     return _oneAtATime(() async {
-      final api = _api();
+      final api = _apiFor(ref.accountId);
       _stillIn(session, api);
       await _requireApiKeys(session, api);
       try {
         await api.deleteApiKey();
       } on OpenWebUiAccountSecurityException catch (error) {
-        _stillIn(session, api);
-        throw _apiKeyError(error.failure);
+        throw await _apiKeyError(error.failure, api);
       }
-      _stillIn(session, api);
-      return _security(session, api);
+      return const OkResult(ok: true);
     });
   }
 
-  static RpcError _apiKeyError(OpenWebUiAccountSecurityFailure failure) =>
-      switch (failure) {
-        OpenWebUiAccountSecurityFailure.refused => const RpcError(
+  /// [failure] as the window is told it. A 401 is the session, not a
+  /// permission: the account's own sign-in read is asked once, which takes
+  /// the app's ordinary session-expired path when the server really ended
+  /// the session.
+  Future<RpcError> _apiKeyError(
+    OpenWebUiAccountSecurityFailure failure,
+    ApiService api,
+  ) async {
+    switch (failure) {
+      case OpenWebUiAccountSecurityFailure.refused:
+        return const RpcError(
           code: ConduitErrorCodes.unsupported,
           debugMessage: 'the server refused the API key request',
-        ),
-        OpenWebUiAccountSecurityFailure.outcomeUnknown => const RpcError(
+        );
+      case OpenWebUiAccountSecurityFailure.sessionExpired:
+        try {
+          await api.getCurrentUser();
+        } on Object {
+          // The interceptor has reported the ended session.
+        }
+        return const RpcError(code: ConduitErrorCodes.sessionExpired);
+      case OpenWebUiAccountSecurityFailure.outcomeUnknown:
+        return const RpcError(
           code: ConduitErrorCodes.connectionFailed,
           args: <String, String>{'reason': 'outcomeUnknown'},
-        ),
-        OpenWebUiAccountSecurityFailure.failed => const RpcError(
-          code: ConduitErrorCodes.serverError,
-        ),
-      };
+        );
+      case OpenWebUiAccountSecurityFailure.failed:
+        return const RpcError(code: ConduitErrorCodes.serverError);
+    }
+  }
 
   /// A replacement of the authenticator under way: the account session
   /// and client it began in, and the server's step. Held here, as a
   /// sign-in's step is; the challenge token never leaves.
   _Replacement? _replacement;
+
+  /// Moves on with every start, cancel and confirm of a replacement: a
+  /// start answered after its replacement was cancelled or superseded is
+  /// never kept.
+  int _replacements = 0;
 
   /// The account's email or username, which labels the authenticator.
   String _accountLabel() {
@@ -630,12 +660,13 @@ final class ProfileService {
     return user.email.isNotEmpty ? user.email : user.username;
   }
 
-  /// `profile.twoStep.replace`: checks a current [TwoStepCode] and starts
-  /// replacing the authenticator. Nothing changes until it is confirmed.
-  Future<OkResult> replaceTwoStep(TwoStepCode params) async {
+  /// `profile.twoStep.replace`: checks a current code and starts replacing
+  /// the authenticator. Nothing changes until it is confirmed.
+  Future<OkResult> replaceTwoStep(AccountTwoStepCode params) async {
     final session = _session();
-    final api = _api();
+    final api = _apiFor(params.accountId);
     _replacement = null;
+    final ticket = ++_replacements;
     if (params.code.trim().isEmpty) {
       throw const RpcError(code: ConduitErrorCodes.twoStepInvalidCode);
     }
@@ -650,6 +681,12 @@ final class ProfileService {
       throw _twoStepError(error);
     }
     _stillIn(session, api);
+    if (ticket != _replacements) {
+      throw const RpcError(
+        code: ConduitErrorCodes.twoStepExpired,
+        args: <String, String>{'reason': 'superseded'},
+      );
+    }
     _replacement = _Replacement(session, api, challenge, _accountLabel());
     return const OkResult(ok: true);
   }
@@ -693,8 +730,9 @@ final class ProfileService {
 
   /// `profile.twoStep.confirm`: a code from the new authenticator replaces
   /// the old one. The server signs every session of the account out; this
-  /// one follows, and the sign-in shows the new recovery codes.
-  Future<OkResult> confirmTwoStep(TwoStepCode params) async {
+  /// one's session ends too, and the sign-in shows the new recovery codes.
+  Future<OkResult> confirmTwoStep(AccountTwoStepCode params) async {
+    _apiFor(params.accountId);
     final replacement = _currentReplacement();
     if (params.code.trim().isEmpty) {
       throw const RpcError(code: ConduitErrorCodes.twoStepInvalidCode);
@@ -712,27 +750,37 @@ final class ProfileService {
       if (failure == OpenWebUiTwoStepFailure.outcomeUnknown &&
           identical(_replacement, replacement)) {
         _replacement = null;
+        _replacements++;
       }
       throw _twoStepError(error);
     }
-    if (identical(_replacement, replacement)) _replacement = null;
-    await _showCodes(codes, replacement.session, replacement.api);
+    if (identical(_replacement, replacement)) {
+      _replacement = null;
+      _replacements++;
+    }
+    await _endSessionShowing(codes, replacement.session, replacement.api);
     return const OkResult(ok: true);
   }
 
-  /// `profile.twoStep.cancel`: abandons a replacement not yet confirmed.
-  OkResult cancelTwoStep() {
-    _replacement = null;
+  /// `profile.twoStep.cancel`: abandons a replacement, started or still
+  /// starting, for [ref]'s account.
+  OkResult cancelTwoStep(AccountChangeRef ref) {
+    final api = _container.read(apiServiceProvider);
+    if (api == null || api.serverConfig.id == ref.accountId) {
+      _replacement = null;
+      _replacements++;
+    }
     return const OkResult(ok: true);
   }
 
   /// `profile.twoStep.regenerate`: new recovery codes, checked with a
-  /// current [TwoStepCode]. The server signs every session of the account
-  /// out; this one follows, and the sign-in shows the codes.
-  Future<OkResult> regenerateTwoStep(TwoStepCode params) async {
+  /// current code. The server signs every session of the account out;
+  /// this one's session ends too, and the sign-in shows the codes.
+  Future<OkResult> regenerateTwoStep(AccountTwoStepCode params) async {
     final session = _session();
-    final api = _api();
+    final api = _apiFor(params.accountId);
     _replacement = null;
+    _replacements++;
     if (params.code.trim().isEmpty) {
       throw const RpcError(code: ConduitErrorCodes.twoStepInvalidCode);
     }
@@ -745,14 +793,15 @@ final class ProfileService {
     } on Object catch (error) {
       throw _twoStepError(error);
     }
-    await _showCodes(codes, session, api);
+    await _endSessionShowing(codes, session, api);
     return const OkResult(ok: true);
   }
 
-  /// Hands new recovery codes to the sign-in, which shows them after this
-  /// account is signed out. Codes for an account no longer in use are
-  /// dropped unseen.
-  Future<void> _showCodes(
+  /// Ends this account's session once the server signed it out, keeping
+  /// everything stored for it here, and hands [codes] (none when the
+  /// server's answer carried none this app can read) to the sign-in. Codes
+  /// for an account no longer in use are dropped unseen.
+  Future<void> _endSessionShowing(
     List<String> codes,
     Object session,
     ApiService api,
@@ -764,14 +813,16 @@ final class ProfileService {
           code: ConduitErrorCodes.daemonUnavailable,
           debugMessage: 'the core is not up yet',
         ));
-    await auth.signOutShowingRecoveryCodes(codes, account: _accountLabel());
+    await auth.endSessionShowingRecoveryCodes(codes, account: _accountLabel());
   }
 
-  /// `profile.signInAgain`: signs the account out to sign in again.
-  Future<OkResult> signInAgain() async {
+  /// `profile.signInAgain`: ends the account's session to sign in again,
+  /// keeping everything stored for it here.
+  Future<OkResult> signInAgain(AccountChangeRef ref) async {
     final session = _session();
-    final api = _api();
+    final api = _apiFor(ref.accountId);
     _replacement = null;
+    _replacements++;
     _stillIn(session, api);
     final auth =
         _auth ??
@@ -779,7 +830,7 @@ final class ProfileService {
           code: ConduitErrorCodes.daemonUnavailable,
           debugMessage: 'the core is not up yet',
         ));
-    await auth.signOutToSignInAgain();
+    await auth.endSessionToSignInAgain();
     return const OkResult(ok: true);
   }
 

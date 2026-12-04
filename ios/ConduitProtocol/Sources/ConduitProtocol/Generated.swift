@@ -29341,8 +29341,77 @@ public struct TwoStepStatusDto: Codable, Equatable, Sendable {
   }
 }
 
-/// Reply to `profile.apiKey.get` and `profile.apiKey.create`: the key. The
-/// window keeps it only while it shows or copies it.
+/// Params for a `profile.*` change made for one Open WebUI account
+/// (`profile.apiKey.create`/`delete`, `profile.twoStep.cancel`,
+/// `profile.signInAgain`): refused (`auth.sessionExpired`), with nothing
+/// changed, unless that account is the one in use.
+public struct AccountChangeRef: Codable, Equatable, Sendable {
+  public var accountId: String
+
+  public init(
+    accountId: String
+  ) {
+    self.accountId = accountId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+  }
+}
+
+/// Params for `profile.twoStep.replace`, `confirm` and `regenerate`: a
+/// code, for the account it was typed for (refused, with nothing changed,
+/// unless that account is the one in use).
+public struct AccountTwoStepCode: Codable, Equatable, Sendable {
+  public var accountId: String
+  public var code: String
+  /// [code] is one of the account's recovery codes (replace and
+  /// regenerate only).
+  public var recovery: Bool
+
+  public init(
+    accountId: String,
+    code: String,
+    recovery: Bool = false
+  ) {
+    self.accountId = accountId
+    self.code = code
+    self.recovery = recovery
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case code
+    case recovery
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.code = try container.decode(String.self, forKey: .code)
+    self.recovery = try container.decodeIfPresent(Bool.self, forKey: .recovery) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.code, forKey: .code)
+    try container.encode(self.recovery, forKey: .recovery)
+  }
+}
+
+/// Reply to `profile.apiKey.get`: the key. The window keeps it only while
+/// it shows or copies it.
 public struct ApiKeyValue: Codable, Equatable, Sendable {
   public var key: String
 
@@ -40786,31 +40855,32 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ApiKeyValue
   }
 
-  /// A new API key, in place of any the account had.
+  /// A new API key, in place of any the account had. Its value is never
+  /// in the reply: `profile.security` and `profile.apiKey.get` read it back.
   ///
-  /// `profile.apiKey.create`: no params -> ApiKeyValue.
+  /// `profile.apiKey.create`: AccountChangeRef -> OkResult.
   public enum ProfileApiKeyCreate: ConduitMethod {
     public static let name = "profile.apiKey.create"
-    public typealias Params = EmptyParams
-    public typealias Result = ConduitProtocol.ApiKeyValue
+    public typealias Params = ConduitProtocol.AccountChangeRef
+    public typealias Result = ConduitProtocol.OkResult
   }
 
   /// Deletes the account's API key.
   ///
-  /// `profile.apiKey.delete`: no params -> AccountSecurityDto.
+  /// `profile.apiKey.delete`: AccountChangeRef -> OkResult.
   public enum ProfileApiKeyDelete: ConduitMethod {
     public static let name = "profile.apiKey.delete"
-    public typealias Params = EmptyParams
-    public typealias Result = ConduitProtocol.AccountSecurityDto
+    public typealias Params = ConduitProtocol.AccountChangeRef
+    public typealias Result = ConduitProtocol.OkResult
   }
 
   /// Starts replacing the authenticator, checked with a current code: the
   /// daemon holds the step; `profile.twoStep.setup` gives the new key.
   ///
-  /// `profile.twoStep.replace`: TwoStepCode -> OkResult.
+  /// `profile.twoStep.replace`: AccountTwoStepCode -> OkResult.
   public enum ProfileTwoStepReplace: ConduitMethod {
     public static let name = "profile.twoStep.replace"
-    public typealias Params = ConduitProtocol.TwoStepCode
+    public typealias Params = ConduitProtocol.AccountTwoStepCode
     public typealias Result = ConduitProtocol.OkResult
   }
 
@@ -40826,39 +40896,39 @@ public enum Methods {
   /// Confirms the new authenticator with a code from it. Every session of
   /// the account is signed out; the sign-in shows the new recovery codes.
   ///
-  /// `profile.twoStep.confirm`: TwoStepCode -> OkResult.
+  /// `profile.twoStep.confirm`: AccountTwoStepCode -> OkResult.
   public enum ProfileTwoStepConfirm: ConduitMethod {
     public static let name = "profile.twoStep.confirm"
-    public typealias Params = ConduitProtocol.TwoStepCode
+    public typealias Params = ConduitProtocol.AccountTwoStepCode
     public typealias Result = ConduitProtocol.OkResult
   }
 
   /// Abandons a replacement not yet confirmed.
   ///
-  /// `profile.twoStep.cancel`: no params -> OkResult.
+  /// `profile.twoStep.cancel`: AccountChangeRef -> OkResult.
   public enum ProfileTwoStepCancel: ConduitMethod {
     public static let name = "profile.twoStep.cancel"
-    public typealias Params = EmptyParams
+    public typealias Params = ConduitProtocol.AccountChangeRef
     public typealias Result = ConduitProtocol.OkResult
   }
 
   /// New recovery codes, checked with a current code. Every session of the
   /// account is signed out; the sign-in shows the codes.
   ///
-  /// `profile.twoStep.regenerate`: TwoStepCode -> OkResult.
+  /// `profile.twoStep.regenerate`: AccountTwoStepCode -> OkResult.
   public enum ProfileTwoStepRegenerate: ConduitMethod {
     public static let name = "profile.twoStep.regenerate"
-    public typealias Params = ConduitProtocol.TwoStepCode
+    public typealias Params = ConduitProtocol.AccountTwoStepCode
     public typealias Result = ConduitProtocol.OkResult
   }
 
-  /// Signs the account out to sign in again, as two-step changes need a
-  /// recent sign-in. Its chats on this computer stay.
+  /// Ends the account's session to sign in again, as two-step changes need
+  /// a recent sign-in. Nothing stored on this computer for it is removed.
   ///
-  /// `profile.signInAgain`: no params -> OkResult.
+  /// `profile.signInAgain`: AccountChangeRef -> OkResult.
   public enum ProfileSignInAgain: ConduitMethod {
     public static let name = "profile.signInAgain"
-    public typealias Params = EmptyParams
+    public typealias Params = ConduitProtocol.AccountChangeRef
     public typealias Result = ConduitProtocol.OkResult
   }
 
@@ -44467,14 +44537,14 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "profile.signOutAll", params: "SignOutAll", result: "AccountChangeResult"),
   MethodSpec(name: "profile.security", params: nil, result: "AccountSecurityDto"),
   MethodSpec(name: "profile.apiKey.get", params: nil, result: "ApiKeyValue"),
-  MethodSpec(name: "profile.apiKey.create", params: nil, result: "ApiKeyValue"),
-  MethodSpec(name: "profile.apiKey.delete", params: nil, result: "AccountSecurityDto"),
-  MethodSpec(name: "profile.twoStep.replace", params: "TwoStepCode", result: "OkResult"),
+  MethodSpec(name: "profile.apiKey.create", params: "AccountChangeRef", result: "OkResult"),
+  MethodSpec(name: "profile.apiKey.delete", params: "AccountChangeRef", result: "OkResult"),
+  MethodSpec(name: "profile.twoStep.replace", params: "AccountTwoStepCode", result: "OkResult"),
   MethodSpec(name: "profile.twoStep.setup", params: nil, result: "TwoStepSetup"),
-  MethodSpec(name: "profile.twoStep.confirm", params: "TwoStepCode", result: "OkResult"),
-  MethodSpec(name: "profile.twoStep.cancel", params: nil, result: "OkResult"),
-  MethodSpec(name: "profile.twoStep.regenerate", params: "TwoStepCode", result: "OkResult"),
-  MethodSpec(name: "profile.signInAgain", params: nil, result: "OkResult"),
+  MethodSpec(name: "profile.twoStep.confirm", params: "AccountTwoStepCode", result: "OkResult"),
+  MethodSpec(name: "profile.twoStep.cancel", params: "AccountChangeRef", result: "OkResult"),
+  MethodSpec(name: "profile.twoStep.regenerate", params: "AccountTwoStepCode", result: "OkResult"),
+  MethodSpec(name: "profile.signInAgain", params: "AccountChangeRef", result: "OkResult"),
   MethodSpec(name: "memories.list", params: nil, result: "MemoryList"),
   MethodSpec(name: "memories.add", params: "MemoryEdit", result: "MemoryList"),
   MethodSpec(name: "memories.update", params: "MemoryEdit", result: "MemoryList"),
@@ -45560,6 +45630,7 @@ public enum Conformance {
     "AccessPrincipals",
     "AccessRef",
     "AccessState",
+    "AccountChangeRef",
     "AccountChangeResult",
     "AccountList",
     "AccountRef",
@@ -45568,6 +45639,7 @@ public enum Conformance {
     "AccountSettingsPatch",
     "AccountSignOut",
     "AccountSummary",
+    "AccountTwoStepCode",
     "AccountUser",
     "AccountsChanged",
     "AddAccount",
@@ -46275,6 +46347,7 @@ public enum Conformance {
     case "AccessPrincipals": return try json.roundTrip(AccessPrincipals.self)
     case "AccessRef": return try json.roundTrip(AccessRef.self)
     case "AccessState": return try json.roundTrip(AccessState.self)
+    case "AccountChangeRef": return try json.roundTrip(AccountChangeRef.self)
     case "AccountChangeResult": return try json.roundTrip(AccountChangeResult.self)
     case "AccountList": return try json.roundTrip(AccountList.self)
     case "AccountRef": return try json.roundTrip(AccountRef.self)
@@ -46283,6 +46356,7 @@ public enum Conformance {
     case "AccountSettingsPatch": return try json.roundTrip(AccountSettingsPatch.self)
     case "AccountSignOut": return try json.roundTrip(AccountSignOut.self)
     case "AccountSummary": return try json.roundTrip(AccountSummary.self)
+    case "AccountTwoStepCode": return try json.roundTrip(AccountTwoStepCode.self)
     case "AccountUser": return try json.roundTrip(AccountUser.self)
     case "AccountsChanged": return try json.roundTrip(AccountsChanged.self)
     case "AddAccount": return try json.roundTrip(AddAccount.self)

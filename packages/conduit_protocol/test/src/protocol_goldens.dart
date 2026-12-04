@@ -6960,6 +6960,18 @@ const Map<String, String> protocolGoldens = <String, String>{
   "key": "demo-api-key"
 }''',
 
+  'accountChangeRef': r'''
+{
+  "accountId": "account-1"
+}''',
+
+  'accountTwoStepCode': r'''
+{
+  "accountId": "account-1",
+  "code": "000000",
+  "recovery": false
+}''',
+
   'memoryDto': r'''
 {
   "id": "m1",

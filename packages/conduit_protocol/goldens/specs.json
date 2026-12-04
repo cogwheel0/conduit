@@ -313,17 +313,17 @@
     },
     {
       "name": "profile.apiKey.create",
-      "params": null,
-      "result": "ApiKeyValue"
+      "params": "AccountChangeRef",
+      "result": "OkResult"
     },
     {
       "name": "profile.apiKey.delete",
-      "params": null,
-      "result": "AccountSecurityDto"
+      "params": "AccountChangeRef",
+      "result": "OkResult"
     },
     {
       "name": "profile.twoStep.replace",
-      "params": "TwoStepCode",
+      "params": "AccountTwoStepCode",
       "result": "OkResult"
     },
     {
@@ -333,22 +333,22 @@
     },
     {
       "name": "profile.twoStep.confirm",
-      "params": "TwoStepCode",
+      "params": "AccountTwoStepCode",
       "result": "OkResult"
     },
     {
       "name": "profile.twoStep.cancel",
-      "params": null,
+      "params": "AccountChangeRef",
       "result": "OkResult"
     },
     {
       "name": "profile.twoStep.regenerate",
-      "params": "TwoStepCode",
+      "params": "AccountTwoStepCode",
       "result": "OkResult"
     },
     {
       "name": "profile.signInAgain",
-      "params": null,
+      "params": "AccountChangeRef",
       "result": "OkResult"
     },
     {

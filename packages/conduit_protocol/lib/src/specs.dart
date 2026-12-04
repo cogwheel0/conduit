@@ -425,43 +425,52 @@ abstract final class ConduitMethodSpecs {
     ConduitMethods.profileApiKeyGet,
     result: ApiKeyValue.fromJson,
   );
-  static const profileApiKeyCreate = ConduitMethodSpec<void, ApiKeyValue>(
-    ConduitMethods.profileApiKeyCreate,
-    result: ApiKeyValue.fromJson,
-  );
-  static const profileApiKeyDelete =
-      ConduitMethodSpec<void, AccountSecurityDto>(
-        ConduitMethods.profileApiKeyDelete,
-        result: AccountSecurityDto.fromJson,
+  static const profileApiKeyCreate =
+      ConduitMethodSpec<AccountChangeRef, OkResult>(
+        ConduitMethods.profileApiKeyCreate,
+        params: AccountChangeRef.fromJson,
+        result: OkResult.fromJson,
       );
-  static const profileTwoStepReplace = ConduitMethodSpec<TwoStepCode, OkResult>(
-    ConduitMethods.profileTwoStepReplace,
-    params: TwoStepCode.fromJson,
-    result: OkResult.fromJson,
-  );
+  static const profileApiKeyDelete =
+      ConduitMethodSpec<AccountChangeRef, OkResult>(
+        ConduitMethods.profileApiKeyDelete,
+        params: AccountChangeRef.fromJson,
+        result: OkResult.fromJson,
+      );
+  static const profileTwoStepReplace =
+      ConduitMethodSpec<AccountTwoStepCode, OkResult>(
+        ConduitMethods.profileTwoStepReplace,
+        params: AccountTwoStepCode.fromJson,
+        result: OkResult.fromJson,
+      );
   static const profileTwoStepSetup = ConduitMethodSpec<void, TwoStepSetup>(
     ConduitMethods.profileTwoStepSetup,
     result: TwoStepSetup.fromJson,
   );
-  static const profileTwoStepConfirm = ConduitMethodSpec<TwoStepCode, OkResult>(
-    ConduitMethods.profileTwoStepConfirm,
-    params: TwoStepCode.fromJson,
-    result: OkResult.fromJson,
-  );
-  static const profileTwoStepCancel = ConduitMethodSpec<void, OkResult>(
-    ConduitMethods.profileTwoStepCancel,
-    result: OkResult.fromJson,
-  );
-  static const profileTwoStepRegenerate =
-      ConduitMethodSpec<TwoStepCode, OkResult>(
-        ConduitMethods.profileTwoStepRegenerate,
-        params: TwoStepCode.fromJson,
+  static const profileTwoStepConfirm =
+      ConduitMethodSpec<AccountTwoStepCode, OkResult>(
+        ConduitMethods.profileTwoStepConfirm,
+        params: AccountTwoStepCode.fromJson,
         result: OkResult.fromJson,
       );
-  static const profileSignInAgain = ConduitMethodSpec<void, OkResult>(
-    ConduitMethods.profileSignInAgain,
-    result: OkResult.fromJson,
-  );
+  static const profileTwoStepCancel =
+      ConduitMethodSpec<AccountChangeRef, OkResult>(
+        ConduitMethods.profileTwoStepCancel,
+        params: AccountChangeRef.fromJson,
+        result: OkResult.fromJson,
+      );
+  static const profileTwoStepRegenerate =
+      ConduitMethodSpec<AccountTwoStepCode, OkResult>(
+        ConduitMethods.profileTwoStepRegenerate,
+        params: AccountTwoStepCode.fromJson,
+        result: OkResult.fromJson,
+      );
+  static const profileSignInAgain =
+      ConduitMethodSpec<AccountChangeRef, OkResult>(
+        ConduitMethods.profileSignInAgain,
+        params: AccountChangeRef.fromJson,
+        result: OkResult.fromJson,
+      );
 
   // memories.*
 

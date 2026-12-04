@@ -172,8 +172,44 @@ abstract class TwoStepStatusDto with _$TwoStepStatusDto {
       _$TwoStepStatusDtoFromJson(json);
 }
 
-/// Reply to `profile.apiKey.get` and `profile.apiKey.create`: the key. The
-/// window keeps it only while it shows or copies it.
+/// Params for a `profile.*` change made for one Open WebUI account
+/// (`profile.apiKey.create`/`delete`, `profile.twoStep.cancel`,
+/// `profile.signInAgain`): refused (`auth.sessionExpired`), with nothing
+/// changed, unless that account is the one in use.
+@freezed
+abstract class AccountChangeRef with _$AccountChangeRef {
+  const factory AccountChangeRef({required String accountId}) =
+      _AccountChangeRef;
+
+  factory AccountChangeRef.fromJson(Map<String, dynamic> json) =>
+      _$AccountChangeRefFromJson(json);
+}
+
+/// Params for `profile.twoStep.replace`, `confirm` and `regenerate`: a
+/// code, for the account it was typed for (refused, with nothing changed,
+/// unless that account is the one in use).
+@freezed
+abstract class AccountTwoStepCode with _$AccountTwoStepCode {
+  const AccountTwoStepCode._();
+
+  const factory AccountTwoStepCode({
+    required String accountId,
+    required String code,
+
+    /// [code] is one of the account's recovery codes (replace and
+    /// regenerate only).
+    @Default(false) bool recovery,
+  }) = _AccountTwoStepCode;
+
+  factory AccountTwoStepCode.fromJson(Map<String, dynamic> json) =>
+      _$AccountTwoStepCodeFromJson(json);
+
+  @override
+  String toString() => 'AccountTwoStepCode(<redacted>)';
+}
+
+/// Reply to `profile.apiKey.get`: the key. The window keeps it only while
+/// it shows or copies it.
 @freezed
 abstract class ApiKeyValue with _$ApiKeyValue {
   const ApiKeyValue._();

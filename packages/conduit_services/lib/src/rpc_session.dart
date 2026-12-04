@@ -666,11 +666,11 @@ class RpcSession {
     _on(ConduitMethodSpecs.profileApiKeyGet, (_) => _need(_profile).apiKey());
     _on(
       ConduitMethodSpecs.profileApiKeyCreate,
-      (_) => _need(_profile).createApiKey(),
+      (p) => _need(_profile).createApiKey(p),
     );
     _on(
       ConduitMethodSpecs.profileApiKeyDelete,
-      (_) => _need(_profile).deleteApiKey(),
+      (p) => _need(_profile).deleteApiKey(p),
     );
     _on(
       ConduitMethodSpecs.profileTwoStepReplace,
@@ -686,7 +686,7 @@ class RpcSession {
     );
     _on(
       ConduitMethodSpecs.profileTwoStepCancel,
-      (_) => _need(_profile).cancelTwoStep(),
+      (p) => _need(_profile).cancelTwoStep(p),
     );
     _on(
       ConduitMethodSpecs.profileTwoStepRegenerate,
@@ -694,7 +694,7 @@ class RpcSession {
     );
     _on(
       ConduitMethodSpecs.profileSignInAgain,
-      (_) => _need(_profile).signInAgain(),
+      (p) => _need(_profile).signInAgain(p),
     );
     _on(ConduitMethodSpecs.librechatProbe, (p) => _need(_libreChat).probe(p));
     _on(ConduitMethodSpecs.librechatSignIn, (p) => _need(_libreChat).signIn(p));

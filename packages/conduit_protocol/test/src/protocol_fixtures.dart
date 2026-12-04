@@ -3455,6 +3455,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     recoveryCodesRemaining: 3,
   ),
   'apiKeyValue': const ApiKeyValue(key: 'demo-api-key'),
+  'accountChangeRef': const AccountChangeRef(accountId: 'account-1'),
+  'accountTwoStepCode': const AccountTwoStepCode(
+    accountId: 'account-1',
+    code: '000000',
+  ),
   'memoryDto': const MemoryDto(
     id: 'm1',
     content: 'Prefers metric units.',
@@ -6008,6 +6013,8 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'accountSecurityDto': AccountSecurityDto.fromJson,
       'twoStepStatusDto': TwoStepStatusDto.fromJson,
       'apiKeyValue': ApiKeyValue.fromJson,
+      'accountChangeRef': AccountChangeRef.fromJson,
+      'accountTwoStepCode': AccountTwoStepCode.fromJson,
       'memoryDto': MemoryDto.fromJson,
       'memoryList': MemoryList.fromJson,
       'memoryEdit': MemoryEdit.fromJson,

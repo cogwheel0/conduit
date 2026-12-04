@@ -47,6 +47,29 @@ void main() {
     });
   });
 
+  test('a change is made, refused or not known by one rule', () {
+    for (final (status, outcome) in [
+      (200, OpenWebUiChangeOutcome.made),
+      (204, OpenWebUiChangeOutcome.made),
+      (400, OpenWebUiChangeOutcome.refused),
+      (403, OpenWebUiChangeOutcome.refused),
+      (null, OpenWebUiChangeOutcome.unknown),
+      (500, OpenWebUiChangeOutcome.unknown),
+      (502, OpenWebUiChangeOutcome.unknown),
+      (503, OpenWebUiChangeOutcome.unknown),
+      (504, OpenWebUiChangeOutcome.unknown),
+    ]) {
+      check(because: '$status', openWebUiChangeOutcome(status)).equals(outcome);
+    }
+    // The session, not a permission, on a read or a change.
+    for (final changes in [true, false]) {
+      check(classifyOpenWebUiAccountSecurityError(401, changes: changes))
+          .equals(OpenWebUiAccountSecurityFailure.sessionExpired);
+    }
+    check(classifyOpenWebUiAccountSecurityError(503, changes: false))
+        .equals(OpenWebUiAccountSecurityFailure.failed);
+  });
+
   group('over the server', () {
     late ApiService api;
     late _Server server;
@@ -93,6 +116,25 @@ void main() {
       );
       // Asked once: never sent again by itself.
       check(server.asked).deepEquals(['POST /api/v1/auths/api_key']);
+    });
+
+    test('a change whose answer body cannot be used was still made', () async {
+      server.answer('POST', '/api/v1/auths/mfa/recovery/codes', 200, 'x');
+      check(await api.regenerateTwoStepRecoveryCodes('123456')).isEmpty();
+      server.answer('POST', '/api/v1/auths/mfa/enroll/confirm', 200, {});
+      check(await api.confirmTwoStepReplacement('c', '123456')).isEmpty();
+      server.answer('POST', '/api/v1/auths/api_key', 200, 'x');
+      await api.createApiKey();
+    });
+
+    test("a proxy's 502 after a two-step change is not known", () async {
+      server.answer('POST', '/api/v1/auths/mfa/recovery/codes', 502, {});
+      await check(api.regenerateTwoStepRecoveryCodes('123456'))
+          .throws<OpenWebUiTwoStepException>(
+            (e) => e
+                .has((e) => e.failure, 'failure')
+                .equals(OpenWebUiTwoStepFailure.outcomeUnknown),
+          );
     });
 
     test('two-step status reads what Settings shows', () async {

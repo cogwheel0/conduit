@@ -248,17 +248,20 @@ final class AuthService {
   }
 
   /// After Settings replaced the authenticator or made new recovery codes:
-  /// the server signed every session of the account out, so this one is
-  /// signed out too, and the sign-in shows [codes] once, as it does after
-  /// enrolling, before its form (Continue). [account] labels nothing; it
-  /// is kept as a sign-in's is. The codes live here, in memory, until
-  /// Continue, another sign-in, or another server.
-  Future<void> signOutShowingRecoveryCodes(
+  /// the server signed every session of the account out, so this one's
+  /// session ends too, as any session the server ends does
+  /// ([AuthStateManager.onTokenInvalidated]: only the token goes; the
+  /// account's chats, drafts, notes and unsent changes stay). The sign-in
+  /// then shows [codes] once, as it does after enrolling, before its form
+  /// (Continue); with none, it goes straight to the form. The codes live
+  /// here, in memory, until Continue, another sign-in, or another server.
+  Future<void> endSessionShowingRecoveryCodes(
     List<String> codes, {
     required String account,
   }) async {
     final serverId = _container.read(activeServerProvider).asData?.value?.id;
-    await _manager.logout();
+    await _manager.onTokenInvalidated();
+    if (codes.isEmpty) return;
     _twoStep = _PendingTwoStep(
       serverId: serverId,
       account: account,
@@ -272,9 +275,11 @@ final class AuthService {
     _announce();
   }
 
-  /// Signs the account out so it can sign in again (its chats here stay),
-  /// as Settings' two-step changes need a recent sign-in.
-  Future<void> signOutToSignInAgain() => _manager.logout();
+  /// Ends the account's session so it can sign in again, as Settings'
+  /// two-step changes need a recent sign-in: as a session the server ended
+  /// ([AuthStateManager.onTokenInvalidated]), nothing stored for the
+  /// account here is removed.
+  Future<void> endSessionToSignInAgain() => _manager.onTokenInvalidated();
 
   /// Back to the sign-in form. The attempt ends in the core too, where its
   /// session would be committed: a code still being checked signs nobody in.
