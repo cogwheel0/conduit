@@ -31,6 +31,14 @@ class SourceReferenceHelper {
         'Source ${index + 1}';
   }
 
+  /// The number an inline citation names each of [sources] by, in order:
+  /// the number Open WebUI saved with it, else its place in the list from 1,
+  /// as Open WebUI's web client numbers them. A citation `[n]` names the
+  /// first source numbered n.
+  static List<int> citationNumbers(List<ChatSourceReference> sources) => [
+    for (var i = 0; i < sources.length; i++) sources[i].citationNumber ?? i + 1,
+  ];
+
   /// Returns the compact label used by inline citation chips.
   ///
   /// OpenWebUI prefers a stripped URL/domain for inline source chips whenever

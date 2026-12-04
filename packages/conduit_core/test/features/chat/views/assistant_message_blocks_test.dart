@@ -6,6 +6,7 @@ import 'package:conduit_core/features/chat/views/chat_status_display.dart';
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/utils/openwebui_source_parser.dart';
 import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:test/test.dart';
 
@@ -429,6 +430,33 @@ void main() {
     expect(text.markdown, 'One [1](conduit-cite:1), two [2].');
   });
 
+  test('a citation links the source Open WebUI numbered it by', () {
+    // Open WebUI 0.13.5 numbers sources across the chat; `conduit-cite:`
+    // names a source by its place in the list.
+    final message = ChatMessage(
+      id: 'msg-n',
+      role: 'assistant',
+      content: 'Spring tides [5] follow the moon [4], as before [1].',
+      timestamp: DateTime.utc(2026, 11, 8),
+      sources: parseOpenWebUISourceList([
+        for (final (number, id) in [(4, 'moon'), (5, 'tides')])
+          {
+            'source': {'id': id},
+            'document': ['Notes on $id.'],
+            'citation_ids': [number],
+          },
+      ]),
+    );
+    final text =
+        (assistantMessageBlocks(message).first as AssistantMarkdownBlock).block
+            as TextMessageBlock;
+    expect(
+      text.markdown,
+      'Spring tides [5](conduit-cite:2) follow the moon [4](conduit-cite:1), '
+      'as before [1].',
+    );
+  });
+
   test('a model that refused tools is flagged for the hosts\' advice', () {
     final message = ChatMessage(
       id: 'msg-e',
@@ -545,11 +573,12 @@ void main() {
       for (var end = 0; end <= content.length; end += step) {
         final text = assistantDisplayContent(content.substring(0, end));
         if (text.trim().isEmpty) continue;
-        final incremental = live.blocks(text, sourceCount: sources);
+        final numbers = [for (var n = 1; n <= sources; n++) n];
+        final incremental = live.blocks(text, sourceNumbers: numbers);
         final whole = plainMarkdownContentBlocks(
           text,
           streaming: true,
-          sourceCount: sources,
+          sourceNumbers: numbers,
         );
         if (canonical(incremental) != canonical(whole)) {
           fail(
@@ -594,7 +623,8 @@ void main() {
         'A tilde fence:\n\n~~~\n<details open>\n~~~\n\n',
       ]) {
         final content = '$example${paragraphs}Still writ';
-        final live = StreamingContentBlocks()..blocks(content, sourceCount: 0);
+        final live = StreamingContentBlocks()
+          ..blocks(content, sourceNumbers: const []);
         expect(
           live.closedLength,
           greaterThan(content.indexOf('Paragraph 18')),
@@ -629,20 +659,36 @@ void main() {
       expectSameAsWholeParse('alerts, no sources', alerts, sources: 0);
     });
 
+    test('a closed paragraph takes new numbers for the same sources', () {
+      final live = StreamingContentBlocks();
+      const text =
+          'Tides lag the moon [2].\n\nSpring tides follow [1].\n\nStill writ';
+      live.blocks(text, sourceNumbers: const [1, 2]);
+      expect(live.closedLength, greaterThan(0));
+
+      final renumbered = live.blocks('${text}ing', sourceNumbers: const [2, 1]);
+      final whole = plainMarkdownContentBlocks(
+        '${text}ing',
+        streaming: true,
+        sourceNumbers: const [2, 1],
+      );
+      expect(canonical(renumbered), canonical(whole));
+    });
+
     test('keeps what is closed and re-reads only the tail', () {
       final live = StreamingContentBlocks();
       final long = [for (var i = 0; i < 50; i++) 'Paragraph $i costs \$$i.\n\n']
           .join();
-      live.blocks('${long}Still writ', sourceCount: 0);
+      live.blocks('${long}Still writ', sourceNumbers: const []);
       expect(
         live.closedLength,
         long.length - 'Paragraph 49 costs \$49.\n\n'.length,
       );
       // Replaced rather than extended: starts over.
-      live.blocks('Something else entirely.', sourceCount: 0);
+      live.blocks('Something else entirely.', sourceNumbers: const []);
       expect(live.closedLength, 0);
       // An open section keeps everything after it open.
-      live.blocks(_hardStream(), sourceCount: 0);
+      live.blocks(_hardStream(), sourceNumbers: const []);
       expect(live.closedLength, lessThan(_hardStream().indexOf('Visible.')));
     });
   });

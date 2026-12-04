@@ -19,8 +19,6 @@ library;
 
 import 'dart:convert';
 
-import 'package:uuid/uuid.dart';
-
 /// Normalized chat-level row data (CDT-RFC-001 §6.1).
 ///
 /// Envelope fields ([title], [folderId], [pinned], [archived], [createdAt],
@@ -530,7 +528,7 @@ class ChatRows {
   List<(String, Map<String, dynamic>)> get _messagesList {
     final legacy = chat.rawExtra['messages'];
     if (legacy is! List) return const [];
-    final ids = ChatBlobMapper.listEntryIds(chat.id, legacy);
+    final ids = ChatBlobMapper.listEntryIds(legacy);
     return [
       for (final (index, entry) in legacy.indexed)
         if (ids[index] case final id?)
@@ -832,42 +830,22 @@ class ChatBlobMapper {
     return blob;
   }
 
-  /// The id of each entry of chat [chatId]'s top-level `messages` [list]:
-  /// its own, or, where it has none, one made from the chat's id and the
-  /// entry's role, content and timestamp, with a count telling identical
-  /// entries apart. Entries added or removed elsewhere in the list leave it
-  /// as it was; another client rewriting the entry itself names it anew.
-  /// Null for an entry that is no object with text keys.
-  static List<String?> listEntryIds(String chatId, List<dynamic> list) {
-    final seen = <String, int>{};
-    return [
-      for (final entry in list)
-        if (entry is! Map || !entry.keys.every((key) => key is String))
-          null
-        else if (entry['id'] case final String id when id.isNotEmpty)
-          id
-        else
-          _unnamedEntryId(chatId, entry, seen),
-    ];
-  }
-
-  static String _unnamedEntryId(
-    String chatId,
-    Map<dynamic, dynamic> entry,
-    Map<String, int> seen,
-  ) {
-    String shape;
-    try {
-      shape = jsonEncode([entry['role'], entry['content'], entry['timestamp']]);
-    } on JsonUnsupportedObjectError {
-      shape = '${entry['role']}|${entry['content']}|${entry['timestamp']}';
-    }
-    final occurrence = seen[shape] = (seen[shape] ?? -1) + 1;
-    return const Uuid().v5(
-      Namespace.url.value,
-      'conduit:list-entry:$chatId:$occurrence:$shape',
-    );
-  }
+  /// The id of each entry of a chat's top-level `messages` [list]: its own,
+  /// or, where it has none, its place among all the list's entries. Open
+  /// WebUI 0.13.5 names them so (`str(id or index)`) when it turns such a
+  /// list into messages, so a save updates those messages in place. Null for
+  /// an entry that is no object with text keys.
+  static List<String?> listEntryIds(List<dynamic> list) => [
+    for (final (index, entry) in list.indexed)
+      if (entry is! Map || !entry.keys.every((key) => key is String))
+        null
+      else
+        switch (entry['id']) {
+          final String id when id.isNotEmpty => id,
+          final num id when id != 0 => '$id',
+          _ => '$index',
+        },
+  ];
 
   /// Returns the ids of [parentId]'s children among [all], ordered by
   /// `createdAt` ascending with ties broken by `orderIndex` ascending

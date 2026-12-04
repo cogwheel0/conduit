@@ -220,7 +220,7 @@ pub(crate) fn is_local_url(url: &str) -> bool {
 const NO_SERVER: &str = "the local Open WebUI's env file is there (tool/local_owui/owui.sh up)";
 
 /// Why a pass skips connections kept in the Open WebUI account when the
-/// server says they moved (0.13.4, which `tool/local_owui` runs).
+/// server says they moved (0.13.4 and later; `tool/local_owui` runs 0.13.5).
 const MOVED_TO_TETHER: &str = "Open WebUI 0.13.4 moved Personal Connections and direct connections into Tether; back with the Tether device follow-up";
 
 /// Whether a pass may skip Personal Connections: the list loaded and says

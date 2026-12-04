@@ -139,7 +139,7 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
     }
 
     if (!hasHistory && chatObject['messages'] is List) {
-      messagesList = _listMessagesWithIds(id, chatObject['messages'] as List);
+      messagesList = _listMessagesWithIds(chatObject['messages'] as List);
     }
 
     final models = chatObject['models'];
@@ -1023,10 +1023,7 @@ Map<String, Map<String, dynamic>> storedMessagesById(
       return messages is Map ? _historyMessagesById(messages) : const {};
     }
     if (chatObject['messages'] is List) {
-      final listed = _listMessagesWithIds(
-        (chatData['id'] ?? '').toString(),
-        chatObject['messages'] as List,
-      );
+      final listed = _listMessagesWithIds(chatObject['messages'] as List);
       if (listed.isNotEmpty) {
         return {for (final m in listed) m['id'] as String: m};
       }
@@ -1053,11 +1050,10 @@ Map<String, Map<String, dynamic>> _historyMessagesById(
   return byId;
 }
 
-/// A chat [chatId]'s top-level `messages` [list], named as a push names
-/// them, so a turn sent under one is sent under the message the server is
-/// given.
-List<Map<String, dynamic>> _listMessagesWithIds(String chatId, List list) {
-  final ids = ChatBlobMapper.listEntryIds(chatId, list);
+/// A chat's top-level `messages` [list], named as a push names them, so a
+/// turn sent under one is sent under the message the server is given.
+List<Map<String, dynamic>> _listMessagesWithIds(List list) {
+  final ids = ChatBlobMapper.listEntryIds(list);
   return [
     for (final (index, entry) in list.indexed)
       if (entry is Map<String, dynamic> && ids[index] != null)
