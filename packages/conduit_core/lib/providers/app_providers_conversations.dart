@@ -21,6 +21,10 @@ class Conversations extends _$Conversations {
   bool _isLoadingMoreArchivedChats = false;
   List<Conversation>? _lastSuccessfulDatabaseProjection;
 
+  /// The rows [_lastSuccessfulDatabaseProjection] was read from, one per
+  /// conversation; null for the demo list.
+  List<LocatedChatListEntry>? _lastSuccessfulDatabaseEntries;
+
   bool hasMoreRegularChats() => _hasMoreRegularChats;
   bool isLoadingMoreRegularChats() => _isLoadingMoreRegularChats;
   int archivedChatCount() => _archivedChatCount;
@@ -68,6 +72,7 @@ class Conversations extends _$Conversations {
       _paginationIncludesOpenWebUi = null;
       _paginationAuthSessionEpoch = null;
       _lastSuccessfulDatabaseProjection = conversations;
+      _lastSuccessfulDatabaseEntries = null;
       _hasMoreRegularChats = false;
       _isLoadingMoreRegularChats = false;
       _archivedChatCount = conversations
@@ -110,6 +115,7 @@ class Conversations extends _$Conversations {
         _paginationIncludesOpenWebUi != includeAccountDatabase ||
         !identical(_paginationAuthSessionEpoch, authSessionEpoch)) {
       _lastSuccessfulDatabaseProjection = null;
+      _lastSuccessfulDatabaseEntries = null;
       _paginationRepository = repository;
       _paginationIncludesOpenWebUi = includeAccountDatabase;
       _paginationAuthSessionEpoch = authSessionEpoch;
@@ -202,6 +208,7 @@ class Conversations extends _$Conversations {
           }),
         );
         _lastSuccessfulDatabaseProjection = conversations;
+        _lastSuccessfulDatabaseEntries = pagedEntries;
         final shown = _withOwnReadStates(conversations, pagedEntries);
         if (!completer.isCompleted) {
           coldStart.stop();
@@ -245,7 +252,14 @@ class Conversations extends _$Conversations {
             // Keep the last projection from this exact repository/account
             // context instead of publishing a synthetic empty conversation
             // list. A true cold-start failure remains observable below.
-            completer.complete(List<Conversation>.unmodifiable(retained));
+            final entries = _lastSuccessfulDatabaseEntries;
+            completer.complete(
+              List<Conversation>.unmodifiable(
+                entries == null
+                    ? retained
+                    : _withOwnReadStates(retained, entries),
+              ),
+            );
           } else {
             completer.completeError(error, stackTrace);
           }
