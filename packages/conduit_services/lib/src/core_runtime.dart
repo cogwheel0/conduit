@@ -30,6 +30,7 @@ import 'package:conduit_core/providers/app_providers.dart'
         activeChatsSyncProvider,
         activeServerProvider,
         apiServiceProvider,
+        socketAnswersElicitationProvider,
         socketServiceManagerProvider;
 import 'package:conduit_core/features/chat/services/request_completion_runner.dart'
     show chatRequestCompletionRunnerProvider;
@@ -115,6 +116,7 @@ final class CoreHostPolicy {
   const CoreHostPolicy({
     required this.settingsDefaults,
     required this.readAloudLiveDeviceSpeech,
+    this.answersElicitation = false,
   });
 
   /// The settings a new install starts with where hosts differ.
@@ -123,6 +125,10 @@ final class CoreHostPolicy {
   /// Read aloud speaks live through the device's voices, reporting each
   /// word, rather than as rendered clips.
   final bool readAloudLiveDeviceSpeech;
+
+  /// An MCP server's request for input reaches the chat's windows as a
+  /// form (`chatPrompts`), rather than being cancelled on arrival.
+  final bool answersElicitation;
 }
 
 /// Hosts `conduit_core` for the protocol's services.
@@ -320,6 +326,9 @@ final class CoreRuntime {
         ),
         readAloudLiveDeviceSpeechProvider.overrideWithValue(
           policy.readAloudLiveDeviceSpeech,
+        ),
+        socketAnswersElicitationProvider.overrideWithValue(
+          policy.answersElicitation,
         ),
         // A voice call speaks through the read-aloud engine, as the
         // phone's does.

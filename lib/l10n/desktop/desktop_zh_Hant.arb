@@ -2171,5 +2171,15 @@
   "desktopRunCode": "執行",
   "desktopRunCodeFailed": "無法執行此程式碼。",
   "desktopRunCodeOutcomeUnknown": "連線已中斷，因此無法確定此程式碼是否已執行。",
-  "desktopRunCodeOutputCut": "部分輸出未顯示。"
+  "desktopRunCodeOutputCut": "部分輸出未顯示。",
+  "desktopElicitationDecline": "拒絕",
+  "desktopElicitationYes": "是",
+  "desktopElicitationNo": "否",
+  "desktopElicitationUnsupported": "Conduit 無法顯示此表單。請拒絕或取消。",
+  "desktopElicitationInvalidValue": "{field}：值無效",
+  "desktopElicitationOpenLinkHint": "開啟此連結以繼續：",
+  "desktopCompactChatMenu": "壓縮聊天",
+  "desktopCompactRunning": "正在壓縮聊天…",
+  "desktopCompactWait": "請等目前回覆完成後再壓縮。",
+  "desktopContextCompacted": "上下文已壓縮"
 }

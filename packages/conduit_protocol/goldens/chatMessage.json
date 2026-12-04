@@ -46,5 +46,6 @@
     "reasoningEffortRejected": false,
     "parentGone": false
   },
-  "held": false
+  "held": false,
+  "contextSummary": "The crew agreed on the north berth."
 }

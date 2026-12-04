@@ -2171,5 +2171,15 @@
   "desktopRunCode": "运行",
   "desktopRunCodeFailed": "无法运行此代码。",
   "desktopRunCodeOutcomeUnknown": "连接已断开，因此无法确定此代码是否已运行。",
-  "desktopRunCodeOutputCut": "部分输出未显示。"
+  "desktopRunCodeOutputCut": "部分输出未显示。",
+  "desktopElicitationDecline": "拒绝",
+  "desktopElicitationYes": "是",
+  "desktopElicitationNo": "否",
+  "desktopElicitationUnsupported": "Conduit 无法显示此表单。请拒绝或取消。",
+  "desktopElicitationInvalidValue": "{field}：值无效",
+  "desktopElicitationOpenLinkHint": "打开此链接以继续：",
+  "desktopCompactChatMenu": "压缩聊天",
+  "desktopCompactRunning": "正在压缩聊天…",
+  "desktopCompactWait": "请等当前回复完成后再压缩。",
+  "desktopContextCompacted": "上下文已压缩"
 }

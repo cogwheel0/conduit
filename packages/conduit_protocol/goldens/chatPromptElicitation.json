@@ -1,0 +1,56 @@
+{
+  "id": "live:44",
+  "chatId": "chat-7c1f0b2a",
+  "kind": "elicitation",
+  "title": "Harbour Desk",
+  "message": "Which berth should the ferry use?",
+  "questions": [],
+  "expiresAtMs": 1758412920000,
+  "elicitation": {
+    "supported": true,
+    "fields": [
+      {
+        "name": "berth",
+        "title": "Berth",
+        "description": "North or south quay.",
+        "required": true,
+        "kind": "choice",
+        "format": "none",
+        "integer": false,
+        "options": [
+          "North",
+          "South"
+        ],
+        "defaultChoices": [
+          1
+        ]
+      },
+      {
+        "name": "crew",
+        "title": "Crew",
+        "description": "",
+        "required": false,
+        "kind": "number",
+        "format": "none",
+        "integer": true,
+        "options": [],
+        "minimum": 1.0,
+        "maximum": 12.0,
+        "defaultText": "4",
+        "defaultChoices": []
+      },
+      {
+        "name": "contact",
+        "title": "contact",
+        "description": "",
+        "required": false,
+        "kind": "text",
+        "format": "email",
+        "integer": false,
+        "options": [],
+        "maxLength": 80,
+        "defaultChoices": []
+      }
+    ]
+  }
+}
