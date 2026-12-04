@@ -397,7 +397,7 @@ final class FakeOwuiAuthServer {
       return json(codeRunOutput);
     }
     if (models.isNotEmpty &&
-        await chats._handle(request, path, _users[email]!)) {
+        await chats._handle(request, path, _users[email]!, version)) {
       return;
     }
     await request.drain<void>();
@@ -703,6 +703,14 @@ final class FakeOwuiChats {
     ])}',
   );
 
+  /// Says on the socket whether [chatId] has a task running, as Open WebUI's
+  /// `chat:active` does when the chat's first task starts and its last ends.
+  void chatActive(String chatId, {required bool active}) =>
+      _event(chatId, '', <String, dynamic>{
+        'type': 'chat:active',
+        'data': <String, dynamic>{'active': active},
+      });
+
   var _refusing = false;
 
   /// From now on the server offers no socket, as one behind a proxy that
@@ -995,6 +1003,73 @@ final class FakeOwuiChats {
     return ends;
   }
 
+  /// Whether [version] holds a message only when its request asks with
+  /// `queue`, as Open WebUI 0.13.5 does.
+  static bool _queuesOnRequest(String version) {
+    final parts = [
+      for (final part in version.split('.').take(3)) int.tryParse(part) ?? 0,
+    ];
+    while (parts.length < 3) {
+      parts.add(0);
+    }
+    for (final (i, least) in const [0, 13, 5].indexed) {
+      if (parts[i] != least) return parts[i] > least;
+    }
+    return true;
+  }
+
+  /// The reply that Open WebUI 0.13.5 holds the question of request [asked]
+  /// under, or null when it answers it now (`queue_user_message`). Only a new
+  /// question that asks with `queue` is held. The server first walks from
+  /// `parent_id` to the newest message below it, past held questions, and a
+  /// reply it reaches becomes the question's parent; it holds the question
+  /// there while that reply runs, or while a question is held under it.
+  String? _queuedUnder(String chatId, Map<String, dynamic> asked) {
+    final question = asked['user_message'];
+    var parentId = asked['parent_id'];
+    if (asked['queue'] != true ||
+        question is! Map<String, dynamic> ||
+        question['id'] is! String ||
+        parentId is! String ||
+        asked['regeneration_message_id'] != null) {
+      return null;
+    }
+    final history = (stored[chatId]?['chat'] as Map?)?['history'] as Map?;
+    final messages = (history?['messages'] as Map?)?.cast<String, dynamic>();
+    if (messages == null) return null;
+    bool pending(Object? message) =>
+        message is Map &&
+        message['role'] == 'user' &&
+        (message['meta'] as Map?)?['status'] == 'pending' &&
+        (message['meta'] as Map?)?['internal'] != true;
+    // Open WebUI lists a message's children from the messages naming it.
+    List<String> childrenOf(String id) => <String>{
+      for (final child
+          in (messages[id] as Map?)?['childrenIds'] as List? ?? const [])
+        if (child is String && (messages[child] as Map?)?['parentId'] == id)
+          child,
+      for (final MapEntry(:key, :value) in messages.entries)
+        if ((value as Map)['parentId'] == id) key,
+    }.toList();
+    final seen = <String>{};
+    var last = parentId;
+    while (messages.containsKey(last) && seen.add(last)) {
+      final next = childrenOf(last).reversed
+          .where((child) => !seen.contains(child) && !pending(messages[child]));
+      if (next.isEmpty) break;
+      last = next.first;
+    }
+    if ((messages[last] as Map?)?['role'] == 'assistant') {
+      parentId = last;
+      question['parentId'] = last;
+    }
+    final reply = messages[parentId] as Map?;
+    if (reply == null) return null;
+    final queued = childrenOf(parentId).any((id) => pending(messages[id]));
+    final running = reply['done'] == false && _running.containsValue(chatId);
+    return queued || running ? parentId : null;
+  }
+
   /// Holds [question], sent under [replyId] while it runs elsewhere.
   void _hold(String chatId, String replyId, Map<String, dynamic> question) {
     final chat = stored[chatId]!['chat'] as Map<String, dynamic>;
@@ -1093,6 +1168,7 @@ final class FakeOwuiChats {
     HttpRequest request,
     String path,
     ({String id, String name, String password}) user,
+    String version,
   ) async {
     final userId = user.id;
     final response = request.response;
@@ -1454,12 +1530,17 @@ final class FakeOwuiChats {
       }
       final parentId = asked['parent_id'] as String?;
       final question = asked['user_message'] as Map<String, dynamic>?;
-      if (parentId != null &&
-          question != null &&
-          _elsewhere.contains(parentId) &&
-          stored.containsKey(chat)) {
+      final holdUnder = _queuesOnRequest(version)
+          ? _queuedUnder(chat, asked)
+          : (parentId != null &&
+                    question != null &&
+                    _elsewhere.contains(parentId) &&
+                    stored.containsKey(chat)
+                ? parentId
+                : null);
+      if (holdUnder != null) {
         heldCompletions.add(asked);
-        _hold(chat, parentId, question);
+        _hold(chat, holdUnder, question!);
         return json(<String, dynamic>{
           'status': true,
           'queued': true,

@@ -748,7 +748,10 @@ fn page_theme(shown: &Shown, t: &conduit_components::theme::ConduitTheme) -> Pre
 /// Whether Detect Artifacts Automatically is on for `store`'s chat: an
 /// Open WebUI account's chat follows the account's own setting (shared with
 /// the web), any other the one kept on this Mac. Not before the chat has
-/// loaded: which of the two applies is not known yet.
+/// loaded: which of the two applies is not known yet. Nor, for an account's
+/// chat, while the account's settings are not read (at launch, after an
+/// account change, and from a reconnect until they are read again, as the
+/// store drops them then): the default is not the account's choice.
 fn detects_artifacts(
     store: &Entity<ChatStore>,
     settings: &Entity<SettingsStore>,
@@ -758,7 +761,8 @@ fn detects_artifacts(
         return false;
     };
     if detail.abilities.open_web_ui {
-        crate::stores::interface::InterfaceStore::applied(cx).detect_artifacts
+        let account = crate::stores::interface::InterfaceStore::applied(cx);
+        account.available && account.detect_artifacts
     } else {
         settings.read(cx).prefs.desktop.detect_artifacts
     }
@@ -980,6 +984,59 @@ mod tests {
         assert!(!open(cx), "opened before the chat was known");
     }
 
+    /// An Open WebUI chat's pane never opens by itself while the account's
+    /// own switch is not known: before its settings have been read, and
+    /// again from a reconnect until they are read anew.
+    #[gpui_kit::test]
+    fn an_account_chat_waits_for_the_accounts_switch(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let b = bench(&daemon, cx);
+        let (layout, pane, interface) = (b.layout.clone(), b.pane.clone(), b.interface.clone());
+        let open = |cx: &mut TestAppContext| layout.read_with(cx, |l, _| l.state.side_pane_open);
+        let account_chat = chat_store_of(
+            &daemon,
+            "c1",
+            detail(
+                "c1",
+                serde_json::json!({"openWebUi": true}),
+                serde_json::json!([]),
+            ),
+            cx,
+        );
+        let stream = |n: usize, cx: &mut TestAppContext| {
+            account_chat.update(cx, |s, cx| s.on_event(&frame("c1", n), cx));
+            cx.run_until_parked();
+        };
+        pane.update(cx, |p, cx| p.bind(Some(account_chat.clone()), cx));
+        stream(1, cx);
+        stream(2, cx);
+        assert!(!open(cx), "opened before the account's switch was read");
+
+        daemon.returns::<methods::SettingsInterface>(conduit_protocol::InterfaceSettingsDto {
+            available: true,
+            detect_artifacts: true,
+            ..Default::default()
+        });
+        interface.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        stream(3, cx);
+        assert!(open(cx));
+
+        layout.update(cx, |l, cx| l.set_side_pane_open(false, cx));
+        daemon.on::<methods::SettingsInterface>(|_| {
+            Err(conduit_daemon::protocol::error(
+                conduit_daemon::protocol::codes::INVALID_PARAMS,
+                "no",
+            ))
+        });
+        interface.update(cx, |s, cx| {
+            s.on_connection(&crate::stores::connection::ConnectionEvent::Gap, cx)
+        });
+        cx.run_until_parked();
+        stream(4, cx);
+        assert!(!open(cx), "opened after a reconnect, the switch unread");
+    }
+
     /// The edge drags the pane's width while it is held, whatever the pane
     /// shows (here nothing), and lets go on mouse-up.
     #[gpui_kit::test]
@@ -1125,6 +1182,65 @@ mod tests {
         vcx.run_until_parked();
         let showing = b.pane.read_with(vcx, |p, _| p.selection.showing());
         assert!(matches!(showing, Showing::Block(_)), "{showing:?}");
+    }
+
+    /// The pane's list follows the rows through a regenerate: the replaced
+    /// answer's page while its row still draws it, then (the new answer's
+    /// words in, no page yet) nothing of it, read through the pane's own
+    /// cached list.
+    #[gpui_kit::test]
+    fn a_regenerate_drops_the_old_page_once_the_new_words_show(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let b = bench(&daemon, cx);
+        let store = chat_store_of(
+            &daemon,
+            "c1",
+            detail(
+                "c1",
+                serde_json::json!({}),
+                serde_json::json!([
+                    {"id": "u1", "role": "user", "content": "q", "timestampMs": 1},
+                    {"id": "a1", "role": "assistant", "timestampMs": 2, "content": "old",
+                     "blocks": [{"kind": "text", "markdown": "old"}],
+                     "artifacts": [{"kind": "html", "content": "<p>old</p>"}]},
+                ]),
+            ),
+            cx,
+        );
+        daemon.returns::<methods::TurnsRegenerate>(conduit_protocol::SendTurnAccepted {
+            chat_id: "c1".into(),
+            user_message_id: "u1".into(),
+            assistant_message_id: "a2".into(),
+        });
+        b.pane.update(cx, |p, cx| p.bind(Some(store.clone()), cx));
+        let listed = |cx: &mut TestAppContext| {
+            b.pane.update(cx, |p, cx| {
+                p.entries(cx)
+                    .iter()
+                    .map(|a| a.artifact.content.clone())
+                    .collect::<Vec<_>>()
+            })
+        };
+        store.update(cx, |s, cx| s.regenerate("a1", None, cx));
+        cx.run_until_parked();
+        assert_eq!(listed(cx), ["<p>old</p>"]);
+        let text = conduit_protocol::MessageBlockDto {
+            markdown: Some("new".into()),
+            ..crate::stores::chat::empty_block(conduit_protocol::MessageBlockKind::Text)
+        };
+        store.update(cx, |s, cx| {
+            s.on_event(
+                &Event::TurnBlocks(TurnBlocks {
+                    chat_id: "c1".into(),
+                    message_id: "a2".into(),
+                    blocks: vec![text],
+                    artifacts: vec![],
+                    tasks: None,
+                }),
+                cx,
+            )
+        });
+        assert!(listed(cx).is_empty(), "{:?}", listed(cx));
     }
 
     /// A comparison whose first column is run again under a new id while

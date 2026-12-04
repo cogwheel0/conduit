@@ -143,6 +143,14 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     /// older request shape.
     bool continueAnswer = false,
 
+    /// Asks the server to hold this new question, rather than answer it
+    /// beside a reply still running in its chat (`queue`): Open WebUI 0.13.5
+    /// holds one only when asked. Sent only to a server known to read it, and
+    /// only in this send's first request. The server first moves the question
+    /// to the newest message below [parentId], so the caller must know that
+    /// no answer to it is stored there yet.
+    bool queueIfRunning = false,
+
     /// The session every request of this send goes as, captured here when
     /// null. Once another session has replaced it, nothing more is sent and
     /// the send ends as a stopped one does ([ChatCompletionStopped]).
@@ -252,10 +260,15 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     // Whether the server reads [regenerationMessageId] or passes it on to
     // the provider is its version's to say. The version is the server's, the
     // same for every account, so the read is not bound to [sender].
-    if (regenerationMessageId != null) await _readServerVersionIfUnknown();
+    if (regenerationMessageId != null || queueIfRunning) {
+      await _readServerVersionIfUnknown();
+    }
     var includeClientModelFields = _sendsClientModelFields ?? true;
     // Another send can learn the version while this one waits on its refusal.
     final versionUnknown = _sendsClientModelFields == null;
+    // A request sent again follows a refusal of the first, which may have
+    // stored the answer by then.
+    var askToQueue = queueIfRunning && _queuesMessages == true;
 
     Future<Response<ResponseBody>> postWithMetadataFormat(
       _ChatRequestMetadataFormat metadataFormat,
@@ -302,9 +315,11 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
             ? regenerationMessageId
             : null,
         continuedMessageId: continueAnswer ? messageId : null,
+        queue: askToQueue,
         metadataFormat: metadataFormat,
         includeClientModelFields: includeClientModelFields,
       );
+      askToQueue = false;
 
       _traceApi(
         'sendMessageSession: posting to /api/chat/completions '
