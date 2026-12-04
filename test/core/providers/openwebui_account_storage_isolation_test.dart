@@ -545,7 +545,7 @@ final class _ThrowingActiveConversation extends ActiveConversationNotifier {
 
 final class _ThrowingActiveChatIds extends ActiveChatIds {
   @override
-  void setAll(Set<String> chatIds) {
+  void setAll(Set<String> chatIds, {int? since}) {
     throw StateError('active chat ids clear failed');
   }
 }
