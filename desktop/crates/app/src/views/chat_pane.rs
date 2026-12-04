@@ -189,8 +189,8 @@ pub struct ChatPane {
     /// (Open WebUI chats with something to show or edit) and Tool Settings
     /// (the tools, filters and pipe with personal valves).
     pub settings_offer: SettingsOffer,
-    /// Chat › Context & Usage… was last offered (the menus refresh when it
-    /// changes).
+    /// Chat › Context & Usage… or Compact Chat was last offered (the menus
+    /// refresh when it changes).
     context_offered: std::cell::Cell<bool>,
     /// A command kept in the draft until the chat's details are read
     /// (`/rollback`), with the window it was given in: run once they are,
@@ -1427,12 +1427,13 @@ impl ChatPane {
                         });
                     });
                 }
-                // Chat › Context & Usage… comes with a Hermes chat.
+                // Chat › Context & Usage… comes with a Hermes chat, and
+                // Compact Chat with an Open WebUI chat its server compacts.
                 let context = store
                     .read(cx)
                     .detail
                     .as_ref()
-                    .is_some_and(|d| d.abilities.hermes_context);
+                    .is_some_and(|d| d.abilities.hermes_context || d.abilities.compact);
                 if this.context_offered.replace(context) != context {
                     cx.defer(crate::menus::refresh_menus);
                 }
@@ -3521,11 +3522,13 @@ impl ChatPane {
         crate::views::hermes_checkpoints_sheet::open(chat_id, window, cx);
     }
 
-    /// The open chat is an Open WebUI chat its server compacts.
+    /// The chat on screen is an Open WebUI chat its server compacts.
     pub fn can_compact(&self, cx: &App) -> bool {
-        self.chat
-            .as_ref()
-            .is_some_and(|chat| chat.store.read(cx).abilities().compact)
+        self.chat_on_screen()
+            && self
+                .chat
+                .as_ref()
+                .is_some_and(|chat| chat.store.read(cx).abilities().compact)
     }
 
     /// Chat › Compact Chat, and `/compact`, as Open WebUI's web client runs
@@ -5947,6 +5950,37 @@ mod tests {
             assert!(
                 !pane.read_with(vcx, |p, cx| p.can_read_aloud(cx)),
                 "a chat behind Notes is read aloud"
+            );
+        }
+
+        /// Compact acts only on a chat the window shows: with Notes shown
+        /// over it, the chat kept loaded behind is not offered.
+        #[gpui_kit::test]
+        fn compact_needs_the_chat_on_screen(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            daemon.on::<methods::ChatsGet>(|_| {
+                Ok(serde_json::json!({"chat": {
+                    "summary": {"id": "c1", "title": "Kiln notes",
+                        "updatedAtMs": 1, "pinned": false, "archived": false,
+                        "tags": [], "shared": false, "readOnly": false},
+                    "messages": [],
+                    "readOnly": false,
+                    "abilities": {"compact": true},
+                }}))
+            });
+            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+            vcx.run_until_parked();
+            assert!(
+                pane.read_with(vcx, |p, cx| p.can_compact(cx)),
+                "the shown chat is not offered Compact"
+            );
+            stores.navigation.update(vcx, |n, cx| {
+                n.open_item(crate::stores::navigation::AreaItem::Note("n1".into()), cx)
+            });
+            vcx.run_until_parked();
+            assert!(
+                !pane.read_with(vcx, |p, cx| p.can_compact(cx)),
+                "a chat behind Notes is offered Compact"
             );
         }
 
