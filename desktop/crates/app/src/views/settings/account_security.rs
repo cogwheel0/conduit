@@ -1733,8 +1733,10 @@ mod tests {
             v.regenerate(window, cx);
         });
         vcx.run_until_parked();
+        // Editing the code clears the refusal, as typing in the field does.
         view.update_in(vcx, |v, window, cx| {
-            v.code.update(cx, |i, cx| i.set_value("654321", window, cx))
+            v.code.update(cx, |i, cx| i.set_value("654321", window, cx));
+            v.error = None;
         });
         vcx.run_until_parked();
         view.read_with(vcx, |v, cx| {

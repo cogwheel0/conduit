@@ -1122,6 +1122,7 @@ void main() {
         .thenAnswer((_) async => true);
     when(() => storage.getSavedCredentialsStrict())
         .thenAnswer((_) async => null);
+    when(() => storage.getSavedCredentials()).thenAnswer((_) async => null);
 
     final container = ProviderContainer(
       overrides: [
