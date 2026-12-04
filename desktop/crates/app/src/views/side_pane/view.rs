@@ -748,7 +748,10 @@ fn page_theme(shown: &Shown, t: &conduit_components::theme::ConduitTheme) -> Pre
 /// Whether Detect Artifacts Automatically is on for `store`'s chat: an
 /// Open WebUI account's chat follows the account's own setting (shared with
 /// the web), any other the one kept on this Mac. Not before the chat has
-/// loaded: which of the two applies is not known yet.
+/// loaded: which of the two applies is not known yet. Nor, for an account's
+/// chat, while the account's settings are not read (at launch, after an
+/// account change, and from a reconnect until they are read again, as the
+/// store drops them then): the default is not the account's choice.
 fn detects_artifacts(
     store: &Entity<ChatStore>,
     settings: &Entity<SettingsStore>,
@@ -758,7 +761,8 @@ fn detects_artifacts(
         return false;
     };
     if detail.abilities.open_web_ui {
-        crate::stores::interface::InterfaceStore::applied(cx).detect_artifacts
+        let account = crate::stores::interface::InterfaceStore::applied(cx);
+        account.available && account.detect_artifacts
     } else {
         settings.read(cx).prefs.desktop.detect_artifacts
     }
@@ -978,6 +982,59 @@ mod tests {
         stream(&unknown, "c4", 1, cx);
         stream(&unknown, "c4", 2, cx);
         assert!(!open(cx), "opened before the chat was known");
+    }
+
+    /// An Open WebUI chat's pane never opens by itself while the account's
+    /// own switch is not known: before its settings have been read, and
+    /// again from a reconnect until they are read anew.
+    #[gpui_kit::test]
+    fn an_account_chat_waits_for_the_accounts_switch(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let b = bench(&daemon, cx);
+        let (layout, pane, interface) = (b.layout.clone(), b.pane.clone(), b.interface.clone());
+        let open = |cx: &mut TestAppContext| layout.read_with(cx, |l, _| l.state.side_pane_open);
+        let account_chat = chat_store_of(
+            &daemon,
+            "c1",
+            detail(
+                "c1",
+                serde_json::json!({"openWebUi": true}),
+                serde_json::json!([]),
+            ),
+            cx,
+        );
+        let stream = |n: usize, cx: &mut TestAppContext| {
+            account_chat.update(cx, |s, cx| s.on_event(&frame("c1", n), cx));
+            cx.run_until_parked();
+        };
+        pane.update(cx, |p, cx| p.bind(Some(account_chat.clone()), cx));
+        stream(1, cx);
+        stream(2, cx);
+        assert!(!open(cx), "opened before the account's switch was read");
+
+        daemon.returns::<methods::SettingsInterface>(conduit_protocol::InterfaceSettingsDto {
+            available: true,
+            detect_artifacts: true,
+            ..Default::default()
+        });
+        interface.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        stream(3, cx);
+        assert!(open(cx));
+
+        layout.update(cx, |l, cx| l.set_side_pane_open(false, cx));
+        daemon.on::<methods::SettingsInterface>(|_| {
+            Err(conduit_daemon::protocol::error(
+                conduit_daemon::protocol::codes::INVALID_PARAMS,
+                "no",
+            ))
+        });
+        interface.update(cx, |s, cx| {
+            s.on_connection(&crate::stores::connection::ConnectionEvent::Gap, cx)
+        });
+        cx.run_until_parked();
+        stream(4, cx);
+        assert!(!open(cx), "opened after a reconnect, the switch unread");
     }
 
     /// The edge drags the pane's width while it is held, whatever the pane
