@@ -114,7 +114,8 @@ void main() {
   );
 
   test(
-    'a host that draws MCP forms gets the request in the chat streaming it',
+    'a host that draws MCP forms gets the request in the answer that asked, '
+    'and cancels one no answer here takes',
     () async {
       final factory = _RecordingSocketFactory();
       final service = SocketService(
@@ -125,41 +126,53 @@ void main() {
       await service.connect();
       factory.sockets.single.id = 'local-session';
       final seen = <String>[];
+      // The open chat's answer stream.
       service.addChatEventHandler(
         conversationId: 'open-chat',
+        sessionId: 'local-session',
+        messageId: 'answer-1',
+        requireFocus: false,
         handler: (event, _) =>
             seen.add(((event['data'] as Map)['type']).toString()),
       );
+      // A listener that watches every chat and answers nothing.
+      service.addChatEventHandler(requireFocus: false, handler: (_, _) {});
       final replies = <String, dynamic>{};
-      for (final chat in ['open-chat', 'other-chat']) {
+      for (final (chat, message) in [
+        ('open-chat', 'answer-1'),
+        ('open-chat', 'answer-2'),
+        ('other-chat', 'answer-9'),
+      ]) {
         service.debugHandleChatEvent({
           'chat_id': chat,
-          'message_id': 'assistant',
+          'message_id': message,
           'data': {
             'type': 'request:elicitation',
             'data': {
               'mode': 'form',
               'message': 'Pick one',
               'server_name': 'mcp',
-              'interaction_id': 'interaction-1',
+              'interaction_id': 'interaction-$message',
             },
           },
-        }, (dynamic result) => replies[chat] = result);
+        }, (dynamic result) => replies['$chat/$message'] = result);
       }
       service.debugHandleChatEvent({
         'chat_id': 'open-chat',
-        'message_id': 'assistant',
+        'message_id': 'answer-1',
         'data': {
           'type': 'request:interaction:done',
-          'data': {'interaction_id': 'interaction-1'},
+          'data': {'interaction_id': 'interaction-answer-1'},
         },
       });
 
-      // The open chat's stream answers it; no stream answers for the
-      // other chat, so it is declined at once.
-      expect(replies.containsKey('open-chat'), isFalse);
-      expect(replies['other-chat'], {'action': 'cancel'});
-      expect(seen, ['request:elicitation', 'request:interaction:done']);
+      // The answer that asked takes its form; another answer of the chat,
+      // and another chat, have no stream here that asked, so theirs are
+      // cancelled at once.
+      expect(replies.containsKey('open-chat/answer-1'), isFalse);
+      expect(replies['open-chat/answer-2'], {'action': 'cancel'});
+      expect(replies['other-chat/answer-9'], {'action': 'cancel'});
+      expect(seen, contains('request:interaction:done'));
     },
   );
 

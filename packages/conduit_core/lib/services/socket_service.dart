@@ -1757,7 +1757,10 @@ class SocketService {
       );
     }
 
-    var delivered = false;
+    // An MCP form is taken only by the stream of the answer whose tool
+    // asked: its chat's and its message's. Listeners that merely watch the
+    // chat or the session do not count.
+    var claimed = false;
     for (final registration in List<_ChatEventRegistration>.from(
       _chatEventHandlers.values,
     )) {
@@ -1774,16 +1777,21 @@ class SocketService {
         continue;
       }
 
-      delivered = true;
+      if (registration.conversationId != null &&
+          registration.conversationId == chatId &&
+          registration.messageId != null &&
+          registration.messageId == messageId) {
+        claimed = true;
+      }
       try {
         registration.handler(map, ackFn);
       } catch (_) {}
     }
-    // An MCP form for a chat no stream here answers for: declined at once,
-    // as the web client does for a chat that is not open, rather than left
+    // An MCP form no answer's stream here takes: cancelled at once, as the
+    // web client cancels one for a chat that is not open, rather than left
     // for the server's timeout.
     if (type == 'request:elicitation' &&
-        !delivered &&
+        !claimed &&
         ackFn != null &&
         (sessionId == null || sessionId == this.sessionId)) {
       ackFn(const <String, dynamic>{'action': 'cancel'});

@@ -454,6 +454,12 @@ ActiveChatStream _attach({
   Future<Conversation?> Function(String chatId)? pullChatSnapshot,
   void Function(String Function())? bufferProgressiveLastMessageSnapshot,
   void Function(String type, Map<String, dynamic> data)? onTerminalEvent,
+  void Function(
+    String type,
+    Map<String, dynamic> data,
+    void Function(dynamic response) acknowledge,
+  )?
+  onInteractivePrompt,
   UiRequestPort uiRequests = const NullUiRequestPort(),
   DateTime Function() clock = DateTime.now,
 }) {
@@ -487,6 +493,7 @@ ActiveChatStream _attach({
     ownsStreamContext: ownsStreamContext,
     pullChatSnapshot: pullChatSnapshot,
     onTerminalEvent: onTerminalEvent,
+    onInteractivePrompt: onInteractivePrompt,
     uiRequests: uiRequests,
   );
 }
@@ -816,6 +823,39 @@ void main() {
       check(log.messages.last.statusHistory.last.description)
           .equals('Context compaction failed');
       check(log.finishCount).equals(0);
+    });
+
+    test('an MCP form reaches only the answer whose tool asked', () {
+      // Compare Models runs one stream per answer in one chat and session.
+      final asked = <String>[];
+      final registrar = FakeSocketInjector();
+      final stream = _attach(
+        session: ChatCompletionSession.taskSocket(
+          messageId: 'msg-1',
+          sessionId: 'sess-1',
+          taskId: 'task-1',
+        ),
+        log: _CallbackLog(),
+        socketService: _MockSocketService(registrar),
+        onInteractivePrompt: (type, _, _) => asked.add(type),
+      );
+      addTearDown(stream.disposeWatchdog);
+      for (final message in ['msg-2', 'msg-1']) {
+        for (final type in [
+          'request:elicitation',
+          'request:interaction:done',
+        ]) {
+          registrar.emitChatEvent(
+            type,
+            {'interaction_id': 'i-$message'},
+            messageId: message,
+            sessionId: 'sess-1',
+            acknowledge: (_) {},
+          );
+        }
+      }
+      check(asked)
+          .deepEquals(['request:elicitation', 'request:interaction:done']);
     });
 
     test('a compaction summary goes on its checkpoint message', () {

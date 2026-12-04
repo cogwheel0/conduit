@@ -4148,8 +4148,10 @@ ActiveChatStream attachUnifiedChunkedStreaming({
       } else if (type == 'request:elicitation' && payload != null) {
         // Reaches a stream only where the host draws the form
         // (`SocketService.answersElicitation`); otherwise the socket has
-        // already declined it.
-        if (!matchesCurrentStreamSession(incomingSessionId)) {
+        // already declined it. The form belongs to the answer whose tool
+        // asked: Compare's other answers share the chat and the session.
+        if (!matchesCurrentStreamSession(incomingSessionId) ||
+            messageId != assistantMessageId) {
           return;
         }
         if (ack != null) {
@@ -4161,7 +4163,8 @@ ActiveChatStream attachUnifiedChunkedStreaming({
           }
         }
       } else if (type == 'request:interaction:done' && payload != null) {
-        if (!matchesCurrentStreamSession(incomingSessionId)) {
+        if (!matchesCurrentStreamSession(incomingSessionId) ||
+            messageId != assistantMessageId) {
           return;
         }
         final map = _asStringMap(payload);
