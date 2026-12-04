@@ -1877,12 +1877,17 @@ impl ChatStore {
                     self.tasks = tasks.clone();
                 }
                 let blocks = known_blocks(&e.blocks);
+                // The row draws the answer it replaces until these blocks
+                // show something: [`Self::artifacts`] follows that too.
+                let replaced = self.shows_replaced_answer();
                 let live = self.live_for(&e.message_id);
                 live.heard = true;
                 live.blocks = blocks;
                 let changed = live.artifacts != e.artifacts;
                 if changed {
                     live.artifacts = e.artifacts.clone();
+                }
+                if changed || self.shows_replaced_answer() != replaced {
                     self.artifacts_rev += 1;
                 }
                 self.live_rev += 1;
@@ -2399,6 +2404,13 @@ impl ChatStore {
         self.messages()
             .iter()
             .find(|m| m.id == id && m.role == "assistant" && !m.blocks.is_empty())
+    }
+
+    /// Whether the live row draws the answer a regenerate replaces.
+    fn shows_replaced_answer(&self) -> bool {
+        self.live
+            .as_ref()
+            .is_some_and(|l| self.replaced_answer_shown(l).is_some())
     }
 
     fn item_as_stored(&self, row: Row) -> Option<RowItem> {

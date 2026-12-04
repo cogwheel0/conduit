@@ -1184,6 +1184,65 @@ mod tests {
         assert!(matches!(showing, Showing::Block(_)), "{showing:?}");
     }
 
+    /// The pane's list follows the rows through a regenerate: the replaced
+    /// answer's page while its row still draws it, then (the new answer's
+    /// words in, no page yet) nothing of it, read through the pane's own
+    /// cached list.
+    #[gpui_kit::test]
+    fn a_regenerate_drops_the_old_page_once_the_new_words_show(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let b = bench(&daemon, cx);
+        let store = chat_store_of(
+            &daemon,
+            "c1",
+            detail(
+                "c1",
+                serde_json::json!({}),
+                serde_json::json!([
+                    {"id": "u1", "role": "user", "content": "q", "timestampMs": 1},
+                    {"id": "a1", "role": "assistant", "timestampMs": 2, "content": "old",
+                     "blocks": [{"kind": "text", "markdown": "old"}],
+                     "artifacts": [{"kind": "html", "content": "<p>old</p>"}]},
+                ]),
+            ),
+            cx,
+        );
+        daemon.returns::<methods::TurnsRegenerate>(conduit_protocol::SendTurnAccepted {
+            chat_id: "c1".into(),
+            user_message_id: "u1".into(),
+            assistant_message_id: "a2".into(),
+        });
+        b.pane.update(cx, |p, cx| p.bind(Some(store.clone()), cx));
+        let listed = |cx: &mut TestAppContext| {
+            b.pane.update(cx, |p, cx| {
+                p.entries(cx)
+                    .iter()
+                    .map(|a| a.artifact.content.clone())
+                    .collect::<Vec<_>>()
+            })
+        };
+        store.update(cx, |s, cx| s.regenerate("a1", None, cx));
+        cx.run_until_parked();
+        assert_eq!(listed(cx), ["<p>old</p>"]);
+        let text = conduit_protocol::MessageBlockDto {
+            markdown: Some("new".into()),
+            ..crate::stores::chat::empty_block(conduit_protocol::MessageBlockKind::Text)
+        };
+        store.update(cx, |s, cx| {
+            s.on_event(
+                &Event::TurnBlocks(TurnBlocks {
+                    chat_id: "c1".into(),
+                    message_id: "a2".into(),
+                    blocks: vec![text],
+                    artifacts: vec![],
+                    tasks: None,
+                }),
+                cx,
+            )
+        });
+        assert!(listed(cx).is_empty(), "{:?}", listed(cx));
+    }
+
     /// A comparison whose first column is run again under a new id while
     /// the next column's page comes after its own: the pane opens on that
     /// column's new page as it completes (not the chat's newest), and
