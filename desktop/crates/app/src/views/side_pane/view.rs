@@ -1127,9 +1127,11 @@ mod tests {
         assert!(matches!(showing, Showing::Block(_)), "{showing:?}");
     }
 
-    /// A comparison whose column b is run again under a new id: the pane
-    /// opens on that column's new page as it completes, and Preview on the
-    /// new answer's block opens that page, not the block alone.
+    /// A comparison whose first column is run again under a new id while
+    /// the next column's page comes after its own: the pane opens on that
+    /// column's new page as it completes (not the chat's newest), and
+    /// Preview on the new answer's block opens that page, not the block
+    /// alone.
     #[gpui_kit::test]
     fn a_regenerated_columns_page_is_the_one_shown(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
@@ -1143,14 +1145,14 @@ mod tests {
                 serde_json::json!({"branch": true}),
                 serde_json::json!([
                     {"id": "u1", "role": "user", "content": "Compare", "timestampMs": 1},
-                    {"id": "b1", "role": "assistant", "timestampMs": 3, "content": "B",
-                     "model": "m2", "artifacts": page("<p>column b</p>"),
+                    {"id": "a1", "role": "assistant", "timestampMs": 2, "content": "A",
+                     "model": "m", "artifacts": page("<p>column a</p>"),
                      "siblingIds": ["a1", "b1"],
                      "comparison": [
                          {"index": 0, "answerIds": ["a1"], "model": "m"},
                          {"index": 1, "answerIds": ["b1"], "model": "m2"}],
-                     "versions": [{"id": "a1", "timestampMs": 2, "content": "A", "model": "m",
-                                   "slot": 0, "artifacts": page("<p>column a</p>")}]},
+                     "versions": [{"id": "b1", "timestampMs": 3, "content": "B", "model": "m2",
+                                   "slot": 1, "artifacts": page("<p>column b</p>")}]},
                 ]),
             ),
             cx,
@@ -1158,9 +1160,9 @@ mod tests {
         daemon.returns::<methods::TurnsRegenerate>(conduit_protocol::SendTurnAccepted {
             chat_id: "c1".into(),
             user_message_id: "u1".into(),
-            assistant_message_id: "b2".into(),
+            assistant_message_id: "a2".into(),
         });
-        store.update(cx, |s, cx| s.regenerate("b1", None, cx));
+        store.update(cx, |s, cx| s.regenerate("a1", None, cx));
         cx.run_until_parked();
         b.pane.update(cx, |p, cx| p.bind(Some(store.clone()), cx));
         let vcx = window(&b.pane, cx);
@@ -1173,12 +1175,16 @@ mod tests {
                 }
             })
         };
-        let again = "<p>column b again</p>";
+        let again = "<p>column a again</p>";
         store.update(vcx, |s, cx| {
-            s.on_event(&frame_of("b2", vec![]), cx);
-            s.on_event(&frame_of("b2", vec![again]), cx);
+            s.on_event(&frame_of("a2", vec![]), cx);
+            s.on_event(&frame_of("a2", vec![again]), cx);
         });
         vcx.run_until_parked();
+        let newest = b.pane.update(vcx, |p, cx| {
+            p.entries(cx).last().map(|e| e.artifact.content.clone())
+        });
+        assert_eq!(newest.as_deref(), Some("<p>column b</p>"));
         assert_eq!(
             shown(vcx).as_deref(),
             Some(again),
@@ -1187,7 +1193,7 @@ mod tests {
 
         b.pane.update(vcx, |p, cx| p.step(-1, cx));
         b.pane
-            .update(vcx, |p, cx| p.show_block("b2", "html", again, cx));
+            .update(vcx, |p, cx| p.show_block("a2", "html", again, cx));
         vcx.run_until_parked();
         assert_eq!(
             shown(vcx).as_deref(),
