@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:clock/clock.dart';
+import 'package:conduit_core/testing/fake_open_webui_server.dart';
 
 /// Just enough of an Open WebUI server on a loopback port to sign in to:
 /// health, config, password sign-in (with a second step for the users in
@@ -75,6 +76,12 @@ final class FakeOwuiAuthServer {
 
   /// The email of every user whose session was ended through sign-out.
   final List<String> signedOut = <String>[];
+
+  /// Passwords changed through `update/password`, by email.
+  final Map<String, String> _changedPasswords = <String, String>{};
+
+  /// The notes the server keeps, as Open WebUI's notes routes keep them.
+  final FakeOpenWebUiServer notes = FakeOpenWebUiServer();
 
   /// The method and path of every request, in order.
   final List<String> requests = <String>[];
@@ -298,7 +305,9 @@ final class FakeOwuiAuthServer {
           jsonDecode(await utf8.decodeStream(request)) as Map<String, dynamic>;
       final email = body['email'] as String?;
       final user = _users[email];
-      if (email == null || user == null || user.password != body['password']) {
+      if (email == null ||
+          user == null ||
+          (_changedPasswords[email] ?? user.password) != body['password']) {
         return json(<String, dynamic>{
           'detail': 'The email or password provided is incorrect.',
         }, 400);
@@ -399,6 +408,64 @@ final class FakeOwuiAuthServer {
     if (models.isNotEmpty &&
         await chats._handle(request, path, _users[email]!, version)) {
       return;
+    }
+    // Open WebUI's `update_password`: the current password is checked, the
+    // new one stored, and the account's session stamp moves on, which ends
+    // every session of the user, this one too.
+    if (path == '/api/v1/auths/update/password' && request.method == 'POST') {
+      final body =
+          jsonDecode(await utf8.decodeStream(request)) as Map<String, dynamic>;
+      final current = _changedPasswords[email] ?? _users[email]!.password;
+      if (body['password'] != current) {
+        return json(<String, dynamic>{'detail': 'Incorrect password'}, 400);
+      }
+      _changedPasswords[email] = body['new_password'] as String;
+      _tokens.removeWhere((_, owner) => owner == email);
+      return json(true);
+    }
+    // Open WebUI's notes routes: the list, one note, a new note and an
+    // update.
+    if (path.startsWith('/api/v1/notes/')) {
+      final post = request.method == 'POST';
+      final body = post
+          ? jsonDecode(await utf8.decodeStream(request)) as Map<String, dynamic>
+          : const <String, dynamic>{};
+      final rest = path.substring('/api/v1/notes/'.length);
+      // Every note is the signed-in user's own.
+      Map<String, dynamic> own(Map<String, dynamic> note) => <String, dynamic>{
+        ...note,
+        'user_id': _users[email]!.id,
+      };
+      if (!post && rest.isEmpty) {
+        final page = int.tryParse(request.uri.queryParameters['page'] ?? '');
+        return json([for (final note in notes.getNotes(page: page)) own(note)]);
+      }
+      if (post && rest == 'create') {
+        return json(
+          own(
+            notes.createNote(
+              title: body['title'] as String,
+              data: (body['data'] as Map?)?.cast<String, dynamic>(),
+              meta: (body['meta'] as Map?)?.cast<String, dynamic>(),
+            ),
+          ),
+        );
+      }
+      if (post && rest.endsWith('/update')) {
+        final updated = notes.updateNote(
+          rest.substring(0, rest.length - '/update'.length),
+          body,
+        );
+        return updated == null
+            ? json(<String, dynamic>{'detail': 'Not found'}, 404)
+            : json(own(updated));
+      }
+      if (!post && rest != 'search' && !rest.contains('/')) {
+        final note = notes.getNoteById(rest);
+        return note == null
+            ? json(<String, dynamic>{'detail': 'Not found'}, 404)
+            : json(own(note));
+      }
     }
     await request.drain<void>();
     if (path == '/api/v1/auths/' || path == '/api/v1/auths') {
