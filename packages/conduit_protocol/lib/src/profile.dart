@@ -155,7 +155,7 @@ abstract class AccountSecurityDto with _$AccountSecurityDto {
 }
 
 /// The account's two-step verification. Open WebUI shows it in Settings
-/// only while the server [required]s it, and manages it there (a new
+/// only while the server requires it, and manages it there (a new
 /// authenticator, new recovery codes) only once [enabled] too.
 @freezed
 abstract class TwoStepStatusDto with _$TwoStepStatusDto {

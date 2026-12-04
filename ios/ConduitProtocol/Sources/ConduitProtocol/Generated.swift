@@ -29301,7 +29301,7 @@ public struct AccountSecurityDto: Codable, Equatable, Sendable {
 }
 
 /// The account's two-step verification. Open WebUI shows it in Settings
-/// only while the server [required]s it, and manages it there (a new
+/// only while the server requires it, and manages it there (a new
 /// authenticator, new recovery codes) only once [enabled] too.
 public struct TwoStepStatusDto: Codable, Equatable, Sendable {
   /// An authenticator is set up.

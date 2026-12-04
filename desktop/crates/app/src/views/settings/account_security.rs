@@ -44,6 +44,10 @@ use crate::views::words;
 
 use super::controls;
 
+/// Makes a click handler that runs a pane method.
+type OnClick<'a> = dyn Fn(fn(&mut AccountSecurityPane, &mut Window, &mut Context<AccountSecurityPane>)) -> ClickHandler
+    + 'a;
+
 /// Where two-step management is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Manage {
@@ -899,7 +903,7 @@ impl AccountSecurityPane {
     fn manage_panel(
         &self,
         l10n: &L10n,
-        on: &dyn Fn(fn(&mut Self, &mut Window, &mut Context<Self>)) -> ClickHandler,
+        on: &OnClick<'_>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {

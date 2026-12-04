@@ -11973,7 +11973,7 @@ pub struct AccountSecurityDto {
 }
 
 /// The account's two-step verification. Open WebUI shows it in Settings
-/// only while the server `required`s it, and manages it there (a new
+/// only while the server requires it, and manages it there (a new
 /// authenticator, new recovery codes) only once `enabled` too.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
