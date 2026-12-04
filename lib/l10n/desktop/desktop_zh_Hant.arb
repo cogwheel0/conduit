@@ -2194,5 +2194,15 @@
   "desktopTwoStepRegenerate": "產生復原碼",
   "desktopTwoStepSignInFirst": "變更驗證器設定前，請重新登入。",
   "desktopTwoStepSignInAgain": "重新登入",
-  "desktopAccountChangeUnverified": "連線已中斷，無法確定是否已完成變更，也無法再次向伺服器確認。"
+  "desktopAccountChangeUnverified": "連線已中斷，無法確定是否已完成變更，也無法再次向伺服器確認。",
+  "desktopElicitationDecline": "拒絕",
+  "desktopElicitationYes": "是",
+  "desktopElicitationNo": "否",
+  "desktopElicitationUnsupported": "Conduit 無法顯示此表單。請拒絕或取消。",
+  "desktopElicitationInvalidValue": "{field}：值無效",
+  "desktopElicitationOpenLinkHint": "開啟此連結以繼續：",
+  "desktopCompactChatMenu": "壓縮聊天",
+  "desktopCompactRunning": "正在壓縮聊天…",
+  "desktopCompactWait": "請等目前回覆完成後再壓縮。",
+  "desktopContextCompacted": "上下文已壓縮"
 }

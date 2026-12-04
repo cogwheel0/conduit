@@ -2194,5 +2194,15 @@
   "desktopTwoStepRegenerate": "Genera codici di recupero",
   "desktopTwoStepSignInFirst": "Accedi di nuovo prima di modificare le impostazioni dell’autenticatore.",
   "desktopTwoStepSignInAgain": "Accedi di nuovo",
-  "desktopAccountChangeUnverified": "La connessione si è interrotta, quindi non si sa se la modifica è stata fatta, e non è stato possibile interrogare di nuovo il server."
+  "desktopAccountChangeUnverified": "La connessione si è interrotta, quindi non si sa se la modifica è stata fatta, e non è stato possibile interrogare di nuovo il server.",
+  "desktopElicitationDecline": "Rifiuta",
+  "desktopElicitationYes": "Sì",
+  "desktopElicitationNo": "No",
+  "desktopElicitationUnsupported": "Conduit non può mostrare questo modulo. Rifiutalo o annullalo.",
+  "desktopElicitationInvalidValue": "{field}: valore non valido",
+  "desktopElicitationOpenLinkHint": "Apri questo link per continuare:",
+  "desktopCompactChatMenu": "Compatta chat",
+  "desktopCompactRunning": "Compattazione della chat…",
+  "desktopCompactWait": "Attendi che la risposta in corso sia terminata prima di compattare.",
+  "desktopContextCompacted": "Contesto compattato"
 }

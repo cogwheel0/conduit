@@ -2194,5 +2194,15 @@
   "desktopTwoStepRegenerate": "リカバリーコードを生成",
   "desktopTwoStepSignInFirst": "認証アプリの設定を変更する前に、もう一度サインインしてください。",
   "desktopTwoStepSignInAgain": "もう一度サインイン",
-  "desktopAccountChangeUnverified": "接続が切れたため、変更が行われたかどうかは不明で、サーバーにも再度確認できませんでした。"
+  "desktopAccountChangeUnverified": "接続が切れたため、変更が行われたかどうかは不明で、サーバーにも再度確認できませんでした。",
+  "desktopElicitationDecline": "拒否",
+  "desktopElicitationYes": "はい",
+  "desktopElicitationNo": "いいえ",
+  "desktopElicitationUnsupported": "Conduit ではこのフォームを表示できません。拒否するかキャンセルしてください。",
+  "desktopElicitationInvalidValue": "{field}: 無効な値です",
+  "desktopElicitationOpenLinkHint": "続行するには、このリンクを開いてください:",
+  "desktopCompactChatMenu": "チャットを圧縮",
+  "desktopCompactRunning": "チャットを圧縮しています…",
+  "desktopCompactWait": "圧縮する前に、現在の応答が終わるまでお待ちください。",
+  "desktopContextCompacted": "コンテキストを圧縮しました"
 }

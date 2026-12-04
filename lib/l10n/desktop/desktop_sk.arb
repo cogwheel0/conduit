@@ -2194,5 +2194,15 @@
   "desktopTwoStepRegenerate": "Vygenerovať záchranné kódy",
   "desktopTwoStepSignInFirst": "Pred zmenou nastavení overovacej aplikácie sa znova prihláste.",
   "desktopTwoStepSignInAgain": "Znova sa prihlásiť",
-  "desktopAccountChangeUnverified": "Spojenie sa prerušilo, takže nie je známe, či sa zmena vykonala, a server sa nepodarilo znova opýtať."
+  "desktopAccountChangeUnverified": "Spojenie sa prerušilo, takže nie je známe, či sa zmena vykonala, a server sa nepodarilo znova opýtať.",
+  "desktopElicitationDecline": "Odmietnuť",
+  "desktopElicitationYes": "Áno",
+  "desktopElicitationNo": "Nie",
+  "desktopElicitationUnsupported": "Conduit tento formulár nedokáže zobraziť. Odmietnite ho alebo ho zrušte.",
+  "desktopElicitationInvalidValue": "{field}: Neplatná hodnota",
+  "desktopElicitationOpenLinkHint": "Pokračujte otvorením tohto odkazu:",
+  "desktopCompactChatMenu": "Zhustiť chat",
+  "desktopCompactRunning": "Chat sa zhusťuje…",
+  "desktopCompactWait": "Pred zhustením počkajte, kým sa dokončí aktuálna odpoveď.",
+  "desktopContextCompacted": "Kontext zhustený"
 }

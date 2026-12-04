@@ -1081,6 +1081,12 @@ impl Render for MainWindow {
                             });
                         },
                     ))
+                    .on_action(
+                        cx.listener(|this, _: &crate::actions::CompactChat, window, cx| {
+                            this.chat_pane
+                                .update(cx, |p, cx| p.compact_chat(window, cx));
+                        }),
+                    )
                     .on_action(cx.listener(
                         |this, _: &crate::actions::ShowCheckpoints, window, cx| {
                             this.chat_pane.update(cx, |p, cx| {

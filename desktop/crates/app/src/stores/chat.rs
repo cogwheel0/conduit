@@ -50,15 +50,16 @@ use std::rc::Rc;
 
 use conduit_daemon::RpcError;
 use conduit_protocol::{
-    AcceptedResult, AddMessagePair, AnswerRef, AnswerText, ArtifactDto, ChatAbilities, ChatCurrent,
-    ChatDetail, ChatFileDto, ChatForked, ChatMessageDto, ChatPromptAnswer, ChatPromptAnswerItem,
-    ChatPromptDecision, ChatPromptDto, ChatPromptRef, ChatPromptState, ChatRef, ChatSourceDto,
-    ChatTaskDto, ChatUsageDto, ComposerMentionDto, ContextAttachmentDto, ContinueTurn,
-    DeleteMessages, EditAnswer, EditTurn, Event, ForkChat, KnowledgeSummary, McpAppEvent,
-    MergeProgress, MergeTurn, MessageBlockDto, MessageBlockKind, QueueAdd, QueueDraftRef,
-    QueueEdit, QueueSendNowResult, QueueState, QueuedCompletionDto, QueuedTurnRef, RateTurn,
-    RatingDetailsDto, RegenerateTurn, SendTurn, SendTurnAccepted, SteerResult, SteerTurn, StopTurn,
-    TurnFeedback, events, methods,
+    AcceptedResult, AddMessagePair, AnswerRef, AnswerText, ArtifactDto, ChatAbilities,
+    ChatCompacted, ChatCurrent, ChatDetail, ChatElicitationAction, ChatElicitationValueDto,
+    ChatFileDto, ChatForked, ChatMessageDto, ChatPromptAnswer, ChatPromptAnswerItem,
+    ChatPromptDecision, ChatPromptDto, ChatPromptElicitation, ChatPromptKind, ChatPromptRef,
+    ChatPromptState, ChatRef, ChatSourceDto, ChatTaskDto, ChatUsageDto, CompactChat,
+    ComposerMentionDto, ContextAttachmentDto, ContinueTurn, DeleteMessages, EditAnswer, EditTurn,
+    Event, ForkChat, KnowledgeSummary, McpAppEvent, MergeProgress, MergeTurn, MessageBlockDto,
+    MessageBlockKind, QueueAdd, QueueDraftRef, QueueEdit, QueueSendNowResult, QueueState,
+    QueuedCompletionDto, QueuedTurnRef, RateTurn, RatingDetailsDto, RegenerateTurn, SendTurn,
+    SendTurnAccepted, SteerResult, SteerTurn, StopTurn, TurnFeedback, events, methods,
 };
 use gpui_kit::{
     App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Subscription, Task, WeakEntity,
@@ -387,6 +388,9 @@ pub struct RowItem {
     pub held: bool,
     /// The answer is open for editing in place.
     pub editing: bool,
+    /// Open WebUI's summary of the messages before this one (the chat was
+    /// compacted here): the transcript's "Context compacted" label.
+    pub context_summary: Option<String>,
     /// Counts the changes to its code blocks' runs (Run): a run starting
     /// or ending draws the row again.
     pub code_runs: u64,
@@ -894,6 +898,11 @@ pub struct ChatStore {
     pub prompt_busy: bool,
     /// Its last answer failed.
     pub prompt_failed: bool,
+    /// An MCP form's accept was refused: the field (by name) whose value
+    /// did not pass.
+    pub prompt_invalid: Option<String>,
+    /// A Compact is on its way: another waits.
+    pub compacting: bool,
     /// Open WebUI's task checklist for this chat.
     pub tasks: Vec<ChatTaskDto>,
     /// A Hermes agent's work in this chat: subagents, processes, plan.
@@ -989,6 +998,8 @@ impl ChatStore {
             prompt: None,
             prompt_busy: false,
             prompt_failed: false,
+            prompt_invalid: None,
+            compacting: false,
             prompt_round: 0,
             _prompt_fetch: None,
             tasks: vec![],
@@ -1059,6 +1070,7 @@ impl ChatStore {
         if !same {
             self.prompt_busy = false;
             self.prompt_failed = false;
+            self.prompt_invalid = None;
         }
         if self.prompt != state.prompt || !same {
             self.prompt = state.prompt;
@@ -1097,6 +1109,64 @@ impl ChatStore {
                 approved,
             });
         self.prompt_call(call, cx);
+    }
+
+    /// Answers the waiting MCP server's request: its form accepted with
+    /// `values`, declined or cancelled. A value that does not pass leaves
+    /// the request waiting, with the field named in `prompt_invalid`.
+    pub fn elicit_prompt(
+        &mut self,
+        action: ChatElicitationAction,
+        values: Vec<ChatElicitationValueDto>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(prompt) = &self.prompt else { return };
+        if self.prompt_busy || prompt.kind != ChatPromptKind::Elicitation {
+            return;
+        }
+        let prompt_id = prompt.id.clone();
+        let call = self
+            .rpc
+            .call::<methods::ChatPromptsElicit>(&ChatPromptElicitation {
+                chat_id: self.chat_id.clone(),
+                prompt_id: prompt_id.clone(),
+                action,
+                values,
+            });
+        self.prompt_busy = true;
+        self.prompt_failed = false;
+        self.prompt_invalid = None;
+        cx.notify();
+        self._prompt = Some(
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let result = call.await;
+                let _ = this.update(cx, |s, cx| {
+                    // A reply about a request that has since gone says
+                    // nothing about the one on screen.
+                    if s.prompt.as_ref().map(|p| &p.id) != Some(&prompt_id) {
+                        return;
+                    }
+                    match result {
+                        Ok(r) if r.accepted => {}
+                        Ok(r) => {
+                            s.prompt_busy = false;
+                            if r.invalid_field.is_some() {
+                                s.prompt_invalid = r.invalid_field;
+                                cx.notify();
+                            } else {
+                                s.refresh_prompt(cx);
+                            }
+                        }
+                        Err(e) => {
+                            s.prompt_busy = false;
+                            s.prompt_failed = true;
+                            s.failed(ChatAction::Prompt, &e, cx);
+                            cx.notify();
+                        }
+                    }
+                });
+            }),
+        );
     }
 
     fn prompt_call(
@@ -2523,6 +2593,9 @@ impl ChatStore {
                     queued: if assistant { m.queued.clone() } else { None },
                     held: !assistant && m.held,
                     editing: false,
+                    // A summary belongs to its own message, not to another
+                    // version shown in its place.
+                    context_summary: m.context_summary.clone().filter(|_| shown.is_none()),
                     code_runs: if assistant {
                         self.code_run_revs.get(shown_id).copied().unwrap_or(0)
                     } else {
@@ -3686,6 +3759,50 @@ impl ChatStore {
         adoption
     }
 
+    /// Compact (`chats.compact`): the server summarizes the chat's older
+    /// messages with `model_id` (else the last answer's). The chat is read
+    /// again once it has; what it came to is the caller's to say. None when
+    /// the chat offers no Compact, or one is already on its way.
+    pub fn compact(
+        &mut self,
+        model_id: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Result<ChatCompacted, RpcError>>> {
+        if self.compacting || !self.abilities().compact {
+            return None;
+        }
+        // The daemon waits up to ten minutes for the server's summary.
+        let call = self.rpc.call_with_timeout::<methods::ChatsCompact>(
+            &CompactChat {
+                chat_id: self.chat_id.clone(),
+                model_id,
+            },
+            std::time::Duration::from_secs(11 * 60),
+        );
+        self.compacting = true;
+        cx.notify();
+        let asked = self.chat_id.clone();
+        Some(
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let result = call.await;
+                let _ = this.update(cx, |s, cx| {
+                    s.compacting = false;
+                    // Sends go on while the server writes the summary, so
+                    // the copy Compact answers with can be older than the
+                    // one shown: the chat is read again instead.
+                    if let Ok(r) = &result
+                        && r.compacted
+                        && s.chat_id == asked
+                    {
+                        s.fetch(cx);
+                    }
+                    cx.notify();
+                });
+                result
+            }),
+        )
+    }
+
     /// Rates an answer: shown at once, taken back if the daemon refuses.
     /// `details` (the rating sheet's score, reason and comment) replace
     /// what was said with the thumb before.
@@ -4264,6 +4381,7 @@ mod tests {
 
     pub(super) fn message(id: &str, role: &str, content: &str) -> ChatMessageDto {
         ChatMessageDto {
+            context_summary: None,
             artifacts: vec![],
             sibling_ids: vec![],
             parent_id: None,
@@ -4403,6 +4521,65 @@ mod tests {
             "id": id, "chatId": "c1", "kind": "confirmation", "title": "Proceed?",
         }))
         .unwrap()
+    }
+
+    /// Compact: asked once with the chosen model while it runs. The chat
+    /// read after it shows the summary's label on its message, and only
+    /// there, and keeps a message answered while the summary was written.
+    #[gpui_kit::test]
+    fn compact_is_asked_once_and_the_chat_read_after_it_shows_the_label(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let mut detail = chat("c1", vec![message("q1", "user", "Plan the trip.")]);
+        detail.chat.as_mut().unwrap().abilities.compact = true;
+        daemon.returns::<methods::ChatsGet>(detail.clone());
+        let mut after = detail.chat.clone().unwrap();
+        let mut answer = message("a1", "assistant", "Leave at dawn.");
+        answer.context_summary = Some("The crew sails at dawn.".into());
+        after.messages.push(answer);
+        daemon.returns::<methods::ChatsCompact>(ChatCompacted {
+            compacted: true,
+            skipped: None,
+            chat: Some(after.clone()),
+        });
+        let (store, _) = open(&daemon, "c1", cx);
+        let held = daemon.hold::<methods::ChatsCompact>();
+        let task = store.update(cx, |s, cx| {
+            let first = s.compact(Some("harbour-model".into()), cx);
+            assert!(s.compact(None, cx).is_none(), "a second Compact went out");
+            first.unwrap()
+        });
+        cx.run_until_parked();
+        // A message sent meanwhile is answered, and shown.
+        let mut later = detail.clone();
+        let mut newer = after;
+        newer
+            .messages
+            .push(message("q2", "user", "Pack the charts."));
+        newer
+            .messages
+            .push(message("a2", "assistant", "Charts packed."));
+        later.chat = Some(newer);
+        daemon.returns::<methods::ChatsGet>(later);
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        held.release();
+        let result = cx.foreground_executor().block_test(task);
+        assert!(result.unwrap().compacted);
+        cx.run_until_parked();
+        let calls = daemon.calls::<methods::ChatsCompact>();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0]["modelId"], "harbour-model");
+        store.read_with(cx, |s, _| {
+            assert!(!s.compacting);
+            assert_eq!(s.rows().len(), 4, "the answered message went");
+            let labels: Vec<Option<String>> = (0..4)
+                .map(|i| s.item(Row::Stored(i)).unwrap().context_summary)
+                .collect();
+            assert_eq!(
+                labels,
+                [None, Some("The crew sails at dawn.".into()), None, None]
+            );
+        });
     }
 
     #[gpui_kit::test]

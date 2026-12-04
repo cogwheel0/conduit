@@ -189,8 +189,8 @@ pub struct ChatPane {
     /// (Open WebUI chats with something to show or edit) and Tool Settings
     /// (the tools, filters and pipe with personal valves).
     pub settings_offer: SettingsOffer,
-    /// Chat › Context & Usage… was last offered (the menus refresh when it
-    /// changes).
+    /// Chat › Context & Usage… or Compact Chat was last offered (the menus
+    /// refresh when it changes).
     context_offered: std::cell::Cell<bool>,
     /// A command kept in the draft until the chat's details are read
     /// (`/rollback`), with the window it was given in: run once they are,
@@ -1427,12 +1427,13 @@ impl ChatPane {
                         });
                     });
                 }
-                // Chat › Context & Usage… comes with a Hermes chat.
+                // Chat › Context & Usage… comes with a Hermes chat, and
+                // Compact Chat with an Open WebUI chat its server compacts.
                 let context = store
                     .read(cx)
                     .detail
                     .as_ref()
-                    .is_some_and(|d| d.abilities.hermes_context);
+                    .is_some_and(|d| d.abilities.hermes_context || d.abilities.compact);
                 if this.context_offered.replace(context) != context {
                     cx.defer(crate::menus::refresh_menus);
                 }
@@ -1652,7 +1653,8 @@ impl ChatPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.run_hermes_command(&text, window, cx) {
+        if self.run_compact_command(&text, window, cx) || self.run_hermes_command(&text, window, cx)
+        {
             return;
         }
         self.send_text_as_typed(text, mentions, window, cx);
@@ -1849,6 +1851,11 @@ impl ChatPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // `/compact` is never queued as words: while an answer runs it is
+        // refused, as Open WebUI's web client refuses it.
+        if self.run_compact_command(&text, window, cx) {
+            return;
+        }
         let Some(chat) = &self.chat else {
             return;
         };
@@ -2126,7 +2133,10 @@ impl ChatPane {
         }
         // A side question or another command the window answers goes as
         // that, not to the turn.
-        if mode != BusyMode::Redirect && self.run_hermes_command(&text, window, cx) {
+        if mode != BusyMode::Redirect
+            && (self.run_compact_command(&text, window, cx)
+                || self.run_hermes_command(&text, window, cx))
+        {
             return;
         }
         self.steer_text_as_typed(text, mentions, mode, window, cx);
@@ -2804,11 +2814,14 @@ impl ChatPane {
             dictation.update(cx, |d, cx| d.cancel(cx));
         }
         let chat_id = self.open_chat_id(cx);
-        let model = self
-            .composer_store
-            .read(cx)
-            .selected_model()
-            .map(|m| m.id.clone());
+        // The chat's own model, read at the press; before the chat's list has
+        // answered the composer may still show the last chat's, so none is
+        // named and the server takes the last answer's.
+        let composer = self.composer_store.read(cx);
+        let model = composer
+            .list_answered()
+            .then(|| composer.selected_model().map(|m| m.id.clone()))
+            .flatten();
         let navigation = self.stores.navigation.read(cx);
         let temporary = chat_id.is_none()
             && (matches!(navigation.selection(), Selection::New { temporary: true })
@@ -3459,6 +3472,12 @@ impl ChatPane {
                 Box::new(crate::actions::ShowContextUsage),
             ));
         }
+        if self.can_compact(cx) {
+            items.push((
+                l10n.desktop_compact_chat_menu(),
+                Box::new(crate::actions::CompactChat),
+            ));
+        }
         if self.hermes_checkpoints(cx) {
             items.push((
                 l10n.desktop_hermes_checkpoints_menu(),
@@ -3501,6 +3520,89 @@ impl ChatPane {
         };
         let chat_id = chat.store.read(cx).chat_id().to_string();
         crate::views::hermes_checkpoints_sheet::open(chat_id, window, cx);
+    }
+
+    /// The chat on screen is an Open WebUI chat its server compacts.
+    pub fn can_compact(&self, cx: &App) -> bool {
+        self.chat_on_screen()
+            && self
+                .chat
+                .as_ref()
+                .is_some_and(|chat| chat.store.read(cx).abilities().compact)
+    }
+
+    /// Chat › Compact Chat, and `/compact`, as Open WebUI's web client runs
+    /// it: the server summarizes the chat's older messages with the model
+    /// chosen for it, and a label in the transcript holds the summary. Says
+    /// when it is under way and what it came to; refused while an answer
+    /// runs.
+    pub fn compact_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(chat) = self.chat.as_ref() else {
+            return;
+        };
+        if !self.can_compact(cx) {
+            return;
+        }
+        let l10n = cx.l10n().clone();
+        if chat.store.read(cx).is_streaming() {
+            self.toast(NoticeLevel::Warning, l10n.desktop_compact_wait(), cx);
+            return;
+        }
+        // As `begin_call`: until this chat's list answers, the composer may
+        // still show the last chat's model, so none is named and the server
+        // takes the last answer's.
+        let composer = self.composer_store.read(cx);
+        let model = composer
+            .list_answered()
+            .then(|| composer.selected_model().map(|m| m.id.clone()))
+            .flatten();
+        let Some(task) = chat.store.update(cx, |s, cx| s.compact(model, cx)) else {
+            return;
+        };
+        self.toast(NoticeLevel::Info, l10n.desktop_compact_running(), cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                let l10n = cx.l10n().clone();
+                let (level, words) = match result {
+                    Ok(r) if r.compacted => (NoticeLevel::Success, l10n.hermes_context_compacted()),
+                    Ok(r) if r.skipped == Some(conduit_protocol::ChatCompactSkip::Disabled) => {
+                        (NoticeLevel::Warning, l10n.hermes_context_compact_failed())
+                    }
+                    Ok(_) => (NoticeLevel::Info, l10n.hermes_context_compact_unchanged()),
+                    Err(e)
+                        if e.args.get("reason").map(String::as_str) == Some("responseRunning") =>
+                    {
+                        (NoticeLevel::Warning, l10n.desktop_compact_wait())
+                    }
+                    Err(e) => {
+                        log::warn!("chats.compact: {e}");
+                        (NoticeLevel::Warning, l10n.hermes_context_compact_failed())
+                    }
+                };
+                this.toast(level, words, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// `/compact` sent alone in an Open WebUI chat that offers Compact:
+    /// Compact runs, and the words never go as a message (Open WebUI's web
+    /// client reads it so). True when it was that.
+    fn run_compact_command(
+        &mut self,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if text.trim() != "/compact" || !self.can_compact(cx) {
+            return false;
+        }
+        let held = self.composer.update(cx, |c, _| c.take_sent_recordings());
+        self.compact_chat(window, cx);
+        self.composer
+            .update(cx, |c, cx| c.recordings_taken(held, cx));
+        true
     }
 
     /// The open chat is a Hermes session whose context window can be read.
@@ -5848,6 +5950,37 @@ mod tests {
             assert!(
                 !pane.read_with(vcx, |p, cx| p.can_read_aloud(cx)),
                 "a chat behind Notes is read aloud"
+            );
+        }
+
+        /// Compact acts only on a chat the window shows: with Notes shown
+        /// over it, the chat kept loaded behind is not offered.
+        #[gpui_kit::test]
+        fn compact_needs_the_chat_on_screen(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            daemon.on::<methods::ChatsGet>(|_| {
+                Ok(serde_json::json!({"chat": {
+                    "summary": {"id": "c1", "title": "Kiln notes",
+                        "updatedAtMs": 1, "pinned": false, "archived": false,
+                        "tags": [], "shared": false, "readOnly": false},
+                    "messages": [],
+                    "readOnly": false,
+                    "abilities": {"compact": true},
+                }}))
+            });
+            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+            vcx.run_until_parked();
+            assert!(
+                pane.read_with(vcx, |p, cx| p.can_compact(cx)),
+                "the shown chat is not offered Compact"
+            );
+            stores.navigation.update(vcx, |n, cx| {
+                n.open_item(crate::stores::navigation::AreaItem::Note("n1".into()), cx)
+            });
+            vcx.run_until_parked();
+            assert!(
+                !pane.read_with(vcx, |p, cx| p.can_compact(cx)),
+                "a chat behind Notes is offered Compact"
             );
         }
 

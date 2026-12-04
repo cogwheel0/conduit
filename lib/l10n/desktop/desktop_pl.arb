@@ -2194,5 +2194,15 @@
   "desktopTwoStepRegenerate": "Wygeneruj kody odzyskiwania",
   "desktopTwoStepSignInFirst": "Zaloguj się ponownie, zanim zmienisz ustawienia uwierzytelniacza.",
   "desktopTwoStepSignInAgain": "Zaloguj się ponownie",
-  "desktopAccountChangeUnverified": "Połączenie zostało przerwane, więc nie wiadomo, czy zmiana została wprowadzona, a serwera nie udało się ponownie zapytać."
+  "desktopAccountChangeUnverified": "Połączenie zostało przerwane, więc nie wiadomo, czy zmiana została wprowadzona, a serwera nie udało się ponownie zapytać.",
+  "desktopElicitationDecline": "Odrzuć",
+  "desktopElicitationYes": "Tak",
+  "desktopElicitationNo": "Nie",
+  "desktopElicitationUnsupported": "Conduit nie może wyświetlić tego formularza. Odrzuć go lub anuluj.",
+  "desktopElicitationInvalidValue": "{field}: nieprawidłowa wartość",
+  "desktopElicitationOpenLinkHint": "Otwórz ten link, aby kontynuować:",
+  "desktopCompactChatMenu": "Kompaktuj czat",
+  "desktopCompactRunning": "Kompaktowanie czatu…",
+  "desktopCompactWait": "Przed kompaktowaniem poczekaj, aż bieżąca odpowiedź się zakończy.",
+  "desktopContextCompacted": "Kontekst skompaktowany"
 }

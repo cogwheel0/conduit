@@ -2194,5 +2194,15 @@
   "desktopTwoStepRegenerate": "Generar códigos de recuperación",
   "desktopTwoStepSignInFirst": "Vuelve a iniciar sesión antes de cambiar la configuración del autenticador.",
   "desktopTwoStepSignInAgain": "Volver a iniciar sesión",
-  "desktopAccountChangeUnverified": "Se perdió la conexión, así que no se sabe si se hizo el cambio, y no se pudo volver a consultar al servidor."
+  "desktopAccountChangeUnverified": "Se perdió la conexión, así que no se sabe si se hizo el cambio, y no se pudo volver a consultar al servidor.",
+  "desktopElicitationDecline": "Rechazar",
+  "desktopElicitationYes": "Sí",
+  "desktopElicitationNo": "No",
+  "desktopElicitationUnsupported": "Conduit no puede mostrar este formulario. Recházalo o cancélalo.",
+  "desktopElicitationInvalidValue": "{field}: Valor no válido",
+  "desktopElicitationOpenLinkHint": "Abre este enlace para continuar:",
+  "desktopCompactChatMenu": "Compactar chat",
+  "desktopCompactRunning": "Compactando el chat…",
+  "desktopCompactWait": "Espera a que termine la respuesta actual antes de compactar.",
+  "desktopContextCompacted": "Contexto compactado"
 }

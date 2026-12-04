@@ -161,6 +161,48 @@ Map<String, dynamic> withStoredMessageMeta(
   };
 }
 
+/// [incoming] with the stored payload's `contextSummary` kept.
+///
+/// Open WebUI writes a compaction's summary onto a message of the chat (its
+/// `contextSummary`), and replaces each message whole on the next update. A
+/// row rebuilt from a message read before the compaction would drop it, and
+/// a push would then drop it on the server, so a summary [incoming] does not
+/// set stays as stored. Returns [incoming] itself when there is none to keep.
+Map<String, dynamic> withStoredContextSummary(
+  Map<String, dynamic> incoming,
+  String? stored,
+) {
+  const key = 'contextSummary';
+  if (incoming[key] is String ||
+      stored == null ||
+      !stored.contains('"$key"')) {
+    return incoming;
+  }
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(stored);
+  } on FormatException {
+    return incoming;
+  }
+  final summary = decoded is Map ? decoded[key] : null;
+  if (summary is! String || summary.isEmpty) return incoming;
+  return <String, dynamic>{...incoming, key: summary};
+}
+
+/// The compaction summaries Open WebUI stored in a chat blob's
+/// `history.messages`, by message id.
+Map<String, String> contextSummariesOfBlob(Object? blob) {
+  final history = blob is Map ? blob['history'] : null;
+  final messages = history is Map ? history['messages'] : null;
+  if (messages is! Map) return const <String, String>{};
+  return <String, String>{
+    for (final entry in messages.entries)
+      if (entry.value case {'contextSummary': final String summary}
+          when summary.isNotEmpty)
+        entry.key.toString(): summary,
+  };
+}
+
 /// Result of decomposing one chat blob into rows (CDT-RFC-001 §6.1).
 class ChatRows {
   const ChatRows({

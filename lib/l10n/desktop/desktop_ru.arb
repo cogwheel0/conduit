@@ -2194,5 +2194,15 @@
   "desktopTwoStepRegenerate": "Создать коды восстановления",
   "desktopTwoStepSignInFirst": "Войдите снова, прежде чем менять настройки аутентификатора.",
   "desktopTwoStepSignInAgain": "Войти снова",
-  "desktopAccountChangeUnverified": "Соединение прервалось, поэтому неизвестно, внесено ли изменение, и сервер не удалось опросить повторно."
+  "desktopAccountChangeUnverified": "Соединение прервалось, поэтому неизвестно, внесено ли изменение, и сервер не удалось опросить повторно.",
+  "desktopElicitationDecline": "Отклонить",
+  "desktopElicitationYes": "Да",
+  "desktopElicitationNo": "Нет",
+  "desktopElicitationUnsupported": "Conduit не может показать эту форму. Отклоните или отмените её.",
+  "desktopElicitationInvalidValue": "{field}: недопустимое значение",
+  "desktopElicitationOpenLinkHint": "Чтобы продолжить, откройте эту ссылку:",
+  "desktopCompactChatMenu": "Сжать чат",
+  "desktopCompactRunning": "Сжатие чата…",
+  "desktopCompactWait": "Дождитесь окончания текущего ответа, прежде чем сжимать чат.",
+  "desktopContextCompacted": "Контекст сжат"
 }

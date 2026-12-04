@@ -2194,5 +2194,15 @@
   "desktopTwoStepRegenerate": "Vygenerovat záchranné kódy",
   "desktopTwoStepSignInFirst": "Před změnou nastavení ověřovací aplikace se znovu přihlaste.",
   "desktopTwoStepSignInAgain": "Znovu se přihlásit",
-  "desktopAccountChangeUnverified": "Spojení bylo přerušeno, takže není známo, zda se změna provedla, a server se nepodařilo znovu dotázat."
+  "desktopAccountChangeUnverified": "Spojení bylo přerušeno, takže není známo, zda se změna provedla, a server se nepodařilo znovu dotázat.",
+  "desktopElicitationDecline": "Odmítnout",
+  "desktopElicitationYes": "Ano",
+  "desktopElicitationNo": "Ne",
+  "desktopElicitationUnsupported": "Conduit tento formulář nedokáže zobrazit. Odmítněte ho nebo ho zrušte.",
+  "desktopElicitationInvalidValue": "{field}: Neplatná hodnota",
+  "desktopElicitationOpenLinkHint": "Pokračujte otevřením tohoto odkazu:",
+  "desktopCompactChatMenu": "Zhustit chat",
+  "desktopCompactRunning": "Chat se zhušťuje…",
+  "desktopCompactWait": "Před zhuštěním počkejte, až se dokončí aktuální odpověď.",
+  "desktopContextCompacted": "Kontext zhuštěn"
 }

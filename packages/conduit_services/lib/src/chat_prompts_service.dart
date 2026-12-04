@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:conduit_core/features/chat/composer/openwebui_prompt_answers.dart';
 import 'package:conduit_core/features/chat/providers/openwebui_prompt_resolution.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
+import 'package:conduit_core/models/openwebui_elicitation.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 
@@ -29,8 +30,9 @@ typedef StoredPromptResolver =
 /// Two sources, answered differently:
 ///
 /// * **Live** prompts Open WebUI raised over the socket during a turn
-///   (`request:user_input`, `confirmation`), which the core holds in the
-///   chat's scope; [offerLive] hands over how to answer them.
+///   (`request:user_input`, `confirmation`, an MCP server's
+///   `request:elicitation`), which the core holds in the chat's scope;
+///   [offerLive] hands over how to answer them.
 /// * **Saved** prompts: a tool call the server paused on (a tool needing
 ///   approval, `ask_user` in a saved chat, a coding agent's request), kept in
 ///   the answer itself. They wait until answered, from this app or another,
@@ -58,12 +60,14 @@ final class ChatPromptsService {
 
   /// A prompt raised over the socket in [chatId]: [onAnswer] takes an
   /// `askUser` prompt's answers in Open WebUI's shape, [onDecide] the
-  /// decision on the others (or that the questions were declined).
+  /// decision on the others (or that the questions were declined),
+  /// [onElicit] an MCP server's request's answer in Open WebUI's shape.
   void offerLive(
     String chatId,
     OpenWebUiComposerPrompt prompt, {
     required void Function(Map<String, dynamic> answers) onAnswer,
     required void Function(bool approved) onDecide,
+    void Function(Map<String, dynamic> response)? onElicit,
   }) {
     _hold(
       chatId,
@@ -76,6 +80,7 @@ final class ChatPromptsService {
         ),
         onAnswer: onAnswer,
         onDecide: onDecide,
+        onElicit: onElicit,
       ),
     );
   }
@@ -236,6 +241,64 @@ final class ChatPromptsService {
     return const AcceptedResult(accepted: true);
   }
 
+  /// `chatPrompts.elicit`: an MCP server's request answered. An accept
+  /// whose values do not pass names the first field that fails and keeps
+  /// the request waiting.
+  ChatPromptElicitResult elicit(ChatPromptElicitation request) {
+    final held = _held[request.chatId];
+    final form = held?.prompt.elicitation;
+    if (held == null ||
+        held.stored != null ||
+        form == null ||
+        held.prompt.identity != request.promptId ||
+        held.prompt.kind != OpenWebUiComposerPromptKind.elicitation) {
+      return const ChatPromptElicitResult(accepted: false);
+    }
+    final Map<String, dynamic> response;
+    switch (request.action) {
+      case ChatElicitationAction.decline:
+        response = OpenWebUiElicitation.declined;
+      case ChatElicitationAction.cancel:
+        response = OpenWebUiElicitation.cancelled;
+      case ChatElicitationAction.accept:
+        if (form.urlMode) {
+          // The page was opened: there is nothing to send with it.
+          response = const <String, dynamic>{'action': 'accept'};
+          break;
+        }
+        if (!form.supported) {
+          throw const RpcError(
+            code: ConduitErrorCodes.invalidParams,
+            debugMessage: 'this form can only be declined or cancelled',
+          );
+        }
+        final check = checkOpenWebUiElicitation(
+          form,
+          <OpenWebUiElicitationValue>[
+            for (final value in request.values)
+              OpenWebUiElicitationValue(
+                name: value.name,
+                text: value.text,
+                boolean: value.boolean,
+                choices: value.choices,
+              ),
+          ],
+        );
+        final answer = check.answer;
+        if (answer == null) {
+          return ChatPromptElicitResult(
+            accepted: false,
+            invalidField: check.invalidField,
+          );
+        }
+        response = answer;
+    }
+    _held.remove(request.chatId);
+    _publish(request.chatId);
+    held.onElicit?.call(response);
+    return const ChatPromptElicitResult(accepted: true);
+  }
+
   Future<void> _resolve(
     String chatId,
     _Held held,
@@ -292,6 +355,7 @@ final class ChatPromptsService {
       OpenWebUiComposerPromptKind.askUser => ChatPromptKind.askUser,
       OpenWebUiComposerPromptKind.toolApproval => ChatPromptKind.toolApproval,
       OpenWebUiComposerPromptKind.confirmation => ChatPromptKind.confirmation,
+      OpenWebUiComposerPromptKind.elicitation => ChatPromptKind.elicitation,
     },
     title: prompt.title,
     message: prompt.message,
@@ -312,6 +376,69 @@ final class ChatPromptsService {
         ),
     ],
     expiresAtMs: expiresAt?.millisecondsSinceEpoch,
+    elicitation: switch (prompt.elicitation) {
+      final form? => _elicitationDto(form),
+      null => null,
+    },
+  );
+
+  static ChatElicitationDto _elicitationDto(
+    OpenWebUiElicitation form,
+  ) => ChatElicitationDto(
+    url: form.url,
+    supported: form.supported,
+    fields: <ChatElicitationFieldDto>[
+      for (final field in form.fields)
+        ChatElicitationFieldDto(
+          name: field.name,
+          title: field.title,
+          description: field.description,
+          required: field.required,
+          kind: switch (field.kind) {
+            OpenWebUiElicitationFieldKind.text => ChatElicitationFieldKind.text,
+            OpenWebUiElicitationFieldKind.number =>
+              ChatElicitationFieldKind.number,
+            OpenWebUiElicitationFieldKind.boolean =>
+              ChatElicitationFieldKind.boolean,
+            OpenWebUiElicitationFieldKind.choice =>
+              ChatElicitationFieldKind.choice,
+            OpenWebUiElicitationFieldKind.choices =>
+              ChatElicitationFieldKind.choices,
+          },
+          format: switch (field.format) {
+            OpenWebUiElicitationFormat.none => ChatElicitationFormat.none,
+            OpenWebUiElicitationFormat.email => ChatElicitationFormat.email,
+            OpenWebUiElicitationFormat.uri => ChatElicitationFormat.uri,
+            OpenWebUiElicitationFormat.date => ChatElicitationFormat.date,
+            OpenWebUiElicitationFormat.dateTime =>
+              ChatElicitationFormat.dateTime,
+          },
+          integer: field.integer,
+          options: <String>[for (final o in field.options) o.label],
+          minLength: field.minLength,
+          maxLength: field.maxLength,
+          minimum: field.minimum?.toDouble(),
+          maximum: field.maximum?.toDouble(),
+          minItems: field.minItems,
+          maxItems: field.maxItems,
+          defaultText: switch (field.defaultValue) {
+            final String text
+                when field.kind == OpenWebUiElicitationFieldKind.text =>
+              text,
+            final num number
+                when field.kind == OpenWebUiElicitationFieldKind.number =>
+              number.toString(),
+            _ => null,
+          },
+          defaultBoolean: field.kind == OpenWebUiElicitationFieldKind.boolean
+              ? switch (field.defaultValue) {
+                  final bool value => value,
+                  _ => null,
+                }
+              : null,
+          defaultChoices: field.defaultChoices,
+        ),
+    ],
   );
 }
 
@@ -322,6 +449,7 @@ final class _Held {
     this.stored,
     this.onAnswer,
     this.onDecide,
+    this.onElicit,
   });
 
   final OpenWebUiComposerPrompt prompt;
@@ -331,6 +459,7 @@ final class _Held {
   final OpenWebUiPendingToolPrompt? stored;
   final void Function(Map<String, dynamic> answers)? onAnswer;
   final void Function(bool approved)? onDecide;
+  final void Function(Map<String, dynamic> response)? onElicit;
 
   /// Its answer is on its way to the server.
   bool resolving = false;
@@ -341,5 +470,6 @@ final class _Held {
     stored: stored,
     onAnswer: onAnswer,
     onDecide: onDecide,
+    onElicit: onElicit,
   )..resolving = resolving;
 }

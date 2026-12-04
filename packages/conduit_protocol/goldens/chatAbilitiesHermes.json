@@ -18,5 +18,6 @@
   "hermesWork": true,
   "hermesContext": true,
   "continueResponse": false,
-  "runCode": false
+  "runCode": false,
+  "compact": false
 }

@@ -3557,10 +3557,136 @@ pub enum ChatPromptKind {
     /// Answered with `chatPrompts.decide`.
     #[serde(rename = "confirmation")]
     Confirmation,
+    /// An MCP server asks for input (`ChatPromptDto.elicitation`):
+    /// `ChatPromptDto.title` is the server's name and `ChatPromptDto.message`
+    /// its words. Answered with `chatPrompts.elicit`.
+    #[serde(rename = "elicitation")]
+    Elicitation,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
     Unknown,
+}
+
+/// What a field of an MCP server's form takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChatElicitationFieldKind {
+    /// Words; `ChatElicitationFieldDto.format` may narrow them.
+    #[serde(rename = "text")]
+    Text,
+    /// A number (`ChatElicitationFieldDto.integer` for a whole one), typed.
+    #[serde(rename = "number")]
+    Number,
+    /// Yes or No.
+    #[serde(rename = "boolean")]
+    Boolean,
+    /// One of `ChatElicitationFieldDto.options`.
+    #[serde(rename = "choice")]
+    Choice,
+    /// Any number of `ChatElicitationFieldDto.options`.
+    #[serde(rename = "choices")]
+    Choices,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// The form a text field's words must take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChatElicitationFormat {
+    #[serde(rename = "none")]
+    None,
+    #[serde(rename = "email")]
+    Email,
+    #[serde(rename = "uri")]
+    Uri,
+    #[serde(rename = "date")]
+    Date,
+    #[serde(rename = "dateTime")]
+    DateTime,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// One field of an MCP server's form. Its words are the server's: drawn as
+/// plain text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatElicitationFieldDto {
+    /// The key its value goes under.
+    pub name: String,
+    /// The field's title (its `name` when the server gave none).
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub required: bool,
+    pub kind: ChatElicitationFieldKind,
+    #[serde(default = "default_chat_elicitation_field_dto_format")]
+    pub format: ChatElicitationFormat,
+    #[serde(default)]
+    pub integer: bool,
+    /// A choice field's options, in order; values are answered by index.
+    #[serde(default)]
+    pub options: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_length: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_length: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maximum: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_items: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_items: Option<i64>,
+    /// The server's default: typed for text and number fields.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_boolean: Option<bool>,
+    /// The default choices' indices.
+    #[serde(default)]
+    pub default_choices: Vec<i64>,
+}
+
+fn default_chat_elicitation_field_dto_format() -> ChatElicitationFormat {
+    ChatElicitationFormat::None
+}
+
+/// What an MCP server asks for: a form of `fields`, or, in URL mode, a page
+/// to open (`url`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatElicitationDto {
+    /// The page to open instead of a form (http or https); Accept says it
+    /// was opened.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// Whether the form can be drawn: otherwise it can only be declined or
+    /// cancelled.
+    #[serde(default = "default_chat_elicitation_dto_supported")]
+    pub supported: bool,
+    #[serde(default)]
+    pub fields: Vec<ChatElicitationFieldDto>,
+}
+
+impl Default for ChatElicitationDto {
+    fn default() -> Self {
+        Self {
+            url: None,
+            supported: default_chat_elicitation_dto_supported(),
+            fields: Default::default(),
+        }
+    }
+}
+
+fn default_chat_elicitation_dto_supported() -> bool {
+    true
 }
 
 /// One choice of a `ChatPromptQuestionDto`.
@@ -3625,6 +3751,9 @@ pub struct ChatPromptDto {
     /// chat, which waits until answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at_ms: Option<i64>,
+    /// `ChatPromptKind.elicitation`: the form.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elicitation: Option<ChatElicitationDto>,
 }
 
 /// Params for `chatPrompts.get`.
@@ -3676,6 +3805,61 @@ pub struct ChatPromptDecision {
     pub chat_id: String,
     pub prompt_id: String,
     pub approved: bool,
+}
+
+/// How the user answers an MCP server's request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChatElicitationAction {
+    #[serde(rename = "accept")]
+    Accept,
+    #[serde(rename = "decline")]
+    Decline,
+    #[serde(rename = "cancel")]
+    Cancel,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// One field's value as the user left it: typed `text` (text and number
+/// fields), a `boolean`, or the picked `choices`. A field left empty is
+/// left out.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatElicitationValueDto {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boolean: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choices: Option<Vec<i64>>,
+}
+
+/// Params for `chatPrompts.elicit`: an MCP server's request answered.
+/// `values` count only with `ChatElicitationAction.accept`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatPromptElicitation {
+    pub chat_id: String,
+    pub prompt_id: String,
+    pub action: ChatElicitationAction,
+    #[serde(default)]
+    pub values: Vec<ChatElicitationValueDto>,
+}
+
+/// Reply to `chatPrompts.elicit`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatPromptElicitResult {
+    /// The answer went; false when the request had already gone (answered
+    /// elsewhere, withdrawn, timed out).
+    pub accepted: bool,
+    /// An accept that did not go: the first field whose value does not
+    /// pass, by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invalid_field: Option<String>,
 }
 
 /// What a chat's More menu offers for its own settings (Open WebUI only).
@@ -4209,6 +4393,11 @@ pub struct ChatMessageDto {
     /// message.
     #[serde(default)]
     pub held: bool,
+    /// Open WebUI's summary of the messages before this one: the chat was
+    /// compacted here, and requests send the summary in their place. Plain
+    /// text written by the model; null where the chat was not compacted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_summary: Option<String>,
 }
 
 /// One model's column of a Compare Models answer.
@@ -4478,6 +4667,10 @@ pub struct ChatAbilities {
     /// LibreChat or Hermes session's chat).
     #[serde(default)]
     pub run_code: bool,
+    /// Compact (`chats.compact`): the account's own stored Open WebUI chat,
+    /// on a server with context compaction on. Refused while it answers.
+    #[serde(default)]
+    pub compact: bool,
 }
 
 /// Params for `chats.runCode`: a code block of `chatId` to run on the
@@ -5306,6 +5499,53 @@ pub enum GenerateTitleOutcome {
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
     Unknown,
+}
+
+/// Params for `chats.compact`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactChat {
+    pub chat_id: String,
+    /// The model to write the summary with (the one chosen for the chat);
+    /// the server takes the last answer's when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
+}
+
+/// Why Compact left a chat as it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChatCompactSkip {
+    /// One message: nothing before it to summarize.
+    #[serde(rename = "tooShort")]
+    TooShort,
+    /// No messages.
+    #[serde(rename = "empty")]
+    Empty,
+    /// The server's context compaction is off.
+    #[serde(rename = "disabled")]
+    Disabled,
+    /// A reason this app does not know.
+    #[serde(rename = "other")]
+    Other,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Reply to `chats.compact`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatCompacted {
+    /// The server stored a summary.
+    pub compacted: bool,
+    /// Why it did not, when it did not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skipped: Option<ChatCompactSkip>,
+    /// The chat as stored afterwards, for the account that asked; null when
+    /// another account is in charge by then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<ChatDetail>,
 }
 
 /// Reply to `chats.generateTitle`.
@@ -18362,6 +18602,19 @@ pub mod methods {
         type Result = super::GeneratedTitle;
     }
 
+    /// Compact: the server summarizes the chat's older messages, so later
+    /// requests send the summary in their place. Refused while it answers.
+    ///
+    /// `chats.compact`: CompactChat -> ChatCompacted.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ChatsCompact;
+
+    impl RpcMethod for ChatsCompact {
+        const NAME: &'static str = "chats.compact";
+        type Params = super::CompactChat;
+        type Result = super::ChatCompacted;
+    }
+
     /// Marks a chat unread, or read again.
     ///
     /// `chats.markUnread`: MarkUnread -> ChatList.
@@ -19460,6 +19713,19 @@ pub mod methods {
         const NAME: &'static str = "chatPrompts.decide";
         type Params = super::ChatPromptDecision;
         type Result = super::AcceptedResult;
+    }
+
+    /// Answers an MCP server's request for input: accepted with the form's
+    /// values, declined, or cancelled.
+    ///
+    /// `chatPrompts.elicit`: ChatPromptElicitation -> ChatPromptElicitResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ChatPromptsElicit;
+
+    impl RpcMethod for ChatPromptsElicit {
+        const NAME: &'static str = "chatPrompts.elicit";
+        type Params = super::ChatPromptElicitation;
+        type Result = super::ChatPromptElicitResult;
     }
 
     /// Loads an app's page through the server's app RPC and starts its host.
@@ -22904,6 +23170,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("GeneratedTitle"),
     },
     MethodSpec {
+        name: "chats.compact",
+        params: Some("CompactChat"),
+        result: Some("ChatCompacted"),
+    },
+    MethodSpec {
         name: "chats.markUnread",
         params: Some("MarkUnread"),
         result: Some("ChatList"),
@@ -23342,6 +23613,11 @@ pub const METHODS: &[MethodSpec] = &[
         name: "chatPrompts.decide",
         params: Some("ChatPromptDecision"),
         result: Some("AcceptedResult"),
+    },
+    MethodSpec {
+        name: "chatPrompts.elicit",
+        params: Some("ChatPromptElicitation"),
+        result: Some("ChatPromptElicitResult"),
     },
     MethodSpec {
         name: "mcpApps.open",
@@ -25557,9 +25833,13 @@ pub mod conformance {
         "ChannelTypingUsers",
         "ChannelUser",
         "ChatAbilities",
+        "ChatCompacted",
         "ChatCurrent",
         "ChatDataSummary",
         "ChatDetail",
+        "ChatElicitationDto",
+        "ChatElicitationFieldDto",
+        "ChatElicitationValueDto",
         "ChatExportFile",
         "ChatFileDto",
         "ChatForked",
@@ -25571,6 +25851,8 @@ pub mod conformance {
         "ChatPromptAnswerItem",
         "ChatPromptDecision",
         "ChatPromptDto",
+        "ChatPromptElicitResult",
+        "ChatPromptElicitation",
         "ChatPromptOptionDto",
         "ChatPromptQuestionDto",
         "ChatPromptRef",
@@ -25597,6 +25879,7 @@ pub mod conformance {
         "ChatUsageDto",
         "ChatsChanged",
         "CodeRunResult",
+        "CompactChat",
         "ComparisonSlotDto",
         "ComposerInsertText",
         "ComposerMentionDto",
@@ -26284,9 +26567,13 @@ pub mod conformance {
             "ChannelTypingUsers" => roundtrip::<super::ChannelTypingUsers>(json),
             "ChannelUser" => roundtrip::<super::ChannelUser>(json),
             "ChatAbilities" => roundtrip::<super::ChatAbilities>(json),
+            "ChatCompacted" => roundtrip::<super::ChatCompacted>(json),
             "ChatCurrent" => roundtrip::<super::ChatCurrent>(json),
             "ChatDataSummary" => roundtrip::<super::ChatDataSummary>(json),
             "ChatDetail" => roundtrip::<super::ChatDetail>(json),
+            "ChatElicitationDto" => roundtrip::<super::ChatElicitationDto>(json),
+            "ChatElicitationFieldDto" => roundtrip::<super::ChatElicitationFieldDto>(json),
+            "ChatElicitationValueDto" => roundtrip::<super::ChatElicitationValueDto>(json),
             "ChatExportFile" => roundtrip::<super::ChatExportFile>(json),
             "ChatFileDto" => roundtrip::<super::ChatFileDto>(json),
             "ChatForked" => roundtrip::<super::ChatForked>(json),
@@ -26298,6 +26585,8 @@ pub mod conformance {
             "ChatPromptAnswerItem" => roundtrip::<super::ChatPromptAnswerItem>(json),
             "ChatPromptDecision" => roundtrip::<super::ChatPromptDecision>(json),
             "ChatPromptDto" => roundtrip::<super::ChatPromptDto>(json),
+            "ChatPromptElicitResult" => roundtrip::<super::ChatPromptElicitResult>(json),
+            "ChatPromptElicitation" => roundtrip::<super::ChatPromptElicitation>(json),
             "ChatPromptOptionDto" => roundtrip::<super::ChatPromptOptionDto>(json),
             "ChatPromptQuestionDto" => roundtrip::<super::ChatPromptQuestionDto>(json),
             "ChatPromptRef" => roundtrip::<super::ChatPromptRef>(json),
@@ -26324,6 +26613,7 @@ pub mod conformance {
             "ChatUsageDto" => roundtrip::<super::ChatUsageDto>(json),
             "ChatsChanged" => roundtrip::<super::ChatsChanged>(json),
             "CodeRunResult" => roundtrip::<super::CodeRunResult>(json),
+            "CompactChat" => roundtrip::<super::CompactChat>(json),
             "ComparisonSlotDto" => roundtrip::<super::ComparisonSlotDto>(json),
             "ComposerInsertText" => roundtrip::<super::ComposerInsertText>(json),
             "ComposerMentionDto" => roundtrip::<super::ComposerMentionDto>(json),

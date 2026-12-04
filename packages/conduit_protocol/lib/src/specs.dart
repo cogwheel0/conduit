@@ -848,6 +848,11 @@ abstract final class ConduitMethodSpecs {
     params: ChatRef.fromJson,
     result: GeneratedTitle.fromJson,
   );
+  static const chatsCompact = ConduitMethodSpec<CompactChat, ChatCompacted>(
+    ConduitMethods.chatsCompact,
+    params: CompactChat.fromJson,
+    result: ChatCompacted.fromJson,
+  );
   static const chatsMarkUnread = ConduitMethodSpec<MarkUnread, ChatList>(
     ConduitMethods.chatsMarkUnread,
     params: MarkUnread.fromJson,
@@ -1345,6 +1350,12 @@ abstract final class ConduitMethodSpecs {
         ConduitMethods.chatPromptsDecide,
         params: ChatPromptDecision.fromJson,
         result: AcceptedResult.fromJson,
+      );
+  static const chatPromptsElicit =
+      ConduitMethodSpec<ChatPromptElicitation, ChatPromptElicitResult>(
+        ConduitMethods.chatPromptsElicit,
+        params: ChatPromptElicitation.fromJson,
+        result: ChatPromptElicitResult.fromJson,
       );
 
   // mcpApps.*
@@ -2823,6 +2834,7 @@ abstract final class ConduitMethodSpecs {
         chatsCloneShared,
         chatsExport,
         chatsGenerateTitle,
+        chatsCompact,
         chatsMarkUnread,
         chatsSetShown,
         chatsSaveTemporary,
@@ -2911,6 +2923,7 @@ abstract final class ConduitMethodSpecs {
         chatPromptsGet,
         chatPromptsAnswer,
         chatPromptsDecide,
+        chatPromptsElicit,
         mcpAppsOpen,
         mcpAppsMessage,
         mcpAppsContext,

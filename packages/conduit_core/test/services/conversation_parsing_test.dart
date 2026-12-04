@@ -2202,6 +2202,51 @@ void main() {
     check(metadata[kMessageFeedbackIdMetadataKey]).equals('fb-7');
   });
 
+  test('a compacted message keeps its summary', () {
+    // Open WebUI writes `contextSummary`; its own reader also takes
+    // `context_summary`.
+    final conversation = parseFullConversationModel({
+      'id': 'conv-1',
+      'chat': {
+        'history': {
+          'messages': {
+            'q1': {
+              'id': 'q1',
+              'role': 'user',
+              'content': 'Plan the harbour trip.',
+              'childrenIds': ['a1'],
+              'timestamp': 1700000000,
+            },
+            'a1': {
+              'id': 'a1',
+              'parentId': 'q1',
+              'role': 'assistant',
+              'content': 'Leave at dawn.',
+              'done': true,
+              'contextSummary': 'The crew sails at dawn from the north quay.',
+              'timestamp': 1700000001,
+            },
+            'q2': {
+              'id': 'q2',
+              'parentId': 'a1',
+              'role': 'user',
+              'content': 'And back?',
+              'context_summary': 'Back by noon.',
+              'timestamp': 1700000002,
+            },
+          },
+          'currentId': 'q2',
+        },
+      },
+    });
+    final [question, answer, later] = conversation.messages;
+    check(question.contextSummary).isNull();
+    check(
+      answer.contextSummary,
+    ).equals('The crew sails at dawn from the north quay.');
+    check(later.contextSummary).equals('Back by noon.');
+  });
+
   test("a call's voice record is read from meta only", () {
     // Open WebUI keeps what a realtime call spoke in `meta.voice`. A copy in
     // metadata is an older echo of it and never wins over the server's.

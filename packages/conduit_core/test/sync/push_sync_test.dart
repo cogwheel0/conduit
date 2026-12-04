@@ -952,6 +952,69 @@ void main() {
       },
     };
 
+    test('a compaction summary the server stored survives a save made here, '
+        'on its message only', () async {
+      final pull = PullSync(
+        client: client,
+        db: db,
+        locks: chatLocks,
+        remapper: remapper,
+      );
+      final blob = beanRows();
+      final messages =
+          (blob['history'] as Map<String, dynamic>)['messages']
+              as Map<String, dynamic>;
+      (messages['a1'] as Map<String, dynamic>)['contextSummary'] =
+          'Bean rows go 45 cm apart.';
+      server.seedChat(
+        id: 'srv-compact',
+        blob: blob,
+        createdAt: 100,
+        updatedAt: 7000,
+      );
+      await pull.pullChat('srv-compact');
+
+      // The answer written again here from a copy read before the
+      // compaction, as a turn's echo writes it, then a save of the chat.
+      await db.messagesDao.upsertLocalEcho(
+        MessageRowData(
+          id: 'a1',
+          chatId: 'srv-compact',
+          parentId: 'q1',
+          role: 'assistant',
+          content: 'About 45 cm, or 50.',
+          createdAt: 100,
+          orderIndex: 0,
+          payload: const <String, dynamic>{
+            'id': 'a1',
+            'parentId': 'q1',
+            'childrenIds': <String>[],
+            'role': 'assistant',
+            'content': 'About 45 cm, or 50.',
+            'done': true,
+          },
+        ),
+      );
+      await db.chatsDao.updateEnvelopeWithOutbox(
+        'srv-compact',
+        title: const Value('Bean rows, spaced'),
+        enqueue: true,
+      );
+      await push.pushUpdateChat('srv-compact');
+
+      final stored =
+          ((server.getChatById('srv-compact')!['chat']
+                      as Map<String, dynamic>)['history']
+                  as Map<String, dynamic>)['messages']
+              as Map<String, dynamic>;
+      final answer = stored['a1'] as Map<String, dynamic>;
+      check(answer['content']).equals('About 45 cm, or 50.');
+      check(answer['contextSummary']).equals('Bean rows go 45 cm apart.');
+      check(
+        (stored['q1'] as Map<String, dynamic>).containsKey('contextSummary'),
+      ).isFalse();
+    });
+
     test('a chat read here stays read when a save made here lands on the '
         'server later', () async {
       var now = 7000;

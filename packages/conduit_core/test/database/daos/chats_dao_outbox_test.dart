@@ -48,6 +48,50 @@ void main() {
     await db.chatsDao.upsertServerChat(rows: rows);
   }
 
+  test('a pull of an undated compaction keeps the summary beside an edit '
+      'still to be saved', () async {
+    // Open WebUI writes a compaction's summary without moving the chat's
+    // `updated_at`.
+    await seedServerChat('c1');
+    await db.chatsDao.updateEnvelopeWithOutbox(
+      'c1',
+      title: const Value('Renamed offline'),
+      enqueue: true,
+    );
+    final compacted = ChatBlobMapper.blobToRows(
+      chatId: 'c1',
+      title: 'Title c1',
+      createdAt: 1,
+      updatedAt: 1,
+      blob: <String, dynamic>{
+        'title': 'Title c1',
+        'history': <String, dynamic>{
+          'currentId': 'm1',
+          'messages': <String, dynamic>{
+            'm1': <String, dynamic>{
+              'id': 'm1',
+              'parentId': null,
+              'childrenIds': <String>[],
+              'role': 'user',
+              'content': 'hello',
+              'timestamp': 1,
+              'contextSummary': 'Greetings were exchanged.',
+            },
+          },
+        },
+      },
+    );
+
+    final result = await db.chatsDao.mergeServerChat(server: compacted);
+
+    check(result.outcome).equals(MergeOutcome.noRemoteChange);
+    check((await db.chatsDao.getChat('c1'))!.title).equals('Renamed offline');
+    final stored = (await db.messagesDao.getForChat('c1')).single;
+    check(jsonDecode(stored.payload)['contextSummary'])
+        .equals('Greetings were exchanged.');
+    check(stored.dirty).isFalse();
+  });
+
   ChatRows newLocalRows(String localId) {
     return ChatBlobMapper.blobToRows(
       chatId: localId,

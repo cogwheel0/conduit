@@ -51,6 +51,11 @@ sealed class ChatMessage with _$ChatMessage {
       toJson: _chatMessageErrorToJson,
     )
     ChatMessageError? error,
+
+    /// Open WebUI's summary of the messages before this one, set when the
+    /// chat was compacted here (its `contextSummary`): the next request
+    /// sends it in place of them.
+    String? contextSummary,
   }) = _ChatMessage;
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) =>

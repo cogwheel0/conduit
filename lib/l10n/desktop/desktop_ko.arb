@@ -2194,5 +2194,15 @@
   "desktopTwoStepRegenerate": "복구 코드 생성",
   "desktopTwoStepSignInFirst": "인증 앱 설정을 변경하기 전에 다시 로그인하세요.",
   "desktopTwoStepSignInAgain": "다시 로그인",
-  "desktopAccountChangeUnverified": "연결이 끊어져 변경이 적용되었는지 알 수 없으며, 서버에 다시 확인하지 못했습니다."
+  "desktopAccountChangeUnverified": "연결이 끊어져 변경이 적용되었는지 알 수 없으며, 서버에 다시 확인하지 못했습니다.",
+  "desktopElicitationDecline": "거절",
+  "desktopElicitationYes": "예",
+  "desktopElicitationNo": "아니요",
+  "desktopElicitationUnsupported": "Conduit에서 이 양식을 표시할 수 없습니다. 거절하거나 취소하세요.",
+  "desktopElicitationInvalidValue": "{field}: 잘못된 값",
+  "desktopElicitationOpenLinkHint": "계속하려면 이 링크를 여세요:",
+  "desktopCompactChatMenu": "채팅 압축",
+  "desktopCompactRunning": "채팅을 압축하는 중…",
+  "desktopCompactWait": "압축하기 전에 현재 응답이 끝날 때까지 기다리세요.",
+  "desktopContextCompacted": "컨텍스트 압축됨"
 }
