@@ -1,10 +1,18 @@
 import 'dart:convert';
 
 import 'chat_message.dart';
+import 'openwebui_elicitation.dart';
 
 import 'package:meta/meta.dart';
 
-enum OpenWebUiComposerPromptKind { askUser, toolApproval, confirmation }
+enum OpenWebUiComposerPromptKind {
+  askUser,
+  toolApproval,
+  confirmation,
+
+  /// An MCP server asks for input ([OpenWebUiComposerPrompt.elicitation]).
+  elicitation,
+}
 
 enum OpenWebUiToolCallAction { approve, reject, answer }
 
@@ -42,6 +50,7 @@ class OpenWebUiComposerPrompt {
     this.message = '',
     this.questions = const <OpenWebUiPromptQuestion>[],
     this.timeout = const Duration(minutes: 2),
+    this.elicitation,
   });
 
   final String identity;
@@ -50,6 +59,9 @@ class OpenWebUiComposerPrompt {
   final String message;
   final List<OpenWebUiPromptQuestion> questions;
   final Duration timeout;
+
+  /// The form, for [OpenWebUiComposerPromptKind.elicitation].
+  final OpenWebUiElicitation? elicitation;
 }
 
 @immutable

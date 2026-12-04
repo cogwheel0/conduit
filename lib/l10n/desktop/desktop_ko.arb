@@ -2171,5 +2171,15 @@
   "desktopRunCode": "실행",
   "desktopRunCodeFailed": "이 코드를 실행할 수 없습니다.",
   "desktopRunCodeOutcomeUnknown": "연결이 끊겨 이 코드가 실행되었는지 알 수 없습니다.",
-  "desktopRunCodeOutputCut": "출력의 일부가 표시되지 않습니다."
+  "desktopRunCodeOutputCut": "출력의 일부가 표시되지 않습니다.",
+  "desktopElicitationDecline": "거절",
+  "desktopElicitationYes": "예",
+  "desktopElicitationNo": "아니요",
+  "desktopElicitationUnsupported": "Conduit에서 이 양식을 표시할 수 없습니다. 거절하거나 취소하세요.",
+  "desktopElicitationInvalidValue": "{field}: 잘못된 값",
+  "desktopElicitationOpenLinkHint": "계속하려면 이 링크를 여세요:",
+  "desktopCompactChatMenu": "채팅 압축",
+  "desktopCompactRunning": "채팅을 압축하는 중…",
+  "desktopCompactWait": "압축하기 전에 현재 응답이 끝날 때까지 기다리세요.",
+  "desktopContextCompacted": "컨텍스트 압축됨"
 }

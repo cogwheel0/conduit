@@ -6964,6 +6964,7 @@ MessageRowData localEchoRowForMessage(String chatId, ChatMessage message) {
       if (message.followUps.isNotEmpty)
         'followUps': List<String>.from(message.followUps),
       if (message.error != null) 'error': message.error!.toJson(),
+      'contextSummary': ?message.contextSummary,
     },
   );
 }

@@ -4,6 +4,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:meta/meta.dart';
 
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
+import 'package:conduit_core/models/openwebui_elicitation.dart';
 
 @visibleForTesting
 Duration? debugOpenWebUiPromptTimeoutOverride;
@@ -48,7 +49,54 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     required Map<String, dynamic> data,
     required void Function(dynamic response) acknowledge,
   }) {
+    // The server stopped waiting (answered, timed out, or its session
+    // went): the form goes without an answer, which nobody would read.
+    if (type == 'request:interaction:done') {
+      final id = data['interaction_id'];
+      final held = state?.prompt.elicitation?.interactionId;
+      if (id is String && held != null && id == held) {
+        _acknowledge = null;
+        _pendingKind = null;
+        _timeout?.cancel();
+        _timeout = null;
+        state = null;
+      }
+      return;
+    }
     cancel();
+    if (type == 'request:elicitation') {
+      final elicitation = parseOpenWebUiElicitation(data);
+      if (elicitation == null) {
+        _safeAcknowledge(acknowledge, OpenWebUiElicitation.cancelled);
+        return;
+      }
+      final rawTimeout = data['timeout_ms'];
+      final prompt = OpenWebUiComposerPrompt(
+        identity: 'live:${DateTime.now().microsecondsSinceEpoch}',
+        kind: OpenWebUiComposerPromptKind.elicitation,
+        title: elicitation.serverName,
+        message: elicitation.message,
+        elicitation: elicitation,
+        // Open WebUI's own bounds on how long it waits.
+        timeout: Duration(
+          milliseconds:
+              rawTimeout is int && rawTimeout >= 60000 && rawTimeout <= 240000
+              ? rawTimeout
+              : 120000,
+        ),
+      );
+      _acknowledge = acknowledge;
+      _pendingKind = prompt.kind;
+      state = OpenWebUiLivePromptState(
+        conversationId: conversationId,
+        prompt: prompt,
+      );
+      _timeout = Timer(
+        debugOpenWebUiPromptTimeoutOverride ?? prompt.timeout,
+        cancel,
+      );
+      return;
+    }
     if (type == 'request:user_input') {
       final prompt = parseOpenWebUiAskUserPrompt(
         data,
@@ -115,6 +163,21 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     _settle(approved);
   }
 
+  /// Answers the MCP server's request [promptIdentity]: [response] is
+  /// `{action: accept|decline|cancel}`, with `content` on a form's accept.
+  void respondElicitation(
+    String promptIdentity,
+    Map<String, dynamic> response,
+  ) {
+    final current = state;
+    if (current == null ||
+        current.prompt.identity != promptIdentity ||
+        current.prompt.kind != OpenWebUiComposerPromptKind.elicitation) {
+      return;
+    }
+    _settle(response);
+  }
+
   void cancelForConversation(String? conversationId) {
     if (conversationId != null && state?.conversationId == conversationId) {
       cancel();
@@ -123,12 +186,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
 
   void cancel() {
     if (state == null && _acknowledge == null) return;
-    final kind = state?.prompt.kind;
-    _settle(
-      kind == OpenWebUiComposerPromptKind.confirmation
-          ? false
-          : const <String, dynamic>{'status': 'cancelled', 'answers': {}},
-    );
+    _settle(_cancelledAnswer(state?.prompt.kind));
   }
 
   void _settle(dynamic response) {
@@ -145,12 +203,19 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     final acknowledge = _acknowledge;
     if (acknowledge == null) return;
     _acknowledge = null;
-    final response = _pendingKind == OpenWebUiComposerPromptKind.confirmation
-        ? false
-        : const <String, dynamic>{'status': 'cancelled', 'answers': {}};
+    final response = _cancelledAnswer(_pendingKind);
     _pendingKind = null;
     _safeAcknowledge(acknowledge, response);
   }
+
+  /// What a prompt of [kind] is answered when nobody answers it.
+  static Object _cancelledAnswer(OpenWebUiComposerPromptKind? kind) =>
+      switch (kind) {
+        OpenWebUiComposerPromptKind.confirmation => false,
+        OpenWebUiComposerPromptKind.elicitation =>
+          OpenWebUiElicitation.cancelled,
+        _ => const <String, dynamic>{'status': 'cancelled', 'answers': {}},
+      };
 
   void _safeAcknowledge(
     void Function(dynamic response) acknowledge,

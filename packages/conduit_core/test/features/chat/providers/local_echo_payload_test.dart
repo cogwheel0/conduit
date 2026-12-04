@@ -6,6 +6,25 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('a compaction summary is written back with its message only', () {
+    ChatMessage message(String id, {String? summary}) => ChatMessage(
+      id: id,
+      role: 'user',
+      content: 'And back?',
+      timestamp: DateTime.fromMillisecondsSinceEpoch(1700000000000),
+      contextSummary: summary,
+    );
+    check(
+      localEchoRowForMessage(
+        'chat-1',
+        message('q1', summary: 'The crew sails at dawn.'),
+      ).payload['contextSummary'],
+    ).equals('The crew sails at dawn.');
+    check(
+      localEchoRowForMessage('chat-1', message('q2')).payload,
+    ).not((p) => p.containsKey('contextSummary'));
+  });
+
   group('localEchoRowForMessage', () {
     final message = ChatMessage(
       id: 'assistant-1',

@@ -680,8 +680,11 @@ LIMIT ?
         createdAt: row.createdAt,
         orderIndex: orderIndex,
         payload: jsonEncode(
-          withStoredTetherRecord(
-            withStoredMessageMeta(row.payload, existing?.payload),
+          withStoredContextSummary(
+            withStoredTetherRecord(
+              withStoredMessageMeta(row.payload, existing?.payload),
+              existing?.payload,
+            ),
             existing?.payload,
           ),
         ),

@@ -30,6 +30,8 @@ const CoreHostPolicy desktopCorePolicy = CoreHostPolicy(
   // The Mac's voices read aloud live, reporting each word, and the reading
   // moves from sentence to sentence (the phone renders clips).
   readAloudLiveDeviceSpeech: true,
+  // The chat's prompt card draws an MCP server's form.
+  answersElicitation: true,
 );
 
 /// The desktop's stores, under the user data directory the app chose: a

@@ -2171,5 +2171,15 @@
   "desktopRunCode": "Uruchom",
   "desktopRunCodeFailed": "Nie udało się uruchomić tego kodu.",
   "desktopRunCodeOutcomeUnknown": "Połączenie zostało przerwane, więc nie wiadomo, czy ten kod został uruchomiony.",
-  "desktopRunCodeOutputCut": "Część wyniku nie jest pokazana."
+  "desktopRunCodeOutputCut": "Część wyniku nie jest pokazana.",
+  "desktopElicitationDecline": "Odrzuć",
+  "desktopElicitationYes": "Tak",
+  "desktopElicitationNo": "Nie",
+  "desktopElicitationUnsupported": "Conduit nie może wyświetlić tego formularza. Odrzuć go lub anuluj.",
+  "desktopElicitationInvalidValue": "{field}: nieprawidłowa wartość",
+  "desktopElicitationOpenLinkHint": "Otwórz ten link, aby kontynuować:",
+  "desktopCompactChatMenu": "Kompaktuj czat",
+  "desktopCompactRunning": "Kompaktowanie czatu…",
+  "desktopCompactWait": "Przed kompaktowaniem poczekaj, aż bieżąca odpowiedź się zakończy.",
+  "desktopContextCompacted": "Kontekst skompaktowany"
 }

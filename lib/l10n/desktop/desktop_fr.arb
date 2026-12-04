@@ -2171,5 +2171,15 @@
   "desktopRunCode": "Exécuter",
   "desktopRunCodeFailed": "Impossible d’exécuter ce code.",
   "desktopRunCodeOutcomeUnknown": "La connexion a été perdue : on ne sait pas si ce code s’est exécuté.",
-  "desktopRunCodeOutputCut": "Une partie de la sortie n’est pas affichée."
+  "desktopRunCodeOutputCut": "Une partie de la sortie n’est pas affichée.",
+  "desktopElicitationDecline": "Refuser",
+  "desktopElicitationYes": "Oui",
+  "desktopElicitationNo": "Non",
+  "desktopElicitationUnsupported": "Conduit ne peut pas afficher ce formulaire. Refusez-le ou annulez-le.",
+  "desktopElicitationInvalidValue": "{field} : valeur non valide",
+  "desktopElicitationOpenLinkHint": "Ouvrez ce lien pour continuer :",
+  "desktopCompactChatMenu": "Compacter la discussion",
+  "desktopCompactRunning": "Compactage de la discussion…",
+  "desktopCompactWait": "Attendez la fin de la réponse en cours avant de compacter.",
+  "desktopContextCompacted": "Contexte compacté"
 }

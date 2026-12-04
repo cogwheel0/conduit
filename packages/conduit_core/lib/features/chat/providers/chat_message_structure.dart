@@ -139,6 +139,48 @@ final chatMessageByIdProvider = Provider.autoDispose
       );
     });
 
+/// The open chat's [ConversationCitations]: built again only when a
+/// message's sources or parent change, not as an answer's words stream in.
+final chatConversationCitationsProvider = Provider<ConversationCitations>((
+  ref,
+) {
+  final inputs = ref.watch(chatMessagesProvider.select(_CitationInputs.new));
+  return ConversationCitations(inputs.messages);
+});
+
+/// [messages] compared by what [ConversationCitations] reads of them.
+@immutable
+class _CitationInputs {
+  const _CitationInputs(this.messages);
+
+  final List<ChatMessage> messages;
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! _CitationInputs) return false;
+    final theirs = other.messages;
+    if (identical(theirs, messages)) return true;
+    if (theirs.length != messages.length) return false;
+    for (var i = 0; i < messages.length; i++) {
+      final a = messages[i];
+      final b = theirs[i];
+      if (identical(a, b)) continue;
+      if (a.id != b.id ||
+          a.metadata?['parentId'] != b.metadata?['parentId'] ||
+          !const ListEquality<ChatSourceReference>().equals(
+            a.sources,
+            b.sources,
+          )) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => messages.length.hashCode;
+}
+
 bool _messagesAreStreaming(List<ChatMessage> messages) {
   // The answers of one multi-model turn sit side by side at the end of the
   // list, so the chat is streaming while ANY of them is, not just the last.
