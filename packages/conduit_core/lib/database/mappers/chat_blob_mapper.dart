@@ -191,6 +191,20 @@ Map<String, dynamic> withStoredContextSummary(
   return <String, dynamic>{...incoming, key: summary};
 }
 
+/// The compaction summaries Open WebUI stored in a chat blob's
+/// `history.messages`, by message id.
+Map<String, String> contextSummariesOfBlob(Object? blob) {
+  final history = blob is Map ? blob['history'] : null;
+  final messages = history is Map ? history['messages'] : null;
+  if (messages is! Map) return const <String, String>{};
+  return <String, String>{
+    for (final entry in messages.entries)
+      if (entry.value case {'contextSummary': final String summary}
+          when summary.isNotEmpty)
+        entry.key.toString(): summary,
+  };
+}
+
 /// Result of decomposing one chat blob into rows (CDT-RFC-001 §6.1).
 class ChatRows {
   const ChatRows({

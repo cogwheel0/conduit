@@ -488,6 +488,15 @@ final class FakeOwuiChats {
   Completer<void>? holdCompaction;
   Completer<void> compactAsked = Completer<void>();
 
+  /// While set, a Compact that stored its summary waits for it before it
+  /// answers ([compactStored] completes once the summary is stored).
+  Completer<void>? holdCompactionReply;
+  Completer<void> compactStored = Completer<void>();
+
+  /// A Compact that stored its summary never answers: its connection is
+  /// cut, as a reply lost on the way is.
+  bool dropCompactionReply = false;
+
   /// While set, a new chat (`POST /api/v1/chats/new`) waits for it before it
   /// is made; [newChatAsked] completes as one reaches it.
   Completer<void>? holdNewChats;
@@ -1190,6 +1199,13 @@ final class FakeOwuiChats {
         });
       }
       (messages[current] as Map)['contextSummary'] = compactSummary;
+      if (!compactStored.isCompleted) compactStored.complete();
+      if (holdCompactionReply case final held?) await held.future;
+      if (dropCompactionReply) {
+        final socket = await response.detachSocket(writeHeaders: false);
+        socket.destroy();
+        return true;
+      }
       return json(<String, dynamic>{
         'ok': true,
         'compacted': true,

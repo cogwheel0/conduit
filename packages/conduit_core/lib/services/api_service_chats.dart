@@ -308,14 +308,19 @@ mixin _ChatsApi on _ApiServiceBase {
   /// the messages before its last one with [model] (else the last answer's
   /// model) and stores the summary on that message. Throws the server's
   /// refusal (409 while an answer runs).
+  ///
+  /// The summary is the model's whole answer, which a slow model can take
+  /// minutes to write: [wait] replaces the client's usual receive timeout.
   Future<OpenWebUiCompaction> compactConversation(
     String id, {
     String? model,
+    Duration? wait,
   }) async {
     _traceApi('Compacting conversation: $id');
     final response = await _dio.post(
       '/api/v1/chats/$id/compact',
       data: <String, dynamic>{'model': ?model},
+      options: Options(receiveTimeout: wait),
     );
     final data = response.data;
     final map = data is Map ? data : const <String, dynamic>{};

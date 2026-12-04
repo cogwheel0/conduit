@@ -920,6 +920,15 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
             // already (see `PullSync`).
             await _adoptServerModelList(existing, serverChat.rawExtra);
           }
+          // Open WebUI writes a compaction's summary without moving
+          // `updated_at` either: rows with edits of their own keep them, and
+          // take the summary, or the next save of the chat would drop it.
+          await _adoptContextSummaries(serverChat.id, {
+            for (final m in serverRows.messages)
+              if (m.payload['contextSummary'] case final String summary
+                  when summary.isNotEmpty)
+                m.id: summary,
+          });
           // Rows untouched; only re-assert push below when needed. Except
           // `meta`, the share id and `last_read_at`: Open WebUI writes a
           // chat's tags, its share link and its read state to those columns
@@ -1339,6 +1348,54 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         rawExtra: Value(jsonEncode(<String, dynamic>{...local, 'models': models})),
       ),
     );
+  }
+
+  /// Puts Open WebUI's compaction [summaries] (by message id) on [chatId]'s
+  /// stored rows that do not hold them, leaving everything else in each row,
+  /// and whether it is dirty, as it is. Run under the chat's lock, so a save
+  /// of the chat made after it carries them. Returns how many rows changed.
+  Future<int> adoptContextSummaries(
+    String chatId,
+    Map<String, String> summaries,
+  ) => transaction(() => _adoptContextSummaries(chatId, summaries));
+
+  Future<int> _adoptContextSummaries(
+    String chatId,
+    Map<String, String> summaries,
+  ) async {
+    if (summaries.isEmpty) return 0;
+    final rows =
+        await (select(messages)..where(
+              (t) => t.chatId.equals(chatId) & t.id.isIn(summaries.keys),
+            ))
+            .get();
+    var changed = 0;
+    for (final row in rows) {
+      final Object? decoded;
+      try {
+        decoded = jsonDecode(row.payload);
+      } on FormatException {
+        continue;
+      }
+      if (decoded is! Map) continue;
+      final summary = summaries[row.id]!;
+      if (decoded['contextSummary'] == summary) continue;
+      await (update(messages)..where(
+            (t) => t.chatId.equals(chatId) & t.id.equals(row.id),
+          ))
+          .write(
+            MessagesCompanion(
+              payload: Value(
+                jsonEncode(<String, dynamic>{
+                  for (final e in decoded.entries) e.key.toString(): e.value,
+                  'contextSummary': summary,
+                }),
+              ),
+            ),
+          );
+      changed++;
+    }
+    return changed;
   }
 
   Future<void> _refreshEnvelopeIfChanged(

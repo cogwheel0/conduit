@@ -2805,11 +2805,14 @@ impl ChatPane {
             dictation.update(cx, |d, cx| d.cancel(cx));
         }
         let chat_id = self.open_chat_id(cx);
-        let model = self
-            .composer_store
-            .read(cx)
-            .selected_model()
-            .map(|m| m.id.clone());
+        // The chat's own model, read at the press; before the chat's list has
+        // answered the composer may still show the last chat's, so none is
+        // named and the server takes the last answer's.
+        let composer = self.composer_store.read(cx);
+        let model = composer
+            .list_answered()
+            .then(|| composer.selected_model().map(|m| m.id.clone()))
+            .flatten();
         let navigation = self.stores.navigation.read(cx);
         let temporary = chat_id.is_none()
             && (matches!(navigation.selection(), Selection::New { temporary: true })

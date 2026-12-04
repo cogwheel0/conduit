@@ -3423,10 +3423,14 @@ impl ChatStore {
         if self.compacting || !self.abilities().compact {
             return None;
         }
-        let call = self.rpc.call::<methods::ChatsCompact>(&CompactChat {
-            chat_id: self.chat_id.clone(),
-            model_id,
-        });
+        // The daemon waits up to ten minutes for the server's summary.
+        let call = self.rpc.call_with_timeout::<methods::ChatsCompact>(
+            &CompactChat {
+                chat_id: self.chat_id.clone(),
+                model_id,
+            },
+            std::time::Duration::from_secs(11 * 60),
+        );
         self.compacting = true;
         cx.notify();
         let asked = self.chat_id.clone();

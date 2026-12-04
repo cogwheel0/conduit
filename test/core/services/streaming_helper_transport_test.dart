@@ -850,9 +850,52 @@ void main() {
         messageId: 'msg-1',
         sessionId: 'sess-1',
       );
-      check(log.messages.first.contextSummary).equals('The crew sails at dawn.');
+      check(log.messages.first.contextSummary)
+          .equals('The crew sails at dawn.');
       check(log.messages.last.contextSummary).isNull();
       check(log.finishCount).equals(0);
+    });
+
+    test('a compaction summary from an HTTP stream goes on its checkpoint '
+        'message', () async {
+      final log = _CallbackLog(
+        initialMessages: [
+          ChatMessage(
+            id: 'q-1',
+            role: 'user',
+            content: 'Plan the trip.',
+            timestamp: DateTime.utc(2026),
+          ),
+          ...fakeStreamingAssistantMessages(),
+        ],
+      );
+      _attach(
+        session: ChatCompletionSession.httpStream(
+          messageId: 'msg-1',
+          sessionId: 'sess-1',
+          byteStream: Stream<List<int>>.fromIterable([
+            _sseFrame({
+              'type': 'context_compaction',
+              'data': {
+                'checkpoint_message_id': 'q-1',
+                'context_summary': 'The crew sails at dawn.',
+              },
+            }),
+            _sseDone(),
+          ]),
+          abort: () async {},
+        ),
+        log: log,
+        activeConversationId: 'local:temp',
+      );
+
+      await pumpMicrotasks();
+      await pumpMicrotasks();
+      await pumpMicrotasks();
+
+      check(log.messages.first.contextSummary)
+          .equals('The crew sails at dawn.');
+      check(log.messages.last.contextSummary).isNull();
     });
 
     for (final type in ['password', 'select']) {

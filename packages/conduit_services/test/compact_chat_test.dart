@@ -2,10 +2,12 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:conduit_core/database/database_provider.dart'
-    show openWebUiCertifiedDatabaseServerProvider;
+    show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:checks/checks.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -153,6 +155,74 @@ void main() {
     check((serverMessages()['glaze-q'] as Map).containsKey('contextSummary'))
         .isFalse();
   });
+
+  test('a save of the chat made while Compact runs waits for it, and '
+      'finds the summary stored', () async {
+    await signIn();
+    await answeredChat();
+    final reply = owui.chats.holdCompactionReply = Completer<void>();
+    addTearDown(() {
+      if (!reply.isCompleted) reply.complete();
+    });
+
+    final compacting = chats.compact(compact);
+    await owui.chats.compactStored.future;
+    // A save takes the chat's lock and builds the chat from the stored rows:
+    // here, what it would find, asked while the server's reply is out.
+    final database = runtime.container.read(appDatabaseProvider)!;
+    final seen = runtime.container.read(chatLocksProvider).runExclusive(
+      chatId,
+      () async {
+        final row = await database.messagesDao.getMessage(chatId, 'glaze-a');
+        return (jsonDecode(row!.payload) as Map)['contextSummary'];
+      },
+    );
+    reply.complete();
+
+    check((await compacting).compacted).isTrue();
+    check(await seen).equals(summary);
+  });
+
+  test('a reply lost after the server stored the summary counts as '
+      'compacted, and the summary is shown', () async {
+    await signIn();
+    await answeredChat();
+    owui.chats.dropCompactionReply = true;
+
+    final result = await chats.compact(compact);
+
+    check(result.compacted).isTrue();
+    check(result.chat!.messages.last.contextSummary).equals(summary);
+  });
+
+  test(
+    'changes that cannot reach the server stop Compact before it asks',
+    () async {
+      await signIn();
+      await answeredChat();
+      // Every save of the chat is cut off: the edit stays to be sent.
+      owui.chats
+        ..holdChatSaves = (Completer<void>()..complete())
+        ..dropHeldChats = true;
+      await chats.editAnswer(
+        const EditAnswer(
+          chatId: chatId,
+          messageId: 'glaze-a',
+          text: 'Two days.',
+        ),
+      );
+
+      await expectLater(
+        chats.compact(compact),
+        throwsA(
+          isA<RpcError>()
+              .having((e) => e.code, 'code', ConduitErrorCodes.conflict)
+              .having((e) => e.args['reason'], 'reason', 'unsavedChanges'),
+        ),
+      );
+      check(owui.chats.compactions).isEmpty();
+    },
+  );
 
   test('a server with compaction off offers no Compact, and is asked '
       'nothing', () async {

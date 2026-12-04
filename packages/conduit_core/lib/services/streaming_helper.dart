@@ -3496,6 +3496,21 @@ ActiveChatStream attachUnifiedChunkedStreaming({
     );
   }
 
+  /// A `context_compaction` event that carries the summary: Open WebUI
+  /// stored it on the checkpoint message, which shows it too.
+  void applyCompactionSummary(Map<String, dynamic> payload) {
+    final checkpoint = payload['checkpoint_message_id'];
+    final summary = payload['context_summary'];
+    if (checkpoint is String &&
+        summary is String &&
+        summary.trim().isNotEmpty) {
+      updateMessageById(
+        checkpoint,
+        (message) => message.copyWith(contextSummary: summary),
+      );
+    }
+  }
+
   bool handleHttpStreamEventFastPath({
     required String type,
     required Object? data,
@@ -3531,6 +3546,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
           metadataStatus: statusUpdate.toJson(),
           storeMetadataStatus: true,
         );
+        if (type == 'context_compaction') applyCompactionSummary(payload);
         return true;
 
       case 'event:status':
@@ -3949,19 +3965,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
               storeMetadataStatus: true,
             );
           } catch (_) {}
-          // The server compacted the chat for this answer: its summary
-          // belongs to the checkpoint message, as Open WebUI stores it.
-          final checkpoint = statusMap['checkpoint_message_id'];
-          final summary = statusMap['context_summary'];
-          if (type == 'context_compaction' &&
-              checkpoint is String &&
-              summary is String &&
-              summary.trim().isNotEmpty) {
-            updateMessageById(
-              checkpoint,
-              (message) => message.copyWith(contextSummary: summary),
-            );
-          }
+          if (type == 'context_compaction') applyCompactionSummary(statusMap);
         }
       } else if (type == 'chat:tasks:cancel') {
         final targetId = resolveTargetMessageIdForStream(

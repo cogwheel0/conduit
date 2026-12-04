@@ -65,6 +65,8 @@ import 'package:conduit_core/models/openwebui_chat_settings.dart'
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart'
     show connectivityPortProvider;
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart'
+    show contextSummariesOfBlob;
 import 'package:conduit_core/models/openwebui_compaction.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/conversation_parsing.dart'
@@ -1966,11 +1968,23 @@ final class ChatsService {
 
   /// Compact, as Open WebUI's web client runs `/compact`: the server
   /// summarizes the chat's messages before its last one and stores the
-  /// summary on it (the next request sends the summary in their place).
-  /// Checked when asked, not when offered: refused while the chat answers
-  /// (as the server refuses it), and where the chat no longer offers it.
-  /// The chat is read back from the server afterwards, for the account
-  /// that asked only.
+  /// summary on it, and the next request sends it in their place.
+  ///
+  /// The order, for the account that asked (refused once another is in
+  /// charge):
+  /// 1. Refused while the chat answers, or where it no longer offers Compact.
+  /// 2. This device's changes to the chat are sent first; one still unsent
+  ///    afterwards refuses Compact (`reason: unsavedChanges`), since the
+  ///    server would summarize a chat other than the one shown.
+  /// 3. Under the chat's lock, so no save of it runs meanwhile: the call,
+  ///    then the summaries the server holds are put on the stored rows. A
+  ///    save waiting on the lock then carries them.
+  /// 4. Outside the lock, the chat is read again for the rest.
+  ///
+  /// The call waits as long as the model takes (the web client sets no
+  /// limit; this one stops at [_compactWait]). A reply that never comes is
+  /// settled by what the server holds: a summary that appeared counts as
+  /// compacted. A refusal (409 while an answer runs) is `responseRunning`.
   Future<ChatCompacted> compact(CompactChat request) async {
     final account = AccountScope.capture(_container);
     if (_moved(request.chatId) case final moved?) {
@@ -1995,32 +2009,96 @@ final class ChatsService {
           debugMessage: 'that chat cannot be compacted',
         );
       }
-      // What this device changed goes first: the server compacts the chat
-      // it holds.
       await _drain();
       account.require('compacting the chat');
       _refuseWhileAnswering(chatId);
       final current = await _current(chatId);
       account.require('compacting the chat');
-      final OpenWebUiCompaction result;
-      try {
-        result = await _api.compactConversation(
-          current,
-          model: request.modelId,
-        );
-      } on DioException catch (error) {
-        if (error.response?.statusCode == 409) {
-          throw RpcError(
-            code: ConduitErrorCodes.conflict,
-            args: const <String, String>{'reason': 'responseRunning'},
-            debugMessage: 'that chat is still answering',
-          );
-        }
-        throw RpcError(
-          code: ConduitErrorCodes.serverError,
-          debugMessage: 'the chat could not be compacted: ${error.message}',
+      final database = _container.read(appDatabaseProvider);
+      if (database == null) {
+        throw const RpcError(
+          code: ConduitErrorCodes.daemonUnavailable,
+          debugMessage: 'no database for the account',
         );
       }
+      if ((await database.outboxDao.pendingForChat(current)).isNotEmpty ||
+          await database.outboxDao.hasUnconfirmedUpdate(current)) {
+        throw const RpcError(
+          code: ConduitErrorCodes.conflict,
+          args: <String, String>{'reason': 'unsavedChanges'},
+          debugMessage: 'changes to the chat have not reached the server',
+        );
+      }
+      final api = _api;
+      final session = _container.read(openWebUiAuthSessionEpochProvider);
+      late final OpenWebUiCompaction result;
+      bool sameAccount() =>
+          identical(session, _container.read(openWebUiAuthSessionEpochProvider));
+      await _container.read(chatLocksProvider).runExclusive(current, () async {
+        if (!sameAccount()) {
+          throw const RpcError(
+            code: ConduitErrorCodes.sessionExpired,
+            debugMessage: 'the account changed',
+          );
+        }
+        final before = contextSummariesOfBlob(
+          (await api.getChatRaw(current))?['chat'],
+        );
+        try {
+          result = await api.compactConversation(
+            current,
+            model: request.modelId,
+            wait: _compactWait,
+          );
+        } on DioException catch (error) {
+          if (error.response?.statusCode == 409) {
+            throw const RpcError(
+              code: ConduitErrorCodes.conflict,
+              args: <String, String>{'reason': 'responseRunning'},
+              debugMessage: 'that chat is still answering',
+            );
+          }
+          final lost = error.response == null;
+          if (!lost) {
+            throw RpcError(
+              code: ConduitErrorCodes.serverError,
+              debugMessage: 'the chat could not be compacted: ${error.message}',
+            );
+          }
+          // No reply: what the server holds now says how it went.
+          final after = contextSummariesOfBlob(
+            (await api.getChatRaw(current))?['chat'],
+          );
+          final changed = after.entries.any((e) => before[e.key] != e.value);
+          result = OpenWebUiCompaction(
+            compacted: changed,
+            reason: changed ? null : 'lost',
+          );
+          if (!changed) {
+            throw RpcError(
+              code: ConduitErrorCodes.serverError,
+              debugMessage: 'no reply to the compaction: ${error.message}',
+            );
+          }
+        }
+        // Another account in charge by now: its client is closed, and this
+        // chat is not one of its chats.
+        if (result.compacted && sameAccount()) {
+          try {
+            await database.chatsDao.adoptContextSummaries(
+              current,
+              contextSummariesOfBlob((await api.getChatRaw(current))?['chat']),
+            );
+          } on Object catch (error) {
+            // The read below brings the summary in when it can.
+            DebugLogger.error(
+              'summary-read-failed',
+              scope: 'daemon/chats',
+              error: error,
+            );
+          }
+        }
+      });
       final skipped = result.compacted
           ? null
           : switch (result.reason) {
@@ -2033,6 +2111,7 @@ final class ChatsService {
         return ChatCompacted(compacted: result.compacted, skipped: skipped);
       }
       if (result.compacted) {
+        // The summary is stored already; this brings in the rest.
         try {
           await _container
               .read(syncEngineProvider.notifier)
@@ -2063,6 +2142,9 @@ final class ChatsService {
       _compacting.remove(chatId);
     }
   }
+
+  /// How long Compact waits for the server's summary.
+  static const Duration _compactWait = Duration(minutes: 10);
 
   /// Marks [MarkUnread.chatId] unread, as the web sidebar's Mark as Unread
   /// does, or read, as opening it does, or as the user's own Mark as Read
