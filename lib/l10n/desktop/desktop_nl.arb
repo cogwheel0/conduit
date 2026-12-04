@@ -2192,5 +2192,6 @@
   "desktopTwoStepManageNote": "Bevestig met een nieuwe code. Wijzigingen melden alle apparaten af.",
   "desktopTwoStepReplace": "Authenticator vervangen",
   "desktopTwoStepRegenerate": "Herstelcodes genereren",
-  "desktopTwoStepSignInFirst": "Log opnieuw in voordat je de authenticatorinstellingen wijzigt."
+  "desktopTwoStepSignInFirst": "Log opnieuw in voordat je de authenticatorinstellingen wijzigt.",
+  "desktopTwoStepSignInAgain": "Opnieuw inloggen"
 }

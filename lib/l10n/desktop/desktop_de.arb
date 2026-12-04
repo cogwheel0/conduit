@@ -2192,5 +2192,6 @@
   "desktopTwoStepManageNote": "Mit einem neuen Code bestätigen. Änderungen melden alle Geräte ab.",
   "desktopTwoStepReplace": "Authenticator ersetzen",
   "desktopTwoStepRegenerate": "Wiederherstellungscodes erzeugen",
-  "desktopTwoStepSignInFirst": "Melde dich erneut an, bevor du die Authenticator-Einstellungen änderst."
+  "desktopTwoStepSignInFirst": "Melde dich erneut an, bevor du die Authenticator-Einstellungen änderst.",
+  "desktopTwoStepSignInAgain": "Erneut anmelden"
 }

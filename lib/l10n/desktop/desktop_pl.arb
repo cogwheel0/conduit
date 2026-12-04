@@ -2192,5 +2192,6 @@
   "desktopTwoStepManageNote": "Potwierdź nowym kodem. Zmiany wylogują wszystkie urządzenia.",
   "desktopTwoStepReplace": "Zastąp uwierzytelniacz",
   "desktopTwoStepRegenerate": "Wygeneruj kody odzyskiwania",
-  "desktopTwoStepSignInFirst": "Zaloguj się ponownie, zanim zmienisz ustawienia uwierzytelniacza."
+  "desktopTwoStepSignInFirst": "Zaloguj się ponownie, zanim zmienisz ustawienia uwierzytelniacza.",
+  "desktopTwoStepSignInAgain": "Zaloguj się ponownie"
 }

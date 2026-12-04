@@ -2192,5 +2192,6 @@
   "desktopTwoStepManageNote": "新しいコードで確認してください。変更するとすべてのデバイスからサインアウトします。",
   "desktopTwoStepReplace": "認証アプリを置き換える",
   "desktopTwoStepRegenerate": "リカバリーコードを生成",
-  "desktopTwoStepSignInFirst": "認証アプリの設定を変更する前に、もう一度サインインしてください。"
+  "desktopTwoStepSignInFirst": "認証アプリの設定を変更する前に、もう一度サインインしてください。",
+  "desktopTwoStepSignInAgain": "もう一度サインイン"
 }

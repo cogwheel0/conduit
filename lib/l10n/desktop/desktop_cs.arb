@@ -2192,5 +2192,6 @@
   "desktopTwoStepManageNote": "Ověřte novým kódem. Změny odhlásí všechna zařízení.",
   "desktopTwoStepReplace": "Nahradit ověřovací aplikaci",
   "desktopTwoStepRegenerate": "Vygenerovat záchranné kódy",
-  "desktopTwoStepSignInFirst": "Před změnou nastavení ověřovací aplikace se znovu přihlaste."
+  "desktopTwoStepSignInFirst": "Před změnou nastavení ověřovací aplikace se znovu přihlaste.",
+  "desktopTwoStepSignInAgain": "Znovu se přihlásit"
 }

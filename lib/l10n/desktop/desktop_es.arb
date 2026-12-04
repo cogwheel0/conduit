@@ -2192,5 +2192,6 @@
   "desktopTwoStepManageNote": "Verifica con un código nuevo. Los cambios cierran la sesión en todos los dispositivos.",
   "desktopTwoStepReplace": "Reemplazar autenticador",
   "desktopTwoStepRegenerate": "Generar códigos de recuperación",
-  "desktopTwoStepSignInFirst": "Vuelve a iniciar sesión antes de cambiar la configuración del autenticador."
+  "desktopTwoStepSignInFirst": "Vuelve a iniciar sesión antes de cambiar la configuración del autenticador.",
+  "desktopTwoStepSignInAgain": "Volver a iniciar sesión"
 }

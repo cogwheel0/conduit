@@ -2192,5 +2192,6 @@
   "desktopTwoStepManageNote": "Validez avec un nouveau code. Les modifications déconnectent tous les appareils.",
   "desktopTwoStepReplace": "Remplacer l’authentificateur",
   "desktopTwoStepRegenerate": "Générer des codes de récupération",
-  "desktopTwoStepSignInFirst": "Reconnectez-vous avant de modifier les réglages de l’authentificateur."
+  "desktopTwoStepSignInFirst": "Reconnectez-vous avant de modifier les réglages de l’authentificateur.",
+  "desktopTwoStepSignInAgain": "Se reconnecter"
 }

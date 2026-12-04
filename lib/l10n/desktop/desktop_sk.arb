@@ -2192,5 +2192,6 @@
   "desktopTwoStepManageNote": "Overte novým kódom. Zmeny odhlásia všetky zariadenia.",
   "desktopTwoStepReplace": "Nahradiť overovaciu aplikáciu",
   "desktopTwoStepRegenerate": "Vygenerovať záchranné kódy",
-  "desktopTwoStepSignInFirst": "Pred zmenou nastavení overovacej aplikácie sa znova prihláste."
+  "desktopTwoStepSignInFirst": "Pred zmenou nastavení overovacej aplikácie sa znova prihláste.",
+  "desktopTwoStepSignInAgain": "Znova sa prihlásiť"
 }

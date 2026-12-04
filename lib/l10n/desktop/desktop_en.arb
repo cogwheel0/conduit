@@ -7528,5 +7528,7 @@
   "desktopTwoStepRegenerate": "Generate Recovery Codes",
   "@desktopTwoStepRegenerate": {"description": "Settings › Profile › Two-Step Verification: button that makes new recovery codes in place of the old ones."},
   "desktopTwoStepSignInFirst": "Sign in again before changing your authenticator settings.",
-  "@desktopTwoStepSignInFirst": {"description": "Settings › Profile › Two-Step Verification: the server needs a sign-in less than five minutes old before the authenticator or recovery codes change. Shown beside the Sign In Again button."}
+  "@desktopTwoStepSignInFirst": {"description": "Settings › Profile › Two-Step Verification: the server needs a sign-in less than five minutes old before the authenticator or recovery codes change. Shown beside the Sign In Again button."},
+  "desktopTwoStepSignInAgain": "Sign In Again",
+  "@desktopTwoStepSignInAgain": {"description": "Settings › Profile › Two-Step Verification: button beside 'Sign in again before changing your authenticator settings.' It signs the account out so it can sign in again (its chats on this computer stay); the server allows authenticator changes only within five minutes of a sign-in."}
 }

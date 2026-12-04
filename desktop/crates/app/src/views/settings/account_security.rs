@@ -1018,7 +1018,7 @@ impl AccountSecurityPane {
                 .children(self.reauthenticate.then(|| {
                     Button::new(
                         "account-two-step-sign-in",
-                        l10n.hermes_gateway_sign_in_again(),
+                        l10n.desktop_two_step_sign_in_again(),
                     )
                     .on_click(on(|s, window, cx| s.sign_in_again(window, cx)))
                 }))

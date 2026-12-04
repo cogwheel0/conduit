@@ -2192,5 +2192,6 @@
   "desktopTwoStepManageNote": "Подтвердите свежим кодом. Изменения завершат сеанс на всех устройствах.",
   "desktopTwoStepReplace": "Заменить аутентификатор",
   "desktopTwoStepRegenerate": "Создать коды восстановления",
-  "desktopTwoStepSignInFirst": "Войдите снова, прежде чем менять настройки аутентификатора."
+  "desktopTwoStepSignInFirst": "Войдите снова, прежде чем менять настройки аутентификатора.",
+  "desktopTwoStepSignInAgain": "Войти снова"
 }

@@ -2192,5 +2192,6 @@
   "desktopTwoStepManageNote": "새 코드로 확인하세요. 변경하면 모든 기기에서 로그아웃됩니다.",
   "desktopTwoStepReplace": "인증 앱 교체",
   "desktopTwoStepRegenerate": "복구 코드 생성",
-  "desktopTwoStepSignInFirst": "인증 앱 설정을 변경하기 전에 다시 로그인하세요."
+  "desktopTwoStepSignInFirst": "인증 앱 설정을 변경하기 전에 다시 로그인하세요.",
+  "desktopTwoStepSignInAgain": "다시 로그인"
 }
