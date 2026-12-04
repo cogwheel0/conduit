@@ -18,6 +18,11 @@ use conduit_components::theme::{Density, SidebarStyle};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+/// The side pane's width before the user drags its edge.
+pub const SIDE_PANE_WIDTH: f32 = 440.;
+/// The narrowest it is dragged to.
+pub const SIDE_PANE_MIN_WIDTH: f32 = 300.;
+
 /// Main-window geometry and layout.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -29,6 +34,10 @@ pub struct WindowState {
     pub height: f32,
     pub maximized: bool,
     pub sidebar_visible: bool,
+    /// The side pane beside the chat is open (the Mac only, for now).
+    pub side_pane_open: bool,
+    /// Its width, in points.
+    pub side_pane_width: f32,
     /// The app fronted the main window last (a session), not the setup
     /// window: what it opens before the daemon answers. `None` in a file
     /// from before the setup window, where a saved frame means it had.
@@ -52,6 +61,8 @@ impl Default for WindowState {
             height,
             maximized: false,
             sidebar_visible: true,
+            side_pane_open: false,
+            side_pane_width: SIDE_PANE_WIDTH,
             last_main: None,
         }
     }
@@ -70,6 +81,10 @@ impl WindowState {
         }
         self.width = self.width.max(min_w);
         self.height = self.height.max(min_h);
+        if !self.side_pane_width.is_finite() {
+            self.side_pane_width = SIDE_PANE_WIDTH;
+        }
+        self.side_pane_width = self.side_pane_width.max(SIDE_PANE_MIN_WIDTH);
         self.x = self.x.filter(|v| v.is_finite());
         self.y = self.y.filter(|v| v.is_finite());
         self
@@ -208,6 +223,10 @@ pub struct DesktopPrefs {
     /// Settings › Keyboard › "Use Option as Meta Key": in the terminal,
     /// Option sends Escape before the key instead of typing a character.
     pub terminal_option_as_meta: bool,
+    /// "Detect Artifacts Automatically" for the chats no Open WebUI account
+    /// keeps (Direct, Hermes, LibreChat): an account's chats follow its own
+    /// `detectArtifacts`.
+    pub detect_artifacts: bool,
 }
 
 impl Default for DesktopPrefs {
@@ -221,6 +240,7 @@ impl Default for DesktopPrefs {
             notify_channels: true,
             notifications_moved: false,
             terminal_option_as_meta: false,
+            detect_artifacts: true,
         }
     }
 }

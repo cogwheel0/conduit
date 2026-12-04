@@ -441,6 +441,10 @@ abstract class InterfaceSettingsDto with _$InterfaceSettingsDto {
     /// open.
     @Default(false) bool expandDetails,
 
+    /// The side pane opens by itself when an answer being written completes
+    /// an HTML or SVG block (`detectArtifacts`).
+    @Default(true) bool detectArtifacts,
+
     // Copying.
     /// Copy puts the formatted answer on the clipboard (HTML beside the
     /// text where the system keeps both); off, plain text.
@@ -494,6 +498,7 @@ abstract class InterfaceSettingsPatch with _$InterfaceSettingsPatch {
     bool? renderMarkdownInUserMessages,
     bool? collapseCodeBlocks,
     bool? expandDetails,
+    bool? detectArtifacts,
     bool? copyFormatted,
     bool? responseAutoCopy,
     bool? largeTextAsFile,
