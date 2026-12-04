@@ -17,6 +17,7 @@ class TerminalServerInfo {
     required this.selectionId,
     required this.baseUrl,
     this.systemServerId,
+    this.systemRoot = '/api/v1/terminals',
     this.apiKey,
     this.name = '',
     this.raw = const <String, dynamic>{},
@@ -31,6 +32,10 @@ class TerminalServerInfo {
   final String selectionId;
   final Uri baseUrl;
   final String? systemServerId;
+
+  /// Where Open WebUI serves its own terminals: `/api/v1/machines` from
+  /// 0.13.5, `/api/v1/terminals` before.
+  final String systemRoot;
   final String? apiKey;
   final String name;
   final Map<String, dynamic> raw;
@@ -62,6 +67,7 @@ class TerminalServerInfo {
       selectionId: selectionId,
       baseUrl: baseUrl,
       systemServerId: systemServerId,
+      systemRoot: systemRoot,
       apiKey: apiKey,
       name: name,
       raw: raw,

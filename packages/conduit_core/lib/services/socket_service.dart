@@ -1716,7 +1716,8 @@ class SocketService {
     // host that draws them holds, is taken down by it.
     if (type == 'request:interaction:done' && !answersElicitation) return;
 
-    if (type == 'terminals:changed') {
+    // Open WebUI 0.13.5 names it `machines:changed`.
+    if (type == 'terminals:changed' || type == 'machines:changed') {
       tetherDevicesChangedHandler?.call();
       return;
     }

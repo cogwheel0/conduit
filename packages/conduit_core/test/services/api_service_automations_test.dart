@@ -86,6 +86,7 @@ void main() {
           'status': 'active',
           'page': 2,
           'folder_id': 'folder-1',
+          'view': 'mine',
         });
       },
     );
@@ -99,7 +100,8 @@ void main() {
         authSnapshot: api.captureAuthSnapshot(),
       );
 
-      check(adapter.requests.single.queryParameters).deepEquals({'page': 1});
+      check(adapter.requests.single.queryParameters)
+          .deepEquals({'page': 1, 'view': 'mine'});
     });
 
     test('reads items and the total across pages', () async {

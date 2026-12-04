@@ -3780,7 +3780,11 @@ ActiveChatStream attachUnifiedChunkedStreaming({
         );
       }
 
-      if (type is String && type.startsWith('terminal:') && payload is Map) {
+      // Open WebUI 0.13.5 names these `machine:*`; they reach the handlers
+      // under their earlier `terminal:*` names.
+      if (type is String &&
+          (type.startsWith('terminal:') || type.startsWith('machine:')) &&
+          payload is Map) {
         if (resolveTargetMessageIdForStream(
               messageId,
               eventType: type,
@@ -3790,7 +3794,12 @@ ActiveChatStream attachUnifiedChunkedStreaming({
             null) {
           return;
         }
-        onTerminalEvent?.call(type, Map<String, dynamic>.from(payload));
+        onTerminalEvent?.call(
+          type.startsWith('machine:')
+              ? 'terminal:${type.substring('machine:'.length)}'
+              : type,
+          Map<String, dynamic>.from(payload),
+        );
         return;
       }
 

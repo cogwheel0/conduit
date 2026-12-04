@@ -299,7 +299,13 @@ final modelTerminalAutoSelectionProvider = Provider<void>((ref) {
       return null;
     }
 
-    final terminalId = infoMeta['terminalId']?.toString().trim();
+    // Open WebUI 0.13.5 names it `machineId`, and reads it first.
+    final terminalId =
+        (infoMeta.containsKey('machineId')
+                ? infoMeta['machineId']
+                : infoMeta['terminalId'])
+            ?.toString()
+            .trim();
     if (terminalId == null || terminalId.isEmpty) {
       return null;
     }
