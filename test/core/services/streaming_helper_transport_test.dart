@@ -403,8 +403,11 @@ class _CallbackLog {
     messages = [...messages.take(index), updated, ...messages.skip(index + 1)];
   }
 
+  final finished = Completer<void>();
+
   void finishStreaming() {
     finishCount++;
+    if (!finished.isCompleted) finished.complete();
     if (messages.isNotEmpty && messages.last.role == 'assistant') {
       final last = messages.last;
       messages = [
@@ -988,9 +991,7 @@ void main() {
         activeConversationId: 'local:temp',
       );
 
-      await pumpMicrotasks();
-      await pumpMicrotasks();
-      await pumpMicrotasks();
+      await log.finished.future;
 
       check(log.messages.first.contextSummary)
           .equals('The crew sails at dawn.');

@@ -156,7 +156,7 @@ void main() {
 
   test('a message sent while Compact is out gets its answer at once, and '
       'the summary still lands on its message', () async {
-    final ended = <String, Completer<void>>{};
+    final ended = <String, Completer<String>>{};
     events.attach('probe', (envelope) {
       if (envelope.event != ConduitEvents.turnCompleted &&
           envelope.event != ConduitEvents.turnFailed) {
@@ -164,8 +164,8 @@ void main() {
       }
       final id = envelope.payload['messageId'];
       if (id is! String) return;
-      final done = ended.putIfAbsent(id, Completer<void>.new);
-      if (!done.isCompleted) done.complete();
+      final done = ended.putIfAbsent(id, Completer<String>.new);
+      if (!done.isCompleted) done.complete(envelope.event);
     });
     await signIn();
     await answeredChat();
@@ -182,11 +182,11 @@ void main() {
     // It may have ended before the send returned.
     final answered = ended.putIfAbsent(
       sent.assistantMessageId,
-      Completer<void>.new,
+      Completer<String>.new,
     );
     // The answer starts while the summary is still being written.
     await owui.chats.taskStarted.future;
-    await answered.future;
+    check(await answered.future).equals(ConduitEvents.turnCompleted);
     held.complete();
 
     final result = await compacting;
