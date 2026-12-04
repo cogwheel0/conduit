@@ -266,6 +266,7 @@ class SocketService {
     }
     for (final scope in scopes) {
       _removeBufferScope(scope);
+      _cancelUnownedForms(scope.events);
       scope.events.clear();
       scope.estimatedBytes = 0;
     }
@@ -341,6 +342,7 @@ class SocketService {
     final retainedEventCount = eventCount ?? scope.events.length;
     final retainedBytes = estimatedBytes ?? scope.estimatedBytes;
     _removeBufferScope(scope);
+    _cancelUnownedForms(scope.events);
     scope.events.clear();
     scope.estimatedBytes = 0;
     _recordReplayGap(
@@ -669,6 +671,34 @@ class SocketService {
   /// Whether a handler took the interactive request [event].
   static bool interactionTaken(Map<String, dynamic> event) =>
       event[_takenKey] == true;
+
+  /// Answers `cancel` to an MCP form for this session that no handler has
+  /// taken, and marks it taken so that it is answered once. Whether it was.
+  bool _cancelUnownedForm(
+    Map<String, dynamic> event,
+    void Function(dynamic)? ack,
+  ) {
+    final data = event['data'];
+    if (ack == null ||
+        data is! Map ||
+        data['type'] != 'request:elicitation' ||
+        interactionTaken(event)) {
+      return false;
+    }
+    final session = _extractSessionId(event);
+    if (session != null && session != sessionId) return false;
+    markInteractionTaken(event);
+    ack(const <String, dynamic>{'action': 'cancel'});
+    return true;
+  }
+
+  void _cancelUnownedForms(
+    Iterable<(Map<String, dynamic>, void Function(dynamic)?)> events,
+  ) {
+    for (final (event, ack) in events) {
+      _cancelUnownedForm(event, ack);
+    }
+  }
 
   /// Told when the user's Tether devices change what they offer (Open
   /// WebUI's `terminals:changed`, sent to the account rather than a chat).
@@ -1097,6 +1127,7 @@ class SocketService {
               scope: 'socket/dispatch',
             );
           }
+          _cancelUnownedForm(map, ackFn);
         }
       }
     }
@@ -1803,14 +1834,7 @@ class SocketService {
     // An MCP form neither an answer's stream nor a pending send here takes:
     // cancelled at once, as the web client cancels one for a chat that is
     // not open, rather than left for the server's timeout.
-    if (type == 'request:elicitation' &&
-        bufferScope == null &&
-        !interactionTaken(map) &&
-        ackFn != null &&
-        (sessionId == null || sessionId == this.sessionId)) {
-      ackFn(const <String, dynamic>{'action': 'cancel'});
-      return;
-    }
+    if (bufferScope == null && _cancelUnownedForm(map, ackFn)) return;
     if (bufferScope != null) {
       _bufferChatEvent(bufferScope, map, ackFn);
     }
@@ -1987,6 +2011,7 @@ class SocketService {
         eventCount: scope.events.length + 1,
         estimatedBytes: scope.estimatedBytes + estimatedBytes,
       );
+      _cancelUnownedForm(event, ack);
       return;
     }
     if (scope.events.length >= maxBufferedEventsPerScope) {
@@ -1996,6 +2021,7 @@ class SocketService {
         eventCount: scope.events.length + 1,
         estimatedBytes: scope.estimatedBytes + estimatedBytes,
       );
+      _cancelUnownedForm(event, ack);
       return;
     }
     if (scope.estimatedBytes + estimatedBytes > maxBufferedBytesPerScope) {
@@ -2005,6 +2031,7 @@ class SocketService {
         eventCount: scope.events.length + 1,
         estimatedBytes: scope.estimatedBytes + estimatedBytes,
       );
+      _cancelUnownedForm(event, ack);
       return;
     }
     scope.events.add((Map<String, dynamic>.from(event), ack));

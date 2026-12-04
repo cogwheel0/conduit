@@ -213,8 +213,66 @@ void main() {
       );
       expect(replayed, 1);
       expect(replies.containsKey('sending-chat/answer-3'), isFalse);
+      // Handed to its stream: the send's end leaves it to the stream.
+      service.stopBuffering(
+        'sending-chat',
+        sessionId: 'local-session',
+        messageId: 'answer-3',
+      );
+      expect(replies.containsKey('sending-chat/answer-3'), isFalse);
     },
   );
+
+  test('a form held for a send whose stream never takes it is cancelled '
+      'once', () {
+    var now = DateTime(2026);
+    final service = SocketService(
+      serverConfig: _serverConfig,
+      now: () => now,
+    )..answersElicitation = true;
+    addTearDown(service.dispose);
+    final replies = <String, List<dynamic>>{};
+    void form(String chat) => service.debugHandleChatEvent({
+      'chat_id': chat,
+      'message_id': 'answer-1',
+      'data': {
+        'type': 'request:elicitation',
+        'data': {'mode': 'form', 'message': 'Pick one', 'server_name': 'mcp'},
+      },
+    }, (dynamic result) => (replies[chat] ??= []).add(result));
+
+    // The send fails before its stream attaches.
+    service.startBuffering('failed-send', messageId: 'answer-1');
+    form('failed-send');
+    expect(replies['failed-send'], isNull);
+    service.stopBuffering('failed-send', messageId: 'answer-1');
+    service.stopBuffering('failed-send', messageId: 'answer-1');
+    expect(replies['failed-send'], [
+      {'action': 'cancel'},
+    ]);
+
+    // The buffer outlives its limit.
+    service.startBuffering('slow-send');
+    form('slow-send');
+    now = now.add(SocketService.bufferedEventExpiry);
+    service.startBuffering('another-send');
+    service.stopBuffering('slow-send');
+    expect(replies['slow-send'], [
+      {'action': 'cancel'},
+    ]);
+
+    // Replayed to a handler that is not its answer's stream.
+    service.startBuffering('passive-chat');
+    form('passive-chat');
+    service.addChatEventHandler(
+      conversationId: 'passive-chat',
+      requireFocus: false,
+      handler: (_, _) {},
+    );
+    expect(replies['passive-chat'], [
+      {'action': 'cancel'},
+    ]);
+  });
 
   test('a voice avatar gesture is answered as unavailable', () async {
     // Open WebUI 0.12.1 waits up to 3 s for each gesture in a voice call.
