@@ -66,6 +66,8 @@ pub struct AccountSecurityPane {
     /// round is dropped.
     round: u64,
     pub security: Option<AccountSecurityDto>,
+    /// The session was signed in when last seen.
+    signed_in: bool,
     pub load_failed: bool,
     /// The API key's value, only while it is shown.
     pub key: Option<String>,
@@ -131,7 +133,15 @@ impl AccountSecurityPane {
                         .auth
                         .as_ref()
                         .is_some_and(|a| a.is_authenticated);
-                    if !signed_in && (this.security.is_some() || this.manage != Manage::Closed) {
+                    if signed_in == this.signed_in {
+                        return;
+                    }
+                    this.signed_in = signed_in;
+                    if signed_in {
+                        // Back in (a two-step change signs the account
+                        // out): what the server holds now.
+                        this.refresh(cx);
+                    } else {
                         this.forget(window, cx);
                         this.security = None;
                         cx.notify();
@@ -163,11 +173,18 @@ impl AccountSecurityPane {
         })
         .detach();
         let account = stores.accounts.read(cx).scope_key();
+        let signed_in = stores
+            .session
+            .read(cx)
+            .auth
+            .as_ref()
+            .is_some_and(|a| a.is_authenticated);
         let mut this = Self {
             stores,
             account,
             round: 0,
             security: None,
+            signed_in,
             load_failed: false,
             key: None,
             key_busy: false,
@@ -1138,6 +1155,8 @@ mod tests {
             key: "demo-key-avery".into(),
         });
         let (_stores, view, vcx) = pane(&daemon, "key-window", cx);
+        vcx.update(|window, _| window.activate_window());
+        vcx.run_until_parked();
         view.update(vcx, |v, cx| v.toggle_key(cx));
         vcx.run_until_parked();
         assert!(shown_key(&view, vcx).is_some());
@@ -1186,6 +1205,41 @@ mod tests {
             assert!(!v.busy && v.error.is_none());
             assert_eq!(forms::raw(&v.code, cx), "", "the code typed for A stayed");
         });
+    }
+
+    fn signed_in(yes: bool) -> conduit_protocol::AuthSnapshot {
+        serde_json::from_value(serde_json::json!({
+            "phase": if yes { "authenticated" } else { "unauthenticated" },
+            "isAuthenticated": yes, "hasToken": yes, "isLoading": false
+        }))
+        .unwrap()
+    }
+
+    /// Two-step changes sign the account out; signing back in to the same
+    /// account shows its sections again, read anew.
+    #[gpui_kit::test]
+    fn signing_back_in_reads_the_sections_again(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(security(true));
+        let (stores, view, vcx) = pane(&daemon, "sign-back-in", cx);
+        stores
+            .session
+            .update(vcx, |s, cx| s.adopt_auth(signed_in(true), cx));
+        vcx.run_until_parked();
+        assert!(view.read_with(vcx, |v, _| v.security.is_some()));
+        stores
+            .session
+            .update(vcx, |s, cx| s.adopt_auth(signed_in(false), cx));
+        vcx.run_until_parked();
+        assert!(view.read_with(vcx, |v, _| v.security.is_none()));
+        stores
+            .session
+            .update(vcx, |s, cx| s.adopt_auth(signed_in(true), cx));
+        vcx.run_until_parked();
+        assert!(
+            view.read_with(vcx, |v, _| v.security.is_some()),
+            "the sections stay empty after signing back in"
+        );
     }
 
     #[gpui_kit::test]
