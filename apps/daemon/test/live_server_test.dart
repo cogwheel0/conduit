@@ -13,6 +13,7 @@ import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/features/workspace/models/workspace_resources.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/utils/server_version_compat.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduitd/conduitd.dart';
 import 'package:test/test.dart';
@@ -1257,6 +1258,18 @@ void main() {
           );
         });
 
+        /// Whether the server cannot hold a chat that [importedFlat] makes,
+        /// in which case the test is marked skipped.
+        Future<bool> skippedForHistory() async {
+          await signedIn();
+          final version = (await servers.status()).version;
+          if (ServerVersionCompat.knownAtLeast(version, '0.13.5') != true) {
+            return false;
+          }
+          markTestSkipped(_historyAlwaysStored);
+          return true;
+        }
+
         /// A chat as an import or another client writes it: a top-level
         /// messages list with a question and its answer, and no history
         /// (or [history] as given). Entries carry ids unless [withIds] is
@@ -1337,6 +1350,7 @@ void main() {
 
         test('a chat stored with only a messages list answers a message, a '
             'second one, an edit and a regenerate', () async {
+          if (await skippedForHistory()) return;
           final flat = await importedFlat('tuber');
           final listed = (await storedChat(flat.chatId))['messages'];
           expect(
@@ -1409,6 +1423,7 @@ void main() {
 
         test('a chat stored with only a messages list takes an edit of the '
             'question it was imported with, keeping the original', () async {
+          if (await skippedForHistory()) return;
           final flat = await importedFlat('root');
           subscribeWindow(events, turns, 'probe', <String>[flat.chatId]);
           final edited = await answeredTurn(
@@ -1440,6 +1455,7 @@ void main() {
 
         test('a chat imported with entries that have no id answers a message '
             'under the last one this device shows', () async {
+          if (await skippedForHistory()) return;
           final flat = await importedFlat('bulb', withIds: false);
           final shown = (await reopened(flat.chatId)).messages;
           expect(shown.map((m) => m.content), <String>[
@@ -1459,6 +1475,7 @@ void main() {
 
         test('a chat stored with a history whose messages are null answers '
             'its first message once this device saved it', () async {
+          if (await skippedForHistory()) return;
           final flat = await importedFlat(
             'leaf',
             history: <String, Object?>{'messages': null},
@@ -1473,6 +1490,7 @@ void main() {
 
         test('a chat stored with only a messages list keeps the imported '
             'question when a Direct model continues it', () async {
+          if (await skippedForHistory()) return;
           final fakeUrl = credentials!.values['FAKE_OPENAI_URL'];
           if (fakeUrl == null) {
             markTestSkipped('no fake model address in the env file');
@@ -5651,10 +5669,18 @@ Future<Set<String>> _allChatIds(dynamic api) async {
 }
 
 /// Why the tests of connections kept in the Open WebUI account are skipped:
-/// `tool/local_owui` runs Open WebUI 0.13.4, which moved them into Tether.
+/// `tool/local_owui` runs Open WebUI 0.13.5, and 0.13.4 moved them into
+/// Tether.
 const _movedToTether =
     'needs Open WebUI 0.13.3 or older: 0.13.4 moved Personal Connections and '
     'direct connections into Tether; back with the Tether device follow-up';
+
+/// Why the tests of a chat stored without a history are skipped on 0.13.5
+/// and later: it keeps a chat's turns as rows of their own and builds the
+/// history from them on every read (`models/chats.py`).
+const _historyAlwaysStored =
+    'needs Open WebUI 0.13.4 or older: from 0.13.5 every stored chat has a '
+    'history, so one with only a messages list cannot be made';
 
 /// No `history` key at all, as distinct from a `null` one.
 class _NoHistory {
