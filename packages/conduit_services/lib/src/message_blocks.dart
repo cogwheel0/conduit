@@ -91,6 +91,23 @@ final class MessageBlocks {
     return blocks;
   }
 
+  /// The artifacts of an answer whose text is [content], as the wire
+  /// carries them ([md.answerArtifacts]).
+  static List<ArtifactDto> artifacts(String content) =>
+      List<ArtifactDto>.unmodifiable(
+        md
+            .answerArtifacts(content)
+            .map(
+              (a) => ArtifactDto(
+                kind: switch (a.kind) {
+                  md.ArtifactKind.html => ArtifactKindDto.html,
+                  md.ArtifactKind.svg => ArtifactKindDto.svg,
+                },
+                content: a.content,
+              ),
+            ),
+      );
+
   /// The core's blocks, as the wire carries them.
   static List<MessageBlockDto> toDtos(List<AssistantBlock> blocks) =>
       List<MessageBlockDto>.unmodifiable(blocks.map(_toDto));

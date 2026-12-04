@@ -798,6 +798,10 @@ final class ChatsService {
               (m) => m.metadata?['transport'] == kHermesTransport,
             ));
     final hermesContext = hermes && native;
+    final openWebUi =
+        _container.read(apiServiceProvider) != null &&
+        !native &&
+        chatStorageKindOf(conversation) == ChatStorageKind.openWebUi;
     try {
       final offered = await chatActionAvailability(
         _container,
@@ -820,6 +824,7 @@ final class ChatsService {
         stopAnswer: offered.stopAnswer,
         hermesWork: hermesWork,
         hermesContext: hermesContext,
+        openWebUi: openWebUi,
         runCode: _runsCode(conversation, temporary: temporary),
       );
     } on Object catch (error) {
@@ -831,6 +836,7 @@ final class ChatsService {
       return ChatAbilities(
         hermesWork: hermesWork,
         hermesContext: hermesContext,
+        openWebUi: openWebUi,
       );
     }
   }
@@ -2725,6 +2731,9 @@ final class ChatsService {
             blocks: assistant
                 ? blocks.forVersion(message, version)
                 : const <MessageBlockDto>[],
+            artifacts: assistant
+                ? MessageBlocks.artifacts(version.content)
+                : const <ArtifactDto>[],
             slot: compared ? (version.modelIdx ?? 0) : null,
             merged: _mergedText(version.merged),
             streaming: unfinished.contains(version.id),
@@ -2744,6 +2753,9 @@ final class ChatsService {
       },
       files: chatFileDtos(message.files),
       blocks: blocks.forMessage(message),
+      artifacts: assistant
+          ? MessageBlocks.artifacts(message.content)
+          : const <ArtifactDto>[],
       parentId: message.metadata?['parentId']?.toString(),
       slot: compared ? message.modelSlot : null,
       merged: merged == null || merged.isEmpty ? null : merged,

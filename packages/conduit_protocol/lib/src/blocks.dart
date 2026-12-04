@@ -133,6 +133,31 @@ abstract class EmbedDto with _$EmbedDto {
       _$EmbedDtoFromJson(json);
 }
 
+/// What an [ArtifactDto] is.
+enum ArtifactKindDto {
+  /// A page made from the answer's HTML, CSS and JavaScript.
+  html,
+
+  /// An SVG picture.
+  svg,
+}
+
+/// One of an answer's artifacts: a page the side pane shows, made by Open
+/// WebUI's rule (`answerArtifacts` in `conduit_markdown`), in the order the
+/// web's Artifacts panel lists them.
+@freezed
+abstract class ArtifactDto with _$ArtifactDto {
+  const factory ArtifactDto({
+    required ArtifactKindDto kind,
+
+    /// [ArtifactKindDto.html]: the whole document. [ArtifactKindDto.svg]: the SVG.
+    required String content,
+  }) = _ArtifactDto;
+
+  factory ArtifactDto.fromJson(Map<String, dynamic> json) =>
+      _$ArtifactDtoFromJson(json);
+}
+
 /// What a reasoning block's header reads.
 enum ReasoningTitle {
   /// "Thinking…": not done yet.
@@ -155,7 +180,9 @@ enum ReasoningTitle {
 /// and [output] of a code-interpreter run) are written for a plain markdown
 /// renderer (CommonMark + GFM + `$` math): prose dollars are escaped, math
 /// is `$…$` or a `$$` block, raw HTML is escaped, and a citation `[n]` is a
-/// link to `conduit-cite:n`. Code, tool arguments and results are as
+/// link to `conduit-cite:m`, where `m` is the place of the source it cites
+/// in the answer's `sources` block (Open WebUI numbers sources across a
+/// chat, so `m` need not be `n`). Code, tool arguments and results are as
 /// written.
 @freezed
 abstract class MessageBlockDto with _$MessageBlockDto {
@@ -235,7 +262,8 @@ abstract class MessageBlockDto with _$MessageBlockDto {
     /// `files`: the answer's files. `codeExecution`: files it wrote.
     List<ChatFileDto>? files,
 
-    /// `sources`: what `[n]` cites, in order.
+    /// `sources`: what the answer cites, in the order `conduit-cite:`
+    /// links count them.
     List<ChatSourceDto>? sources,
 
     /// `followUps`: the suggestions.

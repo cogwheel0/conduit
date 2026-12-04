@@ -101,7 +101,8 @@ pub fn stream_motion() -> TextViewMotion {
         .with_stream_fade_stagger(std::time::Duration::from_millis(24))
 }
 
-/// The source numbers a `conduit-cite:` target names: `1`, `1,2`.
+/// The sources a `conduit-cite:` target names, by their 1-based place in
+/// the answer's sources: `1`, `1,2`.
 pub fn cite_numbers(target: &str) -> Vec<usize> {
     target
         .split([',', ' '])

@@ -178,10 +178,22 @@ impl InlineWebView {
 /// The element that shows `view` in its place: as wide as its parent and
 /// `height` tall.
 pub fn inline_web(view: Rc<InlineWebView>, height: f32) -> AnyElement {
-    let placed = view.clone();
     div()
         .w_full()
         .h(px(height))
+        .child(placed(view))
+        .into_any_element()
+}
+
+/// The element that shows `view` filling its parent (the side pane).
+pub fn inline_web_fill(view: Rc<InlineWebView>) -> AnyElement {
+    div().size_full().child(placed(view)).into_any_element()
+}
+
+fn placed(view: Rc<InlineWebView>) -> AnyElement {
+    let placed = view;
+    div()
+        .size_full()
         .child(
             canvas(
                 move |bounds, window, _: &mut App| {

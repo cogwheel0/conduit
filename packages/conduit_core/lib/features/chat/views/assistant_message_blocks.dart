@@ -1,9 +1,11 @@
 import 'dart:convert';
 
+import 'package:collection/collection.dart' show ListEquality;
 import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:meta/meta.dart';
 
 import '../../../models/chat_message.dart';
+import '../../../utils/source_reference_helper.dart';
 import '../../hermes/models/hermes_error_surface.dart';
 import '../../hermes/models/hermes_inline_diff.dart';
 import '../../hermes/services/hermes_run_transport.dart'
@@ -491,12 +493,13 @@ List<AssistantBlock> _assemble({
 
   final text = assistantDisplayContent(content);
   if (text.trim().isNotEmpty) {
+    final sourceNumbers = SourceReferenceHelper.citationNumbers(sources);
     final markdown = live != null
-        ? live.blocks(text, sourceCount: sources.length)
+        ? live.blocks(text, sourceNumbers: sourceNumbers)
         : plainMarkdownContentBlocks(
             text,
             streaming: streaming,
-            sourceCount: sources.length,
+            sourceNumbers: sourceNumbers,
           );
     blocks.addAll(markdown.map(AssistantMarkdownBlock.new));
   }
@@ -530,19 +533,20 @@ List<AssistantBlock> _assemble({
 
 /// [content] (already through [assistantDisplayContent]) as content blocks
 /// for a plain markdown renderer: `segmentAssistantMessage`, then
-/// `normalizeBlocksForPlainMarkdown`, where `[n]` becomes a
-/// `conduit-cite:n` link when source `n` is among [sourceCount], then
+/// `normalizeBlocksForPlainMarkdown`, where `[n]` becomes a `conduit-cite:`
+/// link to the place of the source [sourceNumbers] numbers n
+/// (`SourceReferenceHelper.citationNumbers`), then
 /// `liftMarkdownAlerts`, which gives each GitHub-style alert a block of its
 /// own, as the mobile renderer draws them.
 List<MessageBlock> plainMarkdownContentBlocks(
   String content, {
   required bool streaming,
-  required int sourceCount,
+  required List<int> sourceNumbers,
 }) => liftMarkdownAlerts(
   normalizeBlocksForPlainMarkdown(
     segmentAssistantMessage(content, streaming: streaming),
-    hasSources: sourceCount > 0,
-    sourceCount: sourceCount,
+    hasSources: sourceNumbers.isNotEmpty,
+    sourceNumbers: sourceNumbers,
   ),
 );
 
@@ -558,13 +562,13 @@ List<MessageBlock> plainMarkdownContentBlocks(
 /// answer.
 ///
 /// Falls back to a whole parse each frame when the text was replaced rather
-/// than extended, when the number of sources changed, and when it holds a
+/// than extended, when the sources' numbers changed, and when it holds a
 /// link reference definition (whose removal reflows the whole message).
 final class StreamingContentBlocks {
   /// The closed stretch: the answer's first [_prefix.length] characters.
   String _prefix = '';
   List<MessageBlock> _prefixBlocks = const <MessageBlock>[];
-  int? _sourceCount;
+  List<int> _sourceNumbers = const <int>[];
   _CutScanner _scanner = _CutScanner();
 
   /// Characters of the answer kept from the last frame, for tests and
@@ -574,13 +578,16 @@ final class StreamingContentBlocks {
 
   /// [content]'s blocks, as [plainMarkdownContentBlocks] gives them while
   /// streaming.
-  List<MessageBlock> blocks(String content, {required int sourceCount}) {
+  List<MessageBlock> blocks(
+    String content, {
+    required List<int> sourceNumbers,
+  }) {
     final references =
         ConduitMarkdownPreprocessor.hasLinkReferenceDefinitionLine(content);
-    if (sourceCount != _sourceCount ||
+    if (!const ListEquality<int>().equals(sourceNumbers, _sourceNumbers) ||
         references ||
         !content.startsWith(_prefix)) {
-      _reset(sourceCount);
+      _reset(sourceNumbers);
       if (references) return _parse(content);
     }
 
@@ -594,17 +601,17 @@ final class StreamingContentBlocks {
     return List<MessageBlock>.unmodifiable(_join(_prefixBlocks, _parse(tail)));
   }
 
-  void _reset(int sourceCount) {
+  void _reset(List<int> sourceNumbers) {
     _prefix = '';
     _prefixBlocks = const <MessageBlock>[];
-    _sourceCount = sourceCount;
+    _sourceNumbers = sourceNumbers;
     _scanner = _CutScanner();
   }
 
   List<MessageBlock> _parse(String content) => plainMarkdownContentBlocks(
     content,
     streaming: true,
-    sourceCount: _sourceCount ?? 0,
+    sourceNumbers: _sourceNumbers,
   );
 
   /// [before] then [after], as one parse of both would give them: text on

@@ -160,6 +160,9 @@ void main() {
       final mine = (await chats.get(copy.chatId))!;
       check(mine.readOnly).isFalse();
       check(mine.messages.last.content).equals('About 3.5 m square.');
+      // The account's own Open WebUI chat: its settings apply to it
+      // (Detect Artifacts Automatically reads the account's switch).
+      check(mine.abilities.openWebUi).isTrue();
     },
   );
 

@@ -1,5 +1,6 @@
 {
   "fork": false,
+  "openWebUi": false,
   "export": true,
   "exportJsonOnly": true,
   "rollback": true,

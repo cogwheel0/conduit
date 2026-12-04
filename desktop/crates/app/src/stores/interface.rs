@@ -123,6 +123,17 @@ impl InterfaceStore {
     /// so it does not flick back while the server saves; a refusal puts it
     /// back as the server keeps it and says so ([`Self::error`]).
     pub fn set(&mut self, patch: InterfaceSettingsPatch, cx: &mut Context<Self>) {
+        self.set_then(patch, |_, _| {}, cx);
+    }
+
+    /// [`Self::set`], then `done` hears whether the account took it (false
+    /// when refused, or when another account took charge meanwhile).
+    pub fn set_then(
+        &mut self,
+        patch: InterfaceSettingsPatch,
+        done: impl FnOnce(bool, &mut App) + 'static,
+        cx: &mut Context<Self>,
+    ) {
         self.next_save += 1;
         let (id, account) = (self.next_save, self.account_round);
         self.pending.push((id, patch.clone()));
@@ -132,9 +143,11 @@ impl InterfaceStore {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
                 if s.account_round != account {
+                    done(false, cx);
                     return;
                 }
                 s.pending.retain(|(p, _)| *p != id);
+                done(result.is_ok(), cx);
                 match result {
                     Ok(settings) => {
                         s.error = None;
@@ -189,6 +202,7 @@ pub fn patched(
         render_markdown_in_user_messages,
         collapse_code_blocks,
         expand_details,
+        detect_artifacts,
         copy_formatted,
         response_auto_copy,
         large_text_as_file,

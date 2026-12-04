@@ -26,6 +26,7 @@
   "readOnly": false,
   "abilities": {
     "fork": true,
+    "openWebUi": false,
     "export": true,
     "exportJsonOnly": false,
     "rollback": false,

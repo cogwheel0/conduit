@@ -6,6 +6,7 @@
 /// resulting blocks into its own widgets or DOM.
 library;
 
+export 'src/artifacts.dart';
 export 'src/citation_parser.dart';
 export 'src/code_language.dart';
 export 'src/details_block_syntax.dart';
