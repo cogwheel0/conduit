@@ -84,6 +84,7 @@ class RequestCompletionPayload {
     this.held = false,
     this.heldQuestionId,
     this.heldEarlierIds = const <String>[],
+    this.queue = false,
   });
 
   /// The placeholder assistant message id — the SAME id used for the in-memory
@@ -144,6 +145,16 @@ class RequestCompletionPayload {
   /// turn's settle takes for no answer either.
   final List<String> heldEarlierIds;
 
+  /// The turn asks Open WebUI 0.13.5 to hold its question under a reply
+  /// still running (`queue`), set when it was admitted. The server first
+  /// moves the question to the newest message below its parent, which must
+  /// be the question itself: until the request goes, no push of the chat
+  /// carries the answer ([OutboxDao.answersKeptForQueue]). A chat's ops run
+  /// in order, so none runs between this op's first attempt and its end.
+  /// Taken as that attempt sends ([OutboxDao.takeQueueAsk]): a later one,
+  /// which may find the answer the first one stored, never asks.
+  final bool queue;
+
   Map<String, dynamic> toJson() => <String, dynamic>{
     'assistantMessageId': assistantMessageId,
     'model': model,
@@ -162,6 +173,7 @@ class RequestCompletionPayload {
     if (held) 'held': true,
     if (heldQuestionId != null) 'heldQuestionId': heldQuestionId,
     if (heldEarlierIds.isNotEmpty) 'heldEarlierIds': heldEarlierIds,
+    if (queue) 'queue': true,
   };
 
   static RequestCompletionPayload fromJson(Map<String, dynamic> json) {
@@ -195,6 +207,7 @@ class RequestCompletionPayload {
           ? json['heldQuestionId'] as String
           : null,
       heldEarlierIds: _stringList(json['heldEarlierIds']),
+      queue: json['queue'] == true,
     );
   }
 
@@ -937,6 +950,58 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
           for (final id in ids)
             if (id is String) id,
     };
+  }
+
+  /// The answers of chat [chatId] whose turn asks the server to hold its
+  /// question ([RequestCompletionPayload.queue]) and has not sent its request
+  /// yet. A push leaves them out.
+  Future<Set<String>> answersKeptForQueue(String chatId) async {
+    final ops =
+        await (select(outboxOps)..where(
+              (t) =>
+                  t.chatId.equals(chatId) &
+                  t.kind.equals(OutboxKind.requestCompletion.name),
+            ))
+            .get();
+    return {
+      for (final op in ops)
+        if (_decodePayload(op.payload) case {
+          'queue': true,
+          'assistantMessageId': final String id,
+        })
+          id,
+    };
+  }
+
+  /// Takes the ask of the turn writing answer [assistantMessageId] in chat
+  /// [chatId] to be held ([RequestCompletionPayload.queue]), as its request
+  /// is about to go: whether it had one. Once taken, a push carries the
+  /// answer again, and no later attempt asks.
+  Future<bool> takeQueueAsk(String chatId, String assistantMessageId) {
+    return transaction(() async {
+      final ops =
+          await (select(outboxOps)..where(
+                (t) =>
+                    t.chatId.equals(chatId) &
+                    t.kind.equals(OutboxKind.requestCompletion.name),
+              ))
+              .get();
+      var asked = false;
+      for (final op in ops) {
+        final payload = _decodePayload(op.payload);
+        if (payload['assistantMessageId'] != assistantMessageId ||
+            payload['queue'] != true) {
+          continue;
+        }
+        asked = true;
+        await (update(outboxOps)..where((t) => t.seq.equals(op.seq))).write(
+          OutboxOpsCompanion(
+            payload: Value(jsonEncode({...payload}..remove('queue'))),
+          ),
+        );
+      }
+      return asked;
+    });
   }
 
   Future<bool> _hasPendingUpdateFlag(String chatId, String flag) async {
