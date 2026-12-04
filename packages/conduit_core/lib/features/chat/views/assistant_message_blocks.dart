@@ -40,8 +40,9 @@ import 'chat_turn_render_state.dart';
 /// 5. [AssistantErrorBlock]: the error banner (a Hermes failure's card);
 /// 6. [AssistantCodeExecutionBlock]s, one per code execution;
 /// 7. [AssistantChangedFilesBlock]: the files a Hermes reply changed;
-/// 8. [AssistantSourcesBlock]: what `[n]` cites, which the action row shows
-///    as a sources pill once the answer is finished;
+/// 8. [AssistantSourcesBlock]: what `[n]` cites (the answer's own sources,
+///    then those of earlier turns it cites), which the action row shows as a
+///    sources pill once the answer is finished;
 /// 9. [AssistantFollowUpsBlock]: suggested follow-ups, once finished.
 ///
 /// Not carried: a multi-model turn's merged response, a queued send's
@@ -299,7 +300,8 @@ final class AssistantChangedFilesBlock extends AssistantBlock {
   final List<HermesDiffFile> files;
 }
 
-/// What the answer's `[n]` markers cite: marker `n` is `sources[n - 1]`.
+/// What the answer's `[n]` markers cite, in the order `conduit-cite:` links
+/// count them.
 final class AssistantSourcesBlock extends AssistantBlock {
   AssistantSourcesBlock(List<ChatSourceReference> sources)
     : sources = List<ChatSourceReference>.unmodifiable(sources);
@@ -376,6 +378,9 @@ String assistantDisplayContent(String raw) =>
 /// summary; a host passes the word in its user's language, as the mobile app
 /// passes its own.
 ///
+/// [carriedSources] are the sources of earlier turns the answer cites
+/// (`ConversationCitations.carriedSources`), listed after its own.
+///
 /// Empty for anything but an assistant message.
 List<AssistantBlock> assistantMessageBlocks(
   ChatMessage message, {
@@ -383,6 +388,7 @@ List<AssistantBlock> assistantMessageBlocks(
   bool? streaming,
   StreamingContentBlocks? live,
   String unnamedTool = 'tool',
+  List<ChatSourceReference> carriedSources = const <ChatSourceReference>[],
 }) {
   if (message.role != 'assistant') return const <AssistantBlock>[];
   final isStreaming =
@@ -401,7 +407,7 @@ List<AssistantBlock> assistantMessageBlocks(
     hermesError: hermesErrorSurfaceOf(message),
     changedFiles: hermesChangedFiles(message.statusHistory),
     codeExecutions: message.codeExecutions,
-    sources: message.sources,
+    sources: [...message.sources, ...carriedSources],
     followUps: message.followUps,
     unnamedTool: unnamedTool,
   );
@@ -409,25 +415,28 @@ List<AssistantBlock> assistantMessageBlocks(
 
 /// The blocks of an earlier answer to the same prompt, as the mobile app
 /// shows it when paged to: its own content, files, error, code executions,
-/// sources and follow-ups. A version keeps no status timeline.
-List<AssistantBlock> assistantVersionBlocks(ChatMessageVersion version) =>
-    _assemble(
-      content: version.content,
-      streaming: false,
-      live: null,
-      files: version.files,
-      embeds: version.embeds,
-      output: version.output,
-      attachmentIds: null,
-      statusHistory: const <ChatStatusUpdate>[],
-      error: version.error,
-      relayFailure: version.error?.relay,
-      codeExecutions: version.codeExecutions,
-      sources: version.sources,
-      followUps: version.followUps,
-      // A version keeps no status timeline, so names no tool.
-      unnamedTool: 'tool',
-    );
+/// sources (then [carriedSources], as [assistantMessageBlocks] takes them)
+/// and follow-ups. A version keeps no status timeline.
+List<AssistantBlock> assistantVersionBlocks(
+  ChatMessageVersion version, {
+  List<ChatSourceReference> carriedSources = const <ChatSourceReference>[],
+}) => _assemble(
+  content: version.content,
+  streaming: false,
+  live: null,
+  files: version.files,
+  embeds: version.embeds,
+  output: version.output,
+  attachmentIds: null,
+  statusHistory: const <ChatStatusUpdate>[],
+  error: version.error,
+  relayFailure: version.error?.relay,
+  codeExecutions: version.codeExecutions,
+  sources: [...version.sources, ...carriedSources],
+  followUps: version.followUps,
+  // A version keeps no status timeline, so names no tool.
+  unnamedTool: 'tool',
+);
 
 List<AssistantBlock> _assemble({
   required String content,

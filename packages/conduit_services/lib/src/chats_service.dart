@@ -81,6 +81,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_composer_pro
     show libreChatFileBaseUrlProvider;
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageIdentity, ChatStorageKind;
+import 'package:conduit_core/utils/conversation_citations.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/usage_summary.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
@@ -2855,6 +2856,7 @@ final class ChatsService {
       for (final message in messages) message.id: message,
     };
     final models = _modelsById();
+    final citations = ConversationCitations(messages);
     return <ChatMessageDto>[
       for (final message in messages)
         _message(
@@ -2863,6 +2865,7 @@ final class ChatsService {
           conversation: conversation,
           models: models,
           queued: queued[message.id],
+          citations: citations,
         ),
     ];
   }
@@ -2896,8 +2899,20 @@ final class ChatsService {
     Conversation? conversation,
     Map<String, Model> models = const <String, Model>{},
     QueuedCompletionDto? queued,
+    required ConversationCitations citations,
   }) {
     final assistant = message.role == 'assistant';
+    List<core.ChatSourceReference> carried({
+      String? content,
+      List<core.ChatSourceReference>? sources,
+    }) => assistant
+        ? citations.carriedSources(message, content: content, sources: sources)
+        : const <core.ChatSourceReference>[];
+    final carriedHere = carried();
+    final versionsCarried = [
+      for (final version in message.versions)
+        carried(content: version.content, sources: version.sources),
+    ];
     // A question more than one model answered: its answers, by column.
     final group = assistant && message.versions.isNotEmpty
         ? ChatComparisonGroup.fromMessage(message)
@@ -2919,20 +2934,27 @@ final class ChatsService {
       errorCode: message.error == null ? null : ConduitErrorCodes.serverError,
       contextSummary: message.contextSummary,
       versions: <ChatMessageVersionDto>[
-        for (final version in message.versions)
+        for (final (index, version) in message.versions.indexed)
           ChatMessageVersionDto(
             id: version.id,
             content: version.content,
             timestampMs: version.timestamp.millisecondsSinceEpoch,
             model: version.model,
             modelName: _nonEmpty(version.modelName),
-            sources: chatSourceDtos(version.sources),
+            sources: chatSourceDtos([
+              ...version.sources,
+              ...versionsCarried[index],
+            ]),
             usage: _usage(
               version.usage,
               contextLength: _contextLength(version.model, models),
             ),
             blocks: assistant
-                ? blocks.forVersion(message, version)
+                ? blocks.forVersion(
+                    message,
+                    version,
+                    carried: versionsCarried[index],
+                  )
                 : const <MessageBlockDto>[],
             artifacts: assistant
                 ? MessageBlocks.artifacts(version.content)
@@ -2945,7 +2967,7 @@ final class ChatsService {
                 : ConduitErrorCodes.serverError,
           ),
       ],
-      sources: chatSourceDtos(message.sources),
+      sources: chatSourceDtos([...message.sources, ...carriedHere]),
       usage: _usage(
         message.usage,
         contextLength: _contextLength(message.model, models),
@@ -2955,7 +2977,7 @@ final class ChatsService {
         _ => null,
       },
       files: chatFileDtos(message.files),
-      blocks: blocks.forMessage(message),
+      blocks: blocks.forMessage(message, carried: carriedHere),
       artifacts: assistant
           ? MessageBlocks.artifacts(message.content)
           : const <ArtifactDto>[],

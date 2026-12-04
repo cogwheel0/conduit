@@ -203,7 +203,9 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     @Default(<ChatMessageVersionDto>[]) List<ChatMessageVersionDto> versions,
 
     /// What the answer drew on -- web results, files, a knowledge base --
-    /// in the order its `[1]`, `[2]` markers count.
+    /// then the sources of earlier answers it cites (Open WebUI numbers
+    /// sources across a chat), in the order its `conduit-cite:` links count
+    /// them.
     @Default(<ChatSourceDto>[]) List<ChatSourceDto> sources,
 
     /// Tokens and timing, when the provider reported them.
@@ -396,7 +398,8 @@ abstract class ChatMessageVersionDto with _$ChatMessageVersionDto {
     /// Its model's name when it answered, as [ChatMessageDto.modelName].
     String? modelName,
 
-    /// This version's own sources; a regenerated answer searches again.
+    /// This version's own sources (a regenerated answer searches again),
+    /// then those of earlier answers it cites, as [ChatMessageDto.sources].
     @Default(<ChatSourceDto>[]) List<ChatSourceDto> sources,
     ChatUsageDto? usage,
 
