@@ -341,7 +341,6 @@ impl AccountSecurityPane {
             self.key = None;
         }
         self.load_failed = false;
-        self.unknown = false;
         self.security = Some(security);
         cx.notify();
     }
@@ -1445,6 +1444,56 @@ mod tests {
         view.read_with(vcx, |v, _| {
             assert!(!v.load_failed);
             assert!(v.security.is_some(), "Try Again read nothing");
+        });
+    }
+
+    /// The new authenticator's setup step expired before its key came:
+    /// the panel goes back to a current code (a new start), not Try Again
+    /// on a step that will not come back.
+    #[gpui_kit::test]
+    fn an_expired_setup_step_starts_again_from_a_current_code(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(security(false));
+        daemon.returns::<methods::ProfileTwoStepReplace>(conduit_protocol::OkResult { ok: true });
+        daemon.once::<methods::ProfileTwoStepSetup>(Err(conduit_daemon::protocol::error(
+            "auth.twoStepExpired",
+            "expired",
+        )));
+        let (_stores, view, vcx) = pane(&daemon, "setup-expired", cx);
+        view.update_in(vcx, |v, window, cx| {
+            v.open_manage(window, cx);
+            v.code.update(cx, |i, cx| i.set_value("123456", window, cx));
+            v.replace(window, cx);
+        });
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| {
+            assert_eq!(v.manage, Manage::Open, "left on a step that is gone");
+            assert!(v.error.is_some());
+            assert_eq!(v.setup_state, SetupState::Idle);
+        });
+    }
+
+    /// Sign In Again that the daemon never takes leaves the session as it
+    /// was: the panel says so and keeps the button.
+    #[gpui_kit::test]
+    fn a_sign_in_again_that_fails_says_so_and_keeps_the_button(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(security(false));
+        daemon.once::<methods::ProfileSignInAgain>(Err(conduit_daemon::protocol::error(
+            "net.serverError",
+            "down",
+        )));
+        let (_stores, view, vcx) = pane(&daemon, "sign-in-again-failed", cx);
+        view.update_in(vcx, |v, window, cx| {
+            v.open_manage(window, cx);
+            v.reauthenticate = true;
+            v.sign_in_again(window, cx);
+        });
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| {
+            assert_eq!(v.manage, Manage::Open, "the panel closed");
+            assert!(v.reauthenticate, "Sign In Again went");
+            assert!(v.error.is_some() && !v.busy);
         });
     }
 
