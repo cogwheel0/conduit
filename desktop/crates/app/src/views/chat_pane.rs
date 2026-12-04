@@ -3545,11 +3545,14 @@ impl ChatPane {
             self.toast(NoticeLevel::Warning, l10n.desktop_compact_wait(), cx);
             return;
         }
-        let model = self
-            .composer_store
-            .read(cx)
-            .selected_model()
-            .map(|m| m.id.clone());
+        // As `begin_call`: until this chat's list answers, the composer may
+        // still show the last chat's model, so none is named and the server
+        // takes the last answer's.
+        let composer = self.composer_store.read(cx);
+        let model = composer
+            .list_answered()
+            .then(|| composer.selected_model().map(|m| m.id.clone()))
+            .flatten();
         let Some(task) = chat.store.update(cx, |s, cx| s.compact(model, cx)) else {
             return;
         };
