@@ -137,7 +137,12 @@ void main() {
             '\n\n${report(id: 'deleg_99', title: 'Read logs', duration: '3.0s', result: 'Nine entries.')}',
         [
           row(.stopped, body: 'Stopped early.'),
-          row(.finished, title: 'Read logs', duration: '3.0s', body: 'Nine entries.'),
+          row(
+            .finished,
+            title: 'Read logs',
+            duration: '3.0s',
+            body: 'Nine entries.',
+          ),
         ],
       ),
       'a report whose delegation meta does not name: not read': (
@@ -241,7 +246,7 @@ void main() {
     ]);
   });
 
-  test('a message from another chat: a row per block, its title and chat; '
+  test('a message from another chat: a row per block with its title; '
       'anything else not read', () {
     const one =
         '<message from="chat-7" title="Tide planning">\n'

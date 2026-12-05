@@ -154,7 +154,8 @@ List<ServerWrittenRow>? _subAgentReports(
   Map<String, String> chats,
 ) {
   final headers = _reportHeader.allMatches(content).toList();
-  if (headers.isEmpty || content.substring(0, headers.first.start).trim().isNotEmpty) {
+  if (headers.isEmpty ||
+      content.substring(0, headers.first.start).trim().isNotEmpty) {
     return null;
   }
   final reports = <ServerWrittenRow>[];

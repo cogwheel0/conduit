@@ -80,7 +80,10 @@ fn without_html(markdown: &str) -> String {
 /// Most reads of the text [`escape_html`] makes: the first escapes every
 /// raw HTML node, whole; one whose block was escaped can leave lines it held
 /// as a paragraph, where HTML is inline only, so a second escapes that, which
-/// moves no block; the third finds none.
+/// moves no block; the third finds none. A body that has not settled by then
+/// (an escaped block can let a code fence under it open, which closes the
+/// next fence and bares the HTML after it, block after block) is not read a
+/// fourth time: every `<` left in it is escaped ([`escape_every_open`]).
 const HTML_PASSES: usize = 3;
 
 /// [`without_html`], and how many times it read the text (at most
@@ -100,7 +103,7 @@ fn escape_html(markdown: &str) -> (String, usize) {
         let mut opens = vec![];
         html_opens(&root, &text, &mut opens);
         if opens.is_empty() {
-            break;
+            return (text, parses);
         }
         opens.sort_unstable();
         opens.dedup();
@@ -108,7 +111,25 @@ fn escape_html(markdown: &str) -> (String, usize) {
             text.insert(at, '\\');
         }
     }
-    (text, parses)
+    // The last read still found HTML (or the text could not be read): what
+    // escaping it bared is not known, so no `<` is left able to open a tag.
+    (escape_every_open(&text), parses)
+}
+
+/// `text` with a backslash before every `<` that has none of its own: HTML
+/// or code alike, so code that holds one shows the backslash. No tag and no
+/// HTML block starts without a bare `<`.
+fn escape_every_open(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + text.matches('<').count());
+    let mut escaped = false;
+    for c in text.chars() {
+        if c == '<' && !escaped {
+            out.push('\\');
+        }
+        escaped = c == '\\' && !escaped;
+        out.push(c);
+    }
+    out
 }
 
 /// The byte offset of every `<` inside each raw HTML node under `node`.
@@ -296,6 +317,16 @@ mod tests {
             ),
             ("comments then tags", lines("<!-- c -->\n<p>", "\n")),
             ("inline tags in prose", lines("a <b>x</b> b", "\n")),
+            // Each block, once escaped, lets the fence under it open, which
+            // closes the next one and bares the block after that: a read
+            // per block, were every one waited for.
+            (
+                "fences that each hide the next block",
+                format!(
+                    "<pre>\n```\n</pre>\n```\n{}<b>",
+                    "<div>\n```\n\n```\n".repeat(n)
+                ),
+            ),
         ] {
             let (shown, parses) = escape_html(&body);
             assert!(parses <= HTML_PASSES, "{name}: {parses} reads");
