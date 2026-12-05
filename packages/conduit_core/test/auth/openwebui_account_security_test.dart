@@ -164,6 +164,9 @@ void main() {
             .deepEquals(['demo-aaaa-1111', 'demo-bbbb-2222']);
         server.answer('POST', path, 200, '<html>proxy</html>');
         check(await api.regenerateTwoStepRecoveryCodes('123456')).isEmpty();
+        // Not JSON at all, under a JSON content type: answered, so made.
+        server.answerRaw('POST', path, 200, '{"recovery_codes": ');
+        check(await api.regenerateTwoStepRecoveryCodes('123456')).isEmpty();
         for (final (code, body, failure) in [
           (
             401,
