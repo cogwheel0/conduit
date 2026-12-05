@@ -74,43 +74,61 @@ pub fn line_text(row: &ServerWrittenRowDto, l10n: &L10n) -> String {
 /// `markdown` with its raw HTML shown as text, as the web draws these rows
 /// (`allowHtml={false}`). Where HTML is, and where code is, is what the text
 /// view's own parser says (the options [`super::diagrams::fenced_codes`]
-/// reads with): each raw HTML node's `<` is escaped, and the text read again,
-/// since a block's escaped tag can leave its later tags inline.
+/// reads with). Made once when a row's body opens or changes
+/// ([`ServerRowsState::body`]), never per frame.
 fn without_html(markdown: &str) -> String {
+    escape_html(markdown).0
+}
+
+/// Most reads of the text [`escape_html`] makes: the first escapes every
+/// raw HTML node, whole; one whose block was escaped can leave lines it held
+/// as a paragraph, where HTML is inline only, so a second escapes that, which
+/// moves no block; the third finds none.
+const HTML_PASSES: usize = 3;
+
+/// [`without_html`], and how many times it read the text (at most
+/// [`HTML_PASSES`]). Every `<` inside a raw HTML node is escaped: the whole
+/// span is HTML by the parser's own word, so it holds no code to keep.
+fn escape_html(markdown: &str) -> (String, usize) {
     let mut text = markdown.to_string();
     let mut options = markdown::ParseOptions::gfm();
     options.constructs.math_text = true;
     options.constructs.math_flow = true;
-    for _ in 0..=markdown.matches('<').count() {
+    let mut parses = 0;
+    while parses < HTML_PASSES {
+        parses += 1;
         let Ok(root) = markdown::to_mdast(&text, &options) else {
             break;
         };
-        let mut starts = vec![];
-        html_starts(&root, &text, &mut starts);
-        if starts.is_empty() {
+        let mut opens = vec![];
+        html_opens(&root, &text, &mut opens);
+        if opens.is_empty() {
             break;
         }
-        starts.sort_unstable();
-        starts.dedup();
-        for at in starts.into_iter().rev() {
+        opens.sort_unstable();
+        opens.dedup();
+        for at in opens.into_iter().rev() {
             text.insert(at, '\\');
         }
     }
-    text
+    (text, parses)
 }
 
-/// The byte offset of the `<` opening each raw HTML node under `node`.
-fn html_starts(node: &markdown::mdast::Node, text: &str, out: &mut Vec<usize>) {
+/// The byte offset of every `<` inside each raw HTML node under `node`.
+fn html_opens(node: &markdown::mdast::Node, text: &str, out: &mut Vec<usize>) {
     if let markdown::mdast::Node::Html(_) = node
         && let Some(position) = node.position()
-        && let Some(found) = text
-            .get(position.start.offset..position.end.offset)
-            .and_then(|source| source.find('<'))
+        && let Some(source) = text.get(position.start.offset..position.end.offset)
     {
-        out.push(position.start.offset + found);
+        out.extend(
+            source
+                .match_indices('<')
+                .map(|(at, _)| position.start.offset + at),
+        );
+        return;
     }
     for child in node.children().into_iter().flatten() {
-        html_starts(child, text, out);
+        html_opens(child, text, out);
     }
 }
 
@@ -287,6 +305,36 @@ mod tests {
             ("<div>\n<b>x</b>\n</div>", "\\<div>\n\\<b>x\\</b>\n\\</div>"),
         ] {
             assert_eq!(without_html(markdown), shown, "{markdown}");
+        }
+    }
+
+    /// Bodies of 200 HTML lines, of each shape that once took a read per
+    /// tag: the text is read at most [`HTML_PASSES`] times, and no HTML is
+    /// left in it.
+    #[test]
+    fn a_long_html_body_is_read_a_few_times_not_once_per_tag() {
+        let n = 200;
+        let lines = |line: &str, gap: &str| vec![line; n].join(gap);
+        for (name, body) in [
+            ("block tags on lines", lines("<div>x</div>", "\n")),
+            ("open tags on lines", lines("<div>", "\n")),
+            ("blocks with blank lines", lines("<div>x</div>", "\n\n")),
+            (
+                "pre around tags",
+                format!("<pre>\n{}\n</pre>", lines("<b>x</b>", "\n")),
+            ),
+            ("comments then tags", lines("<!-- c -->\n<p>", "\n")),
+            ("inline tags in prose", lines("a <b>x</b> b", "\n")),
+        ] {
+            let (shown, parses) = escape_html(&body);
+            assert!(parses <= HTML_PASSES, "{name}: {parses} reads");
+            let mut options = markdown::ParseOptions::gfm();
+            options.constructs.math_text = true;
+            options.constructs.math_flow = true;
+            let root = markdown::to_mdast(&shown, &options).unwrap();
+            let mut left = vec![];
+            html_opens(&root, &shown, &mut left);
+            assert!(left.is_empty(), "{name}: HTML left at {left:?}");
         }
     }
 
