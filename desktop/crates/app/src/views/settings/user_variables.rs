@@ -226,6 +226,9 @@ impl ProfilePane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // One snapshot of the details for the whole save: what was on screen
+        // when Save was pressed is what the answer may replace.
+        let sent = self.typed(cx);
         let typed = self.typed_variables(cx);
         let changed = !self.variables.busy
             && self
@@ -236,7 +239,7 @@ impl ProfilePane {
         let account_id = self.stores.accounts.read(cx).in_charge_id();
         let (true, Some(account_id)) = (changed, account_id) else {
             let call = self.rpc(cx).call::<methods::ProfileUpdate>(&edit);
-            self.run(call, Target::Details, window, cx);
+            self.run(call, Target::Details, sent, window, cx);
             return;
         };
         let call = self
@@ -291,7 +294,7 @@ impl ProfilePane {
                         }
                     }
                     let call = s.rpc(cx).call::<methods::ProfileUpdate>(&edit);
-                    s.run(call, Target::Details, window, cx);
+                    s.run(call, Target::Details, sent, window, cx);
                 });
             },
         )
@@ -626,6 +629,50 @@ mod tests {
                 ]),
                 "the rows are not what the server holds"
             );
+        });
+    }
+
+    /// Save sends the details on screen when it was pressed; words typed
+    /// while the rows and then the details are out stay, in the details and
+    /// in the rows.
+    #[gpui_kit::test]
+    fn typing_while_a_save_is_out_is_kept(cx: &mut TestAppContext) {
+        let (daemon, _server) = daemon(&[("team_name", "Lighthouse")]);
+        let (view, vcx) = pane(&daemon, "user-variables-typing", cx);
+        let set_name = |view: &Entity<ProfilePane>, name: &str, vcx: &mut VisualTestContext| {
+            view.update_in(vcx, |p, window, cx| {
+                p.name
+                    .update(cx, |i, cx| i.set_value(name.to_string(), window, cx))
+            });
+        };
+        set_name(&view, "Avery Q", vcx);
+        set_row(&view, 0, "team_name", "Harbour", vcx);
+        let rows_out = daemon.hold::<methods::ProfileVariablesUpdate>();
+        let details_out = daemon.hold::<methods::ProfileUpdate>();
+        view.update_in(vcx, |p, window, cx| p.save(window, cx));
+        vcx.run_until_parked();
+        set_name(&view, "Avery R", vcx);
+        rows_out.release();
+        vcx.run_until_parked();
+        let sent = daemon.calls::<methods::ProfileUpdate>();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["name"], "Avery Q", "Save sent later typing");
+        // The rows were read back; typed into while the details are out.
+        set_row(&view, 0, "team_name", "Harbour later", vcx);
+        details_out.release();
+        vcx.run_until_parked();
+        view.read_with(vcx, |p, cx| {
+            assert_eq!(
+                p.name.read(cx).value(),
+                "Avery R",
+                "the details' answer replaced the typing"
+            );
+            assert_eq!(
+                p.typed_variables(cx),
+                rows(&[("team_name", "Harbour later")]),
+                "the details' answer replaced the rows"
+            );
+            assert!(!p.busy && !p.variables.busy);
         });
     }
 

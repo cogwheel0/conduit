@@ -467,11 +467,12 @@ impl ProfilePane {
             path,
         };
         let call = self.rpc(cx).call::<methods::ProfileSetImage>(&edit);
-        self.run(call, Target::Photo, window, cx);
+        let sent = self.typed(cx);
+        self.run(call, Target::Photo, sent, window, cx);
     }
 
     /// What the details fields hold now.
-    fn typed(&self, cx: &App) -> [String; 5] {
+    pub(super) fn typed(&self, cx: &App) -> [String; 5] {
         [
             self.name.read(cx).value().to_string(),
             self.bio.read(cx).value().to_string(),
@@ -486,21 +487,24 @@ impl ProfilePane {
             return;
         }
         let call = self.rpc(cx).call::<methods::ProfileRemoveImage>(&NoParams);
-        self.run(call, Target::Photo, window, cx);
+        let sent = self.typed(cx);
+        self.run(call, Target::Photo, sent, window, cx);
     }
 
+    /// Sends a profile change. `sent` is what the details fields held when
+    /// it was asked for: the answer fills them only if they still do.
     pub(super) fn run(
         &mut self,
         call: impl std::future::Future<Output = Result<ProfileDto, conduit_daemon::RpcError>>
         + Send
         + 'static,
         target: Target,
+        sent: [String; 5],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.busy = true;
         self.details_note = None;
-        let sent = self.typed(cx);
         cx.notify();
         cx.spawn_in(
             window,
