@@ -2181,5 +2181,6 @@
   "desktopCompactChatMenu": "Chat komprimieren",
   "desktopCompactRunning": "Chat wird komprimiert …",
   "desktopCompactWait": "Warte, bis die aktuelle Antwort fertig ist, bevor du komprimierst.",
-  "desktopContextCompacted": "Kontext komprimiert"
+  "desktopContextCompacted": "Kontext komprimiert",
+  "desktopSubAgent": "Sub-Agent"
 }

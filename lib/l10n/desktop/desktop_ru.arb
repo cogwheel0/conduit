@@ -2181,5 +2181,6 @@
   "desktopCompactChatMenu": "Сжать чат",
   "desktopCompactRunning": "Сжатие чата…",
   "desktopCompactWait": "Дождитесь окончания текущего ответа, прежде чем сжимать чат.",
-  "desktopContextCompacted": "Контекст сжат"
+  "desktopContextCompacted": "Контекст сжат",
+  "desktopSubAgent": "Субагент"
 }

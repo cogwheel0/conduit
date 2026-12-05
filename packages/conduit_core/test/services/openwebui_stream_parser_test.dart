@@ -746,14 +746,20 @@ void main() {
       }
     });
 
-    test('delegate_task displays the task and background mode', () {
+    test('delegate_task goes by its title, else its task (Open WebUI '
+        '0.13.5)', () {
       for (final entry in <(Object?, String)>[
-        ('{"task":"Check docs"}', 'Sub-agent: "Check docs"'),
+        // 0.13.4 writes no title.
+        ('{"task":"Check docs"}', 'Check docs'),
+        ({'task': 'Check docs', 'background': true}, 'Check docs'),
         (
-          {'task': 'Check docs', 'background': true},
-          'Background sub-agent: "Check docs"',
+          '{"title":"Count markers","task":"Count the harbour markers"}',
+          'Count markers',
         ),
-        ({'task': 'x' * 65}, 'Sub-agent: "${'x' * 60}..."'),
+        ({'title': '', 'task': 'Read "the" log'}, 'Read "the" log'),
+        ({'task': 'x' * 65}, 'x' * 60),
+        ({'title': '', 'task': ''}, 'Sub-agent'),
+        ('[]', 'Sub-agent'),
         ('{', 'Sub-agent'),
       ]) {
         final block =

@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.96.0";
+pub const PROTOCOL_VERSION: &str = "1.98.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -1784,8 +1784,9 @@ pub struct ToolCallDto {
     /// The arguments as written, usually a JSON object; empty when none.
     #[serde(default)]
     pub arguments: String,
-    /// The result as written: JSON, a JSON string or plain text; empty
-    /// until it has one.
+    /// The result as shown: JSON, a JSON string or plain text; an Open
+    /// WebUI 0.13 result of content parts as their text. Empty until it has
+    /// one.
     #[serde(default)]
     pub result: String,
     /// Finished, or ended (failed, rejected, incomplete).
@@ -1811,6 +1812,13 @@ pub struct ToolCallDto {
     /// the call's arguments, a page, or an MCP App).
     #[serde(default)]
     pub shown_embeds: Vec<EmbedDto>,
+    /// What heads the call in place of its name, as the server stored it
+    /// (Open WebUI's tool call labels): plain text, the server's or the
+    /// model's own words, shown as given. Null when the call goes by its
+    /// name: without labels, while it waits on the user, or once refused or
+    /// cut off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 /// The status lines core words itself (the core's `ChatStatusPhrase`).

@@ -1,5 +1,7 @@
 import 'package:meta/meta.dart';
 
+import 'tool_results.dart';
+
 /// The kinds of [MessageBlock], as written in [MessageBlock.toJson].
 enum MessageBlockKind {
   /// Answer markdown.
@@ -262,13 +264,15 @@ final class MessageToolCall {
     this.status,
     this.files,
     this.embeds,
+    this.runningLabel = '',
+    this.completedLabel = '',
   });
 
   /// The `id` attribute; may be empty.
   final String id;
 
-  /// The tool name, trimmed; may be empty (the mobile renderer then says
-  /// "tool").
+  /// The tool name, trimmed and unescaped; may be empty (the mobile
+  /// renderer then says "tool").
   final String name;
 
   /// The call's arguments as written, usually a JSON object. Empty when the
@@ -301,6 +305,36 @@ final class MessageToolCall {
   /// The `embeds` attribute (a JSON array), or null.
   final String? embeds;
 
+  /// What the call is doing, as Open WebUI's tool call labels word it
+  /// (`running_label`), unescaped and trimmed; empty without one.
+  final String runningLabel;
+
+  /// What the call did, likewise (`display_label`); empty without one.
+  final String completedLabel;
+
+  /// The label Open WebUI's `ToolCallDisplay.svelte` heads the call with,
+  /// in place of its name: none while the call waits on the user or was
+  /// refused or cut off, else [completedLabel] once done and
+  /// [runningLabel] before. Empty when it shows the name.
+  String get shownLabel {
+    if (const {
+      'pending',
+      'queued',
+      'requires_approval',
+      'incomplete',
+      'rejected',
+    }.contains(status)) {
+      return '';
+    }
+    return done ? completedLabel : runningLabel;
+  }
+
+  /// [result] as Open WebUI shows it: the text of an Open WebUI 0.13
+  /// `function_call_output`'s parts (`[{"type": "input_text", "text": …}]`),
+  /// pictures left out as its `getToolResultText` leaves them; any other
+  /// result as written.
+  String get shownResult => toolResultText(result, status: status);
+
   Map<String, Object?> toJson() => {
     'id': id,
     'name': name,
@@ -312,6 +346,8 @@ final class MessageToolCall {
     'isError': isError,
     'files': files,
     'embeds': embeds,
+    if (runningLabel.isNotEmpty) 'runningLabel': runningLabel,
+    if (completedLabel.isNotEmpty) 'completedLabel': completedLabel,
   };
 
   @override
@@ -326,7 +362,9 @@ final class MessageToolCall {
       other.status == status &&
       other.isError == isError &&
       other.files == files &&
-      other.embeds == embeds;
+      other.embeds == embeds &&
+      other.runningLabel == runningLabel &&
+      other.completedLabel == completedLabel;
 
   @override
   int get hashCode => Object.hash(
@@ -340,6 +378,8 @@ final class MessageToolCall {
     isError,
     files,
     embeds,
+    runningLabel,
+    completedLabel,
   );
 
   @override

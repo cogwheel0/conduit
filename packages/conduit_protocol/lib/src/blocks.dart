@@ -297,8 +297,9 @@ abstract class ToolCallDto with _$ToolCallDto {
     /// The arguments as written, usually a JSON object; empty when none.
     @Default('') String arguments,
 
-    /// The result as written: JSON, a JSON string or plain text; empty
-    /// until it has one.
+    /// The result as shown: JSON, a JSON string or plain text; an Open
+    /// WebUI 0.13 result of content parts as their text. Empty until it has
+    /// one.
     @Default('') String result,
 
     /// Finished, or ended (failed, rejected, incomplete).
@@ -323,6 +324,13 @@ abstract class ToolCallDto with _$ToolCallDto {
     /// [embeds], read: what to show under the call, in order (HTML with
     /// the call's arguments, a page, or an MCP App).
     @Default(<EmbedDto>[]) List<EmbedDto> shownEmbeds,
+
+    /// What heads the call in place of its name, as the server stored it
+    /// (Open WebUI's tool call labels): plain text, the server's or the
+    /// model's own words, shown as given. Null when the call goes by its
+    /// name: without labels, while it waits on the user, or once refused or
+    /// cut off.
+    String? label,
   }) = _ToolCallDto;
 
   factory ToolCallDto.fromJson(Map<String, dynamic> json) =>

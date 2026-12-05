@@ -414,29 +414,34 @@ String? _label(Object? value) {
   return label.isEmpty ? null : label;
 }
 
+/// A call's name as Open WebUI 0.13.5's `buildToolCallToken` gives it: a
+/// sub-agent's task goes by its title, else its task, else "Sub-agent" (the
+/// web's own word, which hosts may say in theirs), cut at 60 code units.
+const String kSubAgentToolName = 'Sub-agent';
+
 String _toolName(Map<String, dynamic> item, String itemType) {
   final name =
       item['name']?.toString() ??
       (itemType == 'custom_tool_call' ? 'Custom Tool' : '');
   if (name != 'delegate_task') return name;
+  final Object? arguments;
   try {
     final raw = item['arguments'];
-    final arguments = raw is String
-        ? jsonDecode(raw.isEmpty ? '{}' : raw)
-        : raw;
-    final taskValue = arguments is Map ? arguments['task'] : null;
-    final task = taskValue is String && taskValue.isNotEmpty ? taskValue : '?';
-    final background = arguments is Map ? arguments['background'] : null;
-    final isBackground =
-        background != null &&
-        background != false &&
-        background != 0 &&
-        background != '';
-    final label = isBackground ? 'Background sub-agent' : 'Sub-agent';
-    return '$label: "${task.length > 60 ? '${task.substring(0, 60)}...' : task}"';
+    arguments = raw is String ? jsonDecode(raw.isEmpty ? '{}' : raw) : raw;
   } catch (_) {
-    return 'Sub-agent';
+    return kSubAgentToolName;
   }
+  // JavaScript's `args.title || args.task || 'Sub-agent'`.
+  String? truthy(Object? value) => switch (value) {
+    null || false || '' => null,
+    num() when value == 0 || value.isNaN => null,
+    _ => value.toString(),
+  };
+  final named = arguments is Map
+      ? truthy(arguments['title']) ?? truthy(arguments['task'])
+      : null;
+  final shown = named ?? kSubAgentToolName;
+  return shown.length > 60 ? shown.substring(0, 60) : shown;
 }
 
 String _openAiToolName(String itemType) {

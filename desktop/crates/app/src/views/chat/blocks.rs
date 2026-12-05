@@ -66,6 +66,10 @@ pub const ACTIVITY_ROW: f32 = 22.;
 /// Between activity lines in one run.
 pub const ACTIVITY_GAP: f32 = 4.;
 
+/// The name core gives a sub-agent's task with neither a title nor a task
+/// (`kSubAgentToolName`, Open WebUI's own word), said in the user's language.
+const SUB_AGENT_TOOL_NAME: &str = "Sub-agent";
+
 /// A tool's name as people read it: `tide_table` → "Tide Table". Core's
 /// rule (`WorkspaceToolContent.formatToolName`, which the workspace's tool
 /// editor uses): `-` and `_` become spaces and every word starts upper
@@ -180,12 +184,23 @@ pub fn reasoning_title(block: &MessageBlockDto, l10n: &L10n) -> String {
 /// "Failed …" for one that failed, else "Used …". The tool by its name in
 /// words ("Tide Table"); its id stays in the opened body. The phone's
 /// tool sheet words the same states the same way.
+///
+/// A label the server stored (Open WebUI's tool call labels, "Checking the
+/// clock") heads the call instead, as written. A name already in words (a
+/// sub-agent's task, "Count harbour markers") is not recased.
 pub fn tool_title(call: &ToolCallDto, l10n: &L10n) -> String {
+    if let Some(label) = call.label.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
+        return label.to_string();
+    }
     let raw = call.name.trim();
     let name = if raw.is_empty() {
         l10n.desktop_unnamed_tool()
-    } else {
+    } else if raw == SUB_AGENT_TOOL_NAME {
+        l10n.desktop_sub_agent()
+    } else if is_tool_id(raw) {
         tool_display_name(raw)
+    } else {
+        raw.to_string()
     };
     if call.pending || (!call.done && call.result.is_empty()) {
         return l10n.desktop_tool_running(&name);
@@ -2186,6 +2201,46 @@ mod tests {
         assert_eq!(
             image_label("c3d1e8a0-77aa-4f2b-9d1e-2b7c0f5e9a11.webp"),
             None
+        );
+    }
+
+    /// A label the server stored heads a call as written; a sub-agent's task
+    /// keeps the model's own casing; core's "Sub-agent" is said in the
+    /// user's language; a tool id is still read as words.
+    #[test]
+    fn a_tool_call_goes_by_its_label_else_its_name() {
+        let de = L10n::new("de");
+        let used = |name: &str, label: Option<&str>| {
+            tool_title(
+                &ToolCallDto {
+                    name: name.into(),
+                    result: "{}".into(),
+                    done: true,
+                    label: label.map(Into::into),
+                    ..Default::default()
+                },
+                &de,
+            )
+        };
+        assert_eq!(
+            used("get_current_timestamp", Some("Checked the clock")),
+            "Checked the clock"
+        );
+        assert_eq!(
+            used("Count harbour markers", None),
+            de.desktop_tool_used("Count harbour markers")
+        );
+        assert_eq!(
+            used(SUB_AGENT_TOOL_NAME, None),
+            de.desktop_tool_used(&de.desktop_sub_agent())
+        );
+        assert_eq!(
+            used("get_current_timestamp", None),
+            de.desktop_tool_used("Get Current Timestamp")
+        );
+        assert_eq!(
+            used("get_current_timestamp", Some("  ")),
+            de.desktop_tool_used("Get Current Timestamp")
         );
     }
 

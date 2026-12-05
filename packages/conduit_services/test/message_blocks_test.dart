@@ -7,6 +7,10 @@ import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show kHeldReplyUnresolvedMessage;
+import 'package:conduit_core/services/structured_output.dart'
+    show parseOpenWebUIStructuredOutput;
+import 'package:conduit_core/services/structured_output_renderer.dart'
+    show renderStructuredOutputBlocks;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/src/message_blocks.dart';
 import 'package:test/test.dart';
@@ -207,6 +211,152 @@ void main() {
       expect(line.details, const <ChatSourceDto>[
         ChatSourceDto(label: 'A finding', snippet: 'Twice a day.'),
       ]);
+    });
+
+    test('an Open WebUI tool call reads as the web shows it: its result\'s '
+        'text, its label, a sub-agent by its title', () {
+      Map<String, dynamic> call(
+        String name, {
+        Object? arguments = '{}',
+        String status = 'completed',
+        Map<String, String>? labels,
+      }) => {
+        'type': 'function_call',
+        'id': 'c1',
+        'call_id': 'c1',
+        'name': name,
+        'arguments': arguments,
+        'status': status,
+        'display_labels': ?labels,
+      };
+      Map<String, dynamic> result(Object? output) => {
+        'type': 'function_call_output',
+        'call_id': 'c1',
+        'output': output,
+        'status': 'completed',
+      };
+      List<Map<String, dynamic>> parts(String text) => [
+        {'type': 'input_text', 'text': text},
+      ];
+      const clock = {
+        'running': 'Checking the clock',
+        'completed': 'Checked the clock',
+      };
+      // (output items, the call's name, result and label on the wire)
+      final cases =
+          <String, (List<Map<String, dynamic>>, String, String, String?)>{
+            '0.13 parts: their text, and the done label': (
+              [
+                call('get_current_timestamp', labels: clock),
+                result(parts('{"t":1}')),
+              ],
+              'get_current_timestamp',
+              '{"t":1}',
+              'Checked the clock',
+            ),
+            'running: the running label': (
+              [
+                call(
+                  'get_current_timestamp',
+                  status: 'in_progress',
+                  labels: clock,
+                ),
+              ],
+              'get_current_timestamp',
+              '',
+              'Checking the clock',
+            ),
+            'waiting on approval: no label': (
+              [call('get_current_timestamp', status: 'pending', labels: clock)],
+              'get_current_timestamp',
+              '',
+              null,
+            ),
+            'refused: no label': (
+              [
+                call(
+                  'get_current_timestamp',
+                  status: 'rejected',
+                  labels: clock,
+                ),
+              ],
+              'get_current_timestamp',
+              '',
+              null,
+            ),
+            'a picture part is left out': (
+              [
+                call('snapshot'),
+                result([
+                  {'type': 'input_text', 'text': 'Taken.'},
+                  {
+                    'type': 'input_image',
+                    'image_url': 'data:image/png;base64,AA==',
+                  },
+                ]),
+              ],
+              'snapshot',
+              'Taken.',
+              null,
+            ),
+            'a part that is not an object is skipped': (
+              [
+                call('snapshot'),
+                result([
+                  7,
+                  {'type': 'input_text', 'text': 'Kept.'},
+                ]),
+              ],
+              'snapshot',
+              'Kept.',
+              null,
+            ),
+            'an older string result: as written': (
+              [call('weather'), result('"Sunny"')],
+              'weather',
+              '"Sunny"',
+              null,
+            ),
+            'a sub-agent by its title': (
+              [
+                call(
+                  'delegate_task',
+                  arguments: '{"title":"Count markers","task":"Count them"}',
+                ),
+                result(parts('{"status":"dispatched"}')),
+              ],
+              'Count markers',
+              '{"status":"dispatched"}',
+              null,
+            ),
+            'a 0.13.4 sub-agent by its task, its quotes as written': (
+              [
+                call('delegate_task', arguments: {'task': 'Read "the" log'}),
+                result(parts('{"status":"dispatched"}')),
+              ],
+              'Read "the" log',
+              '{"status":"dispatched"}',
+              null,
+            ),
+          };
+      for (final MapEntry(key: name, value: (output, tool, shown, label))
+          in cases.entries) {
+        final message = answer(
+          content: renderStructuredOutputBlocks(
+            parseOpenWebUIStructuredOutput(output),
+          ),
+        ).copyWith(output: output, sources: const <ChatSourceReference>[]);
+        final dto = MessageBlocks()
+            .forMessage(message)
+            .firstWhere((b) => b.kind == MessageBlockKind.toolCalls)
+            .calls!
+            .single;
+        expect(
+          (dto.name, dto.result, dto.label),
+          (tool, shown, label),
+          reason: name,
+        );
+      }
     });
 
     test('a code execution carries its result and loads its files by id', () {

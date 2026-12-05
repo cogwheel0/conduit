@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.96.0"
+public let protocolVersion = "1.98.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -3956,8 +3956,9 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
   public var name: String
   /// The arguments as written, usually a JSON object; empty when none.
   public var arguments: String
-  /// The result as written: JSON, a JSON string or plain text; empty
-  /// until it has one.
+  /// The result as shown: JSON, a JSON string or plain text; an Open
+  /// WebUI 0.13 result of content parts as their text. Empty until it has
+  /// one.
   public var result: String
   /// Finished, or ended (failed, rejected, incomplete).
   public var done: Bool
@@ -3975,6 +3976,12 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
   /// [embeds], read: what to show under the call, in order (HTML with
   /// the call's arguments, a page, or an MCP App).
   public var shownEmbeds: [EmbedDto]
+  /// What heads the call in place of its name, as the server stored it
+  /// (Open WebUI's tool call labels): plain text, the server's or the
+  /// model's own words, shown as given. Null when the call goes by its
+  /// name: without labels, while it waits on the user, or once refused or
+  /// cut off.
+  public var label: String?
 
   public init(
     id: String = "",
@@ -3987,7 +3994,8 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     isError: Bool = false,
     files: String? = nil,
     embeds: String? = nil,
-    shownEmbeds: [EmbedDto] = []
+    shownEmbeds: [EmbedDto] = [],
+    label: String? = nil
   ) {
     self.id = id
     self.name = name
@@ -4000,6 +4008,7 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     self.files = files
     self.embeds = embeds
     self.shownEmbeds = shownEmbeds
+    self.label = label
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -4014,6 +4023,7 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     case files
     case embeds
     case shownEmbeds
+    case label
   }
 
   public init(from decoder: Decoder) throws {
@@ -4029,6 +4039,7 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     self.files = try container.decodeIfPresent(String.self, forKey: .files)
     self.embeds = try container.decodeIfPresent(String.self, forKey: .embeds)
     self.shownEmbeds = try container.decodeIfPresent([EmbedDto].self, forKey: .shownEmbeds) ?? []
+    self.label = try container.decodeIfPresent(String.self, forKey: .label)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -4044,6 +4055,7 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.files, forKey: .files)
     try container.encodeIfPresent(self.embeds, forKey: .embeds)
     try container.encode(self.shownEmbeds, forKey: .shownEmbeds)
+    try container.encodeIfPresent(self.label, forKey: .label)
   }
 }
 

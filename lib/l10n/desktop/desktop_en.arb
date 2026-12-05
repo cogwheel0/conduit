@@ -7506,5 +7506,7 @@
   "desktopCompactWait": "Wait for the current response to finish before compacting.",
   "@desktopCompactWait": {"description": "Notice when Compact Chat (or /compact) is asked while an answer is still being written in that chat; the server refuses it then too."},
   "desktopContextCompacted": "Context compacted",
-  "@desktopContextCompacted": {"description": "Label in the transcript of an Open WebUI chat, on the message where the chat was compacted (its older messages were replaced by a summary in later requests). Clicking it shows or hides that summary."}
+  "@desktopContextCompacted": {"description": "Label in the transcript of an Open WebUI chat, on the message where the chat was compacted (its older messages were replaced by a summary in later requests). Clicking it shows or hides that summary."},
+  "desktopSubAgent": "Sub-agent",
+  "@desktopSubAgent": {"description": "The name of a task an Open WebUI model handed to a sub-agent (a second model run working on it in the background), used in a tool row such as \"Used Sub-agent\" when the task has no title or wording of its own."}
 }

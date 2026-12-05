@@ -2181,5 +2181,6 @@
   "desktopCompactChatMenu": "Kompaktuj czat",
   "desktopCompactRunning": "Kompaktowanie czatu…",
   "desktopCompactWait": "Przed kompaktowaniem poczekaj, aż bieżąca odpowiedź się zakończy.",
-  "desktopContextCompacted": "Kontekst skompaktowany"
+  "desktopContextCompacted": "Kontekst skompaktowany",
+  "desktopSubAgent": "Podagent"
 }

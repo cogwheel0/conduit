@@ -240,7 +240,7 @@ final class MessageBlocks {
             id: call.id,
             name: call.name,
             arguments: call.arguments,
-            result: call.result,
+            result: call.shownResult,
             done: call.done,
             pending: call.pending,
             status: call.status,
@@ -250,6 +250,7 @@ final class MessageBlocks {
             shownEmbeds: embedDtos(
               assistantEmbeds(call.embeds, argsText: call.arguments),
             ),
+            label: call.shownLabel.isEmpty ? null : call.shownLabel,
           ),
       ],
     ),
