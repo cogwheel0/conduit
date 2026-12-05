@@ -500,7 +500,7 @@ void main() {
               '{"status":"dispatched"}',
               null,
             ),
-            'a user\'s own delegate_task: its name, an id': (
+            'a user\'s own delegate_task: by its title, as on the web': (
               [
                 {
                   ...call('delegate_task', arguments: '{"title":"iOS"}'),
@@ -508,7 +508,7 @@ void main() {
                 },
                 result(parts('done')),
               ],
-              'delegate_task',
+              'iOS',
               'done',
               null,
             ),
@@ -519,6 +519,7 @@ void main() {
         'a 0.13.4 sub-agent by its task, its quotes as written',
         'a sub-agent titled like a tool id: as written',
         'a sub-agent titled in snake case: as written',
+        'a user\'s own delegate_task: by its title, as on the web',
       };
       for (final MapEntry(key: name, value: (output, tool, shown, label))
           in cases.entries) {
