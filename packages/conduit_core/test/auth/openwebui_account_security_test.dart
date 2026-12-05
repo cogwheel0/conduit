@@ -121,6 +121,37 @@ void main() {
       );
     });
 
+    test('two-step status: read, refused for a session that cannot manage '
+        'it, the session itself, or not read', () async {
+      server.answer('GET', '/api/v1/auths/mfa/status', 200, {
+        'enabled': true,
+        'required': true,
+        'recovery_codes_remaining': 7,
+      });
+      final status = await api.getTwoStepStatus();
+      check(status.enabled).isTrue();
+      check(status.required).isTrue();
+      check(status.recoveryCodesRemaining).equals(7);
+      for (final (code, body, failure) in [
+        (
+          403,
+          {'detail': 'A human session is required.'},
+          OpenWebUiAccountSecurityFailure.refused,
+        ),
+        (401, {'detail': 'x'}, OpenWebUiAccountSecurityFailure.sessionExpired),
+        (503, {'detail': 'x'}, OpenWebUiAccountSecurityFailure.failed),
+        (200, '<html>proxy</html>', OpenWebUiAccountSecurityFailure.failed),
+      ]) {
+        server.answer('GET', '/api/v1/auths/mfa/status', code, body);
+        await check(
+          because: '$code',
+          api.getTwoStepStatus(),
+        ).throws<OpenWebUiAccountSecurityException>(
+          (e) => e.has((e) => e.failure, 'failure').equals(failure),
+        );
+      }
+    });
+
     test('a key made whose answer was lost is not known to be made', () async {
       server.lose('POST', '/api/v1/auths/api_key');
       await check(api.createApiKey()).throws<OpenWebUiAccountSecurityException>(

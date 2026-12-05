@@ -2236,5 +2236,10 @@
   "desktopSubAgentFinished": "하위 에이전트 완료",
   "desktopSubAgentStopped": "하위 에이전트 중지됨",
   "desktopSubAgentFailed": "하위 에이전트 실패",
-  "desktopTimer": "타이머"
+  "desktopTimer": "타이머",
+  "desktopTwoStepTitle": "2단계 인증",
+  "desktopTwoStepConfigured": "인증 앱 설정됨",
+  "desktopTwoStepNotConfigured": "인증 앱 설정 안 됨",
+  "desktopTwoStepCodesRemaining": "{count, plural, other{남은 복구 코드 #개}}",
+  "desktopTwoStepManagedByAdmin": "관리자가 관리합니다."
 }

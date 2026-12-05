@@ -2236,5 +2236,10 @@
   "desktopSubAgentFinished": "Sottoagente completato",
   "desktopSubAgentStopped": "Sottoagente interrotto",
   "desktopSubAgentFailed": "Sottoagente non riuscito",
-  "desktopTimer": "Timer"
+  "desktopTimer": "Timer",
+  "desktopTwoStepTitle": "Verifica in due passaggi",
+  "desktopTwoStepConfigured": "Autenticatore configurato",
+  "desktopTwoStepNotConfigured": "Autenticatore non configurato",
+  "desktopTwoStepCodesRemaining": "{count, plural, =1{1 codice di recupero rimasto} other{# codici di recupero rimasti}}",
+  "desktopTwoStepManagedByAdmin": "Gestito dal tuo amministratore."
 }

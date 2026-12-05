@@ -2236,5 +2236,10 @@
   "desktopSubAgentFinished": "Субагент завершил работу",
   "desktopSubAgentStopped": "Субагент остановлен",
   "desktopSubAgentFailed": "Сбой субагента",
-  "desktopTimer": "Таймер"
+  "desktopTimer": "Таймер",
+  "desktopTwoStepTitle": "Двухэтапная проверка",
+  "desktopTwoStepConfigured": "Аутентификатор настроен",
+  "desktopTwoStepNotConfigured": "Аутентификатор не настроен",
+  "desktopTwoStepCodesRemaining": "{count, plural, one{Остался # код восстановления} few{Осталось # кода восстановления} many{Осталось # кодов восстановления} other{Осталось # кода восстановления}}",
+  "desktopTwoStepManagedByAdmin": "Управляется администратором."
 }

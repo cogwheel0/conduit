@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.101.0";
+pub const PROTOCOL_VERSION: &str = "1.103.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -12560,9 +12560,10 @@ pub struct SignOutAll {
     pub force: bool,
 }
 
-/// The Open WebUI account's API key, as Settings › Profile shows it. Reply
-/// to `profile.security`. Carries no secret: the key's value comes only
-/// from `profile.apiKey.get`, when it is shown or copied.
+/// The Open WebUI account's API key and two-step verification status, as
+/// Settings › Profile shows them. Reply to `profile.security`. Carries no
+/// secret: the key's value comes only from `profile.apiKey.get`, when it is
+/// shown or copied.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountSecurityDto {
@@ -12573,6 +12574,30 @@ pub struct AccountSecurityDto {
     /// The account has an API key.
     #[serde(default)]
     pub has_api_key: bool,
+    /// Two-step verification, or null when there is none to show: the
+    /// server could not say for this session (one signed in with an API
+    /// key), or `twoStepUnread`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub two_step: Option<TwoStepStatusDto>,
+    /// The two-step status could not be read: shown as a failed read with
+    /// Try Again, never as no two-step verification.
+    #[serde(default)]
+    pub two_step_unread: bool,
+}
+
+/// The account's two-step verification, read only. Open WebUI shows it in
+/// Settings only while the server requires it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TwoStepStatusDto {
+    /// An authenticator is set up.
+    #[serde(default)]
+    pub enabled: bool,
+    /// The server requires two-step verification for this sign-in.
+    #[serde(default)]
+    pub required: bool,
+    #[serde(default)]
+    pub recovery_codes_remaining: i64,
 }
 
 /// Params for a `profile.*` change made for one Open WebUI account
@@ -26696,6 +26721,7 @@ pub mod conformance {
         "TwoStepCode",
         "TwoStepResetToken",
         "TwoStepSetup",
+        "TwoStepStatusDto",
         "UiInputOption",
         "UiRequest",
         "UiResponse",
@@ -27444,6 +27470,7 @@ pub mod conformance {
             "TwoStepCode" => roundtrip::<super::TwoStepCode>(json),
             "TwoStepResetToken" => roundtrip::<super::TwoStepResetToken>(json),
             "TwoStepSetup" => roundtrip::<super::TwoStepSetup>(json),
+            "TwoStepStatusDto" => roundtrip::<super::TwoStepStatusDto>(json),
             "UiInputOption" => roundtrip::<super::UiInputOption>(json),
             "UiRequest" => roundtrip::<super::UiRequest>(json),
             "UiResponse" => roundtrip::<super::UiResponse>(json),

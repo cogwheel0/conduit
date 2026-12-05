@@ -2236,5 +2236,10 @@
   "desktopSubAgentFinished": "Subagent klaar",
   "desktopSubAgentStopped": "Subagent gestopt",
   "desktopSubAgentFailed": "Subagent mislukt",
-  "desktopTimer": "Timer"
+  "desktopTimer": "Timer",
+  "desktopTwoStepTitle": "Verificatie in twee stappen",
+  "desktopTwoStepConfigured": "Authenticator ingesteld",
+  "desktopTwoStepNotConfigured": "Authenticator niet ingesteld",
+  "desktopTwoStepCodesRemaining": "{count, plural, =1{Nog 1 herstelcode} other{Nog # herstelcodes}}",
+  "desktopTwoStepManagedByAdmin": "Beheerd door je beheerder."
 }

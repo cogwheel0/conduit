@@ -817,6 +817,7 @@
   "twoStepRecoveryCode": "TwoStepCode",
   "twoStepResetToken": "TwoStepResetToken",
   "twoStepSetup": "TwoStepSetup",
+  "twoStepStatusDto": "TwoStepStatusDto",
   "uiInputOption": "UiInputOption",
   "uiRequest": "UiRequest",
   "uiRequestHermesClarify": "UiRequest",

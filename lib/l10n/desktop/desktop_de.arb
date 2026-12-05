@@ -2236,5 +2236,10 @@
   "desktopSubAgentFinished": "Sub-Agent fertig",
   "desktopSubAgentStopped": "Sub-Agent gestoppt",
   "desktopSubAgentFailed": "Sub-Agent fehlgeschlagen",
-  "desktopTimer": "Timer"
+  "desktopTimer": "Timer",
+  "desktopTwoStepTitle": "Zwei-Faktor-Authentifizierung",
+  "desktopTwoStepConfigured": "Authenticator eingerichtet",
+  "desktopTwoStepNotConfigured": "Authenticator nicht eingerichtet",
+  "desktopTwoStepCodesRemaining": "{count, plural, =1{1 Wiederherstellungscode übrig} other{# Wiederherstellungscodes übrig}}",
+  "desktopTwoStepManagedByAdmin": "Wird von deinem Administrator verwaltet."
 }
