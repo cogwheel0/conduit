@@ -18,7 +18,10 @@ import 'system_service.dart';
 ///   an account seen signed out forgets it, so its next sign-in sends again
 ///   whatever its token.
 /// - Sends for one account go one at a time, in the order asked, so the
-///   zone asked for last is the one sent last.
+///   zone asked for last is the one sent last. Each goes on the account's
+///   client as it is when the send starts; with none in use for the account
+///   by then, the zone is forgotten instead, so the account's next client
+///   sends it.
 /// - Nothing is retried: a failure is only logged (by the call).
 final class TimeZoneSync {
   TimeZoneSync(this._container, this._system) {
@@ -60,10 +63,19 @@ final class TimeZoneSync {
     if (zone == null || _container.read(currentUserProvider2) == null) return;
     if (_asked[account] == zone) return;
     _asked[account] = zone;
-    _last[account] = (_last[account] ?? Future<void>.value()).then(
-      (_) => api.updateTimezone(zone),
-      // updateTimezone logs its own failures; nothing waits on this one.
-    ).catchError((Object _) {});
+    _last[account] = (_last[account] ?? Future<void>.value())
+        .then((_) => _sendFor(account, zone))
+        // updateTimezone logs its own failures; nothing waits on this one.
+        .catchError((Object _) {});
+  }
+
+  Future<void> _sendFor(String account, String zone) async {
+    final api = _container.read(apiServiceProvider);
+    if (api == null || api.serverConfig.id != account) {
+      if (_asked[account] == zone) _asked.remove(account);
+      return;
+    }
+    await api.updateTimezone(zone);
   }
 
   void dispose() {

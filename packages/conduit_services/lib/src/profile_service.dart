@@ -616,13 +616,29 @@ final class ProfileService {
   /// and a first read while a save is out, wait for it): a read never
   /// answers with the set from before a save that can still commit.
   Future<UserVariablesDto> variables() {
-    final session = _session();
-    return _oneAtATime(() => _variables(session));
+    final asked = _account();
+    return _oneAtATime(() => _variables(asked));
   }
 
-  Future<UserVariablesDto> _variables(Object session) async {
+  /// Who the account in use is: its preference scope, its client's server
+  /// and its signed-in user. A details save refreshes the sign-in (a new
+  /// session, the same account), so a read queued behind it is checked
+  /// against this, not against the session it was asked in.
+  (String?, String?, String?) _account() => (
+    currentPreferenceAccountId(),
+    _container.read(apiServiceProvider)?.serverConfig.id,
+    _container.read(currentUserProvider2)?.id,
+  );
+
+  Future<UserVariablesDto> _variables((String?, String?, String?) asked) async {
+    if (_account() != asked) {
+      throw const RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        debugMessage: 'another account is in use',
+      );
+    }
+    final session = _session();
     final api = _api();
-    _stillIn(session, api);
     final List<OpenWebUiUserVariable> variables;
     try {
       variables = await api.getUserVariables();

@@ -238,6 +238,38 @@ void _laterClientAndOverlap() {
       'answer Asia/Seoul',
       'ask Asia/Manila',
     ]);
+
+    // A send queued behind one still out goes on the account's client as it
+    // is when it starts: the client replaced while it waits (a reconnect),
+    // the zone reaches the new one, once.
+    final replacement = _Owui();
+    server.gate = Completer<void>();
+    server.arrived = Completer<void>();
+    sent = server.next();
+    await window('Asia/Dhaka');
+    check(await sent).equals('Asia/Dhaka');
+    await server.arrived.future;
+    await window('Asia/Kathmandu');
+    api =
+        ApiService(
+            serverConfig: const ServerConfig(
+              id: 'account-robin',
+              name: 'robin',
+              url: 'https://robin.example.test',
+            ),
+            workerManager: WorkerManager(),
+          )
+          ..dio.httpClientAdapter = replacement
+          ..updateAuthToken('session');
+    container
+      ..invalidate(apiServiceProvider)
+      ..read(apiServiceProvider);
+    final onReplacement = replacement.next();
+    final held = server.gate!;
+    server.gate = null;
+    held.complete();
+    check(await onReplacement).equals('Asia/Kathmandu');
+    check(replacement.zones).deepEquals(['Asia/Kathmandu']);
   });
 }
 

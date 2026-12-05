@@ -431,6 +431,35 @@ void main() {
       ]);
     });
 
+    test('a read queued behind a save answers when only the session moved '
+        'on for the same account (a details save refreshes the sign-in), and '
+        'is refused when another account is in charge', () async {
+      owui.answer('GET', path, 200, {
+        'variables': {'team': 'one'},
+      });
+      // A change ahead of the read in the queue, ending in a refreshed
+      // sign-in for the same account (a new session), as a details save
+      // does.
+      final ahead = owui.hold('POST', '/api/v1/auths/api_key', 200, {});
+      final changing = profile.createApiKey(_mine);
+      await ahead.arrived;
+      var reading = profile.variables();
+      epoch = Object();
+      container.invalidate(openWebUiAuthSessionEpochProvider);
+      ahead.release();
+      await changing;
+      check((await reading).variables).length.equals(1);
+
+      final held = owui.hold('POST', update, 200, {'variables': {}});
+      final saving = profile.updateVariables(edit([('team', 'y')]));
+      await held.arrived;
+      reading = profile.variables();
+      switchAccount();
+      held.release();
+      await refused(saving, ConduitErrorCodes.sessionExpired);
+      await refused(reading, ConduitErrorCodes.sessionExpired);
+    });
+
     test('no value reaches a log or an error', () async {
       final errors = <String>[];
       final outcomes = <String>[];
