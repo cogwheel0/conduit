@@ -80,8 +80,14 @@ final class FakeOwuiAuthServer {
   /// Passwords changed through `update/password`, by email.
   final Map<String, String> _changedPasswords = <String, String>{};
 
-  /// The notes the server keeps, as Open WebUI's notes routes keep them.
-  final FakeOpenWebUiServer notes = FakeOpenWebUiServer();
+  /// Each user's own notes, by email, as Open WebUI's notes routes keep
+  /// them.
+  final Map<String, FakeOpenWebUiServer> _notes =
+      <String, FakeOpenWebUiServer>{};
+
+  /// The notes the server keeps for [email]: only that user's own.
+  FakeOpenWebUiServer notesOf(String email) =>
+      _notes.putIfAbsent(email, FakeOpenWebUiServer.new);
 
   /// The method and path of every request, in order.
   final List<String> requests = <String>[];
@@ -431,11 +437,17 @@ final class FakeOwuiAuthServer {
           ? jsonDecode(await utf8.decodeStream(request)) as Map<String, dynamic>
           : const <String, dynamic>{};
       final rest = path.substring('/api/v1/notes/'.length);
-      // Every note is the signed-in user's own.
+      final notes = notesOf(email);
       Map<String, dynamic> own(Map<String, dynamic> note) => <String, dynamic>{
         ...note,
         'user_id': _users[email]!.id,
       };
+      // Another user's note, which `get_note_by_id` and `update_note_by_id`
+      // refuse with 403; a note nobody has is a 404.
+      Future<void> missing(String id) =>
+          _notes.values.any((other) => other.getNoteById(id) != null)
+          ? json(<String, dynamic>{'detail': 'Forbidden'}, 403)
+          : json(<String, dynamic>{'detail': 'Not found'}, 404);
       if (!post && rest.isEmpty) {
         final page = int.tryParse(request.uri.queryParameters['page'] ?? '');
         return json([for (final note in notes.getNotes(page: page)) own(note)]);
@@ -457,14 +469,12 @@ final class FakeOwuiAuthServer {
           body,
         );
         return updated == null
-            ? json(<String, dynamic>{'detail': 'Not found'}, 404)
+            ? missing(rest.substring(0, rest.length - '/update'.length))
             : json(own(updated));
       }
       if (!post && rest != 'search' && !rest.contains('/')) {
         final note = notes.getNoteById(rest);
-        return note == null
-            ? json(<String, dynamic>{'detail': 'Not found'}, 404)
-            : json(own(note));
+        return note == null ? missing(rest) : json(own(note));
       }
     }
     await request.drain<void>();

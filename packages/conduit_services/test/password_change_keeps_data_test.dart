@@ -178,7 +178,7 @@ void main() {
       [for (final note in after['notes']!) (note['id'], note['title'])],
       [for (final note in before['notes']!) (note['id'], note['title'])],
     );
-    final onServer = owui.notes.getNoteById(noteId)!;
+    final onServer = owui.notesOf('ada@example.com').getNoteById(noteId)!;
     expect(
       ((onServer['data'] as Map)['content'] as Map)['md'],
       'Low water at 06:10. The gauge reads 1.2 m.',
