@@ -239,6 +239,21 @@ void main() {
       expect(sync.pulls, hasLength(2));
     });
 
+    test('a pull that failed in part but brought chats in holds the next '
+        'list back, since that pull announced a change', () async {
+      sync.result = const PullResult(
+        success: false,
+        changedChats: 2,
+        failedFetches: 1,
+        watermarkAdvanced: false,
+      );
+      await listLibreChat();
+
+      now = now.add(const Duration(seconds: 5));
+      await listLibreChat();
+      expect(sync.pulls, ['chats.list']);
+    });
+
     test('a list soon after its successful pull does not pull again, though '
         'Open WebUI\'s last pull failed', () async {
       scoped.read(syncEngineProvider);
