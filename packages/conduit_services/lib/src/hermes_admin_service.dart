@@ -4,6 +4,8 @@ import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
+import 'package:conduit_core/features/hermes/models/hermes_gateway_settings.dart'
+    as core_settings;
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/models/hermes_mcp.dart';
 import 'package:conduit_core/features/hermes/models/hermes_side_task.dart'
@@ -1578,6 +1580,85 @@ final class HermesAdminService {
   });
 
   // ---------------------------------------------------------------------------
+  // hermes.gatewaySettings.*
+  // ---------------------------------------------------------------------------
+
+  /// The connection in use's gateway settings (Chat, Safety, Archiving).
+  /// Unavailable on an API server. A read that fails is refused with no
+  /// word of what the gateway said: its replies carry secrets.
+  Future<HermesSettingsDto> gatewaySettings() => _bound(null, (scope) async {
+    final service = _container.read(hermesApiServiceProvider);
+    if (service is! HermesDesktopApiService) return const HermesSettingsDto();
+    final List<core_settings.HermesGatewaySetting> settings;
+    try {
+      settings = await service.gatewaySettings();
+    } catch (error) {
+      throw _settingsReadFailed(error);
+    }
+    _check(scope);
+    return HermesSettingsDto(
+      available: true,
+      settings: [for (final setting in settings) hermesSettingDto(setting)],
+    );
+  });
+
+  /// Sets one gateway setting on the connection [request] names, if the
+  /// gateway still holds the value shown. The outcome comes from a read
+  /// made after it; nothing is retried.
+  Future<HermesSettingChange> setGatewaySetting(HermesSettingSet request) =>
+      _change(request.connection, (scope) async {
+        if (core_settings.hermesGatewaySettingSpec(request.key) == null) {
+          throw RpcError(
+            code: ConduitErrorCodes.invalidParams,
+            debugMessage: 'not a gateway setting Conduit edits: ${request.key}',
+          );
+        }
+        final service = _gatewayService();
+        _check(scope);
+        final change = await service.changeGatewaySetting(
+          request.key,
+          hermesSettingValue(request.value),
+          seen: hermesSettingValue(request.seen),
+        );
+        _check(scope);
+        return HermesSettingChange(
+          outcome: switch (change.outcome) {
+            core_settings.HermesGatewaySettingOutcome.made =>
+              HermesSettingOutcome.made,
+            core_settings.HermesGatewaySettingOutcome.refused =>
+              HermesSettingOutcome.refused,
+            core_settings.HermesGatewaySettingOutcome.unknown =>
+              HermesSettingOutcome.unknown,
+          },
+          reason: switch (change.reason) {
+            null => null,
+            final reason => HermesSettingReason.values.byName(reason.name),
+          },
+          setting: switch (change.setting) {
+            null => null,
+            final setting => hermesSettingDto(setting),
+          },
+        );
+      });
+
+  static RpcError _settingsReadFailed(Object error) {
+    if (error is RpcError) return error;
+    final status = switch (error) {
+      DioException(:final response) => response?.statusCode,
+      HermesDesktopHttpException(:final status) => status,
+      _ => null,
+    };
+    return RpcError(
+      code: switch (status) {
+        401 || 403 => ConduitErrorCodes.unauthorized,
+        null => ConduitErrorCodes.connectionFailed,
+        _ => ConduitErrorCodes.serverError,
+      },
+      debugMessage: 'Hermes gateway settings read failed (${status ?? '-'})',
+    );
+  }
+
+  // ---------------------------------------------------------------------------
   // Plumbing
   // ---------------------------------------------------------------------------
 
@@ -1695,3 +1776,50 @@ HermesCadenceDto? hermesCadenceDto(HermesCadence? cadence) => switch (cadence) {
     day: c.day,
   ),
 };
+
+/// [setting] on the wire.
+HermesSettingDto hermesSettingDto(core_settings.HermesGatewaySetting setting) =>
+    HermesSettingDto(
+      key: setting.key,
+      value: hermesSettingValueDto(setting.value),
+      choices: setting.choices,
+    );
+
+/// [value] on the wire.
+HermesSettingValueDto hermesSettingValueDto(
+  core_settings.HermesGatewaySettingValue value,
+) => value.unreadable
+    ? const HermesSettingValueDto(unreadable: true)
+    : HermesSettingValueDto(
+        flag: value.flag,
+        number: value.number,
+        text: value.text,
+        items: value.items,
+      );
+
+/// [dto] as core's value: the one of its fields that is set, or unreadable.
+core_settings.HermesGatewaySettingValue hermesSettingValue(
+  HermesSettingValueDto dto,
+) {
+  if (dto.unreadable) {
+    return core_settings.HermesGatewaySettingValue.unreadableValue;
+  }
+  final set = [dto.flag, dto.number, dto.text, dto.items].nonNulls.length;
+  if (set != 1) {
+    throw RpcError(
+      code: ConduitErrorCodes.invalidParams,
+      debugMessage: 'a gateway setting value holds $set values',
+    );
+  }
+  return switch (dto) {
+    HermesSettingValueDto(:final bool flag) =>
+      core_settings.HermesGatewaySettingValue.flag(flag),
+    HermesSettingValueDto(:final int number) =>
+      core_settings.HermesGatewaySettingValue.number(number),
+    HermesSettingValueDto(:final String text) =>
+      core_settings.HermesGatewaySettingValue.text(text),
+    HermesSettingValueDto(:final List<String> items) =>
+      core_settings.HermesGatewaySettingValue.items(items),
+    _ => core_settings.HermesGatewaySettingValue.unreadableValue,
+  };
+}

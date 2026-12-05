@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -227,6 +228,82 @@ void main() {
     await expectLater(
       admin.setApprovalMode(const HermesApprovalModeSet(mode: 'always')),
       throwsA(isA<RpcError>()),
+    );
+  });
+
+  test('the gateway settings carry no secret of the gateway\'s reply, and a '
+      'change goes to the connection in use', () async {
+    const secret = 'synthetic-deleg-key-7f3a';
+    var config = <String, Object?>{
+      'timezone': 'Europe/Lisbon',
+      'approvals': {'mode': 'smart', 'timeout': 300},
+      'delegation': {'api_key': secret},
+      'auxiliary': {
+        'vision': {'api_key': secret},
+      },
+    };
+    gateway.rest['GET /api/config'] = (_, _) => (200, config);
+    gateway.rest['GET /api/config/schema'] = (_, _) => (
+      200,
+      {
+        'fields': {
+          'timezone': {
+            'options': ['Asia/Tokyo', 'Europe/Lisbon'],
+          },
+        },
+      },
+    );
+    gateway.rest['PUT /api/config'] = (_, body) {
+      final sent = (body! as Map)['config'] as Map;
+      config = {
+        ...config,
+        'approvals': {
+          ...config['approvals']! as Map,
+          ...sent['approvals'] as Map,
+        },
+      };
+      return (200, {'ok': true});
+    };
+
+    final read = await admin.gatewaySettings();
+    expect(read.available, isTrue);
+    expect(jsonEncode(read.toJson()), isNot(contains(secret)));
+    expect(
+      read.settings.firstWhere((s) => s.key == 'timezone').value,
+      const HermesSettingValueDto(text: 'Europe/Lisbon'),
+    );
+
+    final connection = (await admin.connections()).connection;
+    final change = await admin.setGatewaySetting(
+      HermesSettingSet(
+        key: 'approvals.timeout',
+        value: const HermesSettingValueDto(number: 60),
+        seen: const HermesSettingValueDto(number: 300),
+        connection: connection,
+      ),
+    );
+    expect(change.outcome, HermesSettingOutcome.made);
+    expect(jsonEncode(change.toJson()), isNot(contains(secret)));
+    expect(gateway.restCalls.where((c) => c.$1 == 'PUT').single.$3, {
+      'config': {
+        'approvals': {'timeout': 60},
+      },
+    });
+
+    // A read that fails says nothing of what the gateway answered.
+    gateway.rest['GET /api/config'] = (_, _) =>
+        (500, {'detail': 'config holds $secret'});
+    await expectLater(
+      admin.gatewaySettings(),
+      throwsA(
+        isA<RpcError>()
+            .having((e) => e.code, 'code', ConduitErrorCodes.serverError)
+            .having(
+              (e) => '${e.args} ${e.debugMessage}',
+              'text',
+              isNot(contains(secret)),
+            ),
+      ),
     );
   });
 }
