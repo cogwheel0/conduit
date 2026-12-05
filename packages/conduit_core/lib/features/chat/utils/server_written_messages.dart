@@ -103,28 +103,39 @@ final RegExp _reportHeader = RegExp(
   r'^\[ASYNC SUBAGENT COMPLETE - .*\]$',
   multiLine: true,
 );
-final RegExp _title = RegExp(r'^Title: (.*)\nOriginal task: ', multiLine: true);
-final RegExp _task = RegExp(r'^Original task: (.*)$', multiLine: true);
-final RegExp _chat = RegExp(r'^Subagent chat: (.*)$', multiLine: true);
-final RegExp _status = RegExp(r'^Status: (\S+)', multiLine: true);
-final RegExp _duration = RegExp(r'Duration: (\S+)');
-const String _resultMarker = '--- RESULT ---';
+// The record subagents.py writes last before the result, on 0.13.4 and
+// 0.13.5 alike: `Subagent chat: <id>`, `Status: <status>   Duration: <s>`,
+// `--- RESULT ---`. The task above it is the model's own text and keeps its
+// line breaks, so a field is read from this record alone, never from the
+// first line that looks like one (the web client's `SubagentResultRow` reads
+// the first such line, and is fooled by a task that writes one).
+final RegExp _record = RegExp(
+  r'^Subagent chat: (.*)\nStatus: (\S+)[ \t]+Duration: (\S+)[ \t]*\n'
+  r'--- RESULT ---[ \t]*$',
+  multiLine: true,
+);
+
+// The first `Original task:` line, and the `Title:` line right above it
+// when there is one (0.13.5): both written before the task's own text.
+final RegExp _task = RegExp(
+  r'^(?:Title: (.*)\n)?Original task: (.*)$',
+  multiLine: true,
+);
 
 /// The reports in a sub-agent message, as `SubagentResultRow.svelte` reads
-/// them, one per `[ASYNC SUBAGENT COMPLETE - …]` header. Null unless every
-/// report has its `Status:` line: how a run ended is read from nothing else.
+/// them, one per `[ASYNC SUBAGENT COMPLETE - …]` header. Null unless the
+/// message starts with a report and every report has its status record:
+/// how a run ended is read from nothing else.
 List<ServerWrittenRow>? _subAgentReports(String content) {
-  if (!_reportHeader.hasMatch(content)) return null;
+  if (_reportHeader.matchAsPrefix(content.trimLeft()) == null) return null;
   final reports = <ServerWrittenRow>[];
   for (final report in content.split(_reportHeader)) {
     if (report.trim().isEmpty) continue;
-    final cut = report.indexOf(_resultMarker);
-    final head = cut < 0 ? report : report.substring(0, cut);
-    String field(RegExp pattern) =>
-        pattern.firstMatch(head)?.group(1)?.trim() ?? '';
-    final status = field(_status);
-    if (status.isEmpty) return null;
-    final title = field(_title);
+    final record = _record.firstMatch(report);
+    if (record == null) return null;
+    final head = report.substring(0, record.start);
+    final task = _task.firstMatch(head);
+    final status = record.group(2)!;
     reports.add(
       ServerWrittenRow(
         kind: ServerWrittenKind.subagent,
@@ -133,11 +144,10 @@ List<ServerWrittenRow>? _subAgentReports(String content) {
           'interrupted' => SubAgentOutcome.stopped,
           _ => SubAgentOutcome.failed,
         },
-        title: title.isNotEmpty ? title : field(_task),
-        duration: field(_duration),
-        body: (cut < 0 ? head : report.substring(cut + _resultMarker.length))
-            .trim(),
-        chatId: field(_chat),
+        title: (task?.group(1) ?? task?.group(2) ?? '').trim(),
+        duration: record.group(3)!,
+        body: report.substring(record.end).trim(),
+        chatId: record.group(1)!.trim(),
       ),
     );
   }
@@ -151,10 +161,20 @@ final RegExp _message = RegExp(
 );
 
 /// The messages in a `message` message, as `ChatMessageRow.svelte` reads
-/// them, one per `<message from title>` block. Null without one.
+/// them, one per `<message from title>` block. Null unless the content is
+/// those blocks and the blank lines between them alone: a block this cannot
+/// read keeps the whole message the bubble it was, its text all shown.
 List<ServerWrittenRow>? _messages(String content) {
-  final rows = [
-    for (final match in _message.allMatches(content))
+  final matches = _message.allMatches(content).toList();
+  if (matches.isEmpty) return null;
+  var read = 0;
+  for (final match in matches) {
+    if (content.substring(read, match.start).trim().isNotEmpty) return null;
+    read = match.end;
+  }
+  if (content.substring(read).trim().isNotEmpty) return null;
+  return [
+    for (final match in matches)
       ServerWrittenRow(
         kind: ServerWrittenKind.message,
         title: match.group(2)!,
@@ -162,5 +182,4 @@ List<ServerWrittenRow>? _messages(String content) {
         chatId: match.group(1)!,
       ),
   ];
-  return rows.isEmpty ? null : rows;
 }

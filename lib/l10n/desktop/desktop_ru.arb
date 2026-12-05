@@ -2203,5 +2203,5 @@
   "desktopSubAgentFailed": "Сбой субагента",
   "desktopTimer": "Таймер",
   "desktopOpenThread": "Открыть ветку",
-  "desktopSubAgentChatReadOnly": "Это чат субагента. Здесь он открывается только для чтения."
+  "desktopBackgroundChatReadOnly": "Это фоновый чат. Здесь он открывается только для чтения."
 }

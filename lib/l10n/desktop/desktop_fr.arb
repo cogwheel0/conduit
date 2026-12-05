@@ -2203,5 +2203,5 @@
   "desktopSubAgentFailed": "Échec du sous-agent",
   "desktopTimer": "Minuteur",
   "desktopOpenThread": "Ouvrir le fil",
-  "desktopSubAgentChatReadOnly": "Ceci est le chat d’un sous-agent. Il s’ouvre ici en lecture seule."
+  "desktopBackgroundChatReadOnly": "Ceci est un chat en arrière-plan. Il s’ouvre ici en lecture seule."
 }

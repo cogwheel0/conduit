@@ -2203,5 +2203,5 @@
   "desktopSubAgentFailed": "하위 에이전트 실패",
   "desktopTimer": "타이머",
   "desktopOpenThread": "스레드 열기",
-  "desktopSubAgentChatReadOnly": "하위 에이전트의 채팅입니다. 여기서는 읽기 전용으로 열립니다."
+  "desktopBackgroundChatReadOnly": "백그라운드 채팅입니다. 여기서는 읽기 전용으로 열립니다."
 }

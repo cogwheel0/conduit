@@ -4747,7 +4747,7 @@ impl Render for ChatPane {
                         self.shared_link_notice(shared, &t, cx)
                     } else if read_only {
                         let notice = if internal {
-                            l10n.desktop_sub_agent_chat_read_only()
+                            l10n.desktop_background_chat_read_only()
                         } else {
                             l10n.read_only_shared_chat()
                         };

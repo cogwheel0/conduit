@@ -71,86 +71,47 @@ pub fn line_text(row: &ServerWrittenRowDto, l10n: &L10n) -> String {
     }
 }
 
-/// `markdown` with its HTML shown as text, as the web draws these rows
-/// (`allowHtml={false}`): each `<` outside code is escaped, except an
-/// autolink's (`<https://…>`).
+/// `markdown` with its raw HTML shown as text, as the web draws these rows
+/// (`allowHtml={false}`). Where HTML is, and where code is, is what the text
+/// view's own parser says (the options [`super::diagrams::fenced_codes`]
+/// reads with): each raw HTML node's `<` is escaped, and the text read again,
+/// since a block's escaped tag can leave its later tags inline.
 fn without_html(markdown: &str) -> String {
-    let mut out = String::with_capacity(markdown.len() + 8);
-    let mut fence: Option<String> = None;
-    for line in markdown.split_inclusive('\n') {
-        let trimmed = line.trim_start_matches(' ');
-        let marker: String = trimmed
-            .chars()
-            .take_while(|c| *c == '`' || *c == '~')
-            .collect();
-        let is_fence = line.len() - trimmed.len() <= 3
-            && marker.len() >= 3
-            && marker
-                .chars()
-                .all(|c| c == marker.chars().next().unwrap_or('`'));
-        match &fence {
-            Some(open) => {
-                if is_fence && marker.starts_with(open.as_str()) {
-                    fence = None;
-                }
-                out.push_str(line);
-                continue;
-            }
-            None if is_fence => {
-                fence = Some(marker);
-                out.push_str(line);
-                continue;
-            }
-            None => {}
+    let mut text = markdown.to_string();
+    let mut options = markdown::ParseOptions::gfm();
+    options.constructs.math_text = true;
+    options.constructs.math_flow = true;
+    for _ in 0..=markdown.matches('<').count() {
+        let Ok(root) = markdown::to_mdast(&text, &options) else {
+            break;
+        };
+        let mut starts = vec![];
+        html_starts(&root, &text, &mut starts);
+        if starts.is_empty() {
+            break;
         }
-        let mut rest = line;
-        while let Some(at) = rest.find(['`', '<']) {
-            out.push_str(&rest[..at]);
-            rest = &rest[at..];
-            if rest.starts_with('`') {
-                // A code span: through its closing run of as many backticks.
-                let run = rest.len() - rest.trim_start_matches('`').len();
-                let ticks = &rest[..run];
-                match rest[run..].find(ticks) {
-                    Some(end) => {
-                        let span = run + end + run;
-                        out.push_str(&rest[..span]);
-                        rest = &rest[span..];
-                    }
-                    None => {
-                        out.push_str(ticks);
-                        rest = &rest[run..];
-                    }
-                }
-            } else {
-                if !is_autolink(rest) {
-                    out.push('\\');
-                }
-                out.push('<');
-                rest = &rest[1..];
-            }
+        starts.sort_unstable();
+        starts.dedup();
+        for at in starts.into_iter().rev() {
+            text.insert(at, '\\');
         }
-        out.push_str(rest);
     }
-    out
+    text
 }
 
-/// Whether `text` (from its `<`) opens an autolink, `<scheme:…>`.
-fn is_autolink(text: &str) -> bool {
-    let Some(end) = text.find('>') else {
-        return false;
-    };
-    let inner = &text[1..end];
-    let Some((scheme, rest)) = inner.split_once(':') else {
-        return false;
-    };
-    (2..=32).contains(&scheme.len())
-        && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
-        && scheme
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
-        && !rest.is_empty()
-        && !inner.contains(char::is_whitespace)
+/// The byte offset of the `<` opening each raw HTML node under `node`.
+fn html_starts(node: &markdown::mdast::Node, text: &str, out: &mut Vec<usize>) {
+    if let markdown::mdast::Node::Html(_) = node
+        && let Some(position) = node.position()
+        && let Some(found) = text
+            .get(position.start.offset..position.end.offset)
+            .and_then(|source| source.find('<'))
+    {
+        out.push(position.start.offset + found);
+    }
+    for child in node.children().into_iter().flatten() {
+        html_starts(child, text, out);
+    }
 }
 
 fn one_line(text: &str) -> String {
@@ -295,9 +256,9 @@ mod tests {
     #[test]
     fn a_body_shows_its_html_as_text_and_keeps_code_and_links() {
         for (markdown, shown) in [
-            ("The feed <b>stopped</b>.", "The feed \\<b>stopped\\</b>."),
+            ("The feed <b>stopped</b>.", r"The feed \<b>stopped\</b>."),
             ("Use `<br>` here.", "Use `<br>` here."),
-            ("``a ` <b>`` and <i>", "``a ` <b>`` and \\<i>"),
+            ("``a ` <b>`` and <i>", r"``a ` <b>`` and \<i>"),
             (
                 "```html\n<div>x</div>\n```\n<p>",
                 "```html\n<div>x</div>\n```\n\\<p>",
@@ -306,7 +267,24 @@ mod tests {
                 "See <https://example.com/a>.",
                 "See <https://example.com/a>.",
             ),
-            ("2 < 3 and <x y>", "2 \\< 3 and \\<x y>"),
+            ("2 < 3 and <x y>", r"2 < 3 and \<x y>"),
+            // Indented code, and fenced code in a quote: code, as written.
+            ("Para\n\n    <b>x</b>", "Para\n\n    <b>x</b>"),
+            (
+                "> ```html\n> <div>x</div>\n> ```",
+                "> ```html\n> <div>x</div>\n> ```",
+            ),
+            // A code span across a line break.
+            ("A span `a\n<b>` across", "A span `a\n<b>` across"),
+            // Escaped already: text, left alone.
+            (r"Already \<b> escaped", r"Already \<b> escaped"),
+            // An escaped backtick opens no code span.
+            (
+                r"Escaped \` tick <i>x</i> `code`",
+                r"Escaped \` tick \<i>x\</i> `code`",
+            ),
+            // A block of HTML: every tag in it.
+            ("<div>\n<b>x</b>\n</div>", "\\<div>\n\\<b>x\\</b>\n\\</div>"),
         ] {
             assert_eq!(without_html(markdown), shown, "{markdown}");
         }

@@ -2203,5 +2203,5 @@
   "desktopSubAgentFailed": "Subagente con error",
   "desktopTimer": "Temporizador",
   "desktopOpenThread": "Abrir hilo",
-  "desktopSubAgentChatReadOnly": "Este es el chat de un subagente. Aquí se abre en modo de solo lectura."
+  "desktopBackgroundChatReadOnly": "Este es un chat en segundo plano. Aquí se abre en modo de solo lectura."
 }

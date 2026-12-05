@@ -2203,5 +2203,5 @@
   "desktopSubAgentFailed": "Subagent mislukt",
   "desktopTimer": "Timer",
   "desktopOpenThread": "Thread openen",
-  "desktopSubAgentChatReadOnly": "Dit is de chat van een subagent. Hij wordt hier alleen-lezen geopend."
+  "desktopBackgroundChatReadOnly": "Dit is een achtergrondchat. Hij wordt hier alleen-lezen geopend."
 }

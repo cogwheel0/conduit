@@ -113,6 +113,7 @@ import 'settled.dart';
 import 'shared_link_chats.dart';
 import 'temporary_chats.dart';
 import 'hermes_service.dart';
+import 'server_written_chats.dart';
 
 /// [conversation] as the windows list it, for the account whose signed-in
 /// user is [currentUserId].
@@ -143,11 +144,7 @@ ChatSummary chatSummaryOf(
   // Whether, not what: a share id is a public URL, and the sidebar only
   // needs to show a badge.
   shared: (conversation.shareId ?? '').isNotEmpty,
-  // A chat Open WebUI keeps out of its lists (a sub-agent's or a timer's)
-  // is read here, not stored, so it takes no change: it opens read-only.
-  readOnly:
-      conversation.internal ||
-      isReadOnlySharedConversation(conversation, currentUserId),
+  readOnly: isReadOnlySharedConversation(conversation, currentUserId),
   unread: isConversationUnread(conversation, generating: generating),
   onDevice: isDirectLocalConversation(conversation),
   answering: generating,
@@ -1103,6 +1100,7 @@ final class ChatsService {
   }
 
   Future<TagList> addTag(ChatTagEdit edit) async {
+    refuseServerWrittenChat(_container, edit.chatId);
     if (_moved(edit.chatId) case final moved?) {
       edit = edit.copyWith(chatId: await moved);
     }
@@ -1121,6 +1119,7 @@ final class ChatsService {
   }
 
   Future<TagList> removeTag(ChatTagEdit edit) async {
+    refuseServerWrittenChat(_container, edit.chatId);
     if (_moved(edit.chatId) case final moved?) {
       edit = edit.copyWith(chatId: await moved);
     }
@@ -1186,6 +1185,7 @@ final class ChatsService {
   static bool _isDirectLocal(String id) => id.startsWith('direct-local:');
 
   Future<ChatList> rename(String id, String title) async {
+    refuseServerWrittenChat(_container, id);
     if (_moved(id) case final moved?) id = await moved;
     final trimmed = title.trim();
     if (trimmed.isEmpty) {
@@ -1224,6 +1224,7 @@ final class ChatsService {
   }
 
   Future<ChatList> setPinned(String id, {required bool value}) async {
+    refuseServerWrittenChat(_container, id);
     if (_moved(id) case final moved?) id = await moved;
     if (_isDirectLocal(id)) {
       await mutations.pinConversation(_container, id, value);
@@ -1236,6 +1237,7 @@ final class ChatsService {
   }
 
   Future<ChatList> setArchived(String id, {required bool value}) async {
+    refuseServerWrittenChat(_container, id);
     if (_moved(id) case final moved?) id = await moved;
     await _archive(id, value);
     return _refresh();
@@ -1319,6 +1321,7 @@ final class ChatsService {
   }
 
   Future<ChatList> delete(String id) async {
+    refuseServerWrittenChat(_container, id);
     if (_moved(id) case final moved?) id = await moved;
     // Never on the server: forgetting it here is the whole delete.
     if (_temporary.contains(id)) {
@@ -1349,6 +1352,9 @@ final class ChatsService {
   /// Carries on past a failure and reports it: a conversation already
   /// deleted elsewhere is no reason to leave the other nineteen alone.
   Future<BulkChatsResult> bulk(BulkChats request) async {
+    for (final id in request.chatIds) {
+      refuseServerWrittenChat(_container, id);
+    }
     // Every id checked before any is looked up, so a refusal leaves no
     // lookup behind; then each looked up once, as the request arrives, and
     // waited for only when one may have moved: the batch acts for the
@@ -1459,6 +1465,7 @@ final class ChatsService {
   /// answer to the same message in the same role (Continue from This
   /// Response). Refused while the chat is answering.
   Future<ChatDetail?> setCurrent(ChatCurrent request) async {
+    refuseServerWrittenChat(_container, request.chatId);
     final account = AccountScope.capture(_container);
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
@@ -1957,6 +1964,7 @@ final class ChatsService {
   /// [editChatAnswer], stored and queued under the chat's lock, then sent.
   /// Refused while the chat is answering. Answers with the chat afterwards.
   Future<ChatDetail?> editAnswer(EditAnswer request) async {
+    refuseServerWrittenChat(_container, request.chatId);
     final account = AccountScope.capture(_container);
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
@@ -1981,6 +1989,7 @@ final class ChatsService {
   /// Generate Message Pair: the core's [addChatMessagePair], stored and
   /// queued like [editAnswer]. Answers with the new ids and the chat.
   Future<MessagePairAdded> addPair(AddMessagePair request) async {
+    refuseServerWrittenChat(_container, request.chatId);
     final account = AccountScope.capture(_container);
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
@@ -2103,6 +2112,7 @@ final class ChatsService {
   /// Asks the server's model for a title, as the phone's Generate Title
   /// does, and saves it unless the chat was renamed meanwhile.
   Future<GeneratedTitle> generateTitle(String chatId) async {
+    refuseServerWrittenChat(_container, chatId);
     if (_moved(chatId) case final moved?) chatId = await moved;
     if (!_titlesBeingGenerated.add(chatId)) {
       throw const RpcError(
@@ -2173,6 +2183,7 @@ final class ChatsService {
   /// step 4 leaves that window open until the next pull. 0.13.5 keeps the
   /// summary through any save.
   Future<ChatCompacted> compact(CompactChat request) async {
+    refuseServerWrittenChat(_container, request.chatId);
     final account = AccountScope.capture(_container);
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
@@ -2343,6 +2354,7 @@ final class ChatsService {
   /// does, or read, as opening it does, or as the user's own Mark as Read
   /// does ([MarkUnread.explicit]).
   Future<ChatList> markUnread(MarkUnread request) async {
+    refuseServerWrittenChat(_container, request.chatId);
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
     }
@@ -2431,6 +2443,7 @@ final class ChatsService {
   /// WebUI merges the chat's top-level keys, so sending `system` alone
   /// leaves the transcript as it was.
   Future<ChatDetail?> setSystemPrompt(ChatSystemPrompt request) async {
+    refuseServerWrittenChat(_container, request.chatId);
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
     }
@@ -2625,6 +2638,7 @@ final class ChatsService {
   }
 
   Future<ChatList> move(MoveChat request) async {
+    refuseServerWrittenChat(_container, request.chatId);
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
     }
@@ -2637,6 +2651,7 @@ final class ChatsService {
   /// ([ShareChat.publish]), or only read; and who may open it, set when
   /// [ShareChat.audience] says (the core's access grants for the chat).
   Future<ChatShare> share(ShareChat request) async {
+    refuseServerWrittenChat(_container, request.id);
     if (_moved(request.id) case final moved?) {
       request = request.copyWith(id: await moved);
     }
@@ -2801,6 +2816,7 @@ final class ChatsService {
   static const int _sharedPageSize = 60;
 
   Future<ChatShare> unshare(String id) async {
+    refuseServerWrittenChat(_container, id);
     if (_moved(id) case final moved?) id = await moved;
     try {
       await deleteConversationShareLink(_container, id);

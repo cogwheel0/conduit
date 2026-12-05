@@ -2198,10 +2198,10 @@
   "desktopSubAgent": "Podagent",
   "desktopCompactingContext": "Kompaktowanie kontekstu…",
   "desktopContextCompactionFailed": "Nie udało się skompaktować kontekstu",
-  "desktopSubAgentFinished": "Podagent zakończył",
+  "desktopSubAgentFinished": "Podagent zakończył pracę",
   "desktopSubAgentStopped": "Podagent zatrzymany",
-  "desktopSubAgentFailed": "Podagent nie powiódł się",
+  "desktopSubAgentFailed": "Podagent zakończył pracę z błędem",
   "desktopTimer": "Minutnik",
   "desktopOpenThread": "Otwórz wątek",
-  "desktopSubAgentChatReadOnly": "To czat podagenta. Tutaj otwiera się tylko do odczytu."
+  "desktopBackgroundChatReadOnly": "To czat w tle. Tutaj otwiera się tylko do odczytu."
 }

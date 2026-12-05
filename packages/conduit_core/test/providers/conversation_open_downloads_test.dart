@@ -319,15 +319,19 @@ void main() {
       );
       final container = open();
 
+      // Nothing runs after the open for this chat: it is never stored,
+      // and no pull is scheduled for it.
       final loaded = await container.read(
         loadConversationProvider('sub-1').future,
       );
-      await settle();
 
       check(loaded.internal).isTrue();
       check(loaded.messages.single.content).equals('hello');
       check(client.chatFetchStarts).deepEquals(['sub-1']);
       check(await db.chatsDao.getChat('sub-1')).isNull();
+      // What every changing call is checked against.
+      check(isServerWrittenChat(container, 'sub-1')).isTrue();
+      check(isServerWrittenChat(container, 'chat-1')).isFalse();
     });
 
     test(

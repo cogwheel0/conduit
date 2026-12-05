@@ -2203,5 +2203,5 @@
   "desktopSubAgentFailed": "サブエージェント失敗",
   "desktopTimer": "タイマー",
   "desktopOpenThread": "スレッドを開く",
-  "desktopSubAgentChatReadOnly": "これはサブエージェントのチャットです。ここでは読み取り専用で開きます。"
+  "desktopBackgroundChatReadOnly": "これはバックグラウンドのチャットです。ここでは読み取り専用で開きます。"
 }

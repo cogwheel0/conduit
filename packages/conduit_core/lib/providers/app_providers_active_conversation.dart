@@ -509,17 +509,19 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
         OpenWebUiConversationOwnershipFailureReason.changedWhileFetching,
       );
     }
-    if (!fullConversation.internal &&
-        !isReadOnlySharedConversation(
-          fullConversation,
-          ref.read(currentUserProvider2)?.id,
-        )) {
+    if (!isReadOnlySharedConversation(
+      fullConversation,
+      ref.read(currentUserProvider2)?.id,
+    )) {
       schedulePullChatNow(
         ref,
         rawConversationId,
         ownership: openWebUiOwnership,
       );
     }
+  }
+  if (fullConversation.internal) {
+    ref.read(serverWrittenChatIdsProvider.notifier).add(rawConversationId);
   }
   DebugLogger.log(
     'load-ok',

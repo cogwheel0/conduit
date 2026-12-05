@@ -2310,7 +2310,14 @@ impl ChatStore {
         // message) is drawn at the top of its reply, as its web client draws
         // it; with no reply of its own in the transcript, in its own place.
         let mut carried = Vec::new();
-        let mut carry: Option<usize> = None;
+        // The window's first message may answer one the server wrote just
+        // above it, out of view: its rows still go on that answer.
+        let mut carry: Option<usize> = hidden.checked_sub(1).filter(|&above| {
+            hidden < cut
+                && !messages[above].server_rows.is_empty()
+                && messages[hidden].role == "assistant"
+                && messages[hidden].parent_id.as_deref() == Some(messages[above].id.as_str())
+        });
         for (i, m) in messages.iter().enumerate().take(cut).skip(hidden) {
             let row = if live_at == Some(i) {
                 live_placed = true;
@@ -2328,12 +2335,18 @@ impl ChatStore {
             if let Some(from) = carry.take() {
                 match row {
                     Some(row) => carried.push((row, from)),
-                    None => rows.push(Row::Stored(from)),
+                    // Its reply has no row of its own: it is drawn itself,
+                    // when it is in the window.
+                    None if from >= hidden => rows.push(Row::Stored(from)),
+                    None => {}
                 }
             }
             let Some(row) = row else { continue };
+            // Only onto the server's reply: a user's own message under it
+            // stays theirs, and it stays in its own place.
             if !m.server_rows.is_empty()
                 && i + 1 < cut
+                && messages[i + 1].role == "assistant"
                 && messages[i + 1].parent_id.as_deref() == Some(m.id.as_str())
             {
                 carry = Some(i);
@@ -2516,17 +2529,19 @@ impl ChatStore {
     /// (shown in place of its bubble), or those of the message it replies
     /// to.
     fn server_rows(&self, row: Row) -> Vec<ServerWrittenRowDto> {
-        let from = self
-            .carried
+        let shown = match row {
+            Row::Stored(i) => self.messages().get(i),
+            _ => None,
+        };
+        // A user's message: only its own (the server's, unanswered).
+        if let Some(m) = shown.filter(|m| m.role == "user") {
+            return m.server_rows.clone();
+        }
+        // An answer: those of the message it replies to, when it carries them.
+        self.carried
             .iter()
             .find(|(carrier, _)| *carrier == row)
-            .map(|(_, from)| *from)
-            .or(match row {
-                Row::Stored(i) => Some(i),
-                _ => None,
-            });
-        from.and_then(|i| self.messages().get(i))
-            .filter(|m| m.role == "user")
+            .and_then(|(_, from)| self.messages().get(*from))
             .map(|m| m.server_rows.clone())
             .unwrap_or_default()
     }
@@ -4715,6 +4730,103 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(keys(&store, cx), vec!["q1", "a1", "s1"]);
         store.read_with(cx, |s, _| assert_eq!(carried(s, Row::Stored(2)), rows));
+    }
+
+    /// The first reply in the window answers a message the server wrote
+    /// just above it, among those not loaded into the window: it still
+    /// draws its rows, and the older messages stay out of view.
+    #[gpui_kit::test]
+    fn the_first_reply_in_the_window_draws_the_rows_of_a_report_above_it(cx: &mut TestAppContext) {
+        let (report, rows) = report_under_a1();
+        let mut messages = vec![
+            message("q1", "user", "Count the markers in the background."),
+            ChatMessageDto {
+                parent_id: Some("q1".into()),
+                ..message("a1", "assistant", "Started a sub-agent.")
+            },
+            report,
+            reply_to("r1", "s1", "Twelve markers."),
+        ];
+        for i in 0..(PAGE - 1) {
+            let (id, parent) = (format!("m{i}"), messages.last().unwrap().id.clone());
+            let role = if i % 2 == 0 { "user" } else { "assistant" };
+            messages.push(ChatMessageDto {
+                parent_id: Some(parent),
+                ..message(&id, role, "More.")
+            });
+        }
+        assert_eq!(messages.len(), PAGE + 3);
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::ChatsGet>(Ok(chat("c1", messages)));
+        let (store, _) = open(&daemon, "c1", cx);
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.rows().len(), PAGE);
+            assert_eq!(s.rows()[0], Row::Stored(3));
+            assert_eq!(s.item(Row::Stored(3)).unwrap().server_rows, rows);
+        });
+    }
+
+    /// A message the server wrote with no reply, then the user's own next
+    /// message under it: the server's rows stay in their own place, and the
+    /// user's message is drawn as theirs (its words and actions), with or
+    /// without its answer.
+    #[gpui_kit::test]
+    fn a_users_message_under_a_message_the_server_wrote_stays_theirs(cx: &mut TestAppContext) {
+        let (report, rows) = report_under_a1();
+        let mut messages = vec![
+            message("q1", "user", "Count the markers in the background."),
+            ChatMessageDto {
+                parent_id: Some("q1".into()),
+                ..message("a1", "assistant", "Started a sub-agent.")
+            },
+            report,
+            ChatMessageDto {
+                parent_id: Some("s1".into()),
+                ..message("u2", "user", "And the tide logs?")
+            },
+        ];
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::ChatsGet>(Ok(chat("c1", messages.clone())));
+        let (store, _) = open(&daemon, "c1", cx);
+        let shown = |store: &Entity<ChatStore>, cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| {
+                s.rows()
+                    .iter()
+                    .map(|row| {
+                        let item = s.item(*row).unwrap();
+                        (item.key, item.server_rows.is_empty())
+                    })
+                    .collect::<Vec<_>>()
+            })
+        };
+        let row = |key: &str, plain: bool| (key.to_string(), plain);
+        assert_eq!(
+            shown(&store, cx),
+            vec![
+                row("q1", true),
+                row("a1", true),
+                row("s1", false),
+                row("u2", true)
+            ]
+        );
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.item(Row::Stored(2)).unwrap().server_rows, rows)
+        });
+
+        messages.push(reply_to("a3", "u2", "Nine entries."));
+        daemon.returns::<methods::ChatsGet>(chat("c1", messages));
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        assert_eq!(
+            shown(&store, cx),
+            vec![
+                row("q1", true),
+                row("a1", true),
+                row("s1", false),
+                row("u2", true),
+                row("a3", true),
+            ]
+        );
     }
 
     /// The reply regenerated: the new answer's overlay, in the old one's

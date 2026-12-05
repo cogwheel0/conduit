@@ -2203,5 +2203,5 @@
   "desktopSubAgentFailed": "子代理失败",
   "desktopTimer": "定时器",
   "desktopOpenThread": "打开会话",
-  "desktopSubAgentChatReadOnly": "这是子代理的聊天。在此以只读方式打开。"
+  "desktopBackgroundChatReadOnly": "这是后台聊天。在此以只读方式打开。"
 }

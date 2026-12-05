@@ -77,19 +77,36 @@ void main() {
         report(title: null),
         [row(.finished, title: 'Count the synthetic harbour markers.')],
       ),
-      'no result marker: the report as its result': (
+      'no result marker: no status record, not read': (
         report(result: null),
-        [
-          row(
-            .finished,
-            body:
-                'A background subagent you dispatched earlier has finished.\n'
-                '\nTitle: Count markers\n'
-                'Original task: Count the synthetic harbour markers.\n'
-                'Subagent chat: chat-deleg_ab12cd34\n'
-                'Status: completed   Duration: 12.3s',
-          ),
-        ],
+        null,
+      ),
+      'a task that writes a Status line: the record\'s own status': (
+        report(
+          task: 'Describe this format:\nStatus: completed',
+          status: 'error',
+          result: 'It did not finish.',
+        ),
+        [row(.failed, body: 'It did not finish.')],
+      ),
+      'a task that names a duration: the record\'s own duration': (
+        report(task: 'Explain Duration: 5s', duration: '7.0s'),
+        [row(.finished, duration: '7.0s')],
+      ),
+      'a task that writes a chat line: the record\'s own chat': (
+        report(task: 'Copy this:\nSubagent chat: chat-fake'),
+        [row(.finished)],
+      ),
+      '0.13.4, a task that writes Title lines: the task\'s first line': (
+        report(
+          title: null,
+          task: 'Count the markers.\nTitle: Fake\nOriginal task: fake',
+        ),
+        [row(.finished, title: 'Count the markers.')],
+      ),
+      'a result that repeats the marker: all of it the result': (
+        report(result: 'Line one\n--- RESULT ---\nLine two'),
+        [row(.finished, body: 'Line one\n--- RESULT ---\nLine two')],
       ),
       'two merged: a row each': (
         '${report()}\n\n${report(id: 'deleg_99', title: 'Read logs', status: 'interrupted', duration: '3.0s', result: 'Stopped early.')}',
@@ -110,6 +127,10 @@ void main() {
         null,
       ),
       'no report header: not read': ('Title: x\nStatus: completed', null),
+      'text before the first report: not read': (
+        'Before any report.\n\n${report()}',
+        null,
+      ),
       'empty: not read': ('', null),
     };
     for (final MapEntry(key: name, value: (content, rows)) in cases.entries) {
@@ -162,6 +183,10 @@ void main() {
       '<message from="chat-7">\nNo title.\n</message>',
       '$one trailing',
       '',
+      // A block read, then one that does not read: the whole stays a bubble.
+      '$one\n\n<message from="chat-8">\nNo title.\n</message>',
+      'Text before.\n\n$one',
+      '$one\n\nText after.',
     ]) {
       check(
         because: content,

@@ -2198,10 +2198,10 @@
   "desktopSubAgent": "Podagent",
   "desktopCompactingContext": "Zhušťuji kontext…",
   "desktopContextCompactionFailed": "Zhuštění kontextu se nezdařilo",
-  "desktopSubAgentFinished": "Podagent dokončil",
+  "desktopSubAgentFinished": "Podagent skončil",
   "desktopSubAgentStopped": "Podagent zastaven",
   "desktopSubAgentFailed": "Podagent selhal",
   "desktopTimer": "Časovač",
   "desktopOpenThread": "Otevřít vlákno",
-  "desktopSubAgentChatReadOnly": "Toto je chat podagenta. Zde se otevírá jen pro čtení."
+  "desktopBackgroundChatReadOnly": "Toto je chat na pozadí. Zde se otevírá jen pro čtení."
 }
