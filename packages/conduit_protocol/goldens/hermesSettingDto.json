@@ -1,0 +1,8 @@
+{
+  "key": "checkpoints.enabled",
+  "value": {
+    "flag": true,
+    "unreadable": false
+  },
+  "choices": []
+}

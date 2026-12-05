@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.102.0",
+  "protocolVersion": "1.104.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -17,7 +17,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.102.0",
+  "protocolVersion": "1.104.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -3917,6 +3917,103 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "mode": "manual",
   "connection": "0a1b2c3d:2"
+}''',
+
+  'hermesSettingsDto': r'''
+{
+  "available": true,
+  "settings": [
+    {
+      "key": "timezone",
+      "value": {
+        "text": "Europe/Lisbon",
+        "unreadable": false
+      },
+      "choices": [
+        "",
+        "Asia/Tokyo",
+        "Europe/Lisbon"
+      ]
+    },
+    {
+      "key": "approvals.timeout",
+      "value": {
+        "unreadable": true
+      },
+      "choices": []
+    },
+    {
+      "key": "command_allowlist",
+      "value": {
+        "items": [
+          "ls",
+          "git status"
+        ],
+        "unreadable": false
+      },
+      "choices": []
+    }
+  ]
+}''',
+
+  'hermesSettingsUnavailable': r'''
+{
+  "available": false,
+  "settings": []
+}''',
+
+  'hermesSettingDto': r'''
+{
+  "key": "checkpoints.enabled",
+  "value": {
+    "flag": true,
+    "unreadable": false
+  },
+  "choices": []
+}''',
+
+  'hermesSettingValueDto': r'''
+{
+  "number": 300,
+  "unreadable": false
+}''',
+
+  'hermesSettingSet': r'''
+{
+  "key": "approvals.mode",
+  "value": {
+    "text": "off",
+    "unreadable": false
+  },
+  "seen": {
+    "text": "smart",
+    "unreadable": false
+  },
+  "connection": "0a1b2c3d:2"
+}''',
+
+  'hermesSettingChange': r'''
+{
+  "outcome": "refused",
+  "reason": "notStored",
+  "setting": {
+    "key": "approvals.mode",
+    "value": {
+      "text": "smart",
+      "unreadable": false
+    },
+    "choices": [
+      "manual",
+      "smart",
+      "off"
+    ]
+  }
+}''',
+
+  'hermesSettingChangeUnverified': r'''
+{
+  "outcome": "unknown",
+  "reason": "unverified"
 }''',
 
   'hermesJobDtoScheduled': r'''

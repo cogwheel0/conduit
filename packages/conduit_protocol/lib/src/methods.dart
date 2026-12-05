@@ -1350,6 +1350,11 @@ abstract final class ConduitMethods {
   static const String hermesApprovalModeGet = 'hermes.approvalMode.get';
   static const String hermesApprovalModeSet = 'hermes.approvalMode.set';
 
+  /// The gateway's own Chat, Safety and Archiving settings (a Desktop
+  /// Gateway's `config.yaml`), read and changed one at a time.
+  static const String hermesGatewaySettingsGet = 'hermes.gatewaySettings.get';
+  static const String hermesGatewaySettingsSet = 'hermes.gatewaySettings.set';
+
   /// The sessions a scheduled agent's runs wrote, newest first (a Desktop
   /// Gateway's).
   static const String hermesJobsRuns = 'hermes.jobs.runs';
