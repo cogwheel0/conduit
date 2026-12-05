@@ -204,6 +204,20 @@ void main() {
       check(failed.hasApiKey).isTrue();
     }
 
+    // A server older than two-step verification answers its route with the
+    // web app's page: no row, and the status is not asked for. Its first
+    // release reads it.
+    owui.answer('GET', _mfaStatus, 200, '<html>Open WebUI</html>');
+    for (final (version, asked) in [('0.11.4', false), ('0.12.0', true)]) {
+      about = ServerAboutInfo(name: 'Open WebUI', version: version);
+      container.invalidate(serverAboutInfoProvider);
+      owui.asked.clear();
+      final older = await profile.security();
+      check(owui.asked.contains('GET $_mfaStatus')).equals(asked);
+      check(older.twoStepUnread).equals(asked);
+      check(older.hasApiKey).isTrue();
+    }
+
     owui.answer('GET', _mfaStatus, 401, {'detail': 'x'});
     owui.answer('GET', '/api/v1/auths/', 401, {'detail': 'x'});
     await refused(profile.security(), ConduitErrorCodes.sessionExpired);
