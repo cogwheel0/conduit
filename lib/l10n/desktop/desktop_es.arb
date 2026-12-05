@@ -2232,5 +2232,9 @@
   "desktopAdminUnreachable": "No se pudo conectar con {server}.",
   "desktopAdminChangeRefused": "El servidor no aceptó este cambio.",
   "desktopAdminSortedAscending": "Orden ascendente",
-  "desktopAdminSortedDescending": "Orden descendente"
+  "desktopAdminSortedDescending": "Orden descendente",
+  "desktopSubAgentFinished": "Subagente terminado",
+  "desktopSubAgentStopped": "Subagente detenido",
+  "desktopSubAgentFailed": "Subagente con error",
+  "desktopTimer": "Temporizador"
 }

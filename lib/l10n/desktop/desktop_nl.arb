@@ -2232,5 +2232,9 @@
   "desktopAdminUnreachable": "Kan {server} niet bereiken.",
   "desktopAdminChangeRefused": "De server heeft deze wijziging niet geaccepteerd.",
   "desktopAdminSortedAscending": "Oplopend gesorteerd",
-  "desktopAdminSortedDescending": "Aflopend gesorteerd"
+  "desktopAdminSortedDescending": "Aflopend gesorteerd",
+  "desktopSubAgentFinished": "Subagent klaar",
+  "desktopSubAgentStopped": "Subagent gestopt",
+  "desktopSubAgentFailed": "Subagent mislukt",
+  "desktopTimer": "Timer"
 }

@@ -7608,5 +7608,13 @@
   "desktopAdminSortedAscending": "Sorted ascending",
   "@desktopAdminSortedAscending": {"description": "Admin Panel › Users: what VoiceOver says about the column header the table is sorted by, when it is sorted from A to Z or oldest first."},
   "desktopAdminSortedDescending": "Sorted descending",
-  "@desktopAdminSortedDescending": {"description": "Admin Panel › Users: what VoiceOver says about the column header the table is sorted by, when it is sorted from Z to A or newest first."}
+  "@desktopAdminSortedDescending": {"description": "Admin Panel › Users: what VoiceOver says about the column header the table is sorted by, when it is sorted from Z to A or newest first."},
+  "desktopSubAgentFinished": "Sub-agent finished",
+  "@desktopSubAgentFinished": {"description": "A line in a chat: a background sub-agent's report that its run finished, followed by its title (Open WebUI)."},
+  "desktopSubAgentStopped": "Sub-agent stopped",
+  "@desktopSubAgentStopped": {"description": "A line in a chat: a background sub-agent's report that its run was stopped before it finished, followed by its title (Open WebUI)."},
+  "desktopSubAgentFailed": "Sub-agent failed",
+  "@desktopSubAgentFailed": {"description": "A line in a chat: a background sub-agent's report that its run failed, followed by its title (Open WebUI)."},
+  "desktopTimer": "Timer",
+  "@desktopTimer": {"description": "A line in a chat: a timer the model set has fired, followed by the prompt it was set with (Open WebUI)."}
 }

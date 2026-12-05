@@ -2232,5 +2232,9 @@
   "desktopAdminUnreachable": "Nie udało się połączyć z {server}.",
   "desktopAdminChangeRefused": "Serwer nie przyjął tej zmiany.",
   "desktopAdminSortedAscending": "Sortowanie rosnące",
-  "desktopAdminSortedDescending": "Sortowanie malejące"
+  "desktopAdminSortedDescending": "Sortowanie malejące",
+  "desktopSubAgentFinished": "Podagent zakończył pracę",
+  "desktopSubAgentStopped": "Podagent zatrzymany",
+  "desktopSubAgentFailed": "Podagent zakończył pracę z błędem",
+  "desktopTimer": "Minutnik"
 }

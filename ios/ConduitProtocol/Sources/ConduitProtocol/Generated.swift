@@ -10779,6 +10779,13 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
   /// compacted here, and requests send the summary in their place. Plain
   /// text written by the model; null where the chat was not compacted.
   public var contextSummary: String?
+  /// Set on a message Open WebUI's server wrote into the chat itself (a
+  /// background sub-agent's report, a timer that fired, a message another
+  /// chat sent): what hosts draw in place of the user's bubble, one row
+  /// each, at the top of the reply under it (the message whose [parentId]
+  /// is this one), or where the bubble was while it has none. Hosts offer
+  /// no action on such a message. Empty for every other message.
+  public var serverRows: [ServerWrittenRowDto]
 
   public init(
     id: String,
@@ -10805,7 +10812,8 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     siblingIds: [String] = [],
     queued: QueuedCompletionDto? = nil,
     held: Bool = false,
-    contextSummary: String? = nil
+    contextSummary: String? = nil,
+    serverRows: [ServerWrittenRowDto] = []
   ) {
     self.id = id
     self.role = role
@@ -10832,6 +10840,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.queued = queued
     self.held = held
     self.contextSummary = contextSummary
+    self.serverRows = serverRows
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -10860,6 +10869,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     case queued
     case held
     case contextSummary
+    case serverRows
   }
 
   public init(from decoder: Decoder) throws {
@@ -10889,6 +10899,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.queued = try container.decodeIfPresent(QueuedCompletionDto.self, forKey: .queued)
     self.held = try container.decodeIfPresent(Bool.self, forKey: .held) ?? false
     self.contextSummary = try container.decodeIfPresent(String.self, forKey: .contextSummary)
+    self.serverRows = try container.decodeIfPresent([ServerWrittenRowDto].self, forKey: .serverRows) ?? []
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -10918,6 +10929,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.queued, forKey: .queued)
     try container.encode(self.held, forKey: .held)
     try container.encodeIfPresent(self.contextSummary, forKey: .contextSummary)
+    try container.encode(self.serverRows, forKey: .serverRows)
   }
 }
 
@@ -11767,6 +11779,9 @@ public struct ChatTreeNode: Codable, Equatable, Sendable {
   public var preview: String
   public var timestampMs: Int
   public var model: String?
+  /// A message Open WebUI's server wrote ([ChatMessageDto.serverRows]):
+  /// hosts name it by its rows, not as the user's.
+  public var serverRows: [ServerWrittenRowDto]
 
   public init(
     id: String,
@@ -11774,7 +11789,8 @@ public struct ChatTreeNode: Codable, Equatable, Sendable {
     role: String,
     preview: String,
     timestampMs: Int,
-    model: String? = nil
+    model: String? = nil,
+    serverRows: [ServerWrittenRowDto] = []
   ) {
     self.id = id
     self.parentId = parentId
@@ -11782,6 +11798,7 @@ public struct ChatTreeNode: Codable, Equatable, Sendable {
     self.preview = preview
     self.timestampMs = timestampMs
     self.model = model
+    self.serverRows = serverRows
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -11791,6 +11808,7 @@ public struct ChatTreeNode: Codable, Equatable, Sendable {
     case preview
     case timestampMs
     case model
+    case serverRows
   }
 
   public init(from decoder: Decoder) throws {
@@ -11801,6 +11819,7 @@ public struct ChatTreeNode: Codable, Equatable, Sendable {
     self.preview = try container.decode(String.self, forKey: .preview)
     self.timestampMs = try container.decode(Int.self, forKey: .timestampMs)
     self.model = try container.decodeIfPresent(String.self, forKey: .model)
+    self.serverRows = try container.decodeIfPresent([ServerWrittenRowDto].self, forKey: .serverRows) ?? []
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -11811,6 +11830,142 @@ public struct ChatTreeNode: Codable, Equatable, Sendable {
     try container.encode(self.preview, forKey: .preview)
     try container.encode(self.timestampMs, forKey: .timestampMs)
     try container.encodeIfPresent(self.model, forKey: .model)
+    try container.encode(self.serverRows, forKey: .serverRows)
+  }
+}
+
+/// What kind of message Open WebUI's server wrote.
+public enum ServerWrittenKind: Codable, Hashable, Sendable {
+  /// A background sub-agent's report.
+  case subagent
+  /// A timer that fired: its prompt.
+  case timer
+  /// A message another chat sent.
+  case message
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "subagent": self = .subagent
+    case "timer": self = .timer
+    case "message": self = .message
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .subagent: return "subagent"
+    case .timer: return "timer"
+    case .message: return "message"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// How a sub-agent's run ended, by its report: hosts say "Sub-agent
+/// finished", "Sub-agent stopped" or "Sub-agent failed".
+public enum SubAgentOutcome: Codable, Hashable, Sendable {
+  case finished
+  case stopped
+  case failed
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "finished": self = .finished
+    case "stopped": self = .stopped
+    case "failed": self = .failed
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .finished: return "finished"
+    case .stopped: return "stopped"
+    case .failed: return "failed"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// One row of a message Open WebUI's server wrote: one report, timer or
+/// message (a message the server merged from several holds a row each).
+public struct ServerWrittenRowDto: Codable, Equatable, Sendable {
+  public var kind: ServerWrittenKind
+  /// `subagent`: how its run ended.
+  public var outcome: SubAgentOutcome?
+  /// `subagent`: its title, else its task. `message`: the title of the
+  /// chat it came from. Empty for a timer. Plain text.
+  public var title: String
+  /// `subagent`: how long it ran, as the report writes it (`12.3s`).
+  public var duration: String
+  /// What opens under the row: `subagent`, `message`: markdown, drawn as
+  /// the web client draws it (`allowHtml={false}`): raw HTML as text, its
+  /// images as any answer's; `timer`: its prompt, plain text.
+  public var body: String
+
+  public init(
+    kind: ServerWrittenKind,
+    outcome: SubAgentOutcome? = nil,
+    title: String = "",
+    duration: String = "",
+    body: String = ""
+  ) {
+    self.kind = kind
+    self.outcome = outcome
+    self.title = title
+    self.duration = duration
+    self.body = body
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+    case outcome
+    case title
+    case duration
+    case body
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try container.decode(ServerWrittenKind.self, forKey: .kind)
+    self.outcome = try container.decodeIfPresent(SubAgentOutcome.self, forKey: .outcome)
+    self.title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
+    self.duration = try container.decodeIfPresent(String.self, forKey: .duration) ?? ""
+    self.body = try container.decodeIfPresent(String.self, forKey: .body) ?? ""
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encodeIfPresent(self.outcome, forKey: .outcome)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.duration, forKey: .duration)
+    try container.encode(self.body, forKey: .body)
   }
 }
 
@@ -47414,6 +47569,7 @@ public enum Conformance {
     "ServerRef",
     "ServerStatus",
     "ServerSummary",
+    "ServerWrittenRowDto",
     "ServersChanged",
     "SetChatFlag",
     "SetFastTier",
@@ -48147,6 +48303,7 @@ public enum Conformance {
     case "ServerRef": return try json.roundTrip(ServerRef.self)
     case "ServerStatus": return try json.roundTrip(ServerStatus.self)
     case "ServerSummary": return try json.roundTrip(ServerSummary.self)
+    case "ServerWrittenRowDto": return try json.roundTrip(ServerWrittenRowDto.self)
     case "ServersChanged": return try json.roundTrip(ServersChanged.self)
     case "SetChatFlag": return try json.roundTrip(SetChatFlag.self)
     case "SetFastTier": return try json.roundTrip(SetFastTier.self)

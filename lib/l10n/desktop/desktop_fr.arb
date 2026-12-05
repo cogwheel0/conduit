@@ -2232,5 +2232,9 @@
   "desktopAdminUnreachable": "Impossible de joindre {server}.",
   "desktopAdminChangeRefused": "Le serveur n’a pas accepté cette modification.",
   "desktopAdminSortedAscending": "Tri croissant",
-  "desktopAdminSortedDescending": "Tri décroissant"
+  "desktopAdminSortedDescending": "Tri décroissant",
+  "desktopSubAgentFinished": "Sous-agent terminé",
+  "desktopSubAgentStopped": "Sous-agent arrêté",
+  "desktopSubAgentFailed": "Échec du sous-agent",
+  "desktopTimer": "Minuteur"
 }

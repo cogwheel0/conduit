@@ -2232,5 +2232,9 @@
   "desktopAdminUnreachable": "{server}에 연결할 수 없습니다.",
   "desktopAdminChangeRefused": "서버가 이 변경을 받아들이지 않았습니다.",
   "desktopAdminSortedAscending": "오름차순 정렬됨",
-  "desktopAdminSortedDescending": "내림차순 정렬됨"
+  "desktopAdminSortedDescending": "내림차순 정렬됨",
+  "desktopSubAgentFinished": "하위 에이전트 완료",
+  "desktopSubAgentStopped": "하위 에이전트 중지됨",
+  "desktopSubAgentFailed": "하위 에이전트 실패",
+  "desktopTimer": "타이머"
 }

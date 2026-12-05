@@ -2232,5 +2232,9 @@
   "desktopAdminUnreachable": "無法連線到 {server}。",
   "desktopAdminChangeRefused": "伺服器未接受此變更。",
   "desktopAdminSortedAscending": "已遞增排序",
-  "desktopAdminSortedDescending": "已遞減排序"
+  "desktopAdminSortedDescending": "已遞減排序",
+  "desktopSubAgentFinished": "子代理已完成",
+  "desktopSubAgentStopped": "子代理已停止",
+  "desktopSubAgentFailed": "子代理失敗",
+  "desktopTimer": "計時器"
 }

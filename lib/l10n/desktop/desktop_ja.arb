@@ -2232,5 +2232,9 @@
   "desktopAdminUnreachable": "{server} に接続できませんでした。",
   "desktopAdminChangeRefused": "サーバーはこの変更を受け付けませんでした。",
   "desktopAdminSortedAscending": "昇順で並べ替え済み",
-  "desktopAdminSortedDescending": "降順で並べ替え済み"
+  "desktopAdminSortedDescending": "降順で並べ替え済み",
+  "desktopSubAgentFinished": "サブエージェント完了",
+  "desktopSubAgentStopped": "サブエージェント停止",
+  "desktopSubAgentFailed": "サブエージェント失敗",
+  "desktopTimer": "タイマー"
 }

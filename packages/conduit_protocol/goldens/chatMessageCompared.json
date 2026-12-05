@@ -60,5 +60,6 @@
     "msg-a1",
     "msg-b1"
   ],
-  "held": false
+  "held": false,
+  "serverRows": []
 }

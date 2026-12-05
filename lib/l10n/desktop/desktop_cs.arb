@@ -2232,5 +2232,9 @@
   "desktopAdminUnreachable": "Nepodařilo se spojit s {server}.",
   "desktopAdminChangeRefused": "Server tuto změnu nepřijal.",
   "desktopAdminSortedAscending": "Seřazeno vzestupně",
-  "desktopAdminSortedDescending": "Seřazeno sestupně"
+  "desktopAdminSortedDescending": "Seřazeno sestupně",
+  "desktopSubAgentFinished": "Podagent skončil",
+  "desktopSubAgentStopped": "Podagent zastaven",
+  "desktopSubAgentFailed": "Podagent selhal",
+  "desktopTimer": "Časovač"
 }

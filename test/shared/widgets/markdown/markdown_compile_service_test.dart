@@ -671,6 +671,21 @@ void main() {
       expect(detailsBlock.toolCallData, toolCallData);
     });
 
+    test('names a tool call by its title as written, quotes and all', () {
+      // As the core writes a sub-agent's title into the attribute.
+      final document = compilePreparedMarkdownSync(
+        [
+          '<details type="tool_calls" done="true" '
+              'name="Read &quot;the&quot; log &amp; notes" name_is_title="true" '
+              'arguments="{}" result="&quot;done&quot;">',
+          '</details>',
+        ].join('\n'),
+      );
+
+      final details = document.nodes.first as CompiledMarkdownElement;
+      expect(details.detailsData!.name, 'Read "the" log & notes');
+    });
+
     test('keeps Open WebUI file paths among tool call images', () {
       final document = compilePreparedMarkdownSync(
         [

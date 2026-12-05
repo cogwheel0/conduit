@@ -2232,5 +2232,9 @@
   "desktopAdminUnreachable": "Не удалось связаться с {server}.",
   "desktopAdminChangeRefused": "Сервер не принял это изменение.",
   "desktopAdminSortedAscending": "Сортировка по возрастанию",
-  "desktopAdminSortedDescending": "Сортировка по убыванию"
+  "desktopAdminSortedDescending": "Сортировка по убыванию",
+  "desktopSubAgentFinished": "Субагент завершил работу",
+  "desktopSubAgentStopped": "Субагент остановлен",
+  "desktopSubAgentFailed": "Сбой субагента",
+  "desktopTimer": "Таймер"
 }

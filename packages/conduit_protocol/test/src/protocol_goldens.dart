@@ -5803,7 +5803,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "role": "assistant",
   "preview": "Oldest first.",
   "timestampMs": 1758412800000,
-  "model": "gpt-4o"
+  "model": "gpt-4o",
+  "serverRows": []
 }''',
 
   'chatTree': r'''
@@ -5814,7 +5815,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "id": "msg-1",
       "role": "user",
       "preview": "Hi",
-      "timestampMs": 1
+      "timestampMs": 1,
+      "serverRows": []
     }
   ],
   "currentId": "msg-1"
@@ -6141,6 +6143,49 @@ const Map<String, String> protocolGoldens = <String, String>{
   "foldersEnabled": true
 }''',
 
+  'chatMessageServerWritten': r'''
+{
+  "id": "msg-s1",
+  "role": "user",
+  "content": "[ASYNC SUBAGENT COMPLETE - deleg_ab12cd34]",
+  "timestampMs": 1758412800000,
+  "streaming": false,
+  "versions": [],
+  "sources": [],
+  "files": [],
+  "blocks": [],
+  "artifacts": [],
+  "parentId": "msg-a1",
+  "retryWithoutEffort": false,
+  "comparison": [],
+  "mergeableIds": [],
+  "siblingIds": [],
+  "held": false,
+  "serverRows": [
+    {
+      "kind": "subagent",
+      "outcome": "finished",
+      "title": "Count markers",
+      "duration": "12.3s",
+      "body": "There are 12 markers."
+    },
+    {
+      "kind": "timer",
+      "title": "",
+      "duration": "",
+      "body": "Check the tide gauge."
+    }
+  ]
+}''',
+
+  'serverWrittenRowDto': r'''
+{
+  "kind": "message",
+  "title": "Tide planning",
+  "duration": "",
+  "body": "The ferry leaves at nine."
+}''',
+
   'chatMessage': r'''
 {
   "id": "msg-1",
@@ -6191,7 +6236,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "parentGone": false
   },
   "held": false,
-  "contextSummary": "The crew agreed on the north berth."
+  "contextSummary": "The crew agreed on the north berth.",
+  "serverRows": []
 }''',
 
   'chatDetail': r'''
@@ -6235,7 +6281,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "comparison": [],
       "mergeableIds": [],
       "siblingIds": [],
-      "held": false
+      "held": false,
+      "serverRows": []
     }
   ],
   "readOnly": true,
@@ -8528,7 +8575,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "msg-a1",
     "msg-b1"
   ],
-  "held": false
+  "held": false,
+  "serverRows": []
 }''',
 
   'chatMessageVersionFailed': r'''
