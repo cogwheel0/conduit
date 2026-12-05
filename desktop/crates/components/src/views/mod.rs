@@ -18,3 +18,4 @@ pub mod settings;
 pub mod shell;
 pub mod shortcut_field;
 pub mod sidebar;
+pub mod table;
