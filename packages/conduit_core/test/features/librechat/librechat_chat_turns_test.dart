@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart'
+    show ChatStorageIdentity, ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -11,6 +13,7 @@ import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
     show resendEditedUserMessage;
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_answering_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
@@ -29,6 +32,7 @@ import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show accountChangeStopRepliesProvider;
+import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
@@ -231,6 +235,16 @@ final class _ScriptedChat {
   }
 }
 
+/// Whether the device is online, as the test says.
+final _online = NotifierProvider<_Online, bool>(_Online.new);
+
+final class _Online extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void set(bool online) => state = online;
+}
+
 /// The app going to the background and coming back, as the test says.
 final class _Lifecycle implements AppLifecyclePort {
   final StreamController<AppLifecyclePhase> _changes =
@@ -288,6 +302,7 @@ void main() {
   late AppDatabase directDb;
   late ProviderContainer container;
   late List<Duration> sleeps;
+  late List<(Duration, Completer<void>)> pollWaits;
   var stopFallback = const Duration(seconds: 8);
 
   setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
@@ -303,6 +318,7 @@ void main() {
     fake = FakeLibreChatServer()..addUser();
     chat = _ScriptedChat(fake);
     sleeps = <Duration>[];
+    pollWaits = <(Duration, Completer<void>)>[];
     libreChatDb = AppDatabase(NativeDatabase.memory());
     owuiDb = AppDatabase(NativeDatabase.memory());
     directDb = AppDatabase(NativeDatabase.memory());
@@ -317,7 +333,7 @@ void main() {
           return session is LibreChatSignedInState ? libreChatDb : null;
         }),
         directLocalDatabaseProvider.overrideWithValue(directDb),
-        isOnlineProvider.overrideWithValue(true),
+        isOnlineProvider.overrideWith((ref) => ref.watch(_online)),
         activeConversationProvider.overrideWith(_ActiveConversation.new),
         isAuthenticatedProvider2.overrideWithValue(false),
         reviewerModeProvider.overrideWithValue(false),
@@ -331,6 +347,11 @@ void main() {
           sleeps.add(delay);
         }),
         libreChatStopFallbackProvider.overrideWith((ref) => stopFallback),
+        libreChatAnsweringPollSleepProvider.overrideWithValue((delay) {
+          final wait = Completer<void>();
+          pollWaits.add((delay, wait));
+          return wait.future;
+        }),
         appLifecycleProvider.overrideWithValue(lifecycle),
       ],
     );
@@ -373,6 +394,10 @@ void main() {
   String shown() =>
       container.read(streamingContentProvider) ?? visible().last.content;
   Conversation? active() => container.read(activeConversationProvider);
+  bool listedAnswering(Conversation chat) =>
+      conversationIsAmong(chat, container.read(answeringChatIdsProvider));
+  bool listedAwaiting(Conversation chat) =>
+      conversationIsAmong(chat, container.read(awaitingApprovalChatIdsProvider));
 
   /// Sends [text] as a new chat's first turn, answered with [answer] and
   /// saved on the server.
@@ -484,6 +509,19 @@ void main() {
     check(visible().last.metadata?['transport']).equals(kLibreChatTransport);
     check(container.read(libreChatActiveGenerationsProvider))
         .contains('conv-new');
+    final row = active()!;
+    check(listedAnswering(row)).isTrue();
+    // An Open WebUI chat that happens to share the id is another chat.
+    check(
+      listedAnswering(
+        Conversation(
+          id: 'conv-new',
+          title: 'Elsewhere',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        ),
+      ),
+    ).isFalse();
 
     fake.addConversation(
       'conv-new',
@@ -499,6 +537,7 @@ void main() {
     await _until(() => !visible().last.isStreaming);
     check(visible().last.content).equals('Hello world');
     check(container.read(libreChatActiveGenerationsProvider)).isEmpty();
+    check(listedAnswering(row)).isFalse();
 
     // The pull stores the server's rows, which the chat adopts in place.
     var stored = <String>[];
@@ -1929,6 +1968,9 @@ void main() {
       final replyId = visible().last.id;
       final action = libreChatPendingActionFor(container, replyId)!;
       check(action.toolRequests.single.name).equals('echo_mcp_everything');
+      final row = active()!;
+      check(listedAwaiting(row)).isTrue();
+      check(listedAnswering(row)).isTrue();
 
       await resolveLibreChatPendingAction(
         container,
@@ -1952,6 +1994,8 @@ void main() {
         visible().last.metadata?.containsKey(kLibreChatPendingActionKey),
       ).equals(false);
       check(libreChatPendingActionFor(container, replyId)).isNull();
+      check(listedAwaiting(row)).isFalse();
+      check(listedAnswering(row)).isTrue();
 
       // Paused again, then stopped. Until the server lets the run go (its
       // abort held), the pause is gone, and an answer is refused and sent
@@ -1990,11 +2034,13 @@ void main() {
       });
       await pausedAgain.future;
       check(libreChatPendingActionFor(container, replyId)).isNotNull();
+      check(listedAwaiting(row)).isTrue();
       chat.abortHold = Completer<void>();
       final aborted = chat.nextAbort;
       container.read(stopGenerationProvider)();
       await aborted;
       check(libreChatPendingActionFor(container, replyId)).isNull();
+      check(listedAwaiting(row)).isFalse();
       // The reply no longer carries it, so no card (the phone's overlay
       // included) offers it.
       check(
@@ -2014,6 +2060,7 @@ void main() {
       check(resumes).length.equals(1);
       chat.abortHold!.complete();
       await send;
+      await _until(() => !listedAnswering(row));
     });
 
     test('a second answer to a pause while the first goes out joins it',
@@ -2334,6 +2381,174 @@ void main() {
         'mcp': ['a', 'b'],
       });
       check(isLibreChatToolId('owui-tool')).isFalse();
+    });
+  });
+
+  group('the chats the server lists as answering', () {
+    late List<String> listed;
+    late int asks;
+    Completer<void>? askHold;
+    var askFails = false;
+
+    setUp(() {
+      listed = <String>[];
+      asks = 0;
+      askHold = null;
+      askFails = false;
+      fake.on('GET', '/api/agents/chat/active', (request, match) async {
+        asks++;
+        await askHold?.future;
+        if (askFails) {
+          return FakeLibreChatResponse.json({
+            'message': 'Unavailable',
+          }, statusCode: 503);
+        }
+        return FakeLibreChatResponse.json({'activeJobIds': [...listed]});
+      });
+    });
+
+    bool answering(String id) => container
+        .read(answeringChatIdsProvider)
+        .contains(
+          ChatStorageIdentity(
+            rawId: id,
+            storage: ChatStorageKind.libreChat,
+          ).scopedId,
+        );
+
+    /// Starts asking, as the phone's startup does.
+    void poll() =>
+        container.listen<void>(libreChatServerAnsweringPollProvider, (_, _) {});
+
+    /// Ends the wait after the last ask, so the next one goes out.
+    Future<void> nextAsk() async {
+      final before = asks;
+      pollWaits.last.$2.complete();
+      await _until(() => asks > before);
+    }
+
+    test('a chat the server lists spins until an ask leaves it out', () async {
+      listed = ['conv-elsewhere'];
+      poll();
+      await _until(() => answering('conv-elsewhere'));
+      check(pollWaits.single.$1).equals(kLibreChatAnsweringPollWhileListed);
+
+      listed = [];
+      await nextAsk();
+      await _until(() => !answering('conv-elsewhere'));
+      await _until(() => pollWaits.length == 2);
+      check(pollWaits.last.$1).equals(kLibreChatAnsweringPollIdle);
+    });
+
+    test('a reply run here shows without an ask, and an answer asked before '
+        'it ended does not bring it back', () async {
+      poll();
+      await _until(() => pollWaits.length == 1);
+
+      final send = sendMessageWithContainer(container, 'Write a lot', null);
+      await _until(() => chat.streams.isNotEmpty);
+      chat
+        ..created('u-srv', 'Write a lot')
+        ..text('a-srv', 'Once');
+      await generating('conv-new');
+      check(answering('conv-new')).isTrue();
+      check(asks).equals(1);
+
+      // An ask goes out while the reply runs; its answer lands after the
+      // reply ended here.
+      listed = ['conv-new'];
+      askHold = Completer<void>();
+      await nextAsk();
+      fake.addConversation(
+        'conv-new',
+        title: 'Long',
+        messageList: [
+          _message('u-srv', 'Write a lot', user: true),
+          _message('a-srv', 'Once more', user: false, parent: 'u-srv'),
+        ],
+      );
+      chat.finish('a-srv', 'Once more');
+      await send;
+      await _until(
+        () => container.read(libreChatActiveGenerationsProvider).isEmpty,
+      );
+      askHold!.complete();
+      await _until(() => pollWaits.length == 2);
+      check(answering('conv-new')).isFalse();
+    });
+
+    test('a failed ask, going offline and going to the background each '
+        'empty the list until asking can resume', () async {
+      listed = ['conv-elsewhere'];
+      poll();
+      await _until(() => answering('conv-elsewhere'));
+
+      askFails = true;
+      await nextAsk();
+      await _until(() => !answering('conv-elsewhere'));
+      await _until(() => pollWaits.length == 2);
+      check(pollWaits.last.$1).equals(kLibreChatAnsweringPollIdle);
+      askFails = false;
+      await nextAsk();
+      await _until(() => answering('conv-elsewhere'));
+
+      container.read(_online.notifier).set(false);
+      await pumpEventQueue();
+      check(answering('conv-elsewhere')).isFalse();
+      final offlineAsks = asks;
+      // The wait from before ends; nothing is asked while offline.
+      pollWaits.last.$2.complete();
+      await pumpEventQueue();
+      check(asks).equals(offlineAsks);
+      container.read(_online.notifier).set(true);
+      await _until(() => answering('conv-elsewhere'));
+      check(asks).equals(offlineAsks + 1);
+
+      lifecycle.emit(AppLifecyclePhase.paused);
+      await pumpEventQueue();
+      check(answering('conv-elsewhere')).isFalse();
+      final pausedAsks = asks;
+      lifecycle.emit(AppLifecyclePhase.resumed);
+      await _until(() => answering('conv-elsewhere'));
+      check(asks).equals(pausedAsks + 1);
+    });
+
+    test('switching account and signing out empty the list', () async {
+      listed = ['conv-elsewhere'];
+      poll();
+      await _until(() => answering('conv-elsewhere'));
+
+      // Another account: the list waits for its own answer.
+      askHold = Completer<void>();
+      final before = asks;
+      const copy = LibreChatServer(baseUrl: 'https://copy.example.com');
+      final auth = LibreChatAuthService(copy, adapter: fake);
+      final signedIn = await auth.signIn(
+        email: 'dev@example.com',
+        password: 'devpassword',
+      ) as LibreChatSignedIn;
+      auth.close();
+      await container
+          .read(libreChatAccountsProvider)
+          .saveSignedIn(server: copy, session: signedIn.session);
+      await container.read(libreChatSessionProvider.future);
+      await _until(() => asks > before);
+      check(answering('conv-elsewhere')).isFalse();
+      askHold!.complete();
+      await _until(() => answering('conv-elsewhere'));
+
+      for (final account in [
+        ...(await container.read(libreChatRegistryProvider.future)).accounts,
+      ]) {
+        await container.read(libreChatAccountsProvider).signOut(account.id);
+      }
+      await pumpEventQueue();
+      check(container.read(activeLibreChatAccountProvider)).isNull();
+      check(answering('conv-elsewhere')).isFalse();
+      final signedOut = asks;
+      pollWaits.last.$2.complete();
+      await pumpEventQueue();
+      check(asks).equals(signedOut);
     });
   });
 }

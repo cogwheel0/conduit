@@ -22,6 +22,7 @@ import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
@@ -465,6 +466,30 @@ void main() {
     check(announced).isEmpty();
   });
 
+  test('a Hermes turn in an Open WebUI chat shows that chat answering until '
+      'it ends', () async {
+    final service = _ScriptedHermesApi(null);
+    final container = _container(service);
+    addTearDown(container.dispose);
+
+    var answeringWhileRunning = false;
+    await _runTurn(
+      container,
+      inOpenWebUiChat: true,
+      whileRunning: (registry) async {
+        await service.started.future;
+        answeringWhileRunning = conversationIsAmong(
+          container.read(activeConversationProvider)!,
+          container.read(answeringChatIdsProvider),
+        );
+        await Future.wait(registry.cancelAll());
+      },
+    );
+
+    check(answeringWhileRunning).isTrue();
+    check(container.read(answeringChatIdsProvider)).isEmpty();
+  });
+
   test('a failed turn is announced as failed', () async {
     final container = _container(
       _ScriptedHermesApi(const <HermesRunEvent>[
@@ -491,6 +516,8 @@ void main() {
       container,
       whileRunning: (registry) async {
         await service.started.future;
+        // A Hermes session's own chat is listed in the Hermes tab.
+        check(container.read(answeringHereChatsProvider)).isEmpty();
         await Future<void>.delayed(Duration.zero);
         await Future.wait(registry.cancelAll());
       },
