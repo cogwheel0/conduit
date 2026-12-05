@@ -143,9 +143,11 @@ bool openWebUiUserVariablesUnchanged(
         MapEntry(row.name.trim(), row.value),
   ];
   if (payload.length != before.length) return false;
+  // The server keeps CRLF as LF.
+  String kept(String value) => value.replaceAll('\r\n', '\n');
   for (var i = 0; i < payload.length; i++) {
     if (payload[i].key != before[i].key ||
-        payload[i].value != before[i].value) {
+        kept(payload[i].value) != kept(before[i].value)) {
       return false;
     }
   }

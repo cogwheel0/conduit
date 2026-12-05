@@ -2,59 +2,74 @@ import 'dart:async';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'system_service.dart';
 
 /// Tells the signed-in Open WebUI account's server this computer's time
-/// zone ([SystemService.timeZone], from a window's handshake), as Open
-/// WebUI's web app does after signing in and on every load: once per
-/// sign-in of each account, and again when the zone changes. An attempt is
-/// never retried by itself; a failure is logged by the call.
+/// zone, as Open WebUI's web app does after signing in and on every load.
 ///
-/// A sign-in is told apart from the same session going on by what each
-/// change of the auth session ([openWebUiAuthSessionEpochProvider]) shows:
-/// an account seen signed out is told again at its next sign-in, whatever
-/// its token; an account left in charge of another and taken back, never
-/// signed out, is not.
+/// - A send is considered whenever the auth session or the account's client
+///   changes, and whenever a window's handshake names a new zone.
+/// - It needs a zone ([SystemService.timeZone]), the account's client, and
+///   the account signed in with a user.
+/// - Each account remembers the zone last asked for in its current sign-in;
+///   an account seen signed out forgets it, so its next sign-in sends again
+///   whatever its token.
+/// - Sends for one account go one at a time, in the order asked, so the
+///   zone asked for last is the one sent last.
+/// - Nothing is retried: a failure is only logged (by the call).
 final class TimeZoneSync {
   TimeZoneSync(this._container, this._system) {
     _system.onTimeZone = _soon;
-    _epoch = _container.listen<Object>(
-      openWebUiAuthSessionEpochProvider,
-      (_, _) => _soon(),
-      fireImmediately: true,
-    );
+    _subscriptions = [
+      _container.listen<Object>(
+        openWebUiAuthSessionEpochProvider,
+        (_, _) => _soon(),
+        fireImmediately: true,
+      ),
+      // The client can come after the session that asked for it.
+      _container.listen<ApiService?>(apiServiceProvider, (_, _) => _soon()),
+    ];
   }
 
   final ProviderContainer _container;
   final SystemService _system;
-  late final ProviderSubscription<Object> _epoch;
+  late final List<ProviderSubscription<Object?>> _subscriptions;
 
-  /// The zone last attempted for each account in its current sign-in.
-  final _told = <String, String>{};
+  /// The zone last asked for, per account, in its current sign-in.
+  final _asked = <String, String>{};
+
+  /// The last send asked for, per account: the next one waits for it.
+  final _last = <String, Future<void>>{};
 
   // Read after the change that called it has settled: a listener runs
   // inside the provider read that flushed it.
-  void _soon() => scheduleMicrotask(_send);
+  void _soon() => scheduleMicrotask(_consider);
 
-  void _send() {
+  void _consider() {
     final api = _container.read(apiServiceProvider);
     if (api == null) return;
     final account = api.serverConfig.id;
     if (!_container.read(isAuthenticatedProvider2)) {
-      _told.remove(account);
+      _asked.remove(account);
       return;
     }
     final zone = _system.timeZone;
     if (zone == null || _container.read(currentUserProvider2) == null) return;
-    if (_told[account] == zone) return;
-    _told[account] = zone;
-    unawaited(api.updateTimezone(zone));
+    if (_asked[account] == zone) return;
+    _asked[account] = zone;
+    _last[account] = (_last[account] ?? Future<void>.value()).then(
+      (_) => api.updateTimezone(zone),
+      // updateTimezone logs its own failures; nothing waits on this one.
+    ).catchError((Object _) {});
   }
 
   void dispose() {
-    _epoch.close();
+    for (final subscription in _subscriptions) {
+      subscription.close();
+    }
     _system.onTimeZone = null;
   }
 }

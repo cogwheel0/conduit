@@ -387,6 +387,14 @@ void main() {
           openWebUiUserVariablesUnchanged(vars(rows), saved),
         ).isFalse();
       }
+      // The server keeps CRLF as LF: a value equal once that is done is
+      // unchanged; a real difference is still a change.
+      final lf = vars([('note', 'one\ntwo')]);
+      check(openWebUiUserVariablesUnchanged(vars([('note', 'one\r\ntwo')]), lf))
+          .isTrue();
+      check(
+        openWebUiUserVariablesUnchanged(vars([('note', 'one\r\nthree')]), lf),
+      ).isFalse();
       // A value without a name is still a row at fault, named.
       check(
         () => openWebUiUserVariablesUnchanged(

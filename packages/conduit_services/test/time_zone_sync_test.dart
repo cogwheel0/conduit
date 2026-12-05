@@ -25,6 +25,7 @@ import 'support/core.dart';
 /// zone once per sign-in of each account, as the web app tells it after
 /// signing in and on every load.
 void main() {
+  _laterClientAndOverlap();
   test('the zone a window names is sent once for each sign-in of each '
       'account', () async {
     addTearDown(ConnectivityService.debugResetTrafficSignals);
@@ -148,10 +149,115 @@ void main() {
   });
 }
 
+/// A sign-in whose client arrives after its session, and two zones asked
+/// for one after the other while the first is still out.
+void _laterClientAndOverlap() {
+  test('a client that arrives after the session is told; two zones for '
+      'one account go one at a time, the last asked last', () async {
+    addTearDown(ConnectivityService.debugResetTrafficSignals);
+    final server = _Owui();
+    final client =
+        ApiService(
+            serverConfig: const ServerConfig(
+              id: 'account-robin',
+              name: 'robin',
+              url: 'https://robin.example.test',
+            ),
+            workerManager: WorkerManager(),
+          )
+          ..dio.httpClientAdapter = server
+          ..updateAuthToken('session');
+    ApiService? api;
+    var signedIn = false;
+    final container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWith((ref) => api),
+        isAuthenticatedProvider2.overrideWith((ref) => signedIn),
+        authTokenProvider3.overrideWith((ref) => 'token-1'),
+        currentUserProvider2.overrideWith(
+          (ref) =>
+              const User(id: 'u1', username: 'robin', email: '', role: 'user'),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final system = SystemService(
+      paths: testDaemonPaths,
+      platform: 'macos',
+      daemonVersion: '0.0.0-test',
+      requestStop: (_) => fail('nothing stops here'),
+    );
+    Future<void> window(String zone) => system.handshake(
+      sessionId: 's',
+      request: HandshakeRequest(
+        protocolVersion: kConduitProtocolVersion,
+        clientName: 'test',
+        clientVersion: '0',
+        windowKind: WindowKind.main,
+        locale: 'en',
+        timeZone: zone,
+      ),
+    );
+    final sync = TimeZoneSync(container, system);
+    addTearDown(sync.dispose);
+    await window('Asia/Tokyo');
+
+    // Signed in, the session changes first; its client comes after.
+    signedIn = true;
+    container
+      ..invalidate(isAuthenticatedProvider2)
+      ..read(openWebUiAuthSessionEpochProvider);
+    await window('Asia/Tokyo');
+    var sent = server.next();
+    api = client;
+    container
+      ..invalidate(apiServiceProvider)
+      ..read(apiServiceProvider);
+    check(await sent).equals('Asia/Tokyo');
+
+    // A second zone while the first is out waits for its answer.
+    server.gate = Completer<void>();
+    sent = server.next();
+    await window('Asia/Seoul');
+    check(await sent).equals('Asia/Seoul');
+    await server.arrived.future;
+    final manila = server.next();
+    await window('Asia/Manila');
+    final marked = client.dio.get<Object?>('/api/v1/marker');
+    await server.markerArrived.future;
+    final gate = server.gate!;
+    server.gate = null;
+    gate.complete();
+    check(await manila).equals('Asia/Manila');
+    server.markerGate.complete();
+    await marked;
+    check(server.events.take(5)).deepEquals([
+      'ask Asia/Tokyo',
+      'answer Asia/Tokyo',
+      'ask Asia/Seoul',
+      'answer Asia/Seoul',
+      'ask Asia/Manila',
+    ]);
+  });
+}
+
 /// Open WebUI's `/auths/update/timezone`, recording each zone sent.
 final class _Owui implements HttpClientAdapter {
   final zones = <String>[];
   Completer<String>? _next;
+
+  /// `ask <zone>` and `answer <zone>`, in the order they happened.
+  final events = <String>[];
+
+  /// While set, a request waits for it before it is answered; [arrived]
+  /// completes when one is waiting.
+  Completer<void>? gate;
+  Completer<void> arrived = Completer<void>();
+
+  /// A request made after another through the same client: once it has
+  /// arrived, so would the earlier one have, were it not waiting.
+  final markerArrived = Completer<void>();
+  final markerGate = Completer<void>();
 
   /// The next zone sent.
   Future<String> next() => (_next = Completer<String>()).future;
@@ -162,12 +268,24 @@ final class _Owui implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelOnError,
   ) async {
+    if (options.uri.path == '/api/v1/marker') {
+      markerArrived.complete();
+      await markerGate.future;
+      return ResponseBody.fromString('{}', 200);
+    }
     check(options.uri.path).equals('/api/v1/auths/update/timezone');
     final body = await requestStream!.expand((chunk) => chunk).toList();
     final zone = (jsonDecode(utf8.decode(body)) as Map)['timezone'] as String;
     zones.add(zone);
+    events.add('ask $zone');
     _next?.complete(zone);
     _next = null;
+    final waiting = gate;
+    if (waiting != null) {
+      if (!arrived.isCompleted) arrived.complete();
+      await waiting.future;
+    }
+    events.add('answer $zone');
     return ResponseBody.fromString('{"status": true}', 200);
   }
 

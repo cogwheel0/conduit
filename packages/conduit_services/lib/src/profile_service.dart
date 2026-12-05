@@ -612,10 +612,17 @@ final class ProfileService {
   // ---------------------------------------------------------------------
 
   /// `profile.variables`: the account's user variables, in the server's
-  /// order.
-  Future<UserVariablesDto> variables() async {
+  /// order. Read after every change asked before it (the window's read-back,
+  /// and a first read while a save is out, wait for it): a read never
+  /// answers with the set from before a save that can still commit.
+  Future<UserVariablesDto> variables() {
     final session = _session();
+    return _oneAtATime(() => _variables(session));
+  }
+
+  Future<UserVariablesDto> _variables(Object session) async {
     final api = _api();
+    _stillIn(session, api);
     final List<OpenWebUiUserVariable> variables;
     try {
       variables = await api.getUserVariables();

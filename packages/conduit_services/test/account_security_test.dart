@@ -405,6 +405,32 @@ void main() {
       check(owui.asked).deepEquals(['POST $update']);
     });
 
+    test('a read asked while a save is out waits for it: it never answers '
+        'with the set from before a save that can still commit', () async {
+      owui.answer('GET', path, 200, {'variables': {}});
+      final held = owui.hold('POST', update, 200, {'variables': {}});
+      final saving = profile.updateVariables(edit([('team', 'x')]));
+      await held.arrived;
+      final reading = profile.variables();
+      // A request made after the read, through the same client: once it has
+      // reached the server, so would the read have, were it not waiting.
+      final marker = owui.hold('GET', '/api/v1/marker', 200, {});
+      final marked = api.dio.get<Object?>('/api/v1/marker');
+      await marker.arrived;
+      held.release();
+      await saving;
+      await reading;
+      marker.release();
+      await marked;
+      owui.events.removeWhere((e) => e.contains('/api/v1/marker'));
+      check(owui.events).deepEquals([
+        'ask POST $update',
+        'answer POST $update',
+        'ask GET $path',
+        'answer GET $path',
+      ]);
+    });
+
     test('no value reaches a log or an error', () async {
       final errors = <String>[];
       final outcomes = <String>[];
@@ -534,6 +560,9 @@ final class _Owui implements HttpClientAdapter {
   /// Each request's body, decoded, by method and path.
   final sent = <String, Object?>{};
 
+  /// `ask` and `answer` for each request, in the order they happened.
+  final events = <String>[];
+
   void answer(String method, String path, int status, Object body) {
     _lost.remove('$method $path');
     _answers['$method $path'] = (status, body);
@@ -554,6 +583,7 @@ final class _Owui implements HttpClientAdapter {
   ) async {
     final key = '${options.method} ${options.uri.path}';
     asked.add(key);
+    events.add('ask $key');
     if (requestStream != null) {
       final bytes = await requestStream.expand((chunk) => chunk).toList();
       sent[key] = jsonDecode(utf8.decode(bytes));
@@ -570,6 +600,7 @@ final class _Owui implements HttpClientAdapter {
       );
     }
     final (status, body) = _answers[key] ?? (404, {'detail': 'Not Found'});
+    events.add('answer $key');
     return ResponseBody.fromString(
       jsonEncode(body),
       status,

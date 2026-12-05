@@ -514,32 +514,44 @@ impl ProfilePane {
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
                 let result = call.await;
                 let _ = this.update_in(cx, |s, window, cx| {
-                    s.busy = false;
-                    match result {
-                        Ok(profile) => {
-                            // A photo change keeps what is being typed, and
-                            // so does a save typed over while it was out.
-                            let fill = target == Target::Details && s.typed(cx) == sent;
-                            s.show(profile, fill, window, cx);
-                            if target == Target::Details {
-                                s.details_note = Some(ProfileNote::Saved);
-                            }
-                            // The sidebar's and Settings' account cards follow.
-                            s.stores.accounts.update(cx, |a, cx| a.refresh(cx));
-                        }
-                        Err(e) => {
-                            log::warn!("profile: {e}");
-                            s.details_note = Some(match target {
-                                Target::Photo => ProfileNote::PhotoFailed,
-                                Target::Details => ProfileNote::Failed,
-                            });
-                        }
-                    }
-                    cx.notify();
+                    s.show_result(result, target, &sent, window, cx)
                 });
             },
         )
         .detach();
+    }
+
+    /// Shows what a profile change answered.
+    pub(super) fn show_result(
+        &mut self,
+        result: Result<ProfileDto, conduit_daemon::RpcError>,
+        target: Target,
+        sent: &[String; 5],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.busy = false;
+        match result {
+            Ok(profile) => {
+                // A photo change keeps what is being typed, and so does a
+                // save typed over while it was out.
+                let fill = target == Target::Details && self.typed(cx) == *sent;
+                self.show(profile, fill, window, cx);
+                if target == Target::Details {
+                    self.details_note = Some(ProfileNote::Saved);
+                }
+                // The sidebar's and Settings' account cards follow.
+                self.stores.accounts.update(cx, |a, cx| a.refresh(cx));
+            }
+            Err(e) => {
+                log::warn!("profile: {e}");
+                self.details_note = Some(match target {
+                    Target::Photo => ProfileNote::PhotoFailed,
+                    Target::Details => ProfileNote::Failed,
+                });
+            }
+        }
+        cx.notify();
     }
 
     /// Change Password: the current one, the new one twice.

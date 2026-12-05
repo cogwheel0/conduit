@@ -277,39 +277,60 @@ impl ProfilePane {
         v.save_failed = false;
         v.unknown = false;
         cx.notify();
+        // The sequence (rows, then the details, each for this account) runs
+        // whether or not the pane is still there when an answer comes: a
+        // Save pressed is finished, as the details alone always were. The
+        // pane, while it exists, only shows what came of it.
+        let rpc = self.rpc(cx);
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
                 let result = call.await;
+                let problem = result
+                    .as_ref()
+                    .err()
+                    .and_then(|e| VariableProblem::from_refusal(e, &typed));
+                let unknown = result
+                    .as_ref()
+                    .err()
+                    .is_some_and(super::account_security::AccountSecurityPane::outcome_unknown);
+                // A row at fault, or another account in charge (or the
+                // session ended): the details are not saved.
+                let stop = problem.is_some()
+                    || result
+                        .as_ref()
+                        .err()
+                        .is_some_and(|e| e.code == ErrorCode::SessionExpired);
                 let _ = this.update_in(cx, |s, window, cx| {
-                    match result {
+                    if let Some(problem) = problem {
+                        s.busy = false;
+                        s.variables.busy = false;
+                        s.show_variable_problem(problem, window, cx);
+                        return;
+                    }
+                    match &result {
                         Ok(_) => s.refresh_variables(window, cx),
+                        Err(_) if unknown => {
+                            s.variables.unknown = true;
+                            s.refresh_variables(window, cx);
+                        }
                         Err(e) => {
-                            if let Some(problem) = VariableProblem::from_refusal(&e, &typed) {
+                            log::warn!("profile.variables.update: {}", e.code.as_str());
+                            s.variables.busy = false;
+                            s.variables.save_failed = true;
+                            if stop {
                                 s.busy = false;
-                                s.variables.busy = false;
-                                s.show_variable_problem(problem, window, cx);
-                                return;
-                            }
-                            if super::account_security::AccountSecurityPane::outcome_unknown(&e) {
-                                s.variables.unknown = true;
-                                s.refresh_variables(window, cx);
-                            } else {
-                                log::warn!("profile.variables.update: {}", e.code.as_str());
-                                s.variables.busy = false;
-                                s.variables.save_failed = true;
-                                if e.code == ErrorCode::SessionExpired {
-                                    // Another account, or the session ended:
-                                    // the details are not saved for it.
-                                    s.busy = false;
-                                    cx.notify();
-                                    return;
-                                }
                             }
                         }
                     }
-                    let call = s.rpc(cx).call::<methods::ProfileUpdate>(&edit);
-                    s.run(call, Target::Details, sent, window, cx);
+                    cx.notify();
+                });
+                if stop {
+                    return;
+                }
+                let details = rpc.call::<methods::ProfileUpdate>(&edit).await;
+                let _ = this.update_in(cx, |s, window, cx| {
+                    s.show_result(details, Target::Details, &sent, window, cx)
                 });
             },
         )
@@ -737,6 +758,38 @@ mod tests {
             );
             assert!(!p.busy && !p.variables.busy);
         });
+    }
+
+    /// Settings closed while the rows were out: the details are still sent,
+    /// for the same account; refused by then (another account in charge), they
+    /// are not.
+    #[gpui_kit::test]
+    fn a_save_finishes_after_settings_closes(cx: &mut TestAppContext) {
+        for refused in [false, true] {
+            let (daemon, _server) = daemon(&[("team_name", "Lighthouse")]);
+            if refused {
+                daemon.once::<methods::ProfileVariablesUpdate>(Err(RpcError::new(
+                    ErrorCode::SessionExpired,
+                )));
+            }
+            let (view, vcx) = pane(&daemon, "user-variables-closed", cx);
+            set_row(&view, 0, "team_name", "Harbour", vcx);
+            let rows_out = daemon.hold::<methods::ProfileVariablesUpdate>();
+            view.update_in(vcx, |p, window, cx| p.save(window, cx));
+            vcx.run_until_parked();
+            drop(view);
+            vcx.update(|window, _| window.remove_window());
+            vcx.run_until_parked();
+            rows_out.release();
+            vcx.run_until_parked();
+            let details = daemon.calls::<methods::ProfileUpdate>();
+            if refused {
+                assert!(details.is_empty(), "details saved for another account");
+            } else {
+                assert_eq!(details.len(), 1, "a Save pressed was never finished");
+                assert_eq!(details[0]["accountId"], "a");
+            }
+        }
     }
 
     /// The daemon's check refuses a row: it is named, and nothing else is

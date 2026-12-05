@@ -265,17 +265,22 @@ async fn variables(dir: &Path, cx: &mut AsyncApp) -> bool {
         })
         .flatten()
     };
+    // A settled, successful read: nothing out, the rows read. Without one
+    // the step touches nothing.
     let loaded = wait_until(cx, Duration::from_secs(20), |cx| {
         settings_view(cx).is_some_and(|(_, v)| {
-            v.read(cx)
-                .profile
-                .as_ref()
-                .is_some_and(|p| p.read(cx).variables.kept.is_some())
+            v.read(cx).profile.as_ref().is_some_and(|p| {
+                let p = p.read(cx);
+                !p.busy && !p.variables.busy && p.variables.kept.is_some()
+            })
         })
     })
     .await;
-    let mut pass = ok("the user variables loaded", loaded);
-    let before = rows(cx).unwrap_or_default();
+    let before = rows(cx).filter(|_| loaded);
+    let mut pass = ok("the user variables loaded", before.is_some());
+    let Some(before) = before else {
+        return pass;
+    };
     // A name the account does not have: an existing variable is never
     // touched.
     let name = (1..)
@@ -283,20 +288,50 @@ async fn variables(dir: &Path, cx: &mut AsyncApp) -> bool {
         .find(|name| before.iter().all(|(taken, _)| taken != name))
         .unwrap_or_default();
     let added = (name, "Ridge loop\nNorth side".to_string());
-    in_settings(cx, |v, window, cx| {
-        if let Some(p) = v.profile.clone() {
-            p.update(cx, |p, cx| {
-                p.add_variable(window, cx);
-                if let Some(row) = p.variables.rows.last() {
-                    row.name
-                        .update(cx, |i, cx| i.set_value(added.0.clone(), window, cx));
-                    row.value
-                        .update(cx, |i, cx| i.set_value(added.1.clone(), window, cx));
+    // Add Variable must make exactly one new, empty row; only that row is
+    // filled and saved.
+    let fresh = in_settings(cx, |v, window, cx| {
+        let p = v.profile.clone()?;
+        Some(p.update(cx, |p, cx| {
+            let count = p.variables.rows.len();
+            p.add_variable(window, cx);
+            p.variables.rows.len() == count + 1
+                && p.variables.rows.last().is_some_and(|row| {
+                    row.name.read(cx).value().is_empty() && row.value.read(cx).value().is_empty()
+                })
+        }))
+    })
+    .flatten()
+    .unwrap_or(false);
+    if fresh {
+        // The new row empty, its fields showing their names.
+        again(dir, "settings-profile-variables-new-row", true, cx).await;
+    }
+    let filled = fresh
+        && in_settings(cx, |v, window, cx| {
+            let p = v.profile.clone()?;
+            Some(p.update(cx, |p, cx| {
+                let row = p.variables.rows.last()?;
+                let still_empty =
+                    row.name.read(cx).value().is_empty() && row.value.read(cx).value().is_empty();
+                if !still_empty {
+                    return None;
                 }
+                row.name
+                    .update(cx, |i, cx| i.set_value(added.0.clone(), window, cx));
+                row.value
+                    .update(cx, |i, cx| i.set_value(added.1.clone(), window, cx));
                 p.save(window, cx);
-            });
-        }
-    });
+                Some(())
+            }))
+        })
+        .flatten()
+        .flatten()
+        .is_some();
+    pass &= ok("Add Variable made one new, empty row", filled);
+    if !filled {
+        return pass;
+    }
     let mut wanted = before.clone();
     wanted.push(added.clone());
     for (label, rows_now) in [("added", wanted), ("taken away", before.clone())] {
