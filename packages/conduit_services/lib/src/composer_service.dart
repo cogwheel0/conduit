@@ -285,6 +285,18 @@ final class ComposerService {
         );
       }
     }
+    if (folder == null) {
+      // Not stored here yet (the folder list still syncing): the server's.
+      try {
+        final raw = await _container
+            .read(apiServiceProvider)
+            ?.getFolderById(folderId)
+            .timeout(_folderReadWait);
+        if (raw != null) folder = Folder.fromJson(raw);
+      } on Object {
+        // Offline or refused: the cached settings below, if any.
+      }
+    }
     try {
       folder ??= (await readSettled(
         _container,

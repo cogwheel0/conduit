@@ -305,16 +305,17 @@ class ChatFolderMachine extends Notifier<FolderMachine?> {
       _readFolder = null;
       return null;
     }
-    if (_readFolder != folderId) {
-      _readFolder = folderId;
-      Future.microtask(() => _readFromServer(folderId));
-    }
     final folder = ref
         .watch(foldersProvider)
         .asData
         ?.value
         .where((f) => f.id == folderId)
         .firstOrNull;
+    // Read once it is stored here: a folder still syncing has no row yet.
+    if (folder != null && _readFolder != folderId) {
+      _readFolder = folderId;
+      Future.microtask(() => _readFromServer(folderId));
+    }
     return folderMachineFor(
       folder,
       ref.watch(terminalAvailableServersProvider).asData?.value,
