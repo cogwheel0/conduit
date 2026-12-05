@@ -41,6 +41,7 @@ pub mod connections;
 pub mod controls;
 pub mod data_controls;
 pub mod hermes;
+pub mod hermes_agent;
 pub mod interface;
 pub mod librechat_memories;
 pub mod notifications;
@@ -487,6 +488,8 @@ pub struct SettingsView {
     pub personalization: Option<Entity<personalization::PersonalizationPane>>,
     pub chats: Option<Entity<chats::ChatsPane>>,
     pub audio: Option<Entity<audio::AudioPane>>,
+    /// Settings › Hermes Agent's gateway setting fields.
+    hermes_agent: Option<Entity<hermes_agent::AgentFields>>,
     pub data_controls: Option<Entity<data_controls::DataControlsPane>>,
     pub notifications: Option<Entity<notifications::NotificationsPane>>,
     pub personal_connections: Option<Entity<connections::PersonalConnectionsPane>>,
@@ -571,6 +574,7 @@ impl SettingsView {
             personalization: None,
             chats: None,
             audio: None,
+            hermes_agent: None,
             data_controls: None,
             notifications: None,
             personal_connections: None,
@@ -901,6 +905,13 @@ impl SettingsView {
             hermes::MCP_MENU | hermes::CATALOG_MENU => {
                 hermes::choose(&self.stores, menu, value, window, cx)
             }
+            menu if menu.starts_with(hermes_agent::MENU_PREFIX) => hermes_agent::choose(
+                &self.stores,
+                &menu[hermes_agent::MENU_PREFIX.len()..],
+                value,
+                window,
+                cx,
+            ),
             SERVER_SETTINGS_MENU => self.open_server(value, window, cx),
             menu if menu.starts_with("audio-") => {
                 if let Some(p) = &self.audio {
@@ -1993,7 +2004,12 @@ impl SettingsView {
     /// Settings › Hermes ([`hermes`]): the switch, the connections, and
     /// the connection in use's status, schedules, catalog and MCP servers.
     fn hermes(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        hermes::sections(&self.stores, window, cx)
+        let stores = self.stores.clone();
+        let fields = self
+            .hermes_agent
+            .get_or_insert_with(|| cx.new(|cx| hermes_agent::AgentFields::new(stores, window, cx)))
+            .clone();
+        hermes::sections(&self.stores, &fields, window, cx)
     }
 
     fn desktop(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
