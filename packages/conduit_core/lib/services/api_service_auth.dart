@@ -404,8 +404,13 @@ mixin _AuthApi on _ApiServiceBase {
       );
       final data = _jsonInBytes(response.data);
       final codes = data is Map ? data['recovery_codes'] : null;
-      if (codes is! List) return const <String>[];
-      return [for (final code in codes) '$code'];
+      // All of them, or none: a code that is not a non-empty string could
+      // not sign in, and the sign-in then says the codes could not be shown.
+      if (codes is! List ||
+          codes.any((code) => code is! String || code.isEmpty)) {
+        return const <String>[];
+      }
+      return List<String>.unmodifiable(codes);
     } on DioException catch (e) {
       final data = _jsonInBytes(e.response?.data);
       final failure = classifyOpenWebUiTwoStepChangeError(

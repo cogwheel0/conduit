@@ -167,6 +167,20 @@ void main() {
         // Not JSON at all, under a JSON content type: answered, so made.
         server.answerRaw('POST', path, 200, '{"recovery_codes": ');
         check(await api.regenerateTwoStepRecoveryCodes('123456')).isEmpty();
+        // Codes that are not all non-empty strings: none shown, never one
+        // that could not sign in.
+        for (final codes in <List<Object?>>[
+          [null],
+          [12345678],
+          [''],
+          ['demo-aaaa-1111', null, 'demo-bbbb-2222'],
+        ]) {
+          server.answer('POST', path, 200, {'recovery_codes': codes});
+          check(
+            because: '$codes',
+            await api.regenerateTwoStepRecoveryCodes('123456'),
+          ).isEmpty();
+        }
         for (final (code, body, failure) in [
           (
             401,
