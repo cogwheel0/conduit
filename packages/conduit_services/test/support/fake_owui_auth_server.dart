@@ -130,6 +130,12 @@ final class FakeOwuiAuthServer {
   /// While set, every request waits for it before it is answered.
   Future<void>? hold;
 
+  /// While set, a note update (`POST /api/v1/notes/{id}/update`) waits for
+  /// it before its session is checked; [noteUpdateHeld] completes as one
+  /// starts waiting.
+  Future<void>? holdNoteUpdates;
+  Completer<void> noteUpdateHeld = Completer<void>();
+
   /// Code execution (Run on a code block): whether it is on, and the engine
   /// `/api/config` reports (null: none reported).
   bool codeExecution = true;
@@ -258,6 +264,11 @@ final class FakeOwuiAuthServer {
       onHeld = null;
       reached?.complete();
       await held;
+    }
+    if (holdNoteUpdates case final noteHold?
+        when path.startsWith('/api/v1/notes/') && path.endsWith('/update')) {
+      if (!noteUpdateHeld.isCompleted) noteUpdateHeld.complete();
+      await noteHold;
     }
     final proxy = proxyCookie;
     if (proxy != null &&
