@@ -4,15 +4,14 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/openwebui_account_security.dart';
-import 'package:conduit_core/auth/openwebui_two_step.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
-/// The account's API key and two-step management, as Open WebUI's
-/// Settings › Account offers them and its server answers.
+/// The account's API key, as Open WebUI's Settings › Account offers it and
+/// its server answers.
 void main() {
   group('the API key is offered', () {
     bool offered({
@@ -129,86 +128,29 @@ void main() {
     });
 
     test('a change whose answer body cannot be used was still made', () async {
-      server.answer('POST', '/api/v1/auths/mfa/recovery/codes', 200, 'x');
-      check(await api.regenerateTwoStepRecoveryCodes('123456')).isEmpty();
-      server.answer('POST', '/api/v1/auths/mfa/enroll/confirm', 200, {});
-      check(await api.confirmTwoStepReplacement('c', '123456')).isEmpty();
       server.answer('POST', '/api/v1/auths/api_key', 200, 'x');
       await api.createApiKey();
+      server.answer('DELETE', '/api/v1/auths/api_key', 200, '<html></html>');
+      await api.deleteApiKey();
     });
 
-    test("a proxy's 502 after a two-step change is not known", () async {
-      server.answer('POST', '/api/v1/auths/mfa/recovery/codes', 502, {});
-      await check(api.regenerateTwoStepRecoveryCodes('123456'))
-          .throws<OpenWebUiTwoStepException>(
-            (e) => e
-                .has((e) => e.failure, 'failure')
-                .equals(OpenWebUiTwoStepFailure.outcomeUnknown),
-          );
-    });
-
-    test('two-step status reads what Settings shows', () async {
-      server.answer('GET', '/api/v1/auths/mfa/status', 200, {
-        'enabled': true,
-        'required': true,
-        'recovery_codes_remaining': 7,
-      });
-      final status = await api.getTwoStepStatus();
-      check(status.manageable).isTrue();
-      check(status.recoveryCodesRemaining).equals(7);
-    });
-
-    test('a change from Settings asks for a recent sign-in when the server '
-        'says so, the session itself ended included', () async {
-      for (final (status, detail) in [
-        (403, 'reauthentication_required'),
-        (401, 'Session expired. Please sign in again.'),
-      ]) {
-        server.answer('POST', '/api/v1/auths/mfa/recovery/codes', status, {
-          'detail': detail,
-        });
-        await check(api.regenerateTwoStepRecoveryCodes('123456'))
-            .throws<OpenWebUiTwoStepException>(
+    test("a proxy's 502, 503 or 504 after a key change is not known", () async {
+      for (final status in [502, 503, 504]) {
+        server.answer('POST', '/api/v1/auths/api_key', status, {});
+        await check(api.createApiKey())
+            .throws<OpenWebUiAccountSecurityException>(
               (e) => e
                   .has((e) => e.failure, 'failure')
-                  .equals(OpenWebUiTwoStepFailure.reauthenticationRequired),
+                  .equals(OpenWebUiAccountSecurityFailure.outcomeUnknown),
+            );
+        server.answer('DELETE', '/api/v1/auths/api_key', status, {});
+        await check(api.deleteApiKey())
+            .throws<OpenWebUiAccountSecurityException>(
+              (e) => e
+                  .has((e) => e.failure, 'failure')
+                  .equals(OpenWebUiAccountSecurityFailure.outcomeUnknown),
             );
       }
-      server.answer('POST', '/api/v1/auths/mfa/recovery/codes', 401, {
-        'detail': 'Invalid or already used code.',
-      });
-      await check(api.regenerateTwoStepRecoveryCodes('123456'))
-          .throws<OpenWebUiTwoStepException>(
-            (e) => e
-                .has((e) => e.failure, 'failure')
-                .equals(OpenWebUiTwoStepFailure.invalidCode),
-          );
-    });
-
-    test('new recovery codes or a new authenticator whose answer was lost '
-        'are not known to be made', () async {
-      server.lose('POST', '/api/v1/auths/mfa/recovery/codes');
-      await check(api.regenerateTwoStepRecoveryCodes('123456'))
-          .throws<OpenWebUiTwoStepException>(
-            (e) => e
-                .has((e) => e.failure, 'failure')
-                .equals(OpenWebUiTwoStepFailure.outcomeUnknown),
-          );
-      server.lose('POST', '/api/v1/auths/mfa/enroll/confirm');
-      await check(api.confirmTwoStepReplacement('challenge', '123456'))
-          .throws<OpenWebUiTwoStepException>(
-            (e) => e
-                .has((e) => e.failure, 'failure')
-                .equals(OpenWebUiTwoStepFailure.outcomeUnknown),
-          );
-      // A replacement only starts: nothing is changed until confirmed.
-      server.lose('POST', '/api/v1/auths/mfa/replace');
-      await check(api.startTwoStepReplacement('123456'))
-          .throws<OpenWebUiTwoStepException>(
-            (e) => e
-                .has((e) => e.failure, 'failure')
-                .equals(OpenWebUiTwoStepFailure.failed),
-          );
     });
   });
 }

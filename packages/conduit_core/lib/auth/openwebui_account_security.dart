@@ -1,5 +1,3 @@
-import 'package:meta/meta.dart';
-
 /// Whether Open WebUI lets this account make and use an API key: the server
 /// has API keys on (`features.enable_api_keys`, on unless it says false),
 /// and the account is an admin or holds the `features.api_keys` permission
@@ -19,47 +17,8 @@ bool openWebUiApiKeysOffered({
   return features is Map && features['api_keys'] == true;
 }
 
-/// The account's two-step verification, from `/api/v1/auths/mfa/status`.
-@immutable
-class OpenWebUiTwoStepStatus {
-  const OpenWebUiTwoStepStatus({
-    required this.enabled,
-    required this.required,
-    required this.recoveryCodesRemaining,
-  });
-
-  /// An authenticator is set up for the account.
-  final bool enabled;
-
-  /// The server requires two-step verification for this sign-in. Open
-  /// WebUI's Settings shows two-step verification only then, and manages
-  /// it only when [enabled] too.
-  final bool required;
-
-  final int recoveryCodesRemaining;
-
-  factory OpenWebUiTwoStepStatus.fromJson(Map<String, dynamic> json) {
-    final remaining = json['recovery_codes_remaining'];
-    return OpenWebUiTwoStepStatus(
-      enabled: json['enabled'] == true,
-      required: json['required'] == true,
-      recoveryCodesRemaining: remaining is num ? remaining.toInt() : 0,
-    );
-  }
-
-  /// Whether Settings offers Replace Authenticator and Generate Recovery
-  /// Codes (the web's `status.required && status.enabled`).
-  bool get manageable => required && enabled;
-
-  @override
-  String toString() =>
-      'OpenWebUiTwoStepStatus(enabled: $enabled, required: $required, '
-      'recoveryCodesRemaining: $recoveryCodesRemaining)';
-}
-
-/// What came of a request that changes the account: an API key made or
-/// deleted, new recovery codes, a new authenticator confirmed. The one rule
-/// for every such call:
+/// What came of a request that changes the account, such as an API key made
+/// or deleted. The one rule for every such call:
 ///
 /// | The answer                                   | The outcome |
 /// |----------------------------------------------|-------------|

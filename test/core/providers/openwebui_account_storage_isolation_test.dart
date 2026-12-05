@@ -2155,55 +2155,6 @@ void main() {
           .deepEquals(['account-a-chat']);
     });
 
-    test('a session the server ends keeps the account\'s draft, unsynced '
-        'note and unsent change, there after signing in again', () async {
-      final harness = await _harness();
-      final db = harness.serverA;
-      await db.composerDraftsDao.saveDraft(
-        scope: 'chat',
-        chatId: 'account-a-chat',
-        content: 'A draft not sent yet',
-        updatedAt: 1,
-      );
-      // An offline note: the row, and the create waiting in the outbox.
-      await db.notesDao.insertLocalNoteWithCreateOp(
-        note: const NotesCompanion(
-          id: Value('local:note-1'),
-          title: Value('An unsynced note'),
-          createdAt: Value(1),
-          updatedAt: Value(1),
-        ),
-      );
-
-      harness.auth.publish(
-        const AuthState(status: AuthStatus.tokenExpired, error: 'expired'),
-      );
-      await Future<void>.delayed(Duration.zero);
-      harness.container
-          .read(openWebUiValidatedIdentityLedgerProvider)
-          .record(token: 'token-a2', userId: _userA.id);
-      harness.auth.publish(_authenticated('token-a2', _userA));
-      for (var i = 0; i < 3; i++) {
-        await Future<void>.delayed(Duration.zero);
-        await harness.container
-            .read(openWebUiAccountStorageIsolationProvider.notifier)
-            .settled;
-      }
-
-      check(harness.container.read(openWebUiDatabaseAccessProvider))
-          .equals(OpenWebUiDatabaseAccessPhase.open);
-      check(
-        (await db.composerDraftsDao.readDraft('chat', 'account-a-chat'))
-            ?.content,
-      ).equals('A draft not sent yet');
-      check(
-        [for (final note in await db.select(db.notes).get()) note.id],
-      ).deepEquals(['local:note-1']);
-      check(
-        [for (final op in await db.select(db.outboxOps).get()) op.kind],
-      ).deepEquals(['noteCreate']);
-    });
-
     test(
       'a sign-in that adds an account never purges the one it left',
       () async {

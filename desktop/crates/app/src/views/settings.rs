@@ -620,8 +620,7 @@ impl SettingsView {
     /// change comes through here, so a recording never outlives its pane.
     pub fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         if tab != self.tab {
-            // The API key shown and a two-step change under way belong to
-            // the Profile pane while it shows.
+            // The API key shown belongs to the Profile pane while it shows.
             if self.tab == Tab::Profile
                 && let Some(profile) = self.profile.clone()
             {
@@ -2749,7 +2748,7 @@ mod language_tests {
     }
 
     #[gpui_kit::test]
-    fn leaving_profile_drops_the_api_key_and_two_step_pane(cx: &mut TestAppContext) {
+    fn leaving_profile_drops_the_api_key_pane(cx: &mut TestAppContext) {
         use crate::stores::accounts::tests::{account, list};
         let daemon = FakeDaemon::new();
         let scratch = std::env::temp_dir().join(format!("conduit-secpane-{}", std::process::id()));
@@ -2778,7 +2777,7 @@ mod language_tests {
         vcx.run_until_parked();
         assert!(
             profile.read_with(vcx, |p, _| p.security.is_none()),
-            "the key and a code typed outlive the tab"
+            "the key outlives the tab"
         );
     }
 

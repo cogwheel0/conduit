@@ -125,15 +125,10 @@ final class AuthService {
 
   /// Runs a sign-in. A second step is not a failure: the snapshot carries
   /// it for the window to ask for the code. A failure leaves as a code.
-  /// Moves on with every sign-in begun here: what a Settings change hands
-  /// to the sign-in after its session ends never replaces a newer one's.
-  int _signIns = 0;
-
   Future<AuthSnapshot> _signIn(
     Future<bool> Function() run, {
     String account = '',
   }) async {
-    _signIns++;
     _twoStep = null;
     // The server a second step belongs to, once it has settled: during
     // startup it is still being read, and a step filed under none would be
@@ -236,61 +231,15 @@ final class AuthService {
     return _snapshot();
   }
 
-  /// Signs in with the session whose recovery codes were just shown, or,
-  /// after a change from Settings, goes on to the sign-in form.
+  /// Signs in with the session whose recovery codes were just shown.
   Future<AuthSnapshot> twoStepFinish() async {
     final pending = _currentTwoStep();
     final issued = pending?.issued;
     if (pending == null || issued == null) {
       throw const RpcError(code: ConduitErrorCodes.twoStepExpired);
     }
-    if (pending.signInAfter) {
-      _twoStep = null;
-      _announce();
-      return _snapshot();
-    }
     return _finishTwoStep(pending, issued);
   }
-
-  /// After Settings replaced the authenticator or made new recovery codes:
-  /// the server signed every session of the account out, so this one's
-  /// session ends too, as any session the server ends does
-  /// ([AuthStateManager.onTokenInvalidated]: only the token goes; the
-  /// account's chats, drafts, notes and unsent changes stay). The sign-in
-  /// then shows [codes] once, as it does after enrolling, before its form
-  /// (Continue); with none, it goes straight to the form. The codes live
-  /// here, in memory, until Continue, another sign-in, or another server.
-  Future<void> endSessionShowingRecoveryCodes(
-    List<String> codes, {
-    required String account,
-  }) async {
-    final serverId = _container.read(activeServerProvider).asData?.value?.id;
-    final signIns = _signIns;
-    final before = _twoStep;
-    await _manager.onTokenInvalidated();
-    // A sign-in begun, or a step it asked for, while the session ended is
-    // the newer one: the codes do not replace it.
-    if (codes.isEmpty || signIns != _signIns || !identical(_twoStep, before)) {
-      return;
-    }
-    _twoStep = _PendingTwoStep(
-      serverId: serverId,
-      account: account,
-      challenge: const OpenWebUiTwoStepChallenge(
-        kind: OpenWebUiTwoStepKind.verify,
-        challengeToken: '',
-        expiresIn: Duration.zero,
-      ),
-      signInAfter: true,
-    )..issued = OpenWebUiTwoStepSession(token: '', recoveryCodes: codes);
-    _announce();
-  }
-
-  /// Ends the account's session so it can sign in again, as Settings'
-  /// two-step changes need a recent sign-in: as a session the server ended
-  /// ([AuthStateManager.onTokenInvalidated]), nothing stored for the
-  /// account here is removed.
-  Future<void> endSessionToSignInAgain() => _manager.onTokenInvalidated();
 
   /// Back to the sign-in form. The attempt ends in the core too, where its
   /// session would be committed: a code still being checked signs nobody in.
@@ -410,9 +359,6 @@ final class AuthService {
         OpenWebUiTwoStepFailure.expired => ConduitErrorCodes.twoStepExpired,
         OpenWebUiTwoStepFailure.tooManyAttempts =>
           ConduitErrorCodes.twoStepTooManyAttempts,
-        // Settings' management only: a sign-in never meets these.
-        OpenWebUiTwoStepFailure.reauthenticationRequired ||
-        OpenWebUiTwoStepFailure.outcomeUnknown ||
         OpenWebUiTwoStepFailure.failed => ConduitErrorCodes.twoStepFailed,
       },
     );
@@ -808,15 +754,10 @@ final class _PendingTwoStep {
     required this.serverId,
     required this.account,
     required this.challenge,
-    this.signInAfter = false,
   });
 
   final String? serverId;
   final String account;
-
-  /// Codes from a change made in Settings, shown after its sign-out: no
-  /// session waits on them, and Continue goes to the sign-in form.
-  final bool signInAfter;
   OpenWebUiTwoStepChallenge challenge;
   OpenWebUiTwoStepSession? issued;
 

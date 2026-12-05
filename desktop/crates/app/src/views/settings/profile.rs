@@ -73,8 +73,8 @@ pub struct ProfilePane {
     pub status_note: Option<bool>,
     /// The photo, decoded once per `data:` URL.
     photo: Option<(String, Arc<gpui_kit::Image>)>,
-    /// The API key and two-step verification: made when drawn, and
-    /// dropped with every secret it held when the tab is left
+    /// The API key section: made when drawn, and dropped with the key it
+    /// held when the tab is left
     /// ([`Self::forget_security`]).
     pub security: Option<Entity<super::account_security::AccountSecurityPane>>,
 }
@@ -156,8 +156,7 @@ impl ProfilePane {
         self.stores.connection.read(cx).rpc()
     }
 
-    /// The tab is left: the API key shown, a code typed and a replacement
-    /// of the authenticator under way go with the pane holding them.
+    /// The tab is left: the API key shown goes with the pane holding it.
     pub fn forget_security(&mut self) {
         self.security = None;
     }

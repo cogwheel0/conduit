@@ -6943,19 +6943,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   'accountSecurityDto': r'''
 {
   "apiKeyOffered": true,
-  "hasApiKey": true,
-  "twoStep": {
-    "enabled": true,
-    "required": true,
-    "recoveryCodesRemaining": 8
-  }
-}''',
-
-  'twoStepStatusDto': r'''
-{
-  "enabled": true,
-  "required": true,
-  "recoveryCodesRemaining": 3
+  "hasApiKey": true
 }''',
 
   'apiKeyValue': r'''
@@ -6966,13 +6954,6 @@ const Map<String, String> protocolGoldens = <String, String>{
   'accountChangeRef': r'''
 {
   "accountId": "account-1"
-}''',
-
-  'accountTwoStepCode': r'''
-{
-  "accountId": "account-1",
-  "code": "000000",
-  "recovery": false
 }''',
 
   'memoryDto': r'''

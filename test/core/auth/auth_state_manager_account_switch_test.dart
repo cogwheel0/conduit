@@ -1096,68 +1096,6 @@ void main() {
     check(signedOut).deepEquals(['account-a']);
   });
 
-  // A session the server ended (two-step changes made in Settings end the
-  // session this way, and Sign In Again does): only the token goes; nothing
-  // stored for the account is purged, and it stays the account in use.
-  test('a session the server ends purges nothing stored for the account',
-      () async {
-    final storage = _Storage();
-    final isolation = _RecordingIsolation();
-    final signedOut = <String?>[];
-    when(() => storage.getAuthTokenStrict()).thenAnswer((_) async => _tokenA);
-    when(() => storage.getLocalUserWithAvatar())
-        .thenAnswer((_) async => _userA);
-    when(() => storage.saveLocalUser(any())).thenAnswer((_) async {});
-    when(
-      () => storage.saveLocalUserWithAvatar(
-        any(),
-        avatarUrl: any(named: 'avatarUrl'),
-      ),
-    ).thenAnswer((_) async {});
-    when(() => storage.getActiveServerId())
-        .thenAnswer((_) async => 'account-a');
-    when(() => storage.getEffectiveActiveServerId())
-        .thenAnswer((_) async => 'account-a');
-    when(() => storage.deleteAuthTokenIfMatches(any()))
-        .thenAnswer((_) async => true);
-    when(() => storage.getSavedCredentialsStrict())
-        .thenAnswer((_) async => null);
-    when(() => storage.getSavedCredentials()).thenAnswer((_) async => null);
-
-    final container = ProviderContainer(
-      overrides: [
-        optimizedStorageServiceProvider.overrideWithValue(storage),
-        apiServiceProvider.overrideWithValue(null),
-        activeServerProvider.overrideWith(
-          (ref) async => const ServerConfig(
-            id: 'account-a',
-            name: 'A',
-            url: 'https://a.example',
-          ),
-        ),
-        openWebUiAccountStorageIsolationProvider.overrideWith(() => isolation),
-        hostSignedOutProvider.overrideWithValue(signedOut.add),
-      ],
-    );
-    addTearDown(container.dispose);
-    container.read(openWebUiAccountStorageIsolationProvider);
-    await container.read(activeServerProvider.future);
-    await _settledAuth(container);
-
-    await container.read(authStateManagerProvider.notifier).onTokenInvalidated();
-
-    check(
-      container.read(authStateManagerProvider).requireValue.status,
-    ).equals(AuthStatus.tokenExpired);
-    check(isolation.purged).isEmpty();
-    check(isolation.purgedKeepingRecord).isEmpty();
-    check(isolation.recorded).isEmpty();
-    // Only re-fetchable caches go (clearUserScopedAuthData: the cached
-    // user, config and models); the account and its database stay.
-    verifyNever(() => storage.removeAccount(any()));
-    check(signedOut).isEmpty();
-  });
-
   test('the plain logout deletes the chats of the account stored as active '
       'while the one in use loads', () async {
     final storage = _Storage();

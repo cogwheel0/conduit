@@ -131,9 +131,8 @@ abstract class SignOutAll with _$SignOutAll {
       _$SignOutAllFromJson(json);
 }
 
-/// The Open WebUI account's API key and two-step verification, as Settings
-/// › Profile shows them. Reply to `profile.security` and
-/// `profile.apiKey.delete`. Carries no secret: the key's value comes only
+/// The Open WebUI account's API key, as Settings › Profile shows it. Reply
+/// to `profile.security`. Carries no secret: the key's value comes only
 /// from `profile.apiKey.get`, when it is shown or copied.
 @freezed
 abstract class AccountSecurityDto with _$AccountSecurityDto {
@@ -144,38 +143,16 @@ abstract class AccountSecurityDto with _$AccountSecurityDto {
 
     /// The account has an API key.
     @Default(false) bool hasApiKey,
-
-    /// Two-step verification, or null when the server could not say (as
-    /// for a session signed in with an API key).
-    TwoStepStatusDto? twoStep,
   }) = _AccountSecurityDto;
 
   factory AccountSecurityDto.fromJson(Map<String, dynamic> json) =>
       _$AccountSecurityDtoFromJson(json);
 }
 
-/// The account's two-step verification. Open WebUI shows it in Settings
-/// only while the server requires it, and manages it there (a new
-/// authenticator, new recovery codes) only once [enabled] too.
-@freezed
-abstract class TwoStepStatusDto with _$TwoStepStatusDto {
-  const factory TwoStepStatusDto({
-    /// An authenticator is set up.
-    @Default(false) bool enabled,
-
-    /// The server requires two-step verification for this account.
-    @Default(false) bool required,
-    @Default(0) int recoveryCodesRemaining,
-  }) = _TwoStepStatusDto;
-
-  factory TwoStepStatusDto.fromJson(Map<String, dynamic> json) =>
-      _$TwoStepStatusDtoFromJson(json);
-}
-
 /// Params for a `profile.*` change made for one Open WebUI account
-/// (`profile.apiKey.create`/`delete`, `profile.twoStep.cancel`,
-/// `profile.signInAgain`): refused (`auth.sessionExpired`), with nothing
-/// changed, unless that account is the one in use.
+/// (`profile.apiKey.create`, `profile.apiKey.delete`): refused
+/// (`auth.sessionExpired`), with nothing changed, unless that account is the
+/// one in use.
 @freezed
 abstract class AccountChangeRef with _$AccountChangeRef {
   const factory AccountChangeRef({required String accountId}) =
@@ -183,29 +160,6 @@ abstract class AccountChangeRef with _$AccountChangeRef {
 
   factory AccountChangeRef.fromJson(Map<String, dynamic> json) =>
       _$AccountChangeRefFromJson(json);
-}
-
-/// Params for `profile.twoStep.replace`, `confirm` and `regenerate`: a
-/// code, for the account it was typed for (refused, with nothing changed,
-/// unless that account is the one in use).
-@freezed
-abstract class AccountTwoStepCode with _$AccountTwoStepCode {
-  const AccountTwoStepCode._();
-
-  const factory AccountTwoStepCode({
-    required String accountId,
-    required String code,
-
-    /// [code] is one of the account's recovery codes (replace and
-    /// regenerate only).
-    @Default(false) bool recovery,
-  }) = _AccountTwoStepCode;
-
-  factory AccountTwoStepCode.fromJson(Map<String, dynamic> json) =>
-      _$AccountTwoStepCodeFromJson(json);
-
-  @override
-  String toString() => 'AccountTwoStepCode(<redacted>)';
 }
 
 /// Reply to `profile.apiKey.get`: the key. The window keeps it only while

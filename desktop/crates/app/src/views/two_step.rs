@@ -461,95 +461,6 @@ pub fn sized_svg(svg: &str, side: u32) -> String {
     format!("{}{}{}", &svg[..start], tag, &svg[end..])
 }
 
-/// What to add to an authenticator app: the server's QR code beside the
-/// setup key, with Copy Setup Key and Add to Authenticator App. Shared by
-/// the sign-in's enrol step and Settings' Replace Authenticator.
-pub fn setup_card(
-    setup: &TwoStepSetup,
-    qr: Option<Arc<Image>>,
-    on_copy: ClickHandler,
-    on_open: ClickHandler,
-    cx: &App,
-) -> gpui_kit::AnyElement {
-    let l10n = cx.l10n().clone();
-    let t = cx.conduit();
-    let r = t.roles;
-    let m = t.metrics;
-    let key = grouped_key(&setup.manual_key);
-    div()
-        .id("two-step-setup")
-        .w_full()
-        .flex()
-        .items_center()
-        .gap(px(16.))
-        .p(px(14.))
-        .when_some(qr, |d, qr| {
-            d.child(
-                div()
-                    .id("two-step-qr")
-                    .role(Role::Image)
-                    .aria_label(l10n.two_step_qr_code_label())
-                    .flex_none()
-                    // Scanners need the code dark on light, in either
-                    // appearance.
-                    .bg(gpui_kit::white())
-                    .rounded(px(8.))
-                    .p(px(6.))
-                    .child(img(qr).size(px(QR_SIDE)).object_fit(ObjectFit::Contain)),
-            )
-        })
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(10.))
-                .child(
-                    div()
-                        .id("two-step-key")
-                        .role(Role::Group)
-                        .aria_label(format!("{}: {}", l10n.two_step_setup_key_label(), key))
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.))
-                        .child(
-                            div()
-                                .text_size(px(m.small))
-                                .text_color(r.text_subtle)
-                                .child(l10n.two_step_setup_key_label()),
-                        )
-                        .child(
-                            div()
-                                .font_family(mono_font())
-                                .text_size(px(m.control))
-                                .line_height(relative(1.4))
-                                .text_color(r.text)
-                                .child(key),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap(px(8.))
-                        .child(
-                            Button::new("two-step-copy-key", l10n.two_step_copy_setup_key())
-                                .icon(conduit_components::assets::IconName::Copy)
-                                .on_click(on_copy),
-                        )
-                        .child(
-                            Button::new(
-                                "two-step-open-authenticator",
-                                l10n.two_step_open_authenticator(),
-                            )
-                            .on_click(on_open),
-                        ),
-                ),
-        )
-        .into_any_element()
-}
-
 /// The key as authenticator apps show it: groups of four.
 pub fn grouped_key(key: &str) -> String {
     key.chars()
@@ -626,13 +537,90 @@ impl Render for TwoStepView {
 
         let setup = (stage == TwoStepStage::Enroll).then(|| {
             let body = match (&self.setup, self.setup_state) {
-                (Some(setup), _) => setup_card(
-                    setup,
-                    self.qr.clone(),
-                    handler(|s, _, cx| s.copy_setup_key(cx)),
-                    handler(|s, _, cx| s.open_authenticator(cx)),
-                    cx,
-                ),
+                (Some(setup), _) => {
+                    let key = grouped_key(&setup.manual_key);
+                    div()
+                        .id("two-step-setup")
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .gap(px(16.))
+                        .p(px(14.))
+                        .when_some(self.qr.clone(), |d, qr| {
+                            d.child(
+                                div()
+                                    .id("two-step-qr")
+                                    .role(Role::Image)
+                                    .aria_label(l10n.two_step_qr_code_label())
+                                    .flex_none()
+                                    // Scanners need the code dark on light,
+                                    // in either appearance.
+                                    .bg(gpui_kit::white())
+                                    .rounded(px(8.))
+                                    .p(px(6.))
+                                    .child(
+                                        img(qr).size(px(QR_SIDE)).object_fit(ObjectFit::Contain),
+                                    ),
+                            )
+                        })
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap(px(10.))
+                                .child(
+                                    div()
+                                        .id("two-step-key")
+                                        .role(Role::Group)
+                                        .aria_label(format!(
+                                            "{}: {}",
+                                            l10n.two_step_setup_key_label(),
+                                            key
+                                        ))
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(2.))
+                                        .child(
+                                            div()
+                                                .text_size(px(m.small))
+                                                .text_color(r.text_subtle)
+                                                .child(l10n.two_step_setup_key_label()),
+                                        )
+                                        .child(
+                                            div()
+                                                .font_family(mono_font())
+                                                .text_size(px(m.control))
+                                                .line_height(relative(1.4))
+                                                .text_color(r.text)
+                                                .child(key),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_wrap()
+                                        .gap(px(8.))
+                                        .child(
+                                            Button::new(
+                                                "two-step-copy-key",
+                                                l10n.two_step_copy_setup_key(),
+                                            )
+                                            .icon(conduit_components::assets::IconName::Copy)
+                                            .on_click(handler(|s, _, cx| s.copy_setup_key(cx))),
+                                        )
+                                        .child(
+                                            Button::new(
+                                                "two-step-open-authenticator",
+                                                l10n.two_step_open_authenticator(),
+                                            )
+                                            .on_click(handler(|s, _, cx| s.open_authenticator(cx))),
+                                        ),
+                                ),
+                        )
+                        .into_any_element()
+                }
                 (None, SetupState::Failed) => div()
                     .w_full()
                     .p(px(16.))

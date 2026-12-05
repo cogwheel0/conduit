@@ -437,41 +437,6 @@ abstract final class ConduitMethodSpecs {
         params: AccountChangeRef.fromJson,
         result: OkResult.fromJson,
       );
-  static const profileTwoStepReplace =
-      ConduitMethodSpec<AccountTwoStepCode, OkResult>(
-        ConduitMethods.profileTwoStepReplace,
-        params: AccountTwoStepCode.fromJson,
-        result: OkResult.fromJson,
-      );
-  static const profileTwoStepSetup = ConduitMethodSpec<void, TwoStepSetup>(
-    ConduitMethods.profileTwoStepSetup,
-    result: TwoStepSetup.fromJson,
-  );
-  static const profileTwoStepConfirm =
-      ConduitMethodSpec<AccountTwoStepCode, OkResult>(
-        ConduitMethods.profileTwoStepConfirm,
-        params: AccountTwoStepCode.fromJson,
-        result: OkResult.fromJson,
-      );
-  static const profileTwoStepCancel =
-      ConduitMethodSpec<AccountChangeRef, OkResult>(
-        ConduitMethods.profileTwoStepCancel,
-        params: AccountChangeRef.fromJson,
-        result: OkResult.fromJson,
-      );
-  static const profileTwoStepRegenerate =
-      ConduitMethodSpec<AccountTwoStepCode, OkResult>(
-        ConduitMethods.profileTwoStepRegenerate,
-        params: AccountTwoStepCode.fromJson,
-        result: OkResult.fromJson,
-      );
-  static const profileSignInAgain =
-      ConduitMethodSpec<AccountChangeRef, OkResult>(
-        ConduitMethods.profileSignInAgain,
-        params: AccountChangeRef.fromJson,
-        result: OkResult.fromJson,
-      );
-
   // memories.*
 
   static const memoriesList = ConduitMethodSpec<void, MemoryList>(
@@ -2757,12 +2722,6 @@ abstract final class ConduitMethodSpecs {
         profileApiKeyGet,
         profileApiKeyCreate,
         profileApiKeyDelete,
-        profileTwoStepReplace,
-        profileTwoStepSetup,
-        profileTwoStepConfirm,
-        profileTwoStepCancel,
-        profileTwoStepRegenerate,
-        profileSignInAgain,
         memoriesList,
         memoriesAdd,
         memoriesUpdate,
