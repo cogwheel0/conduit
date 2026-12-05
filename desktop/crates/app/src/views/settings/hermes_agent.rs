@@ -39,6 +39,14 @@ pub const MENU_PREFIX: &str = "hermes-setting:";
 /// for.
 const UNREADABLE: &str = "—";
 
+/// Where the pane's controls send a change from: the stores, and the
+/// connection and profile the control was drawn under.
+#[derive(Clone)]
+struct Sender {
+    stores: Stores,
+    drawn: Opened,
+}
+
 /// The text fields: the two numbers and the command being added.
 ///
 /// A number's text is a view of the store's value plus at most one
@@ -331,6 +339,10 @@ fn ready(
     // What every control below sends is good only for the connection and
     // profile it was drawn under (`change_agent_setting` checks).
     let drawn = stores.hermes_admin.read(cx).opened();
+    let sender = Sender {
+        stores: stores.clone(),
+        drawn: drawn.clone(),
+    };
     let applies = Some(SharedString::from(
         l.desktop_hermes_settings_applies_to_new_chats(),
     ));
@@ -380,8 +392,7 @@ fn ready(
     }
     if let Some(f) = s.field(keys::SHOW_REASONING) {
         chat.push(toggle_row(
-            stores,
-            &drawn,
+            &sender,
             s,
             f,
             l.desktop_hermes_show_reasoning(),
@@ -455,12 +466,11 @@ fn ready(
     }
     if let Some(f) = s.field(keys::ALLOWED_COMMANDS) {
         let input = fields.read(cx).command.clone();
-        safety.extend(command_rows(stores, &drawn, fields, s, f, &input, l, cx));
+        safety.extend(command_rows(&sender, fields, s, f, &input, l, cx));
     }
     if let Some(f) = s.field(keys::REDACT_SECRETS) {
         safety.push(toggle_row(
-            stores,
-            &drawn,
+            &sender,
             s,
             f,
             l.desktop_hermes_redact_secrets(),
@@ -471,8 +481,7 @@ fn ready(
     }
     if let Some(f) = s.field(keys::CHECKPOINTS) {
         safety.push(toggle_row(
-            stores,
-            &drawn,
+            &sender,
             s,
             f,
             l.desktop_hermes_checkpoints_setting(),
@@ -485,8 +494,7 @@ fn ready(
     let mut archiving = vec![];
     if let Some(f) = s.field(keys::AUTO_ARCHIVE) {
         archiving.push(toggle_row(
-            stores,
-            &drawn,
+            &sender,
             s,
             f,
             l.desktop_hermes_auto_archive(),
@@ -591,8 +599,7 @@ fn choice_row(
 }
 
 fn toggle_row(
-    stores: &Stores,
-    drawn: &Opened,
+    sender: &Sender,
     s: &AgentSettings,
     f: &Field,
     title: String,
@@ -601,12 +608,7 @@ fn toggle_row(
     cx: &mut App,
 ) -> AnyElement {
     let on = f.value.flag.unwrap_or(false);
-    let (stores_, key, seen, drawn) = (
-        stores.clone(),
-        f.key.clone(),
-        f.value.clone(),
-        drawn.clone(),
-    );
+    let (sender, key, seen) = (sender.clone(), f.key.clone(), f.value.clone());
     let switch = Switch::new(
         SharedString::from(format!("hermes-setting-{}", f.key)),
         title.clone(),
@@ -624,9 +626,9 @@ fn toggle_row(
                 l.cancel(),
             )
             .destructive();
-            confirm_then_change(&stores_, &drawn, &key, next, seen.clone(), spec, window, cx);
+            confirm_then_change(&sender, &key, next, seen.clone(), spec, window, cx);
         } else {
-            change(&stores_, &drawn, &key, next, seen.clone(), cx);
+            change(&sender.stores, &sender.drawn, &key, next, seen.clone(), cx);
         }
     }));
     let control = if f.value.unreadable {
@@ -691,8 +693,7 @@ fn number_row(
 }
 
 fn command_rows(
-    stores: &Stores,
-    drawn: &Opened,
+    sender: &Sender,
     fields: &Entity<AgentFields>,
     s: &AgentSettings,
     f: &Field,
@@ -727,9 +728,8 @@ fn command_rows(
         rows.push(note(l.desktop_hermes_allowed_commands_empty(), cx));
     }
     for (i, command) in list.iter().enumerate() {
-        let (stores, drawn, seen, list, command_) = (
-            stores.clone(),
-            drawn.clone(),
+        let (sender, seen, list, command_) = (
+            sender.clone(),
             f.value.clone(),
             list.clone(),
             command.clone(),
@@ -743,8 +743,8 @@ fn command_rows(
         .on_click(Rc::new(move |_, _, cx| {
             let next: Vec<String> = list.iter().filter(|c| **c != command_).cloned().collect();
             change(
-                &stores,
-                &drawn,
+                &sender.stores,
+                &sender.drawn,
                 keys::ALLOWED_COMMANDS,
                 agent::items(next),
                 seen.clone(),
@@ -821,9 +821,12 @@ pub fn choose(stores: &Stores, menu: &str, chosen: &str, window: &mut Window, cx
     let next = agent::text(chosen);
     if key == keys::APPROVAL_MODE && chosen == "off" {
         let l = cx.l10n().clone();
+        let sender = Sender {
+            stores: stores.clone(),
+            drawn,
+        };
         confirm_then_change(
-            stores,
-            &drawn,
+            &sender,
             key,
             next,
             f.value,
@@ -868,8 +871,7 @@ fn change(
 /// it was asked, and nothing once another is in use. Cancel changes
 /// nothing.
 fn confirm_then_change(
-    stores: &Stores,
-    drawn: &Opened,
+    sender: &Sender,
     key: &str,
     value: HermesSettingValueDto,
     seen: HermesSettingValueDto,
@@ -878,13 +880,13 @@ fn confirm_then_change(
     cx: &mut App,
 ) {
     let ask = present_sheet(window, spec, cx);
-    let (stores, key, drawn) = (stores.clone(), key.to_string(), drawn.clone());
+    let (sender, key) = (sender.clone(), key.to_string());
     cx.spawn(async move |cx: &mut AsyncApp| {
         if !ask.await {
             return;
         }
         cx.update(|cx| {
-            change(&stores, &drawn, &key, value, seen, cx);
+            change(&sender.stores, &sender.drawn, &key, value, seen, cx);
         });
     })
     .detach();
