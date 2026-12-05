@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.98.0",
+  "protocolVersion": "1.99.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -319,6 +319,16 @@
     {
       "name": "profile.apiKey.delete",
       "params": "AccountChangeRef",
+      "result": "OkResult"
+    },
+    {
+      "name": "profile.variables",
+      "params": null,
+      "result": "UserVariablesDto"
+    },
+    {
+      "name": "profile.variables.update",
+      "params": "UserVariablesEdit",
       "result": "OkResult"
     },
     {

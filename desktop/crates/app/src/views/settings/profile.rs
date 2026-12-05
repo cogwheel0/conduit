@@ -52,7 +52,7 @@ pub enum ProfileNote {
 }
 
 pub struct ProfilePane {
-    stores: Stores,
+    pub(super) stores: Stores,
     pub profile: Option<ProfileDto>,
     pub load_failed: bool,
     pub name: Entity<InputState>,
@@ -77,6 +77,8 @@ pub struct ProfilePane {
     /// held when the tab is left
     /// ([`Self::forget_security`]).
     pub security: Option<Entity<super::account_security::AccountSecurityPane>>,
+    /// The account's user variables, saved with the details.
+    pub variables: super::user_variables::UserVariables,
 }
 
 impl ProfilePane {
@@ -147,12 +149,14 @@ impl ProfilePane {
             status_note: None,
             photo: None,
             security: None,
+            variables: Default::default(),
         };
         this.refresh(window, cx);
+        this.refresh_variables(window, cx);
         this
     }
 
-    fn rpc(&self, cx: &App) -> crate::stores::rpc::Rpc {
+    pub(super) fn rpc(&self, cx: &App) -> crate::stores::rpc::Rpc {
         self.stores.connection.read(cx).rpc()
     }
 
@@ -421,14 +425,16 @@ impl ProfilePane {
             clear.push("dateOfBirth".to_string());
         }
         let edit = ProfileEdit {
+            // The account it is asked for: the daemon saves nothing for
+            // another one in charge by the time it arrives.
+            account_id: self.stores.accounts.read(cx).in_charge_id(),
             name: Some(name),
             bio: (!bio.is_empty()).then_some(bio),
             gender: (!gender.is_empty()).then_some(gender),
             date_of_birth: (!birth.is_empty()).then_some(birth),
             clear,
         };
-        let call = self.rpc(cx).call::<methods::ProfileUpdate>(&edit);
-        self.run(call, Target::Details, window, cx);
+        self.save_with_variables(edit, window, cx);
     }
 
     /// Choose Photo…: the system's picker, then `profile.setImage`.
@@ -464,11 +470,12 @@ impl ProfilePane {
             path,
         };
         let call = self.rpc(cx).call::<methods::ProfileSetImage>(&edit);
-        self.run(call, Target::Photo, window, cx);
+        let sent = self.typed(cx);
+        self.run(call, Target::Photo, sent, window, cx);
     }
 
     /// What the details fields hold now.
-    fn typed(&self, cx: &App) -> [String; 5] {
+    pub(super) fn typed(&self, cx: &App) -> [String; 5] {
         [
             self.name.read(cx).value().to_string(),
             self.bio.read(cx).value().to_string(),
@@ -483,53 +490,68 @@ impl ProfilePane {
             return;
         }
         let call = self.rpc(cx).call::<methods::ProfileRemoveImage>(&NoParams);
-        self.run(call, Target::Photo, window, cx);
+        let sent = self.typed(cx);
+        self.run(call, Target::Photo, sent, window, cx);
     }
 
-    fn run(
+    /// Sends a profile change. `sent` is what the details fields held when
+    /// it was asked for: the answer fills them only if they still do.
+    pub(super) fn run(
         &mut self,
         call: impl std::future::Future<Output = Result<ProfileDto, conduit_daemon::RpcError>>
         + Send
         + 'static,
         target: Target,
+        sent: [String; 5],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.busy = true;
         self.details_note = None;
-        let sent = self.typed(cx);
         cx.notify();
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
                 let result = call.await;
                 let _ = this.update_in(cx, |s, window, cx| {
-                    s.busy = false;
-                    match result {
-                        Ok(profile) => {
-                            // A photo change keeps what is being typed, and
-                            // so does a save typed over while it was out.
-                            let fill = target == Target::Details && s.typed(cx) == sent;
-                            s.show(profile, fill, window, cx);
-                            if target == Target::Details {
-                                s.details_note = Some(ProfileNote::Saved);
-                            }
-                            // The sidebar's and Settings' account cards follow.
-                            s.stores.accounts.update(cx, |a, cx| a.refresh(cx));
-                        }
-                        Err(e) => {
-                            log::warn!("profile: {e}");
-                            s.details_note = Some(match target {
-                                Target::Photo => ProfileNote::PhotoFailed,
-                                Target::Details => ProfileNote::Failed,
-                            });
-                        }
-                    }
-                    cx.notify();
+                    s.show_result(result, target, &sent, window, cx)
                 });
             },
         )
         .detach();
+    }
+
+    /// Shows what a profile change answered.
+    pub(super) fn show_result(
+        &mut self,
+        result: Result<ProfileDto, conduit_daemon::RpcError>,
+        target: Target,
+        sent: &[String; 5],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.busy = false;
+        match result {
+            Ok(profile) => {
+                // A photo change keeps what is being typed, and so does a
+                // save typed over while it was out.
+                let fill = target == Target::Details && self.typed(cx) == *sent;
+                self.show(profile, fill, window, cx);
+                if target == Target::Details {
+                    self.details_note = Some(ProfileNote::Saved);
+                }
+                // The sidebar's and Settings' account cards follow.
+                self.stores.accounts.update(cx, |a, cx| a.refresh(cx));
+            }
+            Err(e) => {
+                log::warn!("profile: {e}");
+                self.details_note = Some(match target {
+                    Target::Photo => ProfileNote::PhotoFailed,
+                    Target::Details => ProfileNote::Failed,
+                });
+            }
+        }
+        cx.notify();
     }
 
     /// Change Password: the current one, the new one twice.
@@ -815,6 +837,7 @@ impl ProfilePane {
             )
             .into_any_element(),
         );
+        let variables = self.variables_block(l10n, window, cx);
         let view = cx.entity().downgrade();
         let save = Button::new("profile-save", l10n.save_profile())
             .primary()
@@ -844,6 +867,7 @@ impl ProfilePane {
                     .child(SharedString::from(l10n.profile_details())),
             )
             .child(form_group(rows, cx))
+            .child(form_group(vec![variables], cx))
             .children(note)
             .child(controls::buttons(vec![save.into_any_element()]))
             .into_any_element()
@@ -985,7 +1009,7 @@ impl ProfilePane {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Target {
+pub(super) enum Target {
     Details,
     Photo,
 }
@@ -1001,6 +1025,7 @@ impl Render for ProfilePane {
             };
             return div().child(controls::lead(text, cx));
         };
+        self.settle_outcome_notice(cx);
         let photo = self.photo_group(&p, &l10n, window, cx);
         let details = self.details_group(&l10n, window, cx);
         let status = self.status_group(&p, &l10n, window, cx);
