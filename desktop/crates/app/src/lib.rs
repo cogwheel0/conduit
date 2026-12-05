@@ -1500,6 +1500,8 @@ pub fn open_admin(cx: &mut App) {
     let (w, h) = views::admin::ADMIN_SIZE;
     let bounds = Bounds::centered(None, size(px(w), px(h)), cx);
     let mut options = cw::window_options(&title, bounds, true, true);
+    let (min_w, min_h) = views::admin::ADMIN_MIN_SIZE;
+    options.window_min_size = Some(size(px(min_w), px(min_h)));
     if let Some(titlebar) = options.titlebar.as_mut() {
         titlebar.appears_transparent = cw::OS_TITLE_BAR_TRANSPARENT;
     }

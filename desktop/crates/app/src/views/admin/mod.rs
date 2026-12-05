@@ -39,6 +39,9 @@ use crate::views::dates;
 
 /// The window's size when it opens.
 pub const ADMIN_SIZE: (f32, f32) = (1200., 760.);
+/// The smallest it gets: the sidebar, a table whose five columns read, and
+/// the inspector side by side.
+pub const ADMIN_MIN_SIZE: (f32, f32) = (960., 480.);
 const SIDEBAR: f32 = 200.;
 const INSPECTOR: f32 = 280.;
 /// The table's columns' shares of its width.
