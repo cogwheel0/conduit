@@ -6972,6 +6972,11 @@ pub struct HandshakeRequest {
     /// forwards this to the server for `Accept-Language` and stores it so
     /// background notifications can be localized by the UI on click.
     pub locale: String,
+    /// This computer's time zone as an IANA name (`Europe/Paris`), when the
+    /// window knows it. The daemon tells the signed-in Open WebUI account's
+    /// server, as Open WebUI's web app does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_zone: Option<String>,
 }
 
 /// Filesystem locations the daemon owns, echoed so the UI can show them in
@@ -12177,6 +12182,11 @@ fn default_profile_dto_password_change_allowed() -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileEdit {
+    /// The account the edit was asked for: when given, refused
+    /// (`auth.sessionExpired`), with nothing saved, unless it is the one in
+    /// use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -12276,6 +12286,47 @@ pub struct AccountChangeRef {
 #[serde(rename_all = "camelCase")]
 pub struct ApiKeyValue {
     pub key: String,
+}
+
+/// One of the Open WebUI account's user variables: a name, and the value
+/// Open WebUI puts in a model's system prompt for
+/// `{{user.variables.<name>}}`. A value can be private, so `toString` leaves
+/// it out.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserVariableDto {
+    pub name: String,
+    #[serde(default)]
+    pub value: String,
+}
+
+/// Reply to `profile.variables`: the account's user variables, in the
+/// server's order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct UserVariablesDto {
+    #[serde(default)]
+    pub variables: Vec<UserVariableDto>,
+}
+
+/// Params for `profile.variables.update`: every row of the form, in order,
+/// for the account `accountId` (refused, `auth.sessionExpired`, with
+/// nothing sent, unless it is the one in use). Rows are checked as Open
+/// WebUI's web app checks them before anything is sent: a row with neither
+/// a name nor a value is left out; the first row at fault is refused with
+/// `invalidParams` and `args` `row` (its index) and `reason` (`name`,
+/// `duplicate` or `tooLong`), or `reason` `tooLarge` for the whole set.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserVariablesEdit {
+    pub account_id: String,
+    #[serde(default)]
+    pub variables: Vec<UserVariableDto>,
+    /// The variables as the window last read them. When the rows save the
+    /// same set, nothing is sent: a save that changes nothing never puts
+    /// back an older set over a newer one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved: Option<Vec<UserVariableDto>>,
 }
 
 /// A saved prompt, as the `/` menu lists it.
@@ -17671,6 +17722,31 @@ pub mod methods {
         type Result = super::OkResult;
     }
 
+    /// The account's user variables (`UserVariablesDto`).
+    ///
+    /// `profile.variables`: no params -> UserVariablesDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileVariables;
+
+    impl RpcMethod for ProfileVariables {
+        const NAME: &'static str = "profile.variables";
+        type Params = NoParams;
+        type Result = super::UserVariablesDto;
+    }
+
+    /// Replaces the account's user variables with the rows given
+    /// (`UserVariablesEdit`). The window reads them back.
+    ///
+    /// `profile.variables.update`: UserVariablesEdit -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileVariablesUpdate;
+
+    impl RpcMethod for ProfileVariablesUpdate {
+        const NAME: &'static str = "profile.variables.update";
+        type Params = super::UserVariablesEdit;
+        type Result = super::OkResult;
+    }
+
     /// `memories.list`: no params -> MemoryList.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct MemoriesList;
@@ -22720,6 +22796,16 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("OkResult"),
     },
     MethodSpec {
+        name: "profile.variables",
+        params: None,
+        result: Some("UserVariablesDto"),
+    },
+    MethodSpec {
+        name: "profile.variables.update",
+        params: Some("UserVariablesEdit"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
         name: "memories.list",
         params: None,
         result: Some("MemoryList"),
@@ -26250,6 +26336,9 @@ pub mod conformance {
         "UiResponse",
         "UiSettled",
         "UploadedFile",
+        "UserVariableDto",
+        "UserVariablesDto",
+        "UserVariablesEdit",
         "ValveEdit",
         "ValveField",
         "ValveTarget",
@@ -26987,6 +27076,9 @@ pub mod conformance {
             "UiResponse" => roundtrip::<super::UiResponse>(json),
             "UiSettled" => roundtrip::<super::UiSettled>(json),
             "UploadedFile" => roundtrip::<super::UploadedFile>(json),
+            "UserVariableDto" => roundtrip::<super::UserVariableDto>(json),
+            "UserVariablesDto" => roundtrip::<super::UserVariablesDto>(json),
+            "UserVariablesEdit" => roundtrip::<super::UserVariablesEdit>(json),
             "ValveEdit" => roundtrip::<super::ValveEdit>(json),
             "ValveField" => roundtrip::<super::ValveField>(json),
             "ValveTarget" => roundtrip::<super::ValveTarget>(json),

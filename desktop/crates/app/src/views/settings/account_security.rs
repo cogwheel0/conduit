@@ -236,7 +236,7 @@ impl AccountSecurityPane {
     /// Whether `e` leaves it unknown if the change was made: the daemon
     /// lost the server's answer, or this window lost the daemon's (core's
     /// one rule, `openWebUiChangeOutcome`, as Run's).
-    fn outcome_unknown(e: &RpcError) -> bool {
+    pub(super) fn outcome_unknown(e: &RpcError) -> bool {
         e.args.get("reason").map(String::as_str) == Some("outcomeUnknown")
             || matches!(
                 e.code.as_str(),

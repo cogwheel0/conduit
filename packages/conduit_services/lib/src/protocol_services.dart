@@ -51,6 +51,7 @@ import 'servers_service.dart';
 import 'settings_service.dart';
 import 'speech_service.dart';
 import 'system_service.dart';
+import 'time_zone_sync.dart';
 import 'temporary_chats.dart';
 import 'terminals_service.dart';
 import 'turns_service.dart';
@@ -293,6 +294,7 @@ final class ProtocolServices {
       ports.window.apple.bind(events);
       // `{{USER_LOCATION}}`: the window asks the device's location services.
       ports.window.location.bind(events);
+      _timeZone = TimeZoneSync(container, system);
       _apple = AppleModelsService(container, bridge: ports.window.apple);
     }
     voice.speechOfChat = (chatId) async =>
@@ -386,6 +388,7 @@ final class ProtocolServices {
   CoreSettingsService? _coreSettings;
   CoreSettingsService get coreSettings => _coreSettings!;
   ProfileService? _profile;
+  TimeZoneSync? _timeZone;
   ProfileService get profile => _profile!;
   MemoriesService? _memories;
   MemoriesService get memories => _memories!;
@@ -578,6 +581,7 @@ final class ProtocolServices {
     if (_attached) _ports.window.openUrl.detach();
     _calendar?.dispose();
     _automations?.dispose();
+    _timeZone?.dispose();
     _capabilities?.dispose();
     // What windows still open were recording is kept for the next launch,
     // as their closing would have kept it: they no longer reach the

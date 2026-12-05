@@ -672,6 +672,14 @@ class RpcSession {
       ConduitMethodSpecs.profileApiKeyDelete,
       (p) => _need(_profile).deleteApiKey(p),
     );
+    _on(
+      ConduitMethodSpecs.profileVariables,
+      (_) => _need(_profile).variables(),
+    );
+    _on(
+      ConduitMethodSpecs.profileVariablesUpdate,
+      (p) => _need(_profile).updateVariables(p),
+    );
     _on(ConduitMethodSpecs.librechatProbe, (p) => _need(_libreChat).probe(p));
     _on(ConduitMethodSpecs.librechatSignIn, (p) => _need(_libreChat).signIn(p));
     _on(ConduitMethodSpecs.librechatVerify, (p) => _need(_libreChat).verify(p));

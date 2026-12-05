@@ -16731,19 +16731,25 @@ public struct HandshakeRequest: Codable, Equatable, Sendable {
   /// forwards this to the server for `Accept-Language` and stores it so
   /// background notifications can be localized by the UI on click.
   public var locale: String
+  /// This computer's time zone as an IANA name (`Europe/Paris`), when the
+  /// window knows it. The daemon tells the signed-in Open WebUI account's
+  /// server, as Open WebUI's web app does.
+  public var timeZone: String?
 
   public init(
     protocolVersion: String,
     clientName: String,
     clientVersion: String,
     windowKind: WindowKind,
-    locale: String
+    locale: String,
+    timeZone: String? = nil
   ) {
     self.protocolVersion = protocolVersion
     self.clientName = clientName
     self.clientVersion = clientVersion
     self.windowKind = windowKind
     self.locale = locale
+    self.timeZone = timeZone
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -16752,6 +16758,7 @@ public struct HandshakeRequest: Codable, Equatable, Sendable {
     case clientVersion
     case windowKind
     case locale
+    case timeZone
   }
 
   public init(from decoder: Decoder) throws {
@@ -16761,6 +16768,7 @@ public struct HandshakeRequest: Codable, Equatable, Sendable {
     self.clientVersion = try container.decode(String.self, forKey: .clientVersion)
     self.windowKind = try container.decode(WindowKind.self, forKey: .windowKind)
     self.locale = try container.decode(String.self, forKey: .locale)
+    self.timeZone = try container.decodeIfPresent(String.self, forKey: .timeZone)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -16770,6 +16778,7 @@ public struct HandshakeRequest: Codable, Equatable, Sendable {
     try container.encode(self.clientVersion, forKey: .clientVersion)
     try container.encode(self.windowKind, forKey: .windowKind)
     try container.encode(self.locale, forKey: .locale)
+    try container.encodeIfPresent(self.timeZone, forKey: .timeZone)
   }
 }
 
@@ -29714,6 +29723,10 @@ public struct ProfileDto: Codable, Equatable, Sendable {
 /// the ones to empty (`bio`, `gender`, `dateOfBirth`). The name may not be
 /// empty.
 public struct ProfileEdit: Codable, Equatable, Sendable {
+  /// The account the edit was asked for: when given, refused
+  /// (`auth.sessionExpired`), with nothing saved, unless it is the one in
+  /// use.
+  public var accountId: String?
   public var name: String?
   public var bio: String?
   public var gender: String?
@@ -29721,12 +29734,14 @@ public struct ProfileEdit: Codable, Equatable, Sendable {
   public var clear: [String]
 
   public init(
+    accountId: String? = nil,
     name: String? = nil,
     bio: String? = nil,
     gender: String? = nil,
     dateOfBirth: String? = nil,
     clear: [String] = []
   ) {
+    self.accountId = accountId
     self.name = name
     self.bio = bio
     self.gender = gender
@@ -29735,6 +29750,7 @@ public struct ProfileEdit: Codable, Equatable, Sendable {
   }
 
   private enum CodingKeys: String, CodingKey {
+    case accountId
     case name
     case bio
     case gender
@@ -29744,6 +29760,7 @@ public struct ProfileEdit: Codable, Equatable, Sendable {
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
     self.name = try container.decodeIfPresent(String.self, forKey: .name)
     self.bio = try container.decodeIfPresent(String.self, forKey: .bio)
     self.gender = try container.decodeIfPresent(String.self, forKey: .gender)
@@ -29753,6 +29770,7 @@ public struct ProfileEdit: Codable, Equatable, Sendable {
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.accountId, forKey: .accountId)
     try container.encodeIfPresent(self.name, forKey: .name)
     try container.encodeIfPresent(self.bio, forKey: .bio)
     try container.encodeIfPresent(self.gender, forKey: .gender)
@@ -30003,6 +30021,112 @@ public struct ApiKeyValue: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.key, forKey: .key)
+  }
+}
+
+/// One of the Open WebUI account's user variables: a name, and the value
+/// Open WebUI puts in a model's system prompt for
+/// `{{user.variables.<name>}}`. A value can be private, so [toString] leaves
+/// it out.
+public struct UserVariableDto: Codable, Equatable, Sendable {
+  public var name: String
+  public var value: String
+
+  public init(
+    name: String,
+    value: String = ""
+  ) {
+    self.name = name
+    self.value = value
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case name
+    case value
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.name = try container.decode(String.self, forKey: .name)
+    self.value = try container.decodeIfPresent(String.self, forKey: .value) ?? ""
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.value, forKey: .value)
+  }
+}
+
+/// Reply to `profile.variables`: the account's user variables, in the
+/// server's order.
+public struct UserVariablesDto: Codable, Equatable, Sendable {
+  public var variables: [UserVariableDto]
+
+  public init(
+    variables: [UserVariableDto] = []
+  ) {
+    self.variables = variables
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case variables
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.variables = try container.decodeIfPresent([UserVariableDto].self, forKey: .variables) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.variables, forKey: .variables)
+  }
+}
+
+/// Params for `profile.variables.update`: every row of the form, in order,
+/// for the account [accountId] (refused, `auth.sessionExpired`, with
+/// nothing sent, unless it is the one in use). Rows are checked as Open
+/// WebUI's web app checks them before anything is sent: a row with neither
+/// a name nor a value is left out; the first row at fault is refused with
+/// `invalidParams` and `args` `row` (its index) and `reason` (`name`,
+/// `duplicate` or `tooLong`), or `reason` `tooLarge` for the whole set.
+public struct UserVariablesEdit: Codable, Equatable, Sendable {
+  public var accountId: String
+  public var variables: [UserVariableDto]
+  /// The variables as the window last read them. When the rows save the
+  /// same set, nothing is sent: a save that changes nothing never puts
+  /// back an older set over a newer one.
+  public var saved: [UserVariableDto]?
+
+  public init(
+    accountId: String,
+    variables: [UserVariableDto] = [],
+    saved: [UserVariableDto]? = nil
+  ) {
+    self.accountId = accountId
+    self.variables = variables
+    self.saved = saved
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case variables
+    case saved
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.variables = try container.decodeIfPresent([UserVariableDto].self, forKey: .variables) ?? []
+    self.saved = try container.decodeIfPresent([UserVariableDto].self, forKey: .saved)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.variables, forKey: .variables)
+    try container.encodeIfPresent(self.saved, forKey: .saved)
   }
 }
 
@@ -41437,6 +41561,25 @@ public enum Methods {
     public typealias Result = ConduitProtocol.OkResult
   }
 
+  /// The account's user variables ([UserVariablesDto]).
+  ///
+  /// `profile.variables`: no params -> UserVariablesDto.
+  public enum ProfileVariables: ConduitMethod {
+    public static let name = "profile.variables"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.UserVariablesDto
+  }
+
+  /// Replaces the account's user variables with the rows given
+  /// ([UserVariablesEdit]). The window reads them back.
+  ///
+  /// `profile.variables.update`: UserVariablesEdit -> OkResult.
+  public enum ProfileVariablesUpdate: ConduitMethod {
+    public static let name = "profile.variables.update"
+    public typealias Params = ConduitProtocol.UserVariablesEdit
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
   /// `memories.list`: no params -> MemoryList.
   public enum MemoriesList: ConduitMethod {
     public static let name = "memories.list"
@@ -45064,6 +45207,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "profile.apiKey.get", params: nil, result: "ApiKeyValue"),
   MethodSpec(name: "profile.apiKey.create", params: "AccountChangeRef", result: "OkResult"),
   MethodSpec(name: "profile.apiKey.delete", params: "AccountChangeRef", result: "OkResult"),
+  MethodSpec(name: "profile.variables", params: nil, result: "UserVariablesDto"),
+  MethodSpec(name: "profile.variables.update", params: "UserVariablesEdit", result: "OkResult"),
   MethodSpec(name: "memories.list", params: nil, result: "MemoryList"),
   MethodSpec(name: "memories.add", params: "MemoryEdit", result: "MemoryList"),
   MethodSpec(name: "memories.update", params: "MemoryEdit", result: "MemoryList"),
@@ -46785,6 +46930,9 @@ public enum Conformance {
     "UiResponse",
     "UiSettled",
     "UploadedFile",
+    "UserVariableDto",
+    "UserVariablesDto",
+    "UserVariablesEdit",
     "ValveEdit",
     "ValveField",
     "ValveTarget",
@@ -47508,6 +47656,9 @@ public enum Conformance {
     case "UiResponse": return try json.roundTrip(UiResponse.self)
     case "UiSettled": return try json.roundTrip(UiSettled.self)
     case "UploadedFile": return try json.roundTrip(UploadedFile.self)
+    case "UserVariableDto": return try json.roundTrip(UserVariableDto.self)
+    case "UserVariablesDto": return try json.roundTrip(UserVariablesDto.self)
+    case "UserVariablesEdit": return try json.roundTrip(UserVariablesEdit.self)
     case "ValveEdit": return try json.roundTrip(ValveEdit.self)
     case "ValveField": return try json.roundTrip(ValveField.self)
     case "ValveTarget": return try json.roundTrip(ValveTarget.self)

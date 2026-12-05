@@ -24,6 +24,7 @@ import 'package:test/test.dart';
 
 // Synthetic values, recognisable in any record that leaks them.
 const _key = 'demo-key-0f9e8d7c6b5a';
+const _secret = 'demo-variable-7c2e19ab';
 
 const _mine = AccountChangeRef(accountId: 'account-robin');
 
@@ -33,8 +34,8 @@ const _server = ServerConfig(
   url: 'https://owui.example.test',
 );
 
-/// `profile.security` and `profile.apiKey.*` over a real client and a fake
-/// Open WebUI: what the window is told, for which
+/// `profile.security`, `profile.apiKey.*` and `profile.variables*` over a
+/// real client and a fake Open WebUI: what the window is told, for which
 /// account, and that no secret reaches a log.
 void main() {
   late _Owui owui;
@@ -220,6 +221,296 @@ void main() {
     check(owui.asked).contains('GET /api/v1/auths/');
   });
 
+  group('user variables', () {
+    const path = '/api/v1/users/user/variables';
+    const update = '/api/v1/users/user/variables/update';
+    UserVariablesEdit edit(
+      List<(String, String)> rows, {
+      String accountId = 'account-robin',
+    }) => UserVariablesEdit(
+      accountId: accountId,
+      variables: [
+        for (final (name, value) in rows)
+          UserVariableDto(name: name, value: value),
+      ],
+    );
+
+    test(
+      'are read in the server\'s order, never for the next account',
+      () async {
+        owui.answer('GET', path, 200, {
+          'variables': {'zone_b': 'two', 'zone_a': 'one'},
+        });
+        check(
+          (await profile.variables()).variables.map((v) => (v.name, v.value)),
+        ).deepEquals([('zone_b', 'two'), ('zone_a', 'one')]);
+
+        final held = owui.hold('GET', path, 200, {
+          'variables': {'team': _secret},
+        });
+        final reading = profile.variables();
+        await held.arrived;
+        switchAccount();
+        held.release();
+        await refused(reading, ConduitErrorCodes.sessionExpired);
+
+        owui.answer('GET', path, 200, '<html>proxy</html>');
+        await refused(profile.variables(), ConduitErrorCodes.serverError);
+      },
+    );
+
+    test('rows the web would refuse are refused, the row named, with nothing '
+        'sent', () async {
+      owui.asked.clear();
+      for (final (rows, reason, row) in [
+        ([('team', '1'), ('Team', '2')], 'name', '1'),
+        ([('team', '1'), ('team', '2')], 'duplicate', '1'),
+        ([('team', 'x' * 20001)], 'tooLong', '0'),
+        ([for (var i = 0; i < 6; i++) ('v$i', 'x' * 20000)], 'tooLarge', null),
+      ]) {
+        await check(profile.updateVariables(edit(rows))).throws<RpcError>((e) {
+          e.has((e) => e.code, 'code').equals(ConduitErrorCodes.invalidParams);
+          e.has((e) => e.args['reason'], 'reason').equals(reason);
+          e.has((e) => e.args['row'], 'row').equals(row);
+        });
+      }
+      check(owui.asked).isEmpty();
+    });
+
+    test('a save asked for one account is refused, with nothing sent, once '
+        'another is in use', () async {
+      owui.asked.clear();
+      await refused(
+        profile.updateVariables(
+          edit([('team', 'x')], accountId: 'account-blake'),
+        ),
+        ConduitErrorCodes.sessionExpired,
+      );
+      check(owui.asked).isEmpty();
+    });
+
+    test('a save is made, refused or not known by the one rule, and sent '
+        'once', () async {
+      owui.answer('POST', update, 200, 'not json');
+      check(
+        (await profile.updateVariables(
+          edit([(' team ', 'Lighthouse'), ('', '')]),
+        )).ok,
+      ).isTrue();
+      check(owui.sent['POST $update'])
+          .isA<Map<Object?, Object?>>()
+          .deepEquals(const {
+            'variables': {'team': 'Lighthouse'},
+          });
+
+      owui.answer('POST', update, 400, {'detail': 'x'});
+      await refused(
+        profile.updateVariables(edit([('team', 'x')])),
+        ConduitErrorCodes.unsupported,
+      );
+      for (final status in [500, 502, 503, 504]) {
+        owui.answer('POST', update, status, {'detail': 'x'});
+        await refused(
+          profile.updateVariables(edit([('team', 'x')])),
+          ConduitErrorCodes.connectionFailed,
+          'outcomeUnknown',
+        );
+      }
+      owui.asked.clear();
+      owui.lose('POST', update);
+      await refused(
+        profile.updateVariables(edit([('team', 'x')])),
+        ConduitErrorCodes.connectionFailed,
+        'outcomeUnknown',
+      );
+      check(owui.asked).deepEquals(['POST $update']);
+    });
+
+    test('another account taking charge while a save waits for its answer: '
+        'the save is refused, and the details are not saved for it', () async {
+      final blakeServer = _Owui();
+      final blake = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'account-blake',
+          name: 'Cove',
+          url: 'https://cove.example.test',
+        ),
+        workerManager: WorkerManager(),
+      );
+      blake.dio.httpClientAdapter = blakeServer;
+      blake.updateAuthToken('blake-token');
+      void blakeTakesCharge() {
+        api = blake;
+        container.invalidate(apiServiceProvider);
+        switchAccount();
+      }
+
+      for (final status in [200, 503]) {
+        api = ApiService(serverConfig: _server, workerManager: WorkerManager())
+          ..dio.httpClientAdapter = owui
+          ..updateAuthToken('session-token');
+        epoch = Object();
+        container
+          ..invalidate(apiServiceProvider)
+          ..invalidate(openWebUiAuthSessionEpochProvider);
+        final held = owui.hold('POST', update, status, {'variables': {}});
+        final saving = profile.updateVariables(edit([('team', 'x')]));
+        await held.arrived;
+        blakeTakesCharge();
+        held.release();
+        await refused(saving, ConduitErrorCodes.sessionExpired);
+        // The window's details save after it names the account it was for.
+        await refused(
+          profile.update(
+            const ProfileEdit(accountId: 'account-robin', name: 'Robin Q'),
+          ),
+          ConduitErrorCodes.sessionExpired,
+        );
+        check(blakeServer.asked).isEmpty();
+      }
+    });
+
+    test('rows that save the set already read are not sent; a value without '
+        'a name is still named', () async {
+      const saved = [UserVariableDto(name: 'team', value: 'one')];
+      owui.asked.clear();
+      final same = UserVariablesEdit(
+        accountId: 'account-robin',
+        variables: const [
+          UserVariableDto(name: ' team ', value: 'one'),
+          UserVariableDto(name: ''),
+        ],
+        saved: saved,
+      );
+      check((await profile.updateVariables(same)).ok).isTrue();
+      check(owui.asked).isEmpty();
+      await check(
+        profile.updateVariables(
+          same.copyWith(
+            variables: const [
+              UserVariableDto(name: 'team', value: 'one'),
+              UserVariableDto(name: '', value: 'a value'),
+            ],
+          ),
+        ),
+      ).throws<RpcError>(
+        (e) => e.has((e) => e.args['reason'], 'reason').equals('name'),
+      );
+      owui.answer('POST', update, 200, {});
+      await profile.updateVariables(
+        same.copyWith(
+          variables: const [UserVariableDto(name: 'team', value: 'two')],
+        ),
+      );
+      check(owui.asked).deepEquals(['POST $update']);
+    });
+
+    test('a read asked while a save is out waits for it: it never answers '
+        'with the set from before a save that can still commit', () async {
+      owui.answer('GET', path, 200, {'variables': {}});
+      final held = owui.hold('POST', update, 200, {'variables': {}});
+      final saving = profile.updateVariables(edit([('team', 'x')]));
+      await held.arrived;
+      final reading = profile.variables();
+      // A request made after the read, through the same client: once it has
+      // reached the server, so would the read have, were it not waiting.
+      final marker = owui.hold('GET', '/api/v1/marker', 200, {});
+      final marked = api.dio.get<Object?>('/api/v1/marker');
+      await marker.arrived;
+      held.release();
+      await saving;
+      await reading;
+      marker.release();
+      await marked;
+      owui.events.removeWhere((e) => e.contains('/api/v1/marker'));
+      check(owui.events).deepEquals([
+        'ask POST $update',
+        'answer POST $update',
+        'ask GET $path',
+        'answer GET $path',
+      ]);
+    });
+
+    test('a read queued behind a save answers when only the session moved '
+        'on for the same account (a details save refreshes the sign-in), and '
+        'is refused when another account is in charge', () async {
+      owui.answer('GET', path, 200, {
+        'variables': {'team': 'one'},
+      });
+      // A change ahead of the read in the queue, ending in a refreshed
+      // sign-in for the same account (a new session), as a details save
+      // does.
+      final ahead = owui.hold('POST', '/api/v1/auths/api_key', 200, {});
+      final changing = profile.createApiKey(_mine);
+      await ahead.arrived;
+      var reading = profile.variables();
+      epoch = Object();
+      container.invalidate(openWebUiAuthSessionEpochProvider);
+      ahead.release();
+      await changing;
+      check((await reading).variables).length.equals(1);
+
+      final held = owui.hold('POST', update, 200, {'variables': {}});
+      final saving = profile.updateVariables(edit([('team', 'y')]));
+      await held.arrived;
+      reading = profile.variables();
+      switchAccount();
+      held.release();
+      await refused(saving, ConduitErrorCodes.sessionExpired);
+      await refused(reading, ConduitErrorCodes.sessionExpired);
+    });
+
+    test('no value reaches a log or an error', () async {
+      final errors = <String>[];
+      final outcomes = <String>[];
+      Future<void> attempt(Future<Object?> Function() call) async {
+        try {
+          final result = await call();
+          outcomes.add('ok');
+          errors.add('$result');
+        } on RpcError catch (error) {
+          outcomes.add(error.code);
+          errors.add('$error ${error.debugMessage} ${error.args}');
+        }
+      }
+
+      owui.answer('GET', path, 200, {
+        'variables': {'team': _secret},
+      });
+      owui.answer('POST', update, 200, {
+        'variables': {'team': _secret},
+      });
+      await attempt(profile.variables);
+      await attempt(() => profile.updateVariables(edit([('team', _secret)])));
+      await attempt(() => profile.updateVariables(edit([('Bad', _secret)])));
+      await attempt(
+        () =>
+            profile.updateVariables(edit([('team', '$_secret${'x' * 20000}')])),
+      );
+      owui.answer('POST', update, 400, {
+        'detail': 'User variable is too long: team',
+      });
+      await attempt(() => profile.updateVariables(edit([('team', _secret)])));
+      owui.lose('POST', update);
+      await attempt(() => profile.updateVariables(edit([('team', _secret)])));
+      owui.answer('GET', path, 200, '<html>$_secret</html>');
+      await attempt(profile.variables);
+
+      check(outcomes).deepEquals([
+        'ok',
+        'ok',
+        ConduitErrorCodes.invalidParams,
+        ConduitErrorCodes.invalidParams,
+        ConduitErrorCodes.unsupported,
+        ConduitErrorCodes.connectionFailed,
+        ConduitErrorCodes.serverError,
+      ]);
+      check(records.lines).isNotEmpty();
+      check(records.lines).every((it) => it.not((it) => it.contains(_secret)));
+      check(errors).every((it) => it.not((it) => it.contains(_secret)));
+    });
+  });
+
   test('no API key reaches a log or an error', () async {
     final errors = <String>[];
     final outcomes = <String>[];
@@ -295,6 +586,12 @@ final class _Owui implements HttpClientAdapter {
   final _held = <String, _Held>{};
   final asked = <String>[];
 
+  /// Each request's body, decoded, by method and path.
+  final sent = <String, Object?>{};
+
+  /// `ask` and `answer` for each request, in the order they happened.
+  final events = <String>[];
+
   void answer(String method, String path, int status, Object body) {
     _lost.remove('$method $path');
     _answers['$method $path'] = (status, body);
@@ -315,6 +612,11 @@ final class _Owui implements HttpClientAdapter {
   ) async {
     final key = '${options.method} ${options.uri.path}';
     asked.add(key);
+    events.add('ask $key');
+    if (requestStream != null) {
+      final bytes = await requestStream.expand((chunk) => chunk).toList();
+      sent[key] = jsonDecode(utf8.decode(bytes));
+    }
     final held = _held.remove(key);
     if (held != null) {
       held._arrived.complete();
@@ -327,6 +629,7 @@ final class _Owui implements HttpClientAdapter {
       );
     }
     final (status, body) = _answers[key] ?? (404, {'detail': 'Not Found'});
+    events.add('answer $key');
     return ResponseBody.fromString(
       jsonEncode(body),
       status,

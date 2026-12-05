@@ -322,6 +322,16 @@
       "result": "OkResult"
     },
     {
+      "name": "profile.variables",
+      "params": null,
+      "result": "UserVariablesDto"
+    },
+    {
+      "name": "profile.variables.update",
+      "params": "UserVariablesEdit",
+      "result": "OkResult"
+    },
+    {
       "name": "memories.list",
       "params": null,
       "result": "MemoryList"

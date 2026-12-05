@@ -109,7 +109,11 @@ impl RpcConfig {
 }
 
 impl RpcConfig {
-    /// `system.handshake`'s params.
+    /// `system.handshake`'s params. The time zone is read from the system
+    /// for each handshake (each connect and reconnect), as the web reads the
+    /// browser's on each load: a zone changed while the app runs goes with
+    /// the next one. The daemon tells the signed-in Open WebUI account's
+    /// server.
     pub fn handshake_request(&self) -> HandshakeRequest {
         HandshakeRequest {
             protocol_version: self.protocol_version.clone(),
@@ -121,6 +125,7 @@ impl RpcConfig {
                 _ => WindowKind::Main,
             },
             locale: self.locale.clone(),
+            time_zone: iana_time_zone::get_timezone().ok(),
         }
     }
 
