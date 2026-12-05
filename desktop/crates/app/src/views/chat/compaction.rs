@@ -77,3 +77,51 @@ pub fn label(
         })
         .into_any_element()
 }
+
+/// Where a compaction inside an answer stands (Open WebUI's
+/// `open_webui:context_compaction` item).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    Running,
+    Failed,
+    Done,
+}
+
+impl Stage {
+    /// What the line says, and what a screen reader hears, at this stage.
+    pub fn words(self, l10n: &L10n) -> String {
+        match self {
+            Stage::Running => l10n.desktop_compacting_context(),
+            Stage::Failed => l10n.desktop_context_compaction_failed(),
+            Stage::Done => l10n.desktop_context_compacted(),
+        }
+    }
+}
+
+/// A compaction inside an answer that has no summary to open: the same
+/// quiet line as [`label`], with a spinner while it runs, as the web
+/// client's `ContextCompactionLabel` draws it.
+pub fn stage_line(key: &str, stage: Stage, l10n: &L10n, cx: &App) -> AnyElement {
+    let t = cx.conduit().clone();
+    let r = t.roles;
+    let m = t.metrics;
+    let words: SharedString = stage.words(l10n).into();
+    div()
+        .id(ElementId::Name(format!("compaction-{key}").into()))
+        .role(Role::Status)
+        .aria_label(words.clone())
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .text_size(px(m.small))
+        .text_color(r.text_subtle)
+        .when(stage == Stage::Running, |d| {
+            d.child(super::blocks::spinner(
+                ElementId::Name(format!("compaction-spin-{key}").into()),
+                11.,
+                r.text_subtle,
+            ))
+        })
+        .child(words)
+        .into_any_element()
+}

@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.97.0"
+public let protocolVersion = "1.98.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -3426,10 +3426,12 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
   /// Tool calls that sit next to each other, shown as one group:
   /// [MessageBlockDto.calls].
   case toolCalls
-  /// A code-interpreter run written into the content:
-  /// [MessageBlockDto.code], [MessageBlockDto.language],
+  /// A code-interpreter run written into the content, or Open WebUI's own
+  /// `execute_code` tool: [MessageBlockDto.code], [MessageBlockDto.language],
   /// [MessageBlockDto.output], [MessageBlockDto.done] and
-  /// [MessageBlockDto.pending].
+  /// [MessageBlockDto.pending]; when the server's run was read,
+  /// [MessageBlockDto.isError] with [MessageBlockDto.error] and
+  /// [MessageBlockDto.files] too.
   case codeInterpreter
   /// Any other `<details>` section, as a plain disclosure:
   /// [MessageBlockDto.type], [MessageBlockDto.summary],
@@ -3476,6 +3478,13 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
   /// lines ([MessageBlockDto.changedFiles]): a card that opens each file's
   /// coloured diff.
   case changedFiles
+  /// A compaction Open WebUI's server ran while it wrote the answer, in its
+  /// place among the content (its older messages replaced by a summary for
+  /// the model): running ([MessageBlockDto.pending]), failed
+  /// ([MessageBlockDto.isError]), or done, with the summary it made in
+  /// [MessageBlockDto.summary] (plain text, the model's own words; absent
+  /// without one). Hosts word each state themselves.
+  case compaction
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -3495,6 +3504,7 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
     case "alert": self = .alert
     case "embeds": self = .embeds
     case "changedFiles": self = .changedFiles
+    case "compaction": self = .compaction
     default: self = .unknown(rawValue)
     }
   }
@@ -3516,6 +3526,7 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
     case .alert: return "alert"
     case .embeds: return "embeds"
     case .changedFiles: return "changedFiles"
+    case .compaction: return "compaction"
     case .unknown(let raw): return raw
     }
   }
@@ -3747,6 +3758,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
   /// `text`: the markdown. `alert`: its body, as markdown.
   public var markdown: String?
   /// `reasoning`, `details`: the `<summary>` text (may be empty).
+  /// `compaction`: the summary it made, as plain text.
   /// `status`: what a run of Hermes tools did (`terminal (2), search`),
   /// for the row's own "Exploring …" or "Explored …".
   public var summary: String?
@@ -3770,7 +3782,8 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
   /// `codeInterpreter`, `codeExecution`: its language (`python`, …); may
   /// be empty.
   public var language: String?
-  /// `codeInterpreter`: the run's output, as markdown.
+  /// `codeInterpreter`: the run's output, as markdown; as plain text
+  /// (what it printed, then its result) when [isError] is set.
   /// `codeExecution`: its output, as plain text.
   public var output: String?
   /// `codeExecution`: the execution's id.
@@ -3778,11 +3791,14 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
   /// `codeExecution`: its name, when it has one (hosts say "Execution"
   /// otherwise).
   public var name: String?
-  /// `codeExecution`: the error it ended with, as plain text.
+  /// `codeExecution`, `codeInterpreter`: the error it ended with, as plain
+  /// text.
   /// `error`: the server's or provider's words, as plain text; empty when
   /// it gave none.
   public var error: String?
-  /// `codeExecution`: it ended with [error].
+  /// `codeExecution`: it ended with [error]. `codeInterpreter`: set when
+  /// the server's run was read (its output is then plain text); true when
+  /// it failed.
   public var isError: Bool?
   /// `details`: the section's `type` attribute; empty when absent.
   /// `alert`: its kind (`note`, `tip`, `important`, `warning`,
@@ -3798,6 +3814,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
   /// `status`: the timeline, oldest first.
   public var statuses: [MessageStatusDto]?
   /// `files`: the answer's files. `codeExecution`: files it wrote.
+  /// `codeInterpreter`: the pictures the run made.
   public var files: [ChatFileDto]?
   /// `sources`: what the answer cites, in the order `conduit-cite:`
   /// links count them.
@@ -3956,8 +3973,9 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
   public var name: String
   /// The arguments as written, usually a JSON object; empty when none.
   public var arguments: String
-  /// The result as written: JSON, a JSON string or plain text; empty
-  /// until it has one.
+  /// The result as shown: JSON, a JSON string or plain text; an Open
+  /// WebUI 0.13 result of content parts as their text. Empty until it has
+  /// one.
   public var result: String
   /// Finished, or ended (failed, rejected, incomplete).
   public var done: Bool
@@ -3975,6 +3993,15 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
   /// [embeds], read: what to show under the call, in order (HTML with
   /// the call's arguments, a page, or an MCP App).
   public var shownEmbeds: [EmbedDto]
+  /// What heads the call in place of its name, as the server stored it
+  /// (Open WebUI's tool call labels): plain text, the server's or the
+  /// model's own words, shown as given. Null when the call goes by its
+  /// name: without labels, while it waits on the user, or once refused or
+  /// cut off.
+  public var label: String?
+  /// [name] is a title the model wrote (a sub-agent's task): shown as
+  /// written, where a tool's id is read as words.
+  public var nameIsTitle: Bool
 
   public init(
     id: String = "",
@@ -3987,7 +4014,9 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     isError: Bool = false,
     files: String? = nil,
     embeds: String? = nil,
-    shownEmbeds: [EmbedDto] = []
+    shownEmbeds: [EmbedDto] = [],
+    label: String? = nil,
+    nameIsTitle: Bool = false
   ) {
     self.id = id
     self.name = name
@@ -4000,6 +4029,8 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     self.files = files
     self.embeds = embeds
     self.shownEmbeds = shownEmbeds
+    self.label = label
+    self.nameIsTitle = nameIsTitle
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -4014,6 +4045,8 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     case files
     case embeds
     case shownEmbeds
+    case label
+    case nameIsTitle
   }
 
   public init(from decoder: Decoder) throws {
@@ -4029,6 +4062,8 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     self.files = try container.decodeIfPresent(String.self, forKey: .files)
     self.embeds = try container.decodeIfPresent(String.self, forKey: .embeds)
     self.shownEmbeds = try container.decodeIfPresent([EmbedDto].self, forKey: .shownEmbeds) ?? []
+    self.label = try container.decodeIfPresent(String.self, forKey: .label)
+    self.nameIsTitle = try container.decodeIfPresent(Bool.self, forKey: .nameIsTitle) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -4044,6 +4079,8 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.files, forKey: .files)
     try container.encodeIfPresent(self.embeds, forKey: .embeds)
     try container.encode(self.shownEmbeds, forKey: .shownEmbeds)
+    try container.encodeIfPresent(self.label, forKey: .label)
+    try container.encode(self.nameIsTitle, forKey: .nameIsTitle)
   }
 }
 

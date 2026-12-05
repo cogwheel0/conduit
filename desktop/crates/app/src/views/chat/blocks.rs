@@ -66,6 +66,10 @@ pub const ACTIVITY_ROW: f32 = 22.;
 /// Between activity lines in one run.
 pub const ACTIVITY_GAP: f32 = 4.;
 
+/// The name core gives a sub-agent's task with neither a title nor a task
+/// (`kSubAgentToolName`, Open WebUI's own word), said in the user's language.
+const SUB_AGENT_TOOL_NAME: &str = "Sub-agent";
+
 /// A tool's name as people read it: `tide_table` → "Tide Table". Core's
 /// rule (`WorkspaceToolContent.formatToolName`, which the workspace's tool
 /// editor uses): `-` and `_` become spaces and every word starts upper
@@ -180,12 +184,29 @@ pub fn reasoning_title(block: &MessageBlockDto, l10n: &L10n) -> String {
 /// "Failed …" for one that failed, else "Used …". The tool by its name in
 /// words ("Tide Table"); its id stays in the opened body. The phone's
 /// tool sheet words the same states the same way.
+///
+/// A label the server stored (Open WebUI's tool call labels, "Checking the
+/// clock") heads the call instead, as written. A name that is a title the
+/// model wrote (a sub-agent's task, "iOS"), or already in words, is shown
+/// as written; only a tool's id is read as words.
 pub fn tool_title(call: &ToolCallDto, l10n: &L10n) -> String {
+    if let Some(label) = call
+        .label
+        .as_deref()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+    {
+        return label.to_string();
+    }
     let raw = call.name.trim();
     let name = if raw.is_empty() {
         l10n.desktop_unnamed_tool()
-    } else {
+    } else if call.name_is_title && raw == SUB_AGENT_TOOL_NAME {
+        l10n.desktop_sub_agent()
+    } else if !call.name_is_title && is_tool_id(raw) {
         tool_display_name(raw)
+    } else {
+        raw.to_string()
     };
     if call.pending || (!call.done && call.result.is_empty()) {
         return l10n.desktop_tool_running(&name);
@@ -198,14 +219,27 @@ pub fn tool_title(call: &ToolCallDto, l10n: &L10n) -> String {
     }
 }
 
-/// A code run's header: running, ran, or (for an execution) failed.
+/// A code run's header: running, ran, or failed (an execution, or an
+/// interpreter run whose output the server's run was read from).
 pub fn code_title(block: &MessageBlockDto, l10n: &L10n) -> String {
-    if block.kind == MessageBlockKind::CodeExecution && block.is_error == Some(true) {
+    if block.is_error == Some(true) {
         l10n.desktop_code_failed()
     } else if block.pending == Some(true) {
         l10n.desktop_running_code()
     } else {
         l10n.desktop_ran_code()
+    }
+}
+
+/// Where a compaction block stands: running, failed, or done.
+pub fn compaction_stage(block: &MessageBlockDto) -> super::compaction::Stage {
+    use super::compaction::Stage;
+    if block.is_error == Some(true) {
+        Stage::Failed
+    } else if block.pending == Some(true) {
+        Stage::Running
+    } else {
+        Stage::Done
     }
 }
 
@@ -237,6 +271,7 @@ pub fn block_header(block: &MessageBlockDto, l10n: &L10n, t: &ConduitTheme) -> O
             code_title(block, l10n)
         }
         MessageBlockKind::Details => details_summary(block, l10n),
+        MessageBlockKind::Compaction => compaction_stage(block).words(l10n),
         MessageBlockKind::Status => status_line(block, l10n)?,
         // A Hermes failure leads its card with what kind it is.
         MessageBlockKind::Error => match &block.hermes_error {
@@ -1060,6 +1095,66 @@ impl AssistantRow {
                     )
                     .into_any_element()
             }
+            // The server's run, read: drawn as an execution is.
+            MessageBlockKind::CodeInterpreter if block.is_error.is_some() => {
+                let x = format!("x{i}");
+                let expanded = self.shows(&x, cx);
+                let failed = block.is_error == Some(true);
+                let pending = block.pending == Some(true);
+                let language = block
+                    .language
+                    .clone()
+                    .filter(|l| !l.is_empty())
+                    .unwrap_or_else(|| "python".into());
+                let code = block.code.clone().unwrap_or_default();
+                let output = block.output.clone().filter(|o| !o.trim().is_empty());
+                let error = block.error.clone().filter(|e| !e.trim().is_empty());
+                // Built only while open: a closed card draws no body, and its
+                // pictures are not decoded.
+                let body = expanded.then(|| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.))
+                        .when(!code.is_empty(), |d| {
+                            d.child(
+                                CodeBlock::new(code.clone()).lang(Some(language.to_lowercase())),
+                            )
+                        })
+                        .when_some(output, |d, o| d.child(mono_box(&l10n.output(), o, &t)))
+                        .when_some(error, |d, e| {
+                            d.child(mono_box(&l10n.desktop_tool_result(), e, &t))
+                        })
+                        .children(
+                            block
+                                .files
+                                .as_ref()
+                                .filter(|f| !f.is_empty())
+                                .map(|f| self.files(i, f, &l10n, &t, window, cx)),
+                        )
+                        .into_any_element()
+                });
+                let detail = code_summary(&code).map(|(text, mono)| LineDetail { text, mono });
+                self.card(
+                    format!("code-run-{key}-{i}"),
+                    x,
+                    IconName::SquareTerminal,
+                    code_title(block, &l10n),
+                    detail,
+                    if failed {
+                        Run::Failed
+                    } else if pending {
+                        Run::Running
+                    } else {
+                        Run::Done
+                    },
+                    expanded,
+                    body,
+                    &t,
+                    cx,
+                )
+                .into_any_element()
+            }
             MessageBlockKind::CodeInterpreter => {
                 let x = format!("x{i}");
                 let expanded = self.shows(&x, cx);
@@ -1131,23 +1226,27 @@ impl AssistantRow {
                 let code = block.code.clone().unwrap_or_default();
                 let output = block.output.clone().filter(|o| !o.trim().is_empty());
                 let error = block.error.clone().filter(|e| !e.trim().is_empty());
-                let body = div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .when(!code.is_empty(), |d| {
-                        d.child(CodeBlock::new(code.clone()).lang(block.language.clone()))
-                    })
-                    .when_some(output, |d, o| d.child(mono_box(&l10n.output(), o, &t)))
-                    .when_some(error, |d, e| {
-                        d.child(mono_box(&l10n.desktop_tool_result(), e, &t))
-                    })
-                    .children(
-                        block
-                            .files
-                            .as_ref()
-                            .map(|f| self.files(i, f, &l10n, &t, window, cx)),
-                    );
+                // Built only while open, as the interpreter's card.
+                let body = expanded.then(|| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.))
+                        .when(!code.is_empty(), |d| {
+                            d.child(CodeBlock::new(code.clone()).lang(block.language.clone()))
+                        })
+                        .when_some(output, |d, o| d.child(mono_box(&l10n.output(), o, &t)))
+                        .when_some(error, |d, e| {
+                            d.child(mono_box(&l10n.desktop_tool_result(), e, &t))
+                        })
+                        .children(
+                            block
+                                .files
+                                .as_ref()
+                                .map(|f| self.files(i, f, &l10n, &t, window, cx)),
+                        )
+                        .into_any_element()
+                });
                 // The run's own name ("Average daily lag"), else what the
                 // code says of itself.
                 let detail = LineDetail::words(name)
@@ -1166,11 +1265,54 @@ impl AssistantRow {
                         Run::Done
                     },
                     expanded,
-                    Some(body.into_any_element()),
+                    body,
                     &t,
                     cx,
                 )
                 .into_any_element()
+            }
+            MessageBlockKind::Compaction => {
+                use super::compaction::{Stage, label, stage_line};
+                let stage = compaction_stage(block);
+                let id = format!("{key}-{i}");
+                let summary = block.summary.clone().filter(|s| !s.trim().is_empty());
+                let line = match (stage, summary) {
+                    (Stage::Done, Some(summary)) => {
+                        let x = format!("x{i}");
+                        let open = self.shows(&x, cx);
+                        let this = cx.entity().downgrade();
+                        label(
+                            &id,
+                            &summary,
+                            open,
+                            Rc::new(move |_, cx| {
+                                let _ = this.update(cx, |view, cx| view.toggle(&x, cx));
+                            }),
+                            &l10n,
+                            window,
+                            cx,
+                        )
+                    }
+                    (stage, _) => stage_line(&id, stage, &l10n, cx),
+                };
+                // One live region per answer: its last compaction, heard
+                // as it changes while the answer is written.
+                let last = self
+                    .item
+                    .blocks
+                    .iter()
+                    .rposition(|b| b.kind == MessageBlockKind::Compaction)
+                    == Some(i);
+                div()
+                    .child(line)
+                    .when(self.item.streaming && last, |d| {
+                        d.child(conduit_components::announce::live_text(
+                            ElementId::Name(format!("compaction-live-{key}").into()),
+                            Some(stage.words(&l10n).into()),
+                            conduit_components::announce::Priority::Low,
+                        ))
+                    })
+                    .into_any_element()
             }
             MessageBlockKind::Details => {
                 let x = format!("x{i}");
@@ -1699,6 +1841,21 @@ pub fn fit_image(width: f32, height: f32) -> (f32, f32) {
     ((width * scale).round(), (height * scale).round())
 }
 
+/// Each of `files`' pictures carried as a `data:` URL, decoded (None for
+/// any other file, or one that does not decode), in `files`' order.
+fn decoded_pictures(files: &[ChatFileDto]) -> Vec<Option<std::sync::Arc<gpui_kit::Image>>> {
+    files
+        .iter()
+        .map(|f| {
+            f.data_url
+                .as_deref()
+                .filter(|_| f.image)
+                .and_then(decode_data_image)
+                .map(std::sync::Arc::new)
+        })
+        .collect()
+}
+
 /// Files on a message: images inline, other files as chips that open in
 /// their app (PDFs and the rest go through the daemon's staging folder).
 ///
@@ -1717,6 +1874,8 @@ pub fn file_list(
     let r = t.roles;
     let m = t.metrics;
     let mut children: Vec<AnyElement> = Vec::with_capacity(files.len());
+    // Each `data:` picture decoded once, for both the viewer and its tile.
+    let decoded = decoded_pictures(files);
     // The message's pictures, for the viewer to step through.
     let gallery: Vec<(usize, crate::views::image_viewer::ViewerImage)> = files
         .iter()
@@ -1725,8 +1884,8 @@ pub fn file_list(
         .filter_map(|(n, f)| {
             let name = f.name.clone();
             let image = match (&f.data_url, server_id, &f.id) {
-                (Some(url), _, _) => crate::views::image_viewer::ViewerImage::Data {
-                    image: std::sync::Arc::new(decode_data_image(url)?),
+                (Some(_), _, _) => crate::views::image_viewer::ViewerImage::Data {
+                    image: decoded[n].clone()?,
                     name,
                 },
                 (None, Some(s), Some(id)) => crate::views::image_viewer::ViewerImage::File {
@@ -1755,11 +1914,8 @@ pub fn file_list(
         let element_id = ElementId::Name(format!("file-{id}-{n}").into());
         if f.image {
             let state = match (&f.data_url, &file_ref) {
-                (Some(url), _) => match decode_data_image(url) {
-                    Some(image) => ImageState::Ready(
-                        gpui_kit::ImageSource::Image(std::sync::Arc::new(image)),
-                        None,
-                    ),
+                (Some(_), _) => match decoded[n].clone() {
+                    Some(image) => ImageState::Ready(gpui_kit::ImageSource::Image(image), None),
                     None => ImageState::Failed,
                 },
                 (None, Some(file)) => match file_image_state(file, window, cx) {
@@ -2186,6 +2342,129 @@ mod tests {
         assert_eq!(
             image_label("c3d1e8a0-77aa-4f2b-9d1e-2b7c0f5e9a11.webp"),
             None
+        );
+    }
+
+    /// A label the server stored heads a call as written; a sub-agent's task
+    /// keeps the model's own casing; core's "Sub-agent" is said in the
+    /// user's language; a tool id is still read as words.
+    #[test]
+    fn a_tool_call_goes_by_its_label_else_its_name() {
+        let de = L10n::new("de");
+        let call = |name: &str, label: Option<&str>, name_is_title: bool| {
+            tool_title(
+                &ToolCallDto {
+                    name: name.into(),
+                    result: "{}".into(),
+                    done: true,
+                    label: label.map(Into::into),
+                    name_is_title,
+                    ..Default::default()
+                },
+                &de,
+            )
+        };
+        let used = |name: &str, label: Option<&str>| call(name, label, false);
+        // A sub-agent's title is the model's own: never recased, even when
+        // it looks like a tool's id.
+        for title in ["iOS", "read_logs", "Count harbour markers"] {
+            assert_eq!(call(title, None, true), de.desktop_tool_used(title));
+        }
+        assert_eq!(
+            call(SUB_AGENT_TOOL_NAME, None, true),
+            de.desktop_tool_used(&de.desktop_sub_agent())
+        );
+        // A user's own tool that happens to be named so is a tool id.
+        assert_eq!(
+            used("delegate_task", None),
+            de.desktop_tool_used("Delegate Task")
+        );
+        assert_eq!(
+            used("get_current_timestamp", Some("Checked the clock")),
+            "Checked the clock"
+        );
+        assert_eq!(
+            used("Count harbour markers", None),
+            de.desktop_tool_used("Count harbour markers")
+        );
+        assert_eq!(
+            used("get_current_timestamp", None),
+            de.desktop_tool_used("Get Current Timestamp")
+        );
+        assert_eq!(
+            used("get_current_timestamp", Some("  ")),
+            de.desktop_tool_used("Get Current Timestamp")
+        );
+    }
+
+    /// An interpreter run read from the server's output says it failed as
+    /// an execution does; one whose output was not read never does.
+    #[test]
+    fn an_interpreter_run_that_failed_says_so() {
+        let l10n = L10n::new("en");
+        let mut b = empty_block(MessageBlockKind::CodeInterpreter);
+        assert_eq!(code_title(&b, &l10n), l10n.desktop_ran_code());
+        b.is_error = Some(true);
+        assert_eq!(code_title(&b, &l10n), l10n.desktop_code_failed());
+        b.is_error = Some(false);
+        b.pending = Some(true);
+        assert_eq!(code_title(&b, &l10n), l10n.desktop_running_code());
+    }
+
+    /// A message's `data:` pictures are decoded once, in its files' order,
+    /// for both the viewer and the tile; nothing else is decoded.
+    #[test]
+    fn data_pictures_are_decoded_once_each() {
+        let picture = |data_url: Option<&str>, image: bool| ChatFileDto {
+            id: None,
+            name: "chart".into(),
+            image,
+            content_type: None,
+            data_url: data_url.map(Into::into),
+        };
+        let decoded = decoded_pictures(&[
+            picture(Some("data:image/png;base64,AAAA"), true),
+            picture(Some("data:image/png;base64,AAAA"), false),
+            picture(None, true),
+            picture(Some("data:text/plain;base64,AAAA"), true),
+        ]);
+        assert_eq!(
+            decoded.iter().map(Option::is_some).collect::<Vec<_>>(),
+            [true, false, false, false]
+        );
+    }
+
+    /// A compaction inside an answer reads by where it stands, as its
+    /// header and its spoken label.
+    #[test]
+    fn a_compaction_reads_by_where_it_stands() {
+        use super::super::compaction::Stage;
+        let l10n = L10n::new("en");
+        let t = conduit_components::theme::ConduitTheme::new(
+            "conduit",
+            false,
+            conduit_components::theme::DesignPrefs::default(),
+            gpui_kit::black(),
+        );
+        let mut b = empty_block(MessageBlockKind::Compaction);
+        b.done = Some(true);
+        assert_eq!(compaction_stage(&b), Stage::Done);
+        assert_eq!(
+            block_header(&b, &l10n, &t),
+            Some(l10n.desktop_context_compacted())
+        );
+        b.pending = Some(true);
+        assert_eq!(compaction_stage(&b), Stage::Running);
+        assert_eq!(
+            block_header(&b, &l10n, &t),
+            Some(l10n.desktop_compacting_context())
+        );
+        b.pending = Some(false);
+        b.is_error = Some(true);
+        assert_eq!(compaction_stage(&b), Stage::Failed);
+        assert_eq!(
+            block_header(&b, &l10n, &t),
+            Some(l10n.desktop_context_compaction_failed())
         );
     }
 

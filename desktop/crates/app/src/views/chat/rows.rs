@@ -288,7 +288,8 @@ pub fn answer_is_one_text(item: &RowItem) -> bool {
         | MessageBlockKind::Files
         | MessageBlockKind::Status
         | MessageBlockKind::Sources
-        | MessageBlockKind::FollowUps => true,
+        | MessageBlockKind::FollowUps
+        | MessageBlockKind::Compaction => true,
         _ => false,
     })
 }

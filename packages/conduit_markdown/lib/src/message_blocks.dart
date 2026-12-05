@@ -1,5 +1,7 @@
 import 'package:meta/meta.dart';
 
+import 'tool_results.dart';
+
 /// The kinds of [MessageBlock], as written in [MessageBlock.toJson].
 enum MessageBlockKind {
   /// Answer markdown.
@@ -262,13 +264,16 @@ final class MessageToolCall {
     this.status,
     this.files,
     this.embeds,
+    this.runningLabel = '',
+    this.completedLabel = '',
+    this.nameIsTitle = false,
   });
 
   /// The `id` attribute; may be empty.
   final String id;
 
-  /// The tool name, trimmed; may be empty (the mobile renderer then says
-  /// "tool").
+  /// The tool name, trimmed and unescaped; may be empty (the mobile
+  /// renderer then says "tool").
   final String name;
 
   /// The call's arguments as written, usually a JSON object. Empty when the
@@ -301,6 +306,40 @@ final class MessageToolCall {
   /// The `embeds` attribute (a JSON array), or null.
   final String? embeds;
 
+  /// What the call is doing, as Open WebUI's tool call labels word it
+  /// (`running_label`), unescaped and trimmed; empty without one.
+  final String runningLabel;
+
+  /// What the call did, likewise (`display_label`); empty without one.
+  final String completedLabel;
+
+  /// [name] is a title the model wrote (a sub-agent's task), to show as
+  /// written, not a tool's id to read as words (`name_is_title="true"`).
+  final bool nameIsTitle;
+
+  /// The label Open WebUI's `ToolCallDisplay.svelte` heads the call with,
+  /// in place of its name: none while the call waits on the user or was
+  /// refused or cut off, else [completedLabel] once done and
+  /// [runningLabel] before. Empty when it shows the name.
+  String get shownLabel {
+    if (const {
+      'pending',
+      'queued',
+      'requires_approval',
+      'incomplete',
+      'rejected',
+    }.contains(status)) {
+      return '';
+    }
+    return done ? completedLabel : runningLabel;
+  }
+
+  /// [result] as Open WebUI shows it: the text of an Open WebUI 0.13
+  /// `function_call_output`'s parts (`[{"type": "input_text", "text": …}]`),
+  /// pictures left out as its `getToolResultText` leaves them; any other
+  /// result as written.
+  String get shownResult => toolResultText(result, status: status);
+
   Map<String, Object?> toJson() => {
     'id': id,
     'name': name,
@@ -312,6 +351,9 @@ final class MessageToolCall {
     'isError': isError,
     'files': files,
     'embeds': embeds,
+    if (runningLabel.isNotEmpty) 'runningLabel': runningLabel,
+    if (completedLabel.isNotEmpty) 'completedLabel': completedLabel,
+    if (nameIsTitle) 'nameIsTitle': true,
   };
 
   @override
@@ -326,7 +368,10 @@ final class MessageToolCall {
       other.status == status &&
       other.isError == isError &&
       other.files == files &&
-      other.embeds == embeds;
+      other.embeds == embeds &&
+      other.runningLabel == runningLabel &&
+      other.completedLabel == completedLabel &&
+      other.nameIsTitle == nameIsTitle;
 
   @override
   int get hashCode => Object.hash(
@@ -340,6 +385,9 @@ final class MessageToolCall {
     isError,
     files,
     embeds,
+    runningLabel,
+    completedLabel,
+    nameIsTitle,
   );
 
   @override
@@ -385,6 +433,7 @@ final class CodeInterpreterMessageBlock extends MessageBlock {
     required this.output,
     required this.done,
     required this.pending,
+    this.run,
   });
 
   /// The code from the block's leading fence; empty when it has none.
@@ -402,6 +451,11 @@ final class CodeInterpreterMessageBlock extends MessageBlock {
   /// Not done, and the block says so (`done="false"`).
   final bool pending;
 
+  /// The run as Open WebUI's server ran it, read from [output] when that is
+  /// its `{stdout, stderr, result}` (or, for its `execute_code` tool, the
+  /// tool's result); null for any other output, which stays markdown.
+  final CodeInterpreterRun? run;
+
   @override
   MessageBlockKind get kind => MessageBlockKind.codeInterpreter;
 
@@ -413,6 +467,7 @@ final class CodeInterpreterMessageBlock extends MessageBlock {
     'output': output,
     'done': done,
     'pending': pending,
+    if (run != null) 'run': run!.toJson(),
   };
 
   @override
@@ -422,10 +477,66 @@ final class CodeInterpreterMessageBlock extends MessageBlock {
       other.language == language &&
       other.output == output &&
       other.done == done &&
-      other.pending == pending;
+      other.pending == pending &&
+      other.run == run;
 
   @override
-  int get hashCode => Object.hash(code, language, output, done, pending);
+  int get hashCode => Object.hash(code, language, output, done, pending, run);
+}
+
+/// A code-interpreter run's output as Open WebUI's server keeps it, read for
+/// showing: what the run printed, its result, the pictures it made, and
+/// whether it failed.
+@immutable
+final class CodeInterpreterRun {
+  const CodeInterpreterRun({
+    required this.text,
+    this.error = '',
+    this.images = const <String>[],
+    this.isError = false,
+  });
+
+  /// What the run printed (stdout, then stderr, as Open WebUI's
+  /// "STDOUT/STDERR" shows them), then its result, without terminal escapes
+  /// and without the lines that were pictures. Plain text; may be empty.
+  final String text;
+
+  /// The error the server's tool returned in place of a run (its `error`);
+  /// empty without one. Plain text.
+  final String error;
+
+  /// The pictures, in order: an Open WebUI file's address
+  /// (`/api/v1/files/{id}/content`) or a `data:image/png;base64,` URL.
+  final List<String> images;
+
+  /// Failed, by the rule Open WebUI's web client uses for that kind of run.
+  final bool isError;
+
+  Map<String, Object?> toJson() => {
+    'text': text,
+    'error': error,
+    'images': images,
+    'isError': isError,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is CodeInterpreterRun &&
+      other.text == text &&
+      other.error == error &&
+      other.isError == isError &&
+      _listEquals(other.images, images);
+
+  @override
+  int get hashCode => Object.hash(text, error, isError, Object.hashAll(images));
+}
+
+bool _listEquals(List<String> a, List<String> b) {
+  if (a.length != b.length) return false;
+  for (var index = 0; index < a.length; index++) {
+    if (a[index] != b[index]) return false;
+  }
+  return true;
 }
 
 /// Any other `<details>` section (no `type`, or one Conduit does not draw

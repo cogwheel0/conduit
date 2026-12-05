@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.97.0",
+  "protocolVersion": "1.98.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -16,7 +16,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.97.0",
+  "protocolVersion": "1.98.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -5538,7 +5538,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "status": "completed",
       "isError": false,
       "files": "[]",
-      "shownEmbeds": []
+      "shownEmbeds": [],
+      "nameIsTitle": false
     },
     {
       "id": "call_a2",
@@ -5549,7 +5550,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "pending": true,
       "status": "pending",
       "isError": false,
-      "shownEmbeds": []
+      "shownEmbeds": [],
+      "nameIsTitle": false
     }
   ]
 }''',
@@ -5701,7 +5703,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "pending": false,
   "status": "failed",
   "isError": true,
-  "shownEmbeds": []
+  "shownEmbeds": [],
+  "nameIsTitle": false
 }''',
 
   'messageStatus': r'''
@@ -7363,7 +7366,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "source": "<p>Board</p>",
       "argsText": "{}"
     }
-  ]
+  ],
+  "nameIsTitle": false
 }''',
 
   'embed': r'''

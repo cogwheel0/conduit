@@ -2194,5 +2194,8 @@
   "desktopCompactChatMenu": "チャットを圧縮",
   "desktopCompactRunning": "チャットを圧縮しています…",
   "desktopCompactWait": "圧縮する前に、現在の応答が終わるまでお待ちください。",
-  "desktopContextCompacted": "コンテキストを圧縮しました"
+  "desktopContextCompacted": "コンテキストを圧縮しました",
+  "desktopSubAgent": "サブエージェント",
+  "desktopCompactingContext": "コンテキストを圧縮しています…",
+  "desktopContextCompactionFailed": "コンテキストを圧縮できませんでした"
 }

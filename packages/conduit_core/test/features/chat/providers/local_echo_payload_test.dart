@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/message_voice.dart';
+import 'package:conduit_core/services/conversation_parsing.dart';
 import 'package:conduit_core/services/direct_replay_output.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:test/test.dart';
@@ -208,6 +211,132 @@ void main() {
 
         check(localEchoRowForMessage('chat-1', user).payload['content'])
             .equals(content);
+      });
+
+      test('an answer read from the server goes back with its output as '
+          'stored, whichever kinds it shows', () {
+        // The kinds the desktop reads for showing: a tool result in parts
+        // with its labels, a sub-agent's task, the server's code
+        // interpreter (both ways), a compaction (each state).
+        Map<String, dynamic> call(String id, String name, Object? args) => {
+          'type': 'function_call',
+          'id': id,
+          'call_id': id,
+          'name': name,
+          'arguments': args,
+          'status': 'completed',
+          'tool_type': 'builtin',
+          'tool_id': 'builtin:$name',
+          'display_labels': {'running': 'Working', 'completed': 'Worked'},
+        };
+        Map<String, dynamic> result(String id, String text) => {
+          'type': 'function_call_output',
+          'id': 'out-$id',
+          'call_id': id,
+          'status': 'completed',
+          'output': [
+            {'type': 'input_text', 'text': text},
+            {'type': 'input_image', 'image_url': 'data:image/png;base64,AA=='},
+          ],
+        };
+        final kinds = <String, List<Map<String, dynamic>>>{
+          'tool result in parts': [
+            call('t1', 'get_current_timestamp', '{}'),
+            result('t1', '{"t":1}'),
+          ],
+          'sub-agent': [
+            call('s1', 'delegate_task', '{"title":"Count","task":"Count"}'),
+            result('s1', '{"status":"dispatched"}'),
+          ],
+          'execute_code': [
+            call('e1', 'execute_code', '{"code":"print(1)"}'),
+            result('e1', '{"status":"success","stdout":"1","result":""}'),
+          ],
+          'legacy code interpreter': [
+            {
+              'type': 'open_webui:code_interpreter',
+              'id': 'ci1',
+              'status': 'completed',
+              'lang': 'python',
+              'code': 'print(1)',
+              'output': {'stdout': '\u001b[0;31m1\u001b[0m', 'stderr': ''},
+            },
+          ],
+          'compaction done': [
+            {
+              'type': 'open_webui:context_compaction',
+              'id': 'cc1',
+              'status': 'completed',
+              'call_id': 't1',
+              'summary': 'Earlier turns, in short.',
+            },
+          ],
+          'compaction failed': [
+            {
+              'type': 'open_webui:context_compaction',
+              'id': 'cc2',
+              'status': 'failed',
+            },
+          ],
+          'compaction running': [
+            {
+              'type': 'open_webui:context_compaction',
+              'id': 'cc3',
+              'status': 'in_progress',
+            },
+          ],
+        };
+        for (final MapEntry(key: name, value: items) in kinds.entries) {
+          final output = <Map<String, dynamic>>[
+            ...items,
+            <String, dynamic>{
+              'type': 'message',
+              'id': 'msg-$name',
+              'role': 'assistant',
+              'status': 'completed',
+              'content': [
+                {'type': 'output_text', 'text': 'Done.'},
+              ],
+            },
+          ];
+          final stored = jsonDecode(jsonEncode(output));
+          final read = parseFullConversation({
+            'id': 'chat-1',
+            'title': 'Kinds',
+            'chat': {
+              'history': {
+                'currentId': 'a1',
+                'messages': {
+                  'q1': {
+                    'id': 'q1',
+                    'role': 'user',
+                    'content': 'Go',
+                    'childrenIds': ['a1'],
+                    'timestamp': 1700000000,
+                  },
+                  'a1': {
+                    'id': 'a1',
+                    'parentId': 'q1',
+                    'role': 'assistant',
+                    'content': 'Done.',
+                    'done': true,
+                    'output': output,
+                    'timestamp': 1700000001,
+                  },
+                },
+              },
+            },
+          });
+          final answer = ChatMessage.fromJson(
+            Map<String, dynamic>.from((read['messages'] as List).last as Map),
+          );
+          final row = localEchoRowForMessage('chat-1', answer);
+          check(
+            because: name,
+            jsonDecode(jsonEncode(row.payload['output'])) as List,
+          ).deepEquals(stored as List);
+          check(because: name, row.payload['content']).equals('Done.');
+        }
       });
 
       test('direct payload stores the output message text too', () {

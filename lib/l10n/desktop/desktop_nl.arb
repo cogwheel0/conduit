@@ -2194,5 +2194,8 @@
   "desktopCompactChatMenu": "Chat comprimeren",
   "desktopCompactRunning": "Chat wordt gecomprimeerd…",
   "desktopCompactWait": "Wacht tot het huidige antwoord klaar is voordat je comprimeert.",
-  "desktopContextCompacted": "Context gecomprimeerd"
+  "desktopContextCompacted": "Context gecomprimeerd",
+  "desktopSubAgent": "Subagent",
+  "desktopCompactingContext": "Context wordt gecomprimeerd…",
+  "desktopContextCompactionFailed": "Comprimeren van context mislukt"
 }
