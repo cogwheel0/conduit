@@ -191,6 +191,7 @@ impl AdminWindow {
     ) -> Option<Task<()>> {
         let (generation, r) = request?;
         if self.users.not_admin {
+            self.users.read_ended(generation);
             return None;
         }
         let call = self.rpc(cx).call::<methods::AdminUsersGet>(&r);
@@ -204,6 +205,7 @@ impl AdminWindow {
                     Err(e) => {
                         log::warn!("admin.users.get: {}", e.code.as_str());
                         if session_ended(&e) {
+                            this.users.read_ended(generation);
                             return;
                         }
                         failed_detail(&r)

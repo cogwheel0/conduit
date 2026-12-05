@@ -20,6 +20,12 @@
 //! or, with no answer, nothing of theirs until an ordinary read of them
 //! lands; a read of them asked earlier is dropped. Someone else selected is
 //! left alone. So a Pending read from before a change never offers Approve.
+//!
+//! Selecting the selected person again reads them only when nothing of
+//! theirs is shown and no read of them is out (`detail_out`, which ends with
+//! the read's answer, its failure of any kind, or a newer request).
+//! A change not known stays marked unchecked (`unverified`) through failed
+//! reads, until a read of the person succeeds or someone else is selected.
 
 use conduit_components::views::table::Sort;
 use conduit_protocol::{
@@ -94,6 +100,11 @@ pub struct UsersState {
     pub not_admin: bool,
     list_generation: u64,
     detail_generation: u64,
+    /// The latest detail request is still out.
+    detail_out: bool,
+    /// The person whose change ended without it being known whether it was
+    /// made, until a read of them succeeds or someone else is selected.
+    unverified: Option<String>,
     /// A change ended: the page is to be asked for again.
     refresh: bool,
 }
@@ -112,6 +123,8 @@ impl UsersState {
             not_admin: false,
             list_generation: 0,
             detail_generation: 0,
+            detail_out: false,
+            unverified: None,
             refresh: false,
         }
     }
@@ -202,14 +215,16 @@ impl UsersState {
     }
 
     /// Selects the person `id`; a detail request when the selection changed,
-    /// or when nothing of the selected person is shown (a read that never
-    /// landed).
+    /// or when nothing of the selected person is shown and no read of them
+    /// is out (one that ended with nothing to show). A row is selected on
+    /// mouse-down and again on the click, which then asks nothing.
     pub fn select(&mut self, id: String) -> Option<(u64, AdminUserRef)> {
         if self.selected.as_deref() == Some(id.as_str()) {
-            if self.shown.as_ref().is_some_and(|s| s.detail.is_some()) {
+            if self.detail_out || self.shown.as_ref().is_some_and(|s| s.detail.is_some()) {
                 return None;
             }
         } else {
+            self.unverified = None;
             self.selected = Some(id.clone());
             self.shown = Some(Shown {
                 user_id: id,
@@ -224,6 +239,7 @@ impl UsersState {
     pub fn detail_request(&mut self) -> Option<(u64, AdminUserRef)> {
         let id = self.selected.clone()?;
         self.detail_generation += 1;
+        self.detail_out = true;
         Some((
             self.detail_generation,
             AdminUserRef {
@@ -233,9 +249,24 @@ impl UsersState {
         ))
     }
 
+    /// Detail request `generation` ended with nothing to adopt (the session
+    /// ended, or it was never sent).
+    pub fn read_ended(&mut self, generation: u64) {
+        if generation == self.detail_generation {
+            self.detail_out = false;
+        }
+    }
+
+    /// Every detail read still out is older than what happened now.
+    fn drop_detail_reads(&mut self) {
+        self.detail_generation += 1;
+        self.detail_out = false;
+    }
+
     /// The answer to detail request `generation`: shown only while it is
     /// the latest and is for the person still selected.
     pub fn adopt_detail(&mut self, generation: u64, detail: AdminUserDetail) -> bool {
+        self.read_ended(generation);
         if generation != self.detail_generation
             || detail.account_id != self.account_id
             || self.selected.as_deref() != Some(detail.user_id.as_str())
@@ -246,15 +277,16 @@ impl UsersState {
             self.not_admin = true;
         }
         self.patch_row(&detail);
-        // The first read after a change whose answer never came says so.
-        let notice = self
-            .shown
-            .as_ref()
-            .filter(|s| s.detail.is_none() && s.notice == Some(Notice::Unverified))
-            .map(|_| match detail.user {
-                Some(_) => Notice::OutcomeUnknown,
-                None => Notice::Unverified,
-            });
+        // Until a read succeeds, a change not known stays unchecked; the
+        // first read that does says it shows what the server has now.
+        let notice = (self.unverified.as_deref() == Some(detail.user_id.as_str())).then(|| {
+            if detail.user.is_some() {
+                self.unverified = None;
+                Notice::OutcomeUnknown
+            } else {
+                Notice::Unverified
+            }
+        });
         self.shown = Some(Shown {
             user_id: detail.user_id.clone(),
             detail: Some(detail),
@@ -292,7 +324,7 @@ impl UsersState {
         let id = self.approvable()?.to_string();
         self.approving = Some(id.clone());
         // A detail read still out is older than the change: dropped.
-        self.detail_generation += 1;
+        self.drop_detail_reads();
         Some(AdminRoleChange {
             account_id: self.account_id.clone(),
             user_id: id,
@@ -305,13 +337,14 @@ impl UsersState {
     /// read again as usual; nothing of theirs is shown until that lands.
     pub fn approve_failed(&mut self) -> Option<(u64, AdminUserRef)> {
         let id = self.end_change()?;
+        self.unverified = Some(id.clone());
         self.shown = Some(Shown {
             user_id: id,
             detail: None,
             notice: Some(Notice::Unverified),
         });
         if self.not_admin {
-            self.detail_generation += 1;
+            self.drop_detail_reads();
             return None;
         }
         self.detail_request()
@@ -332,10 +365,14 @@ impl UsersState {
             self.not_admin = true;
         }
         if self.end_change().is_some() {
-            self.detail_generation += 1;
+            self.drop_detail_reads();
+            self.unverified = None;
             let notice = match (result.outcome, detail.failure) {
                 (AdminChangeOutcome::Unknown, None) => Some(Notice::OutcomeUnknown),
-                (AdminChangeOutcome::Unknown, Some(_)) => Some(Notice::Unverified),
+                (AdminChangeOutcome::Unknown, Some(_)) => {
+                    self.unverified = Some(detail.user_id.clone());
+                    Some(Notice::Unverified)
+                }
                 (AdminChangeOutcome::Refused, None | Some(AdminReadFailure::Unreachable))
                     if !self.not_admin =>
                 {
@@ -752,15 +789,43 @@ mod tests {
         let shown = s.shown.as_ref().unwrap();
         assert_eq!(shown.notice, Some(Notice::Unverified));
         assert!(shown.detail.as_ref().unwrap().user.is_none());
+        // Try Again fails as well, twice: still not checked. The first read
+        // that succeeds says what the server has now.
+        for _ in 0..2 {
+            let (g, _) = s.detail_request().unwrap();
+            assert!(s.adopt_detail(
+                g,
+                AdminUserDetail {
+                    user: None,
+                    failure: Some(AdminReadFailure::Unreachable),
+                    ..detail("a", "pending")
+                }
+            ));
+            assert_eq!(s.shown.as_ref().unwrap().notice, Some(Notice::Unverified));
+        }
+        let (g, _) = s.detail_request().unwrap();
+        assert!(s.adopt_detail(g, detail("a", "user")));
+        assert_eq!(
+            s.shown.as_ref().unwrap().notice,
+            Some(Notice::OutcomeUnknown)
+        );
+        let (g, _) = s.detail_request().unwrap();
+        assert!(s.adopt_detail(g, detail("a", "user")));
+        assert_eq!(s.shown.as_ref().unwrap().notice, None);
 
         // It ends in auth.sessionExpired, so nothing is adopted: nothing is
-        // held, and selecting the selected row again reads them again.
+        // held, and selecting the selected row again reads them again. A
+        // row is selected on mouse-down and again on the click: while that
+        // read is out, the click asks nothing more.
         let mut s = showing_pending(vec![person("a", "pending")], "a");
         s.approve_request().unwrap();
-        s.approve_failed().unwrap();
+        let (g, _) = s.approve_failed().unwrap();
+        assert!(s.select("a".into()).is_none());
+        s.read_ended(g);
         assert!(s.approving.is_none() && !s.can_approve());
         let (g, r) = s.select("a".into()).unwrap();
         assert_eq!(r.user_id, "a");
+        assert!(s.select("a".into()).is_none());
         assert!(s.adopt_detail(g, detail("a", "pending")));
         assert!(s.can_approve());
 
