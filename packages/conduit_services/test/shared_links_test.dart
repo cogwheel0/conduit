@@ -209,6 +209,71 @@ void main() {
     ).equals('How big a liner for a 2 m pond?');
   });
 
+  test("an answer's citation of an earlier answer's source links that "
+      'source, listed after its own', () async {
+    await signIn();
+    shareOf('pond-10');
+    final history =
+        ((owui.chats.shares['pond-10']!['chat'] as Map)['history'] as Map);
+    Map<String, dynamic> cited(String id, String name, int number) =>
+        <String, dynamic>{
+          'source': <String, dynamic>{'id': id, 'name': name},
+          'document': <String>['Notes on $name.'],
+          'metadata': <Map<String, dynamic>>[
+            <String, dynamic>{'source': id, 'name': name},
+          ],
+          'citation_ids': <int>[number],
+        };
+    final messages = history['messages'] as Map;
+    (messages['pond-a'] as Map)
+      ..['childrenIds'] = <String>['pond-q2']
+      ..['sources'] = [
+        cited('liners', 'Liner sizes', 1),
+        cited('depths', 'Pond depths', 2),
+      ];
+    messages['pond-q2'] = <String, dynamic>{
+      'id': 'pond-q2',
+      'parentId': 'pond-a',
+      'childrenIds': <String>['pond-a2'],
+      'role': 'user',
+      'content': 'And the underlay?',
+      'timestamp': 1764000002,
+    };
+    messages['pond-a2'] = <String, dynamic>{
+      'id': 'pond-a2',
+      'parentId': 'pond-q2',
+      'childrenIds': <String>[],
+      'role': 'assistant',
+      'content': 'The same size as the liner [1], in fleece [3].',
+      'model': 'kiln-model',
+      'done': true,
+      'timestamp': 1764000003,
+      'sources': [cited('fleece', 'Underlay fleece', 3)],
+    };
+    history['currentId'] = 'pond-a2';
+
+    final opened = await chats.openShared(
+      SharedLinkRef(url: '${owui.url}/s/pond-10'),
+    );
+    final answer = (await chats.get(opened.chatId!))!.messages.last;
+    check([for (final source in answer.sources) source.label])
+        .deepEquals(['Underlay fleece', 'Liner sizes']);
+    check(
+      answer.blocks
+          .firstWhere((block) => block.kind == MessageBlockKind.text)
+          .markdown,
+    ).equals(
+      'The same size as the liner [1](conduit-cite:2), in fleece '
+      '[3](conduit-cite:1).',
+    );
+    check(
+      answer.blocks
+          .firstWhere((block) => block.kind == MessageBlockKind.sources)
+          .sources!
+          .map((source) => source.label),
+    ).deepEquals(['Underlay fleece', 'Liner sizes']);
+  });
+
   test('a share stored as a messages list alone, its entries without ids, '
       'reads and clones as the parser names them', () async {
     await signIn();

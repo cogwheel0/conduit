@@ -3,6 +3,7 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/streaming_helper.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/utils/conversation_citations.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/providers/host_ports.dart';
@@ -432,6 +433,39 @@ void main() {
         expect(notifications, 0);
       },
     );
+
+    test('the chat\'s citation numbering is kept while an answer streams, '
+        'and built again when its sources change', () async {
+      final container = buildContainer();
+      addTearDown(container.dispose);
+
+      final notifier = container.read(chatMessagesProvider.notifier);
+      notifier.setMessages([_assistantMessage(content: 'Tides [1]')]);
+
+      var notifications = 0;
+      final subscription = container.listen<ConversationCitations>(
+        chatConversationCitationsProvider,
+        (_, _) => notifications += 1,
+        fireImmediately: false,
+      );
+      addTearDown(subscription.close);
+
+      notifier.updateMessageById(
+        'assistant-1',
+        (current) => current.copyWith(content: 'Tides [1] turn.'),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(notifications, 0);
+
+      notifier.updateMessageById(
+        'assistant-1',
+        (current) => current.copyWith(
+          sources: const [ChatSourceReference(id: 'tides', citationNumber: 1)],
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(notifications, 1);
+    });
 
     test('streaming cadence stays fixed regardless of response length', () {
       for (final length in [0, 999, 1000, 4000, 16000, 64000]) {
