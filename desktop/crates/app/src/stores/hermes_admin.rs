@@ -616,6 +616,16 @@ impl HermesAdminStore {
         .detach();
     }
 
+    /// Settings › Hermes Agent's Refresh: the status, and the gateway's
+    /// settings when shown (the one way to let them change again after a
+    /// change the gateway didn't keep, short of `hermes.changed`).
+    pub fn refresh_shown(&mut self, cx: &mut Context<Self>) {
+        self.refresh_status(cx);
+        if self.agent.section.is_some() {
+            self.refresh_agent_settings(cx);
+        }
+    }
+
     /// A value typed in for `key` that can't be sent: said under it.
     pub fn refuse_agent_typed(
         &mut self,

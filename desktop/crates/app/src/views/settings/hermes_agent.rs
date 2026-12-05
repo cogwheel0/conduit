@@ -984,6 +984,41 @@ mod tests {
         assert_eq!(daemon.calls::<methods::HermesGatewaySettingsSet>().len(), 2);
     }
 
+    /// A change the gateway didn't keep leaves the settings read-only;
+    /// Refresh reads them again and lets them change.
+    #[gpui_kit::test]
+    fn refresh_lifts_read_only_after_a_change_not_stored(cx: &mut TestAppContext) {
+        let (daemon, stores) = setup(cx, "agent-not-stored");
+        daemon.returns::<methods::HermesStatus>(Default::default());
+        daemon.once::<methods::HermesGatewaySettingsSet>(Ok(HermesSettingChange {
+            outcome: HermesSettingOutcome::Refused,
+            reason: Some(conduit_protocol::HermesSettingReason::NotStored),
+            setting: None,
+        }));
+        cx.update(|cx| {
+            change(
+                &stores,
+                keys::CHECKPOINTS,
+                agent::flag(true),
+                agent::flag(false),
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        assert!(
+            stores
+                .hermes_admin
+                .read_with(cx, |a, _| a.agent.read_only())
+        );
+        stores.hermes_admin.update(cx, |a, cx| a.refresh_shown(cx));
+        cx.run_until_parked();
+        assert!(
+            !stores
+                .hermes_admin
+                .read_with(cx, |a, _| a.agent.read_only())
+        );
+    }
+
     /// A Yes given after another connection came into use changes nothing.
     #[gpui_kit::test]
     fn a_yes_after_a_switch_changes_nothing(cx: &mut TestAppContext) {

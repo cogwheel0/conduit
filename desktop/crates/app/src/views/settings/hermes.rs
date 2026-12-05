@@ -365,7 +365,7 @@ fn status_section(
     let refresh = {
         let store = stores.hermes_admin.clone();
         Button::new("hermes-status-refresh", l.desktop_hermes_refresh()).on_click(Rc::new(
-            move |_, _, cx| store.update(cx, |a, cx| a.refresh_status(cx)),
+            move |_, _, cx| store.update(cx, |a, cx| a.refresh_shown(cx)),
         ))
     };
     let _ = window;
