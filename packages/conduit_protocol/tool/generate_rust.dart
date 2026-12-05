@@ -221,8 +221,8 @@ final class RustEmitter {
     _docs(dto.docs);
     _out
       ..writeln(
-        '#[derive(Debug, Clone, PartialEq, Serialize, Deserialize'
-        '${derivable ? ', Default' : ''})]',
+        '#[derive(${dto.redacted ? '' : 'Debug, '}Clone, PartialEq, '
+        'Serialize, Deserialize${derivable ? ', Default' : ''})]',
       )
       ..writeln('#[serde(rename_all = "camelCase")]')
       ..writeln('pub struct ${dto.name} {');
@@ -265,6 +265,19 @@ final class RustEmitter {
     _out
       ..writeln('}')
       ..writeln();
+
+    if (dto.redacted) {
+      // Other people's details: `{:?}` names the type and nothing else.
+      _out
+        ..writeln('impl std::fmt::Debug for ${dto.name} {')
+        ..writeln(
+          '    fn fmt(&self, f: &mut std::fmt::Formatter<\'_>) -> std::fmt::Result {',
+        )
+        ..writeln('        f.write_str(${_str('${dto.name}(<redacted>)')})')
+        ..writeln('    }')
+        ..writeln('}')
+        ..writeln();
+    }
 
     if (allDefaultable && !derivable) {
       _out

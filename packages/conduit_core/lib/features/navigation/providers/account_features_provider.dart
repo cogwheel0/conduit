@@ -1,5 +1,6 @@
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/admin/openwebui_admin_access.dart';
 import 'package:conduit_core/features/automations/providers/automation_providers.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -37,6 +38,7 @@ final accountFeaturesProvider = Provider<AccountFeatures>((ref) {
     codeExecution: ref.watch(codeExecutionAvailableProvider),
     imageGeneration: ref.watch(openWebUiImageGenerationAllowedProvider),
     webSearch: ref.watch(openWebUiWebSearchAllowedProvider),
+    adminPanel: ref.watch(openWebUiAdminPanelOfferedProvider),
     workspaceSections: openWebUi && workspace != null
         ? permittedWorkspaceSections(workspace)
         : const <WorkspaceSection>[],

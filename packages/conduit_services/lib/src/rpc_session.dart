@@ -54,6 +54,7 @@ import 'folder_settings_service.dart';
 import 'integrations_service.dart';
 import 'memories_service.dart';
 import 'notifications_service.dart';
+import 'admin_service.dart';
 import 'profile_service.dart';
 import 'release_notes_rpc_service.dart';
 
@@ -89,6 +90,7 @@ final class CoreServices {
     this.recordings,
     this.coreSettings,
     this.profile,
+    this.admin,
     this.memories,
     this.notifications,
     this.webhooks,
@@ -143,6 +145,9 @@ final class CoreServices {
   /// The rest of `settings.*` (core's `AppSettings` and the account's own).
   final CoreSettingsService? coreSettings;
   final ProfileService? profile;
+
+  /// `admin.*`: the Admin Panel of the account in use.
+  final AdminService? admin;
   final MemoriesService? memories;
 
   /// `notifications.*`, `webhooks.*` and `integrations.*`.
@@ -273,6 +278,7 @@ class RpcSession {
   RecordingsService? get _recordings => _services().recordings;
   CoreSettingsService? get _coreSettings => _services().coreSettings;
   ProfileService? get _profile => _services().profile;
+  AdminService? get _admin => _services().admin;
   MemoriesService? get _memories => _services().memories;
   NotificationsService? get _notifications => _services().notifications;
   WebhooksService? get _webhooks => _services().webhooks;
@@ -680,6 +686,9 @@ class RpcSession {
       ConduitMethodSpecs.profileVariablesUpdate,
       (p) => _need(_profile).updateVariables(p),
     );
+    _on(ConduitMethodSpecs.adminUsersList, (p) => _need(_admin).list(p));
+    _on(ConduitMethodSpecs.adminUsersGet, (p) => _need(_admin).get(p));
+    _on(ConduitMethodSpecs.adminUsersSetRole, (p) => _need(_admin).setRole(p));
     _on(ConduitMethodSpecs.librechatProbe, (p) => _need(_libreChat).probe(p));
     _on(ConduitMethodSpecs.librechatSignIn, (p) => _need(_libreChat).signIn(p));
     _on(ConduitMethodSpecs.librechatVerify, (p) => _need(_libreChat).verify(p));

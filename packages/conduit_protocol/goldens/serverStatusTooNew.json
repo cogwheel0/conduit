@@ -9,6 +9,7 @@
     "calendar": false,
     "automations": false,
     "scheduledTasks": false,
+    "adminPanel": false,
     "hermesOnly": false,
     "workspaceModels": false,
     "workspaceKnowledge": false,

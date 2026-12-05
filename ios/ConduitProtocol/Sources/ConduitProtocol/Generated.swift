@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.102.0"
+public let protocolVersion = "1.103.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -989,6 +989,567 @@ public struct AccountsChanged: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.activeAccountId, forKey: .activeAccountId)
+  }
+}
+
+/// The column the user list is sorted by.
+public enum AdminUserSort: Codable, Hashable, Sendable {
+  case name
+  case role
+  case email
+  case lastActive
+  case created
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "name": self = .name
+    case "role": self = .role
+    case "email": self = .email
+    case "lastActive": self = .lastActive
+    case "created": self = .created
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .name: return "name"
+    case .role: return "role"
+    case .email: return "email"
+    case .lastActive: return "lastActive"
+    case .created: return "created"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// A role this app sends. A role the server stores but this app does not
+/// know comes as written in [AdminUserRow.role] and is never sent back.
+public enum AdminRole: Codable, Hashable, Sendable {
+  case admin
+  case user
+  case pending
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "admin": self = .admin
+    case "user": self = .user
+    case "pending": self = .pending
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .admin: return "admin"
+    case .user: return "user"
+    case .pending: return "pending"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Why a read answered nothing.
+public enum AdminReadFailure: Codable, Hashable, Sendable {
+  /// The account is no longer an admin on its server.
+  case notAdmin
+  /// The person is not on the server (any more).
+  case notFound
+  /// The server could not be reached, or answered nothing usable.
+  case unreachable
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "notAdmin": self = .notAdmin
+    case "notFound": self = .notFound
+    case "unreachable": self = .unreachable
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .notAdmin: return "notAdmin"
+    case .notFound: return "notFound"
+    case .unreachable: return "unreachable"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// What came of a change: made (2xx), refused (4xx) or not known (no
+/// answer, or a 5xx). Never retried by itself.
+public enum AdminChangeOutcome: Codable, Hashable, Sendable {
+  case made
+  case refused
+  /// Also what a value this build does not know decodes as, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "made": self = .made
+    case "refused": self = .refused
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .made: return "made"
+    case .refused: return "refused"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Params for `admin.users.list`.
+public struct AdminUserQuery: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminUserQuery(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var query: String
+  public var sort: AdminUserSort
+  public var descending: Bool
+  /// From 1. One past the last page answers the last page.
+  public var page: Int
+
+  public init(
+    accountId: String,
+    query: String = "",
+    sort: AdminUserSort = .created,
+    descending: Bool = false,
+    page: Int = 1
+  ) {
+    self.accountId = accountId
+    self.query = query
+    self.sort = sort
+    self.descending = descending
+    self.page = page
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case query
+    case sort
+    case descending
+    case page
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.query = try container.decodeIfPresent(String.self, forKey: .query) ?? ""
+    self.sort = try container.decodeIfPresent(AdminUserSort.self, forKey: .sort) ?? .created
+    self.descending = try container.decodeIfPresent(Bool.self, forKey: .descending) ?? false
+    self.page = try container.decodeIfPresent(Int.self, forKey: .page) ?? 1
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.query, forKey: .query)
+    try container.encode(self.sort, forKey: .sort)
+    try container.encode(self.descending, forKey: .descending)
+    try container.encode(self.page, forKey: .page)
+  }
+}
+
+/// One person, as the user list and its detail show them.
+public struct AdminUserRow: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminUserRow(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var id: String
+  public var name: String
+  public var email: String
+  /// As the server stores it: `admin`, `user`, `pending`, or a role this
+  /// app does not know, which is shown as written and offers no change.
+  public var role: String
+  /// Milliseconds since the epoch.
+  public var lastActiveAt: Int
+  public var createdAt: Int
+
+  public init(
+    id: String,
+    name: String = "",
+    email: String = "",
+    role: String = "",
+    lastActiveAt: Int = 0,
+    createdAt: Int = 0
+  ) {
+    self.id = id
+    self.name = name
+    self.email = email
+    self.role = role
+    self.lastActiveAt = lastActiveAt
+    self.createdAt = createdAt
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case name
+    case email
+    case role
+    case lastActiveAt
+    case createdAt
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+    self.email = try container.decodeIfPresent(String.self, forKey: .email) ?? ""
+    self.role = try container.decodeIfPresent(String.self, forKey: .role) ?? ""
+    self.lastActiveAt = try container.decodeIfPresent(Int.self, forKey: .lastActiveAt) ?? 0
+    self.createdAt = try container.decodeIfPresent(Int.self, forKey: .createdAt) ?? 0
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.email, forKey: .email)
+    try container.encode(self.role, forKey: .role)
+    try container.encode(self.lastActiveAt, forKey: .lastActiveAt)
+    try container.encode(self.createdAt, forKey: .createdAt)
+  }
+}
+
+/// Reply to `admin.users.list`: one page, with the total and the page the
+/// server answered for (the last one when the one asked for is past the
+/// end).
+public struct AdminUserPage: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminUserPage(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var query: String
+  public var sort: AdminUserSort
+  public var descending: Bool
+  public var page: Int
+  public var pageSize: Int
+  public var total: Int
+  public var items: [AdminUserRow]
+  /// Set when nothing could be read; [items] is then empty.
+  public var failure: AdminReadFailure?
+
+  public init(
+    accountId: String,
+    query: String = "",
+    sort: AdminUserSort = .created,
+    descending: Bool = false,
+    page: Int = 1,
+    pageSize: Int = 30,
+    total: Int = 0,
+    items: [AdminUserRow] = [],
+    failure: AdminReadFailure? = nil
+  ) {
+    self.accountId = accountId
+    self.query = query
+    self.sort = sort
+    self.descending = descending
+    self.page = page
+    self.pageSize = pageSize
+    self.total = total
+    self.items = items
+    self.failure = failure
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case query
+    case sort
+    case descending
+    case page
+    case pageSize
+    case total
+    case items
+    case failure
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.query = try container.decodeIfPresent(String.self, forKey: .query) ?? ""
+    self.sort = try container.decodeIfPresent(AdminUserSort.self, forKey: .sort) ?? .created
+    self.descending = try container.decodeIfPresent(Bool.self, forKey: .descending) ?? false
+    self.page = try container.decodeIfPresent(Int.self, forKey: .page) ?? 1
+    self.pageSize = try container.decodeIfPresent(Int.self, forKey: .pageSize) ?? 30
+    self.total = try container.decodeIfPresent(Int.self, forKey: .total) ?? 0
+    self.items = try container.decodeIfPresent([AdminUserRow].self, forKey: .items) ?? []
+    self.failure = try container.decodeIfPresent(AdminReadFailure.self, forKey: .failure)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.query, forKey: .query)
+    try container.encode(self.sort, forKey: .sort)
+    try container.encode(self.descending, forKey: .descending)
+    try container.encode(self.page, forKey: .page)
+    try container.encode(self.pageSize, forKey: .pageSize)
+    try container.encode(self.total, forKey: .total)
+    try container.encode(self.items, forKey: .items)
+    try container.encodeIfPresent(self.failure, forKey: .failure)
+  }
+}
+
+/// Params for `admin.users.get`.
+public struct AdminUserRef: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminUserRef(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var userId: String
+
+  public init(
+    accountId: String,
+    userId: String
+  ) {
+    self.accountId = accountId
+    self.userId = userId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case userId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.userId = try container.decode(String.self, forKey: .userId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.userId, forKey: .userId)
+  }
+}
+
+/// A group a person is in.
+public struct AdminGroupRef: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminGroupRef(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var id: String
+  public var name: String
+
+  public init(
+    id: String,
+    name: String = ""
+  ) {
+    self.id = id
+    self.name = name
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case name
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.name, forKey: .name)
+  }
+}
+
+/// Reply to `admin.users.get`: the person as the server has them now.
+public struct AdminUserDetail: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminUserDetail(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var userId: String
+  /// Null with a [failure].
+  public var user: AdminUserRow?
+  public var groups: [AdminGroupRef]
+  /// Active within the last few minutes, as the server says.
+  public var isActive: Bool
+  public var failure: AdminReadFailure?
+
+  public init(
+    accountId: String,
+    userId: String,
+    user: AdminUserRow? = nil,
+    groups: [AdminGroupRef] = [],
+    isActive: Bool = false,
+    failure: AdminReadFailure? = nil
+  ) {
+    self.accountId = accountId
+    self.userId = userId
+    self.user = user
+    self.groups = groups
+    self.isActive = isActive
+    self.failure = failure
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case userId
+    case user
+    case groups
+    case isActive
+    case failure
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.userId = try container.decode(String.self, forKey: .userId)
+    self.user = try container.decodeIfPresent(AdminUserRow.self, forKey: .user)
+    self.groups = try container.decodeIfPresent([AdminGroupRef].self, forKey: .groups) ?? []
+    self.isActive = try container.decodeIfPresent(Bool.self, forKey: .isActive) ?? false
+    self.failure = try container.decodeIfPresent(AdminReadFailure.self, forKey: .failure)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.userId, forKey: .userId)
+    try container.encodeIfPresent(self.user, forKey: .user)
+    try container.encode(self.groups, forKey: .groups)
+    try container.encode(self.isActive, forKey: .isActive)
+    try container.encodeIfPresent(self.failure, forKey: .failure)
+  }
+}
+
+/// Params for `admin.users.setRole`.
+public struct AdminRoleChange: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminRoleChange(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var userId: String
+  public var role: AdminRole
+
+  public init(
+    accountId: String,
+    userId: String,
+    role: AdminRole
+  ) {
+    self.accountId = accountId
+    self.userId = userId
+    self.role = role
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case userId
+    case role
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.userId = try container.decode(String.self, forKey: .userId)
+    self.role = try container.decode(AdminRole.self, forKey: .role)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.userId, forKey: .userId)
+    try container.encode(self.role, forKey: .role)
+  }
+}
+
+/// Reply to `admin.users.setRole`. After [AdminChangeOutcome.made] or
+/// [AdminChangeOutcome.unknown] the person is read again: [detail] is that
+/// read (with its own failure when it got nothing). After a refusal too, so
+/// a person deleted meanwhile shows as gone.
+public struct AdminChangeResult: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminChangeResult(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var outcome: AdminChangeOutcome
+  public var detail: AdminUserDetail
+  /// Refused because the account is no longer an admin.
+  public var notAdmin: Bool
+
+  public init(
+    outcome: AdminChangeOutcome,
+    detail: AdminUserDetail,
+    notAdmin: Bool = false
+  ) {
+    self.outcome = outcome
+    self.detail = detail
+    self.notAdmin = notAdmin
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case outcome
+    case detail
+    case notAdmin
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.outcome = try container.decode(AdminChangeOutcome.self, forKey: .outcome)
+    self.detail = try container.decode(AdminUserDetail.self, forKey: .detail)
+    self.notAdmin = try container.decodeIfPresent(Bool.self, forKey: .notAdmin) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.outcome, forKey: .outcome)
+    try container.encode(self.detail, forKey: .detail)
+    try container.encode(self.notAdmin, forKey: .notAdmin)
   }
 }
 
@@ -6087,6 +6648,9 @@ public struct Capabilities: Codable, Equatable, Sendable {
   /// Scheduled tasks are offered as a destination: [automations], and
   /// Settings' Advanced is on (as the phone shows them).
   public var scheduledTasks: Bool
+  /// The account in use is an admin on its Open WebUI server: the Admin
+  /// Panel (`admin.*`) is offered.
+  public var adminPanel: Bool
   /// Hermes is the only backend: its sessions take the chats' place, and
   /// Open WebUI's own sections are hidden.
   public var hermesOnly: Bool
@@ -6136,6 +6700,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     calendar: Bool = false,
     automations: Bool = false,
     scheduledTasks: Bool = false,
+    adminPanel: Bool = false,
     hermesOnly: Bool = false,
     workspaceModels: Bool = false,
     workspaceKnowledge: Bool = false,
@@ -6172,6 +6737,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     self.calendar = calendar
     self.automations = automations
     self.scheduledTasks = scheduledTasks
+    self.adminPanel = adminPanel
     self.hermesOnly = hermesOnly
     self.workspaceModels = workspaceModels
     self.workspaceKnowledge = workspaceKnowledge
@@ -6210,6 +6776,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     case calendar
     case automations
     case scheduledTasks
+    case adminPanel
     case hermesOnly
     case workspaceModels
     case workspaceKnowledge
@@ -6249,6 +6816,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     self.calendar = try container.decodeIfPresent(Bool.self, forKey: .calendar) ?? false
     self.automations = try container.decodeIfPresent(Bool.self, forKey: .automations) ?? false
     self.scheduledTasks = try container.decodeIfPresent(Bool.self, forKey: .scheduledTasks) ?? false
+    self.adminPanel = try container.decodeIfPresent(Bool.self, forKey: .adminPanel) ?? false
     self.hermesOnly = try container.decodeIfPresent(Bool.self, forKey: .hermesOnly) ?? false
     self.workspaceModels = try container.decodeIfPresent(Bool.self, forKey: .workspaceModels) ?? false
     self.workspaceKnowledge = try container.decodeIfPresent(Bool.self, forKey: .workspaceKnowledge) ?? false
@@ -6288,6 +6856,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     try container.encode(self.calendar, forKey: .calendar)
     try container.encode(self.automations, forKey: .automations)
     try container.encode(self.scheduledTasks, forKey: .scheduledTasks)
+    try container.encode(self.adminPanel, forKey: .adminPanel)
     try container.encode(self.hermesOnly, forKey: .hermesOnly)
     try container.encode(self.workspaceModels, forKey: .workspaceModels)
     try container.encode(self.workspaceKnowledge, forKey: .workspaceKnowledge)
@@ -43524,6 +44093,34 @@ public enum Methods {
     public typealias Result = ConduitProtocol.CalendarDraftState
   }
 
+  /// One page of the server's people, for a search and a sort.
+  ///
+  /// `admin.users.list`: AdminUserQuery -> AdminUserPage.
+  public enum AdminUsersList: ConduitMethod {
+    public static let name = "admin.users.list"
+    public typealias Params = ConduitProtocol.AdminUserQuery
+    public typealias Result = ConduitProtocol.AdminUserPage
+  }
+
+  /// One person, with the groups they are in.
+  ///
+  /// `admin.users.get`: AdminUserRef -> AdminUserDetail.
+  public enum AdminUsersGet: ConduitMethod {
+    public static let name = "admin.users.get"
+    public typealias Params = ConduitProtocol.AdminUserRef
+    public typealias Result = ConduitProtocol.AdminUserDetail
+  }
+
+  /// Sets a person's role (Approve sets a pending person's to user), then
+  /// reads them again.
+  ///
+  /// `admin.users.setRole`: AdminRoleChange -> AdminChangeResult.
+  public enum AdminUsersSetRole: ConduitMethod {
+    public static let name = "admin.users.setRole"
+    public typealias Params = ConduitProtocol.AdminRoleChange
+    public typealias Result = ConduitProtocol.AdminChangeResult
+  }
+
   /// The tasks, newest first, for a search and a status.
   ///
   /// `automations.list`: AutomationQuery -> AutomationList.
@@ -45562,6 +46159,9 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "calendar.editor", params: "CalendarEditorOpen", result: "CalendarEditor"),
   MethodSpec(name: "calendar.checkDraft", params: "CalendarDraftEdit", result: "CalendarDraftState"),
   MethodSpec(name: "calendar.save", params: "CalendarDraftEdit", result: "CalendarDraftState"),
+  MethodSpec(name: "admin.users.list", params: "AdminUserQuery", result: "AdminUserPage"),
+  MethodSpec(name: "admin.users.get", params: "AdminUserRef", result: "AdminUserDetail"),
+  MethodSpec(name: "admin.users.setRole", params: "AdminRoleChange", result: "AdminChangeResult"),
   MethodSpec(name: "automations.list", params: "AutomationQuery", result: "AutomationList"),
   MethodSpec(name: "automations.loadMore", params: nil, result: "AutomationList"),
   MethodSpec(name: "automations.get", params: "AutomationRef", result: "AutomationDetail"),
@@ -46470,6 +47070,14 @@ public enum Conformance {
     "AccountsChanged",
     "AddAccount",
     "AddMessagePair",
+    "AdminChangeResult",
+    "AdminGroupRef",
+    "AdminRoleChange",
+    "AdminUserDetail",
+    "AdminUserPage",
+    "AdminUserQuery",
+    "AdminUserRef",
+    "AdminUserRow",
     "AnswerNotice",
     "AnswerRef",
     "AnswerText",
@@ -47197,6 +47805,14 @@ public enum Conformance {
     case "AccountsChanged": return try json.roundTrip(AccountsChanged.self)
     case "AddAccount": return try json.roundTrip(AddAccount.self)
     case "AddMessagePair": return try json.roundTrip(AddMessagePair.self)
+    case "AdminChangeResult": return try json.roundTrip(AdminChangeResult.self)
+    case "AdminGroupRef": return try json.roundTrip(AdminGroupRef.self)
+    case "AdminRoleChange": return try json.roundTrip(AdminRoleChange.self)
+    case "AdminUserDetail": return try json.roundTrip(AdminUserDetail.self)
+    case "AdminUserPage": return try json.roundTrip(AdminUserPage.self)
+    case "AdminUserQuery": return try json.roundTrip(AdminUserQuery.self)
+    case "AdminUserRef": return try json.roundTrip(AdminUserRef.self)
+    case "AdminUserRow": return try json.roundTrip(AdminUserRow.self)
     case "AnswerNotice": return try json.roundTrip(AnswerNotice.self)
     case "AnswerRef": return try json.roundTrip(AnswerRef.self)
     case "AnswerText": return try json.roundTrip(AnswerText.self)

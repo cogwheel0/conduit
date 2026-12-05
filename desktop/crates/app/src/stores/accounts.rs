@@ -301,6 +301,13 @@ impl AccountsStore {
         })
     }
 
+    /// [Self::scope_key] once the list is loaded; `None` while it is not
+    /// (start-up, or reset for a new daemon session), when nobody is known
+    /// to be in charge or not.
+    pub fn known_scope(&self) -> Option<Option<String>> {
+        self.list.as_ref().map(|_| self.scope_key())
+    }
+
     pub fn adding(&self) -> bool {
         self.list.as_ref().is_some_and(|l| l.adding_account)
     }
