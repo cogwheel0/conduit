@@ -6,10 +6,13 @@ import 'dart:io';
 
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/providers/app_providers.dart'
+    show backendConfigProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:checks/checks.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/riverpod.dart' show AsyncValueExtensions;
 import 'package:test/test.dart';
 
 import 'support/core.dart';
@@ -84,6 +87,15 @@ void main() {
     );
     await done.future;
     watch.close();
+    // Compact is offered only once this server's config has arrived.
+    final configured = Completer<void>();
+    final config = runtime.container.listen(backendConfigProvider, (_, next) {
+      if (next.asData?.value?.serverId == id && !configured.isCompleted) {
+        configured.complete();
+      }
+    }, fireImmediately: true);
+    await configured.future;
+    config.close();
   }
 
   /// A chat on the server with one question and its answer, pulled here.
