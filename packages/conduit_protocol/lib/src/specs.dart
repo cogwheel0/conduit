@@ -438,6 +438,18 @@ abstract final class ConduitMethodSpecs {
         params: AccountChangeRef.fromJson,
         result: OkResult.fromJson,
       );
+  static const profileTwoStepRegenerate =
+      ConduitMethodSpec<AccountTwoStepCode, OkResult>(
+        ConduitMethods.profileTwoStepRegenerate,
+        params: AccountTwoStepCode.fromJson,
+        result: OkResult.fromJson,
+      );
+  static const profileSignInAgain =
+      ConduitMethodSpec<AccountChangeRef, OkResult>(
+        ConduitMethods.profileSignInAgain,
+        params: AccountChangeRef.fromJson,
+        result: OkResult.fromJson,
+      );
   static const profileVariables = ConduitMethodSpec<void, UserVariablesDto>(
     ConduitMethods.profileVariables,
     result: UserVariablesDto.fromJson,
@@ -2753,6 +2765,8 @@ abstract final class ConduitMethodSpecs {
         profileApiKeyGet,
         profileApiKeyCreate,
         profileApiKeyDelete,
+        profileTwoStepRegenerate,
+        profileSignInAgain,
         profileVariables,
         profileVariablesUpdate,
         memoriesList,

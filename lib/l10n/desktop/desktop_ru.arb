@@ -2241,5 +2241,10 @@
   "desktopTwoStepConfigured": "Аутентификатор настроен",
   "desktopTwoStepNotConfigured": "Аутентификатор не настроен",
   "desktopTwoStepCodesRemaining": "{count, plural, one{Остался # код восстановления} few{Осталось # кода восстановления} many{Осталось # кодов восстановления} other{Осталось # кода восстановления}}",
-  "desktopTwoStepManagedByAdmin": "Управляется администратором."
+  "desktopTwoStepManagedByAdmin": "Управляется администратором.",
+  "desktopTwoStepManageNote": "Подтвердите свежим кодом. Изменения завершат сеанс на всех устройствах.",
+  "desktopTwoStepRegenerate": "Создать коды восстановления",
+  "desktopTwoStepSignInFirst": "Войдите снова, прежде чем менять настройки аутентификатора.",
+  "desktopTwoStepSignInAgain": "Войти снова",
+  "desktopTwoStepCodesNotShown": "Ваши коды восстановления могли быть заменены, но новые не удалось показать. Войдите, затем создайте новые в настройках."
 }

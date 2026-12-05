@@ -2241,5 +2241,10 @@
   "desktopTwoStepConfigured": "Authenticator eingerichtet",
   "desktopTwoStepNotConfigured": "Authenticator nicht eingerichtet",
   "desktopTwoStepCodesRemaining": "{count, plural, =1{1 Wiederherstellungscode übrig} other{# Wiederherstellungscodes übrig}}",
-  "desktopTwoStepManagedByAdmin": "Wird von deinem Administrator verwaltet."
+  "desktopTwoStepManagedByAdmin": "Wird von deinem Administrator verwaltet.",
+  "desktopTwoStepManageNote": "Mit einem neuen Code bestätigen. Änderungen melden alle Geräte ab.",
+  "desktopTwoStepRegenerate": "Wiederherstellungscodes erzeugen",
+  "desktopTwoStepSignInFirst": "Melde dich erneut an, bevor du die Authenticator-Einstellungen änderst.",
+  "desktopTwoStepSignInAgain": "Erneut anmelden",
+  "desktopTwoStepCodesNotShown": "Deine Wiederherstellungscodes wurden möglicherweise ersetzt, aber die neuen konnten nicht angezeigt werden. Melde dich an und erzeuge dann in den Einstellungen neue."
 }

@@ -2241,5 +2241,10 @@
   "desktopTwoStepConfigured": "Authenticator ingesteld",
   "desktopTwoStepNotConfigured": "Authenticator niet ingesteld",
   "desktopTwoStepCodesRemaining": "{count, plural, =1{Nog 1 herstelcode} other{Nog # herstelcodes}}",
-  "desktopTwoStepManagedByAdmin": "Beheerd door je beheerder."
+  "desktopTwoStepManagedByAdmin": "Beheerd door je beheerder.",
+  "desktopTwoStepManageNote": "Bevestig met een nieuwe code. Wijzigingen melden alle apparaten af.",
+  "desktopTwoStepRegenerate": "Herstelcodes genereren",
+  "desktopTwoStepSignInFirst": "Log opnieuw in voordat je de authenticatorinstellingen wijzigt.",
+  "desktopTwoStepSignInAgain": "Opnieuw inloggen",
+  "desktopTwoStepCodesNotShown": "Je herstelcodes zijn mogelijk vervangen, maar de nieuwe konden niet worden getoond. Log in en genereer daarna nieuwe in Instellingen."
 }

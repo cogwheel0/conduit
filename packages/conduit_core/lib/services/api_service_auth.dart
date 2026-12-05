@@ -381,6 +381,47 @@ mixin _AuthApi on _ApiServiceBase {
     }
   }
 
+  /// New recovery codes in place of the account's old ones, checked with a
+  /// current [code] (or one of its recovery codes). Made, the server signs
+  /// out every session of the account, this one included. The codes come
+  /// back only here, once; an answer this app cannot read is made all the
+  /// same, with none (empty). The code and the codes are never logged.
+  Future<List<String>> regenerateTwoStepRecoveryCodes(
+    String code, {
+    bool recovery = false,
+  }) async {
+    try {
+      final response = await _dio.post(
+        '/api/v1/auths/mfa/recovery/codes',
+        data: {'code': code, 'recovery': recovery},
+        // A wrong code is a 401 too: it must not end the session here.
+        options: Options(
+          extra: const {'suppressAuthFailureNotification': true},
+        ),
+      );
+      final data = response.data;
+      final codes = data is Map ? data['recovery_codes'] : null;
+      if (codes is! List) return const <String>[];
+      return [for (final code in codes) '$code'];
+    } on DioException catch (e) {
+      final data = e.response?.data;
+      final failure = classifyOpenWebUiTwoStepChangeError(
+        e.response?.statusCode,
+        data is Map ? data['detail'] : null,
+      );
+      DebugLogger.warning(
+        'two-step-change-refused',
+        scope: 'auth/mfa',
+        data: {
+          'step': 'recovery/codes',
+          'status': e.response?.statusCode,
+          'failure': failure.name,
+        },
+      );
+      throw OpenWebUiTwoStepChangeException(failure);
+    }
+  }
+
   /// The account's API key, or null when it has none (the server answers
   /// 404). An answer without a key this app can read is a failure, never
   /// "no key".

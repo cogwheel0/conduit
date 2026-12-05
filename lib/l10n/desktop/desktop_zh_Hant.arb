@@ -2241,5 +2241,10 @@
   "desktopTwoStepConfigured": "已設定驗證器",
   "desktopTwoStepNotConfigured": "未設定驗證器",
   "desktopTwoStepCodesRemaining": "{count, plural, other{剩餘 # 個復原碼}}",
-  "desktopTwoStepManagedByAdmin": "由你的管理員管理。"
+  "desktopTwoStepManagedByAdmin": "由你的管理員管理。",
+  "desktopTwoStepManageNote": "請使用新的驗證碼確認。變更會讓所有裝置登出。",
+  "desktopTwoStepRegenerate": "產生復原碼",
+  "desktopTwoStepSignInFirst": "變更驗證器設定前，請重新登入。",
+  "desktopTwoStepSignInAgain": "重新登入",
+  "desktopTwoStepCodesNotShown": "你的復原碼可能已被替換，但無法顯示新的復原碼。請登入，然後在設定中產生新的復原碼。"
 }

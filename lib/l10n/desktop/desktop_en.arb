@@ -7626,5 +7626,15 @@
   "desktopTwoStepCodesRemaining": "{count, plural, =1{1 recovery code left} other{# recovery codes left}}",
   "@desktopTwoStepCodesRemaining": {"description": "Settings › Profile › Two-Step Verification: how many of the account's recovery codes are still unused.", "placeholders": {"count": {"type": "int"}}},
   "desktopTwoStepManagedByAdmin": "Managed by your administrator.",
-  "@desktopTwoStepManagedByAdmin": {"description": "Settings › Profile › Two-Step Verification, when no authenticator is set up: the server's administrator requires it, and it is added at sign-in."}
+  "@desktopTwoStepManagedByAdmin": {"description": "Settings › Profile › Two-Step Verification, when no authenticator is set up: the server's administrator requires it, and it is added at sign-in."},
+  "desktopTwoStepManageNote": "Verify with a fresh code. Changes sign out all devices.",
+  "@desktopTwoStepManageNote": {"description": "Settings › Profile › Two-Step Verification, above the code field: a current code is needed, and replacing the authenticator or making new recovery codes signs the account out everywhere."},
+  "desktopTwoStepRegenerate": "Generate Recovery Codes",
+  "@desktopTwoStepRegenerate": {"description": "Settings › Profile › Two-Step Verification: button that makes new recovery codes in place of the old ones."},
+  "desktopTwoStepSignInFirst": "Sign in again before changing your authenticator settings.",
+  "@desktopTwoStepSignInFirst": {"description": "Settings › Profile › Two-Step Verification: the server needs a sign-in less than five minutes old before the authenticator or recovery codes change. Shown beside the Sign In Again button."},
+  "desktopTwoStepSignInAgain": "Sign In Again",
+  "@desktopTwoStepSignInAgain": {"description": "Settings › Profile › Two-Step Verification: button beside 'Sign in again before changing your authenticator settings.' It signs the account out so it can sign in again (its chats on this computer stay); the server allows authenticator changes only within five minutes of a sign-in."},
+  "desktopTwoStepCodesNotShown": "Your recovery codes may have been replaced, but the new ones couldn't be shown. Sign in, then generate new ones in Settings.",
+  "@desktopTwoStepCodesNotShown": {"description": "Sign-in page, after Settings › Profile › Two-Step Verification › Generate Recovery Codes signed the account out: new recovery codes may have been made, but this app could not show them (the answer was lost or unreadable)."}
 }

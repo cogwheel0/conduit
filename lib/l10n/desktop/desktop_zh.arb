@@ -2241,5 +2241,10 @@
   "desktopTwoStepConfigured": "已设置身份验证器",
   "desktopTwoStepNotConfigured": "未设置身份验证器",
   "desktopTwoStepCodesRemaining": "{count, plural, other{剩余 # 个恢复码}}",
-  "desktopTwoStepManagedByAdmin": "由你的管理员管理。"
+  "desktopTwoStepManagedByAdmin": "由你的管理员管理。",
+  "desktopTwoStepManageNote": "请使用新的验证码确认。更改会让所有设备退出登录。",
+  "desktopTwoStepRegenerate": "生成恢复码",
+  "desktopTwoStepSignInFirst": "更改身份验证器设置前，请重新登录。",
+  "desktopTwoStepSignInAgain": "重新登录",
+  "desktopTwoStepCodesNotShown": "你的恢复码可能已被替换，但无法显示新的恢复码。请登录，然后在设置中生成新的恢复码。"
 }

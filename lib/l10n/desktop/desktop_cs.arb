@@ -2241,5 +2241,10 @@
   "desktopTwoStepConfigured": "Ověřovací aplikace nastavena",
   "desktopTwoStepNotConfigured": "Ověřovací aplikace není nastavena",
   "desktopTwoStepCodesRemaining": "{count, plural, =1{Zbývá 1 záchranný kód} few{Zbývají # záchranné kódy} other{Zbývá # záchranných kódů}}",
-  "desktopTwoStepManagedByAdmin": "Spravuje váš správce."
+  "desktopTwoStepManagedByAdmin": "Spravuje váš správce.",
+  "desktopTwoStepManageNote": "Ověřte novým kódem. Změny odhlásí všechna zařízení.",
+  "desktopTwoStepRegenerate": "Vygenerovat záchranné kódy",
+  "desktopTwoStepSignInFirst": "Před změnou nastavení ověřovací aplikace se znovu přihlaste.",
+  "desktopTwoStepSignInAgain": "Znovu se přihlásit",
+  "desktopTwoStepCodesNotShown": "Vaše záchranné kódy mohly být nahrazeny, ale nové se nepodařilo zobrazit. Přihlaste se a v Nastavení vygenerujte nové."
 }

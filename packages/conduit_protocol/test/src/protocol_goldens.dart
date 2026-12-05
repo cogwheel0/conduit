@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.103.0",
+  "protocolVersion": "1.105.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -17,7 +17,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.103.0",
+  "protocolVersion": "1.105.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -708,6 +708,18 @@ const Map<String, String> protocolGoldens = <String, String>{
   "errorArgs": {},
   "isReviewerMode": false,
   "canRenewProxy": false
+}''',
+
+  'authSnapshotSignedOutNotice': r'''
+{
+  "phase": "unauthenticated",
+  "isAuthenticated": false,
+  "isLoading": false,
+  "hasToken": false,
+  "errorArgs": {},
+  "isReviewerMode": false,
+  "canRenewProxy": false,
+  "notice": "twoStepCodesNotShown"
 }''',
 
   'authSnapshotSignedIn': r'''
@@ -7028,6 +7040,13 @@ const Map<String, String> protocolGoldens = <String, String>{
   'accountChangeRef': r'''
 {
   "accountId": "account-1"
+}''',
+
+  'accountTwoStepCode': r'''
+{
+  "accountId": "account-1",
+  "code": "123456",
+  "recovery": false
 }''',
 
   'userVariableDto': r'''

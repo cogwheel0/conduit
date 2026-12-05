@@ -2241,5 +2241,10 @@
   "desktopTwoStepConfigured": "Autenticatore configurato",
   "desktopTwoStepNotConfigured": "Autenticatore non configurato",
   "desktopTwoStepCodesRemaining": "{count, plural, =1{1 codice di recupero rimasto} other{# codici di recupero rimasti}}",
-  "desktopTwoStepManagedByAdmin": "Gestito dal tuo amministratore."
+  "desktopTwoStepManagedByAdmin": "Gestito dal tuo amministratore.",
+  "desktopTwoStepManageNote": "Verifica con un codice nuovo. Le modifiche disconnettono tutti i dispositivi.",
+  "desktopTwoStepRegenerate": "Genera codici di recupero",
+  "desktopTwoStepSignInFirst": "Accedi di nuovo prima di modificare le impostazioni dell’autenticatore.",
+  "desktopTwoStepSignInAgain": "Accedi di nuovo",
+  "desktopTwoStepCodesNotShown": "I tuoi codici di recupero potrebbero essere stati sostituiti, ma non è stato possibile mostrare quelli nuovi. Accedi, poi generane di nuovi nelle Impostazioni."
 }

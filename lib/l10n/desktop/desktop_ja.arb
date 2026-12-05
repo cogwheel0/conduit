@@ -2241,5 +2241,10 @@
   "desktopTwoStepConfigured": "認証アプリは設定済み",
   "desktopTwoStepNotConfigured": "認証アプリは未設定",
   "desktopTwoStepCodesRemaining": "{count, plural, other{リカバリーコード残り # 個}}",
-  "desktopTwoStepManagedByAdmin": "管理者が管理しています。"
+  "desktopTwoStepManagedByAdmin": "管理者が管理しています。",
+  "desktopTwoStepManageNote": "新しいコードで確認してください。変更するとすべてのデバイスからサインアウトします。",
+  "desktopTwoStepRegenerate": "リカバリーコードを生成",
+  "desktopTwoStepSignInFirst": "認証アプリの設定を変更する前に、もう一度サインインしてください。",
+  "desktopTwoStepSignInAgain": "もう一度サインイン",
+  "desktopTwoStepCodesNotShown": "リカバリーコードが置き換えられた可能性がありますが、新しいコードを表示できませんでした。サインインしてから、設定で新しいコードを生成してください。"
 }

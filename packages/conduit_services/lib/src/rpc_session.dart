@@ -679,6 +679,14 @@ class RpcSession {
       (p) => _need(_profile).deleteApiKey(p),
     );
     _on(
+      ConduitMethodSpecs.profileTwoStepRegenerate,
+      (p) => _need(_profile).regenerateTwoStep(p),
+    );
+    _on(
+      ConduitMethodSpecs.profileSignInAgain,
+      (p) => _need(_profile).signInAgain(p),
+    );
+    _on(
       ConduitMethodSpecs.profileVariables,
       (_) => _need(_profile).variables(),
     );

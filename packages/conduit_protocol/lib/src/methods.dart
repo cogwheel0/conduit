@@ -838,6 +838,19 @@ abstract final class ConduitMethods {
   /// Deletes the account's API key.
   static const String profileApiKeyDelete = 'profile.apiKey.delete';
 
+  /// New recovery codes, checked with a current code
+  /// ([AccountTwoStepCode]). The server signs out every session of the
+  /// account: this one ends too (its data stays), and the sign-in shows the
+  /// codes once. Not known (`net.connectionFailed`, `reason:
+  /// outcomeUnknown`): the session ends all the same, and the sign-in says
+  /// the codes may have been replaced.
+  static const String profileTwoStepRegenerate = 'profile.twoStep.regenerate';
+
+  /// Ends the account's session so it can sign in again, as two-step
+  /// changes need a recent sign-in ([AccountChangeRef]). Nothing stored on
+  /// this computer for it is removed.
+  static const String profileSignInAgain = 'profile.signInAgain';
+
   /// The account's user variables ([UserVariablesDto]).
   static const String profileVariables = 'profile.variables';
 

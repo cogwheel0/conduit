@@ -742,6 +742,7 @@ pub(crate) mod tests {
             is_reviewer_mode: false,
             two_step: None,
             can_renew_proxy: false,
+            notice: None,
         }
     }
 
