@@ -560,6 +560,9 @@ impl SettingsView {
                 audio.update(cx, |a, cx| a.stop_preview(cx));
             }
         }));
+        if tab == Tab::Hermes {
+            hermes_agent::tab_shown(&stores, cx);
+        }
         let account = stores.accounts.read(cx).scope_key();
         // The system's answers may have changed since (System Settings).
         crate::desktop::refresh_statuses(cx);
@@ -654,6 +657,9 @@ impl SettingsView {
                 && let Some(p) = &self.direct
             {
                 p.update(cx, |p, cx| p.refresh_quietly(cx));
+            }
+            if tab == Tab::Hermes {
+                hermes_agent::tab_shown(&self.stores, cx);
             }
             cx.notify();
             // Personal Connections reads them again each time it is shown,
@@ -2762,6 +2768,109 @@ mod language_tests {
         view.update(vcx, |v, cx| v.show_tab(Tab::Language, cx));
         vcx.run_until_parked();
         assert_eq!(reads(), 3);
+    }
+
+    /// The gateway's settings are read each time Settings › Hermes Agent
+    /// comes to be shown (the window opening on it, or a switch to it), not
+    /// on every draw; a change still out across a reopen is left alone.
+    #[gpui_kit::test]
+    fn hermes_agent_settings_are_read_each_time_the_tab_is_shown(cx: &mut TestAppContext) {
+        use conduit_protocol::{
+            HermesConnections, HermesSettingChange, HermesSettingDto, HermesSettingOutcome,
+            HermesSettingValueDto, HermesSettingsDto, methods,
+        };
+        let daemon = FakeDaemon::new();
+        let scratch =
+            std::env::temp_dir().join(format!("conduit-hermes-reread-{}", std::process::id()));
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let settings_of = |timeout: i64, checkpoints: bool| HermesSettingsDto {
+            available: true,
+            settings: vec![
+                HermesSettingDto {
+                    key: "approvals.timeout".into(),
+                    value: HermesSettingValueDto {
+                        number: Some(timeout),
+                        ..Default::default()
+                    },
+                    choices: vec![],
+                },
+                HermesSettingDto {
+                    key: "checkpoints.enabled".into(),
+                    value: HermesSettingValueDto {
+                        flag: Some(checkpoints),
+                        ..Default::default()
+                    },
+                    choices: vec![],
+                },
+            ],
+        };
+        daemon.returns::<methods::HermesGatewaySettingsGet>(settings_of(300, false));
+        let list: HermesConnections = serde_json::from_value(serde_json::json!({
+            "enabled": true,
+            "activeId": "a",
+            "connection": "0a1b2c3d:a",
+            "connections": [{"id": "a", "name": "Potting shed",
+                "baseUrl": "http://127.0.0.1:20401", "mode": "desktop", "active": true}],
+        }))
+        .unwrap();
+        stores.hermes_admin.update(cx, |a, cx| {
+            a.adopt_connections(list, cx);
+            a.refresh_agent_settings(cx);
+        });
+        cx.run_until_parked();
+        let reads = || daemon.calls::<methods::HermesGatewaySettingsGet>().len();
+        assert_eq!(reads(), 1);
+
+        // A change is out; the gateway's other value changes elsewhere.
+        let held = daemon.hold::<methods::HermesGatewaySettingsSet>();
+        daemon.returns::<methods::HermesGatewaySettingsSet>(HermesSettingChange {
+            outcome: HermesSettingOutcome::Made,
+            reason: None,
+            setting: None,
+        });
+        stores.hermes_admin.update(cx, |a, cx| {
+            let opened = a.opened();
+            let flag = |on| HermesSettingValueDto {
+                flag: Some(on),
+                ..Default::default()
+            };
+            a.change_agent_setting(&opened, "checkpoints.enabled", flag(true), flag(false), cx);
+        });
+        daemon.returns::<methods::HermesGatewaySettingsGet>(settings_of(120, false));
+
+        // Settings opens on Hermes Agent: read once, not on every draw.
+        let settings =
+            cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let s = stores.clone();
+        let (view, vcx) = cx.add_window_view(move |window, cx| {
+            SettingsView::new(settings, s, Tab::Hermes, window, cx)
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.run_until_parked();
+        assert_eq!(reads(), 2, "not read once as the tab was shown");
+        let timeout = stores.hermes_admin.read_with(vcx, |a, _| {
+            a.agent.field("approvals.timeout").unwrap().value.number
+        });
+        assert_eq!(timeout, Some(120));
+        assert!(
+            stores
+                .hermes_admin
+                .read_with(vcx, |a, _| a.agent.busy("checkpoints.enabled")),
+            "the read freed a change still out"
+        );
+
+        // Switching away and back reads again.
+        view.update(vcx, |v, cx| v.show_tab(Tab::Language, cx));
+        view.update(vcx, |v, cx| v.show_tab(Tab::Hermes, cx));
+        vcx.run_until_parked();
+        assert_eq!(reads(), 3, "not read as the tab was shown again");
+        drop(held);
+        vcx.run_until_parked();
     }
 
     #[gpui_kit::test]

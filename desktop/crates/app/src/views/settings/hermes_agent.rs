@@ -247,6 +247,21 @@ impl AgentFields {
     }
 }
 
+/// Settings › Hermes Agent comes to be shown (Settings opening on it, or a
+/// switch to it): the gateway's settings, when already read, are read
+/// again, as another client may have changed them. What is shown stays
+/// until the read lands; a change still out, or one that ended since the
+/// read was asked, keeps its setting, and a number being typed keeps its
+/// edit and the value it was begun against. Not read yet, the pane reads
+/// them as it draws.
+pub fn tab_shown(stores: &Stores, cx: &mut App) {
+    stores.hermes_admin.update(cx, |a, cx| {
+        if a.agent.section.is_some() {
+            a.refresh_agent_settings(cx);
+        }
+    });
+}
+
 /// The three sections, for a usable Desktop Gateway connection; nothing
 /// for an API server.
 pub fn sections(
