@@ -248,8 +248,12 @@ impl AccountSecurityPane {
         self.refresh(cx);
     }
 
-    /// The two-step row's Try Again: the key section stays as it is.
+    /// The two-step row's Try Again: the key section stays as it is. Only
+    /// its own answer, or [`Self::forget`], frees it again.
     pub fn retry_two_step(&mut self, cx: &mut Context<Self>) {
+        if self.two_step_busy {
+            return;
+        }
         self.two_step_busy = true;
         cx.notify();
         self.read(Part::TwoStep, cx);
@@ -823,6 +827,54 @@ mod tests {
         view.update(vcx, |v, cx| v.retry_two_step(cx));
         vcx.run_until_parked();
         assert_eq!(state(&view, vcx), (true, false, true, false));
+        assert!(!view.read_with(vcx, |v, _| v.two_step_busy));
+
+        // A key read for Show Key keeps its buttons off until it lands, even
+        // when the row's Try Again lands first.
+        vcx.update(|window, _| window.activate_window());
+        daemon.returns::<methods::ProfileApiKeyGet>(conduit_protocol::ApiKeyValue {
+            key: "demo-key-avery".into(),
+        });
+        let retry = daemon.hold_one::<methods::ProfileSecurity>(0);
+        let reading = daemon.hold::<methods::ProfileApiKeyGet>();
+        view.update(vcx, |v, cx| {
+            v.retry_two_step(cx);
+            v.toggle_key(cx);
+        });
+        vcx.run_until_parked();
+        retry.release();
+        vcx.run_until_parked();
+        assert!(
+            view.read_with(vcx, |v, _| v.key_busy),
+            "the row freed a key read still out"
+        );
+        reading.release();
+        vcx.run_until_parked();
+        assert!(view.read_with(vcx, |v, _| !v.key_busy && v.key.is_some()));
+
+        // The pane's own read landing while the row's Try Again is out takes
+        // what it read, but neither frees the row nor lets a second one go.
+        daemon.returns::<methods::ProfileSecurity>(with_two_step(true, unread()));
+        let retry = daemon.hold_one::<methods::ProfileSecurity>(0);
+        view.update(vcx, |v, cx| v.retry_two_step(cx));
+        vcx.run_until_parked();
+        view.update(vcx, |v, cx| v.refresh(cx));
+        vcx.run_until_parked();
+        assert_eq!(state(&view, vcx), (true, true, false, false));
+        let asked = daemon.calls::<methods::ProfileSecurity>().len();
+        view.update(vcx, |v, cx| v.retry_two_step(cx));
+        vcx.run_until_parked();
+        assert!(
+            view.read_with(vcx, |v, _| v.two_step_busy),
+            "the pane's read freed the row"
+        );
+        assert_eq!(
+            daemon.calls::<methods::ProfileSecurity>().len(),
+            asked,
+            "a second Try Again went out"
+        );
+        retry.release();
+        vcx.run_until_parked();
         assert!(!view.read_with(vcx, |v, _| v.two_step_busy));
     }
 
