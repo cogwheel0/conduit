@@ -5,23 +5,21 @@
 //! ever shows the latest question's answer. A selection is a person's id:
 //! it survives a sort or a page change and never slides to whoever is now
 //! at the same row. Approve is aimed at the id the inspector shows when it
-//! is pressed, and holds its button until that change's own read-back
-//! lands.
-//!
-//! Approve's states:
+//! is pressed.
 //!
 //! | State | Fields | Allows |
 //! |---|---|---|
-//! | idle | `approving` none | Approve on a pending person shown |
+//! | idle | `approving` none | Approve on a pending person shown, read after the last change for them ended |
 //! | change out | `approving` = id | no Approve; a read of the person asked before Approve is dropped |
-//! | read-back out | `approving` = id, `readback` = gen | the change's own answer never came: only that read settles it |
 //!
-//! A change settles with its answer, its read-back, or, when no read-back
-//! can start (the account is no longer an admin), at once as not known.
-//! Settling drops every page and every read of the person still out and
-//! asks for the page again (`take_refresh`), so the table is only ever drawn
-//! from a page asked after the last change settled. Until that page lands
-//! the rows stay as they were.
+//! The change call ends with an answer or an error, and either way Approve
+//! is let go. Every page still out is dropped and the page asked for again
+//! (`take_refresh`), so the table is only ever drawn from a page asked after
+//! the last change ended; until it lands the rows stay as they were. If the
+//! person is still selected, the inspector shows the read the answer carries
+//! or, with no answer, nothing of theirs until an ordinary read of them
+//! lands; a read of them asked earlier is dropped. Someone else selected is
+//! left alone. So a Pending read from before a change never offers Approve.
 
 use conduit_components::views::table::Sort;
 use conduit_protocol::{
@@ -90,15 +88,13 @@ pub struct UsersState {
     pub listing: Listing,
     pub selected: Option<String>,
     pub shown: Option<Shown>,
-    /// The id Approve was pressed for, until its read-back lands.
+    /// The id Approve was pressed for, until the change call ends.
     pub approving: Option<String>,
     /// The account is no longer an admin: nothing more is asked.
     pub not_admin: bool,
     list_generation: u64,
     detail_generation: u64,
-    /// The read asked for a change whose answer never came.
-    readback: Option<u64>,
-    /// A change settled: the page is to be asked for again.
+    /// A change ended: the page is to be asked for again.
     refresh: bool,
 }
 
@@ -116,7 +112,6 @@ impl UsersState {
             not_admin: false,
             list_generation: 0,
             detail_generation: 0,
-            readback: None,
             refresh: false,
         }
     }
@@ -206,17 +201,22 @@ impl UsersState {
         self.select(id)
     }
 
-    /// Selects the person `id`; a detail request when the selection changed.
+    /// Selects the person `id`; a detail request when the selection changed,
+    /// or when nothing of the selected person is shown (a read that never
+    /// landed).
     pub fn select(&mut self, id: String) -> Option<(u64, AdminUserRef)> {
         if self.selected.as_deref() == Some(id.as_str()) {
-            return None;
+            if self.shown.as_ref().is_some_and(|s| s.detail.is_some()) {
+                return None;
+            }
+        } else {
+            self.selected = Some(id.clone());
+            self.shown = Some(Shown {
+                user_id: id,
+                detail: None,
+                notice: None,
+            });
         }
-        self.selected = Some(id.clone());
-        self.shown = Some(Shown {
-            user_id: id,
-            detail: None,
-            notice: None,
-        });
         self.detail_request()
     }
 
@@ -236,14 +236,6 @@ impl UsersState {
     /// The answer to detail request `generation`: shown only while it is
     /// the latest and is for the person still selected.
     pub fn adopt_detail(&mut self, generation: u64, detail: AdminUserDetail) -> bool {
-        if self.readback == Some(generation)
-            && detail.account_id == self.account_id
-            && self.approving.as_deref() == Some(detail.user_id.as_str())
-        {
-            // The read that settles a change whose answer never came.
-            let outcome = AdminChangeOutcome::Unknown;
-            return self.settle(outcome, detail, false);
-        }
         if generation != self.detail_generation
             || detail.account_id != self.account_id
             || self.selected.as_deref() != Some(detail.user_id.as_str())
@@ -254,10 +246,19 @@ impl UsersState {
             self.not_admin = true;
         }
         self.patch_row(&detail);
+        // The first read after a change whose answer never came says so.
+        let notice = self
+            .shown
+            .as_ref()
+            .filter(|s| s.detail.is_none() && s.notice == Some(Notice::Unverified))
+            .map(|_| match detail.user {
+                Some(_) => Notice::OutcomeUnknown,
+                None => Notice::Unverified,
+            });
         self.shown = Some(Shown {
             user_id: detail.user_id.clone(),
             detail: Some(detail),
-            notice: None,
+            notice,
         });
         true
     }
@@ -292,7 +293,6 @@ impl UsersState {
         self.approving = Some(id.clone());
         // A detail read still out is older than the change: dropped.
         self.detail_generation += 1;
-        self.readback = None;
         Some(AdminRoleChange {
             account_id: self.account_id.clone(),
             user_id: id,
@@ -300,68 +300,40 @@ impl UsersState {
         })
     }
 
-    /// Approve's answer failed to arrive at all (the daemon refused it): the
-    /// person is read back, and Approve stays held until that read lands.
-    /// With the account no longer an admin no read can start, so the change
-    /// settles at once as not known.
+    /// The change call failed with no answer (the daemon refused it): it
+    /// isn't known whether it was made. The person, if still selected, is
+    /// read again as usual; nothing of theirs is shown until that lands.
     pub fn approve_failed(&mut self) -> Option<(u64, AdminUserRef)> {
-        let id = self.approving.clone()?;
+        let id = self.end_change()?;
+        self.shown = Some(Shown {
+            user_id: id,
+            detail: None,
+            notice: Some(Notice::Unverified),
+        });
         if self.not_admin {
-            self.approving = None;
-            self.readback = None;
-            self.list_generation += 1;
-            self.refresh = true;
-            if let Some(shown) = self.shown.as_mut().filter(|s| s.user_id == id) {
-                shown.notice = Some(Notice::Unverified);
-            }
+            self.detail_generation += 1;
             return None;
         }
-        // Held until this read lands: until then it isn't known whether the
-        // change was made.
-        self.detail_generation += 1;
-        self.readback = Some(self.detail_generation);
-        Some((
-            self.detail_generation,
-            AdminUserRef {
-                account_id: self.account_id.clone(),
-                user_id: id,
-            },
-        ))
+        self.detail_request()
     }
 
-    /// The change's answer, with the read that followed it. The row and the
-    /// inspector show that read; a notice says what the change left unknown.
+    /// The change's answer, with the read that followed it. The inspector
+    /// shows that read if the person is still selected, with a notice of
+    /// what the change left unknown; the row waits for the page asked for
+    /// again.
     pub fn adopt_change(&mut self, result: AdminChangeResult) -> bool {
         let detail = result.detail;
         if detail.account_id != self.account_id
             || self.approving.as_deref() != Some(detail.user_id.as_str())
-            || self.readback.is_some()
         {
             return false;
         }
-        self.settle(result.outcome, detail, result.not_admin)
-    }
-
-    /// The change for `detail`'s person is over: the inspector, if it shows
-    /// them, shows its read-back; the page is asked for again.
-    fn settle(
-        &mut self,
-        outcome: AdminChangeOutcome,
-        detail: AdminUserDetail,
-        not_admin: bool,
-    ) -> bool {
-        self.approving = None;
-        self.readback = None;
-        if not_admin || detail.failure == Some(AdminReadFailure::NotAdmin) {
+        if result.not_admin || detail.failure == Some(AdminReadFailure::NotAdmin) {
             self.not_admin = true;
         }
-        // Every page asked until now started before the change settled.
-        self.list_generation += 1;
-        self.refresh = true;
-        if self.selected.as_deref() == Some(detail.user_id.as_str()) {
-            // A read of this person still out is older than this read-back.
+        if self.end_change().is_some() {
             self.detail_generation += 1;
-            let notice = match (outcome, detail.failure) {
+            let notice = match (result.outcome, detail.failure) {
                 (AdminChangeOutcome::Unknown, None) => Some(Notice::OutcomeUnknown),
                 (AdminChangeOutcome::Unknown, Some(_)) => Some(Notice::Unverified),
                 (AdminChangeOutcome::Refused, None | Some(AdminReadFailure::Unreachable))
@@ -380,6 +352,15 @@ impl UsersState {
         true
     }
 
+    /// The change call ended: Approve is let go and the page is to be asked
+    /// for again. The person's id, if they are still selected.
+    fn end_change(&mut self) -> Option<String> {
+        let id = self.approving.take()?;
+        self.list_generation += 1;
+        self.refresh = true;
+        (self.selected.as_deref() == Some(id.as_str())).then_some(id)
+    }
+
     /// The account is an admin again (or its role is to be asked again):
     /// the selected person is read again, as nothing of theirs is held.
     pub fn admin_back(&mut self) -> Option<(u64, AdminUserRef)> {
@@ -387,7 +368,7 @@ impl UsersState {
         self.detail_request()
     }
 
-    /// Whether a change settled since the last call: the page is to be asked
+    /// Whether a change ended since the last call: the page is to be asked
     /// for again.
     pub fn take_refresh(&mut self) -> bool {
         std::mem::take(&mut self.refresh)
@@ -551,7 +532,7 @@ mod tests {
     }
 
     #[test]
-    fn approve_is_aimed_at_the_shown_person_and_held_until_its_read_back() {
+    fn approve_is_aimed_at_the_shown_person_and_held_until_the_change_ends() {
         let mut s = showing_pending(vec![person("a", "user"), person("b", "pending")], "b");
         let asked_before = s.detail_request().unwrap().0;
         let c = s.approve_request().unwrap();
@@ -674,6 +655,9 @@ mod tests {
         assert!(s.take_refresh());
         let (g, r) = s.admin_back().unwrap();
         assert_eq!(r.user_id, "b");
+        // The Pending read before the change offers nothing: only a read
+        // after it does.
+        assert!(!s.can_approve());
         assert!(s.adopt_detail(g, detail("b", "pending")));
         assert!(s.can_approve());
     }
@@ -737,47 +721,58 @@ mod tests {
     }
 
     #[test]
-    fn approve_whose_answer_never_came_stays_held_until_its_read_back_lands() {
-        let mut s = showing_pending(vec![person("a", "pending"), person("b", "user")], "a");
-        s.approve_request().unwrap();
-        let (readback, r) = s.approve_failed().unwrap();
-        assert_eq!(r.user_id, "a");
-        // Not known yet: still held, the old Pending not offered again.
-        assert!(!s.can_approve());
-        assert!(s.approve_request().is_none());
-        // The selection moves on; the read-back still settles the change.
-        s.select("b".into()).unwrap();
-        assert!(s.adopt_detail(readback, detail("a", "user")));
-        assert!(s.approving.is_none());
-        assert!(s.take_refresh());
-        assert_eq!(s.shown.as_ref().unwrap().user_id, "b");
-
-        // Read back on the same person: shown with the not-known notice.
+    fn approve_whose_answer_never_came_is_let_go_and_the_selected_person_read_as_usual() {
+        // The person approved is still selected: an ordinary read of them,
+        // nothing held, and nothing offered until it lands.
         let mut s = showing_pending(vec![person("a", "pending")], "a");
         s.approve_request().unwrap();
-        let (readback, _) = s.approve_failed().unwrap();
-        assert!(s.adopt_detail(readback, detail("a", "user")));
+        let (g, r) = s.approve_failed().unwrap();
+        assert_eq!(r.user_id, "a");
+        assert!(s.approving.is_none());
+        assert!(s.take_refresh());
+        assert!(!s.can_approve());
+        assert!(s.adopt_detail(g, detail("a", "user")));
         assert_eq!(
             s.shown.as_ref().unwrap().notice,
             Some(Notice::OutcomeUnknown)
         );
 
-        // And the read-back failed too: unverified, nothing shown as current.
+        // That read fails: its ordinary failed state, still not known.
         let mut s = showing_pending(vec![person("a", "pending")], "a");
         s.approve_request().unwrap();
-        let (readback, _) = s.approve_failed().unwrap();
+        let (g, _) = s.approve_failed().unwrap();
         assert!(s.adopt_detail(
-            readback,
+            g,
             AdminUserDetail {
                 user: None,
                 failure: Some(AdminReadFailure::Unreachable),
                 ..detail("a", "pending")
             }
         ));
-        assert!(s.approving.is_none());
         let shown = s.shown.as_ref().unwrap();
         assert_eq!(shown.notice, Some(Notice::Unverified));
         assert!(shown.detail.as_ref().unwrap().user.is_none());
+
+        // It ends in auth.sessionExpired, so nothing is adopted: nothing is
+        // held, and selecting the selected row again reads them again.
+        let mut s = showing_pending(vec![person("a", "pending")], "a");
+        s.approve_request().unwrap();
+        s.approve_failed().unwrap();
+        assert!(s.approving.is_none() && !s.can_approve());
+        let (g, r) = s.select("a".into()).unwrap();
+        assert_eq!(r.user_id, "a");
+        assert!(s.adopt_detail(g, detail("a", "pending")));
+        assert!(s.can_approve());
+
+        // Someone else is selected, with their read still out: nothing is
+        // read for the person approved, and the other read lands.
+        let mut s = showing_pending(vec![person("a", "pending"), person("b", "user")], "a");
+        s.approve_request().unwrap();
+        let (gb, _) = s.select("b".into()).unwrap();
+        assert!(s.approve_failed().is_none());
+        assert!(s.approving.is_none());
+        assert!(s.adopt_detail(gb, detail("b", "user")));
+        assert_eq!(s.shown.as_ref().unwrap().user_id, "b");
     }
 
     #[test]

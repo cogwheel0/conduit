@@ -119,7 +119,6 @@ pub fn header(
     for (i, col) in columns.iter().enumerate() {
         let sorted = sort.column == i;
         let click = on_sort.clone();
-        let key = on_sort.clone();
         cells.push(
             cell(col.grow)
                 .id(ElementId::NamedInteger(id.into(), i as u64))
@@ -134,12 +133,13 @@ pub fn header(
                         sorted_words.0.clone()
                     })
                 })
-                // A keyboard reaches each column, as it reaches the rows,
-                // and Space or Return sorts by it.
+                // A keyboard reaches each column, as it reaches the rows.
+                // Space or Return sorts by it through the click GPUI makes
+                // of the key's release; the press is only kept from the
+                // table's own keys.
                 .keyboard_list_item(Ring::Inset(4.), window, cx)
-                .on_key_down(move |ev: &gpui_kit::KeyDownEvent, window, cx| {
+                .on_key_down(move |ev: &gpui_kit::KeyDownEvent, _, cx| {
                     if activates(&ev.keystroke) {
-                        key(i, window, cx);
                         cx.stop_propagation();
                     }
                 })
@@ -348,6 +348,78 @@ mod tests {
         assert!(!activates(&k("cmd-enter")));
         assert!(!activates(&k("down")));
         assert!(!activates(&k("a")));
+    }
+
+    struct Headers {
+        sorts: Rc<std::cell::Cell<usize>>,
+    }
+
+    impl gpui_kit::Render for Headers {
+        fn render(
+            &mut self,
+            window: &mut Window,
+            cx: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            let sorts = self.sorts.clone();
+            let columns = [
+                Column {
+                    title: "Name".into(),
+                    grow: 1.,
+                },
+                Column {
+                    title: "Role".into(),
+                    grow: 1.,
+                },
+            ];
+            div().size_full().child(header(
+                "headers",
+                &columns,
+                Sort {
+                    column: 0,
+                    descending: false,
+                },
+                ("up".into(), "down".into()),
+                Rc::new(move |_, _, _| sorts.set(sorts.get() + 1)),
+                window,
+                cx,
+            ))
+        }
+    }
+
+    /// A press is a key going down and coming up, as the Mac sends it.
+    fn press(vcx: &mut gpui_kit::VisualTestContext, key: &'static str) {
+        let keystroke = gpui_kit::Keystroke::parse(key).unwrap();
+        vcx.simulate_event(gpui_kit::KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        vcx.simulate_event(gpui_kit::KeyUpEvent { keystroke });
+    }
+
+    #[gpui_kit::test]
+    fn one_press_of_space_or_return_on_a_focused_column_sorts_once(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        cx.update(|cx| {
+            cx.set_global(crate::theme::ConduitTheme::new(
+                "conduit",
+                false,
+                crate::theme::DesignPrefs::default(),
+                gpui_kit::blue(),
+            ));
+        });
+        let sorts = Rc::new(std::cell::Cell::new(0));
+        let (_, vcx) = cx.add_window_view({
+            let sorts = sorts.clone();
+            move |_, _| Headers { sorts }
+        });
+        vcx.update(|window, cx| window.focus_next(cx));
+        vcx.run_until_parked();
+        press(vcx, "space");
+        assert_eq!(sorts.get(), 1);
+        press(vcx, "enter");
+        assert_eq!(sorts.get(), 2);
     }
 
     #[test]

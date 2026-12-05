@@ -62,7 +62,6 @@ pub struct AdminWindow {
     _list: Option<Task<()>>,
     _detail: Option<Task<()>>,
     _change: Option<Task<()>>,
-    _readback: Option<Task<()>>,
     /// The rows' scroll, so a row the keys select is brought into view.
     rows_scroll: gpui_kit::ScrollHandle,
 }
@@ -135,7 +134,6 @@ impl AdminWindow {
             _list: None,
             _detail: None,
             _change: None,
-            _readback: None,
             rows_scroll: gpui_kit::ScrollHandle::new(),
         };
         this.read_list(cx);
@@ -212,8 +210,7 @@ impl AdminWindow {
                     }
                 };
                 if this.users.adopt_detail(generation, detail) {
-                    let settled = this.users.take_refresh();
-                    if this.users.take_gone() || settled {
+                    if this.users.take_gone() {
                         this.read_list(cx);
                     }
                     cx.notify();
@@ -249,10 +246,8 @@ impl AdminWindow {
                     }
                     Err(e) => {
                         log::warn!("admin.users.setRole: {}", e.code.as_str());
-                        // Its own read, in a slot no new selection replaces:
-                        // the change stays held until it lands.
                         let request = this.users.approve_failed();
-                        this._readback = this.detail_task(request, cx);
+                        this.read_detail(request, cx);
                         if this.users.take_refresh() {
                             this.read_list(cx);
                         }
@@ -779,7 +774,10 @@ impl AdminWindow {
             )
         };
         let Some(detail) = shown.detail.as_ref() else {
-            return frame.into_any_element();
+            // Not read yet; after a change with no answer, it says so.
+            return frame
+                .when_some(notice, |d, n| d.child(note("admin-notice", n, &t)))
+                .into_any_element();
         };
         let Some(user) = detail.user.as_ref() else {
             // Not read: say so, with the change's notice above it.

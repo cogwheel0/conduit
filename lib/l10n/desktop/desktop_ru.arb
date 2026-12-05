@@ -2225,7 +2225,7 @@
   "desktopAdminRoleAdmin": "Администратор",
   "desktopAdminRoleUser": "Пользователь",
   "desktopAdminRolePending": "Ожидает",
-  "desktopAdminActiveNow": "Сейчас в сети",
+  "desktopAdminActiveNow": "Активен сейчас",
   "desktopAdminNoGroups": "Нет групп",
   "desktopAdminApprove": "Одобрить",
   "desktopAdminNotAdmin": "Эта учётная запись больше не администратор на {server}.",

@@ -180,6 +180,18 @@ void main() {
         1,
         1,
       ),
+      // Nobody left by the fourth retry: page 1 all the same.
+      (
+        'gone by the last retry',
+        {
+          for (final p in [9, 8, 7, 6]) p: empty(300),
+          5: empty(0),
+        },
+        9,
+        1,
+        0,
+        0,
+      ),
       // One that never settles: four retries, then its answer as it stands.
       (
         'never settles',

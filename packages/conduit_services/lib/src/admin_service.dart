@@ -67,19 +67,18 @@ final class AdminService {
       // that keeps moving cannot keep this asking.
       for (
         var retries = 0;
-        page.users.isEmpty && page.page > 1 && retries < 4;
+        page.users.isEmpty && page.page > 1 && page.total > 0 && retries < 4;
         retries++
       ) {
-        if (page.total <= 0) {
-          page = OpenWebUiAdminUserPage(
-            users: const <OpenWebUiAdminUser>[],
-            total: 0,
-            page: 1,
-          );
-          break;
-        }
         page = await read(math.min(page.lastPage, page.page - 1));
         _stillIn(q.accountId, session, api, snapshot);
+      }
+      if (page.users.isEmpty && page.total <= 0) {
+        page = OpenWebUiAdminUserPage(
+          users: const <OpenWebUiAdminUser>[],
+          total: 0,
+          page: 1,
+        );
       }
     } on OpenWebUiAdminException catch (e) {
       _stillIn(q.accountId, session, api, snapshot);
