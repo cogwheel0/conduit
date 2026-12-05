@@ -824,6 +824,20 @@ abstract final class ConduitMethods {
   /// Signs out of every account (Settings' "Sign Out of All Accounts").
   static const String profileSignOutAll = 'profile.signOutAll';
 
+  /// Whether the account may make an API key and has one
+  /// ([AccountSecurityDto]): no secret.
+  static const String profileSecurity = 'profile.security';
+
+  /// The account's API key, to show or copy it.
+  static const String profileApiKeyGet = 'profile.apiKey.get';
+
+  /// A new API key, in place of any the account had. Its value is never
+  /// in the reply: `profile.security` and `profile.apiKey.get` read it back.
+  static const String profileApiKeyCreate = 'profile.apiKey.create';
+
+  /// Deletes the account's API key.
+  static const String profileApiKeyDelete = 'profile.apiKey.delete';
+
   // ---------------------------------------------------------------------
   // memories.* -- the account's memories on its Open WebUI server.
   // ---------------------------------------------------------------------

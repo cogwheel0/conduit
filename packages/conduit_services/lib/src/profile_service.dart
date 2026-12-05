@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:conduit_core/auth/openwebui_account_security.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/account_metadata.dart';
 import 'package:conduit_core/persistence/account_scoped_preferences.dart';
@@ -446,5 +447,185 @@ final class ProfileService {
       }
     }
     return result;
+  }
+
+  // ---------------------------------------------------------------------
+  // The API key (Open WebUI's Settings › Account). The key is never logged,
+  // kept or put in an error: it goes out in a reply and nowhere else, and an
+  // error says only what kind of failure it was.
+  //
+  // A change names the account it was asked for, and is refused, with
+  // nothing sent, unless that account is the one in use. Its outcome follows
+  // core's one rule ([openWebUiChangeOutcome]): made, refused, or not known
+  // (`connectionFailed` with `reason: outcomeUnknown`), which the window
+  // settles by reading the state again.
+  // ---------------------------------------------------------------------
+
+  /// Refused unless [accountId] is the account whose client is in use.
+  ApiService _apiFor(String accountId) {
+    final api = _api();
+    if (api.serverConfig.id != accountId) {
+      throw const RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        debugMessage: 'another account is in use',
+      );
+    }
+    return api;
+  }
+
+  /// Whether this account may make an API key ([openWebUiApiKeysOffered]),
+  /// read for [api]: the server's flag, the role and the permissions.
+  ///
+  /// Permissions that could not be read are a failed read, never "not
+  /// offered": the section would otherwise go for an account that may have a
+  /// key. The failed answer is dropped, so the next call asks the server
+  /// again (the provider keeps a failure for its session otherwise).
+  Future<bool> _apiKeysOffered(ApiService api, Object session) async {
+    final about = await _about();
+    _stillIn(session, api);
+    final role = _container.read(currentUserProvider2)?.role;
+    Map<String, dynamic>? permissions;
+    if (role != 'admin') {
+      try {
+        permissions = await readSettled(
+          _container,
+          userPermissionsProvider.future,
+        );
+      } on Object {
+        _stillIn(session, api);
+        _container.invalidate(userPermissionsProvider);
+        throw const RpcError(
+          code: ConduitErrorCodes.serverError,
+          debugMessage: 'the permissions could not be read',
+        );
+      }
+      _stillIn(session, api);
+    }
+    return openWebUiApiKeysOffered(
+      enableApiKeys: about?.enableApiKeys,
+      role: role,
+      permissions: permissions,
+    );
+  }
+
+  /// `profile.security`: whether the API key is offered and exists (its
+  /// value is read and dropped).
+  Future<AccountSecurityDto> security() async {
+    final session = _session();
+    final api = _api();
+    var offered = await _apiKeysOffered(api, session);
+    var hasKey = false;
+    if (offered) {
+      try {
+        hasKey = await api.getApiKey() != null;
+      } on OpenWebUiAccountSecurityException catch (error) {
+        _stillIn(session, api);
+        if (error.failure != OpenWebUiAccountSecurityFailure.refused) {
+          throw await _apiKeyError(error.failure, api);
+        }
+        offered = false;
+      }
+      _stillIn(session, api);
+    }
+    _stillIn(session, api);
+    return AccountSecurityDto(apiKeyOffered: offered, hasApiKey: hasKey);
+  }
+
+  /// Refused unless the account may make an API key: the same rule as the
+  /// offer.
+  Future<void> _requireApiKeys(Object session, ApiService api) async {
+    if (!await _apiKeysOffered(api, session)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.unsupported,
+        debugMessage: 'this account may not make an API key',
+      );
+    }
+  }
+
+  /// `profile.apiKey.get`: the key, to show or copy it.
+  Future<ApiKeyValue> apiKey() async {
+    final session = _session();
+    final api = _api();
+    await _requireApiKeys(session, api);
+    final String? key;
+    try {
+      key = await api.getApiKey();
+    } on OpenWebUiAccountSecurityException catch (error) {
+      _stillIn(session, api);
+      throw await _apiKeyError(error.failure, api);
+    }
+    _stillIn(session, api);
+    return ApiKeyValue(
+      key:
+          key ??
+          (throw const RpcError(
+            code: ConduitErrorCodes.notFound,
+            debugMessage: 'the account has no API key',
+          )),
+    );
+  }
+
+  /// `profile.apiKey.create`: a new key, in place of any the account had,
+  /// as the web's Create New Key makes one. The window reads it back.
+  Future<OkResult> createApiKey(AccountChangeRef ref) {
+    final session = _session();
+    return _oneAtATime(() async {
+      final api = _apiFor(ref.accountId);
+      _stillIn(session, api);
+      await _requireApiKeys(session, api);
+      try {
+        await api.createApiKey();
+      } on OpenWebUiAccountSecurityException catch (error) {
+        throw await _apiKeyError(error.failure, api);
+      }
+      return const OkResult(ok: true);
+    });
+  }
+
+  /// `profile.apiKey.delete`. The window reads the state back.
+  Future<OkResult> deleteApiKey(AccountChangeRef ref) {
+    final session = _session();
+    return _oneAtATime(() async {
+      final api = _apiFor(ref.accountId);
+      _stillIn(session, api);
+      await _requireApiKeys(session, api);
+      try {
+        await api.deleteApiKey();
+      } on OpenWebUiAccountSecurityException catch (error) {
+        throw await _apiKeyError(error.failure, api);
+      }
+      return const OkResult(ok: true);
+    });
+  }
+
+  /// [failure] as the window is told it. A 401 is the session, not a
+  /// permission: the account's own sign-in read is asked once, which takes
+  /// the app's ordinary session-expired path when the server really ended
+  /// the session.
+  Future<RpcError> _apiKeyError(
+    OpenWebUiAccountSecurityFailure failure,
+    ApiService api,
+  ) async {
+    switch (failure) {
+      case OpenWebUiAccountSecurityFailure.refused:
+        return const RpcError(
+          code: ConduitErrorCodes.unsupported,
+          debugMessage: 'the server refused the API key request',
+        );
+      case OpenWebUiAccountSecurityFailure.sessionExpired:
+        try {
+          await api.getCurrentUser();
+        } on Object {
+          // The interceptor has reported the ended session.
+        }
+        return const RpcError(code: ConduitErrorCodes.sessionExpired);
+      case OpenWebUiAccountSecurityFailure.outcomeUnknown:
+        return const RpcError(
+          code: ConduitErrorCodes.connectionFailed,
+          args: <String, String>{'reason': 'outcomeUnknown'},
+        );
+      case OpenWebUiAccountSecurityFailure.failed:
+        return const RpcError(code: ConduitErrorCodes.serverError);
+    }
   }
 }

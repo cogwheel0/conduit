@@ -1,0 +1,341 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/models/server_about_info.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/ports/log_sink.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:dio/dio.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+// Synthetic values, recognisable in any record that leaks them.
+const _key = 'demo-key-0f9e8d7c6b5a';
+
+const _mine = AccountChangeRef(accountId: 'account-robin');
+
+const _server = ServerConfig(
+  id: 'account-robin',
+  name: 'Harbour',
+  url: 'https://owui.example.test',
+);
+
+/// `profile.security` and `profile.apiKey.*` over a real client and a fake
+/// Open WebUI: what the window is told, for which
+/// account, and that no secret reaches a log.
+void main() {
+  late _Owui owui;
+  late ApiService api;
+  late Object epoch;
+  late User user;
+  late Map<String, dynamic> permissions;
+
+  /// While set, the read of the permissions fails with it.
+  Object? permissionsError;
+  late ServerAboutInfo about;
+  late ProviderContainer container;
+  late ProfileService profile;
+  late _Records records;
+
+  setUp(() async {
+    records = _Records();
+    DebugLogger.sink = records;
+    addTearDown(() => DebugLogger.sink = const NullLogSink());
+    // Every answered request leaves a mark in the process-wide traffic
+    // signals.
+    addTearDown(ConnectivityService.debugResetTrafficSignals);
+    owui = _Owui();
+    api = ApiService(serverConfig: _server, workerManager: WorkerManager());
+    api.dio.httpClientAdapter = owui;
+    api.updateAuthToken('session-token');
+    epoch = Object();
+    user = const User(
+      id: 'u1',
+      username: 'robin',
+      email: 'robin@example.test',
+      role: 'user',
+    );
+    permissions = const {
+      'features': {'api_keys': true},
+    };
+    permissionsError = null;
+    about = const ServerAboutInfo(name: 'Open WebUI', version: '0.13.5');
+    container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWith((ref) => api),
+        openWebUiAuthSessionEpochProvider.overrideWith((ref) => epoch),
+        currentUserProvider2.overrideWith((ref) => user),
+        userPermissionsProvider.overrideWith((ref) async {
+          final error = permissionsError;
+          if (error != null) throw error;
+          return permissions;
+        }),
+        serverAboutInfoProvider.overrideWith((ref) async => about),
+      ],
+    );
+    addTearDown(container.dispose);
+    profile = ProfileService(container);
+  });
+
+  /// Another account signs in on this computer.
+  void switchAccount() {
+    epoch = Object();
+    user = const User(
+      id: 'u2',
+      username: 'blake',
+      email: 'blake@example.test',
+      role: 'user',
+    );
+    container
+      ..invalidate(openWebUiAuthSessionEpochProvider)
+      ..invalidate(currentUserProvider2);
+  }
+
+  Future<void> refused(Future<Object?> call, String code, [String? reason]) =>
+      check(call).throws<RpcError>((e) {
+        e.has((e) => e.code, 'code').equals(code);
+        if (reason != null) {
+          e.has((e) => e.args['reason'], 'reason').equals(reason);
+        }
+      });
+
+  test('the API key is offered, and its calls answered, by one rule', () async {
+    owui.answer('GET', '/api/v1/auths/api_key', 200, {'api_key': _key});
+    final security = await profile.security();
+    check(security.apiKeyOffered).isTrue();
+    check(security.hasApiKey).isTrue();
+    check((await profile.apiKey()).key).equals(_key);
+
+    // The permission withdrawn: not offered, and refused before the server
+    // is asked.
+    permissions = const {
+      'features': {'api_keys': false},
+    };
+    container.invalidate(userPermissionsProvider);
+    owui.asked.clear();
+    check((await profile.security()).apiKeyOffered).isFalse();
+    await refused(profile.apiKey(), ConduitErrorCodes.unsupported);
+    await refused(profile.createApiKey(_mine), ConduitErrorCodes.unsupported);
+    check(owui.asked.where((r) => r.contains('/api_key'))).isEmpty();
+
+    // The permissions could not be read: a failed read, with nothing asked
+    // about the key, never "not offered". The next read asks for them again.
+    permissions = const {
+      'features': {'api_keys': true},
+    };
+    permissionsError = DioException(
+      requestOptions: RequestOptions(path: '/api/v1/users/permissions'),
+      type: DioExceptionType.connectionError,
+    );
+    container.invalidate(userPermissionsProvider);
+    await refused(profile.security(), ConduitErrorCodes.serverError);
+    await refused(profile.createApiKey(_mine), ConduitErrorCodes.serverError);
+    check(owui.asked.where((r) => r.contains('/api_key'))).isEmpty();
+    permissionsError = null;
+    check((await profile.security()).apiKeyOffered).isTrue();
+  });
+
+  test('a key read under one account is never handed to the next', () async {
+    final held = owui.hold('GET', '/api/v1/auths/api_key', 200, {
+      'api_key': _key,
+    });
+    final reading = profile.apiKey();
+    await held.arrived;
+    switchAccount();
+    held.release();
+    await refused(reading, ConduitErrorCodes.sessionExpired);
+  });
+
+  test('a key made whose answer was lost is told as not known, and never '
+      'made again by itself', () async {
+    owui.lose('POST', '/api/v1/auths/api_key');
+    await refused(
+      profile.createApiKey(_mine),
+      ConduitErrorCodes.connectionFailed,
+      'outcomeUnknown',
+    );
+    check(owui.asked.where((r) => r == 'POST /api/v1/auths/api_key')).length
+        .equals(1);
+  });
+
+  test('Create and Delete are made whatever their answer body says, and '
+      'the window reads the key back', () async {
+    owui.answer('POST', '/api/v1/auths/api_key', 200, 'not json');
+    owui.answer('DELETE', '/api/v1/auths/api_key', 200, true);
+    check((await profile.createApiKey(_mine)).ok).isTrue();
+    check((await profile.deleteApiKey(_mine)).ok).isTrue();
+  });
+
+  test("a change asked for one account is refused, with nothing sent, once "
+      'another account is in use', () async {
+    const theirs = AccountChangeRef(accountId: 'account-blake');
+    owui.asked.clear();
+    for (final change in <Future<Object?> Function()>[
+      () => profile.createApiKey(theirs),
+      () => profile.deleteApiKey(theirs),
+    ]) {
+      await refused(change(), ConduitErrorCodes.sessionExpired);
+    }
+    check(owui.asked).isEmpty();
+  });
+
+  test("a proxy's 502, 503 or 504, or any 5xx, after a change is told as not "
+      'known; a 4xx is a refusal', () async {
+    for (final status in [500, 502, 503, 504]) {
+      owui.answer('POST', '/api/v1/auths/api_key', status, {'detail': 'x'});
+      await refused(
+        profile.createApiKey(_mine),
+        ConduitErrorCodes.connectionFailed,
+        'outcomeUnknown',
+      );
+      owui.answer('DELETE', '/api/v1/auths/api_key', status, {'detail': 'x'});
+      await refused(
+        profile.deleteApiKey(_mine),
+        ConduitErrorCodes.connectionFailed,
+        'outcomeUnknown',
+      );
+    }
+    owui.answer('POST', '/api/v1/auths/api_key', 403, {'detail': 'no'});
+    await refused(profile.createApiKey(_mine), ConduitErrorCodes.unsupported);
+  });
+
+  test('an ended session on the key read is told as the session, after the '
+      "account's own sign-in read is asked", () async {
+    owui.answer('GET', '/api/v1/auths/api_key', 401, {'detail': 'x'});
+    owui.answer('GET', '/api/v1/auths/', 401, {'detail': 'x'});
+    await refused(profile.security(), ConduitErrorCodes.sessionExpired);
+    check(owui.asked).contains('GET /api/v1/auths/');
+  });
+
+  test('no API key reaches a log or an error', () async {
+    final errors = <String>[];
+    final outcomes = <String>[];
+    Future<void> attempt(Future<Object?> Function() call) async {
+      try {
+        await call();
+        outcomes.add('ok');
+      } on RpcError catch (error) {
+        outcomes.add(error.code);
+        errors.add('$error ${error.debugMessage}');
+      }
+    }
+
+    owui.answer('GET', '/api/v1/auths/api_key', 200, {'api_key': _key});
+    owui.answer('POST', '/api/v1/auths/api_key', 200, {'api_key': _key});
+    owui.answer('DELETE', '/api/v1/auths/api_key', 200, true);
+    await attempt(profile.security);
+    await attempt(profile.apiKey);
+    await attempt(() => profile.createApiKey(_mine));
+    await attempt(() => profile.deleteApiKey(_mine));
+    owui.lose('POST', '/api/v1/auths/api_key');
+    await attempt(() => profile.createApiKey(_mine));
+    owui.answer('GET', '/api/v1/auths/api_key', 200, '<html>$_key</html>');
+    await attempt(profile.apiKey);
+
+    // Each step went the way it should, the key read handing over its
+    // value, before the records are read.
+    check(outcomes).deepEquals([
+      'ok',
+      'ok',
+      'ok',
+      'ok',
+      ConduitErrorCodes.connectionFailed,
+      ConduitErrorCodes.serverError,
+    ]);
+    check(records.lines).isNotEmpty();
+    check(records.lines).every((it) => it.not((it) => it.contains(_key)));
+    check(errors).every((it) => it.not((it) => it.contains(_key)));
+  });
+}
+
+/// Every record the core logs, verbose included.
+final class _Records implements LogSink {
+  final lines = <String>[];
+
+  @override
+  bool get isVerbose => true;
+
+  @override
+  void write(
+    LogLevel level,
+    String message, {
+    String? scope,
+    Object? error,
+    StackTrace? stackTrace,
+  }) => lines.add('$level $scope $message $error $stackTrace');
+}
+
+/// An answer held until [release].
+final class _Held {
+  final _arrived = Completer<void>();
+  final _gate = Completer<void>();
+
+  Future<void> get arrived => _arrived.future;
+  void release() => _gate.complete();
+}
+
+/// Open WebUI's answers by method and path; a path set to [lose] fails as a
+/// request whose answer never came back, and one set to [hold] waits.
+final class _Owui implements HttpClientAdapter {
+  final _answers = <String, (int, Object)>{};
+  final _lost = <String>{};
+  final _held = <String, _Held>{};
+  final asked = <String>[];
+
+  void answer(String method, String path, int status, Object body) {
+    _lost.remove('$method $path');
+    _answers['$method $path'] = (status, body);
+  }
+
+  void lose(String method, String path) => _lost.add('$method $path');
+
+  _Held hold(String method, String path, int status, Object body) {
+    answer(method, path, status, body);
+    return _held['$method $path'] = _Held();
+  }
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelOnError,
+  ) async {
+    final key = '${options.method} ${options.uri.path}';
+    asked.add(key);
+    final held = _held.remove(key);
+    if (held != null) {
+      held._arrived.complete();
+      await held._gate.future;
+    }
+    if (_lost.contains(key)) {
+      throw DioException.connectionError(
+        requestOptions: options,
+        reason: 'connection closed before the answer',
+      );
+    }
+    final (status, body) = _answers[key] ?? (404, {'detail': 'Not Found'});
+    return ResponseBody.fromString(
+      jsonEncode(body),
+      status,
+      headers: {
+        Headers.contentTypeHeader: ['application/json; charset=utf-8'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}

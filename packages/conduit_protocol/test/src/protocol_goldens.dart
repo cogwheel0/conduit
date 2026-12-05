@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.96.0",
+  "protocolVersion": "1.97.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -16,7 +16,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.96.0",
+  "protocolVersion": "1.97.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -6938,6 +6938,22 @@ const Map<String, String> protocolGoldens = <String, String>{
   'signOutAll': r'''
 {
   "force": true
+}''',
+
+  'accountSecurityDto': r'''
+{
+  "apiKeyOffered": true,
+  "hasApiKey": true
+}''',
+
+  'apiKeyValue': r'''
+{
+  "key": "demo-api-key"
+}''',
+
+  'accountChangeRef': r'''
+{
+  "accountId": "account-1"
 }''',
 
   'memoryDto': r'''

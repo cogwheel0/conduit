@@ -417,7 +417,26 @@ abstract final class ConduitMethodSpecs {
         params: SignOutAll.fromJson,
         result: AccountChangeResult.fromJson,
       );
-
+  static const profileSecurity = ConduitMethodSpec<void, AccountSecurityDto>(
+    ConduitMethods.profileSecurity,
+    result: AccountSecurityDto.fromJson,
+  );
+  static const profileApiKeyGet = ConduitMethodSpec<void, ApiKeyValue>(
+    ConduitMethods.profileApiKeyGet,
+    result: ApiKeyValue.fromJson,
+  );
+  static const profileApiKeyCreate =
+      ConduitMethodSpec<AccountChangeRef, OkResult>(
+        ConduitMethods.profileApiKeyCreate,
+        params: AccountChangeRef.fromJson,
+        result: OkResult.fromJson,
+      );
+  static const profileApiKeyDelete =
+      ConduitMethodSpec<AccountChangeRef, OkResult>(
+        ConduitMethods.profileApiKeyDelete,
+        params: AccountChangeRef.fromJson,
+        result: OkResult.fromJson,
+      );
   // memories.*
 
   static const memoriesList = ConduitMethodSpec<void, MemoryList>(
@@ -2699,6 +2718,10 @@ abstract final class ConduitMethodSpecs {
         profileSetStatus,
         profileChangePassword,
         profileSignOutAll,
+        profileSecurity,
+        profileApiKeyGet,
+        profileApiKeyCreate,
+        profileApiKeyDelete,
         memoriesList,
         memoriesAdd,
         memoriesUpdate,

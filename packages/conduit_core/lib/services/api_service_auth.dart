@@ -361,6 +361,75 @@ mixin _AuthApi on _ApiServiceBase {
     throw const OpenWebUiTwoStepException(OpenWebUiTwoStepFailure.failed);
   }
 
+  // The account's API key (`/api/v1/auths/api_key`). The key is never
+  // logged: only the request and its status.
+
+  /// The account's API key, or null when it has none (the server answers
+  /// 404). An answer without a key this app can read is a failure, never
+  /// "no key".
+  Future<String?> getApiKey() async {
+    try {
+      final response = await _dio.get('/api/v1/auths/api_key');
+      return _apiKeyFrom(response.data) ??
+          (throw const OpenWebUiAccountSecurityException(
+            OpenWebUiAccountSecurityFailure.failed,
+          ));
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 404) return null;
+      throw _apiKeyError('get', e, changes: false);
+    }
+  }
+
+  /// A new API key, in place of any the account had. Made whatever its
+  /// answer's body says: the key is read back, never taken from here. The
+  /// body is taken as bytes and never decoded, so one that is not JSON
+  /// cannot turn an answered change into one with no answer.
+  Future<void> createApiKey() async {
+    try {
+      await _dio.post(
+        '/api/v1/auths/api_key',
+        options: Options(responseType: ResponseType.bytes),
+      );
+    } on DioException catch (e) {
+      throw _apiKeyError('create', e, changes: true);
+    }
+  }
+
+  /// Deletes the account's API key: it no longer signs in.
+  Future<void> deleteApiKey() async {
+    try {
+      await _dio.delete(
+        '/api/v1/auths/api_key',
+        options: Options(responseType: ResponseType.bytes),
+      );
+    } on DioException catch (e) {
+      throw _apiKeyError('delete', e, changes: true);
+    }
+  }
+
+  String? _apiKeyFrom(Object? data) {
+    final key = data is Map ? data['api_key'] : null;
+    return key is String && key.isNotEmpty ? key : null;
+  }
+
+  OpenWebUiAccountSecurityException _apiKeyError(
+    String action,
+    DioException e, {
+    required bool changes,
+  }) {
+    final status = e.response?.statusCode;
+    final failure = classifyOpenWebUiAccountSecurityError(
+      status,
+      changes: changes,
+    );
+    DebugLogger.warning(
+      'api-key-failed',
+      scope: 'auth/api-key',
+      data: {'action': action, 'status': status, 'failure': failure.name},
+    );
+    return OpenWebUiAccountSecurityException(failure);
+  }
+
   // User info
   Future<User> getCurrentUser({
     bool suppressAuthFailureNotification = false,

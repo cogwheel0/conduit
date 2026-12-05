@@ -73,6 +73,10 @@ pub struct ProfilePane {
     pub status_note: Option<bool>,
     /// The photo, decoded once per `data:` URL.
     photo: Option<(String, Arc<gpui_kit::Image>)>,
+    /// The API key section: made when drawn, and dropped with the key it
+    /// held when the tab is left
+    /// ([`Self::forget_security`]).
+    pub security: Option<Entity<super::account_security::AccountSecurityPane>>,
 }
 
 impl ProfilePane {
@@ -142,6 +146,7 @@ impl ProfilePane {
             status_message,
             status_note: None,
             photo: None,
+            security: None,
         };
         this.refresh(window, cx);
         this
@@ -149,6 +154,11 @@ impl ProfilePane {
 
     fn rpc(&self, cx: &App) -> crate::stores::rpc::Rpc {
         self.stores.connection.read(cx).rpc()
+    }
+
+    /// The tab is left: the API key shown goes with the pane holding it.
+    pub fn forget_security(&mut self) {
+        self.security = None;
     }
 
     pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -996,6 +1006,13 @@ impl Render for ProfilePane {
         let status = self.status_group(&p, &l10n, window, cx);
         let account = self.account_group(&p, &l10n, cx);
         let password = self.password_group(&p, &l10n, window, cx);
+        let stores = self.stores.clone();
+        let security = self
+            .security
+            .get_or_insert_with(|| {
+                cx.new(|cx| super::account_security::AccountSecurityPane::new(stores, window, cx))
+            })
+            .clone();
         div()
             .flex()
             .flex_col()
@@ -1005,6 +1022,7 @@ impl Render for ProfilePane {
             .children(status)
             .child(account)
             .child(password)
+            .child(security)
     }
 }
 

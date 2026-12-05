@@ -130,3 +130,49 @@ abstract class SignOutAll with _$SignOutAll {
   factory SignOutAll.fromJson(Map<String, dynamic> json) =>
       _$SignOutAllFromJson(json);
 }
+
+/// The Open WebUI account's API key, as Settings › Profile shows it. Reply
+/// to `profile.security`. Carries no secret: the key's value comes only
+/// from `profile.apiKey.get`, when it is shown or copied.
+@freezed
+abstract class AccountSecurityDto with _$AccountSecurityDto {
+  const factory AccountSecurityDto({
+    /// The server lets this account make an API key: API keys are on, and
+    /// the account is an admin or holds the API keys permission.
+    @Default(false) bool apiKeyOffered,
+
+    /// The account has an API key.
+    @Default(false) bool hasApiKey,
+  }) = _AccountSecurityDto;
+
+  factory AccountSecurityDto.fromJson(Map<String, dynamic> json) =>
+      _$AccountSecurityDtoFromJson(json);
+}
+
+/// Params for a `profile.*` change made for one Open WebUI account
+/// (`profile.apiKey.create`, `profile.apiKey.delete`): refused
+/// (`auth.sessionExpired`), with nothing changed, unless that account is the
+/// one in use.
+@freezed
+abstract class AccountChangeRef with _$AccountChangeRef {
+  const factory AccountChangeRef({required String accountId}) =
+      _AccountChangeRef;
+
+  factory AccountChangeRef.fromJson(Map<String, dynamic> json) =>
+      _$AccountChangeRefFromJson(json);
+}
+
+/// Reply to `profile.apiKey.get`: the key. The window keeps it only while
+/// it shows or copies it.
+@freezed
+abstract class ApiKeyValue with _$ApiKeyValue {
+  const ApiKeyValue._();
+
+  const factory ApiKeyValue({required String key}) = _ApiKeyValue;
+
+  factory ApiKeyValue.fromJson(Map<String, dynamic> json) =>
+      _$ApiKeyValueFromJson(json);
+
+  @override
+  String toString() => 'ApiKeyValue(<redacted>)';
+}
