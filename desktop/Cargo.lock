@@ -1181,6 +1181,7 @@ dependencies = [
  "core-foundation 0.10.1",
  "futures-lite",
  "futures-util",
+ "iana-time-zone",
  "libc",
  "log",
  "oo7",
