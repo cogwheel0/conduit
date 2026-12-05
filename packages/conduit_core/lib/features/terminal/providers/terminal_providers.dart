@@ -276,13 +276,18 @@ FolderMachine? folderMachineFor(
   final server = servers
       ?.where((s) => s.isSystem && s.systemServerId?.trim() == machineId)
       .firstOrNull;
+  // A template's scope says whether the folder fixes it. The list leaves
+  // out templates a chat cannot use yet (one per saved chat in a new one,
+  // one per model before a model is chosen), so an unlisted template's
+  // scope is unknown: it fixes nothing rather than locking the chat to none.
+  final template = machineId.startsWith('template:');
   final scope = server?.raw['scope'];
   return FolderMachine(
     machineId: machineId,
     selectionId: servers == null ? machineId : server?.selectionId,
     name: server?.displayName ?? machineId,
-    fixed: !(machineId.startsWith('template:') &&
-        (scope == 'chat' || scope == 'model')),
+    fixed:
+        !template || (server != null && scope != 'chat' && scope != 'model'),
   );
 }
 

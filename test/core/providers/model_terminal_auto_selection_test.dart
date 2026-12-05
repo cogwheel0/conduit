@@ -252,6 +252,21 @@ void main() {
           .select(_spareBox);
       expect(container.read(selectedTerminalIdProvider), 'sparebox');
     });
+
+    test('one the list leaves out, as a new chat lists no per-chat '
+        'template, locks nothing', () async {
+      final container = await folderChat({
+        'machine_id': 'template:kiln',
+      }, servers: [_spareBox]);
+      container.read(pendingFolderIdProvider.notifier).set('kiln');
+      await _flushMicrotasks();
+      expect(container.read(selectedTerminalIdProvider), isNull);
+
+      await container
+          .read(terminalSelectionControllerProvider)
+          .select(_spareBox);
+      expect(container.read(selectedTerminalIdProvider), 'sparebox');
+    });
   });
 }
 

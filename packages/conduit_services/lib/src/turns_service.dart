@@ -5183,22 +5183,20 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// the composer's Terminal section), as on mobile, or a coding agent's own
   /// when the scope's model is one (it runs nowhere else). A chat whose
   /// folder fixes its machine runs on that one (Open WebUI refuses any
-  /// other); one whose folder only suggests a machine takes it when the
-  /// account selects none. The one place a scope's terminal is set: when the
-  /// scope opens, when a turn chooses its composer or its folder, when the
+  /// other). One a folder only suggests is not applied: the account's
+  /// selection is every chat's, so none selected cannot tell "none" from
+  /// "not chosen". The one place a scope's terminal is set: when the scope
+  /// opens, when a turn chooses its composer or its folder, when the
   /// folder's machine is read, and whenever the account selects another, so
   /// every send reads the selection current when it goes out.
   void _followAccountTerminal(ProviderContainer scope) {
     final agent = terminalAgentTerminalId(scope.read(selectedModelProvider));
     final folder = scope.read(chatFolderMachineProvider);
-    final account = _container.read(selectedTerminalIdProvider);
     final terminal =
         agent ??
-        (folder == null
-            ? account
-            : folder.fixed
+        (folder != null && folder.fixed
             ? folder.selectionId
-            : account ?? folder.selectionId);
+            : _container.read(selectedTerminalIdProvider));
     if (scope.read(selectedTerminalIdProvider) != terminal) {
       scope.read(selectedTerminalIdProvider.notifier).set(terminal);
     }

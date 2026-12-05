@@ -87,6 +87,11 @@ void main() {
               name: 'Kiln jobs',
               data: {'machine_id': 'buildbox'},
             ),
+            Folder(
+              id: 'pots',
+              name: 'Pots',
+              data: {'machine_id': 'template:wheel'},
+            ),
           ]),
         ),
       ],
@@ -107,6 +112,12 @@ void main() {
 
     container.read(selectedTerminalIdProvider.notifier).clear();
     check(scope.read(selectedTerminalIdProvider)).equals('buildbox');
+
+    // A machine a folder only suggests is not applied: the account's
+    // selection of none stands.
+    scope.read(pendingFolderIdProvider.notifier).set('pots');
+    await pumpEventQueue();
+    check(scope.read(selectedTerminalIdProvider)).isNull();
   });
 }
 

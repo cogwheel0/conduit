@@ -163,6 +163,7 @@ final class ComposerService {
     final agentChat = conversationUsesTerminalAgent(model, conversation);
     final folderTerminal = await _folderTerminal(
       chatId == null ? query.folderId : conversation?.folderId,
+      account,
     );
     account.require('the composer options are answered');
     return ComposerOptions(
@@ -267,8 +268,16 @@ final class ComposerService {
   /// as the chat's turns use it ([chatFolderMachineProvider]). The server's
   /// folder list carries no folder settings, so the folder is read again
   /// first; its cached settings stand when that fails or is slow.
-  Future<FolderTerminal?> _folderTerminal(String? folderId) async {
-    if (folderId == null || folderId.isEmpty) return null;
+  Future<FolderTerminal?> _folderTerminal(
+    String? folderId,
+    AccountScope account,
+  ) async {
+    if (folderId == null || folderId.isEmpty || !account.isCurrent) {
+      return null;
+    }
+    // The asking account's client and credentials, for its own server only.
+    final api = _container.read(apiServiceProvider);
+    final auth = api?.captureAuthSnapshot();
     final folders = _container.read(foldersProvider.notifier);
     final owner = folders.captureProjectOwner();
     Folder? folder;
@@ -285,12 +294,11 @@ final class ComposerService {
         );
       }
     }
-    if (folder == null) {
+    if (folder == null && api != null && account.isCurrent) {
       // Not stored here yet (the folder list still syncing): the server's.
       try {
-        final raw = await _container
-            .read(apiServiceProvider)
-            ?.getFolderById(folderId)
+        final raw = await api
+            .getFolderById(folderId, authSnapshot: auth)
             .timeout(_folderReadWait);
         if (raw != null) folder = Folder.fromJson(raw);
       } on Object {
