@@ -2182,5 +2182,7 @@
   "desktopCompactRunning": "Chat sa zhusťuje…",
   "desktopCompactWait": "Pred zhustením počkajte, kým sa dokončí aktuálna odpoveď.",
   "desktopContextCompacted": "Kontext zhustený",
-  "desktopSubAgent": "Podagent"
+  "desktopSubAgent": "Podagent",
+  "desktopCompactingContext": "Zhusťujem kontext…",
+  "desktopContextCompactionFailed": "Zhustenie kontextu zlyhalo"
 }

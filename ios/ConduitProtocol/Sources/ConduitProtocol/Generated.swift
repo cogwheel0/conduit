@@ -3478,6 +3478,13 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
   /// lines ([MessageBlockDto.changedFiles]): a card that opens each file's
   /// coloured diff.
   case changedFiles
+  /// A compaction Open WebUI's server ran while it wrote the answer, in its
+  /// place among the content (its older messages replaced by a summary for
+  /// the model): running ([MessageBlockDto.pending]), failed
+  /// ([MessageBlockDto.isError]), or done, with the summary it made in
+  /// [MessageBlockDto.summary] (plain text, the model's own words; absent
+  /// without one). Hosts word each state themselves.
+  case compaction
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -3497,6 +3504,7 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
     case "alert": self = .alert
     case "embeds": self = .embeds
     case "changedFiles": self = .changedFiles
+    case "compaction": self = .compaction
     default: self = .unknown(rawValue)
     }
   }
@@ -3518,6 +3526,7 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
     case .alert: return "alert"
     case .embeds: return "embeds"
     case .changedFiles: return "changedFiles"
+    case .compaction: return "compaction"
     case .unknown(let raw): return raw
     }
   }
@@ -3749,6 +3758,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
   /// `text`: the markdown. `alert`: its body, as markdown.
   public var markdown: String?
   /// `reasoning`, `details`: the `<summary>` text (may be empty).
+  /// `compaction`: the summary it made, as plain text.
   /// `status`: what a run of Hermes tools did (`terminal (2), search`),
   /// for the row's own "Exploring …" or "Explored …".
   public var summary: String?

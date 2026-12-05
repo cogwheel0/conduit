@@ -1064,6 +1064,10 @@ class Handler(BaseHTTPRequestHandler):
         reasoning = None
         call = None
         task = None if stream else task_answer(user_text)
+        if COMPACTION_PROMPT in lower:
+            # FAKE_COMPACTION_SECONDS holds the summary back, so the
+            # "Compacting context" state can be seen while it runs.
+            time.sleep(float(os.environ.get('FAKE_COMPACTION_SECONDS', '0')))
         notes = NOTES.search(user_text)
         word = WORD.search(user_text)
         if task is not None:

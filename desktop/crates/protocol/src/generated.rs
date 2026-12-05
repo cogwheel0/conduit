@@ -1578,6 +1578,14 @@ pub enum MessageBlockKind {
     /// coloured diff.
     #[serde(rename = "changedFiles")]
     ChangedFiles,
+    /// A compaction Open WebUI's server ran while it wrote the answer, in its
+    /// place among the content (its older messages replaced by a summary for
+    /// the model): running (`MessageBlockDto.pending`), failed
+    /// (`MessageBlockDto.isError`), or done, with the summary it made in
+    /// `MessageBlockDto.summary` (plain text, the model's own words; absent
+    /// without one). Hosts word each state themselves.
+    #[serde(rename = "compaction")]
+    Compaction,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -1685,6 +1693,7 @@ pub struct MessageBlockDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub markdown: Option<String>,
     /// `reasoning`, `details`: the `<summary>` text (may be empty).
+    /// `compaction`: the summary it made, as plain text.
     /// `status`: what a run of Hermes tools did (`terminal (2), search`),
     /// for the row's own "Exploring …" or "Explored …".
     #[serde(default, skip_serializing_if = "Option::is_none")]

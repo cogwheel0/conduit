@@ -224,6 +224,37 @@ List<StructuredOutputBlock> parseOpenWebUIStructuredOutput(
   return List<StructuredOutputBlock>.unmodifiable(blocks);
 }
 
+/// Where a compaction Open WebUI's server ran for an answer stands.
+enum OutputCompactionStage { running, failed, done }
+
+/// A compaction in an answer's `output` (Open WebUI's
+/// `open_webui:context_compaction` item): its place among the items, where
+/// it stands, and the summary it made (empty without one).
+typedef OutputCompaction = ({
+  int index,
+  OutputCompactionStage stage,
+  String summary,
+});
+
+/// The compactions in [output], in order, read as the web client's
+/// `buildOutputDisplayItems` reads them: `in_progress` and `failed` as they
+/// are, any other status as done, a summary only when it is text.
+List<OutputCompaction> outputCompactions(List<dynamic>? output) => [
+  if (output != null)
+    for (var index = 0; index < output.length; index++)
+      if (output[index] case final Map item
+          when item['type'] == 'open_webui:context_compaction')
+        (
+          index: index,
+          stage: switch (item['status']) {
+            'in_progress' => OutputCompactionStage.running,
+            'failed' => OutputCompactionStage.failed,
+            _ => OutputCompactionStage.done,
+          },
+          summary: item['summary'] is String ? item['summary'] as String : '',
+        ),
+];
+
 final RegExp _openWebUiFilePath = RegExp(r'^/api/v1/files/([\w-]+)/content$');
 
 /// The files a model showed in the chat with Open WebUI's `display_file` tool

@@ -63,6 +63,46 @@ void main() {
       expect((blocks.hits, blocks.misses), (0, 3));
     });
 
+    test('a compaction that ends, with the same text, is drawn again: '
+        'running, then failed, on the wire', () {
+      final blocks = MessageBlocks();
+      Map<String, dynamic> compaction(String status) => {
+        'type': 'open_webui:context_compaction',
+        'id': 'cc',
+        'status': status,
+      };
+      ChatMessage writing(String status) => answer(content: '').copyWith(
+        isStreaming: true,
+        output: [compaction(status)],
+        sources: const <ChatSourceReference>[],
+      );
+      final running = blocks.forMessage(writing('in_progress')).single;
+      final failed = blocks.forMessage(writing('failed')).single;
+      expect((blocks.hits, blocks.misses), (0, 2));
+      expect(
+        [running.kind, running.pending, running.isError, running.summary],
+        [MessageBlockKind.compaction, true, false, null],
+      );
+      expect(
+        [failed.kind, failed.pending, failed.done, failed.isError],
+        [MessageBlockKind.compaction, false, true, true],
+      );
+      final done = MessageBlocks()
+          .forMessage(
+            answer(content: '').copyWith(
+              output: [
+                {...compaction('completed'), 'summary': 'In short.'},
+              ],
+              sources: const <ChatSourceReference>[],
+            ),
+          )
+          .single;
+      expect(
+        [done.kind, done.pending, done.isError, done.summary],
+        [MessageBlockKind.compaction, false, false, 'In short.'],
+      );
+    });
+
     test('keeps versions apart from the message they hang on', () {
       final blocks = MessageBlocks();
       final message = answer();

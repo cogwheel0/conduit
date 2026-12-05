@@ -6,6 +6,8 @@ import 'package:conduit_core/features/chat/views/chat_status_display.dart';
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/services/structured_output.dart';
+import 'package:conduit_core/services/structured_output_renderer.dart';
 import 'package:conduit_core/utils/openwebui_source_parser.dart';
 import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:test/test.dart';
@@ -126,6 +128,7 @@ void main() {
         AssistantChangedFilesBlock() => 'changedFiles',
         AssistantSourcesBlock() => 'sources',
         AssistantFollowUpsBlock() => 'followUps',
+        AssistantCompactionBlock(:final stage) => 'compaction:${stage.name}',
       },
   ].join(' ');
 
@@ -397,6 +400,113 @@ void main() {
       expect(status.toolSummary, contains('Werkzeug'));
       expect(status.toolSummary, isNot(contains('tool')));
     });
+  });
+
+  test('a compaction the server ran shows in its place among the content, '
+      'as the web client shows it', () {
+    Map<String, dynamic> compaction(Object? status, [Object? summary]) => {
+      'type': 'open_webui:context_compaction',
+      'id': 'cc',
+      'status': ?status,
+      'summary': ?summary,
+    };
+    final call = <String, dynamic>{
+      'type': 'function_call',
+      'id': 'c1',
+      'call_id': 'c1',
+      'name': 'tide_clock',
+      'arguments': '{}',
+      'status': 'completed',
+    };
+    final result = <String, dynamic>{
+      'type': 'function_call_output',
+      'call_id': 'c1',
+      'output': [
+        {'type': 'input_text', 'text': '06:12'},
+      ],
+    };
+    Map<String, dynamic> text(String words) => {
+      'type': 'message',
+      'id': 'm-$words',
+      'role': 'assistant',
+      'content': [
+        {'type': 'output_text', 'text': words},
+      ],
+    };
+    // (output, streaming, the blocks, and the summary of the compaction)
+    final cases = <String, (List<Map<String, dynamic>>, bool, String, String?)>{
+      'inside a tool loop, done, with its summary': (
+        [
+          call,
+          result,
+          compaction('completed', 'Earlier, in short.'),
+          text('Both agree.'),
+        ],
+        false,
+        'toolCalls compaction:done text',
+        'Earlier, in short.',
+      ),
+      'before the answer, failed': (
+        [compaction('failed'), text('Kept it all.')],
+        false,
+        'compaction:failed text',
+        '',
+      ),
+      'running while the answer is written': (
+        [compaction('in_progress')],
+        true,
+        'compaction:running',
+        '',
+      ),
+      'running on a finished answer: hidden, as on the web': (
+        [compaction('in_progress'), text('Stopped.')],
+        false,
+        'text',
+        null,
+      ),
+      'an unknown status reads as done': (
+        [compaction('whatever', 'S.'), text('Go.')],
+        false,
+        'compaction:done text',
+        'S.',
+      ),
+      'a summary that is not text is none': (
+        [
+          compaction('completed', {'x': 1}),
+          text('Go.'),
+        ],
+        false,
+        'compaction:done text',
+        '',
+      ),
+    };
+    for (final MapEntry(key: name, value: (output, streaming, shown, summary))
+        in cases.entries) {
+      final message = ChatMessage(
+        id: 'msg-cc',
+        role: 'assistant',
+        content: renderStructuredOutputBlocks(
+          parseOpenWebUIStructuredOutput(output),
+        ),
+        timestamp: DateTime.utc(2026, 12, 5),
+        isStreaming: streaming,
+        output: output,
+      );
+      final blocks = assistantMessageBlocks(message, streaming: streaming);
+      expect(kinds(blocks), shown, reason: name);
+      final compactions = blocks.whereType<AssistantCompactionBlock>();
+      expect(compactions.singleOrNull?.summary, summary, reason: name);
+    }
+
+    // Content that is not what the output renders is left as it is.
+    final other = ChatMessage(
+      id: 'msg-cc2',
+      role: 'assistant',
+      content: 'Read another way.',
+      timestamp: DateTime.utc(2026, 12, 5),
+      output: [compaction('failed'), text('Kept it all.')],
+    );
+    expect(kinds(assistantMessageBlocks(other)), 'text');
   });
 
   test('an earlier version shows its own parts and no status', () {

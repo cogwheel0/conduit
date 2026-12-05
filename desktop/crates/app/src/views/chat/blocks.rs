@@ -230,6 +230,18 @@ pub fn code_title(block: &MessageBlockDto, l10n: &L10n) -> String {
     }
 }
 
+/// Where a compaction block stands: running, failed, or done.
+pub fn compaction_stage(block: &MessageBlockDto) -> super::compaction::Stage {
+    use super::compaction::Stage;
+    if block.is_error == Some(true) {
+        Stage::Failed
+    } else if block.pending == Some(true) {
+        Stage::Running
+    } else {
+        Stage::Done
+    }
+}
+
 /// A details section's header: its summary, or "Details".
 pub fn details_summary(block: &MessageBlockDto, l10n: &L10n) -> String {
     block
@@ -258,6 +270,7 @@ pub fn block_header(block: &MessageBlockDto, l10n: &L10n, t: &ConduitTheme) -> O
             code_title(block, l10n)
         }
         MessageBlockKind::Details => details_summary(block, l10n),
+        MessageBlockKind::Compaction => compaction_stage(block).words(l10n),
         MessageBlockKind::Status => status_line(block, l10n)?,
         // A Hermes failure leads its card with what kind it is.
         MessageBlockKind::Error => match &block.hermes_error {
@@ -1245,6 +1258,49 @@ impl AssistantRow {
                     cx,
                 )
                 .into_any_element()
+            }
+            MessageBlockKind::Compaction => {
+                use super::compaction::{Stage, label, stage_line};
+                let stage = compaction_stage(block);
+                let id = format!("{key}-{i}");
+                let summary = block.summary.clone().filter(|s| !s.trim().is_empty());
+                let line = match (stage, summary) {
+                    (Stage::Done, Some(summary)) => {
+                        let x = format!("x{i}");
+                        let open = self.shows(&x, cx);
+                        let this = cx.entity().downgrade();
+                        label(
+                            &id,
+                            &summary,
+                            open,
+                            Rc::new(move |_, cx| {
+                                let _ = this.update(cx, |view, cx| view.toggle(&x, cx));
+                            }),
+                            &l10n,
+                            window,
+                            cx,
+                        )
+                    }
+                    (stage, _) => stage_line(&id, stage, &l10n, cx),
+                };
+                // One live region per answer: its last compaction, heard
+                // as it changes while the answer is written.
+                let last = self
+                    .item
+                    .blocks
+                    .iter()
+                    .rposition(|b| b.kind == MessageBlockKind::Compaction)
+                    == Some(i);
+                div()
+                    .child(line)
+                    .when(self.item.streaming && last, |d| {
+                        d.child(conduit_components::announce::live_text(
+                            ElementId::Name(format!("compaction-live-{key}").into()),
+                            Some(stage.words(&l10n).into()),
+                            conduit_components::announce::Priority::Low,
+                        ))
+                    })
+                    .into_any_element()
             }
             MessageBlockKind::Details => {
                 let x = format!("x{i}");
@@ -2315,6 +2371,40 @@ mod tests {
         b.is_error = Some(false);
         b.pending = Some(true);
         assert_eq!(code_title(&b, &l10n), l10n.desktop_running_code());
+    }
+
+    /// A compaction inside an answer reads by where it stands, as its
+    /// header and its spoken label.
+    #[test]
+    fn a_compaction_reads_by_where_it_stands() {
+        use super::super::compaction::Stage;
+        let l10n = L10n::new("en");
+        let t = conduit_components::theme::ConduitTheme::new(
+            "conduit",
+            false,
+            conduit_components::theme::DesignPrefs::default(),
+            gpui_kit::black(),
+        );
+        let mut b = empty_block(MessageBlockKind::Compaction);
+        b.done = Some(true);
+        assert_eq!(compaction_stage(&b), Stage::Done);
+        assert_eq!(
+            block_header(&b, &l10n, &t),
+            Some(l10n.desktop_context_compacted())
+        );
+        b.pending = Some(true);
+        assert_eq!(compaction_stage(&b), Stage::Running);
+        assert_eq!(
+            block_header(&b, &l10n, &t),
+            Some(l10n.desktop_compacting_context())
+        );
+        b.pending = Some(false);
+        b.is_error = Some(true);
+        assert_eq!(compaction_stage(&b), Stage::Failed);
+        assert_eq!(
+            block_header(&b, &l10n, &t),
+            Some(l10n.desktop_context_compaction_failed())
+        );
     }
 
     #[test]

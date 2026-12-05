@@ -13,7 +13,15 @@ import '../../hermes/services/hermes_run_transport.dart'
 import '../../mcp_apps/openwebui_mcp_app.dart';
 import '../../web_embed/web_embed_document.dart'
     show isRemoteWebEmbedSource, resolveRemoteWebEmbedUri;
-import '../../../services/structured_output.dart' show displayedChatFiles;
+import '../../../services/structured_output.dart'
+    show
+        OutputCompaction,
+        OutputCompactionStage,
+        displayedChatFiles,
+        outputCompactions,
+        parseOpenWebUIStructuredOutput;
+import '../../../services/structured_output_renderer.dart'
+    show renderStructuredOutputBlocks;
 import '../../web_search/services/direct_web_search_mode.dart'
     show isDirectToolsUnsupportedError;
 import '../utils/file_utils.dart'
@@ -246,6 +254,17 @@ final class AssistantMarkdownBlock extends AssistantBlock {
   const AssistantMarkdownBlock(this.block);
 
   final MessageBlock block;
+}
+
+/// A compaction Open WebUI's server ran while it wrote the answer, in its
+/// place among the content: running ("Compacting context"), failed, or done
+/// with the summary it made (empty without one), as the web client's
+/// `ContextCompactionLabel` shows it.
+final class AssistantCompactionBlock extends AssistantBlock {
+  const AssistantCompactionBlock({required this.stage, required this.summary});
+
+  final OutputCompactionStage stage;
+  final String summary;
 }
 
 /// The error banner under the content.
@@ -500,17 +519,42 @@ List<AssistantBlock> _assemble({
     );
   }
 
-  final text = assistantDisplayContent(content);
-  if (text.trim().isNotEmpty) {
-    final sourceNumbers = SourceReferenceHelper.citationNumbers(sources);
-    final markdown = live != null
-        ? live.blocks(text, sourceNumbers: sourceNumbers)
-        : plainMarkdownContentBlocks(
-            text,
-            streaming: streaming,
-            sourceNumbers: sourceNumbers,
+  final sourceNumbers = SourceReferenceHelper.citationNumbers(sources);
+  final pieces = _contentAroundCompactions(content, output, streaming);
+  if (pieces != null) {
+    for (final piece in pieces) {
+      switch (piece) {
+        case final String part:
+          final text = assistantDisplayContent(part);
+          if (text.trim().isEmpty) continue;
+          blocks.addAll(
+            plainMarkdownContentBlocks(
+              text,
+              streaming: streaming,
+              sourceNumbers: sourceNumbers,
+            ).map(AssistantMarkdownBlock.new),
           );
-    blocks.addAll(markdown.map(AssistantMarkdownBlock.new));
+        case final OutputCompaction compaction:
+          blocks.add(
+            AssistantCompactionBlock(
+              stage: compaction.stage,
+              summary: compaction.summary,
+            ),
+          );
+      }
+    }
+  } else {
+    final text = assistantDisplayContent(content);
+    if (text.trim().isNotEmpty) {
+      final markdown = live != null
+          ? live.blocks(text, sourceNumbers: sourceNumbers)
+          : plainMarkdownContentBlocks(
+              text,
+              streaming: streaming,
+              sourceNumbers: sourceNumbers,
+            );
+      blocks.addAll(markdown.map(AssistantMarkdownBlock.new));
+    }
   }
 
   if (error != null) {
@@ -538,6 +582,35 @@ List<AssistantBlock> _assemble({
   }
 
   return List<AssistantBlock>.unmodifiable(blocks);
+}
+
+/// An answer's [content] cut at the compactions in its [output], in order:
+/// the content each stretch of items between them renders, and each
+/// compaction. Null, leaving the content as it is, when the output holds no
+/// compaction or [content] is not what the output renders (an answer read
+/// another way). A compaction still running shows only while the answer is
+/// written, as the web client hides one on a finished answer.
+List<Object>? _contentAroundCompactions(
+  String content,
+  List<Map<String, dynamic>>? output,
+  bool streaming,
+) {
+  final compactions = outputCompactions(output);
+  if (compactions.isEmpty) return null;
+  String render(List<Map<String, dynamic>> items) =>
+      renderStructuredOutputBlocks(parseOpenWebUIStructuredOutput(items));
+  if (render(output!) != content) return null;
+  final pieces = <Object>[];
+  var start = 0;
+  for (final compaction in compactions) {
+    pieces.add(render(output.sublist(start, compaction.index)));
+    if (streaming || compaction.stage != OutputCompactionStage.running) {
+      pieces.add(compaction);
+    }
+    start = compaction.index + 1;
+  }
+  pieces.add(render(output.sublist(start)));
+  return pieces;
 }
 
 /// [content] (already through [assistantDisplayContent]) as content blocks

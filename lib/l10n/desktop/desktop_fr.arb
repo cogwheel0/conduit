@@ -2182,5 +2182,7 @@
   "desktopCompactRunning": "Compactage de la discussion…",
   "desktopCompactWait": "Attendez la fin de la réponse en cours avant de compacter.",
   "desktopContextCompacted": "Contexte compacté",
-  "desktopSubAgent": "Sous-agent"
+  "desktopSubAgent": "Sous-agent",
+  "desktopCompactingContext": "Compactage du contexte…",
+  "desktopContextCompactionFailed": "Échec du compactage du contexte"
 }

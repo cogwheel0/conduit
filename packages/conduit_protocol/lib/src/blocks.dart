@@ -100,6 +100,14 @@ enum MessageBlockKind {
   /// lines ([MessageBlockDto.changedFiles]): a card that opens each file's
   /// coloured diff.
   changedFiles,
+
+  /// A compaction Open WebUI's server ran while it wrote the answer, in its
+  /// place among the content (its older messages replaced by a summary for
+  /// the model): running ([MessageBlockDto.pending]), failed
+  /// ([MessageBlockDto.isError]), or done, with the summary it made in
+  /// [MessageBlockDto.summary] (plain text, the model's own words; absent
+  /// without one). Hosts word each state themselves.
+  compaction,
 }
 
 /// What an [EmbedDto] shows.
@@ -195,6 +203,7 @@ abstract class MessageBlockDto with _$MessageBlockDto {
     String? markdown,
 
     /// `reasoning`, `details`: the `<summary>` text (may be empty).
+    /// `compaction`: the summary it made, as plain text.
     /// `status`: what a run of Hermes tools did (`terminal (2), search`),
     /// for the row's own "Exploring …" or "Explored …".
     String? summary,

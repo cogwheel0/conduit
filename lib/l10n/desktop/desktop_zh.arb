@@ -2182,5 +2182,7 @@
   "desktopCompactRunning": "正在压缩聊天…",
   "desktopCompactWait": "请等当前回复完成后再压缩。",
   "desktopContextCompacted": "上下文已压缩",
-  "desktopSubAgent": "子代理"
+  "desktopSubAgent": "子代理",
+  "desktopCompactingContext": "正在压缩上下文…",
+  "desktopContextCompactionFailed": "压缩上下文失败"
 }

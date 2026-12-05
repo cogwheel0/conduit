@@ -2182,5 +2182,7 @@
   "desktopCompactRunning": "Сжатие чата…",
   "desktopCompactWait": "Дождитесь окончания текущего ответа, прежде чем сжимать чат.",
   "desktopContextCompacted": "Контекст сжат",
-  "desktopSubAgent": "Субагент"
+  "desktopSubAgent": "Субагент",
+  "desktopCompactingContext": "Сжатие контекста…",
+  "desktopContextCompactionFailed": "Не удалось сжать контекст"
 }

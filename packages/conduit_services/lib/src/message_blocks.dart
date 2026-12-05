@@ -14,7 +14,7 @@ import 'package:conduit_core/models/chat_message.dart' as core;
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show isHeldReplyUnresolvedError;
 import 'package:conduit_core/services/structured_output.dart'
-    show displayedChatFiles;
+    show OutputCompactionStage, displayedChatFiles, outputCompactions;
 import 'package:conduit_core/utils/source_reference_helper.dart';
 import 'package:conduit_markdown/conduit_markdown.dart' as md;
 import 'package:conduit_core/features/tether/tether_relay_failure.dart';
@@ -219,6 +219,13 @@ final class MessageBlocks {
       kind: MessageBlockKind.followUps,
       followUps: followUps,
     ),
+    AssistantCompactionBlock(:final stage, :final summary) => MessageBlockDto(
+      kind: MessageBlockKind.compaction,
+      summary: summary.isEmpty ? null : summary,
+      pending: stage == OutputCompactionStage.running,
+      done: stage != OutputCompactionStage.running,
+      isError: stage == OutputCompactionStage.failed,
+    ),
   };
 
   static MessageBlockDto _markdownDto(md.MessageBlock block) => switch (block) {
@@ -331,6 +338,8 @@ int messageBlockInputsHash(core.ChatMessage message) => Object.hash(
   _deep.hash(message.files),
   _deep.hash(message.embeds),
   _deep.hash(displayedChatFiles(message.output)),
+  // A compaction's state can change while the text stays the same.
+  _deep.hash(outputCompactions(message.output)),
   _deep.hash(message.attachmentIds),
   _deep.hash(message.statusHistory),
   message.error,
@@ -345,6 +354,7 @@ int _versionInputsHash(core.ChatMessageVersion version) => Object.hash(
   _deep.hash(version.files),
   _deep.hash(version.embeds),
   _deep.hash(displayedChatFiles(version.output)),
+  _deep.hash(outputCompactions(version.output)),
   version.error,
   _deep.hash(version.codeExecutions),
   _deep.hash(version.sources),

@@ -2182,5 +2182,7 @@
   "desktopCompactRunning": "Kompaktowanie czatu…",
   "desktopCompactWait": "Przed kompaktowaniem poczekaj, aż bieżąca odpowiedź się zakończy.",
   "desktopContextCompacted": "Kontekst skompaktowany",
-  "desktopSubAgent": "Podagent"
+  "desktopSubAgent": "Podagent",
+  "desktopCompactingContext": "Kompaktowanie kontekstu…",
+  "desktopContextCompactionFailed": "Nie udało się skompaktować kontekstu"
 }
