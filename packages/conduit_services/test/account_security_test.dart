@@ -28,6 +28,13 @@ const _secret = 'demo-variable-7c2e19ab';
 
 const _mine = AccountChangeRef(accountId: 'account-robin');
 
+const _mfaStatus = '/api/v1/auths/mfa/status';
+const _twoStep = {
+  'enabled': true,
+  'required': true,
+  'recovery_codes_remaining': 7,
+};
+
 const _server = ServerConfig(
   id: 'account-robin',
   name: 'Harbour',
@@ -149,7 +156,8 @@ void main() {
     check((await profile.security()).apiKeyOffered).isTrue();
   });
 
-  test('a key read under one account is never handed to the next', () async {
+  test('a key or two-step status read under one account is never handed to '
+      'the next', () async {
     final held = owui.hold('GET', '/api/v1/auths/api_key', 200, {
       'api_key': _key,
     });
@@ -158,6 +166,61 @@ void main() {
     switchAccount();
     held.release();
     await refused(reading, ConduitErrorCodes.sessionExpired);
+
+    for (final status in [200, 503]) {
+      final heldStatus = owui.hold('GET', _mfaStatus, status, _twoStep);
+      final securing = profile.security();
+      await heldStatus.arrived;
+      switchAccount();
+      heldStatus.release();
+      await refused(securing, ConduitErrorCodes.sessionExpired);
+    }
+  });
+
+  test('two-step status: read as the server says; none for a session that '
+      'cannot manage it; an ended session is the session; any other failure '
+      'is told beside the key, which is still read', () async {
+    owui.answer('GET', '/api/v1/auths/api_key', 200, {'api_key': _key});
+    owui.answer('GET', _mfaStatus, 200, _twoStep);
+    final read = (await profile.security()).twoStep;
+    check(read).isNotNull()
+      ..has((it) => it.enabled, 'enabled').isTrue()
+      ..has((it) => it.required, 'required').isTrue()
+      ..has((it) => it.recoveryCodesRemaining, 'codes').equals(7);
+
+    // Signed in with an API key: Open WebUI asks for a human session.
+    owui.answer('GET', _mfaStatus, 403, {
+      'detail': 'A human session is required.',
+    });
+    final keyed = await profile.security();
+    check(keyed.twoStep).isNull();
+    check(keyed.twoStepUnread).isFalse();
+
+    for (final status in [500, 503]) {
+      owui.answer('GET', _mfaStatus, status, {'detail': 'x'});
+      final failed = await profile.security();
+      check(failed.twoStep).isNull();
+      check(failed.twoStepUnread).isTrue();
+      check(failed.hasApiKey).isTrue();
+    }
+
+    // A server older than two-step verification answers its route with the
+    // web app's page: no row, and the status is not asked for. Its first
+    // release reads it.
+    owui.answer('GET', _mfaStatus, 200, '<html>Open WebUI</html>');
+    for (final (version, asked) in [('0.11.4', false), ('0.12.0', true)]) {
+      about = ServerAboutInfo(name: 'Open WebUI', version: version);
+      container.invalidate(serverAboutInfoProvider);
+      owui.asked.clear();
+      final older = await profile.security();
+      check(owui.asked.contains('GET $_mfaStatus')).equals(asked);
+      check(older.twoStepUnread).equals(asked);
+      check(older.hasApiKey).isTrue();
+    }
+
+    owui.answer('GET', _mfaStatus, 401, {'detail': 'x'});
+    owui.answer('GET', '/api/v1/auths/', 401, {'detail': 'x'});
+    await refused(profile.security(), ConduitErrorCodes.sessionExpired);
   });
 
   test('a key made whose answer was lost is told as not known, and never '
@@ -527,6 +590,7 @@ void main() {
     owui.answer('GET', '/api/v1/auths/api_key', 200, {'api_key': _key});
     owui.answer('POST', '/api/v1/auths/api_key', 200, {'api_key': _key});
     owui.answer('DELETE', '/api/v1/auths/api_key', 200, true);
+    owui.answer('GET', _mfaStatus, 200, _twoStep);
     await attempt(profile.security);
     await attempt(profile.apiKey);
     await attempt(() => profile.createApiKey(_mine));

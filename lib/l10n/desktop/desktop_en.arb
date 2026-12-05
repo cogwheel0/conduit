@@ -7570,5 +7570,15 @@
   "desktopSubAgentFailed": "Sub-agent failed",
   "@desktopSubAgentFailed": {"description": "A line in a chat: a background sub-agent's report that its run failed, followed by its title (Open WebUI)."},
   "desktopTimer": "Timer",
-  "@desktopTimer": {"description": "A line in a chat: a timer the model set has fired, followed by the prompt it was set with (Open WebUI)."}
+  "@desktopTimer": {"description": "A line in a chat: a timer the model set has fired, followed by the prompt it was set with (Open WebUI)."},
+  "desktopTwoStepTitle": "Two-Step Verification",
+  "@desktopTwoStepTitle": {"description": "Settings › Profile: section title for managing the account's two-step verification (Open WebUI's 'Multi-factor authentication')."},
+  "desktopTwoStepConfigured": "Authenticator set up",
+  "@desktopTwoStepConfigured": {"description": "Settings › Profile › Two-Step Verification: the account has an authenticator app set up."},
+  "desktopTwoStepNotConfigured": "Authenticator not set up",
+  "@desktopTwoStepNotConfigured": {"description": "Settings › Profile › Two-Step Verification: the account has no authenticator app set up yet (it is added at the next sign-in)."},
+  "desktopTwoStepCodesRemaining": "{count, plural, =1{1 recovery code left} other{# recovery codes left}}",
+  "@desktopTwoStepCodesRemaining": {"description": "Settings › Profile › Two-Step Verification: how many of the account's recovery codes are still unused.", "placeholders": {"count": {"type": "int"}}},
+  "desktopTwoStepManagedByAdmin": "Managed by your administrator.",
+  "@desktopTwoStepManagedByAdmin": {"description": "Settings › Profile › Two-Step Verification, when no authenticator is set up: the server's administrator requires it, and it is added at sign-in."}
 }

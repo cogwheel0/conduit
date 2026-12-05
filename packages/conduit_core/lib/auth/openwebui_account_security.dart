@@ -17,6 +17,41 @@ bool openWebUiApiKeysOffered({
   return features is Map && features['api_keys'] == true;
 }
 
+/// The account's two-step verification, from `/api/v1/auths/mfa/status`.
+/// Open WebUI's Settings shows it only while the server requires it.
+class OpenWebUiTwoStepStatus {
+  const OpenWebUiTwoStepStatus({
+    required this.enabled,
+    required this.required,
+    required this.recoveryCodesRemaining,
+  });
+
+  /// An authenticator is set up.
+  final bool enabled;
+
+  /// The server requires two-step verification for this sign-in.
+  final bool required;
+
+  final int recoveryCodesRemaining;
+
+  /// The status in [json], or null when it is not one: an answer this app
+  /// cannot read is a failed read, never a status.
+  static OpenWebUiTwoStepStatus? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final enabled = json['enabled'];
+    final required = json['required'];
+    final remaining = json['recovery_codes_remaining'];
+    if (enabled is! bool || required is! bool || remaining is! num) {
+      return null;
+    }
+    return OpenWebUiTwoStepStatus(
+      enabled: enabled,
+      required: required,
+      recoveryCodesRemaining: remaining.toInt(),
+    );
+  }
+}
+
 /// What came of a request that changes the account, such as an API key made
 /// or deleted. The one rule for every such call:
 ///

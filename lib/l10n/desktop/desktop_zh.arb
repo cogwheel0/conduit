@@ -2213,5 +2213,10 @@
   "desktopSubAgentFinished": "子代理已完成",
   "desktopSubAgentStopped": "子代理已停止",
   "desktopSubAgentFailed": "子代理失败",
-  "desktopTimer": "定时器"
+  "desktopTimer": "定时器",
+  "desktopTwoStepTitle": "两步验证",
+  "desktopTwoStepConfigured": "已设置身份验证器",
+  "desktopTwoStepNotConfigured": "未设置身份验证器",
+  "desktopTwoStepCodesRemaining": "{count, plural, other{剩余 # 个恢复码}}",
+  "desktopTwoStepManagedByAdmin": "由你的管理员管理。"
 }

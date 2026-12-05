@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.100.0"
+public let protocolVersion = "1.102.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -30037,39 +30037,97 @@ public struct SignOutAll: Codable, Equatable, Sendable {
   }
 }
 
-/// The Open WebUI account's API key, as Settings › Profile shows it. Reply
-/// to `profile.security`. Carries no secret: the key's value comes only
-/// from `profile.apiKey.get`, when it is shown or copied.
+/// The Open WebUI account's API key and two-step verification status, as
+/// Settings › Profile shows them. Reply to `profile.security`. Carries no
+/// secret: the key's value comes only from `profile.apiKey.get`, when it is
+/// shown or copied.
 public struct AccountSecurityDto: Codable, Equatable, Sendable {
   /// The server lets this account make an API key: API keys are on, and
   /// the account is an admin or holds the API keys permission.
   public var apiKeyOffered: Bool
   /// The account has an API key.
   public var hasApiKey: Bool
+  /// Two-step verification, or null when there is none to show: the
+  /// server could not say for this session (one signed in with an API
+  /// key), or [twoStepUnread].
+  public var twoStep: TwoStepStatusDto?
+  /// The two-step status could not be read: shown as a failed read with
+  /// Try Again, never as no two-step verification.
+  public var twoStepUnread: Bool
 
   public init(
     apiKeyOffered: Bool = false,
-    hasApiKey: Bool = false
+    hasApiKey: Bool = false,
+    twoStep: TwoStepStatusDto? = nil,
+    twoStepUnread: Bool = false
   ) {
     self.apiKeyOffered = apiKeyOffered
     self.hasApiKey = hasApiKey
+    self.twoStep = twoStep
+    self.twoStepUnread = twoStepUnread
   }
 
   private enum CodingKeys: String, CodingKey {
     case apiKeyOffered
     case hasApiKey
+    case twoStep
+    case twoStepUnread
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.apiKeyOffered = try container.decodeIfPresent(Bool.self, forKey: .apiKeyOffered) ?? false
     self.hasApiKey = try container.decodeIfPresent(Bool.self, forKey: .hasApiKey) ?? false
+    self.twoStep = try container.decodeIfPresent(TwoStepStatusDto.self, forKey: .twoStep)
+    self.twoStepUnread = try container.decodeIfPresent(Bool.self, forKey: .twoStepUnread) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.apiKeyOffered, forKey: .apiKeyOffered)
     try container.encode(self.hasApiKey, forKey: .hasApiKey)
+    try container.encodeIfPresent(self.twoStep, forKey: .twoStep)
+    try container.encode(self.twoStepUnread, forKey: .twoStepUnread)
+  }
+}
+
+/// The account's two-step verification, read only. Open WebUI shows it in
+/// Settings only while the server requires it.
+public struct TwoStepStatusDto: Codable, Equatable, Sendable {
+  /// An authenticator is set up.
+  public var enabled: Bool
+  /// The server requires two-step verification for this sign-in.
+  public var required: Bool
+  public var recoveryCodesRemaining: Int
+
+  public init(
+    enabled: Bool = false,
+    required: Bool = false,
+    recoveryCodesRemaining: Int = 0
+  ) {
+    self.enabled = enabled
+    self.required = required
+    self.recoveryCodesRemaining = recoveryCodesRemaining
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case enabled
+    case required
+    case recoveryCodesRemaining
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+    self.required = try container.decodeIfPresent(Bool.self, forKey: .required) ?? false
+    self.recoveryCodesRemaining = try container.decodeIfPresent(Int.self, forKey: .recoveryCodesRemaining) ?? 0
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.enabled, forKey: .enabled)
+    try container.encode(self.required, forKey: .required)
+    try container.encode(self.recoveryCodesRemaining, forKey: .recoveryCodesRemaining)
   }
 }
 
@@ -47028,6 +47086,7 @@ public enum Conformance {
     "TwoStepCode",
     "TwoStepResetToken",
     "TwoStepSetup",
+    "TwoStepStatusDto",
     "UiInputOption",
     "UiRequest",
     "UiResponse",
@@ -47754,6 +47813,7 @@ public enum Conformance {
     case "TwoStepCode": return try json.roundTrip(TwoStepCode.self)
     case "TwoStepResetToken": return try json.roundTrip(TwoStepResetToken.self)
     case "TwoStepSetup": return try json.roundTrip(TwoStepSetup.self)
+    case "TwoStepStatusDto": return try json.roundTrip(TwoStepStatusDto.self)
     case "UiInputOption": return try json.roundTrip(UiInputOption.self)
     case "UiRequest": return try json.roundTrip(UiRequest.self)
     case "UiResponse": return try json.roundTrip(UiResponse.self)

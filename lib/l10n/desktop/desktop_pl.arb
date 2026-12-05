@@ -2213,5 +2213,10 @@
   "desktopSubAgentFinished": "Podagent zakończył pracę",
   "desktopSubAgentStopped": "Podagent zatrzymany",
   "desktopSubAgentFailed": "Podagent zakończył pracę z błędem",
-  "desktopTimer": "Minutnik"
+  "desktopTimer": "Minutnik",
+  "desktopTwoStepTitle": "Weryfikacja dwuetapowa",
+  "desktopTwoStepConfigured": "Uwierzytelniacz skonfigurowany",
+  "desktopTwoStepNotConfigured": "Uwierzytelniacz nieskonfigurowany",
+  "desktopTwoStepCodesRemaining": "{count, plural, =1{Pozostał 1 kod odzyskiwania} few{Pozostały # kody odzyskiwania} other{Pozostało # kodów odzyskiwania}}",
+  "desktopTwoStepManagedByAdmin": "Zarządzane przez administratora."
 }
