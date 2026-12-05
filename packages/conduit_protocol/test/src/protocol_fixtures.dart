@@ -1978,7 +1978,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       ),
       HermesSettingDto(
         key: 'approvals.timeout',
-        value: HermesSettingValueDto(unreadable: true),
+        value: HermesSettingValueDto(
+          unreadable: true,
+          fingerprint: '3f1c9a0b7d2e4f65',
+        ),
       ),
       HermesSettingDto(
         key: 'command_allowlist',

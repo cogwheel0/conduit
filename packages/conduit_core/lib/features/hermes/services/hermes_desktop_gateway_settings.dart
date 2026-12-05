@@ -14,10 +14,16 @@ extension HermesDesktopGatewaySettings on HermesDesktopApiService {
   /// Sets [key] to [value], if it still holds [seen] (what was shown when
   /// it was changed). Nothing is retried: the outcome comes from a read
   /// made after the change, and it never throws.
+  ///
+  /// [stillCurrent] is asked right before the change is sent (for a
+  /// dashboard sign-in, by its session, just before the request leaves):
+  /// false withdraws it, unsent. The change is sent at most once: a 401 or
+  /// 403 is its answer, never a reason to send it again.
   Future<HermesGatewaySettingChange> changeGatewaySetting(
     String key,
     HermesGatewaySettingValue value, {
     required HermesGatewaySettingValue seen,
+    bool Function()? stillCurrent,
   }) async {
     final HermesGatewaySetting before;
     try {
@@ -48,7 +54,21 @@ extension HermesDesktopGatewaySettings on HermesDesktopApiService {
         setting: before,
       );
     }
-    final send = await _sendGatewaySetting(key, value);
+    if (stillCurrent?.call() == false) {
+      return HermesGatewaySettingChange(
+        HermesGatewaySettingOutcome.refused,
+        reason: HermesGatewaySettingReason.failed,
+        setting: before,
+      );
+    }
+    final send = await _sendGatewaySetting(key, value, stillCurrent);
+    if (send == null) {
+      return HermesGatewaySettingChange(
+        HermesGatewaySettingOutcome.refused,
+        reason: HermesGatewaySettingReason.failed,
+        setting: before,
+      );
+    }
     HermesGatewaySetting? after;
     try {
       after = await _gatewaySetting(key);
@@ -67,19 +87,28 @@ extension HermesDesktopGatewaySettings on HermesDesktopApiService {
     );
   }
 
-  Future<HermesGatewaySettingSend> _sendGatewaySetting(
+  /// How the change's one request ended; null when [stillCurrent]
+  /// withdrew it unsent.
+  Future<HermesGatewaySettingSend?> _sendGatewaySetting(
     String key,
     HermesGatewaySettingValue value,
+    bool Function()? stillCurrent,
   ) async {
     try {
       await _requestJson(
         'PUT',
         '/api/config',
         body: {'config': hermesGatewaySettingPatch(key, value)},
+        resend: false,
+        dashboardBeforeSend: stillCurrent,
       );
       return HermesGatewaySettingSend.answered;
     } on HermesGatewaySignInRequired {
       // Refused before it was looked at.
+      return HermesGatewaySettingSend.refused;
+    } on HermesDashboardRequestWithdrawn {
+      return null;
+    } on HermesDashboardSignInExpired {
       return HermesGatewaySettingSend.refused;
     } catch (error) {
       final status = switch (error) {

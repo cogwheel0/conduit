@@ -21088,19 +21088,25 @@ public struct HermesSettingValueDto: Codable, Equatable, Sendable {
   public var text: String?
   public var items: [String]?
   public var unreadable: Bool
+  /// For an unreadable value: an opaque hash of what the gateway holds,
+  /// so a change made where it was shown is refused if the gateway now
+  /// holds another. Never the value itself.
+  public var fingerprint: String?
 
   public init(
     flag: Bool? = nil,
     number: Int? = nil,
     text: String? = nil,
     items: [String]? = nil,
-    unreadable: Bool = false
+    unreadable: Bool = false,
+    fingerprint: String? = nil
   ) {
     self.flag = flag
     self.number = number
     self.text = text
     self.items = items
     self.unreadable = unreadable
+    self.fingerprint = fingerprint
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -21109,6 +21115,7 @@ public struct HermesSettingValueDto: Codable, Equatable, Sendable {
     case text
     case items
     case unreadable
+    case fingerprint
   }
 
   public init(from decoder: Decoder) throws {
@@ -21118,6 +21125,7 @@ public struct HermesSettingValueDto: Codable, Equatable, Sendable {
     self.text = try container.decodeIfPresent(String.self, forKey: .text)
     self.items = try container.decodeIfPresent([String].self, forKey: .items)
     self.unreadable = try container.decodeIfPresent(Bool.self, forKey: .unreadable) ?? false
+    self.fingerprint = try container.decodeIfPresent(String.self, forKey: .fingerprint)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -21127,6 +21135,7 @@ public struct HermesSettingValueDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.text, forKey: .text)
     try container.encodeIfPresent(self.items, forKey: .items)
     try container.encode(self.unreadable, forKey: .unreadable)
+    try container.encodeIfPresent(self.fingerprint, forKey: .fingerprint)
   }
 }
 

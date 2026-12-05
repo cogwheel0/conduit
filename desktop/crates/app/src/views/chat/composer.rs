@@ -2237,13 +2237,14 @@ impl ChatComposer {
                     cx,
                 );
                 let mode = mode.clone();
+                let asked = hermes_identity(cx);
                 cx.spawn(
                     async move |this: gpui_kit::WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
                         if !ask.await {
                             return;
                         }
                         let _ = this.update(cx, |v, cx| {
-                            if hermes_connection(cx) == connection {
+                            if hermes_identity(cx) == asked {
                                 v.send_approval_mode(&mode, connection, cx);
                             }
                         });
@@ -5345,6 +5346,15 @@ pub fn sends_dictation(base: Option<&str>, text: &str, restore: bool, auto_send:
 fn hermes_connection(cx: &App) -> Option<String> {
     cx.try_global::<crate::AppState>()
         .and_then(|s| s.stores.hermes_admin.read(cx).connection())
+}
+
+/// The connection in use and which of its profiles: a question asked
+/// under one is good only while it is still the one.
+fn hermes_identity(cx: &App) -> Option<(Option<String>, u64)> {
+    cx.try_global::<crate::AppState>().map(|s| {
+        let admin = s.stores.hermes_admin.read(cx);
+        (admin.connection(), admin.agent_epoch())
+    })
 }
 
 #[cfg(test)]

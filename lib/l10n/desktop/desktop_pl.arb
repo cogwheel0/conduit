@@ -2285,5 +2285,6 @@
   "desktopHermesApprovalsOffMessage": "Hermes będzie uruchamiać polecenia na swoim komputerze bez wcześniejszego pytania.",
   "desktopHermesRedactOffTitle": "Pokazywać sekrety w danych wyjściowych?",
   "desktopHermesRedactOffMessage": "Klucze i tokeny w danych wyjściowych narzędzi będą pokazywane bez zmian.",
-  "desktopHermesTurnOff": "Wyłącz"
+  "desktopHermesTurnOff": "Wyłącz",
+  "desktopHermesApprovalModeHelp": "Działa od razu, także w trwających czatach."
 }

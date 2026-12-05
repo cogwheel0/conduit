@@ -2285,5 +2285,6 @@
   "desktopHermesApprovalsOffMessage": "Hermes가 먼저 묻지 않고 자신의 컴퓨터에서 명령을 실행합니다.",
   "desktopHermesRedactOffTitle": "출력에 비밀 정보를 표시하시겠습니까?",
   "desktopHermesRedactOffMessage": "도구 출력의 키와 토큰이 그대로 표시됩니다.",
-  "desktopHermesTurnOff": "끄기"
+  "desktopHermesTurnOff": "끄기",
+  "desktopHermesApprovalModeHelp": "바로 적용되며, 진행 중인 채팅에도 적용됩니다."
 }

@@ -2285,5 +2285,6 @@
   "desktopHermesApprovalsOffMessage": "Hermes bude spouštět příkazy na svém počítači, aniž by se předem zeptal.",
   "desktopHermesRedactOffTitle": "Zobrazovat tajné údaje ve výstupu?",
   "desktopHermesRedactOffMessage": "Klíče a tokeny ve výstupu nástrojů se zobrazí tak, jak jsou.",
-  "desktopHermesTurnOff": "Vypnout"
+  "desktopHermesTurnOff": "Vypnout",
+  "desktopHermesApprovalModeHelp": "Platí hned, i pro chaty, které právě běží."
 }

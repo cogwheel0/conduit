@@ -2285,5 +2285,6 @@
   "desktopHermesApprovalsOffMessage": "Hermes voert dan opdrachten uit op zijn computer zonder eerst te vragen.",
   "desktopHermesRedactOffTitle": "Geheimen in uitvoer tonen?",
   "desktopHermesRedactOffMessage": "Sleutels en tokens in uitvoer van tools worden getoond zoals ze zijn.",
-  "desktopHermesTurnOff": "Uitschakelen"
+  "desktopHermesTurnOff": "Uitschakelen",
+  "desktopHermesApprovalModeHelp": "Geldt meteen, ook voor chats die lopen."
 }

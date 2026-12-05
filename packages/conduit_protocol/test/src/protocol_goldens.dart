@@ -3943,7 +3943,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     {
       "key": "approvals.timeout",
       "value": {
-        "unreadable": true
+        "unreadable": true,
+        "fingerprint": "3f1c9a0b7d2e4f65"
       },
       "choices": []
     },

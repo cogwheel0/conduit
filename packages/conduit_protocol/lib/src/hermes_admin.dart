@@ -683,6 +683,11 @@ abstract class HermesSettingValueDto with _$HermesSettingValueDto {
     String? text,
     List<String>? items,
     @Default(false) bool unreadable,
+
+    /// For an unreadable value: an opaque hash of what the gateway holds,
+    /// so a change made where it was shown is refused if the gateway now
+    /// holds another. Never the value itself.
+    String? fingerprint,
   }) = _HermesSettingValueDto;
 
   factory HermesSettingValueDto.fromJson(Map<String, dynamic> json) =>

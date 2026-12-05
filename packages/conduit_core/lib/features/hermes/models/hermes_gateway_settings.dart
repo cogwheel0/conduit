@@ -11,6 +11,9 @@
 /// listed in [hermesGatewaySettings] are ever taken out of one.
 library;
 
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:meta/meta.dart';
 
 /// What kind of control a setting is.
@@ -152,23 +155,43 @@ const List<String> hermesBuiltinPersonalities = [
 /// A setting's value as the gateway holds it: a bool, an int, a string or
 /// a list of strings, or [unreadable] when what it holds is not of the
 /// setting's kind (shown as such, never coerced and written back).
+///
+/// An unreadable value carries a [fingerprint] of what the gateway holds,
+/// so a change made where it was shown is refused if the gateway now holds
+/// another unreadable value. It is a hash of the one key's own value; the
+/// keys listed here are display, safety and archiving choices, never
+/// credentials, so it carries no secret.
 @immutable
 final class HermesGatewaySettingValue {
-  const HermesGatewaySettingValue._(this.raw, {this.unreadable = false});
+  const HermesGatewaySettingValue._(
+    this.raw, {
+    this.unreadable = false,
+    this.fingerprint,
+  });
 
   const HermesGatewaySettingValue.flag(bool value) : this._(value);
   const HermesGatewaySettingValue.number(int value) : this._(value);
   const HermesGatewaySettingValue.text(String value) : this._(value);
   HermesGatewaySettingValue.items(List<String> value)
     : this._(List<String>.unmodifiable(value));
-  static const unreadableValue = HermesGatewaySettingValue._(
-    null,
-    unreadable: true,
-  );
+  const HermesGatewaySettingValue.unreadableAs(String fingerprint)
+    : this._(null, unreadable: true, fingerprint: fingerprint);
+
+  /// What the gateway holds for a setting, not of its kind.
+  factory HermesGatewaySettingValue.unreadableFrom(Object? stored) =>
+      HermesGatewaySettingValue.unreadableAs(
+        sha256
+            .convert(utf8.encode(jsonEncode(stored)))
+            .toString()
+            .substring(0, 16),
+      );
 
   /// `bool`, `int`, `String` or `List<String>`; null when [unreadable].
   final Object? raw;
   final bool unreadable;
+
+  /// For an unreadable value: which one it is.
+  final String? fingerprint;
 
   bool? get flag => raw is bool ? raw as bool : null;
   int? get number => raw is int ? raw as int : null;
@@ -179,7 +202,7 @@ final class HermesGatewaySettingValue {
   bool operator ==(Object other) {
     if (other is! HermesGatewaySettingValue) return false;
     if (unreadable || other.unreadable) {
-      return unreadable == other.unreadable;
+      return unreadable == other.unreadable && fingerprint == other.fingerprint;
     }
     final (a, b) = (raw, other.raw);
     if (a is List<String> && b is List<String>) {
@@ -194,7 +217,7 @@ final class HermesGatewaySettingValue {
 
   @override
   int get hashCode => unreadable
-      ? 0
+      ? fingerprint.hashCode
       : raw is List<String>
       ? Object.hashAll(raw as List<String>)
       : raw.hashCode;
@@ -280,7 +303,7 @@ HermesGatewaySetting _settingFrom(
     final text?
         when spec.kind == HermesGatewaySettingKind.choice &&
             !choices.contains(text) =>
-      HermesGatewaySettingValue.unreadableValue,
+      HermesGatewaySettingValue.unreadableFrom(text),
     _ => value,
   };
   return HermesGatewaySetting(
@@ -298,7 +321,7 @@ HermesGatewaySettingValue _valueOf(
     case HermesGatewaySettingKind.toggle:
       return stored is bool
           ? HermesGatewaySettingValue.flag(stored)
-          : HermesGatewaySettingValue.unreadableValue;
+          : HermesGatewaySettingValue.unreadableFrom(stored);
     case HermesGatewaySettingKind.choice:
       // A blank personality or time zone may be stored as null.
       if (stored == null && spec.choices.isEmpty) {
@@ -306,18 +329,18 @@ HermesGatewaySettingValue _valueOf(
       }
       return stored is String
           ? HermesGatewaySettingValue.text(stored)
-          : HermesGatewaySettingValue.unreadableValue;
+          : HermesGatewaySettingValue.unreadableFrom(stored);
     case HermesGatewaySettingKind.number:
       if (stored is int) return HermesGatewaySettingValue.number(stored);
       if (stored is double && stored == stored.truncateToDouble()) {
         return HermesGatewaySettingValue.number(stored.toInt());
       }
-      return HermesGatewaySettingValue.unreadableValue;
+      return HermesGatewaySettingValue.unreadableFrom(stored);
     case HermesGatewaySettingKind.commandList:
       if (stored is List && stored.every((item) => item is String)) {
         return HermesGatewaySettingValue.items(stored.cast<String>());
       }
-      return HermesGatewaySettingValue.unreadableValue;
+      return HermesGatewaySettingValue.unreadableFrom(stored);
   }
 }
 

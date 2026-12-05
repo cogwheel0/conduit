@@ -56,6 +56,10 @@ pub struct Opened {
     active_id: Option<String>,
     /// The daemon's name for it, sent with the request.
     pub connection: Option<String>,
+    /// The gateway settings' epoch then: another profile of the same
+    /// connection moves it, and a gateway setting change asked before is
+    /// refused ([`HermesAdminStore::change_agent_setting`]).
+    agent_epoch: u64,
 }
 
 /// Something read from the daemon: not yet, read, or refused.
@@ -347,6 +351,7 @@ impl HermesAdminStore {
         Opened {
             active_id: self.connections.as_ref().and_then(|l| l.active_id.clone()),
             connection: self.connection(),
+            agent_epoch: self.agent_epoch,
         }
     }
 
@@ -661,7 +666,8 @@ impl HermesAdminStore {
         seen: HermesSettingValueDto,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !self.still_in_use(opened) {
+        // Asked under another connection, or another profile of this one.
+        if !self.still_in_use(opened) || opened.agent_epoch != self.agent_epoch {
             return false;
         }
         let Some(rpc) = self.rpc() else { return false };

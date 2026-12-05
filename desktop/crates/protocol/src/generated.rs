@@ -8840,6 +8840,11 @@ pub struct HermesSettingValueDto {
     pub items: Option<Vec<String>>,
     #[serde(default)]
     pub unreadable: bool,
+    /// For an unreadable value: an opaque hash of what the gateway holds,
+    /// so a change made where it was shown is refused if the gateway now
+    /// holds another. Never the value itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
 }
 
 /// One of the gateway's settings Conduit edits (its key in the gateway's

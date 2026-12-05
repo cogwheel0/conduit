@@ -192,9 +192,15 @@ impl AgentFields {
     pub fn sync(&mut self, settings: &AgentSettings, window: &mut Window, cx: &mut App) {
         let epoch = self.stores.hermes_admin.read(cx).agent_epoch();
         if self.epoch != Some(epoch) {
+            // Another connection or profile: what was typed for the one
+            // before goes, unsent.
+            let first = self.epoch.is_none();
             self.epoch = Some(epoch);
             for number in &mut self.numbers {
                 *number = Number::default();
+            }
+            if !first {
+                self.command.update(cx, |f, cx| f.set_value("", window, cx));
             }
         }
         self.commands_drawn = settings
@@ -398,7 +404,7 @@ fn ready(
             s,
             f,
             l.desktop_hermes_approval_mode(),
-            None,
+            Some(l.desktop_hermes_approval_mode_help()),
             choices,
             l,
             window,
@@ -1254,6 +1260,69 @@ mod tests {
             sent[0]["value"]["items"],
             serde_json::json!(["ls", "git status"])
         );
+    }
+
+    /// The connection in use as `list` names it, on another profile.
+    fn on_profile(active: &str, profile: &str) -> HermesConnections {
+        let mut l = list(active);
+        for c in &mut l.connections {
+            c.desktop_profile = profile.into();
+        }
+        l
+    }
+
+    /// A Yes is good only for the connection and profile it was asked on:
+    /// one given after another profile of the same connection came into
+    /// use sends nothing.
+    #[gpui_kit::test]
+    fn a_yes_after_a_profile_change_changes_nothing(cx: &mut TestAppContext) {
+        let (daemon, stores) = setup(cx, "agent-held-profile");
+        let vcx = cx.add_empty_window();
+        vcx.update(|_, cx| cx.set_global(HeldAnswers::default()));
+        vcx.update(|window, cx| choose(&stores, keys::APPROVAL_MODE, "off", window, cx));
+        vcx.run_until_parked();
+        stores.hermes_admin.update(vcx, |a, cx| {
+            a.adopt_connections(on_profile("a", "research"), cx)
+        });
+        vcx.run_until_parked();
+        vcx.update(|_, cx| {
+            for answer in std::mem::take(&mut cx.global_mut::<HeldAnswers>().0) {
+                let _ = answer.send(true);
+            }
+        });
+        vcx.run_until_parked();
+        assert!(
+            daemon
+                .calls::<methods::HermesGatewaySettingsSet>()
+                .is_empty()
+        );
+    }
+
+    /// A number typed under one profile is dropped, unsent, when another
+    /// comes into use; the field shows the new profile's value.
+    #[gpui_kit::test]
+    fn a_number_typed_before_a_profile_change_is_dropped(cx: &mut TestAppContext) {
+        let (daemon, stores) = setup(cx, "agent-typed-profile");
+        let (fields, vcx) = fields_in_window(&stores, cx);
+        draw(&stores, &fields, vcx);
+        let timeout = fields.read_with(vcx, |f, _| f.timeout.clone());
+        typed(&timeout, "60", None, vcx);
+        daemon.returns::<methods::HermesGatewaySettingsGet>(settings(120));
+        stores.hermes_admin.update(vcx, |a, cx| {
+            a.adopt_connections(on_profile("a", "research"), cx)
+        });
+        vcx.run_until_parked();
+        draw(&stores, &fields, vcx);
+        // Return, with nothing typed since the switch.
+        vcx.update(|_, cx| timeout.update(cx, |_, cx| cx.emit(RETURN)));
+        vcx.run_until_parked();
+        draw(&stores, &fields, vcx);
+        assert!(
+            daemon
+                .calls::<methods::HermesGatewaySettingsSet>()
+                .is_empty()
+        );
+        assert_eq!(timeout.read_with(vcx, |i, _| i.value().to_string()), "120");
     }
 
     /// A Yes given after another connection came into use changes nothing.

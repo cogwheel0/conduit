@@ -6,6 +6,7 @@ import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_gateway_settings.dart';
+import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:dio/dio.dart';
@@ -164,6 +165,58 @@ final class _Records implements LogSink {
     Object? error,
     StackTrace? stackTrace,
   }) => lines.add('$message $error');
+}
+
+/// A dashboard sign-in's bridge over [config]: GET reads it, PUT answers
+/// [putStatus] (401: the sign-in was refused) and honours a withdrawal.
+final class _DashboardBridge implements HermesDashboardBridge {
+  _DashboardBridge(this.config);
+
+  final Map<String, Object?> config;
+  int putStatus = 401;
+  var puts = 0;
+  var reloads = 0;
+
+  @override
+  Future<({int status, String body})> request(
+    String method,
+    Uri url, {
+    String? body,
+    bool urgent = false,
+    bool Function()? beforeSend,
+  }) async {
+    if (beforeSend?.call() == false) {
+      throw const HermesDashboardRequestWithdrawn();
+    }
+    if (method == 'PUT') {
+      puts++;
+      return (status: putStatus, body: '{"detail":"no"}');
+    }
+    if (url.path == '/api/config') {
+      return (status: 200, body: jsonEncode(config));
+    }
+    return (status: 200, body: '{"auth_required":true}');
+  }
+
+  @override
+  Future<void> reload() async => reloads++;
+
+  @override
+  Future<void> close() async {}
+}
+
+HermesDesktopApiService _dashboardService(_DashboardBridge bridge) {
+  final service = HermesDesktopApiService(
+    config: HermesConfig(
+      enabled: true,
+      baseUrl: 'https://hermes.example',
+      mode: HermesBackendMode.desktopGateway,
+      desktopAuthKind: HermesDesktopAuthKind.dashboardCookie,
+    ),
+    dashboardBridgeFactory: ({required root, required accessHeaders}) => bridge,
+  );
+  addTearDown(service.close);
+  return service;
 }
 
 void main() {
@@ -460,6 +513,74 @@ void main() {
       check(change.reason).equals(HermesGatewaySettingReason.failed);
       check(gateway.puts).isEmpty();
     });
+  });
+
+  group('a change is sent at most once', () {
+    test('a 401 on it is its answer: no reload, no second send', () async {
+      final bridge = _DashboardBridge(_config());
+      final service = _dashboardService(bridge);
+
+      final change = await service.changeGatewaySetting(
+        'checkpoints.enabled',
+        const HermesGatewaySettingValue.flag(true),
+        seen: const HermesGatewaySettingValue.flag(false),
+      );
+
+      check(bridge.puts).equals(1);
+      check(bridge.reloads).equals(0);
+      check(change.outcome).equals(HermesGatewaySettingOutcome.refused);
+    });
+
+    test('one no longer current right before it goes is withdrawn, '
+        'unsent', () async {
+      final bridge = _DashboardBridge(_config())..putStatus = 200;
+      final service = _dashboardService(bridge);
+      var checks = 0;
+
+      // Still current when asked first, not when the request leaves.
+      final change = await service.changeGatewaySetting(
+        'checkpoints.enabled',
+        const HermesGatewaySettingValue.flag(true),
+        seen: const HermesGatewaySettingValue.flag(false),
+        stillCurrent: () => ++checks == 1,
+      );
+
+      check(bridge.puts).equals(0);
+      check(change.outcome).equals(HermesGatewaySettingOutcome.refused);
+      check(change.reason).equals(HermesGatewaySettingReason.failed);
+    });
+  });
+
+  test('an unreadable value is compared exactly: one changed elsewhere is '
+      'refused, the one shown can be replaced', () async {
+    Map<String, Object?> holding(Object? timeout) => {
+      ..._config(),
+      'approvals': {'mode': 'smart', 'timeout': timeout},
+    };
+    final (service, gateway) = _service(holding('soon'));
+    final shown = (await service.gatewaySettings())
+        .firstWhere((s) => s.key == 'approvals.timeout')
+        .value;
+    check(shown.unreadable).isTrue();
+    check(shown.fingerprint).isNotNull();
+    check('${shown.fingerprint}').not((it) => it.contains('soon'));
+
+    gateway.config = holding('later');
+    final stale = await service.changeGatewaySetting(
+      'approvals.timeout',
+      const HermesGatewaySettingValue.number(60),
+      seen: shown,
+    );
+    check(stale.reason).equals(HermesGatewaySettingReason.changedElsewhere);
+    check(gateway.puts).isEmpty();
+
+    gateway.config = holding('soon');
+    final repaired = await service.changeGatewaySetting(
+      'approvals.timeout',
+      const HermesGatewaySettingValue.number(60),
+      seen: shown,
+    );
+    check(repaired.outcome).equals(HermesGatewaySettingOutcome.made);
   });
 
   test('no secret of a reply reaches a log, on any ending', () async {

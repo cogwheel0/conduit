@@ -2285,5 +2285,6 @@
   "desktopHermesApprovalsOffMessage": "Hermes будет выполнять команды на своём компьютере, не спрашивая заранее.",
   "desktopHermesRedactOffTitle": "Показывать секреты в выводе?",
   "desktopHermesRedactOffMessage": "Ключи и токены в выводе инструментов будут показаны как есть.",
-  "desktopHermesTurnOff": "Отключить"
+  "desktopHermesTurnOff": "Отключить",
+  "desktopHermesApprovalModeHelp": "Применяется сразу, в том числе к уже идущим чатам."
 }

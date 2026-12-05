@@ -2271,7 +2271,7 @@
   "desktopHermesCheckpointsSettingHelp": "Uložiť súbory, kým ich agent zmení, aby sa dal ťah obnoviť.",
   "desktopHermesAutoArchive": "Archivovať staré chaty",
   "desktopHermesAutoArchiveAfter": "Archivovať po",
-  "desktopHermesDaysValue": "{count, plural, one{# deň} few{# dni} many{# dní} other{# dňa}}",
+  "desktopHermesDaysValue": "{count, plural, one{# deň} few{# dni} many{# dňa} other{# dní}}",
   "desktopHermesSettingsReadFailed": "Nastavenia tohto pripojenia k Hermes sa nepodarilo načítať.",
   "desktopHermesSettingSaveFailed": "„{setting}“ sa nepodarilo zmeniť.",
   "desktopHermesSettingOutcomeUnknown": "Hermes zmenu nepotvrdil, preto nie je známe, či bola vykonaná. Zobrazuje sa, čo má Hermes teraz.",
@@ -2285,5 +2285,6 @@
   "desktopHermesApprovalsOffMessage": "Hermes bude spúšťať príkazy na svojom počítači bez toho, aby sa vopred opýtal.",
   "desktopHermesRedactOffTitle": "Zobrazovať tajné údaje vo výstupe?",
   "desktopHermesRedactOffMessage": "Kľúče a tokeny vo výstupe nástrojov sa zobrazia tak, ako sú.",
-  "desktopHermesTurnOff": "Vypnúť"
+  "desktopHermesTurnOff": "Vypnúť",
+  "desktopHermesApprovalModeHelp": "Platí hneď, aj pre chaty, ktoré práve bežia."
 }

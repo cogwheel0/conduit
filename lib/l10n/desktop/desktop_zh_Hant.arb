@@ -2285,5 +2285,6 @@
   "desktopHermesApprovalsOffMessage": "Hermes 將在其電腦上執行指令，不會事先詢問。",
   "desktopHermesRedactOffTitle": "在輸出中顯示機密？",
   "desktopHermesRedactOffMessage": "工具輸出中的金鑰和權杖將按原樣顯示。",
-  "desktopHermesTurnOff": "關閉"
+  "desktopHermesTurnOff": "關閉",
+  "desktopHermesApprovalModeHelp": "立即生效，也適用於進行中的聊天。"
 }

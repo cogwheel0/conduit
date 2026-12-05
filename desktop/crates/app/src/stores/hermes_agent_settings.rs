@@ -15,6 +15,14 @@
 //! | change out | `saves[key]` = seq | no second change of `key`; other settings change; a read leaves `key` alone |
 //! | read-only | `read_only` = read seq | no change, until a read asked after it lands |
 //! | failed / unavailable | `section` = `Failed` / `Unavailable` | a read (Try Again) |
+//! | draft (the view's [`AgentFields`]) | one uncommitted edit per field: the value shown when it began, its connection and profile (the store's epoch), its problem | sent against that value; ends when sent, typed back, or the epoch moves; none while the field's change is out or the section is read-only (the field takes no typing) |
+//! | sheet asked | `Opened` with the epoch | Yes changes only under the same connection and profile; every Off of approvals and every turning-off of Hide Secrets is asked, whatever is shown |
+//!
+//! A change goes out as one request at most, checked against the
+//! connection right before it leaves; the daemon compares the value shown
+//! exactly, an unreadable one by its fingerprint.
+//!
+//! [`AgentFields`]: crate::views::settings::hermes_agent::AgentFields
 //!
 //! A change ends with an answer or an error, and either way only its own
 //! setting is let go: its `saves` entry goes, its value becomes what the

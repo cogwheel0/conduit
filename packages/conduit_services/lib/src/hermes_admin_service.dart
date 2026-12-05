@@ -1619,6 +1619,8 @@ final class HermesAdminService {
           request.key,
           hermesSettingValue(request.value),
           seen: hermesSettingValue(request.seen),
+          // Withdrawn, unsent, once another connection is in use.
+          stillCurrent: () => _current(scope),
         );
         _check(scope);
         return HermesSettingChange(
@@ -1644,6 +1646,9 @@ final class HermesAdminService {
   static RpcError _settingsReadFailed(Object error) {
     if (error is RpcError) return error;
     final status = switch (error) {
+      // The gateway answered: the sign-in, not the connection, failed.
+      HermesGatewaySignInRequired() => 401,
+      HermesDashboardSignInExpired(:final status) => status,
       DioException(:final response) => response?.statusCode,
       HermesDesktopHttpException(:final status) => status,
       _ => null,
@@ -1789,7 +1794,7 @@ HermesSettingDto hermesSettingDto(core_settings.HermesGatewaySetting setting) =>
 HermesSettingValueDto hermesSettingValueDto(
   core_settings.HermesGatewaySettingValue value,
 ) => value.unreadable
-    ? const HermesSettingValueDto(unreadable: true)
+    ? HermesSettingValueDto(unreadable: true, fingerprint: value.fingerprint)
     : HermesSettingValueDto(
         flag: value.flag,
         number: value.number,
@@ -1802,7 +1807,9 @@ core_settings.HermesGatewaySettingValue hermesSettingValue(
   HermesSettingValueDto dto,
 ) {
   if (dto.unreadable) {
-    return core_settings.HermesGatewaySettingValue.unreadableValue;
+    return core_settings.HermesGatewaySettingValue.unreadableAs(
+      dto.fingerprint ?? '',
+    );
   }
   final set = [dto.flag, dto.number, dto.text, dto.items].nonNulls.length;
   if (set != 1) {
@@ -1820,6 +1827,6 @@ core_settings.HermesGatewaySettingValue hermesSettingValue(
       core_settings.HermesGatewaySettingValue.text(text),
     HermesSettingValueDto(:final List<String> items) =>
       core_settings.HermesGatewaySettingValue.items(items),
-    _ => core_settings.HermesGatewaySettingValue.unreadableValue,
+    _ => const core_settings.HermesGatewaySettingValue.unreadableAs(''),
   };
 }

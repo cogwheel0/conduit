@@ -7714,5 +7714,7 @@
   "desktopHermesRedactOffMessage": "Keys and tokens in tool output will be shown as they are.",
   "@desktopHermesRedactOffMessage": {"description": "Settings › Hermes Agent's gateway settings: message of the confirmation before Hide Secrets in Output is turned off."},
   "desktopHermesTurnOff": "Turn Off",
-  "@desktopHermesTurnOff": {"description": "Settings › Hermes Agent's gateway settings and the composer: confirm button of the Turn Off Approvals and Show Secrets confirmations."}
+  "@desktopHermesTurnOff": {"description": "Settings › Hermes Agent's gateway settings and the composer: confirm button of the Turn Off Approvals and Show Secrets confirmations."},
+  "desktopHermesApprovalModeHelp": "Applies at once, also to chats that are running.",
+  "@desktopHermesApprovalModeHelp": {"description": "Settings › Hermes Agent's gateway settings: description under Approval Mode; unlike the other Safety settings it reaches running chats too."}
 }

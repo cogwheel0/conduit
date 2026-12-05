@@ -2285,5 +2285,6 @@
   "desktopHermesApprovalsOffMessage": "Hermes führt dann Befehle auf seinem Computer aus, ohne vorher zu fragen.",
   "desktopHermesRedactOffTitle": "Geheimnisse in der Ausgabe anzeigen?",
   "desktopHermesRedactOffMessage": "Schlüssel und Tokens in der Ausgabe von Werkzeugen werden unverändert angezeigt.",
-  "desktopHermesTurnOff": "Ausschalten"
+  "desktopHermesTurnOff": "Ausschalten",
+  "desktopHermesApprovalModeHelp": "Gilt sofort, auch für laufende Chats."
 }

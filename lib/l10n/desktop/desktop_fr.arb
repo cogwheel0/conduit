@@ -2285,5 +2285,6 @@
   "desktopHermesApprovalsOffMessage": "Hermes exécutera des commandes sur son ordinateur sans demander d’abord.",
   "desktopHermesRedactOffTitle": "Afficher les secrets dans la sortie ?",
   "desktopHermesRedactOffMessage": "Les clés et les jetons de la sortie des outils seront affichés tels quels.",
-  "desktopHermesTurnOff": "Désactiver"
+  "desktopHermesTurnOff": "Désactiver",
+  "desktopHermesApprovalModeHelp": "S’applique immédiatement, y compris aux discussions en cours."
 }
