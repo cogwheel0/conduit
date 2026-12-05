@@ -2193,7 +2193,7 @@
   "desktopUserVariableValue": "Waarde van variabele",
   "desktopRemoveUserVariable": "Variabele verwijderen",
   "desktopUserVariableNameRequired": "Geef deze variabele een naam of verwijder hem.",
-  "desktopUserVariableNameInvalid": "‘{name}’ kan niet als naam worden gebruikt. Gebruik kleine letters, cijfers en underscores, beginnend met een letter.",
+  "desktopUserVariableNameInvalid": "‘{name}’ kan niet als naam worden gebruikt. Gebruik de letters a tot en met z, cijfers en underscores, beginnend met een letter.",
   "desktopUserVariableNameDuplicate": "Er is al een variabele met de naam ‘{name}’.",
   "desktopUserVariableValueTooLong": "De waarde van ‘{name}’ is langer dan 20.000 tekens.",
   "desktopUserVariablesTooLarge": "Deze variabelen zijn samen te lang. Maak er een paar korter of verwijder ze.",

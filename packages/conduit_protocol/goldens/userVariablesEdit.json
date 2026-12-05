@@ -5,5 +5,11 @@
       "name": "city",
       "value": "Reykjavik"
     }
+  ],
+  "saved": [
+    {
+      "name": "city",
+      "value": "Oslo"
+    }
   ]
 }

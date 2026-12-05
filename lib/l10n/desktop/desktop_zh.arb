@@ -2193,7 +2193,7 @@
   "desktopUserVariableValue": "变量值",
   "desktopRemoveUserVariable": "移除变量",
   "desktopUserVariableNameRequired": "请为此变量命名，或将其移除。",
-  "desktopUserVariableNameInvalid": "“{name}”不能用作名称。请以小写字母开头，只使用小写字母、数字和下划线。",
+  "desktopUserVariableNameInvalid": "“{name}”不能用作名称。请使用字母 a 到 z、数字和下划线，并以字母开头。",
   "desktopUserVariableNameDuplicate": "已有名为“{name}”的变量。",
   "desktopUserVariableValueTooLong": "“{name}”的值超过 20,000 个字符。",
   "desktopUserVariablesTooLarge": "这些变量合计过长。请缩短或移除其中一些。",

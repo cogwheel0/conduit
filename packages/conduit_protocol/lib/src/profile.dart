@@ -52,6 +52,10 @@ abstract class ProfileDto with _$ProfileDto {
 @freezed
 abstract class ProfileEdit with _$ProfileEdit {
   const factory ProfileEdit({
+    /// The account the edit was asked for: when given, refused
+    /// (`auth.sessionExpired`), with nothing saved, unless it is the one in
+    /// use.
+    String? accountId,
     String? name,
     String? bio,
     String? gender,
@@ -228,6 +232,11 @@ abstract class UserVariablesEdit with _$UserVariablesEdit {
   const factory UserVariablesEdit({
     required String accountId,
     @Default(<UserVariableDto>[]) List<UserVariableDto> variables,
+
+    /// The variables as the window last read them. When the rows save the
+    /// same set, nothing is sent: a save that changes nothing never puts
+    /// back an older set over a newer one.
+    List<UserVariableDto>? saved,
   }) = _UserVariablesEdit;
 
   factory UserVariablesEdit.fromJson(Map<String, dynamic> json) =>
@@ -235,5 +244,6 @@ abstract class UserVariablesEdit with _$UserVariablesEdit {
 
   @override
   String toString() =>
-      'UserVariablesEdit($accountId, ${variables.length} variables)';
+      'UserVariablesEdit($accountId, ${variables.length} variables, '
+      '${saved?.length} saved)';
 }

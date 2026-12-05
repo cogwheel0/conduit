@@ -2193,7 +2193,7 @@
   "desktopUserVariableValue": "변수 값",
   "desktopRemoveUserVariable": "변수 제거",
   "desktopUserVariableNameRequired": "이 변수의 이름을 입력하거나 변수를 제거하세요.",
-  "desktopUserVariableNameInvalid": "“{name}”은(는) 이름으로 사용할 수 없습니다. 영문 소문자로 시작하고 영문 소문자, 숫자, 밑줄만 사용하세요.",
+  "desktopUserVariableNameInvalid": "“{name}”은(는) 이름으로 사용할 수 없습니다. a~z 문자, 숫자, 밑줄을 사용하고 문자로 시작하세요.",
   "desktopUserVariableNameDuplicate": "“{name}”(이)라는 변수가 이미 있습니다.",
   "desktopUserVariableValueTooLong": "“{name}”의 값이 20,000자를 넘습니다.",
   "desktopUserVariablesTooLarge": "변수를 모두 합친 길이가 너무 깁니다. 일부를 줄이거나 제거하세요.",

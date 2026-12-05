@@ -425,6 +425,9 @@ impl ProfilePane {
             clear.push("dateOfBirth".to_string());
         }
         let edit = ProfileEdit {
+            // The account it is asked for: the daemon saves nothing for
+            // another one in charge by the time it arrives.
+            account_id: self.stores.accounts.read(cx).in_charge_id(),
             name: Some(name),
             bio: (!bio.is_empty()).then_some(bio),
             gender: (!gender.is_empty()).then_some(gender),
@@ -1010,6 +1013,7 @@ impl Render for ProfilePane {
             };
             return div().child(controls::lead(text, cx));
         };
+        self.settle_outcome_notice(cx);
         let photo = self.photo_group(&p, &l10n, window, cx);
         let details = self.details_group(&l10n, window, cx);
         let status = self.status_group(&p, &l10n, window, cx);

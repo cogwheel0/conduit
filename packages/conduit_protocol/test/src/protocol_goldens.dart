@@ -6906,6 +6906,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'profileEdit': r'''
 {
+  "accountId": "account-1",
   "name": "Ada Example",
   "gender": "female",
   "clear": [
@@ -6984,6 +6985,12 @@ const Map<String, String> protocolGoldens = <String, String>{
     {
       "name": "city",
       "value": "Reykjavik"
+    }
+  ],
+  "saved": [
+    {
+      "name": "city",
+      "value": "Oslo"
     }
   ]
 }''',

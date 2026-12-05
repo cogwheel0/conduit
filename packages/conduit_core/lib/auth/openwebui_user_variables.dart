@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 /// One of the account's user variables, as Settings › Account lists it: a
 /// name and its value. Open WebUI fills `{{user.variables.<name>}}` in a
@@ -111,11 +112,42 @@ Map<String, String> openWebUiUserVariablesPayload(
   return variables;
 }
 
-/// The length the server measures: Python's `json.dumps(variables,
-/// ensure_ascii=False)` in code points, whose `", "` and `": "` separators
-/// add one space each to the compact form. A server running orjson
-/// measures the compact form, which is never longer.
+/// The length the server measures (`JSONCodec.dumps(variables,
+/// ensure_ascii=False)`, in code points), as the longer of its two codecs,
+/// since which one it runs is not known here: orjson (`ENABLE_ORJSON`, on by
+/// default) writes the compact form with U+2028, U+2029 and U+0085 escaped
+/// as six characters each; the standard library's adds one space after each
+/// `:` and `,` and leaves them as they are.
 int _serverJsonLength(Map<String, String> variables) {
-  if (variables.isEmpty) return 2;
-  return jsonEncode(variables).runes.length + 2 * variables.length - 1;
+  final compact = jsonEncode(variables);
+  final separators = RegExp('[\u0085\u2028\u2029]').allMatches(compact).length;
+  final orjson = compact.runes.length + 5 * separators;
+  final spaces = variables.isEmpty ? 0 : 2 * variables.length - 1;
+  final standard = compact.runes.length + spaces;
+  return max(orjson, standard);
+}
+
+/// Whether [rows] save the same set as [saved] would
+/// ([openWebUiUserVariablesPayload]): a save that changes nothing is not
+/// sent, so it never puts back an older set over a newer one. Throws as
+/// that rule does for a row at fault in [rows]; [saved] is what the server
+/// sent, so it is taken as it is.
+bool openWebUiUserVariablesUnchanged(
+  List<OpenWebUiUserVariable> rows,
+  List<OpenWebUiUserVariable> saved,
+) {
+  final payload = openWebUiUserVariablesPayload(rows).entries.toList();
+  final before = [
+    for (final row in saved)
+      if (!(row.name.trim().isEmpty && row.value.isEmpty))
+        MapEntry(row.name.trim(), row.value),
+  ];
+  if (payload.length != before.length) return false;
+  for (var i = 0; i < payload.length; i++) {
+    if (payload[i].key != before[i].key ||
+        payload[i].value != before[i].value) {
+      return false;
+    }
+  }
+  return true;
 }

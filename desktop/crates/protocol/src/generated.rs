@@ -12132,6 +12132,11 @@ fn default_profile_dto_password_change_allowed() -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileEdit {
+    /// The account the edit was asked for: when given, refused
+    /// (`auth.sessionExpired`), with nothing saved, unless it is the one in
+    /// use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -12267,6 +12272,11 @@ pub struct UserVariablesEdit {
     pub account_id: String,
     #[serde(default)]
     pub variables: Vec<UserVariableDto>,
+    /// The variables as the window last read them. When the rows save the
+    /// same set, nothing is sent: a save that changes nothing never puts
+    /// back an older set over a newer one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved: Option<Vec<UserVariableDto>>,
 }
 
 /// A saved prompt, as the `/` menu lists it.

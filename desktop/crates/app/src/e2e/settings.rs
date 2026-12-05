@@ -276,10 +276,13 @@ async fn variables(dir: &Path, cx: &mut AsyncApp) -> bool {
     .await;
     let mut pass = ok("the user variables loaded", loaded);
     let before = rows(cx).unwrap_or_default();
-    let added = (
-        "trail_name".to_string(),
-        "Ridge loop\nNorth side".to_string(),
-    );
+    // A name the account does not have: an existing variable is never
+    // touched.
+    let name = (1..)
+        .map(|n| format!("e2e_trail_{n}"))
+        .find(|name| before.iter().all(|(taken, _)| taken != name))
+        .unwrap_or_default();
+    let added = (name, "Ridge loop\nNorth side".to_string());
     in_settings(cx, |v, window, cx| {
         if let Some(p) = v.profile.clone() {
             p.update(cx, |p, cx| {
@@ -298,6 +301,10 @@ async fn variables(dir: &Path, cx: &mut AsyncApp) -> bool {
     wanted.push(added.clone());
     for (label, rows_now) in [("added", wanted), ("taken away", before.clone())] {
         if label == "taken away" {
+            // Only what this pass added and saw saved is taken away.
+            if !pass {
+                break;
+            }
             in_settings(cx, |v, window, cx| {
                 if let Some(p) = v.profile.clone() {
                     p.update(cx, |p, cx| {

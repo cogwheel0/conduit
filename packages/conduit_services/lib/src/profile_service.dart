@@ -215,6 +215,11 @@ final class ProfileService {
   }
 
   Future<ProfileDto> _update(ProfileEdit edit, Object session) async {
+    // Named by the window: refused, with nothing saved, unless that account
+    // is the one in use.
+    if (edit.accountId case final accountId?) {
+      _stillIn(session, _apiFor(accountId));
+    }
     final m = await _metadata();
     final clear = edit.clear.toSet();
     for (final field in clear) {
@@ -636,12 +641,19 @@ final class ProfileService {
     return _oneAtATime(() async {
       final api = _apiFor(edit.accountId);
       _stillIn(session, api);
+      List<OpenWebUiUserVariable> rows(List<UserVariableDto> dtos) => [
+        for (final row in dtos) OpenWebUiUserVariable(row.name, row.value),
+      ];
       final Map<String, String> payload;
       try {
-        payload = openWebUiUserVariablesPayload([
-          for (final row in edit.variables)
-            OpenWebUiUserVariable(row.name, row.value),
-        ]);
+        payload = openWebUiUserVariablesPayload(rows(edit.variables));
+        if (edit.saved case final saved?
+            when openWebUiUserVariablesUnchanged(
+              rows(edit.variables),
+              rows(saved),
+            )) {
+          return const OkResult(ok: true);
+        }
       } on OpenWebUiUserVariablesProblem catch (problem) {
         throw RpcError(
           code: ConduitErrorCodes.invalidParams,
@@ -655,8 +667,12 @@ final class ProfileService {
       try {
         await api.updateUserVariables(payload);
       } on OpenWebUiAccountSecurityException catch (error) {
+        // Another account in charge by now hears nothing of this one's
+        // outcome, and its window saves nothing after it.
+        _stillIn(session, api);
         throw await _accountError(error.failure, api);
       }
+      _stillIn(session, api);
       return const OkResult(ok: true);
     });
   }

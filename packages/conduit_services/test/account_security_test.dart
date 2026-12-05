@@ -326,6 +326,85 @@ void main() {
       check(owui.asked).deepEquals(['POST $update']);
     });
 
+    test('another account taking charge while a save waits for its answer: '
+        'the save is refused, and the details are not saved for it', () async {
+      final blakeServer = _Owui();
+      final blake = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'account-blake',
+          name: 'Cove',
+          url: 'https://cove.example.test',
+        ),
+        workerManager: WorkerManager(),
+      );
+      blake.dio.httpClientAdapter = blakeServer;
+      blake.updateAuthToken('blake-token');
+      void blakeTakesCharge() {
+        api = blake;
+        container.invalidate(apiServiceProvider);
+        switchAccount();
+      }
+
+      for (final status in [200, 503]) {
+        api = ApiService(serverConfig: _server, workerManager: WorkerManager())
+          ..dio.httpClientAdapter = owui
+          ..updateAuthToken('session-token');
+        epoch = Object();
+        container
+          ..invalidate(apiServiceProvider)
+          ..invalidate(openWebUiAuthSessionEpochProvider);
+        final held = owui.hold('POST', update, status, {'variables': {}});
+        final saving = profile.updateVariables(edit([('team', 'x')]));
+        await held.arrived;
+        blakeTakesCharge();
+        held.release();
+        await refused(saving, ConduitErrorCodes.sessionExpired);
+        // The window's details save after it names the account it was for.
+        await refused(
+          profile.update(
+            const ProfileEdit(accountId: 'account-robin', name: 'Robin Q'),
+          ),
+          ConduitErrorCodes.sessionExpired,
+        );
+        check(blakeServer.asked).isEmpty();
+      }
+    });
+
+    test('rows that save the set already read are not sent; a value without '
+        'a name is still named', () async {
+      const saved = [UserVariableDto(name: 'team', value: 'one')];
+      owui.asked.clear();
+      final same = UserVariablesEdit(
+        accountId: 'account-robin',
+        variables: const [
+          UserVariableDto(name: ' team ', value: 'one'),
+          UserVariableDto(name: ''),
+        ],
+        saved: saved,
+      );
+      check((await profile.updateVariables(same)).ok).isTrue();
+      check(owui.asked).isEmpty();
+      await check(
+        profile.updateVariables(
+          same.copyWith(
+            variables: const [
+              UserVariableDto(name: 'team', value: 'one'),
+              UserVariableDto(name: '', value: 'a value'),
+            ],
+          ),
+        ),
+      ).throws<RpcError>(
+        (e) => e.has((e) => e.args['reason'], 'reason').equals('name'),
+      );
+      owui.answer('POST', update, 200, {});
+      await profile.updateVariables(
+        same.copyWith(
+          variables: const [UserVariableDto(name: 'team', value: 'two')],
+        ),
+      );
+      check(owui.asked).deepEquals(['POST $update']);
+    });
+
     test('no value reaches a log or an error', () async {
       final errors = <String>[];
       final outcomes = <String>[];

@@ -2193,7 +2193,7 @@
   "desktopUserVariableValue": "Variablenwert",
   "desktopRemoveUserVariable": "Variable entfernen",
   "desktopUserVariableNameRequired": "Gib dieser Variable einen Namen oder entferne sie.",
-  "desktopUserVariableNameInvalid": "„{name}“ kann nicht als Name verwendet werden. Verwende Kleinbuchstaben, Ziffern und Unterstriche, beginnend mit einem Buchstaben.",
+  "desktopUserVariableNameInvalid": "„{name}“ kann nicht als Name verwendet werden. Verwende die Buchstaben a bis z, Ziffern und Unterstriche, beginnend mit einem Buchstaben.",
   "desktopUserVariableNameDuplicate": "Es gibt bereits eine Variable namens „{name}“.",
   "desktopUserVariableValueTooLong": "Der Wert von „{name}“ ist länger als 20.000 Zeichen.",
   "desktopUserVariablesTooLarge": "Diese Variablen sind zusammen zu lang. Kürze oder entferne einige.",

@@ -27,7 +27,7 @@ use gpui_kit::{
     WeakEntity, Window, div, px,
 };
 
-use crate::l10n::L10n;
+use crate::l10n::{ActiveL10n as _, L10n};
 use crate::views::forms;
 
 use super::profile::{ProfilePane, Target};
@@ -116,10 +116,16 @@ impl ProfilePane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> VariableRow {
-        // The fields are labelled; no placeholders restating the labels.
-        let name_input = forms::input("", false, window, cx);
+        // No visible labels: each field's name is its placeholder while it
+        // is empty.
+        let l10n = cx.l10n().clone();
+        let name_input = forms::input(l10n.desktop_user_variable_name(), false, window, cx);
         name_input.update(cx, |s, cx| s.set_value(name.to_string(), window, cx));
-        let value_input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 6));
+        let value_input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(1, 6)
+                .placeholder(l10n.desktop_user_variable_value())
+        });
         value_input.update(cx, |s, cx| s.set_value(value.to_string(), window, cx));
         VariableRow {
             name: name_input,
@@ -253,6 +259,15 @@ impl ProfilePane {
                         value: value.clone(),
                     })
                     .collect(),
+                // The daemon sends nothing when the rows save this same set.
+                saved: self.variables.kept.as_ref().map(|kept| {
+                    kept.iter()
+                        .map(|(name, value)| UserVariableDto {
+                            name: name.clone(),
+                            value: value.clone(),
+                        })
+                        .collect()
+                }),
             });
         self.busy = true;
         self.details_note = None;
@@ -299,6 +314,21 @@ impl ProfilePane {
             },
         )
         .detach();
+    }
+
+    /// Whether the not-known notice shows: only while the rows are what was
+    /// read back after that save ("This shows what the server has now.").
+    pub fn shows_outcome_unknown(&self, cx: &App) -> bool {
+        let v = &self.variables;
+        v.unknown && !v.busy && v.kept.as_ref() == Some(&self.typed_variables(cx))
+    }
+
+    /// The first edit after a not-known save's read-back ends its notice.
+    pub(super) fn settle_outcome_notice(&mut self, cx: &App) {
+        let v = &self.variables;
+        if v.unknown && !v.busy && !v.load_failed && !self.shows_outcome_unknown(cx) {
+            self.variables.unknown = false;
+        }
     }
 
     fn show_variable_problem(
@@ -383,7 +413,7 @@ impl ProfilePane {
         if v.unknown && v.busy {
             return block.into_any_element();
         }
-        if v.unknown {
+        if self.shows_outcome_unknown(cx) {
             block = block.child(forms::form_note(
                 l10n.desktop_account_change_outcome_unknown(),
                 false,
@@ -410,8 +440,25 @@ impl ProfilePane {
                 .gap(px(6.))
                 .child(
                     field_frame(false, h, cx)
+                        .relative()
                         .flex_none()
                         .w(px(forms::LABEL_COLUMN + 24.))
+                        .when(row.name.read(cx).value().is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .absolute()
+                                    .top_0()
+                                    .bottom_0()
+                                    .left(px(10.))
+                                    .right(px(10.))
+                                    .flex()
+                                    .items_center()
+                                    .overflow_hidden()
+                                    .text_size(px(t.metrics.control))
+                                    .text_color(t.roles.text_faint)
+                                    .child(div().truncate().child(name_label.clone())),
+                            )
+                        })
                         .child(
                             div().flex_1().min_w_0().child(
                                 bare_input(&row.name, name_label.clone(), t.metrics.control)
@@ -606,6 +653,22 @@ mod tests {
                 ("", ""),
             ])]
         );
+        let edit: UserVariablesEdit =
+            serde_json::from_value(daemon.calls::<methods::ProfileVariablesUpdate>()[0].clone())
+                .unwrap();
+        let saved: Vec<(String, String)> = edit
+            .saved
+            .expect("the rows last read went with the save")
+            .into_iter()
+            .map(|v| (v.name, v.value))
+            .collect();
+        assert_eq!(
+            saved,
+            rows(&[("team_name", "Lighthouse"), ("tone", "Brief.\nNo emoji.")])
+        );
+        for details in daemon.calls::<methods::ProfileUpdate>() {
+            assert_eq!(details["accountId"], "a", "the details named no account");
+        }
         let log = daemon.log();
         let update = log.iter().rposition(|m| *m == "profile.variables.update");
         let details = log.iter().rposition(|m| *m == "profile.update");
@@ -727,8 +790,19 @@ mod tests {
         vcx.run_until_parked();
         view.read_with(vcx, |p, cx| {
             assert!(!p.variables.load_failed);
-            assert!(p.variables.unknown, "the not-known note went with the read");
+            assert!(
+                p.shows_outcome_unknown(cx),
+                "the not-known note went with the read"
+            );
             assert_eq!(p.typed_variables(cx), rows(&[("team", "one")]));
+        });
+        // Edited, the rows are no longer what the server has: the note goes.
+        set_row(&view, 0, "team", "three", vcx);
+        view.read_with(vcx, |p, cx| {
+            assert!(
+                !p.shows_outcome_unknown(cx),
+                "the note says edited rows are what the server has"
+            );
         });
         assert_eq!(sent_rows(&daemon).len(), 1, "the save was sent again");
     }

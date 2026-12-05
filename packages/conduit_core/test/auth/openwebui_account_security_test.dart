@@ -181,7 +181,25 @@ void main() {
         OpenWebUiUserVariable('alpha', 'first\nletter'),
       ]);
 
-      for (final body in <Object>['<html>proxy</html>', {}, true]) {
+      // An entry that is not text fails the whole read: the next save
+      // replaces the set, and would erase what was never shown.
+      for (final body in <Object>[
+        '<html>proxy</html>',
+        {},
+        true,
+        {
+          'variables': {'shown': 'text', 'hidden': null},
+        },
+        {
+          'variables': {'shown': 'text', 'hidden': 7},
+        },
+        {
+          'variables': {
+            'shown': 'text',
+            'hidden': ['a'],
+          },
+        },
+      ]) {
         server.answer('GET', variablesPath, 200, body);
         await check(api.getUserVariables())
             .throws<OpenWebUiAccountSecurityException>(
@@ -322,6 +340,60 @@ void main() {
         OpenWebUiUserVariablesProblemKind.tooLarge,
         null,
       );
+    });
+
+    test('the line separators orjson escapes count as six characters', () {
+      // Open WebUI measures with orjson by default (`ENABLE_ORJSON`):
+      // compact, with U+2028, U+2029 and U+0085 written as `\u2028`.
+      // {"a":"…"} is 8 characters around the value.
+      check(problem([('a', '\u2028' * 16000)])).isNull();
+      fails(
+        [('a', '\u2028' * 17000)],
+        OpenWebUiUserVariablesProblemKind.tooLarge,
+        null,
+      );
+      fails(
+        [('a', '\u0085' * 8000), ('b', '\u2029' * 9000)],
+        OpenWebUiUserVariablesProblemKind.tooLarge,
+        null,
+      );
+      // Other characters beyond ASCII go as they are: one each.
+      List<(String, String)> filling(String c) => [
+        for (var i = 0; i < 4; i++) ('v$i', c * 20000),
+        ('v4', c * 19950),
+      ];
+      check(problem(filling('é'))).isNull();
+    });
+
+    test('rows that save the set already saved change nothing', () {
+      List<OpenWebUiUserVariable> vars(List<(String, String)> rows) => [
+        for (final (n, v) in rows) OpenWebUiUserVariable(n, v),
+      ];
+      final saved = vars([('team', 'one'), ('city', 'Oslo')]);
+      check(
+        openWebUiUserVariablesUnchanged(
+          vars([(' team ', 'one'), ('', ''), ('city', 'Oslo')]),
+          saved,
+        ),
+      ).isTrue();
+      for (final rows in [
+        [('team', 'two'), ('city', 'Oslo')],
+        [('city', 'Oslo'), ('team', 'one')],
+        [('team', 'one')],
+        [('team', 'one'), ('city', 'Oslo'), ('zone', '')],
+      ]) {
+        check(
+          because: '$rows',
+          openWebUiUserVariablesUnchanged(vars(rows), saved),
+        ).isFalse();
+      }
+      // A value without a name is still a row at fault, named.
+      check(
+        () => openWebUiUserVariablesUnchanged(
+          vars([('team', 'one'), ('', 'a value')]),
+          saved,
+        ),
+      ).throws<OpenWebUiUserVariablesProblem>();
     });
 
     test('a problem says nothing of the values', () {

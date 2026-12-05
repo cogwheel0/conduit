@@ -411,7 +411,8 @@ mixin _AuthApi on _ApiServiceBase {
   // values are never logged: only the request and its status.
 
   /// The account's user variables, in the server's order. An answer this
-  /// app cannot read is a failed read, never "none".
+  /// app cannot read, or with an entry that is not text, is a failed read,
+  /// never "none" or fewer: a save replaces the whole set.
   Future<List<OpenWebUiUserVariable>> getUserVariables() async {
     try {
       final response = await _dio.get('/api/v1/users/user/variables');
@@ -425,7 +426,11 @@ mixin _AuthApi on _ApiServiceBase {
       return [
         for (final MapEntry(:key, :value) in variables.entries)
           if (key is String && value is String)
-            OpenWebUiUserVariable(key, value),
+            OpenWebUiUserVariable(key, value)
+          else
+            throw const OpenWebUiAccountSecurityException(
+              OpenWebUiAccountSecurityFailure.failed,
+            ),
       ];
     } on DioException catch (e) {
       throw _userVariablesError('get', e, changes: false);

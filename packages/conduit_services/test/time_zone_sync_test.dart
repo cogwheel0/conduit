@@ -57,11 +57,16 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    void changed() => container
-      ..invalidate(apiServiceProvider)
-      ..invalidate(isAuthenticatedProvider2)
-      ..invalidate(authTokenProvider3)
-      ..invalidate(currentUserProvider2);
+    // A change of account or session, flushed as the app's next read of the
+    // session would flush it.
+    void changed() {
+      container
+        ..invalidate(apiServiceProvider)
+        ..invalidate(isAuthenticatedProvider2)
+        ..invalidate(authTokenProvider3)
+        ..invalidate(currentUserProvider2)
+        ..read(openWebUiAuthSessionEpochProvider);
+    }
 
     final system = SystemService(
       paths: testDaemonPaths,
@@ -89,10 +94,15 @@ void main() {
     await window('Asia/Kolkata');
     check(await sent).equals('Asia/Kolkata');
 
-    // Another window with the same zone sends nothing; a sign-in does.
+    // Another window with the same zone sends nothing. Signing out and in
+    // again sends it, even with the same token (an API key signs in as
+    // itself).
+    await window('Asia/Kolkata');
+    signedIn = false;
+    changed();
     await window('Asia/Kolkata');
     sent = robinServer.next();
-    token = 'token-2';
+    signedIn = true;
     changed();
     check(await sent).equals('Asia/Kolkata');
 
@@ -105,14 +115,17 @@ void main() {
     check(await toBlake).equals('Asia/Kolkata');
 
     // Back to the first account, still in the session it was told in:
-    // nothing again, until the zone changes.
+    // nothing again, until the zone changes; each change is sent, a return
+    // to an earlier zone too.
     api = robin;
-    token = 'token-2';
+    token = 'token-1';
     user = const User(id: 'u1', username: 'robin', email: '', role: 'user');
     changed();
-    sent = robinServer.next();
-    await window('Europe/Lisbon');
-    check(await sent).equals('Europe/Lisbon');
+    for (final zone in ['Europe/Paris', 'Europe/Lisbon', 'Europe/Paris']) {
+      sent = robinServer.next();
+      await window(zone);
+      check(await sent).equals(zone);
+    }
 
     // Signed out: nothing, whatever the zone; the next sign-in sends it.
     signedIn = false;
@@ -120,14 +133,15 @@ void main() {
     await window('Atlantic/Azores');
     sent = robinServer.next();
     signedIn = true;
-    token = 'token-4';
     changed();
     check(await sent).equals('Atlantic/Azores');
 
     check(robinServer.zones).deepEquals([
       'Asia/Kolkata',
       'Asia/Kolkata',
+      'Europe/Paris',
       'Europe/Lisbon',
+      'Europe/Paris',
       'Atlantic/Azores',
     ]);
     check(blakeServer.zones).deepEquals(['Asia/Kolkata']);

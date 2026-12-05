@@ -3427,6 +3427,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     passwordChangeAllowed: false,
   ),
   'profileEdit': const ProfileEdit(
+    accountId: 'account-1',
     name: 'Ada Example',
     gender: 'female',
     clear: <String>['bio'],
@@ -3461,6 +3462,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'userVariablesEdit': const UserVariablesEdit(
     accountId: 'account-1',
     variables: [UserVariableDto(name: 'city', value: 'Reykjavik')],
+    saved: [UserVariableDto(name: 'city', value: 'Oslo')],
   ),
   'memoryDto': const MemoryDto(
     id: 'm1',

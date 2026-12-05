@@ -2193,7 +2193,7 @@
   "desktopUserVariableValue": "Hodnota proměnné",
   "desktopRemoveUserVariable": "Odstranit proměnnou",
   "desktopUserVariableNameRequired": "Pojmenujte tuto proměnnou, nebo ji odstraňte.",
-  "desktopUserVariableNameInvalid": "„{name}“ nelze použít jako název. Použijte malá písmena, číslice a podtržítka a začněte písmenem.",
+  "desktopUserVariableNameInvalid": "„{name}“ nelze použít jako název. Použijte písmena a až z, číslice a podtržítka a začněte písmenem.",
   "desktopUserVariableNameDuplicate": "Proměnná s názvem „{name}“ už existuje.",
   "desktopUserVariableValueTooLong": "Hodnota „{name}“ je delší než 20 000 znaků.",
   "desktopUserVariablesTooLarge": "Tyto proměnné jsou dohromady příliš dlouhé. Některé zkraťte nebo odstraňte.",

@@ -2193,7 +2193,7 @@
   "desktopUserVariableValue": "Значение переменной",
   "desktopRemoveUserVariable": "Удалить переменную",
   "desktopUserVariableNameRequired": "Укажите имя переменной или удалите её.",
-  "desktopUserVariableNameInvalid": "«{name}» нельзя использовать как имя. Используйте строчные латинские буквы, цифры и подчёркивания, начиная с буквы.",
+  "desktopUserVariableNameInvalid": "«{name}» нельзя использовать как имя. Используйте буквы от a до z, цифры и подчёркивания, начиная с буквы.",
   "desktopUserVariableNameDuplicate": "Переменная с именем «{name}» уже есть.",
   "desktopUserVariableValueTooLong": "Значение «{name}» длиннее 20 000 символов.",
   "desktopUserVariablesTooLarge": "Эти переменные вместе слишком длинные. Сократите или удалите некоторые.",

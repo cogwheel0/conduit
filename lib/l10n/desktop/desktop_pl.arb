@@ -2193,7 +2193,7 @@
   "desktopUserVariableValue": "Wartość zmiennej",
   "desktopRemoveUserVariable": "Usuń zmienną",
   "desktopUserVariableNameRequired": "Nadaj nazwę tej zmiennej lub ją usuń.",
-  "desktopUserVariableNameInvalid": "„{name}” nie może być nazwą. Użyj małych liter, cyfr i podkreśleń, zaczynając od litery.",
+  "desktopUserVariableNameInvalid": "„{name}” nie może być nazwą. Użyj liter od a do z, cyfr i podkreśleń, zaczynając od litery.",
   "desktopUserVariableNameDuplicate": "Zmienna o nazwie „{name}” już istnieje.",
   "desktopUserVariableValueTooLong": "Wartość „{name}” ma ponad 20 000 znaków.",
   "desktopUserVariablesTooLarge": "Te zmienne są razem zbyt długie. Skróć lub usuń niektóre z nich.",

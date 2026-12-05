@@ -2193,7 +2193,7 @@
   "desktopUserVariableValue": "Hodnota premennej",
   "desktopRemoveUserVariable": "Odstrániť premennú",
   "desktopUserVariableNameRequired": "Pomenujte túto premennú alebo ju odstráňte.",
-  "desktopUserVariableNameInvalid": "„{name}“ nemožno použiť ako názov. Použite malé písmená, číslice a podčiarkovníky a začnite písmenom.",
+  "desktopUserVariableNameInvalid": "„{name}“ nemožno použiť ako názov. Použite písmená a až z, číslice a podčiarkovníky a začnite písmenom.",
   "desktopUserVariableNameDuplicate": "Premenná s názvom „{name}“ už existuje.",
   "desktopUserVariableValueTooLong": "Hodnota „{name}“ je dlhšia ako 20 000 znakov.",
   "desktopUserVariablesTooLarge": "Tieto premenné sú spolu príliš dlhé. Niektoré skráťte alebo odstráňte.",

@@ -29634,6 +29634,10 @@ public struct ProfileDto: Codable, Equatable, Sendable {
 /// the ones to empty (`bio`, `gender`, `dateOfBirth`). The name may not be
 /// empty.
 public struct ProfileEdit: Codable, Equatable, Sendable {
+  /// The account the edit was asked for: when given, refused
+  /// (`auth.sessionExpired`), with nothing saved, unless it is the one in
+  /// use.
+  public var accountId: String?
   public var name: String?
   public var bio: String?
   public var gender: String?
@@ -29641,12 +29645,14 @@ public struct ProfileEdit: Codable, Equatable, Sendable {
   public var clear: [String]
 
   public init(
+    accountId: String? = nil,
     name: String? = nil,
     bio: String? = nil,
     gender: String? = nil,
     dateOfBirth: String? = nil,
     clear: [String] = []
   ) {
+    self.accountId = accountId
     self.name = name
     self.bio = bio
     self.gender = gender
@@ -29655,6 +29661,7 @@ public struct ProfileEdit: Codable, Equatable, Sendable {
   }
 
   private enum CodingKeys: String, CodingKey {
+    case accountId
     case name
     case bio
     case gender
@@ -29664,6 +29671,7 @@ public struct ProfileEdit: Codable, Equatable, Sendable {
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
     self.name = try container.decodeIfPresent(String.self, forKey: .name)
     self.bio = try container.decodeIfPresent(String.self, forKey: .bio)
     self.gender = try container.decodeIfPresent(String.self, forKey: .gender)
@@ -29673,6 +29681,7 @@ public struct ProfileEdit: Codable, Equatable, Sendable {
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.accountId, forKey: .accountId)
     try container.encodeIfPresent(self.name, forKey: .name)
     try container.encodeIfPresent(self.bio, forKey: .bio)
     try container.encodeIfPresent(self.gender, forKey: .gender)
@@ -29996,30 +30005,39 @@ public struct UserVariablesDto: Codable, Equatable, Sendable {
 public struct UserVariablesEdit: Codable, Equatable, Sendable {
   public var accountId: String
   public var variables: [UserVariableDto]
+  /// The variables as the window last read them. When the rows save the
+  /// same set, nothing is sent: a save that changes nothing never puts
+  /// back an older set over a newer one.
+  public var saved: [UserVariableDto]?
 
   public init(
     accountId: String,
-    variables: [UserVariableDto] = []
+    variables: [UserVariableDto] = [],
+    saved: [UserVariableDto]? = nil
   ) {
     self.accountId = accountId
     self.variables = variables
+    self.saved = saved
   }
 
   private enum CodingKeys: String, CodingKey {
     case accountId
     case variables
+    case saved
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.accountId = try container.decode(String.self, forKey: .accountId)
     self.variables = try container.decodeIfPresent([UserVariableDto].self, forKey: .variables) ?? []
+    self.saved = try container.decodeIfPresent([UserVariableDto].self, forKey: .saved)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.accountId, forKey: .accountId)
     try container.encode(self.variables, forKey: .variables)
+    try container.encodeIfPresent(self.saved, forKey: .saved)
   }
 }
 
