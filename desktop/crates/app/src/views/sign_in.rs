@@ -655,6 +655,16 @@ pub fn server_chip(stores: &Stores, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// The daemon's word for why the last session ended (`AuthSnapshot.notice`),
+/// as the sign-in page says it; a code this build doesn't know shows nothing.
+fn session_notice(stores: &Stores, cx: &App) -> Option<String> {
+    let notice = stores.session.read(cx).auth.as_ref()?.notice.clone()?;
+    match notice.as_str() {
+        "twoStepCodesNotShown" => Some(cx.l10n().desktop_two_step_codes_not_shown()),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod scope_tests {
     use gpui_kit::TestAppContext;
@@ -749,15 +759,5 @@ mod scope_tests {
             stores.session.read_with(vcx, |s, _| s.auth.is_none()),
             "A's answer was adopted for B"
         );
-    }
-}
-
-/// The daemon's word for why the last session ended (`AuthSnapshot.notice`),
-/// as the sign-in page says it; a code this build doesn't know shows nothing.
-fn session_notice(stores: &Stores, cx: &App) -> Option<String> {
-    let notice = stores.session.read(cx).auth.as_ref()?.notice.clone()?;
-    match notice.as_str() {
-        "twoStepCodesNotShown" => Some(cx.l10n().desktop_two_step_codes_not_shown()),
-        _ => None,
     }
 }
