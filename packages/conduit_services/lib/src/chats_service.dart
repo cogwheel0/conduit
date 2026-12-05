@@ -76,6 +76,7 @@ import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:conduit_core/sync/primary_sync_provider.dart';
+import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart'
     show libreChatFileBaseUrlProvider;
@@ -514,24 +515,16 @@ final class ChatsService {
 
   Future<void> _pullForList() async {
     try {
-      await _pull('chats.list');
+      final result = await _pull('chats.list');
       // A pull that failed, with the server out of reach, does not hold
       // back the next one. The daemon has no trigger of its own for "the
       // server is back", so the window's next list after that is what
       // catches up. Without the floor it had to wait 30 s after the failed
       // pull at launch. A failed pull changes nothing and announces nothing,
       // so this cannot loop.
-      if (_lastPullFailed()) _lastRefresh = null;
+      if (result?.success == false) _lastRefresh = null;
     } finally {
       _refreshing = false;
-    }
-  }
-
-  bool _lastPullFailed() {
-    try {
-      return _container.read(syncEngineProvider).lastError != null;
-    } on Object {
-      return false;
     }
   }
 
@@ -563,13 +556,16 @@ final class ChatsService {
   /// `requestPull` returns null when the engine is inert -- no database, no
   /// server, reviewer mode -- and that is a legitimate state, not an error:
   /// the local list is then simply what there is.
-  Future<void> _pull(String reason) async {
+  Future<PullResult?> _pull(String reason) async {
     try {
       // The account that owns the chats: Open WebUI's engine, or the
       // LibreChat account's.
-      await _container.read(primarySyncProvider).requestPull(reason: reason);
+      return await _container
+          .read(primarySyncProvider)
+          .requestPull(reason: reason);
     } on Object catch (error) {
       DebugLogger.error('pull-failed', scope: 'daemon/chats', error: error);
+      return null;
     }
   }
 

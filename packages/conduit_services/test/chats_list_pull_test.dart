@@ -53,8 +53,12 @@ final class _Engine extends SyncEngine {
   Future<PullResult?> requestPull({required String reason}) async {
     pulls++;
     state = SyncStatus(lastError: reachable ? null : 'pull failed');
-    return null;
+    return PullResult(success: reachable, watermarkAdvanced: reachable);
   }
+
+  /// Leaves the engine's last cycle failed, as one of Open WebUI's own
+  /// pulls with its server out of reach does.
+  void failed() => state = const SyncStatus(lastError: 'pull failed');
 
   @override
   Future<Conversation?> pullChatNow(String chatId) async {
@@ -98,10 +102,13 @@ final class _Sync implements PrimarySync {
   final pulls = <String>[];
   var reconciles = 0;
 
+  /// What each pull reports.
+  PullResult? result;
+
   @override
   Future<PullResult?> requestPull({required String reason}) async {
     pulls.add(reason);
-    return null;
+    return result;
   }
 
   @override
@@ -189,6 +196,60 @@ void main() {
     now = now.add(const Duration(seconds: 5));
     await list();
     expect(engine.pulls, 2);
+  });
+
+  group('with LibreChat in charge', () {
+    late _Sync sync;
+    late ProviderContainer scoped;
+    late ChatsService service;
+
+    setUp(() {
+      sync = _Sync();
+      scoped = ProviderContainer(
+        overrides: [
+          syncEngineProvider.overrideWith(() => engine),
+          primarySyncProvider.overrideWithValue(sync),
+          conversationsProvider.overrideWith(_Conversations.new),
+          foldersProvider.overrideWith(_Folders.new),
+          currentUserProvider2.overrideWithValue(null),
+        ],
+      );
+      addTearDown(scoped.dispose);
+      service = ChatsService(scoped, now: () => now);
+    });
+
+    Future<void> listLibreChat() async {
+      await service.list();
+      await Future<void>.delayed(Duration.zero);
+    }
+
+    test('a list after its failed pull pulls again, whatever Open WebUI\'s '
+        'last pull did', () async {
+      engine.reachable = true;
+      sync.result = const PullResult(success: false, watermarkAdvanced: false);
+      await listLibreChat();
+
+      sync.result = const PullResult(success: true, watermarkAdvanced: true);
+      now = now.add(const Duration(seconds: 5));
+      await listLibreChat();
+      expect(sync.pulls, ['chats.list', 'chats.list']);
+
+      now = now.add(const Duration(seconds: 5));
+      await listLibreChat();
+      expect(sync.pulls, hasLength(2));
+    });
+
+    test('a list soon after its successful pull does not pull again, though '
+        'Open WebUI\'s last pull failed', () async {
+      scoped.read(syncEngineProvider);
+      engine.failed();
+      sync.result = const PullResult(success: true, watermarkAdvanced: true);
+      await listLibreChat();
+
+      now = now.add(const Duration(seconds: 5));
+      await listLibreChat();
+      expect(sync.pulls, ['chats.list']);
+    });
   });
 
   group('chats.refresh', () {
