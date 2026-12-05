@@ -54,10 +54,20 @@ const int _maxMultilineCodeSpanCandidates = 4096;
 /// and multi-line code spans only where `package:markdown` confirms them, and
 /// single-line code spans and autolinks by pattern. Like the builder, it does
 /// not look inside list items or blockquotes for fences.
-List<SourceRange> findVerbatimMarkdownRanges(String markdown) {
+///
+/// Without [parse], `package:markdown` does not run, which is far cheaper:
+/// indented code and multi-line code spans are then left out.
+List<SourceRange> findVerbatimMarkdownRanges(
+  String markdown, {
+  bool parse = true,
+}) {
   final lines = markdown.split('\n');
-  final multilineSpans = _parserConfirmedMultilineCodeSpans(markdown);
-  final indentedLines = _parserConfirmedIndentedCodeLines(markdown);
+  final multilineSpans = parse
+      ? _parserConfirmedMultilineCodeSpans(markdown)
+      : const <SourceRange>[];
+  final indentedLines = parse
+      ? _parserConfirmedIndentedCodeLines(markdown)
+      : const <int>{};
   final ranges = <SourceRange>[...multilineSpans];
 
   String? openFenceChar;
