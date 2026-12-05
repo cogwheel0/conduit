@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:conduit_core/models/socket_transport_availability.dart';
@@ -14,11 +15,11 @@ import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
-import 'package:conduit_services/conduit_services.dart';
+import 'package:conduitd/conduitd.dart';
 import 'package:test/test.dart';
 
-import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
+import 'support/null_sink.dart';
 
 /// Live updates (the Open WebUI socket) across a network outage, against a
 /// fake Open WebUI that, as 0.13.4 does by default, serves its socket over
@@ -26,6 +27,10 @@ import 'support/fake_owui_auth_server.dart';
 /// server drops each connection unanswered, as a proxy or a forwarder in
 /// front of it does while its way to the server is down.
 void main() {
+  // Daemon bootstrap is slower than the mobile service harness this test was
+  // written on; each case waits on live socket edges.
+  const fileTimeout = Timeout(Duration(minutes: 2));
+
   late CoreRuntime runtime;
   late FakeOwuiAuthServer owui;
   late EventBus events;
@@ -36,7 +41,15 @@ void main() {
   setUp(() async {
     final temporary = Directory.systemTemp.createTempSync('live-updates');
     addTearDown(() => temporary.deleteSync(recursive: true));
-    runtime = await startTestCore(temporary);
+    runtime = await CoreRuntime.start(
+      config: BootstrapConfig(
+        sessionToken: 'a' * 43,
+        masterKey: base64.encode(List<int>.generate(32, (i) => i)),
+        userDataDir: temporary.path,
+      ),
+      directories: DaemonDirectories.create(temporary.path),
+      log: DaemonLog(level: 'error', sink: NullSink()),
+    );
     addTearDown(runtime.dispose);
     owui =
         await FakeOwuiAuthServer.start(
@@ -130,9 +143,11 @@ void main() {
     return failed.future;
   }
 
-  test('a websocket-only server is never asked for a polling handshake: '
-      'not while the way to it drops connections, nor once the network is '
-      'back', () async {
+  test(
+    'a websocket-only server is never asked for a polling handshake: '
+    'not while the way to it drops connections, nor once the network is '
+    'back',
+    () async {
     await liveUpdates(connected: true);
     final connected = runtime.container.read(socketServiceProvider);
     // A first sign-in has no config stored: it arrives once the socket is
@@ -161,10 +176,14 @@ void main() {
     await liveUpdates(connected: true);
     expect((await retry).connected, isTrue);
     expect(chats.socketHandshakes, isNot(contains('polling')));
-  });
+    },
+    timeout: fileTimeout,
+  );
 
-  test('live updates the network report ended come back once the network '
-      'is, after a try that met the server still out of reach', () async {
+  test(
+    'live updates the network report ended come back once the network '
+    'is, after a try that met the server still out of reach',
+    () async {
     await liveUpdates(connected: true);
     await serverPolicyRead();
     final chats = owui.chats;
@@ -186,10 +205,14 @@ void main() {
     expect(health.connected, isTrue);
     expect(health.transport, 'websocket');
     expect(chats.socketHandshakes, isNot(contains('polling')));
-  });
+    },
+    timeout: fileTimeout,
+  );
 
-  test('an account signed out of is not reconnected when the network comes '
-      'back', () async {
+  test(
+    'an account signed out of is not reconnected when the network comes '
+    'back',
+    () async {
     await liveUpdates(connected: true);
     final signedOut = runtime.container.read(socketServiceProvider)!;
 
@@ -201,10 +224,14 @@ void main() {
     expect(runtime.container.read(socketServiceProvider), isNull);
     expect(signedOut.socket, isNull);
     expect(signedOut.isConnected, isFalse);
-  });
+    },
+    timeout: fileTimeout,
+  );
 
-  test('an account switched away from is not reconnected when the network '
-      'comes back; the one in use is', () async {
+  test(
+    'an account switched away from is not reconnected when the network '
+    'comes back; the one in use is',
+    () async {
     await liveUpdates(connected: true);
     final ada = runtime.container.read(socketServiceProvider)!;
 
@@ -229,7 +256,9 @@ void main() {
     expect(bob.authToken, isNot(ada.authToken));
     expect(ada.socket, isNull);
     expect(ada.isConnected, isFalse);
-  });
+    },
+    timeout: fileTimeout,
+  );
 }
 
 /// The socket service that replaces [previous] in [runtime].
