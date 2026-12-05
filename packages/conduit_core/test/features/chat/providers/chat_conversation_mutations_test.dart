@@ -1546,6 +1546,50 @@ void main() {
       expect((await store.chatsDao.getChat('chat-s'))!.lastReadAt, 200);
     });
 
+    test('a read stays listed when a Mark as Unread after it is refused, '
+        'while the list next shows rows read before both', () async {
+      final list = _HeldChatList();
+      final store = AppDatabase(NativeDatabase.memory().interceptWith(list));
+      addTearDown(store.close);
+      await store.chatsDao.upsertServerChat(
+        rows: _rows('chat-s', title: 'Server', updatedAt: 100),
+      );
+      await store.chatsDao.setLastReadAt('chat-s', 200);
+      final api = _MutationApi()..failure = Exception('refused');
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(api),
+        storageOverrides: openWebUiStorageOpenOverrides(database: store),
+      );
+      await container.read(conversationsProvider.future);
+      final chat = _openWebUiScoped('chat-s');
+      await listShows(
+        container,
+        (_) => listedReadSeconds(container, chat) == 200,
+      );
+      final listHeld = list.hold = Completer<void>();
+      addTearDown(() => listHeld.isCompleted ? null : listHeld.complete());
+
+      expect(
+        await markConversationRead(
+          container,
+          chat,
+          readAt: DateTime.fromMillisecondsSinceEpoch(300 * 1000),
+        ),
+        isTrue,
+      );
+      await expectLater(
+        markConversationUnread(container, chat),
+        throwsA(isA<Exception>()),
+      );
+      expect((await store.chatsDao.getChat('chat-s'))!.lastReadAt, 300);
+      // An on-device chat changes: the list shows both stores again, the
+      // account's rows as last read, before the read.
+      await seedDirect('chat-d', title: 'On this device');
+      await listShows(container, (list) => list.any((c) => c.id == 'chat-d'));
+      expect(listedReadSeconds(container, chat), 300);
+    });
+
     test('a refused request restores the earlier read time', () async {
       final api = _MutationApi()..failure = Exception('offline');
       final container = await readServerChat(api);

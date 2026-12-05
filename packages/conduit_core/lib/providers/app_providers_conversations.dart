@@ -770,8 +770,12 @@ class Conversations extends _$Conversations {
     final db = _readDatabase(listed, identity);
     _OwnReadState? own;
     if (db != null) {
-      own = _ownReadStates[(db, identity.rawId)] = _OwnReadState(id, unread)
-        ..storedAt = db.chatsDao.readStatesStored;
+      final key = (db, identity.rawId);
+      own = _ownReadStates[key] = _OwnReadState(
+        id,
+        unread,
+        before: _ownReadStates[key],
+      )..storedAt = db.chatsDao.readStatesStored;
     }
     _replaceState(
       <Conversation>[...current]..[index] = listed.copyWith(lastReadAt: unread),
@@ -780,13 +784,22 @@ class Conversations extends _$Conversations {
   }
 
   /// A Mark as Unread the server refused, as [showConversationUnread]
-  /// returned it: the read the database has back shows with the list
-  /// stream's next emission, unless the chat was read or marked again since.
+  /// returned it: the read the database has back shows again, unless the
+  /// chat was read or marked again since.
   void forgetConversationUnread(Object? shown) {
     if (shown is! _OwnReadState) return;
     // A read made since may hold it to fall back on ([_OwnReadState.before]).
     shown.failed = true;
-    _ownReadStates.removeWhere((_, own) => identical(own, shown));
+    for (final MapEntry(:key, :value) in [..._ownReadStates.entries]) {
+      if (!identical(value, shown)) continue;
+      // The read it replaced is what the database has back.
+      final standing = shown.standing;
+      if (standing == null) {
+        _ownReadStates.remove(key);
+      } else {
+        _ownReadStates[key] = standing;
+      }
+    }
   }
 
   /// Applies a server-confirmed conversation summary mutation.
@@ -1146,7 +1159,8 @@ final class _OwnReadState {
   /// write runs.
   int? storedAt;
 
-  /// The record this one replaced, kept until this one is stored.
+  /// The record this one replaced, kept until this one can no longer fail:
+  /// a read's until it is stored, a Mark as Unread's for as long as it lasts.
   _OwnReadState? before;
 
   /// Whether this one's write failed.
