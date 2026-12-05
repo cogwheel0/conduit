@@ -25,6 +25,7 @@ final class AccountFeatures {
     this.codeExecution = false,
     this.imageGeneration = false,
     this.webSearch = false,
+    this.adminPanel = false,
     this.workspaceSections = const <WorkspaceSection>[],
   });
 
@@ -73,6 +74,10 @@ final class AccountFeatures {
   /// The server and the account allow web search (any model).
   final bool webSearch;
 
+  /// The account may open the admin panel
+  /// ([openWebUiAdminPanelOfferedProvider]).
+  final bool adminPanel;
+
   /// The workspace sections the account may manage, in the workspace's
   /// order; empty when it may manage none.
   final List<WorkspaceSection> workspaceSections;
@@ -94,6 +99,7 @@ final class AccountFeatures {
       other.codeExecution == codeExecution &&
       other.imageGeneration == imageGeneration &&
       other.webSearch == webSearch &&
+      other.adminPanel == adminPanel &&
       _sameSections(other.workspaceSections, workspaceSections);
 
   @override
@@ -109,6 +115,7 @@ final class AccountFeatures {
     codeExecution,
     imageGeneration,
     webSearch,
+    adminPanel,
     Object.hashAll(workspaceSections),
   );
 
@@ -131,6 +138,6 @@ final class AccountFeatures {
       'webhooks: $webhooks, memories: $memories, '
       'codeInterpreter: $codeInterpreter, codeExecution: $codeExecution, '
       'imageGeneration: $imageGeneration, '
-      'webSearch: $webSearch, '
+      'webSearch: $webSearch, adminPanel: $adminPanel, '
       'workspace: ${workspaceSections.map((s) => s.name).join(',')})';
 }
