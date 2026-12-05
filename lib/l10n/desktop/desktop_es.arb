@@ -2206,5 +2206,8 @@
   "desktopCompactChatMenu": "Compactar chat",
   "desktopCompactRunning": "Compactando el chat…",
   "desktopCompactWait": "Espera a que termine la respuesta actual antes de compactar.",
-  "desktopContextCompacted": "Contexto compactado"
+  "desktopContextCompacted": "Contexto compactado",
+  "desktopSubAgent": "Subagente",
+  "desktopCompactingContext": "Compactando el contexto…",
+  "desktopContextCompactionFailed": "No se pudo compactar el contexto"
 }

@@ -5539,7 +5539,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "status": "completed",
       "isError": false,
       "files": "[]",
-      "shownEmbeds": []
+      "shownEmbeds": [],
+      "nameIsTitle": false
     },
     {
       "id": "call_a2",
@@ -5550,7 +5551,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "pending": true,
       "status": "pending",
       "isError": false,
-      "shownEmbeds": []
+      "shownEmbeds": [],
+      "nameIsTitle": false
     }
   ]
 }''',
@@ -5702,7 +5704,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "pending": false,
   "status": "failed",
   "isError": true,
-  "shownEmbeds": []
+  "shownEmbeds": [],
+  "nameIsTitle": false
 }''',
 
   'messageStatus': r'''
@@ -7402,7 +7405,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "source": "<p>Board</p>",
       "argsText": "{}"
     }
-  ]
+  ],
+  "nameIsTitle": false
 }''',
 
   'embed': r'''

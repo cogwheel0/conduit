@@ -38,10 +38,12 @@ enum MessageBlockKind {
   /// [MessageBlockDto.calls].
   toolCalls,
 
-  /// A code-interpreter run written into the content:
-  /// [MessageBlockDto.code], [MessageBlockDto.language],
+  /// A code-interpreter run written into the content, or Open WebUI's own
+  /// `execute_code` tool: [MessageBlockDto.code], [MessageBlockDto.language],
   /// [MessageBlockDto.output], [MessageBlockDto.done] and
-  /// [MessageBlockDto.pending].
+  /// [MessageBlockDto.pending]; when the server's run was read,
+  /// [MessageBlockDto.isError] with [MessageBlockDto.error] and
+  /// [MessageBlockDto.files] too.
   codeInterpreter,
 
   /// Any other `<details>` section, as a plain disclosure:
@@ -98,6 +100,14 @@ enum MessageBlockKind {
   /// lines ([MessageBlockDto.changedFiles]): a card that opens each file's
   /// coloured diff.
   changedFiles,
+
+  /// A compaction Open WebUI's server ran while it wrote the answer, in its
+  /// place among the content (its older messages replaced by a summary for
+  /// the model): running ([MessageBlockDto.pending]), failed
+  /// ([MessageBlockDto.isError]), or done, with the summary it made in
+  /// [MessageBlockDto.summary] (plain text, the model's own words; absent
+  /// without one). Hosts word each state themselves.
+  compaction,
 }
 
 /// What an [EmbedDto] shows.
@@ -193,6 +203,7 @@ abstract class MessageBlockDto with _$MessageBlockDto {
     String? markdown,
 
     /// `reasoning`, `details`: the `<summary>` text (may be empty).
+    /// `compaction`: the summary it made, as plain text.
     /// `status`: what a run of Hermes tools did (`terminal (2), search`),
     /// for the row's own "Exploring …" or "Explored …".
     String? summary,
@@ -225,7 +236,8 @@ abstract class MessageBlockDto with _$MessageBlockDto {
     /// be empty.
     String? language,
 
-    /// `codeInterpreter`: the run's output, as markdown.
+    /// `codeInterpreter`: the run's output, as markdown; as plain text
+    /// (what it printed, then its result) when [isError] is set.
     /// `codeExecution`: its output, as plain text.
     String? output,
 
@@ -236,12 +248,15 @@ abstract class MessageBlockDto with _$MessageBlockDto {
     /// otherwise).
     String? name,
 
-    /// `codeExecution`: the error it ended with, as plain text.
+    /// `codeExecution`, `codeInterpreter`: the error it ended with, as plain
+    /// text.
     /// `error`: the server's or provider's words, as plain text; empty when
     /// it gave none.
     String? error,
 
-    /// `codeExecution`: it ended with [error].
+    /// `codeExecution`: it ended with [error]. `codeInterpreter`: set when
+    /// the server's run was read (its output is then plain text); true when
+    /// it failed.
     bool? isError,
 
     /// `details`: the section's `type` attribute; empty when absent.
@@ -260,6 +275,7 @@ abstract class MessageBlockDto with _$MessageBlockDto {
     List<MessageStatusDto>? statuses,
 
     /// `files`: the answer's files. `codeExecution`: files it wrote.
+    /// `codeInterpreter`: the pictures the run made.
     List<ChatFileDto>? files,
 
     /// `sources`: what the answer cites, in the order `conduit-cite:`
@@ -297,8 +313,9 @@ abstract class ToolCallDto with _$ToolCallDto {
     /// The arguments as written, usually a JSON object; empty when none.
     @Default('') String arguments,
 
-    /// The result as written: JSON, a JSON string or plain text; empty
-    /// until it has one.
+    /// The result as shown: JSON, a JSON string or plain text; an Open
+    /// WebUI 0.13 result of content parts as their text. Empty until it has
+    /// one.
     @Default('') String result,
 
     /// Finished, or ended (failed, rejected, incomplete).
@@ -323,6 +340,17 @@ abstract class ToolCallDto with _$ToolCallDto {
     /// [embeds], read: what to show under the call, in order (HTML with
     /// the call's arguments, a page, or an MCP App).
     @Default(<EmbedDto>[]) List<EmbedDto> shownEmbeds,
+
+    /// What heads the call in place of its name, as the server stored it
+    /// (Open WebUI's tool call labels): plain text, the server's or the
+    /// model's own words, shown as given. Null when the call goes by its
+    /// name: without labels, while it waits on the user, or once refused or
+    /// cut off.
+    String? label,
+
+    /// [name] is a title the model wrote (a sub-agent's task): shown as
+    /// written, where a tool's id is read as words.
+    @Default(false) bool nameIsTitle,
   }) = _ToolCallDto;
 
   factory ToolCallDto.fromJson(Map<String, dynamic> json) =>

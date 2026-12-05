@@ -1105,18 +1105,91 @@ void main() {
   });
 
   group('terminal server errors', () {
-    test('updateChat terminal (401) parks the op', () async {
-      await seedServerChat('c1');
-      await enqueue(kind: OutboxKind.updateChat, chatId: 'c1');
-      client.failuresByChat['c1'] = [
-        const SyncTerminalException(statusCode: 401, message: 'not owner'),
-      ];
-      final drainer = buildDrainer();
+    // Open WebUI answers 401 on a note or folder route when the session has
+    // ended; on a chat route also for a chat that is gone.
+    for (final (kind, answer, outcome) in [
+      for (final kind in [
+        OutboxKind.noteCreate,
+        OutboxKind.noteUpdate,
+        OutboxKind.noteDelete,
+        OutboxKind.notePin,
+        OutboxKind.folderUpsert,
+        OutboxKind.folderDelete,
+      ]) ...[
+        (kind, 401, 'waits for the next drain'),
+        (kind, 403, 'is parked'),
+        (kind, 500, 'is retried after its backoff'),
+      ],
+      for (final kind in [
+        OutboxKind.createChat,
+        OutboxKind.updateChat,
+        OutboxKind.deleteChat,
+      ])
+        (kind, 401, 'is parked'),
+    ]) {
+      test('${kind.name} answered $answer $outcome', () async {
+        final seq = await db
+            .into(db.outboxOps)
+            .insert(
+              OutboxOpsCompanion.insert(
+                kind: kind.name,
+                chatId: const Value('item-1'),
+              ),
+            );
+        final push = _ScriptedPush({
+          'item-1': answer == 500
+              ? StateError('server error')
+              : SyncTerminalException(statusCode: answer, message: 'refused'),
+        });
+        final drainer = buildDrainer(adapters: [push]);
+
+        await drainer.drain();
+
+        check(push.pushes).length.equals(1);
+        final row = (await dao.opBySeq(seq))!;
+        switch (outcome) {
+          case 'waits for the next drain':
+            check(row.status).equals(OutboxStatus.pending);
+            check(row.attempts).equals(0);
+            await drainer.drain();
+            check(push.pushes).length.equals(2);
+            check(await dao.opBySeq(seq)).isNull();
+          case 'is parked':
+            check(row.status).equals(OutboxStatus.failed);
+          default:
+            check(row.status).equals(OutboxStatus.pending);
+            check(row.attempts).equals(1);
+            check(row.nextAttemptAt!).isGreaterThan(clock.now);
+        }
+      });
+    }
+
+    test('a note that met an ended session holds only itself for the rest '
+        'of the drain', () async {
+      Future<int> insert(OutboxKind kind, String id) => db
+          .into(db.outboxOps)
+          .insert(
+            OutboxOpsCompanion.insert(kind: kind.name, chatId: Value(id)),
+          );
+      await insert(OutboxKind.noteUpdate, 'note-1');
+      await insert(OutboxKind.notePin, 'note-1');
+      await insert(OutboxKind.noteUpdate, 'note-2');
+      final push = _ScriptedPush({
+        'note-1': const SyncTerminalException(
+          statusCode: 401,
+          message: 'refused',
+        ),
+      });
+      final drainer = buildDrainer(adapters: [push]);
+
       await drainer.drain();
-      check(await dao.pendingForChat('c1')).isEmpty();
-      final parked = await dao.watchParkedForChat('c1').first;
-      check(parked).length.equals(1);
-      check(parked.single.kind).equals('updateChat');
+
+      check(push.pushes)
+          .unorderedEquals(['noteUpdate:note-1', 'noteUpdate:note-2']);
+      await drainer.drain();
+      check(push.pushes.skip(2))
+          .deepEquals(['noteUpdate:note-1', 'notePin:note-1']);
+      check(await (db.select(db.outboxOps)).get()).isEmpty();
     });
 
     test('deleteChat 404 is treated as success (markDone)', () async {
@@ -1474,3 +1547,39 @@ ChatRows _serverChatRows(String id) {
 /// A push the server cannot take yet, which waits without spending an
 /// attempt ([OutboxDeferralException]).
 final class _PutOff implements OutboxDeferralException {}
+
+/// Owns every kind. The first push for an id answers with the error given
+/// for it; every other push goes through.
+final class _ScriptedPush implements SyncEntityAdapter {
+  _ScriptedPush(this.errors);
+
+  final Map<String, Object> errors;
+  final pushes = <String>[];
+
+  @override
+  bool ownsKind(OutboxKind kind) => true;
+
+  @override
+  Future<void> pushOp(OutboxOp op) async {
+    pushes.add('${op.kind}:${op.chatId}');
+    if (errors.remove(op.chatId) case final error?) throw error;
+  }
+
+  @override
+  String get watermarkKey => throw UnimplementedError();
+  @override
+  int get pullOverlap => throw UnimplementedError();
+  @override
+  Future<List<SyncListItem>> getListPage(int page) =>
+      throw UnimplementedError();
+  @override
+  int get listPageSize => throw UnimplementedError();
+  @override
+  bool get listEnvelopeIsFullRaw => throw UnimplementedError();
+  @override
+  Future<Map<String, dynamic>?> fetchRaw(String id) =>
+      throw UnimplementedError();
+  @override
+  Future<bool> mergeServer(Map<String, dynamic> raw) =>
+      throw UnimplementedError();
+}

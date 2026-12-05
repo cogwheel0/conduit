@@ -14,7 +14,7 @@ import 'package:conduit_core/models/chat_message.dart' as core;
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show isHeldReplyUnresolvedError;
 import 'package:conduit_core/services/structured_output.dart'
-    show displayedChatFiles;
+    show OutputCompactionStage, displayedChatFiles, outputCompactions;
 import 'package:conduit_core/utils/source_reference_helper.dart';
 import 'package:conduit_markdown/conduit_markdown.dart' as md;
 import 'package:conduit_core/features/tether/tether_relay_failure.dart';
@@ -219,6 +219,13 @@ final class MessageBlocks {
       kind: MessageBlockKind.followUps,
       followUps: followUps,
     ),
+    AssistantCompactionBlock(:final stage, :final summary) => MessageBlockDto(
+      kind: MessageBlockKind.compaction,
+      summary: summary.isEmpty ? null : summary,
+      pending: stage == OutputCompactionStage.running,
+      done: stage != OutputCompactionStage.running,
+      isError: stage == OutputCompactionStage.failed,
+    ),
   };
 
   static MessageBlockDto _markdownDto(md.MessageBlock block) => switch (block) {
@@ -240,7 +247,7 @@ final class MessageBlocks {
             id: call.id,
             name: call.name,
             arguments: call.arguments,
-            result: call.result,
+            result: call.shownResult,
             done: call.done,
             pending: call.pending,
             status: call.status,
@@ -250,8 +257,24 @@ final class MessageBlocks {
             shownEmbeds: embedDtos(
               assistantEmbeds(call.embeds, argsText: call.arguments),
             ),
+            label: call.shownLabel.isEmpty ? null : call.shownLabel,
+            nameIsTitle: call.nameIsTitle,
           ),
       ],
+    ),
+    md.CodeInterpreterMessageBlock(:final run?) => MessageBlockDto(
+      kind: MessageBlockKind.codeInterpreter,
+      code: block.code,
+      language: block.language,
+      output: run.text,
+      error: run.error.isEmpty ? null : run.error,
+      isError: run.isError,
+      files: chatFileDtos(<Map<String, dynamic>>[
+        for (final image in run.images)
+          <String, dynamic>{'type': 'image', 'url': image},
+      ]),
+      done: block.done,
+      pending: block.pending,
     ),
     md.CodeInterpreterMessageBlock() => MessageBlockDto(
       kind: MessageBlockKind.codeInterpreter,
@@ -316,6 +339,7 @@ int messageBlockInputsHash(core.ChatMessage message) => Object.hash(
   _deep.hash(message.files),
   _deep.hash(message.embeds),
   _deep.hash(displayedChatFiles(message.output)),
+  _compactionInputsHash(message.output),
   _deep.hash(message.attachmentIds),
   _deep.hash(message.statusHistory),
   message.error,
@@ -326,10 +350,18 @@ int messageBlockInputsHash(core.ChatMessage message) => Object.hash(
   _deep.hash(message.metadata?[kHermesErrorSurfaceMeta]),
 );
 
+/// What the cut at an answer's compactions reads besides its content: the
+/// whole output, whose render the content is checked against and whose
+/// compactions can change state while the text stays the same. An answer
+/// without a compaction is not cut, so its output is not hashed.
+int _compactionInputsHash(List<Map<String, dynamic>>? output) =>
+    outputCompactions(output).isEmpty ? 0 : _deep.hash(output);
+
 int _versionInputsHash(core.ChatMessageVersion version) => Object.hash(
   _deep.hash(version.files),
   _deep.hash(version.embeds),
   _deep.hash(displayedChatFiles(version.output)),
+  _compactionInputsHash(version.output),
   version.error,
   _deep.hash(version.codeExecutions),
   _deep.hash(version.sources),

@@ -2206,5 +2206,8 @@
   "desktopCompactChatMenu": "채팅 압축",
   "desktopCompactRunning": "채팅을 압축하는 중…",
   "desktopCompactWait": "압축하기 전에 현재 응답이 끝날 때까지 기다리세요.",
-  "desktopContextCompacted": "컨텍스트 압축됨"
+  "desktopContextCompacted": "컨텍스트 압축됨",
+  "desktopSubAgent": "하위 에이전트",
+  "desktopCompactingContext": "컨텍스트 압축 중…",
+  "desktopContextCompactionFailed": "컨텍스트 압축 실패"
 }
