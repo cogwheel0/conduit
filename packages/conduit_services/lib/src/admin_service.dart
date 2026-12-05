@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:conduit_core/admin/openwebui_admin_access.dart';
 import 'package:conduit_core/admin/openwebui_admin_users.dart';
@@ -62,17 +63,23 @@ final class AdminService {
       _stillIn(q.accountId, session, api, snapshot);
       // People deleted elsewhere since the last page was read: the last
       // page there is now, never an empty table; with nobody left, page 1.
-      if (page.users.isEmpty && page.page > page.lastPage) {
-        if (page.total > 0) {
-          page = await read(page.lastPage);
-          _stillIn(q.accountId, session, api, snapshot);
-        } else {
+      // Each retry asks a smaller page, at most four of them, so a total
+      // that keeps moving cannot keep this asking.
+      for (
+        var retries = 0;
+        page.users.isEmpty && page.page > 1 && retries < 4;
+        retries++
+      ) {
+        if (page.total <= 0) {
           page = OpenWebUiAdminUserPage(
             users: const <OpenWebUiAdminUser>[],
             total: 0,
             page: 1,
           );
+          break;
         }
+        page = await read(math.min(page.lastPage, page.page - 1));
+        _stillIn(q.accountId, session, api, snapshot);
       }
     } on OpenWebUiAdminException catch (e) {
       _stillIn(q.accountId, session, api, snapshot);

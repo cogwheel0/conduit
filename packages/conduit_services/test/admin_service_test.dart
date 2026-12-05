@@ -137,18 +137,72 @@ void main() {
   });
 
   test('a page past the end, after people were deleted elsewhere, answers '
-      'the last page there is', () async {
-    owui.answerPage(3, 200, {'users': <Object>[], 'total': 31});
-    owui.answerPage(2, 200, {
-      'users': [_person('u-wren', 'Wren Abernathy', 'user')],
-      'total': 31,
-    });
-    final page = await admin.list(
-      const AdminUserQuery(accountId: _account, page: 3),
-    );
-    check(page.page).equals(2);
-    check(page.total).equals(31);
-    check(page.items.single.id).equals('u-wren');
+      'the last page there is, or page 1 when nobody is left', () async {
+    final wren = _person('u-wren', 'Wren Abernathy', 'user');
+    Map<String, Object> empty(int total) => {
+      'users': <Object>[],
+      'total': total,
+    };
+    for (final (name, answers, asked, page, total, rows) in [
+      // A stable last page.
+      (
+        'stable',
+        {
+          3: empty(31),
+          2: {
+            'users': [wren],
+            'total': 31,
+          },
+        },
+        3,
+        2,
+        31,
+        1,
+      ),
+      // Everyone matching left before the first answer.
+      ('nobody left', {3: empty(0)}, 3, 1, 0, 0),
+      // The last ones left while the fallback was out.
+      ('gone meanwhile', {3: empty(31), 2: empty(0)}, 3, 1, 0, 0),
+      // A server whose total keeps moving: each retry asks a smaller page.
+      (
+        'moving total',
+        {
+          5: empty(61),
+          3: empty(31),
+          2: empty(31),
+          1: {
+            'users': [wren],
+            'total': 1,
+          },
+        },
+        5,
+        1,
+        1,
+        1,
+      ),
+      // One that never settles: four retries, then its answer as it stands.
+      (
+        'never settles',
+        {
+          for (final p in [9, 8, 7, 6, 5]) p: empty(300),
+        },
+        9,
+        5,
+        300,
+        0,
+      ),
+    ]) {
+      owui._answers.clear();
+      for (final MapEntry(:key, :value) in answers.entries) {
+        owui.answerPage(key, 200, value);
+      }
+      final got = await admin.list(
+        AdminUserQuery(accountId: _account, query: 'w', page: asked),
+      );
+      check(because: name, got.page).equals(page);
+      check(because: name, got.total).equals(total);
+      check(because: name, got.items).length.equals(rows);
+    }
   });
 
   test('a call asked for another account is refused with nothing sent; an '
@@ -369,16 +423,6 @@ void main() {
     held.release();
     await expired(listing);
     check(ended).isEmpty();
-  });
-
-  test('a search whose matches all went answers an empty first page', () async {
-    owui.answerPage(3, 200, {'users': <Object>[], 'total': 0});
-    final page = await admin.list(
-      const AdminUserQuery(accountId: _account, query: 'gone', page: 3),
-    );
-    check(page.page).equals(1);
-    check(page.total).equals(0);
-    check(page.items).isEmpty();
   });
 
   test('nothing about a person, a search or a server\'s words reaches a log, '

@@ -114,8 +114,9 @@ impl AdminWindow {
                 let offered = s.capabilities().admin_panel;
                 if offered != this.offered {
                     this.offered = offered;
-                    this.users.not_admin = false;
+                    let request = this.users.admin_back();
                     this.read_list(cx);
+                    this.read_detail(request, cx);
                 }
             },
         ));
@@ -211,7 +212,8 @@ impl AdminWindow {
                     }
                 };
                 if this.users.adopt_detail(generation, detail) {
-                    if this.users.take_gone() {
+                    let settled = this.users.take_refresh();
+                    if this.users.take_gone() || settled {
                         this.read_list(cx);
                     }
                     cx.notify();
@@ -239,7 +241,9 @@ impl AdminWindow {
             let _ = this.update(cx, |this, cx| {
                 match result {
                     Ok(result) => {
-                        if this.users.adopt_change(result) && this.users.take_gone() {
+                        if this.users.adopt_change(result) {
+                            this.users.take_gone();
+                            this.users.take_refresh();
                             this.read_list(cx);
                         }
                     }
@@ -249,6 +253,9 @@ impl AdminWindow {
                         // the change stays held until it lands.
                         let request = this.users.approve_failed();
                         this._readback = this.detail_task(request, cx);
+                        if this.users.take_refresh() {
+                            this.read_list(cx);
+                        }
                     }
                 }
                 cx.notify();
