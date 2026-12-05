@@ -696,39 +696,43 @@ impl AdminWindow {
                 &t,
             ))
             .child(
-                div()
-                    .id("admin-users-table")
-                    .role(Role::Table)
-                    .aria_label(SharedString::from(l.desktop_admin_users()))
-                    .aria_row_count(count)
-                    .aria_column_count(columns.len())
-                    .track_focus(&self.table_focus)
-                    .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                        if this.key(ev, window, cx) {
-                            cx.stop_propagation();
+                table::own_keys(
+                    div()
+                        .id("admin-users-table")
+                        .role(Role::Table)
+                        .aria_label(SharedString::from(l.desktop_admin_users()))
+                        .aria_row_count(count)
+                        .aria_column_count(columns.len()),
+                    &self.table_focus,
+                    {
+                        let view = cx.entity().downgrade();
+                        move |ev, window, cx| {
+                            view.update(cx, |this, cx| this.key(ev, window, cx))
+                                .unwrap_or(false)
                         }
-                    }))
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .rounded(px(10.))
-                    .bg(r_content(&t))
-                    .child(header)
-                    .child(
-                        div()
-                            .id("admin-users-rows")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .track_scroll(&self.rows_scroll)
-                            .p(px(4.))
-                            .flex()
-                            .flex_col()
-                            .children(empty)
-                            .children(body),
-                    )
-                    .children(pager),
+                    },
+                )
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .rounded(px(10.))
+                .bg(r_content(&t))
+                .child(header)
+                .child(
+                    div()
+                        .id("admin-users-rows")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .track_scroll(&self.rows_scroll)
+                        .p(px(4.))
+                        .flex()
+                        .flex_col()
+                        .children(empty)
+                        .children(body),
+                )
+                .children(pager),
             )
             .min_h(px(m.row_height * 4.))
             .into_any_element()

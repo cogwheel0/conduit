@@ -297,6 +297,24 @@ impl Pager {
     }
 }
 
+/// The table's own keys (arrows, Home, End, Return), only while the
+/// keyboard is on the table itself: a header or a button inside it keeps
+/// its own. `on_key` answers whether it took the key.
+pub fn own_keys(
+    table: Stateful<Div>,
+    focus: &gpui_kit::FocusHandle,
+    on_key: impl Fn(&gpui_kit::KeyDownEvent, &mut Window, &mut App) -> bool + 'static,
+) -> Stateful<Div> {
+    let own = focus.clone();
+    table
+        .track_focus(focus)
+        .on_key_down(move |ev: &gpui_kit::KeyDownEvent, window, cx| {
+            if own.is_focused(window) && on_key(ev, window, cx) {
+                cx.stop_propagation();
+            }
+        })
+}
+
 /// A row is pressed as the button goes down, as AppKit selects on mouse
 /// down (the click stays for VoiceOver's press).
 pub fn selects_on_press(row: Stateful<Div>, index: usize, on_select: IndexHandler) -> AnyElement {
@@ -420,6 +438,63 @@ mod tests {
         assert_eq!(sorts.get(), 1);
         press(vcx, "enter");
         assert_eq!(sorts.get(), 2);
+    }
+
+    /// A table holding a focusable button (as its pager's Next Page).
+    struct TableWithButton {
+        table: gpui_kit::FocusHandle,
+        button: gpui_kit::FocusHandle,
+        table_keys: Rc<std::cell::Cell<usize>>,
+        clicks: Rc<std::cell::Cell<usize>>,
+    }
+
+    impl gpui_kit::Render for TableWithButton {
+        fn render(&mut self, _: &mut Window, _: &mut gpui_kit::Context<Self>) -> impl IntoElement {
+            let (keys, clicks) = (self.table_keys.clone(), self.clicks.clone());
+            own_keys(
+                div().id("table").size_full(),
+                &self.table,
+                move |_, _, _| {
+                    keys.set(keys.get() + 1);
+                    true
+                },
+            )
+            .child(
+                div()
+                    .id("next-page")
+                    .size(px(40.))
+                    .track_focus(&self.button)
+                    .on_click(move |_, _, _| clicks.set(clicks.get() + 1)),
+            )
+        }
+    }
+
+    #[gpui_kit::test]
+    fn return_on_a_focused_button_in_the_table_is_the_button_s(cx: &mut gpui_kit::TestAppContext) {
+        let (table_keys, clicks) = (
+            Rc::new(std::cell::Cell::new(0)),
+            Rc::new(std::cell::Cell::new(0)),
+        );
+        let (view, vcx) = cx.add_window_view({
+            let (table_keys, clicks) = (table_keys.clone(), clicks.clone());
+            move |_, cx| TableWithButton {
+                table: cx.focus_handle(),
+                button: cx.focus_handle(),
+                table_keys,
+                clicks,
+            }
+        });
+        let button = vcx.read(|cx| view.read(cx).button.clone());
+        vcx.update(|window, cx| window.focus(&button, cx));
+        vcx.run_until_parked();
+        press(vcx, "enter");
+        assert_eq!((clicks.get(), table_keys.get()), (1, 0));
+        // With the keyboard on the table itself, its keys are its own.
+        let table = vcx.read(|cx| view.read(cx).table.clone());
+        vcx.update(|window, cx| window.focus(&table, cx));
+        vcx.run_until_parked();
+        press(vcx, "enter");
+        assert_eq!((clicks.get(), table_keys.get()), (1, 1));
     }
 
     #[test]
