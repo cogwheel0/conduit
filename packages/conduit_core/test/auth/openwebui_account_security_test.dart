@@ -6,6 +6,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/openwebui_account_security.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
@@ -86,6 +87,9 @@ void main() {
       api.dio.httpClientAdapter = server;
       api.updateAuthToken('session-token');
     });
+    // Every answered request leaves a mark in the process-wide traffic
+    // signals.
+    tearDown(ConnectivityService.debugResetTrafficSignals);
 
     test(
       'an account with no key has none, and a refusal is told apart',
@@ -132,6 +136,11 @@ void main() {
       await api.createApiKey();
       server.answer('DELETE', '/api/v1/auths/api_key', 200, '<html></html>');
       await api.deleteApiKey();
+      // Not JSON at all, under a JSON content type.
+      server.answerRaw('POST', '/api/v1/auths/api_key', 200, '{"api_key": ');
+      await api.createApiKey();
+      server.answerRaw('DELETE', '/api/v1/auths/api_key', 200, '<html>');
+      await api.deleteApiKey();
     });
 
     test("a proxy's 502, 503 or 504 after a key change is not known", () async {
@@ -167,6 +176,10 @@ final class _Server implements HttpClientAdapter {
     _answers['$method $path'] = (status, body);
   }
 
+  /// An answer whose body is sent as written, not encoded as JSON.
+  void answerRaw(String method, String path, int status, String body) =>
+      answer(method, path, status, _Raw(body));
+
   void lose(String method, String path) => _lost.add('$method $path');
 
   @override
@@ -185,7 +198,7 @@ final class _Server implements HttpClientAdapter {
     }
     final (status, body) = _answers[key] ?? (404, {'detail': 'Not Found'});
     return ResponseBody.fromString(
-      jsonEncode(body),
+      body is _Raw ? body.text : jsonEncode(body),
       status,
       headers: {
         Headers.contentTypeHeader: ['application/json; charset=utf-8'],
@@ -195,4 +208,11 @@ final class _Server implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+/// A body sent as written.
+final class _Raw {
+  const _Raw(this.text);
+
+  final String text;
 }

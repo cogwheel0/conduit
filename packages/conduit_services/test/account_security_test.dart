@@ -13,6 +13,7 @@ import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/ports/log_sink.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -41,6 +42,9 @@ void main() {
   late Object epoch;
   late User user;
   late Map<String, dynamic> permissions;
+
+  /// While set, the read of the permissions fails with it.
+  Object? permissionsError;
   late ServerAboutInfo about;
   late ProviderContainer container;
   late ProfileService profile;
@@ -50,6 +54,9 @@ void main() {
     records = _Records();
     DebugLogger.sink = records;
     addTearDown(() => DebugLogger.sink = const NullLogSink());
+    // Every answered request leaves a mark in the process-wide traffic
+    // signals.
+    addTearDown(ConnectivityService.debugResetTrafficSignals);
     owui = _Owui();
     api = ApiService(serverConfig: _server, workerManager: WorkerManager());
     api.dio.httpClientAdapter = owui;
@@ -64,13 +71,18 @@ void main() {
     permissions = const {
       'features': {'api_keys': true},
     };
+    permissionsError = null;
     about = const ServerAboutInfo(name: 'Open WebUI', version: '0.13.5');
     container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWith((ref) => api),
         openWebUiAuthSessionEpochProvider.overrideWith((ref) => epoch),
         currentUserProvider2.overrideWith((ref) => user),
-        userPermissionsProvider.overrideWith((ref) async => permissions),
+        userPermissionsProvider.overrideWith((ref) async {
+          final error = permissionsError;
+          if (error != null) throw error;
+          return permissions;
+        }),
         serverAboutInfoProvider.overrideWith((ref) async => about),
       ],
     );
@@ -118,6 +130,22 @@ void main() {
     await refused(profile.apiKey(), ConduitErrorCodes.unsupported);
     await refused(profile.createApiKey(_mine), ConduitErrorCodes.unsupported);
     check(owui.asked.where((r) => r.contains('/api_key'))).isEmpty();
+
+    // The permissions could not be read: a failed read, with nothing asked
+    // about the key, never "not offered". The next read asks for them again.
+    permissions = const {
+      'features': {'api_keys': true},
+    };
+    permissionsError = DioException(
+      requestOptions: RequestOptions(path: '/api/v1/users/permissions'),
+      type: DioExceptionType.connectionError,
+    );
+    container.invalidate(userPermissionsProvider);
+    await refused(profile.security(), ConduitErrorCodes.serverError);
+    await refused(profile.createApiKey(_mine), ConduitErrorCodes.serverError);
+    check(owui.asked.where((r) => r.contains('/api_key'))).isEmpty();
+    permissionsError = null;
+    check((await profile.security()).apiKeyOffered).isTrue();
   });
 
   test('a key read under one account is never handed to the next', () async {

@@ -381,10 +381,15 @@ mixin _AuthApi on _ApiServiceBase {
   }
 
   /// A new API key, in place of any the account had. Made whatever its
-  /// answer's body says: the key is read back, never taken from here.
+  /// answer's body says: the key is read back, never taken from here. The
+  /// body is taken as bytes and never decoded, so one that is not JSON
+  /// cannot turn an answered change into one with no answer.
   Future<void> createApiKey() async {
     try {
-      await _dio.post('/api/v1/auths/api_key');
+      await _dio.post(
+        '/api/v1/auths/api_key',
+        options: Options(responseType: ResponseType.bytes),
+      );
     } on DioException catch (e) {
       throw _apiKeyError('create', e, changes: true);
     }
@@ -393,7 +398,10 @@ mixin _AuthApi on _ApiServiceBase {
   /// Deletes the account's API key: it no longer signs in.
   Future<void> deleteApiKey() async {
     try {
-      await _dio.delete('/api/v1/auths/api_key');
+      await _dio.delete(
+        '/api/v1/auths/api_key',
+        options: Options(responseType: ResponseType.bytes),
+      );
     } on DioException catch (e) {
       throw _apiKeyError('delete', e, changes: true);
     }

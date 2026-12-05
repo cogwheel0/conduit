@@ -475,6 +475,11 @@ final class ProfileService {
 
   /// Whether this account may make an API key ([openWebUiApiKeysOffered]),
   /// read for [api]: the server's flag, the role and the permissions.
+  ///
+  /// Permissions that could not be read are a failed read, never "not
+  /// offered": the section would otherwise go for an account that may have a
+  /// key. The failed answer is dropped, so the next call asks the server
+  /// again (the provider keeps a failure for its session otherwise).
   Future<bool> _apiKeysOffered(ApiService api, Object session) async {
     final about = await _about();
     _stillIn(session, api);
@@ -487,7 +492,12 @@ final class ProfileService {
           userPermissionsProvider.future,
         );
       } on Object {
-        permissions = null;
+        _stillIn(session, api);
+        _container.invalidate(userPermissionsProvider);
+        throw const RpcError(
+          code: ConduitErrorCodes.serverError,
+          debugMessage: 'the permissions could not be read',
+        );
       }
       _stillIn(session, api);
     }
