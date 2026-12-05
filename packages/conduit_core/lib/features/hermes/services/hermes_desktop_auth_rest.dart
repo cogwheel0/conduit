@@ -485,6 +485,7 @@ extension _HermesDesktopAuthRest on HermesDesktopApiService {
     bool readErrorDetail = false,
     bool dashboardUrgent = false,
     bool Function()? dashboardBeforeSend,
+    bool Function()? beforeNativeSend,
     bool resend = true,
   }) async {
     final requestQuery = <String, dynamic>{...?query};
@@ -507,13 +508,19 @@ extension _HermesDesktopAuthRest on HermesDesktopApiService {
       );
     }
     try {
+      final headers = await _headers(authenticated: authenticated);
+      // Asked after the headers' own waits (a status probe, a token
+      // renewal), right before the request leaves: false withdraws it.
+      if (beforeNativeSend?.call() == false) {
+        throw const HermesDashboardRequestWithdrawn();
+      }
       final response = await _dio.request<List<int>>(
         _uri(path, requestQuery.isEmpty ? null : requestQuery).toString(),
         data: body,
         cancelToken: cancelToken,
         options: Options(
           method: method,
-          headers: await _headers(authenticated: authenticated),
+          headers: headers,
           responseType: ResponseType.bytes,
           sendTimeout: sendTimeout,
           receiveDataWhenStatusError: readErrorDetail,

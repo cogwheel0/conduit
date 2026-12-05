@@ -62,6 +62,20 @@ pub struct Opened {
     agent_epoch: u64,
 }
 
+impl Opened {
+    /// The gateway settings' epoch it was taken under.
+    pub fn agent_epoch(&self) -> u64 {
+        self.agent_epoch
+    }
+
+    /// As taken now, but for a control drawn under `epoch`: a change from
+    /// it is refused once another profile is in use.
+    pub fn drawn_at(mut self, epoch: u64) -> Self {
+        self.agent_epoch = epoch;
+        self
+    }
+}
+
 /// Something read from the daemon: not yet, read, or refused.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Loaded<T> {

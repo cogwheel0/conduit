@@ -101,6 +101,7 @@ extension HermesDesktopGatewaySettings on HermesDesktopApiService {
         body: {'config': hermesGatewaySettingPatch(key, value)},
         resend: false,
         dashboardBeforeSend: stillCurrent,
+        beforeNativeSend: stillCurrent,
       );
       return HermesGatewaySettingSend.answered;
     } on HermesGatewaySignInRequired {

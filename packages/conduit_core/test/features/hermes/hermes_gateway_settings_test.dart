@@ -551,6 +551,23 @@ void main() {
     });
   });
 
+  test('on a token sign-in, one that stops being current while its headers '
+      'are made is withdrawn, unsent', () async {
+    final (service, gateway) = _service();
+    var checks = 0;
+
+    final change = await service.changeGatewaySetting(
+      'checkpoints.enabled',
+      const HermesGatewaySettingValue.flag(true),
+      seen: const HermesGatewaySettingValue.flag(false),
+      stillCurrent: () => ++checks == 1,
+    );
+
+    check(gateway.puts).isEmpty();
+    check(change.outcome).equals(HermesGatewaySettingOutcome.refused);
+    check(change.reason).equals(HermesGatewaySettingReason.failed);
+  });
+
   test('an unreadable value is compared exactly: one changed elsewhere is '
       'refused, the one shown can be replaced', () async {
     Map<String, Object?> holding(Object? timeout) => {

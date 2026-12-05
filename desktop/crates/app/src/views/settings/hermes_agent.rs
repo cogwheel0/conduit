@@ -25,6 +25,7 @@ use gpui_kit::{AnyElement, App, AsyncApp, Context, Entity, SharedString, Window,
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
+use crate::stores::hermes_admin::Opened;
 use crate::stores::hermes_agent_settings::{
     self as agent, AgentSettings, Field, Notice, Section, keys,
 };
@@ -55,7 +56,7 @@ pub struct AgentFields {
     numbers: [Number; 2],
     /// The always-allowed commands as last drawn: a command added is sent
     /// against this list.
-    commands_drawn: Option<HermesSettingValueDto>,
+    commands_drawn: Option<(HermesSettingValueDto, Opened)>,
     /// The store's gateway settings epoch the fields were last drawn for.
     epoch: Option<u64>,
 }
@@ -72,8 +73,8 @@ struct Number {
 struct Edit {
     /// The value the field showed when typing began.
     seen: HermesSettingValueDto,
-    /// The gateway settings epoch it began under.
-    epoch: u64,
+    /// The connection and profile it began under.
+    opened: Opened,
 }
 
 const NUMBERS: [&str; 2] = [keys::APPROVAL_TIMEOUT, keys::AUTO_ARCHIVE_DAYS];
@@ -134,7 +135,7 @@ impl AgentFields {
     /// Number `i`'s text changed: an edit begins (against the value the
     /// field showed), or ends when typed back to it.
     fn typed(&mut self, i: usize, text: &str, cx: &mut Context<Self>) {
-        let epoch = self.epoch_now(cx);
+        let opened = self.stores.hermes_admin.read(cx).opened();
         let number = &mut self.numbers[i];
         let Some((shown, filled)) = &number.filled else {
             return;
@@ -148,7 +149,7 @@ impl AgentFields {
         } else if number.edit.is_none() {
             number.edit = Some(Edit {
                 seen: shown.clone(),
-                epoch,
+                opened,
             });
         }
     }
@@ -161,7 +162,7 @@ impl AgentFields {
         let Some(edit) = self.numbers[i].edit.take() else {
             return;
         };
-        if edit.epoch != epoch {
+        if edit.opened.agent_epoch() != epoch {
             self.numbers[i].filled = None;
             return;
         }
@@ -180,7 +181,7 @@ impl AgentFields {
                 self.numbers[i].filled = None;
             }
             Ok(value) => {
-                change(&self.stores, key, value, edit.seen, cx);
+                change(&self.stores, &edit.opened, key, value, edit.seen, cx);
                 // Sent or refused, the field shows the store's value.
                 self.numbers[i].filled = None;
             }
@@ -203,9 +204,10 @@ impl AgentFields {
                 self.command.update(cx, |f, cx| f.set_value("", window, cx));
             }
         }
+        let opened = self.stores.hermes_admin.read(cx).opened();
         self.commands_drawn = settings
             .field(keys::ALLOWED_COMMANDS)
-            .map(|f| f.value.clone());
+            .map(|f| (f.value.clone(), opened));
         for (i, input) in [self.timeout.clone(), self.days.clone()]
             .into_iter()
             .enumerate()
@@ -238,10 +240,10 @@ impl AgentFields {
         cx: &mut Context<Self>,
     ) {
         let typed = input.read(cx).value().to_string();
-        let Some(drawn) = self.commands_drawn.clone() else {
+        let Some((drawn, opened)) = self.commands_drawn.clone() else {
             return;
         };
-        if add_command(&self.stores, &typed, drawn, cx) {
+        if add_command(&self.stores, &opened, &typed, drawn, cx) {
             input.update(cx, |f, cx| f.set_value("", window, cx));
         }
     }
@@ -326,6 +328,9 @@ fn ready(
     window: &mut Window,
     cx: &mut App,
 ) -> Vec<AnyElement> {
+    // What every control below sends is good only for the connection and
+    // profile it was drawn under (`change_agent_setting` checks).
+    let drawn = stores.hermes_admin.read(cx).opened();
     let applies = Some(SharedString::from(
         l.desktop_hermes_settings_applies_to_new_chats(),
     ));
@@ -337,6 +342,7 @@ fn ready(
             .map(|c| Choice::new(c.clone(), personality_label(c, l)))
             .collect();
         chat.push(choice_row(
+            &drawn,
             s,
             f,
             l.desktop_hermes_personality(),
@@ -361,6 +367,7 @@ fn ready(
             })
             .collect();
         chat.push(choice_row(
+            &drawn,
             s,
             f,
             l.desktop_hermes_time_zone(),
@@ -374,6 +381,7 @@ fn ready(
     if let Some(f) = s.field(keys::SHOW_REASONING) {
         chat.push(toggle_row(
             stores,
+            &drawn,
             s,
             f,
             l.desktop_hermes_show_reasoning(),
@@ -397,6 +405,7 @@ fn ready(
             })
             .collect();
         chat.push(choice_row(
+            &drawn,
             s,
             f,
             l.desktop_hermes_image_input(),
@@ -416,6 +425,7 @@ fn ready(
             .map(|c| Choice::new(c.clone(), approval_label(c, l)))
             .collect();
         safety.push(choice_row(
+            &drawn,
             s,
             f,
             l.desktop_hermes_approval_mode(),
@@ -445,11 +455,12 @@ fn ready(
     }
     if let Some(f) = s.field(keys::ALLOWED_COMMANDS) {
         let input = fields.read(cx).command.clone();
-        safety.extend(command_rows(stores, fields, s, f, &input, l, cx));
+        safety.extend(command_rows(stores, &drawn, fields, s, f, &input, l, cx));
     }
     if let Some(f) = s.field(keys::REDACT_SECRETS) {
         safety.push(toggle_row(
             stores,
+            &drawn,
             s,
             f,
             l.desktop_hermes_redact_secrets(),
@@ -461,6 +472,7 @@ fn ready(
     if let Some(f) = s.field(keys::CHECKPOINTS) {
         safety.push(toggle_row(
             stores,
+            &drawn,
             s,
             f,
             l.desktop_hermes_checkpoints_setting(),
@@ -474,6 +486,7 @@ fn ready(
     if let Some(f) = s.field(keys::AUTO_ARCHIVE) {
         archiving.push(toggle_row(
             stores,
+            &drawn,
             s,
             f,
             l.desktop_hermes_auto_archive(),
@@ -545,6 +558,7 @@ fn note(text: String, cx: &App) -> AnyElement {
 
 #[allow(clippy::too_many_arguments)]
 fn choice_row(
+    drawn: &Opened,
     s: &AgentSettings,
     f: &Field,
     title: String,
@@ -559,7 +573,7 @@ fn choice_row(
         _ => UNREADABLE.to_string(),
     };
     let control = popup(
-        &format!("{MENU_PREFIX}{}", f.key),
+        &format!("{MENU_PREFIX}{}:{}", drawn.agent_epoch(), f.key),
         &title,
         choices,
         &selected,
@@ -578,6 +592,7 @@ fn choice_row(
 
 fn toggle_row(
     stores: &Stores,
+    drawn: &Opened,
     s: &AgentSettings,
     f: &Field,
     title: String,
@@ -586,7 +601,12 @@ fn toggle_row(
     cx: &mut App,
 ) -> AnyElement {
     let on = f.value.flag.unwrap_or(false);
-    let (stores_, key, seen) = (stores.clone(), f.key.clone(), f.value.clone());
+    let (stores_, key, seen, drawn) = (
+        stores.clone(),
+        f.key.clone(),
+        f.value.clone(),
+        drawn.clone(),
+    );
     let switch = Switch::new(
         SharedString::from(format!("hermes-setting-{}", f.key)),
         title.clone(),
@@ -604,9 +624,9 @@ fn toggle_row(
                 l.cancel(),
             )
             .destructive();
-            confirm_then_change(&stores_, &key, next, seen.clone(), spec, window, cx);
+            confirm_then_change(&stores_, &drawn, &key, next, seen.clone(), spec, window, cx);
         } else {
-            change(&stores_, &key, next, seen.clone(), cx);
+            change(&stores_, &drawn, &key, next, seen.clone(), cx);
         }
     }));
     let control = if f.value.unreadable {
@@ -672,6 +692,7 @@ fn number_row(
 
 fn command_rows(
     stores: &Stores,
+    drawn: &Opened,
     fields: &Entity<AgentFields>,
     s: &AgentSettings,
     f: &Field,
@@ -706,8 +727,9 @@ fn command_rows(
         rows.push(note(l.desktop_hermes_allowed_commands_empty(), cx));
     }
     for (i, command) in list.iter().enumerate() {
-        let (stores, seen, list, command_) = (
+        let (stores, drawn, seen, list, command_) = (
             stores.clone(),
+            drawn.clone(),
             f.value.clone(),
             list.clone(),
             command.clone(),
@@ -722,6 +744,7 @@ fn command_rows(
             let next: Vec<String> = list.iter().filter(|c| **c != command_).cloned().collect();
             change(
                 &stores,
+                &drawn,
                 keys::ALLOWED_COMMANDS,
                 agent::items(next),
                 seen.clone(),
@@ -779,8 +802,16 @@ fn command_rows(
     rows
 }
 
-/// A pop-up's pick ([`MENU_PREFIX`]`<key>`).
-pub fn choose(stores: &Stores, key: &str, chosen: &str, window: &mut Window, cx: &mut App) {
+/// A pop-up's pick ([`MENU_PREFIX`]`<epoch>:<key>`): the epoch is the one
+/// the pop-up was drawn under.
+pub fn choose(stores: &Stores, menu: &str, chosen: &str, window: &mut Window, cx: &mut App) {
+    let Some((epoch, key)) = menu
+        .split_once(':')
+        .and_then(|(e, k)| Some((e.parse::<u64>().ok()?, k)))
+    else {
+        return;
+    };
+    let drawn = stores.hermes_admin.read(cx).opened().drawn_at(epoch);
     let Some(f) = stores.hermes_admin.read(cx).agent.field(key).cloned() else {
         return;
     };
@@ -792,6 +823,7 @@ pub fn choose(stores: &Stores, key: &str, chosen: &str, window: &mut Window, cx:
         let l = cx.l10n().clone();
         confirm_then_change(
             stores,
+            &drawn,
             key,
             next,
             f.value,
@@ -800,7 +832,7 @@ pub fn choose(stores: &Stores, key: &str, chosen: &str, window: &mut Window, cx:
             cx,
         );
     } else {
-        change(stores, key, next, f.value, cx);
+        change(stores, &drawn, key, next, f.value, cx);
     }
 }
 
@@ -816,17 +848,19 @@ pub fn approvals_off_sheet(l: &L10n) -> SheetSpec {
     .destructive()
 }
 
-/// Changes `key` from `seen` to `value` for the connection in use now.
+/// Changes `key` from `seen` to `value`, for the connection and profile
+/// the control was drawn (or typed, or asked) under: the store refuses it
+/// once another is in use. Every change the pane sends comes through here.
 fn change(
     stores: &Stores,
+    drawn: &Opened,
     key: &str,
     value: HermesSettingValueDto,
     seen: HermesSettingValueDto,
     cx: &mut App,
 ) -> bool {
-    let opened = stores.hermes_admin.read(cx).opened();
     stores.hermes_admin.update(cx, |a, cx| {
-        a.change_agent_setting(&opened, key, value, seen, cx)
+        a.change_agent_setting(drawn, key, value, seen, cx)
     })
 }
 
@@ -835,6 +869,7 @@ fn change(
 /// nothing.
 fn confirm_then_change(
     stores: &Stores,
+    drawn: &Opened,
     key: &str,
     value: HermesSettingValueDto,
     seen: HermesSettingValueDto,
@@ -842,17 +877,14 @@ fn confirm_then_change(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let opened = stores.hermes_admin.read(cx).opened();
     let ask = present_sheet(window, spec, cx);
-    let (stores, key) = (stores.clone(), key.to_string());
+    let (stores, key, drawn) = (stores.clone(), key.to_string(), drawn.clone());
     cx.spawn(async move |cx: &mut AsyncApp| {
         if !ask.await {
             return;
         }
         cx.update(|cx| {
-            stores.hermes_admin.update(cx, |a, cx| {
-                a.change_agent_setting(&opened, &key, value, seen, cx);
-            })
+            change(&stores, &drawn, &key, value, seen, cx);
         });
     })
     .detach();
@@ -860,7 +892,13 @@ fn confirm_then_change(
 
 /// Adds `typed` to the always-allowed commands as last drawn (`drawn`),
 /// sending the whole list. Whether it was sent.
-fn add_command(stores: &Stores, typed: &str, drawn: HermesSettingValueDto, cx: &mut App) -> bool {
+fn add_command(
+    stores: &Stores,
+    opened: &Opened,
+    typed: &str,
+    drawn: HermesSettingValueDto,
+    cx: &mut App,
+) -> bool {
     let list = drawn.items.clone().unwrap_or_default();
     if let Some(notice) = agent::command_problem(&list, typed) {
         stores.hermes_admin.update(cx, |a, cx| {
@@ -872,6 +910,7 @@ fn add_command(stores: &Stores, typed: &str, drawn: HermesSettingValueDto, cx: &
     next.push(typed.to_string());
     change(
         stores,
+        opened,
         keys::ALLOWED_COMMANDS,
         agent::items(next),
         drawn,
@@ -984,6 +1023,12 @@ mod tests {
         (daemon, stores)
     }
 
+    /// A pop-up pick, from a pop-up drawn now.
+    fn pick(stores: &Stores, key: &str, value: &str, window: &mut Window, cx: &mut App) {
+        let epoch = stores.hermes_admin.read(cx).agent_epoch();
+        choose(stores, &format!("{epoch}:{key}"), value, window, cx);
+    }
+
     fn shown(stores: &Stores, key: &str, cx: &mut TestAppContext) -> HermesSettingValueDto {
         stores
             .hermes_admin
@@ -1002,6 +1047,7 @@ mod tests {
         cx.update(|cx| {
             change(
                 &stores,
+                &stores.hermes_admin.read(cx).opened(),
                 keys::CHECKPOINTS,
                 agent::flag(true),
                 agent::flag(false),
@@ -1051,7 +1097,7 @@ mod tests {
         let (daemon, stores) = setup(cx, "agent-ask");
         let vcx = cx.add_empty_window();
         vcx.update(|_, cx| cx.set_global(AutoAnswer(Some(false))));
-        vcx.update(|window, cx| choose(&stores, keys::APPROVAL_MODE, "off", window, cx));
+        vcx.update(|window, cx| pick(&stores, keys::APPROVAL_MODE, "off", window, cx));
         vcx.run_until_parked();
         assert!(
             daemon
@@ -1064,7 +1110,7 @@ mod tests {
         );
 
         vcx.update(|_, cx| cx.set_global(AutoAnswer(Some(true))));
-        vcx.update(|window, cx| choose(&stores, keys::APPROVAL_MODE, "off", window, cx));
+        vcx.update(|window, cx| pick(&stores, keys::APPROVAL_MODE, "off", window, cx));
         vcx.run_until_parked();
         let sent = daemon.calls::<methods::HermesGatewaySettingsSet>();
         assert_eq!(sent.len(), 1);
@@ -1076,7 +1122,7 @@ mod tests {
 
         // Another choice, and turning secrets back on, are not asked.
         vcx.update(|_, cx| cx.set_global(AutoAnswer(Some(false))));
-        vcx.update(|window, cx| choose(&stores, keys::APPROVAL_MODE, "manual", window, cx));
+        vcx.update(|window, cx| pick(&stores, keys::APPROVAL_MODE, "manual", window, cx));
         vcx.run_until_parked();
         assert_eq!(daemon.calls::<methods::HermesGatewaySettingsSet>().len(), 2);
     }
@@ -1095,6 +1141,7 @@ mod tests {
         cx.update(|cx| {
             change(
                 &stores,
+                &stores.hermes_admin.read(cx).opened(),
                 keys::CHECKPOINTS,
                 agent::flag(true),
                 agent::flag(false),
@@ -1294,7 +1341,7 @@ mod tests {
         let (daemon, stores) = setup(cx, "agent-held-profile");
         let vcx = cx.add_empty_window();
         vcx.update(|_, cx| cx.set_global(HeldAnswers::default()));
-        vcx.update(|window, cx| choose(&stores, keys::APPROVAL_MODE, "off", window, cx));
+        vcx.update(|window, cx| pick(&stores, keys::APPROVAL_MODE, "off", window, cx));
         vcx.run_until_parked();
         stores.hermes_admin.update(vcx, |a, cx| {
             a.adopt_connections(on_profile("a", "research"), cx)
@@ -1340,13 +1387,48 @@ mod tests {
         assert_eq!(timeout.read_with(vcx, |i, _| i.value().to_string()), "120");
     }
 
+    /// What a control sends is good only for the profile it was drawn
+    /// under: a command added, and a switch flipped, from a pane drawn
+    /// before another profile came into use send nothing.
+    #[gpui_kit::test]
+    fn controls_drawn_before_a_profile_change_send_nothing(cx: &mut TestAppContext) {
+        let (daemon, stores) = setup(cx, "agent-drawn-profile");
+        let (fields, vcx) = fields_in_window(&stores, cx);
+        draw(&stores, &fields, vcx);
+        let drawn = stores.hermes_admin.read_with(vcx, |a, _| a.opened());
+        stores.hermes_admin.update(vcx, |a, cx| {
+            a.adopt_connections(on_profile("a", "research"), cx)
+        });
+        vcx.run_until_parked();
+        // Enter in the command field before the pane draws again.
+        let command = fields.read_with(vcx, |f, _| f.command.clone());
+        typed(&command, "git status", Some(RETURN), vcx);
+        // A switch drawn before the change, clicked after it.
+        vcx.update(|_, cx| {
+            change(
+                &stores,
+                &drawn,
+                keys::CHECKPOINTS,
+                agent::flag(true),
+                agent::flag(false),
+                cx,
+            );
+        });
+        vcx.run_until_parked();
+        assert!(
+            daemon
+                .calls::<methods::HermesGatewaySettingsSet>()
+                .is_empty()
+        );
+    }
+
     /// A Yes given after another connection came into use changes nothing.
     #[gpui_kit::test]
     fn a_yes_after_a_switch_changes_nothing(cx: &mut TestAppContext) {
         let (daemon, stores) = setup(cx, "agent-held");
         let vcx = cx.add_empty_window();
         vcx.update(|_, cx| cx.set_global(HeldAnswers::default()));
-        vcx.update(|window, cx| choose(&stores, keys::APPROVAL_MODE, "off", window, cx));
+        vcx.update(|window, cx| pick(&stores, keys::APPROVAL_MODE, "off", window, cx));
         vcx.run_until_parked();
         stores
             .hermes_admin

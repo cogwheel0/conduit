@@ -26,7 +26,8 @@
 //!
 //! A change ends with an answer or an error, and either way only its own
 //! setting is let go: its `saves` entry goes, its value becomes what the
-//! read after it showed (or, with none, the value it replaced) and its
+//! read after it showed (or, with none, what the store held just before
+//! it: the last read, not the older value an edit began against) and its
 //! notice says how it ended. An answer for a change that is no longer the
 //! one out for its setting is dropped. A read is taken only if it is the
 //! newest taken; it never touches a setting with a change out, nor one
@@ -125,7 +126,10 @@ pub struct SaveTicket {
 #[derive(Clone, Debug)]
 struct Save {
     seq: u64,
-    seen: HermesSettingValueDto,
+    /// What the store held just before the change showed its value (the
+    /// last read): put back when the change ends with nothing read after.
+    /// Not `seen`, the value the edit began against, which may be older.
+    rollback: HermesSettingValueDto,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -247,13 +251,8 @@ impl AgentSettings {
         }
         self.saves_asked += 1;
         let seq = self.saves_asked;
-        self.saves.insert(
-            key.to_string(),
-            Save {
-                seq,
-                seen: seen.clone(),
-            },
-        );
+        let rollback = self.field(key).map(|f| f.value.clone())?;
+        self.saves.insert(key.to_string(), Save { seq, rollback });
         self.notices.remove(key);
         if let Some(field) = self.fields.iter_mut().find(|f| f.key == key) {
             field.value = value.clone();
@@ -320,7 +319,7 @@ impl AgentSettings {
                 if notice == Some(Notice::NotStored) {
                     self.read_only = Some(self.reads_asked);
                 }
-                (read.unwrap_or(save.seen), notice)
+                (read.unwrap_or(save.rollback), notice)
             }
             // The daemon couldn't be asked, or lost the answer.
             Err(e)
@@ -333,9 +332,9 @@ impl AgentSettings {
                         | ErrorCode::ShuttingDown
                 ) =>
             {
-                (save.seen, Some(Notice::OutcomeUnverified))
+                (save.rollback, Some(Notice::OutcomeUnverified))
             }
-            Err(_) => (save.seen, Some(Notice::SaveFailed)),
+            Err(_) => (save.rollback, Some(Notice::SaveFailed)),
         };
         if let Some(field) = self.fields.iter_mut().find(|f| f.key == ticket.key) {
             field.value = value;
@@ -671,6 +670,32 @@ mod tests {
         let read = s.ask_read();
         s.answer_read(read, Ok(dto(&[(keys::APPROVAL_TIMEOUT, number(30))])));
         assert_eq!(value(&s, keys::APPROVAL_TIMEOUT), number(30));
+    }
+
+    /// A change that fails puts back what the store held just before it
+    /// (the last read), not the value the edit was begun against.
+    #[test]
+    fn a_failed_change_puts_back_the_last_value_read() {
+        let endings: Vec<Result<HermesSettingChange, RpcError>> = vec![
+            Err(rpc_error(ErrorCode::ServerError)),
+            Ok(change(
+                HermesSettingOutcome::Refused,
+                Some(HermesSettingReason::Failed),
+                None,
+            )),
+        ];
+        for ending in endings {
+            let mut s = shown();
+            // A read lands while 60 is typed against the 300 shown.
+            let r = s.ask_read();
+            s.answer_read(r, Ok(dto(&[(keys::APPROVAL_TIMEOUT, number(120))])));
+            let t = s
+                .begin_save(keys::APPROVAL_TIMEOUT, number(60), number(300))
+                .unwrap();
+            assert_eq!(t.seen, number(300), "sent against the value shown");
+            s.end_save(&t, ending);
+            assert_eq!(value(&s, keys::APPROVAL_TIMEOUT), number(120));
+        }
     }
 
     #[test]
