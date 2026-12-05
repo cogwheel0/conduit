@@ -2209,5 +2209,10 @@
   "desktopContextCompacted": "Kontext komprimiert",
   "desktopSubAgent": "Sub-Agent",
   "desktopCompactingContext": "Kontext wird komprimiert…",
-  "desktopContextCompactionFailed": "Komprimierung des Kontexts fehlgeschlagen"
+  "desktopContextCompactionFailed": "Komprimierung des Kontexts fehlgeschlagen",
+  "desktopTwoStepTitle": "Zwei-Faktor-Authentifizierung",
+  "desktopTwoStepConfigured": "Authenticator eingerichtet",
+  "desktopTwoStepNotConfigured": "Authenticator nicht eingerichtet",
+  "desktopTwoStepCodesRemaining": "{count, plural, =1{1 Wiederherstellungscode übrig} other{# Wiederherstellungscodes übrig}}",
+  "desktopTwoStepManagedByAdmin": "Wird von deinem Administrator verwaltet."
 }

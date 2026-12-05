@@ -3446,6 +3446,14 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'accountSecurityDto': const AccountSecurityDto(
     apiKeyOffered: true,
     hasApiKey: true,
+    twoStep: TwoStepStatusDto(
+      enabled: true,
+      required: true,
+      recoveryCodesRemaining: 8,
+    ),
+  ),
+  'twoStepStatusDto': const TwoStepStatusDto(
+    required: true,
   ),
   'apiKeyValue': const ApiKeyValue(key: 'demo-api-key'),
   'accountChangeRef': const AccountChangeRef(accountId: 'account-1'),
@@ -6100,6 +6108,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'passwordChangeResult': PasswordChangeResult.fromJson,
       'signOutAll': SignOutAll.fromJson,
       'accountSecurityDto': AccountSecurityDto.fromJson,
+      'twoStepStatusDto': TwoStepStatusDto.fromJson,
       'apiKeyValue': ApiKeyValue.fromJson,
       'accountChangeRef': AccountChangeRef.fromJson,
       'userVariableDto': UserVariableDto.fromJson,

@@ -2209,5 +2209,10 @@
   "desktopContextCompacted": "上下文已壓縮",
   "desktopSubAgent": "子代理",
   "desktopCompactingContext": "正在壓縮上下文…",
-  "desktopContextCompactionFailed": "壓縮上下文失敗"
+  "desktopContextCompactionFailed": "壓縮上下文失敗",
+  "desktopTwoStepTitle": "兩步驟驗證",
+  "desktopTwoStepConfigured": "已設定驗證器",
+  "desktopTwoStepNotConfigured": "未設定驗證器",
+  "desktopTwoStepCodesRemaining": "{count, plural, other{剩餘 # 個復原碼}}",
+  "desktopTwoStepManagedByAdmin": "由你的管理員管理。"
 }

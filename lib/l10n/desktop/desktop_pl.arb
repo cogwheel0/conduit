@@ -2209,5 +2209,10 @@
   "desktopContextCompacted": "Kontekst skompaktowany",
   "desktopSubAgent": "Podagent",
   "desktopCompactingContext": "Kompaktowanie kontekstu…",
-  "desktopContextCompactionFailed": "Nie udało się skompaktować kontekstu"
+  "desktopContextCompactionFailed": "Nie udało się skompaktować kontekstu",
+  "desktopTwoStepTitle": "Weryfikacja dwuetapowa",
+  "desktopTwoStepConfigured": "Uwierzytelniacz skonfigurowany",
+  "desktopTwoStepNotConfigured": "Uwierzytelniacz nieskonfigurowany",
+  "desktopTwoStepCodesRemaining": "{count, plural, =1{Pozostał 1 kod odzyskiwania} few{Pozostały # kody odzyskiwania} other{Pozostało # kodów odzyskiwania}}",
+  "desktopTwoStepManagedByAdmin": "Zarządzane przez administratora."
 }

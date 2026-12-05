@@ -2209,5 +2209,10 @@
   "desktopContextCompacted": "コンテキストを圧縮しました",
   "desktopSubAgent": "サブエージェント",
   "desktopCompactingContext": "コンテキストを圧縮しています…",
-  "desktopContextCompactionFailed": "コンテキストを圧縮できませんでした"
+  "desktopContextCompactionFailed": "コンテキストを圧縮できませんでした",
+  "desktopTwoStepTitle": "2 段階認証",
+  "desktopTwoStepConfigured": "認証アプリは設定済み",
+  "desktopTwoStepNotConfigured": "認証アプリは未設定",
+  "desktopTwoStepCodesRemaining": "{count, plural, other{リカバリーコード残り # 個}}",
+  "desktopTwoStepManagedByAdmin": "管理者が管理しています。"
 }

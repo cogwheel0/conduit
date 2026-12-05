@@ -2209,5 +2209,10 @@
   "desktopContextCompacted": "Contexto compactado",
   "desktopSubAgent": "Subagente",
   "desktopCompactingContext": "Compactando el contexto…",
-  "desktopContextCompactionFailed": "No se pudo compactar el contexto"
+  "desktopContextCompactionFailed": "No se pudo compactar el contexto",
+  "desktopTwoStepTitle": "Verificación en dos pasos",
+  "desktopTwoStepConfigured": "Autenticador configurado",
+  "desktopTwoStepNotConfigured": "Autenticador sin configurar",
+  "desktopTwoStepCodesRemaining": "{count, plural, =1{Queda 1 código de recuperación} other{Quedan # códigos de recuperación}}",
+  "desktopTwoStepManagedByAdmin": "Lo gestiona tu administrador."
 }

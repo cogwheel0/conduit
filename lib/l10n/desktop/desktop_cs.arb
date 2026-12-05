@@ -2209,5 +2209,10 @@
   "desktopContextCompacted": "Kontext zhuštěn",
   "desktopSubAgent": "Podagent",
   "desktopCompactingContext": "Zhušťuji kontext…",
-  "desktopContextCompactionFailed": "Zhuštění kontextu se nezdařilo"
+  "desktopContextCompactionFailed": "Zhuštění kontextu se nezdařilo",
+  "desktopTwoStepTitle": "Dvoufázové ověření",
+  "desktopTwoStepConfigured": "Ověřovací aplikace nastavena",
+  "desktopTwoStepNotConfigured": "Ověřovací aplikace není nastavena",
+  "desktopTwoStepCodesRemaining": "{count, plural, =1{Zbývá 1 záchranný kód} few{Zbývají # záchranné kódy} other{Zbývá # záchranných kódů}}",
+  "desktopTwoStepManagedByAdmin": "Spravuje váš správce."
 }

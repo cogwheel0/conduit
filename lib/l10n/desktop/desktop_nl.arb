@@ -2209,5 +2209,10 @@
   "desktopContextCompacted": "Context gecomprimeerd",
   "desktopSubAgent": "Subagent",
   "desktopCompactingContext": "Context wordt gecomprimeerd…",
-  "desktopContextCompactionFailed": "Comprimeren van context mislukt"
+  "desktopContextCompactionFailed": "Comprimeren van context mislukt",
+  "desktopTwoStepTitle": "Verificatie in twee stappen",
+  "desktopTwoStepConfigured": "Authenticator ingesteld",
+  "desktopTwoStepNotConfigured": "Authenticator niet ingesteld",
+  "desktopTwoStepCodesRemaining": "{count, plural, =1{Nog 1 herstelcode} other{Nog # herstelcodes}}",
+  "desktopTwoStepManagedByAdmin": "Beheerd door je beheerder."
 }

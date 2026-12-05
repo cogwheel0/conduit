@@ -2209,5 +2209,10 @@
   "desktopContextCompacted": "Kontext zhustený",
   "desktopSubAgent": "Podagent",
   "desktopCompactingContext": "Zhusťujem kontext…",
-  "desktopContextCompactionFailed": "Zhustenie kontextu zlyhalo"
+  "desktopContextCompactionFailed": "Zhustenie kontextu zlyhalo",
+  "desktopTwoStepTitle": "Dvojstupňové overenie",
+  "desktopTwoStepConfigured": "Overovacia aplikácia nastavená",
+  "desktopTwoStepNotConfigured": "Overovacia aplikácia nie je nastavená",
+  "desktopTwoStepCodesRemaining": "{count, plural, =1{Zostáva 1 záchranný kód} few{Zostávajú # záchranné kódy} other{Zostáva # záchranných kódov}}",
+  "desktopTwoStepManagedByAdmin": "Spravuje váš správca."
 }

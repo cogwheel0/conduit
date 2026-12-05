@@ -1,8 +1,10 @@
-//! Settings › Profile's API key, for an Open WebUI account, as Open
-//! WebUI's Settings › Account offers it (`profile.security`,
-//! `profile.apiKey.*`): where the server lets this account make one, Create
-//! API Key, or the key hidden until Show Key, with Copy API Key (shown or
-//! not), Create New Key and Delete… (asked first).
+//! Settings › Profile's two-step verification and API key, for an Open
+//! WebUI account, as Open WebUI's Settings › Account offers them
+//! (`profile.security`, `profile.apiKey.*`). Two-step verification is
+//! shown, read-only, while the server requires it or when its status could
+//! not be read (`Mfa.svelte`). Where the server lets this account make an
+//! API key: Create API Key, or the key hidden until Show Key, with Copy API
+//! Key (shown or not), Create New Key and Delete… (asked first).
 //!
 //! The key's value lives in this pane only while it is shown: it is read
 //! when shown or copied, and dropped when hidden, when the window leaves the
@@ -51,6 +53,8 @@ pub struct AccountSecurityPane {
     key_change_out: bool,
     /// A change whose outcome is not known; the key is read again.
     pub unknown: bool,
+    /// The two-step row's own Try Again is being read.
+    two_step_busy: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -136,6 +140,7 @@ impl AccountSecurityPane {
             key_busy: false,
             key_change_out: false,
             unknown: false,
+            two_step_busy: false,
             _subscriptions: subscriptions,
         };
         this.refresh(cx);
@@ -176,6 +181,7 @@ impl AccountSecurityPane {
         self.key_busy = false;
         self.key_change_out = false;
         self.unknown = false;
+        self.two_step_busy = false;
         cx.notify();
     }
 
@@ -194,6 +200,7 @@ impl AccountSecurityPane {
                     if !s.key_change_out {
                         s.key_busy = false;
                     }
+                    s.two_step_busy = false;
                     match result {
                         Ok(security) => s.adopt(security, cx),
                         Err(e) => {
@@ -214,6 +221,13 @@ impl AccountSecurityPane {
         // The failure stays shown until this read lands: nothing earlier
         // comes back meanwhile.
         self.key_busy = true;
+        cx.notify();
+        self.refresh(cx);
+    }
+
+    /// The two-step row's Try Again: the key section stays as it is.
+    pub fn retry_two_step(&mut self, cx: &mut Context<Self>) {
+        self.two_step_busy = true;
         cx.notify();
         self.refresh(cx);
     }
@@ -426,6 +440,52 @@ impl AccountSecurityPane {
 
     // Drawing.
 
+    /// Two-step verification, read-only: shown while the server requires
+    /// it, or when its status could not be read (`Mfa.svelte`).
+    fn two_step_section(&self, l10n: &L10n, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let security = self.security.as_ref()?;
+        let row = if security.two_step_unread {
+            let view = cx.entity().downgrade();
+            let retry = Button::new("account-two-step-retry", l10n.desktop_try_again())
+                .disabled(self.two_step_busy)
+                .on_click(Rc::new(
+                    move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                        let _ = view.update(cx, |v, cx| v.retry_two_step(cx));
+                    },
+                ));
+            setting_row(
+                l10n.desktop_action_failed(),
+                None,
+                retry.into_any_element(),
+                cx,
+            )
+        } else {
+            let status = security.two_step.as_ref().filter(|s| s.required)?;
+            let (title, detail) = if status.enabled {
+                (
+                    l10n.desktop_two_step_configured(),
+                    l10n.desktop_two_step_codes_remaining(status.recovery_codes_remaining),
+                )
+            } else {
+                (
+                    l10n.desktop_two_step_not_configured(),
+                    l10n.desktop_two_step_managed_by_admin(),
+                )
+            };
+            setting_row(title, Some(detail.into()), div().into_any_element(), cx)
+        };
+        Some(
+            settings_section(
+                l10n.desktop_two_step_title(),
+                None,
+                vec![row.into_any_element()],
+                cx,
+            )
+            .debug_selector(|| "account-two-step".into())
+            .into_any_element(),
+        )
+    }
+
     fn api_key_section(&self, l10n: &L10n, cx: &mut Context<Self>) -> Option<AnyElement> {
         let security = self.security.as_ref()?;
         if !security.api_key_offered {
@@ -575,6 +635,7 @@ impl Render for AccountSecurityPane {
         if self.unknown && self.key_busy {
             return div().id("account-security");
         }
+        let two_step = self.two_step_section(&l10n, cx);
         let api_key = self.api_key_section(&l10n, cx);
         let unknown = self
             .unknown
@@ -585,6 +646,7 @@ impl Render for AccountSecurityPane {
             .flex_col()
             .gap(px(22.))
             .children(unknown)
+            .children(two_step)
             .children(api_key)
     }
 }
@@ -598,10 +660,86 @@ mod tests {
     use crate::stores::rpc::fake::FakeDaemon;
 
     fn security(has_api_key: bool) -> AccountSecurityDto {
-        serde_json::from_value(serde_json::json!({
+        with_two_step(has_api_key, serde_json::json!({}))
+    }
+
+    /// `two_step` merged into the answer: `twoStep`, `twoStepUnread`.
+    fn with_two_step(has_api_key: bool, two_step: serde_json::Value) -> AccountSecurityDto {
+        let mut answer = serde_json::json!({
             "apiKeyOffered": true, "hasApiKey": has_api_key
-        }))
-        .unwrap()
+        });
+        answer
+            .as_object_mut()
+            .unwrap()
+            .extend(two_step.as_object().unwrap().clone());
+        serde_json::from_value(answer).unwrap()
+    }
+
+    fn required(enabled: bool) -> serde_json::Value {
+        serde_json::json!({"twoStep": {
+            "enabled": enabled, "required": true, "recoveryCodesRemaining": 7
+        }})
+    }
+
+    fn two_step_shown(vcx: &mut VisualTestContext) -> bool {
+        vcx.debug_bounds("account-two-step").is_some()
+    }
+
+    /// As the web's Settings: the row while the server requires two-step
+    /// verification, set up or not, or when its status could not be read;
+    /// none when it is not required or the session cannot manage it.
+    #[gpui_kit::test]
+    fn two_step_shows_only_while_required_or_unread(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(security(true));
+        let (_stores, view, vcx) = pane(&daemon, "two-step-shown", cx);
+        for (answer, shown) in [
+            (required(true), true),
+            (required(false), true),
+            (serde_json::json!({"twoStepUnread": true}), true),
+            (
+                serde_json::json!({"twoStep": {"enabled": true, "required": false}}),
+                false,
+            ),
+            (serde_json::json!({}), false),
+        ] {
+            daemon.returns::<methods::ProfileSecurity>(with_two_step(true, answer.clone()));
+            view.update(vcx, |v, cx| v.refresh(cx));
+            vcx.run_until_parked();
+            assert_eq!(two_step_shown(vcx), shown, "{answer}");
+        }
+    }
+
+    /// A status that could not be read is told on its own row, with its own
+    /// Try Again; the key section stays shown and usable meanwhile.
+    #[gpui_kit::test]
+    fn a_failed_two_step_read_retries_its_row_alone(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(with_two_step(
+            true,
+            serde_json::json!({"twoStepUnread": true}),
+        ));
+        let (_stores, view, vcx) = pane(&daemon, "two-step-unread", cx);
+        let usable = |view: &Entity<AccountSecurityPane>, vcx: &mut VisualTestContext| {
+            view.read_with(vcx, |v, _| {
+                !v.load_failed && !v.key_busy && v.security.as_ref().is_some_and(|s| s.has_api_key)
+            })
+        };
+        assert!(two_step_shown(vcx));
+        assert!(usable(&view, vcx), "the key section was held by the row");
+        daemon.returns::<methods::ProfileSecurity>(with_two_step(true, required(true)));
+        let held = daemon.hold::<methods::ProfileSecurity>();
+        view.update(vcx, |v, cx| v.retry_two_step(cx));
+        vcx.run_until_parked();
+        assert!(usable(&view, vcx), "the row's Try Again locked the key");
+        assert!(view.read_with(vcx, |v, _| v.two_step_busy));
+        held.release();
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| {
+            assert!(!v.two_step_busy);
+            assert!(v.security.as_ref().is_some_and(|s| !s.two_step_unread));
+        });
+        assert!(two_step_shown(vcx));
     }
 
     fn pane<'a>(
@@ -880,15 +1018,17 @@ mod tests {
     #[gpui_kit::test]
     fn another_account_shows_nothing_until_its_own_read(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        daemon.returns::<methods::ProfileSecurity>(security(true));
+        daemon.returns::<methods::ProfileSecurity>(with_two_step(true, required(true)));
         let (stores, view, vcx) = pane(&daemon, "account-boundary", cx);
         assert!(view.read_with(vcx, |v, _| v.security.is_some()));
+        assert!(two_step_shown(vcx));
         let held = daemon.hold::<methods::ProfileSecurity>();
         blake_takes_charge(&stores, vcx);
         view.read_with(vcx, |v, _| {
             assert!(v.security.is_none(), "A's state shown under B");
             assert!(v.key_busy, "controls acting before B's read");
         });
+        assert!(!two_step_shown(vcx), "A's two-step status shown under B");
         held.release();
         vcx.run_until_parked();
         view.read_with(vcx, |v, _| assert!(v.security.is_some() && !v.key_busy));
