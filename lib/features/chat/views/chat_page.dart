@@ -3826,6 +3826,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               groupIds.isEmpty ? <String>[messageId] : groupIds,
             )
           : null,
+      citations: rowRef.watch(chatConversationCitationsProvider),
     );
   }
 

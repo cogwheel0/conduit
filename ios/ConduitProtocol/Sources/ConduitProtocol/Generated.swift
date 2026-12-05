@@ -10118,7 +10118,9 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
   /// could not be reached from this app at all.
   public var versions: [ChatMessageVersionDto]
   /// What the answer drew on -- web results, files, a knowledge base --
-  /// in the order its `[1]`, `[2]` markers count.
+  /// then the sources of earlier answers it cites (Open WebUI numbers
+  /// sources across a chat), in the order its `conduit-cite:` links count
+  /// them.
   public var sources: [ChatSourceDto]
   /// Tokens and timing, when the provider reported them.
   public var usage: ChatUsageDto?
@@ -10585,7 +10587,8 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
   public var model: String?
   /// Its model's name when it answered, as [ChatMessageDto.modelName].
   public var modelName: String?
-  /// This version's own sources; a regenerated answer searches again.
+  /// This version's own sources (a regenerated answer searches again),
+  /// then those of earlier answers it cites, as [ChatMessageDto.sources].
   public var sources: [ChatSourceDto]
   public var usage: ChatUsageDto?
   /// This answer, ready to draw, as [ChatMessageDto.blocks]. A version

@@ -57,7 +57,8 @@ import 'package:conduit_core/database/account_storage_isolation.dart';
 // moving it to the core without this turns every one of those into an error.
 export 'package:conduit_core/database/account_storage_isolation.dart'
     show conversationUsesOpenWebUiStorage;
-import 'package:collection/collection.dart' show DeepCollectionEquality;
+import 'package:collection/collection.dart'
+    show DeepCollectionEquality, ListEquality;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_manager.dart';
@@ -137,6 +138,7 @@ import 'package:conduit_core/services/performance_profiler.dart';
 import 'package:conduit_core/services/conversation_parsing.dart';
 
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/utils/conversation_citations.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/utils/json_normalization.dart';
