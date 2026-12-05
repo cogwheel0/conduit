@@ -1292,6 +1292,21 @@
       "result": "CalendarDraftState"
     },
     {
+      "name": "admin.users.list",
+      "params": "AdminUserQuery",
+      "result": "AdminUserPage"
+    },
+    {
+      "name": "admin.users.get",
+      "params": "AdminUserRef",
+      "result": "AdminUserDetail"
+    },
+    {
+      "name": "admin.users.setRole",
+      "params": "AdminRoleChange",
+      "result": "AdminChangeResult"
+    },
+    {
       "name": "automations.list",
       "params": "AutomationQuery",
       "result": "AutomationList"

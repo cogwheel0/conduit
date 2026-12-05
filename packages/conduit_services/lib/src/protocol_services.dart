@@ -41,6 +41,7 @@ import 'memories_service.dart';
 import 'models_service.dart';
 import 'notes_service.dart';
 import 'notifications_service.dart';
+import 'admin_service.dart';
 import 'profile_service.dart';
 import 'prompts_service.dart';
 import 'queued_completions_service.dart';
@@ -249,6 +250,7 @@ final class ProtocolServices {
     _recordings = RecordingsService(drafts: drafts, dictation: dictation);
     _coreSettings = CoreSettingsService(container, events: events);
     _profile = ProfileService(container, accounts: accounts);
+    _admin = AdminService(container);
     _memories = MemoriesService(container);
     _notifications = NotificationsService(
       container,
@@ -390,6 +392,8 @@ final class ProtocolServices {
   ProfileService? _profile;
   TimeZoneSync? _timeZone;
   ProfileService get profile => _profile!;
+  AdminService? _admin;
+  AdminService get admin => _admin!;
   MemoriesService? _memories;
   MemoriesService get memories => _memories!;
   NotificationsService? _notifications;
@@ -470,6 +474,7 @@ final class ProtocolServices {
     recordings: _recordings,
     coreSettings: _coreSettings,
     profile: _profile,
+    admin: _admin,
     memories: _memories,
     notifications: _notifications,
     webhooks: _webhooks,
