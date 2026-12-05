@@ -2209,5 +2209,9 @@
   "desktopContextCompacted": "Contesto compattato",
   "desktopSubAgent": "Sottoagente",
   "desktopCompactingContext": "Compattazione del contesto…",
-  "desktopContextCompactionFailed": "Compattazione del contesto non riuscita"
+  "desktopContextCompactionFailed": "Compattazione del contesto non riuscita",
+  "desktopSubAgentFinished": "Sottoagente completato",
+  "desktopSubAgentStopped": "Sottoagente interrotto",
+  "desktopSubAgentFailed": "Sottoagente non riuscito",
+  "desktopTimer": "Timer"
 }

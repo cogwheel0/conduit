@@ -38,7 +38,8 @@
       "comparison": [],
       "mergeableIds": [],
       "siblingIds": [],
-      "held": false
+      "held": false,
+      "serverRows": []
     }
   ],
   "readOnly": true,

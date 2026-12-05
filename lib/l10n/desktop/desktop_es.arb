@@ -2209,5 +2209,9 @@
   "desktopContextCompacted": "Contexto compactado",
   "desktopSubAgent": "Subagente",
   "desktopCompactingContext": "Compactando el contexto…",
-  "desktopContextCompactionFailed": "No se pudo compactar el contexto"
+  "desktopContextCompactionFailed": "No se pudo compactar el contexto",
+  "desktopSubAgentFinished": "Subagente terminado",
+  "desktopSubAgentStopped": "Subagente detenido",
+  "desktopSubAgentFailed": "Subagente con error",
+  "desktopTimer": "Temporizador"
 }

@@ -2209,5 +2209,9 @@
   "desktopContextCompacted": "Kontext zhustený",
   "desktopSubAgent": "Podagent",
   "desktopCompactingContext": "Zhusťujem kontext…",
-  "desktopContextCompactionFailed": "Zhustenie kontextu zlyhalo"
+  "desktopContextCompactionFailed": "Zhustenie kontextu zlyhalo",
+  "desktopSubAgentFinished": "Podagent skončil",
+  "desktopSubAgentStopped": "Podagent zastavený",
+  "desktopSubAgentFailed": "Podagent zlyhal",
+  "desktopTimer": "Časovač"
 }

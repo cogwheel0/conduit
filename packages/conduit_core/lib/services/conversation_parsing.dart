@@ -19,6 +19,8 @@ import 'package:conduit_core/models/openwebui_chat_settings.dart';
 import 'package:conduit_markdown/conduit_markdown.dart';
 
 import '../utils/message_tree_utils.dart' as message_tree;
+import '../features/chat/utils/server_written_messages.dart'
+    show serverWrittenChatsOf, serverWrittenKindOf;
 import '../utils/openwebui_source_parser.dart';
 import 'direct_replay_output.dart';
 import 'semantic_message_builder.dart';
@@ -955,6 +957,14 @@ Map<String, dynamic> _parseOpenWebUIMessageToJson(
     if (outputItems.isNotEmpty) 'output': outputItems,
     'error': ?errorData,
     'contextSummary': ?summary,
+    'serverWritten': ?serverWrittenKindOf(
+      role,
+      historyMsg?['meta'] ?? msgData['meta'],
+    )?.name,
+    'serverWrittenChats': ?serverWrittenChatsOf(
+      role,
+      historyMsg?['meta'] ?? msgData['meta'],
+    ),
   };
 }
 

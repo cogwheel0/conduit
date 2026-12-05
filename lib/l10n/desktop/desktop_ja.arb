@@ -2209,5 +2209,9 @@
   "desktopContextCompacted": "コンテキストを圧縮しました",
   "desktopSubAgent": "サブエージェント",
   "desktopCompactingContext": "コンテキストを圧縮しています…",
-  "desktopContextCompactionFailed": "コンテキストを圧縮できませんでした"
+  "desktopContextCompactionFailed": "コンテキストを圧縮できませんでした",
+  "desktopSubAgentFinished": "サブエージェント完了",
+  "desktopSubAgentStopped": "サブエージェント停止",
+  "desktopSubAgentFailed": "サブエージェント失敗",
+  "desktopTimer": "タイマー"
 }

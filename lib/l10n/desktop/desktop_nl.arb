@@ -2209,5 +2209,9 @@
   "desktopContextCompacted": "Context gecomprimeerd",
   "desktopSubAgent": "Subagent",
   "desktopCompactingContext": "Context wordt gecomprimeerd…",
-  "desktopContextCompactionFailed": "Comprimeren van context mislukt"
+  "desktopContextCompactionFailed": "Comprimeren van context mislukt",
+  "desktopSubAgentFinished": "Subagent klaar",
+  "desktopSubAgentStopped": "Subagent gestopt",
+  "desktopSubAgentFailed": "Subagent mislukt",
+  "desktopTimer": "Timer"
 }

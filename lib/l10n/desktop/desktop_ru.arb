@@ -2209,5 +2209,9 @@
   "desktopContextCompacted": "Контекст сжат",
   "desktopSubAgent": "Субагент",
   "desktopCompactingContext": "Сжатие контекста…",
-  "desktopContextCompactionFailed": "Не удалось сжать контекст"
+  "desktopContextCompactionFailed": "Не удалось сжать контекст",
+  "desktopSubAgentFinished": "Субагент завершил работу",
+  "desktopSubAgentStopped": "Субагент остановлен",
+  "desktopSubAgentFailed": "Сбой субагента",
+  "desktopTimer": "Таймер"
 }

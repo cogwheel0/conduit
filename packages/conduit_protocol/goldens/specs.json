@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.99.0",
+  "protocolVersion": "1.100.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {

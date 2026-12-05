@@ -1,0 +1,33 @@
+{
+  "id": "msg-s1",
+  "role": "user",
+  "content": "[ASYNC SUBAGENT COMPLETE - deleg_ab12cd34]",
+  "timestampMs": 1758412800000,
+  "streaming": false,
+  "versions": [],
+  "sources": [],
+  "files": [],
+  "blocks": [],
+  "artifacts": [],
+  "parentId": "msg-a1",
+  "retryWithoutEffort": false,
+  "comparison": [],
+  "mergeableIds": [],
+  "siblingIds": [],
+  "held": false,
+  "serverRows": [
+    {
+      "kind": "subagent",
+      "outcome": "finished",
+      "title": "Count markers",
+      "duration": "12.3s",
+      "body": "There are 12 markers."
+    },
+    {
+      "kind": "timer",
+      "title": "",
+      "duration": "",
+      "body": "Check the tide gauge."
+    }
+  ]
+}
