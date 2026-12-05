@@ -399,23 +399,54 @@ void main() {
       }
     });
 
-    test('an answer that lands after another account took charge shows '
-        'nothing and ends nothing here', () async {
-      for (final lose in [false, true]) {
-        if (lose) owui.lose('POST', path);
-        final held = owui.hold('POST', path, 200, {'recovery_codes': made});
-        final making = profile.regenerateTwoStep(asked());
-        await held.arrived;
-        switchAccount();
-        held.release();
-        await refused(making, ConduitErrorCodes.sessionExpired);
-        check(manager.logouts).equals(0);
-        final shown = await auth.status();
-        check(shown.twoStep).isNull();
-        check(shown.notice).isNull();
+    test('an answer that lands once another account, or the same one after '
+        'it, owns the session ends nothing and replaces nothing, made or not '
+        'known', () async {
+      Future<void> backToRobin() async {
         active = _server;
         container.invalidate(activeServerProvider);
         await container.read(activeServerProvider.future);
+      }
+
+      // Back to A, with or without a sign-in begun there: the session in
+      // use is no longer the one the change was asked from.
+      for (final (lose, back, signIn) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (false, true, true),
+        (true, true, true),
+      ]) {
+        final held = owui.hold('POST', path, 200, {'recovery_codes': made});
+        if (lose) owui.lose('POST', path);
+        final making = profile.regenerateTwoStep(asked());
+        await held.arrived;
+        switchAccount();
+        await container.read(activeServerProvider.future);
+        TwoStepStage? newer;
+        if (back) await backToRobin();
+        if (signIn) {
+          // A → B → A, signed out there, and a sign-in to A begun: its step
+          // is the newer one.
+          manager.signedOutElsewhere();
+          newer = (await auth.loginWithPassword(
+            const PasswordLogin(username: 'robin', password: 'tide-tables'),
+          )).twoStep?.stage;
+          check(newer).equals(TwoStepStage.verify);
+        }
+        held.release();
+        await refused(making, ConduitErrorCodes.sessionExpired);
+        check(
+          because: 'lose $lose back $back sign-in $signIn',
+          manager.logouts,
+        ).equals(0);
+        final shown = await auth.status();
+        check(shown.twoStep?.stage).equals(newer);
+        check(shown.twoStep?.recoveryCodes ?? const <String>[]).isEmpty();
+        check(shown.notice).isNull();
+        await auth.twoStepCancel();
+        await backToRobin();
+        manager.signBackIn();
       }
     });
 
@@ -890,6 +921,10 @@ final class _Manager extends AuthStateManager {
   Future<AuthState> build() async => _signedIn;
 
   void signBackIn() => state = const AsyncData(_signedIn);
+
+  /// Signed out by something other than [logout] (not counted).
+  void signedOutElsewhere() =>
+      state = const AsyncData(AuthState(status: AuthStatus.unauthenticated));
 
   @override
   Future<void> logout() async {

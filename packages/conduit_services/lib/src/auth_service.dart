@@ -31,6 +31,14 @@ import 'settled.dart';
 /// never leaves, and errors leave as codes rather than as server prose.
 final class AuthService {
   AuthService(this._container, {EventBus? events}) : _events = events {
+    // Another account in use moves the owner on; a reload of the same one
+    // (as when the server ends the session) does not.
+    _ownerWatch = _container.listen<String?>(
+      activeServerProvider.select((server) => server.value?.id),
+      (previous, next) {
+        if (previous != next) _owner++;
+      },
+    );
     if (events == null) return;
     // A session that changes in a way the account list does not show -- a
     // kept session becoming a connection issue, or back -- is announced, so
@@ -62,6 +70,8 @@ final class AuthService {
   void dispose() {
     _watch?.close();
     _watch = null;
+    _ownerWatch?.close();
+    _ownerWatch = null;
     _announcing?.cancel();
     _announcing = null;
   }
@@ -73,6 +83,16 @@ final class AuthService {
   /// Moves on with every sign-in begun here: what a Settings change hands
   /// to the sign-in after its session ends never replaces a newer one.
   int _signIns = 0;
+
+  /// Moves on with every sign-in begun here and every change of the account
+  /// in use: a two-step change asked under one owner ends no session and
+  /// hands nothing to the sign-in under another ([owner]).
+  int _owner = 0;
+  ProviderSubscription<String?>? _ownerWatch;
+
+  /// Read before a two-step change is sent, and compared when its answer
+  /// lands.
+  int get owner => _owner;
 
   /// Why the last session ended, for the sign-in page (`notice`), and the
   /// server it ended on. Cleared by the next sign-in.
@@ -138,6 +158,7 @@ final class AuthService {
     String account = '',
   }) async {
     _signIns++;
+    _owner++;
     _twoStep = null;
     _notice = null;
     // The server a second step belongs to, once it has settled: during
@@ -268,11 +289,20 @@ final class AuthService {
   /// The codes stay in this process's memory only, until Continue, the next
   /// sign-in, another server, or the process ending. A sign-in begun while
   /// the session ended is the newer one: nothing replaces it.
-  Future<void> endSessionShowingRecoveryCodes(List<String> codes) async {
+  ///
+  /// Nothing at all when [owner] (read before the change was sent) is no
+  /// longer the owner: another account, or a sign-in the user began, came
+  /// since, and its session and step are not this change's to end. Returns
+  /// whether the session was ended here.
+  Future<bool> endSessionShowingRecoveryCodes(
+    List<String> codes, {
+    required int owner,
+  }) async {
+    if (owner != _owner) return false;
     final serverId = _container.read(activeServerProvider).asData?.value?.id;
     final signIns = _signIns;
     await _manager.logout();
-    if (signIns != _signIns) return;
+    if (signIns != _signIns) return true;
     _twoStep = null;
     if (codes.isEmpty) {
       _notice = (code: 'twoStepCodesNotShown', serverId: serverId);
@@ -294,6 +324,7 @@ final class AuthService {
             );
     }
     _announce();
+    return true;
   }
 
   /// Ends the account's session so it can sign in again, as Settings'

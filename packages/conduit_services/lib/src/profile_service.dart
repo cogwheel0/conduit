@@ -681,6 +681,9 @@ final class ProfileService {
       if (code.isEmpty) {
         throw const RpcError(code: ConduitErrorCodes.twoStepInvalidCode);
       }
+      // Read before sending: an answer that lands once another account or
+      // a newer sign-in owns the session ends nothing and hands nothing on.
+      final owner = auth.owner;
       List<String> codes;
       try {
         codes = await api.regenerateTwoStepRecoveryCodes(
@@ -695,7 +698,7 @@ final class ProfileService {
         }
         switch (error.failure) {
           case OpenWebUiTwoStepChangeFailure.outcomeUnknown:
-            await auth.endSessionShowingRecoveryCodes(const <String>[]);
+            await _endSession(auth, const <String>[], owner);
             throw const RpcError(
               code: ConduitErrorCodes.connectionFailed,
               args: <String, String>{'reason': 'outcomeUnknown'},
@@ -721,9 +724,26 @@ final class ProfileService {
         }
       }
       await _stillAccount(request.accountId);
-      await auth.endSessionShowingRecoveryCodes(codes);
+      await _endSession(auth, codes, owner);
       return const OkResult(ok: true);
     });
+  }
+
+  /// The session ends and the sign-in shows [codes] (or the notice), unless
+  /// another owner took over since [owner] was read: then the codes, made
+  /// on the server, are lost, and the call is refused as the session's
+  /// (`auth.sessionExpired`), as a change for an account no longer in use.
+  Future<void> _endSession(
+    AuthService auth,
+    List<String> codes,
+    int owner,
+  ) async {
+    if (!await auth.endSessionShowingRecoveryCodes(codes, owner: owner)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        debugMessage: 'another account or a newer sign-in took over',
+      );
+    }
   }
 
   /// After a change the server made (or may have made): the account is still
