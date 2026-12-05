@@ -104,9 +104,17 @@ mixin _AdminUsersApi on _ApiServiceBase {
     ApiAuthSnapshot authSnapshot,
   ) async {
     try {
+      // The account's own credentials, but not the admin calls' silence: a
+      // 401 here ends the session through the app's ordinary path. The
+      // interceptor reports it only while this credential is still the one
+      // in use, so a late 401 never ends another account's session.
       final response = await _dio.get(
         '/api/v1/auths/',
-        options: _withAuthSnapshot(Options(), authSnapshot),
+        options: Options(
+          extra: <String, dynamic>{
+            ApiAuthInterceptor.authSnapshotExtraKey: authSnapshot,
+          },
+        ),
       );
       final data = response.data;
       final role = data is Map ? data['role'] : null;

@@ -7,6 +7,8 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/admin/openwebui_admin_access.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show AuthFailureKind;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
@@ -245,6 +247,78 @@ void main() {
         .equals(1);
   });
 
+  test('a read asked while a change is out waits for it, and sees what the '
+      'change left', () async {
+    final held = owui.hold('POST', '/api/v1/users/u-nell/update', 200, 'ok');
+    final changing = admin.setRole(
+      const AdminRoleChange(
+        accountId: _account,
+        userId: 'u-nell',
+        role: AdminRole.user,
+      ),
+    );
+    await held.arrived;
+    // The server has the change; its answer is still on the way.
+    owui.answer(
+      'GET',
+      '/api/v1/users/u-nell',
+      200,
+      _person('u-nell', 'Nell Brightwater', 'user'),
+    );
+    owui.answer('GET', '/api/v1/users/', 200, {
+      'users': [_person('u-nell', 'Nell Brightwater', 'user')],
+      'total': 1,
+    });
+    owui.asked.clear();
+    final reading = admin.get(
+      const AdminUserRef(accountId: _account, userId: 'u-nell'),
+    );
+    final listing = admin.list(const AdminUserQuery(accountId: _account));
+    // Neither read leaves before the change is answered.
+    await pumpEventQueue();
+    check(owui.asked).isEmpty();
+    held.release();
+    final result = await changing;
+    check(result.detail.user?.role).equals('user');
+    check((await reading).user?.role).equals('user');
+    check((await listing).items.single.role).equals('user');
+  });
+
+  test('a change refused for another account does not let the next change '
+      'start before the one still out', () async {
+    final held = owui.hold('POST', '/api/v1/users/u-a/update', 200, 'ok');
+    owui.answer(
+      'GET',
+      '/api/v1/users/u-a',
+      200,
+      _person('u-a', 'Alder Rook', 'user'),
+    );
+    owui.answer('POST', '/api/v1/users/u-c/update', 200, 'ok');
+    owui.answer(
+      'GET',
+      '/api/v1/users/u-c',
+      200,
+      _person('u-c', 'Cedar Lowe', 'user'),
+    );
+    AdminRoleChange role(String account, String user) =>
+        AdminRoleChange(accountId: account, userId: user, role: AdminRole.user);
+    final a = admin.setRole(role(_account, 'u-a'));
+    await held.arrived;
+    // Refused at once, with nothing sent.
+    await expired(admin.setRole(role('account-riley', 'u-b')));
+    final c = admin.setRole(role(_account, 'u-c'));
+    await pumpEventQueue();
+    check(owui.asked).not((it) => it.contains('POST /api/v1/users/u-c/update'));
+    held.release();
+    await a;
+    await c;
+    final posts = owui.asked.where((r) => r.startsWith('POST')).toList();
+    check(posts).deepEquals([
+      'POST /api/v1/users/u-a/update',
+      'POST /api/v1/users/u-c/update',
+    ]);
+  });
+
   test('an admin demoted mid-session: told as not an admin once /auths/ says '
       'so, the panel withdrawn, and nothing more sent', () async {
     owui.answer('GET', '/api/v1/users/', 401, {'detail': 'not permitted'});
@@ -272,9 +346,39 @@ void main() {
 
   test('a session ended under an admin call is the ordinary session path, '
       'not "not an admin"', () async {
+    final ended = <AuthFailureKind>[];
+    api.setAuthCallbacks(onAuthTokenInvalid: ended.add);
     owui.answer('GET', '/api/v1/users/', 401, {'detail': 'x'});
     owui.answer('GET', '/api/v1/auths/', 401, {'detail': 'Invalid token'});
     await expired(admin.list(const AdminUserQuery(accountId: _account)));
+    // The app's own sign-in path was told, once.
+    check(ended).deepEquals([AuthFailureKind.sessionRejected]);
+  });
+
+  test("a 401 that comes back after another account took charge ends "
+      "nothing of the new account's", () async {
+    final ended = <AuthFailureKind>[];
+    api.setAuthCallbacks(onAuthTokenInvalid: ended.add);
+    owui.answer('GET', '/api/v1/users/', 401, {'detail': 'x'});
+    final held = owui.hold('GET', '/api/v1/auths/', 401, {
+      'detail': 'Invalid token',
+    });
+    final listing = admin.list(const AdminUserQuery(accountId: _account));
+    await held.arrived;
+    switchAccount();
+    held.release();
+    await expired(listing);
+    check(ended).isEmpty();
+  });
+
+  test('a search whose matches all went answers an empty first page', () async {
+    owui.answerPage(3, 200, {'users': <Object>[], 'total': 0});
+    final page = await admin.list(
+      const AdminUserQuery(accountId: _account, query: 'gone', page: 3),
+    );
+    check(page.page).equals(1);
+    check(page.total).equals(0);
+    check(page.items).isEmpty();
   });
 
   test('nothing about a person, a search or a server\'s words reaches a log, '

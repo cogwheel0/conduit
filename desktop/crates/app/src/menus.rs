@@ -826,6 +826,7 @@ pub fn menu_state(cx: &App) -> MenuState {
             .filter(|_| main)
             .is_some_and(|v| v.read(cx).chat_pane.read(cx).call_startable(cx)),
         admin_panel: state.stores.session.read(cx).capabilities().admin_panel
+            && !state.stores.session.read(cx).hermes_only(cx)
             && state.stores.accounts.read(cx).active().is_some(),
     }
 }

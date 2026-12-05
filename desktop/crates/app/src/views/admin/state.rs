@@ -7,6 +7,19 @@
 //! at the same row. Approve is aimed at the id the inspector shows when it
 //! is pressed, and holds its button until that change's own read-back
 //! lands.
+//!
+//! Approve's states:
+//!
+//! | State | Fields | Allows |
+//! |---|---|---|
+//! | idle | `approving` none | Approve on a pending person shown |
+//! | change out | `approving` = id | no Approve; reads of others go on; a read of the person asked before Approve is dropped, one asked during it waits behind the change at the daemon |
+//! | read-back out | `approving` = id, `readback` = gen | the change's own answer never came (the daemon refused the call): only the read of the person asked for it settles the change |
+//! | settled | `approving` none, `settled` = (fence, row) | the read-back is what the inspector and the row show: a read of the person started before it landed is dropped, and a page started before it landed (generation up to the fence) has the row put back; the notice says what the change left unknown |
+//!
+//! In short: a read is shown only if it started after the last change for
+//! its person settled, and the person a change was aimed at is read back on
+//! every path, whoever is selected.
 
 use conduit_components::views::table::Sort;
 use conduit_protocol::{
@@ -81,6 +94,11 @@ pub struct UsersState {
     pub not_admin: bool,
     list_generation: u64,
     detail_generation: u64,
+    /// The read asked for a change whose answer never came.
+    readback: Option<u64>,
+    /// A settled change's read-back row, and the last list request it
+    /// outranks.
+    settled: Option<(u64, AdminUserRow)>,
 }
 
 impl UsersState {
@@ -97,6 +115,8 @@ impl UsersState {
             not_admin: false,
             list_generation: 0,
             detail_generation: 0,
+            readback: None,
+            settled: None,
         }
     }
 
@@ -154,8 +174,19 @@ impl UsersState {
                 // The server's page: the last one when the one asked for went
                 // past the end.
                 self.page = page.page.max(1) as usize;
+                let mut rows = page.items;
+                match &self.settled {
+                    // Asked before the change: its read-back outranks it.
+                    Some((fence, settled)) if generation <= *fence => {
+                        if let Some(row) = rows.iter_mut().find(|r| r.id == settled.id) {
+                            *row = settled.clone();
+                        }
+                    }
+                    Some(_) => self.settled = None,
+                    None => {}
+                }
                 Listing::Rows {
-                    rows: page.items,
+                    rows,
                     page: self.page,
                     page_size: page.page_size.max(1) as usize,
                     total: page.total.max(0) as usize,
@@ -215,6 +246,14 @@ impl UsersState {
     /// The answer to detail request `generation`: shown only while it is
     /// the latest and is for the person still selected.
     pub fn adopt_detail(&mut self, generation: u64, detail: AdminUserDetail) -> bool {
+        if self.readback == Some(generation)
+            && detail.account_id == self.account_id
+            && self.approving.as_deref() == Some(detail.user_id.as_str())
+        {
+            // The read that settles a change whose answer never came.
+            let outcome = AdminChangeOutcome::Unknown;
+            return self.settle(outcome, detail, false);
+        }
         if generation != self.detail_generation
             || detail.account_id != self.account_id
             || self.selected.as_deref() != Some(detail.user_id.as_str())
@@ -263,6 +302,7 @@ impl UsersState {
         self.approving = Some(id.clone());
         // A detail read still out is older than the change: dropped.
         self.detail_generation += 1;
+        self.readback = None;
         Some(AdminRoleChange {
             account_id: self.account_id.clone(),
             user_id: id,
@@ -273,8 +313,18 @@ impl UsersState {
     /// Approve's answer failed to arrive at all (the daemon refused it):
     /// the button is given back; the inspector reads the person again.
     pub fn approve_failed(&mut self) -> Option<(u64, AdminUserRef)> {
-        self.approving.take()?;
-        self.detail_request()
+        let id = self.approving.clone()?;
+        // Held until this read lands: until then it isn't known whether the
+        // change was made.
+        self.detail_generation += 1;
+        self.readback = Some(self.detail_generation);
+        Some((
+            self.detail_generation,
+            AdminUserRef {
+                account_id: self.account_id.clone(),
+                user_id: id,
+            },
+        ))
     }
 
     /// The change's answer, with the read that followed it. The row and the
@@ -283,19 +333,36 @@ impl UsersState {
         let detail = result.detail;
         if detail.account_id != self.account_id
             || self.approving.as_deref() != Some(detail.user_id.as_str())
+            || self.readback.is_some()
         {
             return false;
         }
+        self.settle(result.outcome, detail, result.not_admin)
+    }
+
+    /// The change for `detail`'s person is over: its read-back is what the
+    /// row and (for the person shown) the inspector show from now on.
+    fn settle(
+        &mut self,
+        outcome: AdminChangeOutcome,
+        detail: AdminUserDetail,
+        not_admin: bool,
+    ) -> bool {
         self.approving = None;
-        if result.not_admin || detail.failure == Some(AdminReadFailure::NotAdmin) {
+        self.readback = None;
+        if not_admin || detail.failure == Some(AdminReadFailure::NotAdmin) {
             self.not_admin = true;
         }
         self.patch_row(&detail);
+        // Every page asked until now started before this read-back.
+        self.settled = detail.user.clone().map(|row| (self.list_generation, row));
         if self.selected.as_deref() == Some(detail.user_id.as_str()) {
-            let notice = match (result.outcome, detail.failure) {
+            // A read of this person still out is older than this read-back.
+            self.detail_generation += 1;
+            let notice = match (outcome, detail.failure) {
                 (AdminChangeOutcome::Unknown, None) => Some(Notice::OutcomeUnknown),
                 (AdminChangeOutcome::Unknown, Some(_)) => Some(Notice::Unverified),
-                (AdminChangeOutcome::Refused, None) if !result.not_admin => Some(Notice::Refused),
+                (AdminChangeOutcome::Refused, None) if !not_admin => Some(Notice::Refused),
                 _ => None,
             };
             self.shown = Some(Shown {
@@ -550,6 +617,98 @@ mod tests {
         s.adopt_change(change(AdminChangeOutcome::Refused, detail("b", "pending")));
         assert_eq!(s.shown.as_ref().unwrap().notice, Some(Notice::Refused));
         assert!(s.can_approve());
+    }
+
+    #[test]
+    fn a_read_of_the_person_asked_while_approve_ran_never_undoes_its_read_back() {
+        let mut s = showing_pending(vec![person("a", "pending"), person("b", "user")], "a");
+        s.approve_request().unwrap();
+        s.select("b".into()).unwrap();
+        // Back to the approved person while the change runs: a new read.
+        let (again, _) = s.select("a".into()).unwrap();
+        assert!(s.adopt_change(change(AdminChangeOutcome::Unknown, detail("a", "user"))));
+        // That read, landing after the read-back with what it saw before.
+        assert!(!s.adopt_detail(again, detail("a", "pending")));
+        let shown = s.shown.as_ref().unwrap();
+        assert_eq!(
+            shown.detail.as_ref().unwrap().user.as_ref().unwrap().role,
+            "user"
+        );
+        assert_eq!(shown.notice, Some(Notice::OutcomeUnknown));
+        assert!(!s.can_approve());
+    }
+
+    #[test]
+    fn a_page_started_before_the_read_back_landed_never_undoes_it() {
+        let mut s = showing_pending(vec![person("a", "pending"), person("b", "user")], "a");
+        let (before, _) = s.list_request();
+        s.approve_request().unwrap();
+        let (during, _) = s.list_request();
+        assert!(s.adopt_change(change(AdminChangeOutcome::Made, detail("a", "user"))));
+        // The older of the two is dropped as any stale page is.
+        assert!(!s.adopt_page(before, page(vec![person("a", "pending")], 1, 1)));
+        // One asked while the change ran, landing after its read-back.
+        assert!(s.adopt_page(
+            during,
+            page(vec![person("a", "pending"), person("b", "user")], 1, 2)
+        ));
+        assert_eq!(s.rows()[0].role, "user");
+        // A page asked after the change settled shows what it read.
+        let (after, _) = s.list_request();
+        assert!(s.adopt_page(after, page(vec![person("a", "admin")], 1, 1)));
+        assert_eq!(s.rows()[0].role, "admin");
+
+        // A page asked before Approve, still the latest, landing after.
+        let mut s = showing_pending(vec![person("a", "pending")], "a");
+        let (before, _) = s.list_request();
+        s.approve_request().unwrap();
+        assert!(s.adopt_change(change(AdminChangeOutcome::Unknown, detail("a", "user"))));
+        assert!(s.adopt_page(before, page(vec![person("a", "pending")], 1, 1)));
+        assert_eq!(s.rows()[0].role, "user");
+    }
+
+    #[test]
+    fn approve_whose_answer_never_came_stays_held_until_its_read_back_lands() {
+        let mut s = showing_pending(vec![person("a", "pending"), person("b", "user")], "a");
+        s.approve_request().unwrap();
+        let (readback, r) = s.approve_failed().unwrap();
+        assert_eq!(r.user_id, "a");
+        // Not known yet: still held, the old Pending not offered again.
+        assert!(!s.can_approve());
+        assert!(s.approve_request().is_none());
+        // The selection moves on; the read-back still settles the change.
+        s.select("b".into()).unwrap();
+        assert!(s.adopt_detail(readback, detail("a", "user")));
+        assert!(s.approving.is_none());
+        assert_eq!(s.rows()[0].role, "user");
+        assert_eq!(s.shown.as_ref().unwrap().user_id, "b");
+
+        // Read back on the same person: shown with the not-known notice.
+        let mut s = showing_pending(vec![person("a", "pending")], "a");
+        s.approve_request().unwrap();
+        let (readback, _) = s.approve_failed().unwrap();
+        assert!(s.adopt_detail(readback, detail("a", "user")));
+        assert_eq!(
+            s.shown.as_ref().unwrap().notice,
+            Some(Notice::OutcomeUnknown)
+        );
+
+        // And the read-back failed too: unverified, nothing shown as current.
+        let mut s = showing_pending(vec![person("a", "pending")], "a");
+        s.approve_request().unwrap();
+        let (readback, _) = s.approve_failed().unwrap();
+        assert!(s.adopt_detail(
+            readback,
+            AdminUserDetail {
+                user: None,
+                failure: Some(AdminReadFailure::Unreachable),
+                ..detail("a", "pending")
+            }
+        ));
+        assert!(s.approving.is_none());
+        let shown = s.shown.as_ref().unwrap();
+        assert_eq!(shown.notice, Some(Notice::Unverified));
+        assert!(shown.detail.as_ref().unwrap().user.is_none());
     }
 
     #[test]

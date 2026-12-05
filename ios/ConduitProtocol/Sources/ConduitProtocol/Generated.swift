@@ -1149,7 +1149,10 @@ public enum AdminChangeOutcome: Codable, Hashable, Sendable {
 }
 
 /// Params for `admin.users.list`.
-public struct AdminUserQuery: Codable, Equatable, Sendable {
+public struct AdminUserQuery: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminUserQuery(<redacted>)" }
+  public var debugDescription: String { description }
+
   public var accountId: String
   public var query: String
   public var sort: AdminUserSort
@@ -1199,7 +1202,10 @@ public struct AdminUserQuery: Codable, Equatable, Sendable {
 }
 
 /// One person, as the user list and its detail show them.
-public struct AdminUserRow: Codable, Equatable, Sendable {
+public struct AdminUserRow: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminUserRow(<redacted>)" }
+  public var debugDescription: String { description }
+
   public var id: String
   public var name: String
   public var email: String
@@ -1259,7 +1265,10 @@ public struct AdminUserRow: Codable, Equatable, Sendable {
 /// Reply to `admin.users.list`: one page, with the total and the page the
 /// server answered for (the last one when the one asked for is past the
 /// end).
-public struct AdminUserPage: Codable, Equatable, Sendable {
+public struct AdminUserPage: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminUserPage(<redacted>)" }
+  public var debugDescription: String { description }
+
   public var accountId: String
   public var query: String
   public var sort: AdminUserSort
@@ -1333,7 +1342,10 @@ public struct AdminUserPage: Codable, Equatable, Sendable {
 }
 
 /// Params for `admin.users.get`.
-public struct AdminUserRef: Codable, Equatable, Sendable {
+public struct AdminUserRef: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminUserRef(<redacted>)" }
+  public var debugDescription: String { description }
+
   public var accountId: String
   public var userId: String
 
@@ -1364,7 +1376,10 @@ public struct AdminUserRef: Codable, Equatable, Sendable {
 }
 
 /// A group a person is in.
-public struct AdminGroupRef: Codable, Equatable, Sendable {
+public struct AdminGroupRef: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminGroupRef(<redacted>)" }
+  public var debugDescription: String { description }
+
   public var id: String
   public var name: String
 
@@ -1395,7 +1410,10 @@ public struct AdminGroupRef: Codable, Equatable, Sendable {
 }
 
 /// Reply to `admin.users.get`: the person as the server has them now.
-public struct AdminUserDetail: Codable, Equatable, Sendable {
+public struct AdminUserDetail: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminUserDetail(<redacted>)" }
+  public var debugDescription: String { description }
+
   public var accountId: String
   public var userId: String
   /// Null with a [failure].
@@ -1452,7 +1470,10 @@ public struct AdminUserDetail: Codable, Equatable, Sendable {
 }
 
 /// Params for `admin.users.setRole`.
-public struct AdminRoleChange: Codable, Equatable, Sendable {
+public struct AdminRoleChange: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminRoleChange(<redacted>)" }
+  public var debugDescription: String { description }
+
   public var accountId: String
   public var userId: String
   public var role: AdminRole
@@ -1492,7 +1513,10 @@ public struct AdminRoleChange: Codable, Equatable, Sendable {
 /// [AdminChangeOutcome.unknown] the person is read again: [detail] is that
 /// read (with its own failure when it got nothing). After a refusal too, so
 /// a person deleted meanwhile shows as gone.
-public struct AdminChangeResult: Codable, Equatable, Sendable {
+public struct AdminChangeResult: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminChangeResult(<redacted>)" }
+  public var debugDescription: String { description }
+
   public var outcome: AdminChangeOutcome
   public var detail: AdminUserDetail
   /// Refused because the account is no longer an admin.

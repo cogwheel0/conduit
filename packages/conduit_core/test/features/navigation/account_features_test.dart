@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/admin/openwebui_admin_access.dart';
-import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/automations/providers/automation_providers.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -180,9 +179,6 @@ void main() {
       bool flags = true,
       WorkspaceCapabilities workspace = WorkspaceCapabilities.none,
       Future<Map<String, dynamic>> Function()? permissions,
-      // The signed-in user's role, for the admin flag's own rule; without
-      // one, the flag is given as [flags].
-      String? role,
     }) {
       final c = ProviderContainer(
         overrides: [
@@ -205,21 +201,7 @@ void main() {
             userPermissionsProvider.overrideWith((ref) => permissions()),
           ],
           workspaceCapabilitiesProvider.overrideWith((ref) async => workspace),
-          if (role == null)
-            openWebUiAdminPanelOfferedProvider.overrideWithValue(flags)
-          else ...[
-            if (permissions == null)
-              openWebUiAccountAvailableProvider.overrideWithValue(true),
-            openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
-            currentUserProvider2.overrideWithValue(
-              User(
-                id: 'u1',
-                username: 'u1',
-                email: 'u1@example.test',
-                role: role,
-              ),
-            ),
-          ],
+          openWebUiAdminPanelOfferedProvider.overrideWithValue(flags),
         ],
       );
       addTearDown(c.dispose);
@@ -336,19 +318,6 @@ void main() {
       check(on == await settled(container())).isTrue();
       check(off.memories).isFalse();
       check(off.adminPanel).isFalse();
-    });
-
-    test('the Admin Panel follows the signed-in role: an admin only, never '
-        'a role the app does not know', () async {
-      for (final (role, offered) in [
-        ('admin', true),
-        ('user', false),
-        ('pending', false),
-        ('superuser', false),
-      ]) {
-        final features = await settled(container(role: role));
-        check(because: role, features.adminPanel).equals(offered);
-      }
     });
   });
 }

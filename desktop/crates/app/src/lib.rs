@@ -1119,6 +1119,15 @@ fn close_window(w: AnyWindowHandle, cx: &mut App) {
     if main == Some(w) {
         desktop::main_window_leaving(cx);
     }
+    // The Admin Panel's rows and details go with its window, not at the next
+    // open (remove_window runs no should-close handler).
+    if cx
+        .try_global::<AppState>()
+        .and_then(|s| s.admin_window.as_ref())
+        .is_some_and(|(h, _)| *h == w)
+    {
+        cx.global_mut::<AppState>().admin_window = None;
+    }
     let _ = w.update(cx, |_, window, _| window.remove_window());
 }
 
@@ -1480,7 +1489,8 @@ pub fn open_admin(cx: &mut App) {
         return;
     }
     let stores = cx.global::<AppState>().stores.clone();
-    if !stores.session.read(cx).capabilities().admin_panel {
+    let session = stores.session.read(cx);
+    if !session.capabilities().admin_panel || session.hermes_only(cx) {
         return;
     }
     let Some(account_id) = stores.accounts.read(cx).active().map(|a| a.id.clone()) else {

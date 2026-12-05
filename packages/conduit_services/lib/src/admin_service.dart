@@ -24,8 +24,22 @@ final class AdminService {
   final ProviderContainer _container;
   Future<void> _changes = Future<void>.value();
 
+  /// Waits for a change still out, so a read asked meanwhile sees what it
+  /// left (as `profile.variables` waits behind its update), then checks it
+  /// is still the account the read was asked for.
+  Future<void> _afterChanges(
+    String accountId,
+    Object session,
+    ApiService api,
+    ApiAuthSnapshot snapshot,
+  ) async {
+    await _changes;
+    _stillIn(accountId, session, api, snapshot);
+  }
+
   Future<AdminUserPage> list(AdminUserQuery q) => _guard(() async {
     final (session, api, snapshot) = _begin(q.accountId);
+    await _afterChanges(q.accountId, session, api, snapshot);
     AdminUserPage failed(AdminReadFailure f) => AdminUserPage(
       accountId: q.accountId,
       query: q.query,
@@ -47,10 +61,18 @@ final class AdminService {
       page = await read(q.page);
       _stillIn(q.accountId, session, api, snapshot);
       // People deleted elsewhere since the last page was read: the last
-      // page there is now, never an empty table.
-      if (page.users.isEmpty && page.total > 0 && page.page > page.lastPage) {
-        page = await read(page.lastPage);
-        _stillIn(q.accountId, session, api, snapshot);
+      // page there is now, never an empty table; with nobody left, page 1.
+      if (page.users.isEmpty && page.page > page.lastPage) {
+        if (page.total > 0) {
+          page = await read(page.lastPage);
+          _stillIn(q.accountId, session, api, snapshot);
+        } else {
+          page = OpenWebUiAdminUserPage(
+            users: const <OpenWebUiAdminUser>[],
+            total: 0,
+            page: 1,
+          );
+        }
       }
     } on OpenWebUiAdminException catch (e) {
       _stillIn(q.accountId, session, api, snapshot);
@@ -70,6 +92,7 @@ final class AdminService {
 
   Future<AdminUserDetail> get(AdminUserRef ref) => _guard(() async {
     final (session, api, snapshot) = _begin(ref.accountId);
+    await _afterChanges(ref.accountId, session, api, snapshot);
     if (!_offered()) {
       return AdminUserDetail(
         accountId: ref.accountId,
@@ -83,53 +106,67 @@ final class AdminService {
   /// Sets a role, one change at a time, then reads the person back (after a
   /// refusal too, so one deleted meanwhile shows as gone). Never retried.
   Future<AdminChangeResult> setRole(AdminRoleChange change) {
-    // The account is checked when asked, before the change waits its turn.
-    final begun = _guard(() async => _begin(change.accountId));
+    // The account is checked when asked: a call refused here is answered at
+    // once and never joins the chain, so it cannot let the next change
+    // start before the one still out.
+    final (Object, ApiService, ApiAuthSnapshot) begun;
+    try {
+      begun = _begin(change.accountId);
+    } on RpcError catch (e) {
+      return Future<AdminChangeResult>.error(e);
+    }
+    return _oneAtATime(
+      () => _guard(() async {
+        final (session, api, snapshot) = begun;
+        _stillIn(change.accountId, session, api, snapshot);
+        if (!_offered()) return _notAdmin(change);
+        AdminChangeOutcome outcome;
+        try {
+          await api.setAdminUserRole(
+            change.userId,
+            _roles[change.role]!,
+            authSnapshot: snapshot,
+          );
+          outcome = AdminChangeOutcome.made;
+        } on OpenWebUiAdminException catch (e) {
+          _stillIn(change.accountId, session, api, snapshot);
+          _learn(e, session);
+          switch (e.failure) {
+            case OpenWebUiAdminFailure.notAdmin:
+              return _notAdmin(change);
+            case OpenWebUiAdminFailure.sessionExpired:
+              throw _sessionExpired;
+            case OpenWebUiAdminFailure.outcomeUnknown:
+              outcome = AdminChangeOutcome.unknown;
+            case _:
+              outcome = AdminChangeOutcome.refused;
+          }
+        }
+        _stillIn(change.accountId, session, api, snapshot);
+        DebugLogger.info(
+          'admin-set-role',
+          scope: 'admin/users',
+          data: {'outcome': outcome.name},
+        );
+        final detail = await _read(
+          change.accountId,
+          change.userId,
+          session,
+          api,
+          snapshot,
+        );
+        return AdminChangeResult(outcome: outcome, detail: detail);
+      }),
+    );
+  }
+
+  /// One change at a time, as `ProfileService._oneAtATime` chains them: the
+  /// next starts once the previous is over, whatever it ended in.
+  Future<T> _oneAtATime<T>(Future<T> Function() change) {
     final done = Completer<void>();
     final previous = _changes;
     _changes = done.future;
-    return _guard(() async {
-      final (session, api, snapshot) = await begun;
-      await previous;
-      _stillIn(change.accountId, session, api, snapshot);
-      if (!_offered()) return _notAdmin(change);
-      AdminChangeOutcome outcome;
-      try {
-        await api.setAdminUserRole(
-          change.userId,
-          _roles[change.role]!,
-          authSnapshot: snapshot,
-        );
-        outcome = AdminChangeOutcome.made;
-      } on OpenWebUiAdminException catch (e) {
-        _stillIn(change.accountId, session, api, snapshot);
-        _learn(e, session);
-        switch (e.failure) {
-          case OpenWebUiAdminFailure.notAdmin:
-            return _notAdmin(change);
-          case OpenWebUiAdminFailure.sessionExpired:
-            throw _sessionExpired;
-          case OpenWebUiAdminFailure.outcomeUnknown:
-            outcome = AdminChangeOutcome.unknown;
-          case _:
-            outcome = AdminChangeOutcome.refused;
-        }
-      }
-      _stillIn(change.accountId, session, api, snapshot);
-      DebugLogger.info(
-        'admin-set-role',
-        scope: 'admin/users',
-        data: {'outcome': outcome.name},
-      );
-      final detail = await _read(
-        change.accountId,
-        change.userId,
-        session,
-        api,
-        snapshot,
-      );
-      return AdminChangeResult(outcome: outcome, detail: detail);
-    }).whenComplete(done.complete);
+    return previous.then((_) => change()).whenComplete(done.complete);
   }
 
   AdminChangeResult _notAdmin(AdminRoleChange change) => AdminChangeResult(

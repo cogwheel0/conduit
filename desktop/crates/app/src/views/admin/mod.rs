@@ -59,6 +59,9 @@ pub struct AdminWindow {
     _list: Option<Task<()>>,
     _detail: Option<Task<()>>,
     _change: Option<Task<()>>,
+    _readback: Option<Task<()>>,
+    /// The rows' scroll, so a row the keys select is brought into view.
+    rows_scroll: gpui_kit::ScrollHandle,
 }
 
 impl AdminWindow {
@@ -85,8 +88,7 @@ impl AdminWindow {
             &stores.accounts,
             window,
             |this: &mut Self, accounts, window, cx| {
-                let now = accounts.read(cx).active().map(|a| a.id.clone());
-                if another_account(&this.users.account_id, now.as_deref()) {
+                if left_account(&this.users.account_id, accounts.read(cx)) {
                     close(window, cx);
                 }
             },
@@ -96,7 +98,10 @@ impl AdminWindow {
             window,
             |this: &mut Self, session, window, cx| {
                 let s = session.read(cx);
-                if s.route(cx) != Route::Main && s.route(cx) != Route::Unknown {
+                // Signed out, or Hermes now in charge of the chats.
+                if (s.route(cx) != Route::Main && s.route(cx) != Route::Unknown)
+                    || s.hermes_only(cx)
+                {
                     close(window, cx);
                     return;
                 }
@@ -126,6 +131,8 @@ impl AdminWindow {
             _list: None,
             _detail: None,
             _change: None,
+            _readback: None,
+            rows_scroll: gpui_kit::ScrollHandle::new(),
         };
         this.read_list(cx);
         this
@@ -150,8 +157,13 @@ impl AdminWindow {
                 let page = match result {
                     Ok(page) => page,
                     Err(e) => {
-                        // Refused for another account: the window is closing.
                         log::warn!("admin.users.list: {}", e.code.as_str());
+                        // Another account, or the session ended: the window
+                        // closes through the account or session path; the
+                        // server was reached, so it is not told unreachable.
+                        if session_ended(&e) {
+                            return;
+                        }
                         failed_page(&this.users.account_id)
                     }
                 };
@@ -165,21 +177,36 @@ impl AdminWindow {
 
     /// Reads the selected person (on selection, after a change, Try Again).
     fn read_detail(&mut self, request: Option<(u64, AdminUserRef)>, cx: &mut Context<Self>) {
-        let Some((generation, r)) = request else {
-            return;
-        };
+        if let Some(task) = self.detail_task(request, cx) {
+            self._detail = Some(task);
+        }
+    }
+
+    fn detail_task(
+        &mut self,
+        request: Option<(u64, AdminUserRef)>,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<()>> {
+        let (generation, r) = request?;
         if self.users.not_admin {
-            return;
+            return None;
         }
         let call = self.rpc(cx).call::<methods::AdminUsersGet>(&r);
         let call = cx.background_spawn(call);
-        self._detail = Some(cx.spawn(async move |this, cx| {
+        cx.notify();
+        Some(cx.spawn(async move |this, cx| {
             let result = call.await;
             let _ = this.update(cx, |this, cx| {
-                let detail = result.unwrap_or_else(|e| {
-                    log::warn!("admin.users.get: {}", e.code.as_str());
-                    failed_detail(&r)
-                });
+                let detail = match result {
+                    Ok(detail) => detail,
+                    Err(e) => {
+                        log::warn!("admin.users.get: {}", e.code.as_str());
+                        if session_ended(&e) {
+                            return;
+                        }
+                        failed_detail(&r)
+                    }
+                };
                 if this.users.adopt_detail(generation, detail) {
                     if this.users.take_gone() {
                         this.read_list(cx);
@@ -187,8 +214,7 @@ impl AdminWindow {
                     cx.notify();
                 }
             });
-        }));
-        cx.notify();
+        }))
     }
 
     fn select_index(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -216,8 +242,10 @@ impl AdminWindow {
                     }
                     Err(e) => {
                         log::warn!("admin.users.setRole: {}", e.code.as_str());
+                        // Its own read, in a slot no new selection replaces:
+                        // the change stays held until it lands.
                         let request = this.users.approve_failed();
-                        this.read_detail(request, cx);
+                        this._readback = this.detail_task(request, cx);
                     }
                 }
                 cx.notify();
@@ -258,6 +286,7 @@ impl AdminWindow {
         match row_step(key, self.users.selected_index(), len) {
             Some(i) => {
                 self.select_index(i, cx);
+                self.rows_scroll.scroll_to_item(i);
                 true
             }
             None => matches!(key, "up" | "down" | "home" | "end"),
@@ -271,11 +300,23 @@ impl AdminWindow {
     }
 }
 
-/// Whether the account list names another account than the window's. A
-/// list being read again (a reconnect) names nobody: no change; signing
-/// out is the session's route.
-fn another_account(window_account: &str, active: Option<&str>) -> bool {
-    active.is_some_and(|now| now != window_account)
+/// Whether the account in charge is no longer the one the window was
+/// opened for.
+/// A list not loaded yet (start-up, or reset for a new daemon session on a
+/// reconnect) says nothing; a loaded list says who is in charge: another
+/// Open WebUI account, a LibreChat account (`librechat:…`), or none
+/// (Direct only, the account removed).
+fn left_account(window_account: &str, accounts: &crate::stores::accounts::AccountsStore) -> bool {
+    match accounts.known_scope() {
+        None => false,
+        Some(scope) => scope.as_deref() != Some(window_account),
+    }
+}
+
+/// The call was refused for the session (another account in use, or the
+/// session ended): not a failure to reach the server.
+fn session_ended(e: &conduit_daemon::RpcError) -> bool {
+    e.code.as_str() == "auth.sessionExpired"
 }
 
 /// Closes the window this view is in, and lets the app forget it.
@@ -545,6 +586,7 @@ impl AdminWindow {
             Rc::new(move |i, _, cx| {
                 let _ = view.update(cx, |v, cx| v.sort_by(i, cx));
             }),
+            window,
             cx,
         );
         let key = self.table_focus.is_focused(window);
@@ -672,6 +714,7 @@ impl AdminWindow {
                             .flex_1()
                             .min_h_0()
                             .overflow_y_scroll()
+                            .track_scroll(&self.rows_scroll)
                             .p(px(4.))
                             .flex()
                             .flex_col()
@@ -695,6 +738,10 @@ impl AdminWindow {
             .w(px(INSPECTOR))
             .h_full()
             .flex_none()
+            // Many groups, or a short window, never hide Approve: the details
+            // scroll, with the change's notice right under the button.
+            .min_h_0()
+            .overflow_y_scroll()
             .px(px(16.))
             .py(px(4.))
             .flex()
@@ -892,12 +939,49 @@ fn row_content(u: &AdminUserRow, l: &L10n) -> RowContent {
 mod tests {
     use super::*;
 
+    use crate::stores::accounts::AccountsStore;
+    use crate::stores::accounts::tests::{account, list};
+    use conduit_protocol::PrimaryAccount;
+
+    fn store(l: Option<conduit_protocol::AccountList>) -> AccountsStore {
+        let mut s = AccountsStore::new(crate::stores::rpc::fake::FakeDaemon::new().rpc());
+        s.list = l;
+        s
+    }
+
     #[test]
-    fn only_another_account_named_closes_the_window() {
-        assert!(another_account("account-avery", Some("account-riley")));
-        assert!(!another_account("account-avery", Some("account-avery")));
-        // A list being read again names nobody.
-        assert!(!another_account("account-avery", None));
+    fn a_known_switch_away_from_the_window_account_closes_it() {
+        let mine = || {
+            list(vec![
+                account("a", "Avery", true, true),
+                account("b", "Blake", false, true),
+            ])
+        };
+        // Still the window's account.
+        assert!(!left_account("a", &store(Some(mine()))));
+        // Another Open WebUI account.
+        let mut other = mine();
+        other.active_account_id = Some("b".into());
+        assert!(left_account("a", &store(Some(other))));
+        // A LibreChat account takes the chats: the Open WebUI account is
+        // parked, the list names no active one.
+        let mut libre = mine();
+        libre.primary = PrimaryAccount::LibreChat;
+        libre.active_account_id = None;
+        libre.active_libre_chat_account_id = Some("librechat:c".into());
+        assert!(left_account("a", &store(Some(libre))));
+        // No Open WebUI account in charge any more (Direct only, removed).
+        let mut none = mine();
+        none.active_account_id = None;
+        assert!(left_account("a", &store(Some(none))));
+    }
+
+    #[test]
+    fn a_list_not_loaded_yet_or_reset_by_a_reconnect_keeps_the_window() {
+        assert!(!left_account("a", &store(None)));
+        let mut s = store(Some(list(vec![account("a", "Avery", true, true)])));
+        s.list = None; // AccountsStore::reset on a new daemon session
+        assert!(!left_account("a", &s));
     }
 
     #[test]

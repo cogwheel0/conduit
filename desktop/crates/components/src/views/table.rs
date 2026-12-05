@@ -17,7 +17,7 @@ use gpui_kit::{
 
 use crate::assets::{IconName, icon};
 use crate::theme::{ActiveConduitTheme, ConduitTheme};
-use crate::views::focus::{on_selection, pressed_fill, selection_fill};
+use crate::views::focus::{ControlExt as _, Ring, on_selection, pressed_fill, selection_fill};
 use crate::views::kit::{Button, ClickHandler};
 use crate::views::sidebar::spoken_selection;
 
@@ -26,6 +26,11 @@ use crate::views::sidebar::spoken_selection;
 pub struct Sort {
     pub column: usize,
     pub descending: bool,
+}
+
+/// Whether `key` presses a focused column header: Space or Return, alone.
+pub fn activates(key: &gpui_kit::Keystroke) -> bool {
+    !key.modifiers.modified() && matches!(key.key.as_str(), "space" | "enter")
 }
 
 /// The sort after a click on `clicked`'s header: the same column turns
@@ -103,25 +108,19 @@ pub fn header(
     // What VoiceOver says of the sorted column: (ascending, descending).
     sorted_words: (SharedString, SharedString),
     on_sort: IndexHandler,
-    cx: &App,
+    window: &mut Window,
+    cx: &mut App,
 ) -> Stateful<Div> {
-    let t = cx.conduit();
+    let t = cx.conduit().clone();
     let r = t.roles;
     let m = t.metrics;
     let count = columns.len();
-    div()
-        .id(id)
-        .role(Role::Row)
-        .w_full()
-        .h(px(m.row_height))
-        .flex_none()
-        .flex()
-        .items_center()
-        .border_b_1()
-        .border_color(r.divider)
-        .children(columns.iter().enumerate().map(|(i, col)| {
-            let sorted = sort.column == i;
-            let handler = on_sort.clone();
+    let mut cells: Vec<AnyElement> = Vec::with_capacity(count);
+    for (i, col) in columns.iter().enumerate() {
+        let sorted = sort.column == i;
+        let click = on_sort.clone();
+        let key = on_sort.clone();
+        cells.push(
             cell(col.grow)
                 .id(ElementId::NamedInteger(id.into(), i as u64))
                 .role(Role::ColumnHeader)
@@ -134,6 +133,15 @@ pub fn header(
                     } else {
                         sorted_words.0.clone()
                     })
+                })
+                // A keyboard reaches each column, as it reaches the rows,
+                // and Space or Return sorts by it.
+                .keyboard_list_item(Ring::Inset(4.), window, cx)
+                .on_key_down(move |ev: &gpui_kit::KeyDownEvent, window, cx| {
+                    if activates(&ev.keystroke) {
+                        key(i, window, cx);
+                        cx.stop_propagation();
+                    }
                 })
                 .h_full()
                 .gap(px(4.))
@@ -158,8 +166,21 @@ pub fn header(
                         r.text_subtle,
                     ))
                 })
-                .on_click(move |_, window, cx| handler(i, window, cx))
-        }))
+                .on_click(move |_, window, cx| click(i, window, cx))
+                .into_any_element(),
+        );
+    }
+    div()
+        .id(id)
+        .role(Role::Row)
+        .w_full()
+        .h(px(m.row_height))
+        .flex_none()
+        .flex()
+        .items_center()
+        .border_b_1()
+        .border_color(r.divider)
+        .children(cells)
 }
 
 /// A cell `grow` parts wide, its text cut with an ellipsis.
@@ -317,6 +338,16 @@ mod tests {
                 descending: false
             }
         );
+    }
+
+    #[test]
+    fn space_or_return_alone_sorts_by_a_focused_column() {
+        let k = |s: &'static str| gpui_kit::Keystroke::parse(s).unwrap();
+        assert!(activates(&k("space")));
+        assert!(activates(&k("enter")));
+        assert!(!activates(&k("cmd-enter")));
+        assert!(!activates(&k("down")));
+        assert!(!activates(&k("a")));
     }
 
     #[test]

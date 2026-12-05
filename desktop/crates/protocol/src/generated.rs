@@ -509,7 +509,7 @@ pub enum AdminChangeOutcome {
 }
 
 /// Params for `admin.users.list`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminUserQuery {
     pub account_id: String,
@@ -524,6 +524,12 @@ pub struct AdminUserQuery {
     pub page: i64,
 }
 
+impl std::fmt::Debug for AdminUserQuery {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminUserQuery(<redacted>)")
+    }
+}
+
 fn default_admin_user_query_sort() -> AdminUserSort {
     AdminUserSort::Created
 }
@@ -533,7 +539,7 @@ fn default_admin_user_query_page() -> i64 {
 }
 
 /// One person, as the user list and its detail show them.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminUserRow {
     pub id: String,
@@ -552,10 +558,16 @@ pub struct AdminUserRow {
     pub created_at: i64,
 }
 
+impl std::fmt::Debug for AdminUserRow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminUserRow(<redacted>)")
+    }
+}
+
 /// Reply to `admin.users.list`: one page, with the total and the page the
 /// server answered for (the last one when the one asked for is past the
 /// end).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminUserPage {
     pub account_id: String,
@@ -578,6 +590,12 @@ pub struct AdminUserPage {
     pub failure: Option<AdminReadFailure>,
 }
 
+impl std::fmt::Debug for AdminUserPage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminUserPage(<redacted>)")
+    }
+}
+
 fn default_admin_user_page_sort() -> AdminUserSort {
     AdminUserSort::Created
 }
@@ -591,15 +609,21 @@ fn default_admin_user_page_page_size() -> i64 {
 }
 
 /// Params for `admin.users.get`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminUserRef {
     pub account_id: String,
     pub user_id: String,
 }
 
+impl std::fmt::Debug for AdminUserRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminUserRef(<redacted>)")
+    }
+}
+
 /// A group a person is in.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminGroupRef {
     pub id: String,
@@ -607,8 +631,14 @@ pub struct AdminGroupRef {
     pub name: String,
 }
 
+impl std::fmt::Debug for AdminGroupRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminGroupRef(<redacted>)")
+    }
+}
+
 /// Reply to `admin.users.get`: the person as the server has them now.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminUserDetail {
     pub account_id: String,
@@ -625,8 +655,14 @@ pub struct AdminUserDetail {
     pub failure: Option<AdminReadFailure>,
 }
 
+impl std::fmt::Debug for AdminUserDetail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminUserDetail(<redacted>)")
+    }
+}
+
 /// Params for `admin.users.setRole`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminRoleChange {
     pub account_id: String,
@@ -634,11 +670,17 @@ pub struct AdminRoleChange {
     pub role: AdminRole,
 }
 
+impl std::fmt::Debug for AdminRoleChange {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminRoleChange(<redacted>)")
+    }
+}
+
 /// Reply to `admin.users.setRole`. After `AdminChangeOutcome.made` or
 /// `AdminChangeOutcome.unknown` the person is read again: `detail` is that
 /// read (with its own failure when it got nothing). After a refusal too, so
 /// a person deleted meanwhile shows as gone.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminChangeResult {
     pub outcome: AdminChangeOutcome,
@@ -646,6 +688,12 @@ pub struct AdminChangeResult {
     /// Refused because the account is no longer an admin.
     #[serde(default)]
     pub not_admin: bool,
+}
+
+impl std::fmt::Debug for AdminChangeResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminChangeResult(<redacted>)")
+    }
 }
 
 /// Apple's Foundation Models: the one on this Mac (`onDevice`), or the one

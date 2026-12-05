@@ -53,6 +53,7 @@ export 'src/peer_helpers.dart';
 export 'src/prompts.dart';
 export 'src/release_notes.dart';
 export 'src/queue.dart';
+export 'src/redacted.dart';
 export 'src/recordings.dart';
 export 'src/protocol_version.dart';
 export 'src/rpc_error.dart';

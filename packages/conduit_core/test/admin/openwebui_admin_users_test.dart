@@ -320,6 +320,28 @@ void main() {
       check(container.read(openWebUiAdminPanelOfferedProvider)).isTrue();
     });
 
+    test('by the signed-in role: an admin only, never a role the app does '
+        'not know', () {
+      for (final (role, offered) in [
+        ('admin', true),
+        ('user', false),
+        ('pending', false),
+        ('superuser', false),
+      ]) {
+        user = User(
+          id: 'u1',
+          username: 'u1',
+          email: 'u1@example.test',
+          role: role,
+        );
+        container.invalidate(currentUserProvider2);
+        check(
+          because: role,
+          container.read(openWebUiAdminPanelOfferedProvider),
+        ).equals(offered);
+      }
+    });
+
     test('never without an Open WebUI account in charge', () {
       final none = ProviderContainer(
         overrides: [

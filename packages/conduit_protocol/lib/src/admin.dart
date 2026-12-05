@@ -1,5 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import 'redacted.dart';
+
 part 'admin.freezed.dart';
 part 'admin.g.dart';
 
@@ -37,6 +39,7 @@ enum AdminChangeOutcome { made, refused, unknown }
 
 /// Params for `admin.users.list`.
 @freezed
+@redactedOutsideDart
 abstract class AdminUserQuery with _$AdminUserQuery {
   const AdminUserQuery._();
 
@@ -59,6 +62,7 @@ abstract class AdminUserQuery with _$AdminUserQuery {
 
 /// One person, as the user list and its detail show them.
 @freezed
+@redactedOutsideDart
 abstract class AdminUserRow with _$AdminUserRow {
   const AdminUserRow._();
 
@@ -87,6 +91,7 @@ abstract class AdminUserRow with _$AdminUserRow {
 /// server answered for (the last one when the one asked for is past the
 /// end).
 @freezed
+@redactedOutsideDart
 abstract class AdminUserPage with _$AdminUserPage {
   const AdminUserPage._();
 
@@ -108,13 +113,15 @@ abstract class AdminUserPage with _$AdminUserPage {
       _$AdminUserPageFromJson(json);
 
   @override
-  String toString() =>
-      'AdminUserPage(page: $page, total: $total, failure: $failure)';
+  String toString() => 'AdminUserPage(<redacted>)';
 }
 
 /// Params for `admin.users.get`.
 @freezed
+@redactedOutsideDart
 abstract class AdminUserRef with _$AdminUserRef {
+  const AdminUserRef._();
+
   const factory AdminUserRef({
     required String accountId,
     required String userId,
@@ -122,20 +129,30 @@ abstract class AdminUserRef with _$AdminUserRef {
 
   factory AdminUserRef.fromJson(Map<String, dynamic> json) =>
       _$AdminUserRefFromJson(json);
+
+  @override
+  String toString() => 'AdminUserRef(<redacted>)';
 }
 
 /// A group a person is in.
 @freezed
+@redactedOutsideDart
 abstract class AdminGroupRef with _$AdminGroupRef {
+  const AdminGroupRef._();
+
   const factory AdminGroupRef({required String id, @Default('') String name}) =
       _AdminGroupRef;
 
   factory AdminGroupRef.fromJson(Map<String, dynamic> json) =>
       _$AdminGroupRefFromJson(json);
+
+  @override
+  String toString() => 'AdminGroupRef(<redacted>)';
 }
 
 /// Reply to `admin.users.get`: the person as the server has them now.
 @freezed
+@redactedOutsideDart
 abstract class AdminUserDetail with _$AdminUserDetail {
   const AdminUserDetail._();
 
@@ -156,12 +173,15 @@ abstract class AdminUserDetail with _$AdminUserDetail {
       _$AdminUserDetailFromJson(json);
 
   @override
-  String toString() => 'AdminUserDetail(failure: $failure, <redacted>)';
+  String toString() => 'AdminUserDetail(<redacted>)';
 }
 
 /// Params for `admin.users.setRole`.
 @freezed
+@redactedOutsideDart
 abstract class AdminRoleChange with _$AdminRoleChange {
+  const AdminRoleChange._();
+
   const factory AdminRoleChange({
     required String accountId,
     required String userId,
@@ -170,6 +190,9 @@ abstract class AdminRoleChange with _$AdminRoleChange {
 
   factory AdminRoleChange.fromJson(Map<String, dynamic> json) =>
       _$AdminRoleChangeFromJson(json);
+
+  @override
+  String toString() => 'AdminRoleChange(<redacted>)';
 }
 
 /// Reply to `admin.users.setRole`. After [AdminChangeOutcome.made] or
@@ -177,7 +200,10 @@ abstract class AdminRoleChange with _$AdminRoleChange {
 /// read (with its own failure when it got nothing). After a refusal too, so
 /// a person deleted meanwhile shows as gone.
 @freezed
+@redactedOutsideDart
 abstract class AdminChangeResult with _$AdminChangeResult {
+  const AdminChangeResult._();
+
   const factory AdminChangeResult({
     required AdminChangeOutcome outcome,
     required AdminUserDetail detail,
@@ -188,4 +214,7 @@ abstract class AdminChangeResult with _$AdminChangeResult {
 
   factory AdminChangeResult.fromJson(Map<String, dynamic> json) =>
       _$AdminChangeResultFromJson(json);
+
+  @override
+  String toString() => 'AdminChangeResult(<redacted>)';
 }
