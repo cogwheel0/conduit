@@ -438,6 +438,16 @@ abstract final class ConduitMethodSpecs {
         params: AccountChangeRef.fromJson,
         result: OkResult.fromJson,
       );
+  static const profileVariables = ConduitMethodSpec<void, UserVariablesDto>(
+    ConduitMethods.profileVariables,
+    result: UserVariablesDto.fromJson,
+  );
+  static const profileVariablesUpdate =
+      ConduitMethodSpec<UserVariablesEdit, OkResult>(
+        ConduitMethods.profileVariablesUpdate,
+        params: UserVariablesEdit.fromJson,
+        result: OkResult.fromJson,
+      );
   // memories.*
 
   static const memoriesList = ConduitMethodSpec<void, MemoryList>(
@@ -2743,6 +2753,8 @@ abstract final class ConduitMethodSpecs {
         profileApiKeyGet,
         profileApiKeyCreate,
         profileApiKeyDelete,
+        profileVariables,
+        profileVariablesUpdate,
         memoriesList,
         memoriesAdd,
         memoriesUpdate,

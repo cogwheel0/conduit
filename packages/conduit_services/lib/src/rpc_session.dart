@@ -678,6 +678,14 @@ class RpcSession {
       ConduitMethodSpecs.profileApiKeyDelete,
       (p) => _need(_profile).deleteApiKey(p),
     );
+    _on(
+      ConduitMethodSpecs.profileVariables,
+      (_) => _need(_profile).variables(),
+    );
+    _on(
+      ConduitMethodSpecs.profileVariablesUpdate,
+      (p) => _need(_profile).updateVariables(p),
+    );
     _on(ConduitMethodSpecs.adminUsersList, (p) => _need(_admin).list(p));
     _on(ConduitMethodSpecs.adminUsersGet, (p) => _need(_admin).get(p));
     _on(ConduitMethodSpecs.adminUsersSetRole, (p) => _need(_admin).setRole(p));

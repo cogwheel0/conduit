@@ -14,6 +14,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     clientVersion: '0.1.0',
     windowKind: WindowKind.main,
     locale: 'zh-Hant',
+    timeZone: 'America/Argentina/Buenos_Aires',
   ),
   'handshakeResponse': const HandshakeResponse(
     protocolVersion: kConduitProtocolVersion,
@@ -3427,6 +3428,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     passwordChangeAllowed: false,
   ),
   'profileEdit': const ProfileEdit(
+    accountId: 'account-1',
     name: 'Ada Example',
     gender: 'female',
     clear: <String>['bio'],
@@ -3448,6 +3450,21 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'apiKeyValue': const ApiKeyValue(key: 'demo-api-key'),
   'accountChangeRef': const AccountChangeRef(accountId: 'account-1'),
+  'userVariableDto': const UserVariableDto(
+    name: 'team_name',
+    value: 'Lighthouse',
+  ),
+  'userVariablesDto': const UserVariablesDto(
+    variables: [
+      UserVariableDto(name: 'team_name', value: 'Lighthouse'),
+      UserVariableDto(name: 'tone', value: 'Brief, no emoji.'),
+    ],
+  ),
+  'userVariablesEdit': const UserVariablesEdit(
+    accountId: 'account-1',
+    variables: [UserVariableDto(name: 'city', value: 'Reykjavik')],
+    saved: [UserVariableDto(name: 'city', value: 'Oslo')],
+  ),
   'memoryDto': const MemoryDto(
     id: 'm1',
     content: 'Prefers metric units.',
@@ -6142,6 +6159,9 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'accountSecurityDto': AccountSecurityDto.fromJson,
       'apiKeyValue': ApiKeyValue.fromJson,
       'accountChangeRef': AccountChangeRef.fromJson,
+      'userVariableDto': UserVariableDto.fromJson,
+      'userVariablesDto': UserVariablesDto.fromJson,
+      'userVariablesEdit': UserVariablesEdit.fromJson,
       'memoryDto': MemoryDto.fromJson,
       'memoryList': MemoryList.fromJson,
       'memoryEdit': MemoryEdit.fromJson,

@@ -66,6 +66,7 @@ export 'src/notifications_service.dart';
 export 'src/profile_service.dart';
 export 'src/release_notes_rpc_service.dart';
 export 'src/system_service.dart';
+export 'src/time_zone_sync.dart';
 export 'src/shared_link_chats.dart';
 export 'src/temporary_chats.dart';
 export 'src/turns_service.dart';

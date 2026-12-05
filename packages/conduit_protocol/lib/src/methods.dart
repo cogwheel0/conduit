@@ -838,6 +838,13 @@ abstract final class ConduitMethods {
   /// Deletes the account's API key.
   static const String profileApiKeyDelete = 'profile.apiKey.delete';
 
+  /// The account's user variables ([UserVariablesDto]).
+  static const String profileVariables = 'profile.variables';
+
+  /// Replaces the account's user variables with the rows given
+  /// ([UserVariablesEdit]). The window reads them back.
+  static const String profileVariablesUpdate = 'profile.variables.update';
+
   // ---------------------------------------------------------------------
   // memories.* -- the account's memories on its Open WebUI server.
   // ---------------------------------------------------------------------

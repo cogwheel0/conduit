@@ -877,6 +877,7 @@ pub(crate) mod tests {
             client_version: "0".into(),
             window_kind: conduit_protocol::WindowKind::Main,
             locale: "en".into(),
+            time_zone: None,
         }
     }
 
