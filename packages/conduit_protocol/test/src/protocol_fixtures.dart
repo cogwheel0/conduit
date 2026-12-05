@@ -5422,6 +5422,15 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     hermesPaths: true,
     hermesFiles: true,
   ),
+  'composerOptionsFolderQuery': const ComposerOptionsQuery(
+    folderId: 'folder-kiln',
+  ),
+  'composerOptionsFolderTerminal': const ComposerOptions(
+    folderTerminal: FolderTerminal(id: 'buildbox', name: 'Build box'),
+  ),
+  'composerOptionsFolderTerminalUnusable': const ComposerOptions(
+    folderTerminal: FolderTerminal(name: 'Kiln box'),
+  ),
   'automationSummaryAgent': const AutomationSummary(
     id: 'task-agent',
     name: 'Nightly tidy',

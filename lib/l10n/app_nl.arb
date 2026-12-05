@@ -1280,6 +1280,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "folderMachineOnly": "Chats in deze map draaien op {machine}",
+  "@folderMachineOnly": {
+    "description": "Shown in the composer's terminal list for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "terminalConnectAction": "Verbinden",
   "@terminalConnectAction": {
     "description": "Button label used to connect to a terminal session."

@@ -8,8 +8,10 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'package:conduit_core/network/conduit_user_agent.dart';
 
+import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/list_loads.dart';
 
 import '../models/terminal_models.dart';
@@ -225,7 +227,117 @@ List<Override> chatSessionScopedTerminalOverrides() => <Override>[
   terminalSelectedServerProvider.overrideWith(_terminalSelectedServer),
   // A file a chat's terminal tool asked to show belongs to that chat.
   terminalDisplayFileProvider.overrideWith(TerminalDisplayFileNotifier.new),
+  chatFolderMachineProvider.overrideWith(ChatFolderMachine.new),
 ];
+
+/// The machine a chat's folder sets for it (Open WebUI 0.13.5).
+final class FolderMachine {
+  const FolderMachine({
+    required this.machineId,
+    required this.selectionId,
+    required this.name,
+    required this.fixed,
+  });
+
+  /// The server's id for the machine.
+  final String machineId;
+
+  /// The account's terminal for it. Null when the account cannot use it: the
+  /// server then runs the folder's chats on no machine.
+  final String? selectionId;
+
+  /// The machine's listed name, else its id.
+  final String name;
+
+  /// Whether the server holds every chat in the folder to it. A machine made
+  /// per chat or per model (a template's `scope`) is only suggested.
+  final bool fixed;
+
+  @override
+  bool operator ==(Object other) =>
+      other is FolderMachine &&
+      other.machineId == machineId &&
+      other.selectionId == selectionId &&
+      other.name == name &&
+      other.fixed == fixed;
+
+  @override
+  int get hashCode => Object.hash(machineId, selectionId, name, fixed);
+}
+
+/// [folder]'s machine, judged against the account's [servers] (null while
+/// they are unknown, when the folder's machine is taken as usable).
+FolderMachine? folderMachineFor(
+  Folder? folder,
+  List<TerminalServerInfo>? servers,
+) {
+  final machineId = folder?.machineId;
+  if (machineId == null) return null;
+  final server = servers
+      ?.where((s) => s.isSystem && s.systemServerId?.trim() == machineId)
+      .firstOrNull;
+  final scope = server?.raw['scope'];
+  return FolderMachine(
+    machineId: machineId,
+    selectionId: servers == null ? machineId : server?.selectionId,
+    name: server?.displayName ?? machineId,
+    fixed: !(machineId.startsWith('template:') &&
+        (scope == 'chat' || scope == 'model')),
+  );
+}
+
+/// The machine the open chat's folder, or the folder a new chat is started
+/// in, sets for it. The server's folder list carries no folder settings, so
+/// the folder is read again when a chat in it opens.
+final chatFolderMachineProvider =
+    NotifierProvider<ChatFolderMachine, FolderMachine?>(ChatFolderMachine.new);
+
+class ChatFolderMachine extends Notifier<FolderMachine?> {
+  String? _readFolder;
+
+  @override
+  FolderMachine? build() {
+    final (open, chatFolder) = ref.watch(
+      activeConversationProvider.select((c) => (c != null, c?.folderId)),
+    );
+    final folderId = open ? chatFolder : ref.watch(pendingFolderIdProvider);
+    if (folderId == null || folderId.isEmpty) {
+      _readFolder = null;
+      return null;
+    }
+    if (_readFolder != folderId) {
+      _readFolder = folderId;
+      Future.microtask(() => _readFromServer(folderId));
+    }
+    final folder = ref
+        .watch(foldersProvider)
+        .asData
+        ?.value
+        .where((f) => f.id == folderId)
+        .firstOrNull;
+    return folderMachineFor(
+      folder,
+      ref.watch(terminalAvailableServersProvider).asData?.value,
+    );
+  }
+
+  Future<void> _readFromServer(String folderId) async {
+    if (!ref.mounted) return;
+    try {
+      final folders = ref.read(foldersProvider.notifier);
+      final owner = folders.captureProjectOwner();
+      if (owner == null) return;
+      await folders.refreshProjectData(owner, folderId);
+    } catch (error) {
+      // Offline or refused: the folder's cached settings stand.
+      DebugLogger.log(
+        'folder-read-failed',
+        scope: 'terminal/folder-machine',
+        data: {'error': error.runtimeType.toString()},
+      );
+    }
+  }
+}
 
 String _terminalSessionScopeId(Ref ref) {
   final activeConversation = ref.watch(activeConversationProvider);
@@ -293,6 +405,13 @@ class TerminalSelectionController {
   final Ref ref;
 
   Future<void> select(TerminalServerInfo? server) async {
+    final folder = ref.read(chatFolderMachineProvider);
+    // The server refuses any other machine for a chat in this folder.
+    if (folder != null &&
+        folder.fixed &&
+        server?.selectionId != folder.selectionId) {
+      return;
+    }
     final service = ref.read(terminalServiceProvider);
     if (service != null) {
       await service.updateDirectTerminalSelection(

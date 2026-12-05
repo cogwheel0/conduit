@@ -429,6 +429,7 @@ class ComposerPersonalConnections {
     this.toolServers = const <PersonalConnectionEntry>[],
     this.terminals = const <TerminalServerInfo>[],
     this.selectedTerminalId,
+    this.folderMachine,
   });
 
   static const none = ComposerPersonalConnections(
@@ -441,6 +442,10 @@ class ComposerPersonalConnections {
   final List<PersonalConnectionEntry> toolServers;
   final List<TerminalServerInfo> terminals;
   final String? selectedTerminalId;
+
+  /// The machine the chat's folder sets for it; one it fixes is the only
+  /// terminal the chat can use.
+  final FolderMachine? folderMachine;
 }
 
 /// Reads the connections of the account that is signed in now.
@@ -468,6 +473,7 @@ ComposerPersonalConnections readComposerPersonalConnections(ComposerRead read) {
         read(terminalAvailableServersProvider).asData?.value ??
         const <TerminalServerInfo>[],
     selectedTerminalId: read(selectedTerminalIdProvider),
+    folderMachine: read(chatFolderMachineProvider),
   );
 }
 
@@ -500,6 +506,16 @@ List<ComposerOverflowItem> buildComposerOverflowConnectionItems({
     connections.toolServers,
     selectedToolIds,
   );
+  final folder = connections.folderMachine;
+  final fixed = folder != null && folder.fixed ? folder : null;
+  // The folder's own terminal says why; with none the account can use,
+  // every row does.
+  String? terminalSubtitle(TerminalServerInfo server) =>
+      fixed != null &&
+          (fixed.selectionId == null ||
+              fixed.selectionId == server.selectionId)
+      ? l10n.folderMachineOnly(fixed.name)
+      : server.subtitle;
 
   return <ComposerOverflowItem>[
     for (final entry in connections.toolServers)
@@ -525,10 +541,11 @@ List<ComposerOverflowItem> buildComposerOverflowConnectionItems({
             ? ComposerOverflowSection.devices
             : ComposerOverflowSection.tools,
         label: server.displayName,
-        subtitle: server.subtitle,
+        subtitle: terminalSubtitle(server),
         cupertinoIcon: CupertinoIcons.chevron_left_slash_chevron_right,
         materialIcon: Icons.terminal_rounded,
         sfSymbol: 'terminal',
+        enabled: fixed == null,
         selected: connections.selectedTerminalId == server.selectionId,
         dismissesKeyboard: false,
       ),

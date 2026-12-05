@@ -1059,6 +1059,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "folderMachineOnly": "이 폴더의 채팅은 {machine}에서 실행됩니다",
+  "@folderMachineOnly": {
+    "description": "Shown in the composer's terminal list for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "terminalConnectAction": "연결",
   "@terminalConnectAction": {
     "description": "Button label used to connect to a terminal session."
