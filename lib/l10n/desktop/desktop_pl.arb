@@ -2213,7 +2213,5 @@
   "desktopSubAgentFinished": "Podagent zakończył pracę",
   "desktopSubAgentStopped": "Podagent zatrzymany",
   "desktopSubAgentFailed": "Podagent zakończył pracę z błędem",
-  "desktopTimer": "Minutnik",
-  "desktopOpenThread": "Otwórz wątek",
-  "desktopBackgroundChatReadOnly": "To czat w tle. Tutaj otwiera się tylko do odczytu."
+  "desktopTimer": "Minutnik"
 }

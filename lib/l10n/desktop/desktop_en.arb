@@ -7570,9 +7570,5 @@
   "desktopSubAgentFailed": "Sub-agent failed",
   "@desktopSubAgentFailed": {"description": "A line in a chat: a background sub-agent's report that its run failed, followed by its title (Open WebUI)."},
   "desktopTimer": "Timer",
-  "@desktopTimer": {"description": "A line in a chat: a timer the model set has fired, followed by the prompt it was set with (Open WebUI)."},
-  "desktopOpenThread": "Open Thread",
-  "@desktopOpenThread": {"description": "Button under a sub-agent's report or a message from another chat: opens that sub-agent's chat, or the chat the message came from."},
-  "desktopBackgroundChatReadOnly": "This is a background chat. It opens read-only here.",
-  "@desktopBackgroundChatReadOnly": {"description": "Shown in place of the message box in a chat Open WebUI runs in the background and keeps out of the chat list (a sub-agent's, a timer's), opened from a report or a link: it can be read but not continued in this app."}
+  "@desktopTimer": {"description": "A line in a chat: a timer the model set has fired, followed by the prompt it was set with (Open WebUI)."}
 }

@@ -70,7 +70,6 @@ class _ChatRecord {
     this.archived = false,
     this.lastReadAt,
     this.ownerId,
-    this.meta = const <String, dynamic>{},
   });
 
   final String id;
@@ -86,12 +85,6 @@ class _ChatRecord {
   /// Another user's id for a chat they shared with this account through a
   /// folder; null for the account's own. Only its own reach its lists.
   final String? ownerId;
-
-  /// The chat's own `meta` column; `{'internal': true}` for a chat the server
-  /// wrote for itself (a sub-agent's), which it keeps out of every list.
-  final Map<String, dynamic> meta;
-
-  bool get internal => meta['internal'] == true;
 }
 
 /// Internal mutable note row, shaped like the vendored `Note` table
@@ -219,7 +212,7 @@ class FakeOpenWebUiServer {
   }) {
     var records = _chats.values
         // include_archived defaults to false on this route.
-        .where((c) => !c.archived && c.ownerId == null && !c.internal)
+        .where((c) => !c.archived && c.ownerId == null)
         // `filter_by(folder_id=None)` unless include_folders.
         .where((c) => includeFolders || c.folderId == null)
         // `or_(pinned == False, pinned == None)` unless include_pinned.
@@ -1191,7 +1184,6 @@ class FakeOpenWebUiServer {
     bool archived = false,
     int? lastReadAt,
     String? ownerId,
-    Map<String, dynamic> meta = const <String, dynamic>{},
   }) {
     if (folderId != null) {
       seedFolder(folderId);
@@ -1208,7 +1200,6 @@ class FakeOpenWebUiServer {
       archived: archived,
       lastReadAt: lastReadAt,
       ownerId: ownerId,
-      meta: _deepCopy(meta),
     );
   }
 
@@ -1356,7 +1347,7 @@ class FakeOpenWebUiServer {
     'share_id': null,
     'archived': record.archived,
     'pinned': record.pinned,
-    'meta': _deepCopy(record.meta),
+    'meta': <String, dynamic>{},
     'folder_id': record.folderId,
     'tasks': null,
     'summary': null,

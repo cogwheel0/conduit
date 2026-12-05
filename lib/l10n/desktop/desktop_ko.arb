@@ -2213,7 +2213,5 @@
   "desktopSubAgentFinished": "하위 에이전트 완료",
   "desktopSubAgentStopped": "하위 에이전트 중지됨",
   "desktopSubAgentFailed": "하위 에이전트 실패",
-  "desktopTimer": "타이머",
-  "desktopOpenThread": "스레드 열기",
-  "desktopBackgroundChatReadOnly": "백그라운드 채팅입니다. 여기서는 읽기 전용으로 열립니다."
+  "desktopTimer": "타이머"
 }

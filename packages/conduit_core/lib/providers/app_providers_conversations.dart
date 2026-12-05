@@ -1284,41 +1284,10 @@ final folderConversationSummariesProvider =
 /// Fails closed: a known owner with the signed-in user not yet resolved reads
 /// as read-only (the auth manager never publishes `authenticated` without a
 /// user, so this only bites during hydration).
-///
-/// Also true for a chat Open WebUI keeps out of its lists (a sub-agent's,
-/// [Conversation.internal]): it is read, never stored, and nothing here
-/// changes it, though the server would take the write (a host refuses each
-/// change by [isServerWrittenChat]).
 bool isReadOnlySharedConversation(
   Conversation? conversation,
   String? currentUserId,
-) =>
-    conversation?.internal == true ||
-    isReadOnlySharedOwner(conversation?.userId, currentUserId);
-
-/// The chats Open WebUI keeps out of its lists (a sub-agent's) that this
-/// core has opened, by id: never stored, so known only from their open.
-final serverWrittenChatIdsProvider =
-    NotifierProvider<ServerWrittenChatIds, Set<String>>(
-      ServerWrittenChatIds.new,
-    );
-
-final class ServerWrittenChatIds extends Notifier<Set<String>> {
-  @override
-  Set<String> build() => const <String>{};
-
-  void add(String id) {
-    if (!state.contains(id)) state = <String>{...state, id};
-  }
-}
-
-/// Whether [chatId] is a chat Open WebUI keeps out of its lists that this
-/// core opened ([serverWrittenChatIdsProvider]).
-bool isServerWrittenChat(dynamic ref, String chatId) {
-  final ids = ref.read(serverWrittenChatIdsProvider) as Set<String>;
-  return ids.contains(chatId) ||
-      ids.contains(ChatStorageIdentity.parse(chatId).rawId);
-}
+) => isReadOnlySharedOwner(conversation?.userId, currentUserId);
 
 /// [isReadOnlySharedConversation] for a chat's owner id, so a raw response's
 /// `user_id` can be checked before it is parsed.

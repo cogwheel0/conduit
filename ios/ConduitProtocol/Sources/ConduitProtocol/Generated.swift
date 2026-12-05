@@ -10747,9 +10747,6 @@ public struct ChatDetail: Codable, Equatable, Sendable {
   /// was opened (its owner is known once the server's copy is loaded,
   /// before it is ever listed).
   public var readOnly: Bool
-  /// A chat Open WebUI's server wrote for itself (a sub-agent's, opened
-  /// from its report with Open Thread): in no list, and read-only here.
-  public var `internal`: Bool
   /// What this chat offers, as the core decides it for a phone.
   public var abilities: ChatAbilities
   /// A temporary chat: never stored, until Save Chat makes it a normal one.
@@ -10771,7 +10768,6 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     messages: [ChatMessageDto] = [],
     systemPrompt: String? = nil,
     readOnly: Bool = false,
-    `internal`: Bool = false,
     abilities: ChatAbilities = ChatAbilities(),
     temporary: Bool = false,
     shareId: String? = nil,
@@ -10783,7 +10779,6 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     self.messages = messages
     self.systemPrompt = systemPrompt
     self.readOnly = readOnly
-    self.`internal` = `internal`
     self.abilities = abilities
     self.temporary = temporary
     self.shareId = shareId
@@ -10797,7 +10792,6 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     case messages
     case systemPrompt
     case readOnly
-    case `internal`
     case abilities
     case temporary
     case shareId
@@ -10812,7 +10806,6 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     self.messages = try container.decodeIfPresent([ChatMessageDto].self, forKey: .messages) ?? []
     self.systemPrompt = try container.decodeIfPresent(String.self, forKey: .systemPrompt)
     self.readOnly = try container.decodeIfPresent(Bool.self, forKey: .readOnly) ?? false
-    self.`internal` = try container.decodeIfPresent(Bool.self, forKey: .`internal`) ?? false
     self.abilities = try container.decodeIfPresent(ChatAbilities.self, forKey: .abilities) ?? ChatAbilities()
     self.temporary = try container.decodeIfPresent(Bool.self, forKey: .temporary) ?? false
     self.shareId = try container.decodeIfPresent(String.self, forKey: .shareId)
@@ -10827,7 +10820,6 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     try container.encode(self.messages, forKey: .messages)
     try container.encodeIfPresent(self.systemPrompt, forKey: .systemPrompt)
     try container.encode(self.readOnly, forKey: .readOnly)
-    try container.encode(self.`internal`, forKey: .`internal`)
     try container.encode(self.abilities, forKey: .abilities)
     try container.encode(self.temporary, forKey: .temporary)
     try container.encodeIfPresent(self.shareId, forKey: .shareId)
@@ -11362,27 +11354,23 @@ public struct ServerWrittenRowDto: Codable, Equatable, Sendable {
   public var title: String
   /// `subagent`: how long it ran, as the report writes it (`12.3s`).
   public var duration: String
-  /// What opens under the row: `subagent`, `message`: markdown, drawn
-  /// without HTML or embeds; `timer`: its prompt, plain text.
+  /// What opens under the row: `subagent`, `message`: markdown, drawn as
+  /// the web client draws it (`allowHtml={false}`): raw HTML as text, its
+  /// images as any answer's; `timer`: its prompt, plain text.
   public var body: String
-  /// The chat Open Thread opens (`subagent`: its own; `message`: the one
-  /// it came from); empty when there is none.
-  public var chatId: String
 
   public init(
     kind: ServerWrittenKind,
     outcome: SubAgentOutcome? = nil,
     title: String = "",
     duration: String = "",
-    body: String = "",
-    chatId: String = ""
+    body: String = ""
   ) {
     self.kind = kind
     self.outcome = outcome
     self.title = title
     self.duration = duration
     self.body = body
-    self.chatId = chatId
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -11391,7 +11379,6 @@ public struct ServerWrittenRowDto: Codable, Equatable, Sendable {
     case title
     case duration
     case body
-    case chatId
   }
 
   public init(from decoder: Decoder) throws {
@@ -11401,7 +11388,6 @@ public struct ServerWrittenRowDto: Codable, Equatable, Sendable {
     self.title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
     self.duration = try container.decodeIfPresent(String.self, forKey: .duration) ?? ""
     self.body = try container.decodeIfPresent(String.self, forKey: .body) ?? ""
-    self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId) ?? ""
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -11411,7 +11397,6 @@ public struct ServerWrittenRowDto: Codable, Equatable, Sendable {
     try container.encode(self.title, forKey: .title)
     try container.encode(self.duration, forKey: .duration)
     try container.encode(self.body, forKey: .body)
-    try container.encode(self.chatId, forKey: .chatId)
   }
 }
 

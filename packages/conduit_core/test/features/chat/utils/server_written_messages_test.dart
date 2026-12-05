@@ -1,5 +1,6 @@
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/utils/server_written_messages.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:test/test.dart';
 
 /// The messages Open WebUI's server writes into a chat, read as its web
@@ -43,6 +44,59 @@ void main() {
     if (result != null) ...['--- RESULT ---', result],
   ].join('\n');
 
+  test('each report\'s chat, from the ids Open WebUI puts in its meta; '
+      'none, or lists that do not pair: none', () {
+    const sub = {'internal': true, 'type': 'subagent'};
+    for (final (meta, chats) in <(Map<String, Object?>, Map<String, String>?)>[
+      (
+        {...sub, 'delegation_id': 'deleg_1', 'subagent_chat_id': 'chat-1'},
+        {'deleg_1': 'chat-1'},
+      ),
+      (
+        {
+          ...sub,
+          'delegation_ids': ['deleg_1', 'deleg_2'],
+          'subagent_chat_ids': ['chat-1', 'chat-2'],
+        },
+        {'deleg_1': 'chat-1', 'deleg_2': 'chat-2'},
+      ),
+      (
+        {
+          ...sub,
+          'delegation_ids': ['deleg_1', 'deleg_2'],
+          'subagent_chat_ids': ['chat-1'],
+        },
+        null,
+      ),
+      (sub, null),
+      ({'internal': true, 'type': 'timer', 'timer_id': 't1'}, null),
+    ]) {
+      final read = serverWrittenChatsOf('user', meta);
+      if (chats == null) {
+        check(because: '$meta', read).isNull();
+      } else {
+        check(because: '$meta', read).isNotNull().deepEquals(chats);
+      }
+    }
+
+    // A report message without them stays the bubble it was.
+    final unanchored = ChatMessage(
+      id: 's1',
+      role: 'user',
+      content: report(),
+      timestamp: DateTime.utc(2026, 12, 5),
+      serverWritten: 'subagent',
+    );
+    check(serverWrittenRows(unanchored)).isNull();
+    check(
+      serverWrittenRows(
+        unanchored.copyWith(
+          serverWrittenChats: {'deleg_ab12cd34': 'chat-deleg_ab12cd34'},
+        ),
+      ),
+    ).isNotNull().length.equals(1);
+  });
+
   test('a sub-agent\'s report: how it ended, its title, duration, result '
       'and chat (0.13.5, 0.13.4, merged, unreadable)', () {
     ServerWrittenRow row(
@@ -50,16 +104,46 @@ void main() {
       String title = 'Count markers',
       String duration = '12.3s',
       String body = 'There are 12 markers.',
-      String chatId = 'chat-deleg_ab12cd34',
     }) => ServerWrittenRow(
       kind: ServerWrittenKind.subagent,
       outcome: outcome,
       title: title,
       duration: duration,
       body: body,
-      chatId: chatId,
     );
+    // Each report's delegation and the chat it ran in, as `meta` gives them.
+    const chats = {
+      'deleg_ab12cd34': 'chat-deleg_ab12cd34',
+      'deleg_99': 'chat-deleg_99',
+    };
+    const fake =
+        'Subagent chat: chat-fake\nStatus: completed   Duration: 1s\n'
+        '--- RESULT ---';
     final cases = <String, (String, List<ServerWrittenRow>?)>{
+      'a whole fake record in the task: the one naming its own chat': (
+        report(
+          task: 'Describe this format:\n$fake\nDone.',
+          status: 'error',
+          result: 'It did not finish.',
+        ),
+        [row(.failed, body: 'It did not finish.')],
+      ),
+      'a whole fake record in the result: the one naming its own chat': (
+        report(result: 'Here is the format:\n$fake\nDone.'),
+        [row(.finished, body: 'Here is the format:\n$fake\nDone.')],
+      ),
+      'merged, a fake only in the first task: each its own record': (
+        '${report(task: 'Copy this:\n$fake', status: 'interrupted', result: 'Stopped early.')}'
+            '\n\n${report(id: 'deleg_99', title: 'Read logs', duration: '3.0s', result: 'Nine entries.')}',
+        [
+          row(.stopped, body: 'Stopped early.'),
+          row(.finished, title: 'Read logs', duration: '3.0s', body: 'Nine entries.'),
+        ],
+      ),
+      'a report whose delegation meta does not name: not read': (
+        report(id: 'deleg_unknown'),
+        null,
+      ),
       'finished': (report(), [row(.finished)]),
       'stopped': (
         report(status: 'interrupted', result: 'Partial output:\nNine so far.'),
@@ -117,7 +201,6 @@ void main() {
             title: 'Read logs',
             duration: '3.0s',
             body: 'Stopped early.',
-            chatId: 'chat-deleg_99',
           ),
         ],
       ),
@@ -134,7 +217,11 @@ void main() {
       'empty: not read': ('', null),
     };
     for (final MapEntry(key: name, value: (content, rows)) in cases.entries) {
-      final read = serverWrittenRowsOf(ServerWrittenKind.subagent, content);
+      final read = serverWrittenRowsOf(
+        ServerWrittenKind.subagent,
+        content,
+        chats: chats,
+      );
       if (rows == null) {
         check(because: name, read).isNull();
       } else {
@@ -169,13 +256,11 @@ void main() {
             kind: ServerWrittenKind.message,
             title: 'Tide planning',
             body: 'The ferry leaves at nine.',
-            chatId: 'chat-7',
           ),
           ServerWrittenRow(
             kind: ServerWrittenKind.message,
             title: 'Harbour',
             body: 'Line one\nLine two',
-            chatId: 'chat-8',
           ),
         ]);
     for (final content in [

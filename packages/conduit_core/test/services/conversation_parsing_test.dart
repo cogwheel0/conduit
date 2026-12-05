@@ -176,8 +176,8 @@ void main() {
   });
 
   group('parseFullConversation', () {
-    test('a message Open WebUI\'s server wrote is marked with its kind; a '
-        'chat it keeps out of its lists is marked internal', () {
+    test('a message Open WebUI\'s server wrote is marked with its kind, and '
+        'a sub-agent\'s report with the chat each report ran in', () {
       Map<String, dynamic> message(
         String id,
         String role,
@@ -196,7 +196,6 @@ void main() {
       final read = parseFullConversation({
         'id': 'conv-1',
         'title': 'Sub-agent',
-        'meta': {'internal': true, 'type': 'subagent'},
         'chat': {
           'history': {
             'currentId': 'a3',
@@ -208,7 +207,12 @@ void main() {
                 'user',
                 'a1',
                 ['a2'],
-                {'internal': true, 'type': 'subagent', 'delegation_id': 'd'},
+                {
+                  'internal': true,
+                  'type': 'subagent',
+                  'delegation_id': 'deleg_1',
+                  'subagent_chat_id': 'chat-1',
+                },
               ),
               'a2': message('a2', 'assistant', 's1', ['t1']),
               't1': message(
@@ -226,10 +230,17 @@ void main() {
       check([
         for (final m in read['messages'] as List) (m as Map)['serverWritten'],
       ]).deepEquals([null, null, 'subagent', null, 'timer', null]);
-      check(read['internal']).equals(true);
-      check(
-        parseFullConversation({'id': 'conv-2', 'title': 'Plain'})['internal'],
-      ).equals(false);
+      check([
+        for (final m in read['messages'] as List)
+          (m as Map)['serverWrittenChats'],
+      ]).deepEquals([
+        null,
+        null,
+        {'deleg_1': 'chat-1'},
+        null,
+        null,
+        null,
+      ]);
     });
 
     group('parses read state', () {

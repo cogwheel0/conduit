@@ -2213,7 +2213,5 @@
   "desktopSubAgentFinished": "Subagent klaar",
   "desktopSubAgentStopped": "Subagent gestopt",
   "desktopSubAgentFailed": "Subagent mislukt",
-  "desktopTimer": "Timer",
-  "desktopOpenThread": "Thread openen",
-  "desktopBackgroundChatReadOnly": "Dit is een achtergrondchat. Hij wordt hier alleen-lezen geopend."
+  "desktopTimer": "Timer"
 }

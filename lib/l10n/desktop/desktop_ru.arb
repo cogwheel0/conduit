@@ -2213,7 +2213,5 @@
   "desktopSubAgentFinished": "Субагент завершил работу",
   "desktopSubAgentStopped": "Субагент остановлен",
   "desktopSubAgentFailed": "Сбой субагента",
-  "desktopTimer": "Таймер",
-  "desktopOpenThread": "Открыть ветку",
-  "desktopBackgroundChatReadOnly": "Это фоновый чат. Здесь он открывается только для чтения."
+  "desktopTimer": "Таймер"
 }

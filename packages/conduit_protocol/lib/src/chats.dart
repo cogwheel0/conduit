@@ -452,10 +452,6 @@ abstract class ChatDetail with _$ChatDetail {
     /// before it is ever listed).
     @Default(false) bool readOnly,
 
-    /// A chat Open WebUI's server wrote for itself (a sub-agent's, opened
-    /// from its report with Open Thread): in no list, and read-only here.
-    @Default(false) bool internal,
-
     /// What this chat offers, as the core decides it for a phone.
     @Default(ChatAbilities()) ChatAbilities abilities,
 
@@ -711,13 +707,10 @@ abstract class ServerWrittenRowDto with _$ServerWrittenRowDto {
     /// `subagent`: how long it ran, as the report writes it (`12.3s`).
     @Default('') String duration,
 
-    /// What opens under the row: `subagent`, `message`: markdown, drawn
-    /// without HTML or embeds; `timer`: its prompt, plain text.
+    /// What opens under the row: `subagent`, `message`: markdown, drawn as
+    /// the web client draws it (`allowHtml={false}`): raw HTML as text, its
+    /// images as any answer's; `timer`: its prompt, plain text.
     @Default('') String body,
-
-    /// The chat Open Thread opens (`subagent`: its own; `message`: the one
-    /// it came from); empty when there is none.
-    @Default('') String chatId,
   }) = _ServerWrittenRowDto;
 
   factory ServerWrittenRowDto.fromJson(Map<String, dynamic> json) =>

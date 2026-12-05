@@ -34,7 +34,6 @@ final class ServerWrittenRow {
     this.title = '',
     this.duration = '',
     this.body = '',
-    this.chatId = '',
   });
 
   final ServerWrittenKind kind;
@@ -53,10 +52,6 @@ final class ServerWrittenRow {
   /// markdown; a timer's prompt, as plain text.
   final String body;
 
-  /// The chat Open Thread opens: the sub-agent's, or the one a message came
-  /// from. Empty when the report names none.
-  final String chatId;
-
   @override
   bool operator ==(Object other) =>
       other is ServerWrittenRow &&
@@ -64,15 +59,14 @@ final class ServerWrittenRow {
       other.outcome == outcome &&
       other.title == title &&
       other.duration == duration &&
-      other.body == body &&
-      other.chatId == chatId;
+      other.body == body;
 
   @override
-  int get hashCode => Object.hash(kind, outcome, title, duration, body, chatId);
+  int get hashCode => Object.hash(kind, outcome, title, duration, body);
 
   @override
   String toString() =>
-      'ServerWrittenRow($kind, $outcome, $title, $duration, $chatId, $body)';
+      'ServerWrittenRow($kind, $outcome, $title, $duration, $body)';
 }
 
 /// [message]'s rows, when the server wrote it and its content reads as the
@@ -83,16 +77,42 @@ List<ServerWrittenRow>? serverWrittenRows(ChatMessage message) {
       .where((kind) => kind.name == message.serverWritten)
       .firstOrNull;
   if (kind == null) return null;
-  return serverWrittenRowsOf(kind, message.content);
+  return serverWrittenRowsOf(
+    kind,
+    message.content,
+    chats: message.serverWrittenChats ?? const <String, String>{},
+  );
+}
+
+/// The chat each report's delegation ran in, from a sub-agent message's
+/// [meta] as Open WebUI writes it (`delegation_id` and `subagent_chat_id`,
+/// or `delegation_ids` and `subagent_chat_ids` in the same order on a
+/// merged message); null for any other message, or when they do not pair.
+Map<String, String>? serverWrittenChatsOf(String role, Object? meta) {
+  if (serverWrittenKindOf(role, meta) != ServerWrittenKind.subagent) {
+    return null;
+  }
+  meta as Map;
+  List<String> strings(Object? one, Object? many) => [
+    if (one is String) one,
+    if (many is List) ...many.whereType<String>(),
+  ];
+  final delegations = strings(meta['delegation_id'], meta['delegation_ids']);
+  final chats = strings(meta['subagent_chat_id'], meta['subagent_chat_ids']);
+  if (delegations.isEmpty || delegations.length != chats.length) return null;
+  return {
+    for (final (i, delegation) in delegations.indexed) delegation: chats[i],
+  };
 }
 
 /// The rows [content] holds for a message of [kind]; null when it does not
-/// read as one.
+/// read as one. [chats] is a sub-agent message's [serverWrittenChatsOf].
 List<ServerWrittenRow>? serverWrittenRowsOf(
   ServerWrittenKind kind,
-  String content,
-) => switch (kind) {
-  ServerWrittenKind.subagent => _subAgentReports(content),
+  String content, {
+  Map<String, String> chats = const <String, String>{},
+}) => switch (kind) {
+  ServerWrittenKind.subagent => _subAgentReports(content, chats),
   ServerWrittenKind.timer => [
     ServerWrittenRow(kind: ServerWrittenKind.timer, body: content.trim()),
   ],
@@ -100,15 +120,17 @@ List<ServerWrittenRow>? serverWrittenRowsOf(
 };
 
 final RegExp _reportHeader = RegExp(
-  r'^\[ASYNC SUBAGENT COMPLETE - .*\]$',
+  r'^\[ASYNC SUBAGENT COMPLETE - (.*)\]$',
   multiLine: true,
 );
 // The record subagents.py writes last before the result, on 0.13.4 and
 // 0.13.5 alike: `Subagent chat: <id>`, `Status: <status>   Duration: <s>`,
-// `--- RESULT ---`. The task above it is the model's own text and keeps its
-// line breaks, so a field is read from this record alone, never from the
-// first line that looks like one (the web client's `SubagentResultRow` reads
-// the first such line, and is fooled by a task that writes one).
+// `--- RESULT ---`. The task above it and the result below it are a model's
+// text, and either can hold lines just like these, so a record counts only
+// when it names the chat its report's delegation ran in, as the message's
+// `meta` gives it ([serverWrittenChatsOf]): a task is written before that
+// chat exists, so it cannot name it. (The web client's `SubagentResultRow`
+// reads the first such line anywhere, and is fooled by one in the task.)
 final RegExp _record = RegExp(
   r'^Subagent chat: (.*)\nStatus: (\S+)[ \t]+Duration: (\S+)[ \t]*\n'
   r'--- RESULT ---[ \t]*$',
@@ -123,18 +145,30 @@ final RegExp _task = RegExp(
 );
 
 /// The reports in a sub-agent message, as `SubagentResultRow.svelte` reads
-/// them, one per `[ASYNC SUBAGENT COMPLETE - …]` header. Null unless the
-/// message starts with a report and every report has its status record:
-/// how a run ended is read from nothing else.
-List<ServerWrittenRow>? _subAgentReports(String content) {
-  if (_reportHeader.matchAsPrefix(content.trimLeft()) == null) return null;
+/// them, one per `[ASYNC SUBAGENT COMPLETE - <delegation>]` header. Null
+/// unless the message starts with a report and every report has the record
+/// naming its delegation's chat in [chats]: how a run ended is read from
+/// nothing else.
+List<ServerWrittenRow>? _subAgentReports(
+  String content,
+  Map<String, String> chats,
+) {
+  final headers = _reportHeader.allMatches(content).toList();
+  if (headers.isEmpty || content.substring(0, headers.first.start).trim().isNotEmpty) {
+    return null;
+  }
   final reports = <ServerWrittenRow>[];
-  for (final report in content.split(_reportHeader)) {
-    if (report.trim().isEmpty) continue;
-    final record = _record.firstMatch(report);
+  for (final (i, header) in headers.indexed) {
+    final chat = chats[header.group(1)!.trim()];
+    if (chat == null) return null;
+    final end = i + 1 < headers.length ? headers[i + 1].start : content.length;
+    final report = content.substring(header.end, end);
+    final record = _record
+        .allMatches(report)
+        .where((match) => match.group(1)!.trim() == chat)
+        .firstOrNull;
     if (record == null) return null;
-    final head = report.substring(0, record.start);
-    final task = _task.firstMatch(head);
+    final task = _task.firstMatch(report.substring(0, record.start));
     final status = record.group(2)!;
     reports.add(
       ServerWrittenRow(
@@ -147,11 +181,10 @@ List<ServerWrittenRow>? _subAgentReports(String content) {
         title: (task?.group(1) ?? task?.group(2) ?? '').trim(),
         duration: record.group(3)!,
         body: report.substring(record.end).trim(),
-        chatId: record.group(1)!.trim(),
       ),
     );
   }
-  return reports.isEmpty ? null : reports;
+  return reports;
 }
 
 final RegExp _message = RegExp(
@@ -179,7 +212,6 @@ List<ServerWrittenRow>? _messages(String content) {
         kind: ServerWrittenKind.message,
         title: match.group(2)!,
         body: match.group(3)!,
-        chatId: match.group(1)!,
       ),
   ];
 }

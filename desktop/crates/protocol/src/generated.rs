@@ -4599,10 +4599,6 @@ pub struct ChatDetail {
     /// before it is ever listed).
     #[serde(default)]
     pub read_only: bool,
-    /// A chat Open WebUI's server wrote for itself (a sub-agent's, opened
-    /// from its report with Open Thread): in no list, and read-only here.
-    #[serde(default)]
-    pub internal: bool,
     /// What this chat offers, as the core decides it for a phone.
     #[serde(default)]
     pub abilities: ChatAbilities,
@@ -4859,14 +4855,11 @@ pub struct ServerWrittenRowDto {
     /// `subagent`: how long it ran, as the report writes it (`12.3s`).
     #[serde(default)]
     pub duration: String,
-    /// What opens under the row: `subagent`, `message`: markdown, drawn
-    /// without HTML or embeds; `timer`: its prompt, plain text.
+    /// What opens under the row: `subagent`, `message`: markdown, drawn as
+    /// the web client draws it (`allowHtml={false}`): raw HTML as text, its
+    /// images as any answer's; `timer`: its prompt, plain text.
     #[serde(default)]
     pub body: String,
-    /// The chat Open Thread opens (`subagent`: its own; `message`: the one
-    /// it came from); empty when there is none.
-    #[serde(default)]
-    pub chat_id: String,
 }
 
 /// Reply to `chats.tree`: every message, on every branch.

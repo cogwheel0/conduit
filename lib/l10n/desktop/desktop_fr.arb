@@ -2213,7 +2213,5 @@
   "desktopSubAgentFinished": "Sous-agent terminé",
   "desktopSubAgentStopped": "Sous-agent arrêté",
   "desktopSubAgentFailed": "Échec du sous-agent",
-  "desktopTimer": "Minuteur",
-  "desktopOpenThread": "Ouvrir le fil",
-  "desktopBackgroundChatReadOnly": "Ceci est un chat en arrière-plan. Il s’ouvre ici en lecture seule."
+  "desktopTimer": "Minuteur"
 }

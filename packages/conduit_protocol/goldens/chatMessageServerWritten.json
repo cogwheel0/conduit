@@ -21,15 +21,13 @@
       "outcome": "finished",
       "title": "Count markers",
       "duration": "12.3s",
-      "body": "There are 12 markers.",
-      "chatId": "chat-sub"
+      "body": "There are 12 markers."
     },
     {
       "kind": "timer",
       "title": "",
       "duration": "",
-      "body": "Check the tide gauge.",
-      "chatId": ""
+      "body": "Check the tide gauge."
     }
   ]
 }

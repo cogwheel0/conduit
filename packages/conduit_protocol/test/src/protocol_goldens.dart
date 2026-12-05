@@ -6162,15 +6162,13 @@ const Map<String, String> protocolGoldens = <String, String>{
       "outcome": "finished",
       "title": "Count markers",
       "duration": "12.3s",
-      "body": "There are 12 markers.",
-      "chatId": "chat-sub"
+      "body": "There are 12 markers."
     },
     {
       "kind": "timer",
       "title": "",
       "duration": "",
-      "body": "Check the tide gauge.",
-      "chatId": ""
+      "body": "Check the tide gauge."
     }
   ]
 }''',
@@ -6180,8 +6178,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "kind": "message",
   "title": "Tide planning",
   "duration": "",
-  "body": "The ferry leaves at nine.",
-  "chatId": "chat-7"
+  "body": "The ferry leaves at nine."
 }''',
 
   'chatMessage': r'''
@@ -6284,7 +6281,6 @@ const Map<String, String> protocolGoldens = <String, String>{
     }
   ],
   "readOnly": true,
-  "internal": true,
   "abilities": {
     "fork": false,
     "openWebUi": false,
@@ -6662,7 +6658,6 @@ const Map<String, String> protocolGoldens = <String, String>{
     "messages": [],
     "systemPrompt": "Answer briefly.",
     "readOnly": false,
-    "internal": false,
     "abilities": {
       "fork": false,
       "openWebUi": false,
@@ -8697,7 +8692,6 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "messages": [],
   "readOnly": false,
-  "internal": false,
   "abilities": {
     "fork": false,
     "openWebUi": false,
@@ -8757,7 +8751,6 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "messages": [],
   "readOnly": false,
-  "internal": false,
   "abilities": {
     "fork": true,
     "openWebUi": false,
@@ -8871,7 +8864,6 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "messages": [],
   "readOnly": true,
-  "internal": false,
   "abilities": {
     "fork": false,
     "openWebUi": false,
@@ -8997,7 +8989,6 @@ const Map<String, String> protocolGoldens = <String, String>{
     },
     "messages": [],
     "readOnly": false,
-    "internal": false,
     "abilities": {
       "fork": false,
       "openWebUi": false,
@@ -9095,7 +9086,6 @@ const Map<String, String> protocolGoldens = <String, String>{
     },
     "messages": [],
     "readOnly": false,
-    "internal": false,
     "abilities": {
       "fork": false,
       "openWebUi": false,

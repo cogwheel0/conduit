@@ -421,7 +421,6 @@ List<ServerWrittenRowDto> serverRowDtos(List<core_rows.ServerWrittenRow>? rows) 
           title: row.title,
           duration: row.duration,
           body: row.body,
-          chatId: row.chatId,
         ),
     ];
 

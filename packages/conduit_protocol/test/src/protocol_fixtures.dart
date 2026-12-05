@@ -3127,7 +3127,6 @@ final Map<String, Object> protocolFixtures = <String, Object>{
         title: 'Count markers',
         duration: '12.3s',
         body: 'There are 12 markers.',
-        chatId: 'chat-sub',
       ),
       ServerWrittenRowDto(
         kind: ServerWrittenKind.timer,
@@ -3139,7 +3138,6 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     kind: ServerWrittenKind.message,
     title: 'Tide planning',
     body: 'The ferry leaves at nine.',
-    chatId: 'chat-7',
   ),
   'chatMessage': const ChatMessageDto(
     id: 'msg-1',
@@ -3183,7 +3181,6 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       readOnly: true,
     ),
     readOnly: true,
-    internal: true,
     messages: <ChatMessageDto>[
       ChatMessageDto(
         id: 'msg-1',

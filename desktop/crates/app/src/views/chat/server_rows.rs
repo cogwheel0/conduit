@@ -2,7 +2,7 @@
 //! report, a timer that fired, a message from another chat), as its web
 //! client's `SubagentResultRow`, `TimerRow` and `ChatMessageRow` draw them:
 //! a quiet line each, at the top of the reply or in place of the message's
-//! bubble, that opens what it holds under it, with Open Thread.
+//! bubble, that opens what it holds under it.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -16,9 +16,6 @@ use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, ElementId, Entity, Role, SharedString, Window, div, px, relative};
 
 use crate::l10n::{ActiveL10n as _, L10n};
-
-/// Opens chat `id` (Open Thread).
-pub type OpenThread = Rc<dyn Fn(String, &mut Window, &mut App)>;
 
 /// Opens or closes row `index`.
 pub type OnToggle = Rc<dyn Fn(usize, &mut Window, &mut App)>;
@@ -137,14 +134,12 @@ fn one_line(text: &str) -> String {
 }
 
 /// The rows of transcript row `key`, each open while `state` has it open.
-/// `on_toggle` opens or closes one; `open_thread`, when the chat offers it,
-/// opens a row's chat.
+/// `on_toggle` opens or closes one.
 pub fn draw(
     key: &str,
     rows: &[ServerWrittenRowDto],
     state: &mut ServerRowsState,
     on_toggle: OnToggle,
-    open_thread: Option<OpenThread>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -216,27 +211,6 @@ pub fn draw(
                 ))
                 .into_any_element(),
         };
-        let thread = open_thread
-            .clone()
-            .filter(|_| row.kind != ServerWrittenKind::Timer && !row.chat_id.is_empty())
-            .map(|open_thread| {
-                let chat_id = row.chat_id.clone();
-                let words: SharedString = l10n.desktop_open_thread().into();
-                div()
-                    .id(ElementId::Name(
-                        format!("server-row-thread-{key}-{index}").into(),
-                    ))
-                    .role(Role::Link)
-                    .aria_label(words.clone())
-                    .mt(px(4.))
-                    .text_size(px(m.caption))
-                    .text_color(r.text_subtle)
-                    .cursor_pointer()
-                    .hover(|s| s.text_color(r.text))
-                    .child(words)
-                    .on_click(move |_, window, cx| open_thread(chat_id.clone(), window, cx))
-                    .keyboard_control(Ring::Outset(3.), window, cx)
-            });
         column = column.child(
             div()
                 .id(ElementId::Name(
@@ -248,9 +222,7 @@ pub fn draw(
                 .border_l_1()
                 .border_color(r.border)
                 .text_color(r.text_subtle)
-                .child(body)
-                // As wide as its words: a click beside it opens nothing.
-                .children(thread.map(|link| div().flex().child(link))),
+                .child(body),
         );
     }
     column.into_any_element()
@@ -267,7 +239,6 @@ mod tests {
             title: "Count markers".into(),
             duration: "12.3s".into(),
             body: "There are\n12 markers.".into(),
-            chat_id: "chat-sub".into(),
         }
     }
 

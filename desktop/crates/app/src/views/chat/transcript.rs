@@ -482,7 +482,6 @@ impl Transcript {
             agent_chat: self.host.agent_chat(cx),
             interface: crate::stores::interface::InterfaceStore::applied(cx),
             notes: self.host.notes(cx),
-            open_thread: !store.missing && !store.read_only(),
         }
     }
 
@@ -2134,7 +2133,6 @@ mod tests {
     fn chat_result(messages: Vec<ChatMessageDto>) -> ChatResult {
         ChatResult {
             chat: Some(ChatDetail {
-                internal: false,
                 shared_link: None,
                 hermes: None,
                 abilities: Default::default(),
@@ -2283,7 +2281,6 @@ mod tests {
                 title: "Count markers".into(),
                 duration: "12.3s".into(),
                 body: "There are 12 markers.".into(),
-                chat_id: "chat-sub".into(),
             }],
             ..message(id, "user", "[ASYNC SUBAGENT COMPLETE - deleg_1]")
         };

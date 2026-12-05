@@ -308,32 +308,6 @@ void main() {
       },
     );
 
-    test('downloads a sub-agent\'s chat once without storing it, so it never '
-        'joins this account\'s list', () async {
-      server.seedChat(
-        id: 'sub-1',
-        blob: _blob('sub-1'),
-        createdAt: 100,
-        updatedAt: 150,
-        meta: {'internal': true, 'parent_chat_id': 'chat-1'},
-      );
-      final container = open();
-
-      // Nothing runs after the open for this chat: it is never stored,
-      // and no pull is scheduled for it.
-      final loaded = await container.read(
-        loadConversationProvider('sub-1').future,
-      );
-
-      check(loaded.internal).isTrue();
-      check(loaded.messages.single.content).equals('hello');
-      check(client.chatFetchStarts).deepEquals(['sub-1']);
-      check(await db.chatsDao.getChat('sub-1')).isNull();
-      // What every changing call is checked against.
-      check(isServerWrittenChat(container, 'sub-1')).isTrue();
-      check(isServerWrittenChat(container, 'chat-1')).isFalse();
-    });
-
     test(
       'falls back to a direct fetch when the sync engine has no client',
       () async {

@@ -2361,17 +2361,9 @@ impl ChatStore {
             rows.push(Row::Pending);
         }
         if self.live.is_some() && !live_placed {
-            // The server's reply to the message it wrote last, before the
-            // stored copy has the reply: the overlay draws its rows already.
-            if pending_shown.is_none()
-                && self.live.as_ref().is_some_and(|l| l.replaces.is_none())
-                && let Some(&Row::Stored(i)) = rows.last()
-                && i + 1 == messages.len()
-                && !messages[i].server_rows.is_empty()
-            {
-                rows.pop();
-                carried.push((Row::Live, i));
-            }
+            // A reply the stored copy does not have yet: which message it
+            // answers is not known (a turn's events name no parent), so a
+            // message the server wrote keeps its own place until it is.
             rows.push(Row::Live);
         }
         if self.waits() {
@@ -2891,11 +2883,6 @@ impl ChatStore {
         self.detail
             .as_ref()
             .is_some_and(|d| d.read_only || d.summary.read_only)
-    }
-
-    /// A sub-agent's chat, opened with Open Thread ([`ChatDetail::internal`]).
-    pub fn internal(&self) -> bool {
-        self.detail.as_ref().is_some_and(|d| d.internal)
     }
 
     /// Edit, regenerate and rate apply: a stored chat of this account with
@@ -4510,7 +4497,6 @@ mod tests {
     pub(super) fn chat(id: &str, messages: Vec<ChatMessageDto>) -> ChatResult {
         ChatResult {
             chat: Some(ChatDetail {
-                internal: false,
                 shared_link: None,
                 hermes: None,
                 abilities: Default::default(),
@@ -4606,7 +4592,6 @@ mod tests {
             title: "Count markers".into(),
             duration: "12.3s".into(),
             body: "There are 12 markers.".into(),
-            chat_id: "chat-sub".into(),
         }];
         let report = ChatMessageDto {
             parent_id: Some("a1".into()),
@@ -4624,10 +4609,11 @@ mod tests {
         }
     }
 
-    /// A message Open WebUI's server wrote is drawn once: at the top of
-    /// its reply, from the reload that brings the reply's placeholder,
-    /// through the reply's first words, to the reply as stored; and in its
-    /// own place again once the reply is deleted.
+    /// A message Open WebUI's server wrote is drawn once: in its own place
+    /// while its reply's words arrive before the stored copy has the reply,
+    /// then at the top of the reply, from the reload that brings the reply's
+    /// placeholder to the reply as stored; and in its own place again once
+    /// the reply is deleted.
     #[gpui_kit::test]
     fn a_message_the_server_wrote_is_drawn_once_in_its_reply_or_in_its_place(
         cx: &mut TestAppContext,
@@ -4658,13 +4644,17 @@ mod tests {
             assert!(carried(s, Row::Stored(1)).is_empty());
         });
 
-        // The reply's first words, before the stored copy has it: the
-        // overlay draws the rows, and the message no longer shows itself.
+        // The reply's first words, before the stored copy has it: which
+        // message it answers is not known yet, so the report keeps its own
+        // place, and the overlay draws none of its rows.
         store.update(cx, |s, cx| {
             s.on_event(&blocks("c1", "a2", vec![text_block("Twelve")]), cx)
         });
-        assert_eq!(keys(&store, cx), vec!["q1", "a1", "a2"]);
-        store.read_with(cx, |s, _| assert_eq!(carried(s, Row::Live), rows));
+        assert_eq!(keys(&store, cx), vec!["q1", "a1", "s1", "a2"]);
+        store.read_with(cx, |s, _| {
+            assert_eq!(carried(s, Row::Stored(2)), rows);
+            assert!(carried(s, Row::Live).is_empty());
+        });
 
         // `chat:reload` with the reply's placeholder: the overlay takes its
         // place, still carrying the rows.

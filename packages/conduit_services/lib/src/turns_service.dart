@@ -106,7 +106,6 @@ import 'servers_service.dart' show AddressReplies;
 import 'settled.dart';
 import 'temporary_chats.dart';
 import 'ui_requests_service.dart';
-import 'server_written_chats.dart';
 
 /// Implements `turns.*` by driving the core's chat library, the one mobile
 /// streams through.
@@ -801,9 +800,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
   // ---------------------------------------------------------------------------
 
   Future<SendTurnAccepted> send(SendTurn request) async {
-    if (request.chatId case final id?) {
-      refuseServerWrittenChat(_container, id);
-    }
     // The account the words are for: every wait below (the model, the
     // rights, the chat) is followed by its check, last as the turn starts.
     final account = AccountScope.capture(_container);
@@ -1072,7 +1068,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
     RegenerateTurn request, {
     Future<String?> Function()? selectedNow,
   }) async {
-    refuseServerWrittenChat(_container, request.chatId);
     final account = AccountScope.capture(_container);
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
@@ -1173,7 +1168,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// and refused otherwise. The turn runs under the answer's own id: the
   /// windows see it stream again where it is, and a Stop ends it there.
   Future<SendTurnAccepted> continueAnswer(ContinueTurn request) async {
-    refuseServerWrittenChat(_container, request.chatId);
     final account = AccountScope.capture(_container);
     // A Stop from here on is kept: one that comes before the turn has
     // started (its chat opening, the idle wait, the model lookup) still
@@ -1284,7 +1278,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// The new question is a sibling of the old one, so the old question keeps
   /// its answer and everything after it.
   Future<SendTurnAccepted> edit(EditTurn request) async {
-    refuseServerWrittenChat(_container, request.chatId);
     final account = AccountScope.capture(_container);
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
@@ -1763,7 +1756,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }
 
   Future<int> deleteMessages(DeleteMessages request) async {
-    refuseServerWrittenChat(_container, request.chatId);
     final account = AccountScope.capture(_container);
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
@@ -1852,7 +1844,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// The text goes out as `messages.merge`, at most one frame per tick, and
   /// once more as it ends. [MergeTurn.stop] stops the running merge.
   Future<MergeStarted> merge(MergeTurn request) async {
-    refuseServerWrittenChat(_container, request.chatId);
     final account = AccountScope.capture(_container);
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
@@ -2132,7 +2123,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// An answer's rating as the server holds it: what the rating sheet
   /// opens on.
   Future<TurnFeedback> feedback(AnswerRef request) async {
-    refuseServerWrittenChat(_container, request.chatId);
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
     }
@@ -2160,7 +2150,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// Takes an answer's rating off, its evaluation with it, and tells the
   /// windows once the stored copy has caught up.
   Future<void> unrate(AnswerRef request) async {
-    refuseServerWrittenChat(_container, request.chatId);
     final switches = _container.read(accountSwitchCountProvider);
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
@@ -2200,7 +2189,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// only refuses what cannot be rated and tells the windows afterwards, so
   /// the thumb comes back from the stored copy like everything else does.
   Future<void> rate(RateTurn request) async {
-    refuseServerWrittenChat(_container, request.chatId);
     final switches = _container.read(accountSwitchCountProvider);
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
@@ -2584,7 +2572,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// Stops the running answer and sends one queued message now; the others
   /// wait for that turn, as on mobile.
   Future<QueueSendNowResult> queueSendNow(QueueDraftRef request) async {
-    refuseServerWrittenChat(_container, request.chatId);
     final session = _queueSession(request.chatId);
     final outcome = await session.scope.container
         .read(chatDraftQueueProvider.notifier)
@@ -3069,7 +3056,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// it, or as the next message. The core's busy-turn controller, in the
   /// chat's scope.
   Future<SteerResult> steer(SteerTurn request) async {
-    refuseServerWrittenChat(_container, request.chatId);
     final text = composerWireText(request.text, request.mentions).trim();
     if (text.isEmpty) return const SteerResult(accepted: false);
     final account = AccountScope.capture(_container);
@@ -3785,7 +3771,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   /// `turns.retryQueued`: sends a queued answer's request again now.
   Future<OkResult> retryQueued(QueuedTurnRef ref) async {
-    refuseServerWrittenChat(_container, ref.chatId);
     final account = AccountScope.capture(_container);
     if (_moved(ref.chatId) case final moved?) {
       ref = ref.copyWith(chatId: await moved);
@@ -3811,7 +3796,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   /// `turns.removeQueued`: removes a queued answer before it goes out.
   Future<OkResult> removeQueued(QueuedTurnRef ref) async {
-    refuseServerWrittenChat(_container, ref.chatId);
     final account = AccountScope.capture(_container);
     if (_moved(ref.chatId) case final moved?) {
       ref = ref.copyWith(chatId: await moved);

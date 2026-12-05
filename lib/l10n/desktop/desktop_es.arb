@@ -2213,7 +2213,5 @@
   "desktopSubAgentFinished": "Subagente terminado",
   "desktopSubAgentStopped": "Subagente detenido",
   "desktopSubAgentFailed": "Subagente con error",
-  "desktopTimer": "Temporizador",
-  "desktopOpenThread": "Abrir hilo",
-  "desktopBackgroundChatReadOnly": "Este es un chat en segundo plano. Aquí se abre en modo de solo lectura."
+  "desktopTimer": "Temporizador"
 }

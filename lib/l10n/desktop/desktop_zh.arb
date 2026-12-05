@@ -2213,7 +2213,5 @@
   "desktopSubAgentFinished": "子代理已完成",
   "desktopSubAgentStopped": "子代理已停止",
   "desktopSubAgentFailed": "子代理失败",
-  "desktopTimer": "定时器",
-  "desktopOpenThread": "打开会话",
-  "desktopBackgroundChatReadOnly": "这是后台聊天。在此以只读方式打开。"
+  "desktopTimer": "定时器"
 }

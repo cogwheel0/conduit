@@ -2213,7 +2213,5 @@
   "desktopSubAgentFinished": "Sub-Agent fertig",
   "desktopSubAgentStopped": "Sub-Agent gestoppt",
   "desktopSubAgentFailed": "Sub-Agent fehlgeschlagen",
-  "desktopTimer": "Timer",
-  "desktopOpenThread": "Thread öffnen",
-  "desktopBackgroundChatReadOnly": "Dies ist ein Hintergrund-Chat. Er wird hier schreibgeschützt geöffnet."
+  "desktopTimer": "Timer"
 }

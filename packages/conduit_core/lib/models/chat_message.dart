@@ -62,6 +62,13 @@ sealed class ChatMessage with _$ChatMessage {
     /// ([ServerWrittenKind]). Read from the stored message each time it is
     /// parsed, never written back.
     String? serverWritten,
+
+    /// On a sub-agent's report the server wrote, the chat each report's
+    /// delegation ran in (its `meta`: `delegation_id` to `subagent_chat_id`,
+    /// or the lists of a merged message). What a report's record is told
+    /// apart by from text a model wrote. Read from the
+    /// stored message each time it is parsed, never written back.
+    Map<String, String>? serverWrittenChats,
   }) = _ChatMessage;
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) =>

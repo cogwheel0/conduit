@@ -74,20 +74,6 @@ impl RowSink {
         }
     }
 
-    /// Open Thread: chat `chat_id` opens in this window, with Back to this
-    /// one. Only the main window's pane opens another chat.
-    pub fn open_thread(&self) -> Option<super::server_rows::OpenThread> {
-        let Self::Pane(pane) = self else {
-            return None;
-        };
-        let pane = pane.clone();
-        Some(Rc::new(
-            move |chat_id: String, window: &mut Window, cx: &mut App| {
-                let _ = pane.update(cx, |p, cx| p.open_thread(chat_id, window, cx));
-            },
-        ))
-    }
-
     /// Sends `text` as the next message (a follow-up question).
     pub fn send(&self, text: String, window: &mut Window, cx: &mut App) {
         match self {
@@ -188,9 +174,6 @@ pub struct RowFlags {
     pub interface: conduit_protocol::InterfaceSettingsDto,
     /// The account has notes (`ComposerOptions.notes`): Save as Note.
     pub notes: bool,
-    /// Open Thread opens a sub-agent's chat, or the one a message came
-    /// from (not in a read-only chat, as a shared one or a sub-agent's).
-    pub open_thread: bool,
 }
 
 impl RowFlags {
@@ -870,17 +853,11 @@ impl AssistantRow {
                 cx.notify();
             });
         });
-        let open_thread = self
-            .flags
-            .open_thread
-            .then(|| self.host.pane.open_thread())
-            .flatten();
         Some(super::server_rows::draw(
             key,
             &item.server_rows,
             &mut self.server,
             on_toggle,
-            open_thread,
             window,
             cx,
         ))
@@ -2912,17 +2889,11 @@ impl UserRow {
                 cx.notify();
             });
         });
-        let open_thread = self
-            .flags
-            .open_thread
-            .then(|| self.host.pane.open_thread())
-            .flatten();
         Some(super::server_rows::draw(
             key,
             &item.server_rows,
             &mut self.server,
             on_toggle,
-            open_thread,
             window,
             cx,
         ))

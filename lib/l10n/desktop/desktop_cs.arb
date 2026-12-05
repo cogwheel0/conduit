@@ -2213,7 +2213,5 @@
   "desktopSubAgentFinished": "Podagent skončil",
   "desktopSubAgentStopped": "Podagent zastaven",
   "desktopSubAgentFailed": "Podagent selhal",
-  "desktopTimer": "Časovač",
-  "desktopOpenThread": "Otevřít vlákno",
-  "desktopBackgroundChatReadOnly": "Toto je chat na pozadí. Zde se otevírá jen pro čtení."
+  "desktopTimer": "Časovač"
 }

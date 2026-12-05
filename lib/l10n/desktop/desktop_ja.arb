@@ -2213,7 +2213,5 @@
   "desktopSubAgentFinished": "サブエージェント完了",
   "desktopSubAgentStopped": "サブエージェント停止",
   "desktopSubAgentFailed": "サブエージェント失敗",
-  "desktopTimer": "タイマー",
-  "desktopOpenThread": "スレッドを開く",
-  "desktopBackgroundChatReadOnly": "これはバックグラウンドのチャットです。ここでは読み取り専用で開きます。"
+  "desktopTimer": "タイマー"
 }

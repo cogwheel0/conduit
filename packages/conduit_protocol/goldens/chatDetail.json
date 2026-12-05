@@ -43,7 +43,6 @@
     }
   ],
   "readOnly": true,
-  "internal": true,
   "abilities": {
     "fork": false,
     "openWebUi": false,
