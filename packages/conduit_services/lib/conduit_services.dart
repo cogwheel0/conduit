@@ -5,6 +5,7 @@
 library;
 
 export 'src/access_service.dart';
+export 'src/admin_service.dart';
 export 'src/accounts_service.dart';
 export 'src/auth_service.dart';
 export 'src/byte_frames.dart';

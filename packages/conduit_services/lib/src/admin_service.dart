@@ -1,0 +1,277 @@
+import 'dart:async';
+
+import 'package:conduit_core/admin/openwebui_admin_access.dart';
+import 'package:conduit_core/admin/openwebui_admin_users.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show ApiAuthSnapshot;
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:riverpod/riverpod.dart';
+
+/// `admin.*`: the Admin Panel of the Open WebUI account in use, through
+/// core's admin user calls.
+///
+/// Each call names its account. It is refused (`auth.sessionExpired`), with
+/// nothing sent, unless that account is the one in use, and its answer is
+/// dropped the same way if another account took over while it was out. No
+/// list is kept here: every page is asked for and answered. Only the action
+/// and its outcome are logged, never a person, a search or a server's text.
+final class AdminService {
+  AdminService(this._container);
+
+  final ProviderContainer _container;
+  Future<void> _changes = Future<void>.value();
+
+  Future<AdminUserPage> list(AdminUserQuery q) => _guard(() async {
+    final (session, api, snapshot) = _begin(q.accountId);
+    AdminUserPage failed(AdminReadFailure f) => AdminUserPage(
+      accountId: q.accountId,
+      query: q.query,
+      sort: q.sort,
+      descending: q.descending,
+      page: q.page,
+      failure: f,
+    );
+    if (!_offered()) return failed(AdminReadFailure.notAdmin);
+    Future<OpenWebUiAdminUserPage> read(int page) => api.getAdminUsers(
+      query: q.query,
+      sort: _sorts[q.sort],
+      descending: q.descending,
+      page: page,
+      authSnapshot: snapshot,
+    );
+    OpenWebUiAdminUserPage page;
+    try {
+      page = await read(q.page);
+      _stillIn(q.accountId, session, api, snapshot);
+      // People deleted elsewhere since the last page was read: the last
+      // page there is now, never an empty table.
+      if (page.users.isEmpty && page.total > 0 && page.page > page.lastPage) {
+        page = await read(page.lastPage);
+        _stillIn(q.accountId, session, api, snapshot);
+      }
+    } on OpenWebUiAdminException catch (e) {
+      _stillIn(q.accountId, session, api, snapshot);
+      return failed(_readFailure(e, session));
+    }
+    return AdminUserPage(
+      accountId: q.accountId,
+      query: q.query,
+      sort: q.sort,
+      descending: q.descending,
+      page: page.page,
+      pageSize: openWebUiUserPageSize,
+      total: page.total,
+      items: [for (final u in page.users) _row(u)],
+    );
+  });
+
+  Future<AdminUserDetail> get(AdminUserRef ref) => _guard(() async {
+    final (session, api, snapshot) = _begin(ref.accountId);
+    if (!_offered()) {
+      return AdminUserDetail(
+        accountId: ref.accountId,
+        userId: ref.userId,
+        failure: AdminReadFailure.notAdmin,
+      );
+    }
+    return _read(ref.accountId, ref.userId, session, api, snapshot);
+  });
+
+  /// Sets a role, one change at a time, then reads the person back (after a
+  /// refusal too, so one deleted meanwhile shows as gone). Never retried.
+  Future<AdminChangeResult> setRole(AdminRoleChange change) {
+    // The account is checked when asked, before the change waits its turn.
+    final begun = _guard(() async => _begin(change.accountId));
+    final done = Completer<void>();
+    final previous = _changes;
+    _changes = done.future;
+    return _guard(() async {
+      final (session, api, snapshot) = await begun;
+      await previous;
+      _stillIn(change.accountId, session, api, snapshot);
+      if (!_offered()) return _notAdmin(change);
+      AdminChangeOutcome outcome;
+      try {
+        await api.setAdminUserRole(
+          change.userId,
+          _roles[change.role]!,
+          authSnapshot: snapshot,
+        );
+        outcome = AdminChangeOutcome.made;
+      } on OpenWebUiAdminException catch (e) {
+        _stillIn(change.accountId, session, api, snapshot);
+        _learn(e, session);
+        switch (e.failure) {
+          case OpenWebUiAdminFailure.notAdmin:
+            return _notAdmin(change);
+          case OpenWebUiAdminFailure.sessionExpired:
+            throw _sessionExpired;
+          case OpenWebUiAdminFailure.outcomeUnknown:
+            outcome = AdminChangeOutcome.unknown;
+          case _:
+            outcome = AdminChangeOutcome.refused;
+        }
+      }
+      _stillIn(change.accountId, session, api, snapshot);
+      DebugLogger.info(
+        'admin-set-role',
+        scope: 'admin/users',
+        data: {'outcome': outcome.name},
+      );
+      final detail = await _read(
+        change.accountId,
+        change.userId,
+        session,
+        api,
+        snapshot,
+      );
+      return AdminChangeResult(outcome: outcome, detail: detail);
+    }).whenComplete(done.complete);
+  }
+
+  AdminChangeResult _notAdmin(AdminRoleChange change) => AdminChangeResult(
+    outcome: AdminChangeOutcome.refused,
+    notAdmin: true,
+    detail: AdminUserDetail(
+      accountId: change.accountId,
+      userId: change.userId,
+      failure: AdminReadFailure.notAdmin,
+    ),
+  );
+
+  Future<AdminUserDetail> _read(
+    String accountId,
+    String userId,
+    Object session,
+    ApiService api,
+    ApiAuthSnapshot snapshot,
+  ) async {
+    try {
+      final d = await api.getAdminUser(userId, authSnapshot: snapshot);
+      _stillIn(accountId, session, api, snapshot);
+      return AdminUserDetail(
+        accountId: accountId,
+        userId: userId,
+        user: _row(d.user),
+        groups: [
+          for (final (id, name) in d.groups) AdminGroupRef(id: id, name: name),
+        ],
+        isActive: d.isActive,
+      );
+    } on OpenWebUiAdminException catch (e) {
+      _stillIn(accountId, session, api, snapshot);
+      return AdminUserDetail(
+        accountId: accountId,
+        userId: userId,
+        failure: _readFailure(e, session),
+      );
+    }
+  }
+
+  /// The account in use, its session and a credential snapshot for
+  /// [accountId]; refused unless it is that account.
+  (Object, ApiService, ApiAuthSnapshot) _begin(String accountId) {
+    final api = _container.read(apiServiceProvider);
+    if (api == null ||
+        api.serverConfig.id != accountId ||
+        !_container.read(openWebUiAccountAvailableProvider)) {
+      throw _sessionExpired;
+    }
+    return (
+      _container.read(openWebUiAuthSessionEpochProvider),
+      api,
+      api.captureAuthSnapshot(),
+    );
+  }
+
+  /// Still the account, session and credential a call began with.
+  void _stillIn(
+    String accountId,
+    Object session,
+    ApiService api,
+    ApiAuthSnapshot snapshot,
+  ) {
+    if (!identical(
+          session,
+          _container.read(openWebUiAuthSessionEpochProvider),
+        ) ||
+        !identical(api, _container.read(apiServiceProvider)) ||
+        api.serverConfig.id != accountId ||
+        !api.authSnapshotIsCurrent(snapshot)) {
+      throw _sessionExpired;
+    }
+  }
+
+  bool _offered() => _container.read(openWebUiAdminPanelOfferedProvider);
+
+  AdminReadFailure _readFailure(OpenWebUiAdminException e, Object session) {
+    _learn(e, session);
+    return switch (e.failure) {
+      OpenWebUiAdminFailure.notAdmin => AdminReadFailure.notAdmin,
+      OpenWebUiAdminFailure.notFound => AdminReadFailure.notFound,
+      OpenWebUiAdminFailure.sessionExpired => throw _sessionExpired,
+      _ => AdminReadFailure.unreachable,
+    };
+  }
+
+  /// A role `/api/v1/auths/` named after a 401: the panel follows it at once.
+  void _learn(OpenWebUiAdminException e, Object session) {
+    final role = e.observedRole;
+    if (role == null) return;
+    _container
+        .read(openWebUiObservedRoleProvider.notifier)
+        .observe(session, role);
+  }
+
+  /// Runs [call]; anything but an [RpcError] leaves as a fixed message, so
+  /// no exception's text (a URL with a search in it, a server's words) is
+  /// shown or logged.
+  static Future<T> _guard<T>(Future<T> Function() call) async {
+    try {
+      return await call();
+    } on RpcError {
+      rethrow;
+    } catch (e) {
+      DebugLogger.warning(
+        'admin-call-failed',
+        scope: 'admin/users',
+        data: {'type': e.runtimeType.toString()},
+      );
+      throw const RpcError(
+        code: ConduitErrorCodes.serverError,
+        debugMessage: 'the admin call failed',
+      );
+    }
+  }
+
+  static AdminUserRow _row(OpenWebUiAdminUser u) => AdminUserRow(
+    id: u.id,
+    name: u.name,
+    email: u.email,
+    role: u.role,
+    lastActiveAt: u.lastActiveAt * 1000,
+    createdAt: u.createdAt * 1000,
+  );
+
+  static const _sessionExpired = RpcError(
+    code: ConduitErrorCodes.sessionExpired,
+    debugMessage: 'another account is in use',
+  );
+
+  static const _sorts = <AdminUserSort, OpenWebUiUserSort>{
+    AdminUserSort.name: OpenWebUiUserSort.name,
+    AdminUserSort.role: OpenWebUiUserSort.role,
+    AdminUserSort.email: OpenWebUiUserSort.email,
+    AdminUserSort.lastActive: OpenWebUiUserSort.lastActive,
+    AdminUserSort.created: OpenWebUiUserSort.created,
+  };
+
+  static const _roles = <AdminRole, OpenWebUiUserRole>{
+    AdminRole.admin: OpenWebUiUserRole.admin,
+    AdminRole.user: OpenWebUiUserRole.user,
+    AdminRole.pending: OpenWebUiUserRole.pending,
+  };
+}

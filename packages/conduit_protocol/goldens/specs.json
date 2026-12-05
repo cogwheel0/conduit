@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.98.0",
+  "protocolVersion": "1.101.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -1280,6 +1280,21 @@
       "name": "calendar.save",
       "params": "CalendarDraftEdit",
       "result": "CalendarDraftState"
+    },
+    {
+      "name": "admin.users.list",
+      "params": "AdminUserQuery",
+      "result": "AdminUserPage"
+    },
+    {
+      "name": "admin.users.get",
+      "params": "AdminUserRef",
+      "result": "AdminUserDetail"
+    },
+    {
+      "name": "admin.users.setRole",
+      "params": "AdminRoleChange",
+      "result": "AdminChangeResult"
     },
     {
       "name": "automations.list",

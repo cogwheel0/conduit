@@ -9,6 +9,7 @@
 library;
 
 export 'src/access.dart';
+export 'src/admin.dart';
 export 'src/accounts.dart';
 export 'src/auth.dart';
 export 'src/automations.dart';

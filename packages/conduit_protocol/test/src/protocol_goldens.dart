@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.98.0",
+  "protocolVersion": "1.101.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -16,7 +16,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.98.0",
+  "protocolVersion": "1.101.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -28,6 +28,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "calendar": false,
     "automations": false,
     "scheduledTasks": false,
+    "adminPanel": false,
     "hermesOnly": false,
     "workspaceModels": false,
     "workspaceKnowledge": false,
@@ -76,6 +77,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "calendar": false,
   "automations": false,
   "scheduledTasks": false,
+  "adminPanel": false,
   "hermesOnly": false,
   "workspaceModels": false,
   "workspaceKnowledge": false,
@@ -114,6 +116,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "calendar": true,
   "automations": true,
   "scheduledTasks": true,
+  "adminPanel": true,
   "hermesOnly": false,
   "workspaceModels": false,
   "workspaceKnowledge": true,
@@ -152,6 +155,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "calendar": false,
   "automations": false,
   "scheduledTasks": false,
+  "adminPanel": false,
   "hermesOnly": true,
   "workspaceModels": false,
   "workspaceKnowledge": false,
@@ -190,6 +194,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "calendar": false,
   "automations": false,
   "scheduledTasks": false,
+  "adminPanel": false,
   "hermesOnly": false,
   "workspaceModels": false,
   "workspaceKnowledge": false,
@@ -6361,6 +6366,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "calendar": false,
     "automations": false,
     "scheduledTasks": false,
+    "adminPanel": false,
     "hermesOnly": false,
     "workspaceModels": false,
     "workspaceKnowledge": false,
@@ -6405,6 +6411,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "calendar": false,
     "automations": false,
     "scheduledTasks": false,
+    "adminPanel": false,
     "hermesOnly": false,
     "workspaceModels": false,
     "workspaceKnowledge": false,
@@ -6450,6 +6457,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "calendar": false,
     "automations": false,
     "scheduledTasks": false,
+    "adminPanel": false,
     "hermesOnly": false,
     "workspaceModels": false,
     "workspaceKnowledge": false,
@@ -6495,6 +6503,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "calendar": false,
     "automations": false,
     "scheduledTasks": false,
+    "adminPanel": false,
     "hermesOnly": false,
     "workspaceModels": false,
     "workspaceKnowledge": false,
@@ -10547,6 +10556,112 @@ const Map<String, String> protocolGoldens = <String, String>{
   "nextRunAt": 1762934400000,
   "lastRunAt": 1762848000000,
   "lastRunFailed": true
+}''',
+
+  'adminUserQuery': r'''
+{
+  "accountId": "account-1",
+  "query": "ju",
+  "sort": "lastActive",
+  "descending": true,
+  "page": 2
+}''',
+
+  'adminUserRow': r'''
+{
+  "id": "user-1",
+  "name": "Juniper Vale",
+  "email": "juniper.vale@example.test",
+  "role": "pending",
+  "lastActiveAt": 1764940000000,
+  "createdAt": 1764930000000
+}''',
+
+  'adminUserPage': r'''
+{
+  "accountId": "account-1",
+  "query": "ju",
+  "sort": "name",
+  "descending": false,
+  "page": 2,
+  "pageSize": 30,
+  "total": 36,
+  "items": [
+    {
+      "id": "user-1",
+      "name": "Juniper Vale",
+      "email": "juniper.vale@example.test",
+      "role": "superuser",
+      "lastActiveAt": 0,
+      "createdAt": 0
+    }
+  ]
+}''',
+
+  'adminUserPageFailed': r'''
+{
+  "accountId": "account-1",
+  "query": "",
+  "sort": "created",
+  "descending": false,
+  "page": 1,
+  "pageSize": 30,
+  "total": 0,
+  "items": [],
+  "failure": "notAdmin"
+}''',
+
+  'adminUserRef': r'''
+{
+  "accountId": "account-1",
+  "userId": "user-1"
+}''',
+
+  'adminGroupRef': r'''
+{
+  "id": "group-1",
+  "name": "Harbour Crew"
+}''',
+
+  'adminUserDetail': r'''
+{
+  "accountId": "account-1",
+  "userId": "user-1",
+  "user": {
+    "id": "user-1",
+    "name": "Juniper Vale",
+    "email": "",
+    "role": "user",
+    "lastActiveAt": 0,
+    "createdAt": 0
+  },
+  "groups": [
+    {
+      "id": "group-1",
+      "name": "Harbour Crew"
+    }
+  ],
+  "isActive": true
+}''',
+
+  'adminRoleChange': r'''
+{
+  "accountId": "account-1",
+  "userId": "user-1",
+  "role": "user"
+}''',
+
+  'adminChangeResult': r'''
+{
+  "outcome": "unknown",
+  "detail": {
+    "accountId": "account-1",
+    "userId": "user-1",
+    "groups": [],
+    "isActive": false,
+    "failure": "unreachable"
+  },
+  "notAdmin": false
 }''',
 
   'automationList': r'''

@@ -1013,6 +1013,20 @@ abstract final class ConduitMethods {
   /// Creates the draft's event, or sends what changed.
   static const String calendarSave = 'calendar.save';
 
+  // admin.* -- the Admin Panel of the Open WebUI account in use, offered
+  // to admins only ([Capabilities.adminPanel]). Every call names its account.
+  static const String adminPrefix = 'admin.';
+
+  /// One page of the server's people, for a search and a sort.
+  static const String adminUsersList = 'admin.users.list';
+
+  /// One person, with the groups they are in.
+  static const String adminUsersGet = 'admin.users.get';
+
+  /// Sets a person's role (Approve sets a pending person's to user), then
+  /// reads them again.
+  static const String adminUsersSetRole = 'admin.users.setRole';
+
   // automations.* -- the account's Open WebUI scheduled tasks (core's
   // Automations), behind Settings' Advanced as on the phone.
   static const String automationsPrefix = 'automations.';
@@ -1741,6 +1755,7 @@ abstract final class ConduitMethods {
     speechPrefix,
     calendarPrefix,
     automationsPrefix,
+    adminPrefix,
     applePrefix,
     locationPrefix,
   };

@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.98.0";
+pub const PROTOCOL_VERSION: &str = "1.101.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -440,6 +440,212 @@ pub struct AccountChangeResult {
 pub struct AccountsChanged {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_account_id: Option<String>,
+}
+
+/// The column the user list is sorted by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AdminUserSort {
+    #[serde(rename = "name")]
+    Name,
+    #[serde(rename = "role")]
+    Role,
+    #[serde(rename = "email")]
+    Email,
+    #[serde(rename = "lastActive")]
+    LastActive,
+    #[serde(rename = "created")]
+    Created,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// A role this app sends. A role the server stores but this app does not
+/// know comes as written in `AdminUserRow.role` and is never sent back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AdminRole {
+    #[serde(rename = "admin")]
+    Admin,
+    #[serde(rename = "user")]
+    User,
+    #[serde(rename = "pending")]
+    Pending,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Why a read answered nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AdminReadFailure {
+    /// The account is no longer an admin on its server.
+    #[serde(rename = "notAdmin")]
+    NotAdmin,
+    /// The person is not on the server (any more).
+    #[serde(rename = "notFound")]
+    NotFound,
+    /// The server could not be reached, or answered nothing usable.
+    #[serde(rename = "unreachable")]
+    Unreachable,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// What came of a change: made (2xx), refused (4xx) or not known (no
+/// answer, or a 5xx). Never retried by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AdminChangeOutcome {
+    #[serde(rename = "made")]
+    Made,
+    #[serde(rename = "refused")]
+    Refused,
+    /// Also what a value this build does not know decodes as.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Params for `admin.users.list`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserQuery {
+    pub account_id: String,
+    #[serde(default)]
+    pub query: String,
+    #[serde(default = "default_admin_user_query_sort")]
+    pub sort: AdminUserSort,
+    #[serde(default)]
+    pub descending: bool,
+    /// From 1. One past the last page answers the last page.
+    #[serde(default = "default_admin_user_query_page")]
+    pub page: i64,
+}
+
+fn default_admin_user_query_sort() -> AdminUserSort {
+    AdminUserSort::Created
+}
+
+fn default_admin_user_query_page() -> i64 {
+    1
+}
+
+/// One person, as the user list and its detail show them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserRow {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub email: String,
+    /// As the server stores it: `admin`, `user`, `pending`, or a role this
+    /// app does not know, which is shown as written and offers no change.
+    #[serde(default)]
+    pub role: String,
+    /// Milliseconds since the epoch.
+    #[serde(default)]
+    pub last_active_at: i64,
+    #[serde(default)]
+    pub created_at: i64,
+}
+
+/// Reply to `admin.users.list`: one page, with the total and the page the
+/// server answered for (the last one when the one asked for is past the
+/// end).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserPage {
+    pub account_id: String,
+    #[serde(default)]
+    pub query: String,
+    #[serde(default = "default_admin_user_page_sort")]
+    pub sort: AdminUserSort,
+    #[serde(default)]
+    pub descending: bool,
+    #[serde(default = "default_admin_user_page_page")]
+    pub page: i64,
+    #[serde(default = "default_admin_user_page_page_size")]
+    pub page_size: i64,
+    #[serde(default)]
+    pub total: i64,
+    #[serde(default)]
+    pub items: Vec<AdminUserRow>,
+    /// Set when nothing could be read; `items` is then empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<AdminReadFailure>,
+}
+
+fn default_admin_user_page_sort() -> AdminUserSort {
+    AdminUserSort::Created
+}
+
+fn default_admin_user_page_page() -> i64 {
+    1
+}
+
+fn default_admin_user_page_page_size() -> i64 {
+    30
+}
+
+/// Params for `admin.users.get`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserRef {
+    pub account_id: String,
+    pub user_id: String,
+}
+
+/// A group a person is in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminGroupRef {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+}
+
+/// Reply to `admin.users.get`: the person as the server has them now.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserDetail {
+    pub account_id: String,
+    pub user_id: String,
+    /// Null with a `failure`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<AdminUserRow>,
+    #[serde(default)]
+    pub groups: Vec<AdminGroupRef>,
+    /// Active within the last few minutes, as the server says.
+    #[serde(default)]
+    pub is_active: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<AdminReadFailure>,
+}
+
+/// Params for `admin.users.setRole`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminRoleChange {
+    pub account_id: String,
+    pub user_id: String,
+    pub role: AdminRole,
+}
+
+/// Reply to `admin.users.setRole`. After `AdminChangeOutcome.made` or
+/// `AdminChangeOutcome.unknown` the person is read again: `detail` is that
+/// read (with its own failure when it got nothing). After a refusal too, so
+/// a person deleted meanwhile shows as gone.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminChangeResult {
+    pub outcome: AdminChangeOutcome,
+    pub detail: AdminUserDetail,
+    /// Refused because the account is no longer an admin.
+    #[serde(default)]
+    pub not_admin: bool,
 }
 
 /// Apple's Foundation Models: the one on this Mac (`onDevice`), or the one
@@ -2745,6 +2951,10 @@ pub struct Capabilities {
     /// Settings' Advanced is on (as the phone shows them).
     #[serde(default)]
     pub scheduled_tasks: bool,
+    /// The account in use is an admin on its Open WebUI server: the Admin
+    /// Panel (`admin.*`) is offered.
+    #[serde(default)]
+    pub admin_panel: bool,
     /// Hermes is the only backend: its sessions take the chats' place, and
     /// Open WebUI's own sections are hidden.
     #[serde(default)]
@@ -20008,6 +20218,43 @@ pub mod methods {
         type Result = super::CalendarDraftState;
     }
 
+    /// One page of the server's people, for a search and a sort.
+    ///
+    /// `admin.users.list`: AdminUserQuery -> AdminUserPage.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminUsersList;
+
+    impl RpcMethod for AdminUsersList {
+        const NAME: &'static str = "admin.users.list";
+        type Params = super::AdminUserQuery;
+        type Result = super::AdminUserPage;
+    }
+
+    /// One person, with the groups they are in.
+    ///
+    /// `admin.users.get`: AdminUserRef -> AdminUserDetail.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminUsersGet;
+
+    impl RpcMethod for AdminUsersGet {
+        const NAME: &'static str = "admin.users.get";
+        type Params = super::AdminUserRef;
+        type Result = super::AdminUserDetail;
+    }
+
+    /// Sets a person's role (Approve sets a pending person's to user), then
+    /// reads them again.
+    ///
+    /// `admin.users.setRole`: AdminRoleChange -> AdminChangeResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminUsersSetRole;
+
+    impl RpcMethod for AdminUsersSetRole {
+        const NAME: &'static str = "admin.users.setRole";
+        type Params = super::AdminRoleChange;
+        type Result = super::AdminChangeResult;
+    }
+
     /// The tasks, newest first, for a search and a status.
     ///
     /// `automations.list`: AutomationQuery -> AutomationList.
@@ -23658,6 +23905,21 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("CalendarDraftState"),
     },
     MethodSpec {
+        name: "admin.users.list",
+        params: Some("AdminUserQuery"),
+        result: Some("AdminUserPage"),
+    },
+    MethodSpec {
+        name: "admin.users.get",
+        params: Some("AdminUserRef"),
+        result: Some("AdminUserDetail"),
+    },
+    MethodSpec {
+        name: "admin.users.setRole",
+        params: Some("AdminRoleChange"),
+        result: Some("AdminChangeResult"),
+    },
+    MethodSpec {
         name: "automations.list",
         params: Some("AutomationQuery"),
         result: Some("AutomationList"),
@@ -25607,6 +25869,14 @@ pub mod conformance {
         "AccountsChanged",
         "AddAccount",
         "AddMessagePair",
+        "AdminChangeResult",
+        "AdminGroupRef",
+        "AdminRoleChange",
+        "AdminUserDetail",
+        "AdminUserPage",
+        "AdminUserQuery",
+        "AdminUserRef",
+        "AdminUserRow",
         "AnswerNotice",
         "AnswerRef",
         "AnswerText",
@@ -26339,6 +26609,14 @@ pub mod conformance {
             "AccountsChanged" => roundtrip::<super::AccountsChanged>(json),
             "AddAccount" => roundtrip::<super::AddAccount>(json),
             "AddMessagePair" => roundtrip::<super::AddMessagePair>(json),
+            "AdminChangeResult" => roundtrip::<super::AdminChangeResult>(json),
+            "AdminGroupRef" => roundtrip::<super::AdminGroupRef>(json),
+            "AdminRoleChange" => roundtrip::<super::AdminRoleChange>(json),
+            "AdminUserDetail" => roundtrip::<super::AdminUserDetail>(json),
+            "AdminUserPage" => roundtrip::<super::AdminUserPage>(json),
+            "AdminUserQuery" => roundtrip::<super::AdminUserQuery>(json),
+            "AdminUserRef" => roundtrip::<super::AdminUserRef>(json),
+            "AdminUserRow" => roundtrip::<super::AdminUserRow>(json),
             "AnswerNotice" => roundtrip::<super::AnswerNotice>(json),
             "AnswerRef" => roundtrip::<super::AnswerRef>(json),
             "AnswerText" => roundtrip::<super::AnswerText>(json),

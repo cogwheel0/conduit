@@ -1,4 +1,5 @@
 import 'access.dart';
+import 'admin.dart';
 import 'accounts.dart';
 import 'auth.dart';
 import 'automations.dart';
@@ -1508,6 +1509,26 @@ abstract final class ConduitMethodSpecs {
         result: CalendarDraftState.fromJson,
       );
 
+  // admin.*
+
+  static const adminUsersList =
+      ConduitMethodSpec<AdminUserQuery, AdminUserPage>(
+        ConduitMethods.adminUsersList,
+        params: AdminUserQuery.fromJson,
+        result: AdminUserPage.fromJson,
+      );
+  static const adminUsersGet = ConduitMethodSpec<AdminUserRef, AdminUserDetail>(
+    ConduitMethods.adminUsersGet,
+    params: AdminUserRef.fromJson,
+    result: AdminUserDetail.fromJson,
+  );
+  static const adminUsersSetRole =
+      ConduitMethodSpec<AdminRoleChange, AdminChangeResult>(
+        ConduitMethods.adminUsersSetRole,
+        params: AdminRoleChange.fromJson,
+        result: AdminChangeResult.fromJson,
+      );
+
   // automations.*
 
   static const automationsList =
@@ -2914,6 +2935,9 @@ abstract final class ConduitMethodSpecs {
         calendarEditor,
         calendarCheckDraft,
         calendarSave,
+        adminUsersList,
+        adminUsersGet,
+        adminUsersSetRole,
         automationsList,
         automationsLoadMore,
         automationsGet,
