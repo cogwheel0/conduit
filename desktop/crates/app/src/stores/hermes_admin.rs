@@ -586,6 +586,18 @@ impl HermesAdminStore {
         self.agent_epoch += 1;
     }
 
+    /// Moves on whenever the gateway settings start again (another
+    /// connection, another profile, a reset).
+    pub fn agent_epoch(&self) -> u64 {
+        self.agent_epoch
+    }
+
+    /// What was typed for `key` can be sent, or went back: its problem goes.
+    pub fn clear_agent_typed(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.agent.clear_typed(key);
+        self.changed(cx);
+    }
+
     fn agent_current(&self, asked: (u64, u64)) -> bool {
         self.is_current(asked.0) && self.agent_epoch == asked.1
     }

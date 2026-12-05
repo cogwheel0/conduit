@@ -2222,19 +2222,14 @@ impl ChatComposer {
         match action {
             PickerAction::Approval(mode) => {
                 let connection = hermes_connection(cx);
-                let current = self
-                    .composer
-                    .read(cx)
-                    .approval_mode
-                    .as_ref()
-                    .and_then(|m| m.mode.clone());
-                if mode != "off" || current.as_deref() == Some("off") {
+                if mode != "off" {
                     self.send_approval_mode(mode, connection, cx);
                     return;
                 }
-                // Turning approvals off is asked first, as in Settings ›
-                // Hermes Agent; a Yes once another connection is in use
-                // changes nothing.
+                // Every Off is asked first, as in Settings › Hermes Agent,
+                // whatever mode the composer last read (that read may be
+                // out or have failed); a Yes once another connection is in
+                // use changes nothing.
                 let l = cx.l10n().clone();
                 let ask = crate::shell::sheet::present_sheet(
                     window,
@@ -5555,6 +5550,35 @@ mod tests {
         assert_eq!(sent(), ["manual"], "another mode was asked");
         pick("off", true, vcx);
         assert_eq!(sent(), ["manual", "off"]);
+    }
+
+    /// Every Off sent from the composer is asked first, even when the
+    /// composer believes approvals are already off (a read on menu open
+    /// still out, or failed, while the gateway now holds another mode).
+    #[gpui_kit::test]
+    fn off_is_asked_first_even_when_the_composer_holds_off(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.on::<conduit_protocol::methods::HermesApprovalModeSet>(|params| {
+            Ok(serde_json::json!({"available": true, "mode": params["mode"]}))
+        });
+        let (view, vcx, _) = composer_on(daemon.clone(), cx);
+        let store = view.read_with(vcx, |c, _| c.composer.clone());
+        store.update(vcx, |s, _| {
+            s.approval_mode = Some(conduit_protocol::HermesApprovalModeDto {
+                available: true,
+                mode: Some("off".into()),
+            })
+        });
+        vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(false))));
+        let action = PickerAction::Approval("off".into());
+        view.update_in(vcx, |c, window, cx| c.on_picker_action(&action, window, cx));
+        vcx.run_until_parked();
+        assert!(
+            daemon
+                .calls::<conduit_protocol::methods::HermesApprovalModeSet>()
+                .is_empty(),
+            "Off went out without being asked"
+        );
     }
 
     #[test]

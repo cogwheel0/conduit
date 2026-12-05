@@ -11,7 +11,7 @@
 //! |---|---|---|
 //! | unread | `section` = `None` | a read |
 //! | reading | `section` = `Loading`, read out | a newer read; nothing changes |
-//! | shown | `section` = `Ready` | a change of any setting with none out; a read |
+//! | shown | `section` = `Ready` | a change of any setting with none out; a read; a read asked before a setting's last change ended leaves that setting alone |
 //! | change out | `saves[key]` = seq | no second change of `key`; other settings change; a read leaves `key` alone |
 //! | read-only | `read_only` = read seq | no change, until a read asked after it lands |
 //! | failed / unavailable | `section` = `Failed` / `Unavailable` | a read (Try Again) |
@@ -21,8 +21,10 @@
 //! read after it showed (or, with none, the value it replaced) and its
 //! notice says how it ended. An answer for a change that is no longer the
 //! one out for its setting is dropped. A read is taken only if it is the
-//! newest taken; it never touches a setting with a change out, and it
-//! clears the notices of the settings it sets. Another connection in use
+//! newest taken; it never touches a setting with a change out, nor one
+//! whose last change ended after the read was asked (`ended`: the read
+//! sequence current when it ended), and it clears the notices of the
+//! settings it sets. Another connection in use
 //! starts from nothing ([`AgentSettings::default`]), and the store's
 //! generation drops every answer asked before.
 
@@ -124,6 +126,9 @@ pub struct AgentSettings {
     fields: Vec<Field>,
     saves: HashMap<String, Save>,
     notices: HashMap<String, Notice>,
+    /// Each setting's last change: the read sequence current when it
+    /// ended. A read asked at or before it never draws that setting.
+    ended: HashMap<String, u64>,
     /// Set by a change the gateway didn't keep: the read seq asked last
     /// then. Only a read asked after it lets changes go again.
     read_only: Option<u64>,
@@ -189,19 +194,23 @@ impl AgentSettings {
             Ok(dto) => {
                 let read: Vec<Field> = dto.settings.into_iter().map(field_from).collect();
                 // A setting with a change out keeps what it shows; the
-                // change's own ending sets it.
+                // change's own ending sets it. One whose last change ended
+                // after this read was asked keeps what that change left.
+                let left_alone = |key: &str| {
+                    self.saves.contains_key(key)
+                        || self.ended.get(key).is_some_and(|&at| at >= ticket.seq)
+                };
                 let kept: HashMap<String, Field> = self
                     .fields
                     .iter()
-                    .filter(|f| self.saves.contains_key(&f.key))
+                    .filter(|f| left_alone(&f.key))
                     .map(|f| (f.key.clone(), f.clone()))
                     .collect();
+                self.notices.retain(|key, _| left_alone(key));
                 self.fields = read
                     .into_iter()
                     .map(|f| kept.get(&f.key).cloned().unwrap_or(f))
                     .collect();
-                let saves = &self.saves;
-                self.notices.retain(|key, _| saves.contains_key(key));
                 self.section = Some(Section::Ready);
                 if self.read_only.is_some_and(|since| ticket.seq > since) {
                     self.read_only = None;
@@ -256,6 +265,17 @@ impl AgentSettings {
         }
     }
 
+    /// What was typed for `key` ended on a value that can be sent, or went
+    /// back to what is shown: its problem goes (a change's notice stays).
+    pub fn clear_typed(&mut self, key: &str) {
+        if matches!(
+            self.notices.get(key),
+            Some(Notice::OutOfRange { .. } | Notice::CommandInvalid)
+        ) {
+            self.notices.remove(key);
+        }
+    }
+
     /// The change `ticket` asked ended. Whether it was taken (it is the
     /// change out for its setting).
     pub fn end_save(
@@ -270,6 +290,7 @@ impl AgentSettings {
             return false;
         }
         let save = self.saves.remove(&ticket.key).expect("checked above");
+        self.ended.insert(ticket.key.clone(), self.reads_asked);
         let (value, notice) = match answer {
             Ok(change) => {
                 let read = change.setting.as_ref().map(|s| s.value.clone());
@@ -588,6 +609,60 @@ mod tests {
             flag(true),
             "untouched by the change"
         );
+    }
+
+    /// A read asked before a setting's last change ended never draws that
+    /// setting: neither a made change's value nor the gateway's value a
+    /// refused one ended on is put back by the older read.
+    #[test]
+    fn a_read_asked_before_a_change_ended_leaves_that_setting_alone() {
+        let mut s = shown();
+        let read = s.ask_read();
+        let t = s
+            .begin_save(keys::APPROVAL_TIMEOUT, number(60), number(300))
+            .unwrap();
+        s.end_save(
+            &t,
+            Ok(change(HermesSettingOutcome::Made, None, Some(number(60)))),
+        );
+        s.answer_read(
+            read,
+            Ok(dto(&[
+                (keys::APPROVAL_TIMEOUT, number(300)),
+                (keys::CHECKPOINTS, flag(true)),
+            ])),
+        );
+        assert_eq!(value(&s, keys::APPROVAL_TIMEOUT), number(60));
+        assert_eq!(
+            value(&s, keys::CHECKPOINTS),
+            flag(true),
+            "other settings are drawn"
+        );
+
+        let read = s.ask_read();
+        let t = s
+            .begin_save(keys::APPROVAL_TIMEOUT, number(90), number(60))
+            .unwrap();
+        s.end_save(
+            &t,
+            Ok(change(
+                HermesSettingOutcome::Refused,
+                Some(HermesSettingReason::ChangedElsewhere),
+                Some(number(45)),
+            )),
+        );
+        s.answer_read(read, Ok(dto(&[(keys::APPROVAL_TIMEOUT, number(60))])));
+        assert_eq!(value(&s, keys::APPROVAL_TIMEOUT), number(45));
+        assert_eq!(
+            s.notice(keys::APPROVAL_TIMEOUT),
+            Some(&Notice::ChangedElsewhere),
+            "the older read cleared the change's notice"
+        );
+
+        // A read asked after the change ended draws it.
+        let read = s.ask_read();
+        s.answer_read(read, Ok(dto(&[(keys::APPROVAL_TIMEOUT, number(30))])));
+        assert_eq!(value(&s, keys::APPROVAL_TIMEOUT), number(30));
     }
 
     #[test]

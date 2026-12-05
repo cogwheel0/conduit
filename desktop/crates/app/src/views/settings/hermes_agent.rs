@@ -9,7 +9,6 @@
 //! setting shows and when it can change is
 //! [`crate::stores::hermes_agent_settings`]'s.
 
-use std::collections::HashSet;
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
@@ -39,18 +38,42 @@ pub const MENU_PREFIX: &str = "hermes-setting:";
 /// for.
 const UNREADABLE: &str = "—";
 
-/// The text fields: the two numbers and the command being added. A number
-/// typed in and not saved yet keeps its text when the settings are read
-/// again.
+/// The text fields: the two numbers and the command being added.
+///
+/// A number's text is a view of the store's value plus at most one
+/// uncommitted edit, which keeps the value the field showed when typing
+/// began (its `seen`) and the problem with what was typed. The edit ends
+/// when it is sent, refused, or typed back to what is shown, and when
+/// another connection or profile comes into use; the field then shows the
+/// store's value again. While the setting's change is out, or the section
+/// is read-only, the field takes no typing.
 pub struct AgentFields {
     stores: Stores,
     pub timeout: Entity<InputState>,
     pub days: Entity<InputState>,
     pub command: Entity<InputState>,
-    /// Each number as last filled in from the settings.
-    shown: [Option<HermesSettingValueDto>; 2],
-    /// The numbers typed in since, not saved yet.
-    edited: HashSet<&'static str>,
+    numbers: [Number; 2],
+    /// The always-allowed commands as last drawn: a command added is sent
+    /// against this list.
+    commands_drawn: Option<HermesSettingValueDto>,
+    /// The store's gateway settings epoch the fields were last drawn for.
+    epoch: Option<u64>,
+}
+
+#[derive(Default)]
+struct Number {
+    /// The store's value the field was last filled with, and its text.
+    /// None: fill it on the next draw.
+    filled: Option<(HermesSettingValueDto, String)>,
+    edit: Option<Edit>,
+}
+
+/// What is being typed in a number field.
+struct Edit {
+    /// The value the field showed when typing began.
+    seen: HermesSettingValueDto,
+    /// The gateway settings epoch it began under.
+    epoch: u64,
 }
 
 const NUMBERS: [&str; 2] = [keys::APPROVAL_TIMEOUT, keys::AUTO_ARCHIVE_DAYS];
@@ -61,17 +84,18 @@ impl AgentFields {
         let timeout = crate::views::forms::input("", false, window, cx);
         let days = crate::views::forms::input("", false, window, cx);
         let command = crate::views::forms::input(l.desktop_hermes_add_command(), false, window, cx);
-        for (key, input) in NUMBERS.into_iter().zip([&timeout, &days]) {
+        for (i, input) in [&timeout, &days].into_iter().enumerate() {
             cx.subscribe_in(
                 input,
                 window,
                 move |this: &mut Self, input, e: &InputEvent, _, cx| match e {
                     InputEvent::Change => {
-                        this.edited.insert(key);
+                        let text = input.read(cx).value().to_string();
+                        this.typed(i, &text, cx);
                     }
-                    InputEvent::PressEnter { .. } | InputEvent::Blur if this.edited.remove(key) => {
-                        let typed = input.read(cx).value().to_string();
-                        commit_number(&this.stores, key, &typed, cx);
+                    InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                        let text = input.read(cx).value().to_string();
+                        this.commit(i, &text, cx);
                     }
                     _ => {}
                 },
@@ -81,10 +105,14 @@ impl AgentFields {
         cx.subscribe_in(
             &command,
             window,
-            |this: &mut Self, input, e: &InputEvent, window, cx| {
-                if let InputEvent::PressEnter { .. } = e {
-                    this.add_command(input.clone(), window, cx);
+            |this: &mut Self, input, e: &InputEvent, window, cx| match e {
+                InputEvent::Change if input.read(cx).value().trim().is_empty() => {
+                    this.stores
+                        .hermes_admin
+                        .update(cx, |a, cx| a.clear_agent_typed(keys::ALLOWED_COMMANDS, cx));
                 }
+                InputEvent::PressEnter { .. } => this.add_command(input.clone(), window, cx),
+                _ => {}
             },
         )
         .detach();
@@ -93,33 +121,106 @@ impl AgentFields {
             timeout,
             days,
             command,
-            shown: [None, None],
-            edited: HashSet::new(),
+            numbers: Default::default(),
+            commands_drawn: None,
+            epoch: None,
         }
     }
 
-    /// Fills each number from the settings when what they hold changed,
-    /// unless it was typed in and not saved yet.
+    fn epoch_now(&self, cx: &App) -> u64 {
+        self.stores.hermes_admin.read(cx).agent_epoch()
+    }
+
+    /// Number `i`'s text changed: an edit begins (against the value the
+    /// field showed), or ends when typed back to it.
+    fn typed(&mut self, i: usize, text: &str, cx: &mut Context<Self>) {
+        let epoch = self.epoch_now(cx);
+        let number = &mut self.numbers[i];
+        let Some((shown, filled)) = &number.filled else {
+            return;
+        };
+        if text == filled {
+            if number.edit.take().is_some() {
+                self.stores
+                    .hermes_admin
+                    .update(cx, |a, cx| a.clear_agent_typed(NUMBERS[i], cx));
+            }
+        } else if number.edit.is_none() {
+            number.edit = Some(Edit {
+                seen: shown.clone(),
+                epoch,
+            });
+        }
+    }
+
+    /// Return, or focus leaving number `i`: what was typed is sent against
+    /// the value shown when typing began, or said to be no number it takes.
+    fn commit(&mut self, i: usize, text: &str, cx: &mut Context<Self>) {
+        let key = NUMBERS[i];
+        let epoch = self.epoch_now(cx);
+        let Some(edit) = self.numbers[i].edit.take() else {
+            return;
+        };
+        if edit.epoch != epoch {
+            self.numbers[i].filled = None;
+            return;
+        }
+        match agent::parse_number(key, text) {
+            Err(notice) => {
+                self.stores
+                    .hermes_admin
+                    .update(cx, |a, cx| a.refuse_agent_typed(key, notice, cx));
+                // Still typed, still against what was shown.
+                self.numbers[i].edit = Some(edit);
+            }
+            Ok(value) if value == edit.seen => {
+                self.stores
+                    .hermes_admin
+                    .update(cx, |a, cx| a.clear_agent_typed(key, cx));
+                self.numbers[i].filled = None;
+            }
+            Ok(value) => {
+                change(&self.stores, key, value, edit.seen, cx);
+                // Sent or refused, the field shows the store's value.
+                self.numbers[i].filled = None;
+            }
+        }
+    }
+
+    /// Fills each number from the settings, unless an edit is under way;
+    /// another connection or profile ends every edit.
     pub fn sync(&mut self, settings: &AgentSettings, window: &mut Window, cx: &mut App) {
-        for (i, (key, input)) in NUMBERS
+        let epoch = self.stores.hermes_admin.read(cx).agent_epoch();
+        if self.epoch != Some(epoch) {
+            self.epoch = Some(epoch);
+            for number in &mut self.numbers {
+                *number = Number::default();
+            }
+        }
+        self.commands_drawn = settings
+            .field(keys::ALLOWED_COMMANDS)
+            .map(|f| f.value.clone());
+        for (i, input) in [self.timeout.clone(), self.days.clone()]
             .into_iter()
-            .zip([self.timeout.clone(), self.days.clone()])
             .enumerate()
         {
-            let Some(field) = settings.field(key) else {
+            let Some(field) = settings.field(NUMBERS[i]) else {
                 continue;
             };
-            if self.shown[i].as_ref() == Some(&field.value) {
-                continue;
-            }
-            self.shown[i] = Some(field.value.clone());
-            if self.edited.contains(key) {
+            let number = &mut self.numbers[i];
+            if number.edit.is_some()
+                || number
+                    .filled
+                    .as_ref()
+                    .is_some_and(|(v, _)| *v == field.value)
+            {
                 continue;
             }
             let text = match field.value.number {
                 Some(n) => n.to_string(),
                 None => String::new(),
             };
+            number.filled = Some((field.value.clone(), text.clone()));
             input.update(cx, |f, cx| f.set_value(text, window, cx));
         }
     }
@@ -131,7 +232,10 @@ impl AgentFields {
         cx: &mut Context<Self>,
     ) {
         let typed = input.read(cx).value().to_string();
-        if add_command(&self.stores, &typed, cx) {
+        let Some(drawn) = self.commands_drawn.clone() else {
+            return;
+        };
+        if add_command(&self.stores, &typed, drawn, cx) {
             input.update(cx, |f, cx| f.set_value("", window, cx));
         }
     }
@@ -528,7 +632,7 @@ fn number_row(
         .child(
             field_frame(false, t.metrics.control_height, cx)
                 .when(!editable, |d| d.opacity(0.45))
-                .child(bare_input(input, title.clone(), t.metrics.control)),
+                .child(bare_input(input, title.clone(), t.metrics.control).disabled(!editable)),
         )
         .child(
             div()
@@ -643,11 +747,10 @@ fn command_rows(
                 field_frame(false, t.metrics.control_height, cx)
                     .flex_1()
                     .when(!editable, |d| d.opacity(0.45))
-                    .child(bare_input(
-                        input,
-                        l.desktop_hermes_add_command(),
-                        t.metrics.control,
-                    )),
+                    .child(
+                        bare_input(input, l.desktop_hermes_add_command(), t.metrics.control)
+                            .disabled(!editable),
+                    ),
             )
             .child(buttons(vec![add.into_any_element()]))
             .into_any_element(),
@@ -699,11 +802,11 @@ fn change(
     value: HermesSettingValueDto,
     seen: HermesSettingValueDto,
     cx: &mut App,
-) {
+) -> bool {
     let opened = stores.hermes_admin.read(cx).opened();
     stores.hermes_admin.update(cx, |a, cx| {
-        a.change_agent_setting(&opened, key, value, seen, cx);
-    });
+        a.change_agent_setting(&opened, key, value, seen, cx)
+    })
 }
 
 /// Asks `spec` first; on Yes, changes `key` for the connection in use when
@@ -734,34 +837,10 @@ fn confirm_then_change(
     .detach();
 }
 
-/// A number typed in for `key`: saved when it is one the setting takes and
-/// differs from what is shown; otherwise said, and nothing is sent.
-fn commit_number(stores: &Stores, key: &str, typed: &str, cx: &mut App) {
-    let Some(f) = stores.hermes_admin.read(cx).agent.field(key).cloned() else {
-        return;
-    };
-    match agent::parse_number(key, typed) {
-        Err(notice) => stores
-            .hermes_admin
-            .update(cx, |a, cx| a.refuse_agent_typed(key, notice, cx)),
-        Ok(value) if value == f.value => {}
-        Ok(value) => change(stores, key, value, f.value, cx),
-    }
-}
-
-/// Adds `typed` to the always-allowed commands, sending the whole list as
-/// shown. Whether it was sent.
-fn add_command(stores: &Stores, typed: &str, cx: &mut App) -> bool {
-    let Some(f) = stores
-        .hermes_admin
-        .read(cx)
-        .agent
-        .field(keys::ALLOWED_COMMANDS)
-        .cloned()
-    else {
-        return false;
-    };
-    let list = f.value.items.clone().unwrap_or_default();
+/// Adds `typed` to the always-allowed commands as last drawn (`drawn`),
+/// sending the whole list. Whether it was sent.
+fn add_command(stores: &Stores, typed: &str, drawn: HermesSettingValueDto, cx: &mut App) -> bool {
+    let list = drawn.items.clone().unwrap_or_default();
     if let Some(notice) = agent::command_problem(&list, typed) {
         stores.hermes_admin.update(cx, |a, cx| {
             a.refuse_agent_typed(keys::ALLOWED_COMMANDS, notice, cx)
@@ -770,16 +849,13 @@ fn add_command(stores: &Stores, typed: &str, cx: &mut App) -> bool {
     }
     let mut next = list;
     next.push(typed.to_string());
-    let opened = stores.hermes_admin.read(cx).opened();
-    stores.hermes_admin.update(cx, |a, cx| {
-        a.change_agent_setting(
-            &opened,
-            keys::ALLOWED_COMMANDS,
-            agent::items(next),
-            f.value,
-            cx,
-        )
-    })
+    change(
+        stores,
+        keys::ALLOWED_COMMANDS,
+        agent::items(next),
+        drawn,
+        cx,
+    )
 }
 
 fn personality_label(name: &str, l: &L10n) -> String {
@@ -1016,6 +1092,167 @@ mod tests {
             !stores
                 .hermes_admin
                 .read_with(cx, |a, _| a.agent.read_only())
+        );
+    }
+
+    fn fields_in_window<'a>(
+        stores: &Stores,
+        cx: &'a mut TestAppContext,
+    ) -> (Entity<AgentFields>, &'a mut gpui_kit::VisualTestContext) {
+        let vcx = cx.add_empty_window();
+        let stores = stores.clone();
+        let fields = vcx.update(|window, cx| cx.new(|cx| AgentFields::new(stores, window, cx)));
+        (fields, vcx)
+    }
+
+    /// What the pane does on each draw: the fields follow the store.
+    fn draw(stores: &Stores, fields: &Entity<AgentFields>, vcx: &mut gpui_kit::VisualTestContext) {
+        vcx.update(|window, cx| {
+            let s = stores.hermes_admin.read(cx).agent.clone();
+            fields.update(cx, |f, cx| f.sync(&s, window, cx));
+        });
+    }
+
+    fn typed(
+        input: &Entity<InputState>,
+        text: &str,
+        end: Option<InputEvent>,
+        vcx: &mut gpui_kit::VisualTestContext,
+    ) {
+        vcx.update(|window, cx| {
+            input.update(cx, |i, cx| {
+                i.set_value(text.to_string(), window, cx);
+                cx.emit(InputEvent::Change);
+                if let Some(end) = end {
+                    cx.emit(end);
+                }
+            })
+        });
+        vcx.run_until_parked();
+    }
+
+    const RETURN: InputEvent = InputEvent::PressEnter {
+        secondary: false,
+        shift: false,
+    };
+
+    /// A number is sent against the value the field showed when typing
+    /// began, even when a read lands meanwhile: the gateway then refuses it
+    /// as changed elsewhere rather than it overwriting a value never seen.
+    #[gpui_kit::test]
+    fn a_number_is_sent_against_the_value_shown_when_typing_began(cx: &mut TestAppContext) {
+        let (daemon, stores) = setup(cx, "agent-typed-seen");
+        let (fields, vcx) = fields_in_window(&stores, cx);
+        draw(&stores, &fields, vcx);
+        let timeout = fields.read_with(vcx, |f, _| f.timeout.clone());
+        assert_eq!(timeout.read_with(vcx, |i, _| i.value().to_string()), "300");
+        typed(&timeout, "60", None, vcx);
+        // Changed elsewhere to 120; read and drawn while 60 is being typed.
+        daemon.returns::<methods::HermesGatewaySettingsGet>(settings(120));
+        stores
+            .hermes_admin
+            .update(vcx, |a, cx| a.refresh_agent_settings(cx));
+        vcx.run_until_parked();
+        draw(&stores, &fields, vcx);
+        assert_eq!(
+            timeout.read_with(vcx, |i, _| i.value().to_string()),
+            "60",
+            "the typing was kept"
+        );
+        typed(&timeout, "60", Some(RETURN), vcx);
+        let sent = daemon.calls::<methods::HermesGatewaySettingsSet>();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["value"]["number"], 60);
+        assert_eq!(
+            sent[0]["seen"]["number"], 300,
+            "sent against a value the user never saw"
+        );
+    }
+
+    /// What is typed while the setting's change is out sends nothing, and
+    /// the field ends on the store's value.
+    #[gpui_kit::test]
+    fn typing_during_a_change_sends_nothing_and_ends_on_the_saved_value(cx: &mut TestAppContext) {
+        let (daemon, stores) = setup(cx, "agent-typed-busy");
+        let (fields, vcx) = fields_in_window(&stores, cx);
+        draw(&stores, &fields, vcx);
+        let timeout = fields.read_with(vcx, |f, _| f.timeout.clone());
+        let held = daemon.hold::<methods::HermesGatewaySettingsSet>();
+        typed(&timeout, "60", Some(RETURN), vcx);
+        draw(&stores, &fields, vcx);
+        typed(&timeout, "90", Some(RETURN), vcx);
+        drop(held);
+        vcx.run_until_parked();
+        draw(&stores, &fields, vcx);
+        assert_eq!(daemon.calls::<methods::HermesGatewaySettingsSet>().len(), 1);
+        assert_eq!(timeout.read_with(vcx, |i, _| i.value().to_string()), "60");
+    }
+
+    /// A number's problem belongs to what was typed: correcting it back to
+    /// the value shown clears it, with nothing sent.
+    #[gpui_kit::test]
+    fn a_number_corrected_back_to_the_value_shown_clears_its_problem(cx: &mut TestAppContext) {
+        let (daemon, stores) = setup(cx, "agent-typed-fixed");
+        let (fields, vcx) = fields_in_window(&stores, cx);
+        draw(&stores, &fields, vcx);
+        let timeout = fields.read_with(vcx, |f, _| f.timeout.clone());
+        typed(&timeout, "0", Some(RETURN), vcx);
+        assert_eq!(
+            stores
+                .hermes_admin
+                .read_with(vcx, |a, _| a.agent.notice(keys::APPROVAL_TIMEOUT).cloned()),
+            Some(Notice::OutOfRange { min: 1, max: 3600 })
+        );
+        typed(&timeout, "300", Some(RETURN), vcx);
+        assert_eq!(
+            stores
+                .hermes_admin
+                .read_with(vcx, |a, _| a.agent.notice(keys::APPROVAL_TIMEOUT).cloned()),
+            None
+        );
+        assert!(
+            daemon
+                .calls::<methods::HermesGatewaySettingsSet>()
+                .is_empty()
+        );
+    }
+
+    /// A command added is sent with the list as last drawn, even when a
+    /// read landed since.
+    #[gpui_kit::test]
+    fn a_command_is_added_to_the_list_as_drawn(cx: &mut TestAppContext) {
+        let (daemon, stores) = setup(cx, "agent-commands-seen");
+        let (fields, vcx) = fields_in_window(&stores, cx);
+        draw(&stores, &fields, vcx);
+        let with = |list: &[&str]| {
+            let mut s = settings(300);
+            s.settings.push(HermesSettingDto {
+                key: keys::ALLOWED_COMMANDS.into(),
+                value: agent::items(list.iter().map(|c| c.to_string()).collect()),
+                choices: vec![],
+            });
+            s
+        };
+        daemon.returns::<methods::HermesGatewaySettingsGet>(with(&["ls"]));
+        stores
+            .hermes_admin
+            .update(vcx, |a, cx| a.refresh_agent_settings(cx));
+        vcx.run_until_parked();
+        draw(&stores, &fields, vcx);
+        // A read lands with another command, not drawn yet.
+        daemon.returns::<methods::HermesGatewaySettingsGet>(with(&["ls", "pwd"]));
+        stores
+            .hermes_admin
+            .update(vcx, |a, cx| a.refresh_agent_settings(cx));
+        vcx.run_until_parked();
+        let command = fields.read_with(vcx, |f, _| f.command.clone());
+        typed(&command, "git status", Some(RETURN), vcx);
+        let sent = daemon.calls::<methods::HermesGatewaySettingsSet>();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["seen"]["items"], serde_json::json!(["ls"]));
+        assert_eq!(
+            sent[0]["value"]["items"],
+            serde_json::json!(["ls", "git status"])
         );
     }
 
