@@ -41,6 +41,7 @@ final class StructuredOutputToolCallBlock extends StructuredOutputBlock {
     this.runningLabel,
     this.completedLabel,
     this.toolId,
+    this.nameIsTitle = false,
   });
 
   final String id;
@@ -63,6 +64,10 @@ final class StructuredOutputToolCallBlock extends StructuredOutputBlock {
   /// Open WebUI writes it for a call it marks `tool_type: builtin`; null for
   /// any other call, whose name a user's tool may share.
   final String? toolId;
+
+  /// [name] is a title the model wrote (a sub-agent's task), to show as
+  /// written, not a tool's id to read as words.
+  final bool nameIsTitle;
 }
 
 /// An image the model made itself, as a Responses API `image_generation_call`
@@ -151,6 +156,7 @@ List<StructuredOutputBlock> parseOpenWebUIStructuredOutput(
           StructuredOutputToolCallBlock(
             id: callId,
             name: _toolName(item, itemType),
+            nameIsTitle: _isSubAgentCall(item, itemType),
             arguments: _shownToolArguments(
               item['arguments'] ?? item['input'] ?? '',
             ),
@@ -462,11 +468,19 @@ String? _label(Object? value) {
 /// never between the halves of one (the web cuts 60 code units).
 const String kSubAgentToolName = 'Sub-agent';
 
+/// Whether [item] is Open WebUI's own sub-agent tool: a `delegate_task`
+/// call that Open WebUI did not mark as another kind of tool (a user's own
+/// tool may share the name; a store from before the mark has none).
+bool _isSubAgentCall(Map<String, dynamic> item, String itemType) =>
+    itemType == 'function_call' &&
+    item['name'] == 'delegate_task' &&
+    (item['tool_type'] == null || item['tool_type'] == 'builtin');
+
 String _toolName(Map<String, dynamic> item, String itemType) {
   final name =
       item['name']?.toString() ??
       (itemType == 'custom_tool_call' ? 'Custom Tool' : '');
-  if (name != 'delegate_task') return name;
+  if (!_isSubAgentCall(item, itemType)) return name;
   final Object? arguments;
   try {
     final raw = item['arguments'];

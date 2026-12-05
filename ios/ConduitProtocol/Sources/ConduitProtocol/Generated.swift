@@ -3999,6 +3999,9 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
   /// name: without labels, while it waits on the user, or once refused or
   /// cut off.
   public var label: String?
+  /// [name] is a title the model wrote (a sub-agent's task): shown as
+  /// written, where a tool's id is read as words.
+  public var nameIsTitle: Bool
 
   public init(
     id: String = "",
@@ -4012,7 +4015,8 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     files: String? = nil,
     embeds: String? = nil,
     shownEmbeds: [EmbedDto] = [],
-    label: String? = nil
+    label: String? = nil,
+    nameIsTitle: Bool = false
   ) {
     self.id = id
     self.name = name
@@ -4026,6 +4030,7 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     self.embeds = embeds
     self.shownEmbeds = shownEmbeds
     self.label = label
+    self.nameIsTitle = nameIsTitle
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -4041,6 +4046,7 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     case embeds
     case shownEmbeds
     case label
+    case nameIsTitle
   }
 
   public init(from decoder: Decoder) throws {
@@ -4057,6 +4063,7 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     self.embeds = try container.decodeIfPresent(String.self, forKey: .embeds)
     self.shownEmbeds = try container.decodeIfPresent([EmbedDto].self, forKey: .shownEmbeds) ?? []
     self.label = try container.decodeIfPresent(String.self, forKey: .label)
+    self.nameIsTitle = try container.decodeIfPresent(Bool.self, forKey: .nameIsTitle) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -4073,6 +4080,7 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.embeds, forKey: .embeds)
     try container.encode(self.shownEmbeds, forKey: .shownEmbeds)
     try container.encodeIfPresent(self.label, forKey: .label)
+    try container.encode(self.nameIsTitle, forKey: .nameIsTitle)
   }
 }
 

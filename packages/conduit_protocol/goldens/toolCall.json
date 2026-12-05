@@ -7,5 +7,6 @@
   "pending": false,
   "status": "failed",
   "isError": true,
-  "shownEmbeds": []
+  "shownEmbeds": [],
+  "nameIsTitle": false
 }

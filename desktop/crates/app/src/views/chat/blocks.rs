@@ -186,8 +186,9 @@ pub fn reasoning_title(block: &MessageBlockDto, l10n: &L10n) -> String {
 /// tool sheet words the same states the same way.
 ///
 /// A label the server stored (Open WebUI's tool call labels, "Checking the
-/// clock") heads the call instead, as written. A name already in words (a
-/// sub-agent's task, "Count harbour markers") is not recased.
+/// clock") heads the call instead, as written. A name that is a title the
+/// model wrote (a sub-agent's task, "iOS"), or already in words, is shown
+/// as written; only a tool's id is read as words.
 pub fn tool_title(call: &ToolCallDto, l10n: &L10n) -> String {
     if let Some(label) = call
         .label
@@ -200,9 +201,9 @@ pub fn tool_title(call: &ToolCallDto, l10n: &L10n) -> String {
     let raw = call.name.trim();
     let name = if raw.is_empty() {
         l10n.desktop_unnamed_tool()
-    } else if raw == SUB_AGENT_TOOL_NAME {
+    } else if call.name_is_title && raw == SUB_AGENT_TOOL_NAME {
         l10n.desktop_sub_agent()
-    } else if is_tool_id(raw) {
+    } else if !call.name_is_title && is_tool_id(raw) {
         tool_display_name(raw)
     } else {
         raw.to_string()
@@ -2350,18 +2351,34 @@ mod tests {
     #[test]
     fn a_tool_call_goes_by_its_label_else_its_name() {
         let de = L10n::new("de");
-        let used = |name: &str, label: Option<&str>| {
+        let call = |name: &str, label: Option<&str>, name_is_title: bool| {
             tool_title(
                 &ToolCallDto {
                     name: name.into(),
                     result: "{}".into(),
                     done: true,
                     label: label.map(Into::into),
+                    name_is_title,
                     ..Default::default()
                 },
                 &de,
             )
         };
+        let used = |name: &str, label: Option<&str>| call(name, label, false);
+        // A sub-agent's title is the model's own: never recased, even when
+        // it looks like a tool's id.
+        for title in ["iOS", "read_logs", "Count harbour markers"] {
+            assert_eq!(call(title, None, true), de.desktop_tool_used(title));
+        }
+        assert_eq!(
+            call(SUB_AGENT_TOOL_NAME, None, true),
+            de.desktop_tool_used(&de.desktop_sub_agent())
+        );
+        // A user's own tool that happens to be named so is a tool id.
+        assert_eq!(
+            used("delegate_task", None),
+            de.desktop_tool_used("Delegate Task")
+        );
         assert_eq!(
             used("get_current_timestamp", Some("Checked the clock")),
             "Checked the clock"
@@ -2369,10 +2386,6 @@ mod tests {
         assert_eq!(
             used("Count harbour markers", None),
             de.desktop_tool_used("Count harbour markers")
-        );
-        assert_eq!(
-            used(SUB_AGENT_TOOL_NAME, None),
-            de.desktop_tool_used(&de.desktop_sub_agent())
         );
         assert_eq!(
             used("get_current_timestamp", None),

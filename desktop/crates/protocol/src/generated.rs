@@ -1835,6 +1835,10 @@ pub struct ToolCallDto {
     /// cut off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// `name` is a title the model wrote (a sub-agent's task): shown as
+    /// written, where a tool's id is read as words.
+    #[serde(default)]
+    pub name_is_title: bool,
 }
 
 /// The status lines core words itself (the core's `ChatStatusPhrase`).

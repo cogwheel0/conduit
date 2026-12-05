@@ -763,19 +763,54 @@ void main() {
         ({'title': '', 'task': ''}, 'Sub-agent'),
         ('[]', 'Sub-agent'),
         ('{', 'Sub-agent'),
+        // A title like a tool's id is still the model's title.
+        ({'title': 'iOS'}, 'iOS'),
+        ({'title': 'read_logs'}, 'read_logs'),
       ]) {
-        final block =
-            parseOpenWebUIStructuredOutput([
-                  {
-                    'type': 'function_call',
-                    'call_id': 'subagent',
-                    'name': 'delegate_task',
-                    'arguments': entry.$1,
-                  },
-                ]).single
-                as StructuredOutputToolCallBlock;
-        check(block.name).equals(entry.$2);
+        for (final builtin in [false, true]) {
+          final block =
+              parseOpenWebUIStructuredOutput([
+                    {
+                      'type': 'function_call',
+                      'call_id': 'subagent',
+                      'name': 'delegate_task',
+                      'arguments': entry.$1,
+                      if (builtin) 'tool_type': 'builtin',
+                      if (builtin) 'tool_id': 'builtin:delegate_task',
+                    },
+                  ]).single
+                  as StructuredOutputToolCallBlock;
+          check(block.name).equals(entry.$2);
+          check(block.nameIsTitle).isTrue();
+        }
       }
+      // A user's own tool that shares the name keeps its name, an id.
+      final own =
+          parseOpenWebUIStructuredOutput([
+                {
+                  'type': 'function_call',
+                  'call_id': 'mine',
+                  'name': 'delegate_task',
+                  'arguments': '{"title":"iOS"}',
+                  'tool_type': 'function',
+                  'tool_id': 'tide_tools',
+                },
+              ]).single
+              as StructuredOutputToolCallBlock;
+      check((own.name, own.nameIsTitle)).equals(('delegate_task', false));
+      // Any other call's name is an id.
+      final clock =
+          parseOpenWebUIStructuredOutput([
+                {
+                  'type': 'function_call',
+                  'call_id': 'c',
+                  'name': 'get_current_timestamp',
+                  'arguments': '{}',
+                  'tool_type': 'builtin',
+                },
+              ]).single
+              as StructuredOutputToolCallBlock;
+      check(clock.nameIsTitle).isFalse();
     });
 
     test('completed function call stays pending until output arrives', () {

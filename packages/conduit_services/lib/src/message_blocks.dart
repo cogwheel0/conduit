@@ -258,6 +258,7 @@ final class MessageBlocks {
               assistantEmbeds(call.embeds, argsText: call.arguments),
             ),
             label: call.shownLabel.isEmpty ? null : call.shownLabel,
+            nameIsTitle: call.nameIsTitle,
           ),
       ],
     ),

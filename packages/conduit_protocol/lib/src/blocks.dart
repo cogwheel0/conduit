@@ -347,6 +347,10 @@ abstract class ToolCallDto with _$ToolCallDto {
     /// name: without labels, while it waits on the user, or once refused or
     /// cut off.
     String? label,
+
+    /// [name] is a title the model wrote (a sub-agent's task): shown as
+    /// written, where a tool's id is read as words.
+    @Default(false) bool nameIsTitle,
   }) = _ToolCallDto;
 
   factory ToolCallDto.fromJson(Map<String, dynamic> json) =>

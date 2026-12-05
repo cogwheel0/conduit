@@ -266,6 +266,7 @@ final class MessageToolCall {
     this.embeds,
     this.runningLabel = '',
     this.completedLabel = '',
+    this.nameIsTitle = false,
   });
 
   /// The `id` attribute; may be empty.
@@ -312,6 +313,10 @@ final class MessageToolCall {
   /// What the call did, likewise (`display_label`); empty without one.
   final String completedLabel;
 
+  /// [name] is a title the model wrote (a sub-agent's task), to show as
+  /// written, not a tool's id to read as words (`name_is_title="true"`).
+  final bool nameIsTitle;
+
   /// The label Open WebUI's `ToolCallDisplay.svelte` heads the call with,
   /// in place of its name: none while the call waits on the user or was
   /// refused or cut off, else [completedLabel] once done and
@@ -348,6 +353,7 @@ final class MessageToolCall {
     'embeds': embeds,
     if (runningLabel.isNotEmpty) 'runningLabel': runningLabel,
     if (completedLabel.isNotEmpty) 'completedLabel': completedLabel,
+    if (nameIsTitle) 'nameIsTitle': true,
   };
 
   @override
@@ -364,7 +370,8 @@ final class MessageToolCall {
       other.files == files &&
       other.embeds == embeds &&
       other.runningLabel == runningLabel &&
-      other.completedLabel == completedLabel;
+      other.completedLabel == completedLabel &&
+      other.nameIsTitle == nameIsTitle;
 
   @override
   int get hashCode => Object.hash(
@@ -380,6 +387,7 @@ final class MessageToolCall {
     embeds,
     runningLabel,
     completedLabel,
+    nameIsTitle,
   );
 
   @override

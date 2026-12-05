@@ -482,7 +482,44 @@ void main() {
               '{"status":"dispatched"}',
               null,
             ),
+            'a sub-agent titled like a tool id: as written': (
+              [
+                call('delegate_task', arguments: '{"title":"iOS"}'),
+                result(parts('{"status":"dispatched"}')),
+              ],
+              'iOS',
+              '{"status":"dispatched"}',
+              null,
+            ),
+            'a sub-agent titled in snake case: as written': (
+              [
+                call('delegate_task', arguments: '{"title":"read_logs"}'),
+                result(parts('{"status":"dispatched"}')),
+              ],
+              'read_logs',
+              '{"status":"dispatched"}',
+              null,
+            ),
+            'a user\'s own delegate_task: its name, an id': (
+              [
+                {
+                  ...call('delegate_task', arguments: '{"title":"iOS"}'),
+                  'tool_type': 'function',
+                },
+                result(parts('done')),
+              ],
+              'delegate_task',
+              'done',
+              null,
+            ),
           };
+      // The rows whose name is a sub-agent's title, shown as written.
+      const titled = {
+        'a sub-agent by its title',
+        'a 0.13.4 sub-agent by its task, its quotes as written',
+        'a sub-agent titled like a tool id: as written',
+        'a sub-agent titled in snake case: as written',
+      };
       for (final MapEntry(key: name, value: (output, tool, shown, label))
           in cases.entries) {
         final message = answer(
@@ -496,8 +533,8 @@ void main() {
             .calls!
             .single;
         expect(
-          (dto.name, dto.result, dto.label),
-          (tool, shown, label),
+          (dto.name, dto.result, dto.label, dto.nameIsTitle),
+          (tool, shown, label, titled.contains(name)),
           reason: name,
         );
       }

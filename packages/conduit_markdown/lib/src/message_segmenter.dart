@@ -422,6 +422,7 @@ final class _BlockListBuilder {
       embeds: embeds == null || embeds.isEmpty ? null : _decode(embeds),
       runningLabel: _decode(attributes['running_label']).trim(),
       completedLabel: _decode(attributes['display_label']).trim(),
+      nameIsTitle: attributes['name_is_title'] == 'true',
     );
   }
 
