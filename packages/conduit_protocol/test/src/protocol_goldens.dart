@@ -11,7 +11,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
-  "locale": "zh-Hant"
+  "locale": "zh-Hant",
+  "timeZone": "America/Argentina/Buenos_Aires"
 }''',
 
   'handshakeResponse': r'''

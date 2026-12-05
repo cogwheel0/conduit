@@ -16642,19 +16642,25 @@ public struct HandshakeRequest: Codable, Equatable, Sendable {
   /// forwards this to the server for `Accept-Language` and stores it so
   /// background notifications can be localized by the UI on click.
   public var locale: String
+  /// This computer's time zone as an IANA name (`Europe/Paris`), when the
+  /// window knows it. The daemon tells the signed-in Open WebUI account's
+  /// server, as Open WebUI's web app does.
+  public var timeZone: String?
 
   public init(
     protocolVersion: String,
     clientName: String,
     clientVersion: String,
     windowKind: WindowKind,
-    locale: String
+    locale: String,
+    timeZone: String? = nil
   ) {
     self.protocolVersion = protocolVersion
     self.clientName = clientName
     self.clientVersion = clientVersion
     self.windowKind = windowKind
     self.locale = locale
+    self.timeZone = timeZone
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -16663,6 +16669,7 @@ public struct HandshakeRequest: Codable, Equatable, Sendable {
     case clientVersion
     case windowKind
     case locale
+    case timeZone
   }
 
   public init(from decoder: Decoder) throws {
@@ -16672,6 +16679,7 @@ public struct HandshakeRequest: Codable, Equatable, Sendable {
     self.clientVersion = try container.decode(String.self, forKey: .clientVersion)
     self.windowKind = try container.decode(WindowKind.self, forKey: .windowKind)
     self.locale = try container.decode(String.self, forKey: .locale)
+    self.timeZone = try container.decodeIfPresent(String.self, forKey: .timeZone)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -16681,6 +16689,7 @@ public struct HandshakeRequest: Codable, Equatable, Sendable {
     try container.encode(self.clientVersion, forKey: .clientVersion)
     try container.encode(self.windowKind, forKey: .windowKind)
     try container.encode(self.locale, forKey: .locale)
+    try container.encodeIfPresent(self.timeZone, forKey: .timeZone)
   }
 }
 

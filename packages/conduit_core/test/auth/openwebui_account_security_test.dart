@@ -219,6 +219,23 @@ void main() {
           );
       check(server.asked).deepEquals(['POST $updatePath']);
     });
+
+    test('the time zone is sent by name, once, and a failure is only '
+        'logged', () async {
+      const path = '/api/v1/auths/update/timezone';
+      server.answer('POST', path, 200, {'status': true});
+      await api.updateTimezone('Pacific/Auckland');
+      check(server.sent['POST $path'])
+          .isA<Map<Object?, Object?>>()
+          .deepEquals({'timezone': 'Pacific/Auckland'});
+
+      server.asked.clear();
+      server.lose('POST', path);
+      await api.updateTimezone('Pacific/Auckland');
+      server.answer('POST', path, 500, {});
+      await api.updateTimezone('Pacific/Auckland');
+      check(server.asked).deepEquals(['POST $path', 'POST $path']);
+    });
   });
 
   group('user variables are checked as the web checks them', () {

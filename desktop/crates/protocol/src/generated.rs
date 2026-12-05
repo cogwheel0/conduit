@@ -6922,6 +6922,11 @@ pub struct HandshakeRequest {
     /// forwards this to the server for `Accept-Language` and stores it so
     /// background notifications can be localized by the UI on click.
     pub locale: String,
+    /// This computer's time zone as an IANA name (`Europe/Paris`), when the
+    /// window knows it. The daemon tells the signed-in Open WebUI account's
+    /// server, as Open WebUI's web app does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_zone: Option<String>,
 }
 
 /// Filesystem locations the daemon owns, echoed so the UI can show them in

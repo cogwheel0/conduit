@@ -57,6 +57,10 @@ pub struct RpcConfig {
     pub window_kind: String,
     /// BCP-47, e.g. `zh-Hant`.
     pub locale: String,
+    /// This computer's time zone as an IANA name (`Europe/Paris`), when the
+    /// system gives one: the daemon tells the signed-in Open WebUI account's
+    /// server, as Open WebUI's web app does.
+    pub time_zone: Option<String>,
     pub protocol_version: String,
     pub host: String,
     pub ping_interval: Duration,
@@ -79,6 +83,7 @@ impl std::fmt::Debug for RpcConfig {
             .field("client_version", &self.client_version)
             .field("window_kind", &self.window_kind)
             .field("locale", &self.locale)
+            .field("time_zone", &self.time_zone)
             .field("protocol_version", &self.protocol_version)
             .field("host", &self.host)
             .finish_non_exhaustive()
@@ -93,6 +98,7 @@ impl RpcConfig {
             client_version: client_version.into(),
             window_kind: "main".into(),
             locale: "en".into(),
+            time_zone: iana_time_zone::get_timezone().ok(),
             protocol_version: PROTOCOL_VERSION.into(),
             host: "127.0.0.1".into(),
             ping_interval: Duration::from_secs(5),
@@ -121,6 +127,7 @@ impl RpcConfig {
                 _ => WindowKind::Main,
             },
             locale: self.locale.clone(),
+            time_zone: self.time_zone.clone(),
         }
     }
 

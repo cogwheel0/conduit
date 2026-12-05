@@ -465,6 +465,25 @@ mixin _AuthApi on _ApiServiceBase {
     return OpenWebUiAccountSecurityException(failure);
   }
 
+  /// Tells the server this computer's time zone ([zone], an IANA name such
+  /// as `Europe/Paris`), as Open WebUI's web app does after signing in and
+  /// on every load. Best effort, as there: a failure is logged and ignored.
+  Future<void> updateTimezone(String zone) async {
+    try {
+      await _dio.post(
+        '/api/v1/auths/update/timezone',
+        data: {'timezone': zone},
+        options: Options(responseType: ResponseType.bytes),
+      );
+    } on DioException catch (e) {
+      DebugLogger.warning(
+        'timezone-failed',
+        scope: 'auth/timezone',
+        data: {'status': e.response?.statusCode},
+      );
+    }
+  }
+
   String? _apiKeyFrom(Object? data) {
     final key = data is Map ? data['api_key'] : null;
     return key is String && key.isNotEmpty ? key : null;

@@ -14,6 +14,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     clientVersion: '0.1.0',
     windowKind: WindowKind.main,
     locale: 'zh-Hant',
+    timeZone: 'America/Argentina/Buenos_Aires',
   ),
   'handshakeResponse': const HandshakeResponse(
     protocolVersion: kConduitProtocolVersion,
