@@ -47,6 +47,7 @@ pub mod notifications;
 pub mod personalization;
 pub mod profile;
 pub mod server_sheet;
+pub mod user_variables;
 pub mod webhook_editor;
 
 use std::rc::Rc;

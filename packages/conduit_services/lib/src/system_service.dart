@@ -48,21 +48,36 @@ class SystemService {
   /// navigation without reconnecting.
   Capabilities capabilities = Capabilities.none;
 
+  /// This computer's time zone (an IANA name), as the last window that
+  /// named one in its handshake gave it; null until then.
+  String? get timeZone => _timeZone;
+  String? _timeZone;
+
+  /// Called when [timeZone] changes.
+  void Function()? onTimeZone;
+
   Future<HandshakeResponse> handshake({
     required String sessionId,
     required HandshakeRequest request,
-  }) async => HandshakeResponse(
-    protocolVersion: kConduitProtocolVersion,
-    daemonVersion: daemonVersion,
-    sessionId: sessionId,
-    capabilities: capabilities,
-    paths: paths,
-    platform: platform,
-    // From the core's routing policy once it is up. Before then nobody
-    // knows, and false only costs the window the round trip that finds out:
-    // true would show onboarding to someone who is signed in.
-    needsOnboarding: await _onboarding(),
-  );
+  }) async {
+    final zone = request.timeZone?.trim();
+    if (zone != null && zone.isNotEmpty && zone != _timeZone) {
+      _timeZone = zone;
+      onTimeZone?.call();
+    }
+    return HandshakeResponse(
+      protocolVersion: kConduitProtocolVersion,
+      daemonVersion: daemonVersion,
+      sessionId: sessionId,
+      capabilities: capabilities,
+      paths: paths,
+      platform: platform,
+      // From the core's routing policy once it is up. Before then nobody
+      // knows, and false only costs the window the round trip that finds out:
+      // true would show onboarding to someone who is signed in.
+      needsOnboarding: await _onboarding(),
+    );
+  }
 
   Future<bool> _onboarding() async {
     final ask = _needsOnboarding;

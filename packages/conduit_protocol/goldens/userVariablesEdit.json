@@ -1,0 +1,15 @@
+{
+  "accountId": "account-1",
+  "variables": [
+    {
+      "name": "city",
+      "value": "Reykjavik"
+    }
+  ],
+  "saved": [
+    {
+      "name": "city",
+      "value": "Oslo"
+    }
+  ]
+}

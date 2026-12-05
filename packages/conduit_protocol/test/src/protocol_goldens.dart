@@ -7,16 +7,17 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.98.0",
+  "protocolVersion": "1.99.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
-  "locale": "zh-Hant"
+  "locale": "zh-Hant",
+  "timeZone": "America/Argentina/Buenos_Aires"
 }''',
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.98.0",
+  "protocolVersion": "1.99.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -6908,6 +6909,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'profileEdit': r'''
 {
+  "accountId": "account-1",
   "name": "Ada Example",
   "gender": "female",
   "clear": [
@@ -6957,6 +6959,43 @@ const Map<String, String> protocolGoldens = <String, String>{
   'accountChangeRef': r'''
 {
   "accountId": "account-1"
+}''',
+
+  'userVariableDto': r'''
+{
+  "name": "team_name",
+  "value": "Lighthouse"
+}''',
+
+  'userVariablesDto': r'''
+{
+  "variables": [
+    {
+      "name": "team_name",
+      "value": "Lighthouse"
+    },
+    {
+      "name": "tone",
+      "value": "Brief, no emoji."
+    }
+  ]
+}''',
+
+  'userVariablesEdit': r'''
+{
+  "accountId": "account-1",
+  "variables": [
+    {
+      "name": "city",
+      "value": "Reykjavik"
+    }
+  ],
+  "saved": [
+    {
+      "name": "city",
+      "value": "Oslo"
+    }
+  ]
 }''',
 
   'memoryDto': r'''
