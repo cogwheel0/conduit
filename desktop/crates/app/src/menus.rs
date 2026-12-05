@@ -629,6 +629,9 @@ pub struct MenuState {
     /// A call can start in the open chat (Chat › Start Voice Call): the
     /// composer's call button is ready, and the window online.
     pub call_ready: bool,
+    /// The account in use is an admin on its Open WebUI server: Admin
+    /// Panel… after Settings….
+    pub admin_panel: bool,
 }
 
 impl Default for MenuState {
@@ -658,6 +661,7 @@ impl Default for MenuState {
             speaking: false,
             in_call: false,
             call_ready: false,
+            admin_panel: false,
         }
     }
 }
@@ -821,6 +825,8 @@ pub fn menu_state(cx: &App) -> MenuState {
             .as_ref()
             .filter(|_| main)
             .is_some_and(|v| v.read(cx).chat_pane.read(cx).call_startable(cx)),
+        admin_panel: state.stores.session.read(cx).capabilities().admin_panel
+            && state.stores.accounts.read(cx).active().is_some(),
     }
 }
 
@@ -903,20 +909,26 @@ pub fn move_to_disabled(state: &MenuState) -> bool {
 pub fn build_menus(l10n: &L10n, state: &MenuState) -> Vec<Menu> {
     let notes = state.areas.contains(&Area::Notes);
     let mut menus = vec![
-        Menu::new("Conduit").items([
-            MenuItem::action(l10n.about_conduit(), About),
-            MenuItem::action(l10n.desktop_check_for_updates(), CheckForUpdates),
-            MenuItem::separator(),
-            MenuItem::action(l10n.desktop_menu_settings(), OpenSettings),
-            MenuItem::separator(),
-            MenuItem::os_submenu(l10n.desktop_menu_services(), SystemMenuType::Services),
-            MenuItem::separator(),
-            MenuItem::action(l10n.desktop_menu_hide(), Hide),
-            MenuItem::action(l10n.desktop_menu_hide_others(), HideOthers),
-            MenuItem::action(l10n.desktop_menu_show_all(), ShowAll),
-            MenuItem::separator(),
-            MenuItem::action(l10n.desktop_menu_quit(), Quit),
-        ]),
+        Menu::new("Conduit").items(
+            [
+                MenuItem::action(l10n.about_conduit(), About),
+                MenuItem::action(l10n.desktop_check_for_updates(), CheckForUpdates),
+                MenuItem::separator(),
+                MenuItem::action(l10n.desktop_menu_settings(), OpenSettings),
+            ]
+            .into_iter()
+            .chain(admin_item(l10n, state))
+            .chain([
+                MenuItem::separator(),
+                MenuItem::os_submenu(l10n.desktop_menu_services(), SystemMenuType::Services),
+                MenuItem::separator(),
+                MenuItem::action(l10n.desktop_menu_hide(), Hide),
+                MenuItem::action(l10n.desktop_menu_hide_others(), HideOthers),
+                MenuItem::action(l10n.desktop_menu_show_all(), ShowAll),
+                MenuItem::separator(),
+                MenuItem::action(l10n.desktop_menu_quit(), Quit),
+            ]),
+        ),
         Menu::new(l10n.file()).items(file_menu_items(l10n, state)),
         Menu::new(l10n.edit()).items(edit_menu_items(l10n)),
         Menu::new(l10n.desktop_menu_view()).items(view_menu_items(l10n, state)),
@@ -938,6 +950,18 @@ pub fn build_menus(l10n: &L10n, state: &MenuState) -> Vec<Menu> {
         menus.insert(3, format_menu(l10n));
     }
     menus
+}
+
+/// Admin Panel…, for an admin of the Open WebUI account in use.
+fn admin_item(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
+    if state.admin_panel {
+        vec![MenuItem::action(
+            l10n.desktop_admin_panel_menu(),
+            crate::actions::OpenAdminPanel,
+        )]
+    } else {
+        vec![]
+    }
 }
 
 /// File: the new items, then Close Window.
@@ -1093,6 +1117,9 @@ pub fn primary_menu(
                 ChromeMenuItem::Separator,
                 ChromeMenuItem::action(l10n.desktop_tray_quick_ask(), ToggleQuickAsk),
                 ChromeMenuItem::action(l10n.desktop_menu_settings(), OpenSettings),
+            ]);
+            items.extend(from_gpui(admin_item(l10n, state)));
+            items.extend([
                 submenu(
                     l10n.desktop_menu_help(),
                     help_menu_items(l10n)
@@ -1144,6 +1171,9 @@ pub fn primary_menu(
                 }),
                 ChromeMenuItem::Separator,
                 ChromeMenuItem::action(l10n.desktop_menu_preferences(), OpenSettings),
+            ]);
+            items.extend(from_gpui(admin_item(l10n, state)));
+            items.extend([
                 ChromeMenuItem::action(l10n.desktop_menu_keyboard_shortcuts(), ShowShortcuts),
                 ChromeMenuItem::action(l10n.desktop_menu_help(), OpenHelp),
                 ChromeMenuItem::action(l10n.about_conduit(), About),
@@ -1732,6 +1762,33 @@ mod tests {
                 "About Conduit",
             ]
         );
+    }
+
+    /// Admin Panel… follows Settings… for an admin of the account in use,
+    /// in the Mac's app menu and in ☰ on Windows and GNOME; nobody else
+    /// sees it at all.
+    #[test]
+    fn admin_panel_is_offered_only_to_an_admin_after_settings() {
+        let l = L10n::new("en");
+        let admin = MenuState {
+            admin_panel: true,
+            ..MenuState::default()
+        };
+        let member = MenuState::default();
+        let app = |state: &MenuState| titles(menu(&build_menus(&l, state), "Conduit"));
+        let settings = app(&admin).iter().position(|t| t == "Settings…").unwrap();
+        assert_eq!(app(&admin)[settings + 1], "Admin Panel…");
+        assert!(!app(&member).iter().any(|t| t == "Admin Panel…"));
+        for style in [ChromeStyle::Windows, ChromeStyle::Gnome] {
+            let rows = drawn(&primary_menu(&l, &admin, style, 100));
+            let at = rows
+                .iter()
+                .position(|r| r == "Settings…" || r == "Preferences")
+                .unwrap();
+            assert_eq!(rows[at + 1], "Admin Panel…", "{style:?}");
+            let rows = drawn(&primary_menu(&l, &member, style, 100));
+            assert!(!rows.iter().any(|r| r == "Admin Panel…"), "{style:?}");
+        }
     }
 
     /// ☰'s own words come from the catalogs, in each platform's terms.

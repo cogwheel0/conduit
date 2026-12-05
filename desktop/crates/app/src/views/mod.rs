@@ -4,6 +4,7 @@ pub mod a11y;
 pub mod access_sheet;
 pub mod accounts;
 pub mod add_account;
+pub mod admin;
 pub mod approvals;
 pub mod calendar;
 pub mod channels;

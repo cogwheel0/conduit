@@ -100,6 +100,8 @@ pub fn header(
     id: &'static str,
     columns: &[Column],
     sort: Sort,
+    // What VoiceOver says of the sorted column: (ascending, descending).
+    sorted_words: (SharedString, SharedString),
     on_sort: IndexHandler,
     cx: &App,
 ) -> Stateful<Div> {
@@ -126,6 +128,13 @@ pub fn header(
                 .aria_label(col.title.clone())
                 .aria_column_index(i + 1)
                 .aria_column_count(count)
+                .when(sorted, |d| {
+                    d.aria_description(if sort.descending {
+                        sorted_words.1.clone()
+                    } else {
+                        sorted_words.0.clone()
+                    })
+                })
                 .h_full()
                 .gap(px(4.))
                 .cursor_pointer()
