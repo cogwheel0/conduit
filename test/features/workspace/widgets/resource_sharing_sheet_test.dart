@@ -7,6 +7,8 @@ import 'package:conduit/features/workspace/providers/workspace_capabilities_prov
 import 'package:conduit/features/workspace/widgets/resource_sharing_sheet.dart';
 import 'package:conduit/features/workspace/widgets/workspace_access_grants.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
@@ -210,8 +212,9 @@ void main() {
         child: MaterialApp(
           // The native iOS sheet is presented by a package that uses Flutter's
           // own Material route, which looks for Flutter's localizations.
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => LegacyDesignCompatibility(child: child!),
           home: Scaffold(
             body: Consumer(
               builder: (context, ref, _) => TextButton(
