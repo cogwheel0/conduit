@@ -1327,7 +1327,7 @@ CompiledMarkdownDetailsData _buildCompiledDetailsData({
 
   final bodyMarkdown = _decodeDetailAttribute(attributes['body_markdown']);
   final type = attributes['type']?.trim() ?? '';
-  final name = attributes['name']?.trim() ?? '';
+  final name = _decodeDetailAttribute(attributes['name']).trim();
   final done = attributes['done'];
   final status = attributes['status'];
   final terminalTool =
