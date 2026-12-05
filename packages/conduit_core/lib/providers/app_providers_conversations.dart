@@ -783,7 +783,9 @@ class Conversations extends _$Conversations {
   /// returned it: the read the database has back shows with the list
   /// stream's next emission, unless the chat was read or marked again since.
   void forgetConversationUnread(Object? shown) {
-    if (shown == null) return;
+    if (shown is! _OwnReadState) return;
+    // A read made since may hold it to fall back on ([_OwnReadState.before]).
+    shown.failed = true;
     _ownReadStates.removeWhere((_, own) => identical(own, shown));
   }
 
