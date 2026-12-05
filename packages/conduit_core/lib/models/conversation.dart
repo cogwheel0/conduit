@@ -36,6 +36,11 @@ sealed class Conversation with _$Conversation {
     /// requests read it; the raw blob in the database stays the source of truth
     /// for round trips, so unknown keys survive an edit of one.
     @Default({}) @_MetadataConverter() Map<String, dynamic> chatParams,
+
+    /// A chat Open WebUI keeps out of every list (its `meta.internal`): a
+    /// background sub-agent's or a timer's own chat, reached only from the
+    /// chat that started it.
+    @Default(false) bool internal,
   }) = _Conversation;
 
   factory Conversation.fromJson(Map<String, dynamic> json) =>

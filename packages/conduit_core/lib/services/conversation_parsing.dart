@@ -19,6 +19,8 @@ import 'package:conduit_core/models/openwebui_chat_settings.dart';
 import 'package:conduit_markdown/conduit_markdown.dart';
 
 import '../utils/message_tree_utils.dart' as message_tree;
+import '../features/chat/utils/server_written_messages.dart'
+    show serverWrittenKindOf;
 import '../utils/openwebui_source_parser.dart';
 import 'direct_replay_output.dart';
 import 'semantic_message_builder.dart';
@@ -237,6 +239,7 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
     'folderId': folderId,
     'tags': _chatTags(chatData),
     'userId': chatData['user_id']?.toString(),
+    'internal': isInternalChatResponse(chatData),
   };
 }
 
@@ -708,6 +711,11 @@ Map<String, dynamic>? _extractOpenWebUiMessageMetadata(
   return metadata.isEmpty ? null : metadata;
 }
 
+/// Whether [chatData], a chat as Open WebUI sends it, is one it keeps out of
+/// every list (its `meta.internal`): a sub-agent's or a timer's own chat.
+bool isInternalChatResponse(Map<String, dynamic> chatData) =>
+    _coerceJsonMap(chatData['meta'])['internal'] == true;
+
 /// A chat's tag ids, wherever this payload keeps them.
 ///
 /// Open WebUI's authoritative copy is `meta.tags` on the chat row; a
@@ -955,6 +963,10 @@ Map<String, dynamic> _parseOpenWebUIMessageToJson(
     if (outputItems.isNotEmpty) 'output': outputItems,
     'error': ?errorData,
     'contextSummary': ?summary,
+    'serverWritten': ?serverWrittenKindOf(
+      role,
+      historyMsg?['meta'] ?? msgData['meta'],
+    )?.name,
   };
 }
 

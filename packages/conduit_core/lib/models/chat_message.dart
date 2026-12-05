@@ -56,6 +56,12 @@ sealed class ChatMessage with _$ChatMessage {
     /// chat was compacted here (its `contextSummary`): the next request
     /// sends it in place of them.
     String? contextSummary,
+
+    /// Set on a message Open WebUI's server wrote into the chat itself (its
+    /// `meta.internal`), to its kind: `subagent`, `timer` or `message`
+    /// ([ServerWrittenKind]). Read from the stored message each time it is
+    /// parsed, never written back.
+    String? serverWritten,
   }) = _ChatMessage;
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) =>

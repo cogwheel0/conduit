@@ -176,6 +176,62 @@ void main() {
   });
 
   group('parseFullConversation', () {
+    test('a message Open WebUI\'s server wrote is marked with its kind; a '
+        'chat it keeps out of its lists is marked internal', () {
+      Map<String, dynamic> message(
+        String id,
+        String role,
+        String? parent,
+        List<String> children, [
+        Map<String, dynamic>? meta,
+      ]) => {
+        'id': id,
+        'role': role,
+        'content': 'text of $id',
+        'parentId': parent,
+        'childrenIds': children,
+        'timestamp': 100,
+        'meta': ?meta,
+      };
+      final read = parseFullConversation({
+        'id': 'conv-1',
+        'title': 'Sub-agent',
+        'meta': {'internal': true, 'type': 'subagent'},
+        'chat': {
+          'history': {
+            'currentId': 'a3',
+            'messages': {
+              'q1': message('q1', 'user', null, ['a1']),
+              'a1': message('a1', 'assistant', 'q1', ['s1']),
+              's1': message(
+                's1',
+                'user',
+                'a1',
+                ['a2'],
+                {'internal': true, 'type': 'subagent', 'delegation_id': 'd'},
+              ),
+              'a2': message('a2', 'assistant', 's1', ['t1']),
+              't1': message(
+                't1',
+                'user',
+                'a2',
+                ['a3'],
+                {'internal': true, 'type': 'timer', 'timer_id': 't'},
+              ),
+              'a3': message('a3', 'assistant', 't1', []),
+            },
+          },
+        },
+      });
+      check([
+        for (final m in read['messages'] as List) (m as Map)['serverWritten'],
+      ]).deepEquals([null, null, 'subagent', null, 'timer', null]);
+      check(read['internal']).equals(true);
+      check(
+        parseFullConversation({'id': 'conv-2', 'title': 'Plain'})['internal'],
+      ).equals(false);
+    });
+
     group('parses read state', () {
       test('from snake_case last_read_at', () {
         final result = parseFullConversation({

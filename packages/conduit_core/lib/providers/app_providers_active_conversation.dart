@@ -467,13 +467,18 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
   // Materialize the local row so the next open is DB-first, from the same
   // download. Another user's chat (shared folder) stays network-only: the
   // sync store would otherwise push edits to it and it can never appear in
-  // this user's chat list.
+  // this user's chat list. So does a chat Open WebUI keeps out of every
+  // list (a sub-agent's): stored, it would show in this one's.
   final currentUserId = ref.read(currentUserProvider2)?.id;
   var fullConversation = await fetchChatNowForOpen(
     ref,
     rawConversationId,
     storeIf: (response) =>
-        !isReadOnlySharedOwner(response['user_id']?.toString(), currentUserId),
+        !isReadOnlySharedOwner(
+          response['user_id']?.toString(),
+          currentUserId,
+        ) &&
+        !isInternalChatResponse(response),
   );
   if (!openWebUiConversationReadIsCurrent(ref, openWebUiOwnership)) {
     throw OpenWebUiConversationOwnershipException(
@@ -504,10 +509,11 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
         OpenWebUiConversationOwnershipFailureReason.changedWhileFetching,
       );
     }
-    if (!isReadOnlySharedConversation(
-      fullConversation,
-      ref.read(currentUserProvider2)?.id,
-    )) {
+    if (!fullConversation.internal &&
+        !isReadOnlySharedConversation(
+          fullConversation,
+          ref.read(currentUserProvider2)?.id,
+        )) {
       schedulePullChatNow(
         ref,
         rawConversationId,
