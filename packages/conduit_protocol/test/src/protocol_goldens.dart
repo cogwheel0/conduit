@@ -11024,6 +11024,12 @@ const Map<String, String> protocolGoldens = <String, String>{
   }
 }''',
 
+  'folderTerminal': r'''
+{
+  "id": "buildbox",
+  "name": "Build box"
+}''',
+
   'automationSummaryAgent': r'''
 {
   "id": "task-agent",
