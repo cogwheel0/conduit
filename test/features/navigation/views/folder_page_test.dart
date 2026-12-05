@@ -1635,8 +1635,10 @@ void main() {
             container: container,
             child: MaterialApp(
               theme: AppTheme.light(TweakcnThemes.t3Chat),
-              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              localizationsDelegates: conduitLocalizationsDelegates,
               supportedLocales: AppLocalizations.supportedLocales,
+              builder: (context, child) =>
+                  LegacyDesignCompatibility(child: child!),
               home: Scaffold(
                 body: Consumer(
                   builder: (context, ref, _) => Center(

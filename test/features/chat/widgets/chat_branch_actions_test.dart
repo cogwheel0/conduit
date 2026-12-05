@@ -4,6 +4,7 @@ import 'package:conduit/features/chat/widgets/chat_branch_actions.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
@@ -332,13 +333,9 @@ void main() {
         container: container,
         child: MaterialApp(
           theme: AppTheme.light(TweakcnThemes.t3Chat),
-          // The native sheet route is Flutter's own, which looks up Flutter's
-          // Material localizations; the generated delegates include them (the
-          // chat settings sheet test does the same).
-          localizationsDelegates: native
-              ? AppLocalizations.localizationsDelegates
-              : conduitLocalizationsDelegates,
+          localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => LegacyDesignCompatibility(child: child!),
           home: Scaffold(body: wrap?.call(transcript) ?? transcript),
         ),
       ),
