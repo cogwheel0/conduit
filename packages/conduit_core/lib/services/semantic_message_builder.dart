@@ -67,6 +67,7 @@ final class SemanticDetailsBlock extends SemanticMessageBlock {
     this.embeds,
     this.runningLabel,
     this.completedLabel,
+    this.toolId,
   });
 
   factory SemanticDetailsBlock.reasoning({
@@ -106,6 +107,7 @@ final class SemanticDetailsBlock extends SemanticMessageBlock {
     Object? embeds,
     String? runningLabel,
     String? completedLabel,
+    String? toolId,
   }) {
     return SemanticDetailsBlock._(
       type: 'tool_calls',
@@ -126,6 +128,7 @@ final class SemanticDetailsBlock extends SemanticMessageBlock {
       embeds: embeds,
       runningLabel: runningLabel,
       completedLabel: completedLabel,
+      toolId: toolId,
     );
   }
 
@@ -166,6 +169,10 @@ final class SemanticDetailsBlock extends SemanticMessageBlock {
   /// upstream's `running_label` and `display_label` attributes.
   final String? runningLabel;
   final String? completedLabel;
+
+  /// A server tool's id (`builtin:execute_code`), written as upstream's
+  /// `tool_id` attribute.
+  final String? toolId;
 }
 
 String renderSemanticMessageBlocks(List<SemanticMessageBlock> blocks) {
@@ -260,6 +267,7 @@ String _renderDetailsBlock(SemanticDetailsBlock block) {
     if (block.embeds != null) 'embeds': _jsonAttributeValue(block.embeds),
     if (block.runningLabel != null) 'running_label': block.runningLabel!,
     if (block.completedLabel != null) 'display_label': block.completedLabel!,
+    if (block.toolId != null) 'tool_id': block.toolId!,
   };
   final attrs = attributes.entries
       .where((entry) => entry.key == 'status' || entry.value.trim().isNotEmpty)

@@ -38,6 +38,7 @@ final class StructuredOutputToolCallBlock extends StructuredOutputBlock {
     this.embeds,
     this.runningLabel,
     this.completedLabel,
+    this.toolId,
   });
 
   final String id;
@@ -55,6 +56,11 @@ final class StructuredOutputToolCallBlock extends StructuredOutputBlock {
 
   /// What the call did, likewise; null without one.
   final String? completedLabel;
+
+  /// The server's id for one of its own tools (`builtin:execute_code`), as
+  /// Open WebUI writes it for a call it marks `tool_type: builtin`; null for
+  /// any other call, whose name a user's tool may share.
+  final String? toolId;
 }
 
 /// An image the model made itself, as a Responses API `image_generation_call`
@@ -159,6 +165,9 @@ List<StructuredOutputBlock> parseOpenWebUIStructuredOutput(
             result: resultItem?['output'] ?? resultItem?['content'],
             files: resultItem?['files'],
             embeds: resultItem?['embeds'],
+            toolId: item['tool_type'] == 'builtin' && item['tool_id'] is String
+                ? item['tool_id'] as String
+                : null,
           ),
         );
       case 'function_call_output':

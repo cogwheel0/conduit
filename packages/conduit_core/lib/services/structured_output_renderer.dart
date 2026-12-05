@@ -722,6 +722,7 @@ bool _requiresImmediateReplacement(
           embeds: final beforeEmbeds,
           runningLabel: final beforeRunningLabel,
           completedLabel: final beforeCompletedLabel,
+          toolId: final beforeToolId,
         ),
         StructuredOutputToolCallBlock(
           id: final afterId,
@@ -734,12 +735,14 @@ bool _requiresImmediateReplacement(
           embeds: final afterEmbeds,
           runningLabel: final afterRunningLabel,
           completedLabel: final afterCompletedLabel,
+          toolId: final afterToolId,
         ),
       ):
         if (beforeId != afterId ||
             beforeName != afterName ||
             beforeRunningLabel != afterRunningLabel ||
             beforeCompletedLabel != afterCompletedLabel ||
+            beforeToolId != afterToolId ||
             beforeDone != afterDone ||
             beforeStatus != afterStatus ||
             _valueUpdateRequiresImmediateReplacement(
@@ -891,6 +894,7 @@ bool _blocksEquivalent(
         embeds: final aEmbeds,
         runningLabel: final aRunningLabel,
         completedLabel: final aCompletedLabel,
+        toolId: final aToolId,
       ),
       StructuredOutputToolCallBlock(
         id: final bId,
@@ -903,12 +907,14 @@ bool _blocksEquivalent(
         embeds: final bEmbeds,
         runningLabel: final bRunningLabel,
         completedLabel: final bCompletedLabel,
+        toolId: final bToolId,
       ),
     ) =>
       aId == bId &&
           aName == bName &&
           aRunningLabel == bRunningLabel &&
           aCompletedLabel == bCompletedLabel &&
+          aToolId == bToolId &&
           aDone == bDone &&
           aStatus == bStatus &&
           _deepEquals(aArguments, bArguments) &&
@@ -1106,6 +1112,7 @@ List<SemanticMessageBlock> structuredOutputBlocksToSemanticMessage(
         :final embeds,
         :final runningLabel,
         :final completedLabel,
+        :final toolId,
       ):
         semanticBlocks.add(
           SemanticDetailsBlock.toolCall(
@@ -1119,6 +1126,7 @@ List<SemanticMessageBlock> structuredOutputBlocksToSemanticMessage(
             embeds: embeds,
             runningLabel: runningLabel,
             completedLabel: completedLabel,
+            toolId: toolId,
           ),
         );
       case StructuredOutputImageBlock(:final url, :final description):

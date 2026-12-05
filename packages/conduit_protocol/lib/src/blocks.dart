@@ -38,10 +38,12 @@ enum MessageBlockKind {
   /// [MessageBlockDto.calls].
   toolCalls,
 
-  /// A code-interpreter run written into the content:
-  /// [MessageBlockDto.code], [MessageBlockDto.language],
+  /// A code-interpreter run written into the content, or Open WebUI's own
+  /// `execute_code` tool: [MessageBlockDto.code], [MessageBlockDto.language],
   /// [MessageBlockDto.output], [MessageBlockDto.done] and
-  /// [MessageBlockDto.pending].
+  /// [MessageBlockDto.pending]; when the server's run was read,
+  /// [MessageBlockDto.isError] with [MessageBlockDto.error] and
+  /// [MessageBlockDto.files] too.
   codeInterpreter,
 
   /// Any other `<details>` section, as a plain disclosure:
@@ -225,7 +227,8 @@ abstract class MessageBlockDto with _$MessageBlockDto {
     /// be empty.
     String? language,
 
-    /// `codeInterpreter`: the run's output, as markdown.
+    /// `codeInterpreter`: the run's output, as markdown; as plain text
+    /// (what it printed, then its result) when [isError] is set.
     /// `codeExecution`: its output, as plain text.
     String? output,
 
@@ -236,12 +239,15 @@ abstract class MessageBlockDto with _$MessageBlockDto {
     /// otherwise).
     String? name,
 
-    /// `codeExecution`: the error it ended with, as plain text.
+    /// `codeExecution`, `codeInterpreter`: the error it ended with, as plain
+    /// text.
     /// `error`: the server's or provider's words, as plain text; empty when
     /// it gave none.
     String? error,
 
-    /// `codeExecution`: it ended with [error].
+    /// `codeExecution`: it ended with [error]. `codeInterpreter`: set when
+    /// the server's run was read (its output is then plain text); true when
+    /// it failed.
     bool? isError,
 
     /// `details`: the section's `type` attribute; empty when absent.
@@ -260,6 +266,7 @@ abstract class MessageBlockDto with _$MessageBlockDto {
     List<MessageStatusDto>? statuses,
 
     /// `files`: the answer's files. `codeExecution`: files it wrote.
+    /// `codeInterpreter`: the pictures the run made.
     List<ChatFileDto>? files,
 
     /// `sources`: what the answer cites, in the order `conduit-cite:`

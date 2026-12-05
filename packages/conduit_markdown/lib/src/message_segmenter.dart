@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:html_unescape/html_unescape.dart';
 import 'package:markdown/markdown.dart' as md;
 
+import 'code_interpreter_runs.dart';
 import 'details_block_syntax.dart';
 import 'linear_inline_syntaxes.dart' show conduitGitHubWebExtensionSet;
 import 'markdown_preprocessor.dart';
@@ -341,6 +342,14 @@ final class _BlockListBuilder {
 
     if (type == 'tool_calls') {
       final call = _toolCall(attributes, isDone: isDone, isPending: isPending);
+      final run = attributes['tool_id'] == 'builtin:execute_code'
+          ? _executeCodeBlock(call)
+          : null;
+      if (run != null) {
+        _closeGroup();
+        _blocks.add(run);
+        return;
+      }
       final group = _openGroup;
       if (groupable && group != null) {
         group.add(call);
@@ -375,6 +384,7 @@ final class _BlockListBuilder {
             output: parts.output,
             done: isDone,
             pending: isPending,
+            run: codeInterpreterRunOf(parts.output),
           ),
         );
       default:
@@ -416,6 +426,31 @@ final class _BlockListBuilder {
   }
 
   String _restore(String value) => _tokenizer.restore(value);
+
+  /// Open WebUI's own `execute_code` tool, as the code-interpreter run it
+  /// is: its code from the arguments and its run from the result. Null,
+  /// leaving the tool row, when the arguments hold no code or the result is
+  /// not a run.
+  CodeInterpreterMessageBlock? _executeCodeBlock(MessageToolCall call) {
+    final arguments = parseToolResultJson(call.arguments);
+    final code = arguments is Map ? arguments['code'] : null;
+    if (code is! String) return null;
+    final CodeInterpreterRun? run;
+    if (call.result.isEmpty) {
+      run = null;
+    } else {
+      run = executeCodeRunOf(call);
+      if (run == null) return null;
+    }
+    return CodeInterpreterMessageBlock(
+      code: code,
+      language: 'python',
+      output: '',
+      done: call.done,
+      pending: call.pending,
+      run: run,
+    );
+  }
 
   void _closeGroup() {
     final group = _openGroup;

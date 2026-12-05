@@ -254,6 +254,20 @@ final class MessageBlocks {
           ),
       ],
     ),
+    md.CodeInterpreterMessageBlock(:final run?) => MessageBlockDto(
+      kind: MessageBlockKind.codeInterpreter,
+      code: block.code,
+      language: block.language,
+      output: run.text,
+      error: run.error.isEmpty ? null : run.error,
+      isError: run.isError,
+      files: chatFileDtos(<Map<String, dynamic>>[
+        for (final image in run.images)
+          <String, dynamic>{'type': 'image', 'url': image},
+      ]),
+      done: block.done,
+      pending: block.pending,
+    ),
     md.CodeInterpreterMessageBlock() => MessageBlockDto(
       kind: MessageBlockKind.codeInterpreter,
       code: block.code,

@@ -3426,10 +3426,12 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
   /// Tool calls that sit next to each other, shown as one group:
   /// [MessageBlockDto.calls].
   case toolCalls
-  /// A code-interpreter run written into the content:
-  /// [MessageBlockDto.code], [MessageBlockDto.language],
+  /// A code-interpreter run written into the content, or Open WebUI's own
+  /// `execute_code` tool: [MessageBlockDto.code], [MessageBlockDto.language],
   /// [MessageBlockDto.output], [MessageBlockDto.done] and
-  /// [MessageBlockDto.pending].
+  /// [MessageBlockDto.pending]; when the server's run was read,
+  /// [MessageBlockDto.isError] with [MessageBlockDto.error] and
+  /// [MessageBlockDto.files] too.
   case codeInterpreter
   /// Any other `<details>` section, as a plain disclosure:
   /// [MessageBlockDto.type], [MessageBlockDto.summary],
@@ -3770,7 +3772,8 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
   /// `codeInterpreter`, `codeExecution`: its language (`python`, …); may
   /// be empty.
   public var language: String?
-  /// `codeInterpreter`: the run's output, as markdown.
+  /// `codeInterpreter`: the run's output, as markdown; as plain text
+  /// (what it printed, then its result) when [isError] is set.
   /// `codeExecution`: its output, as plain text.
   public var output: String?
   /// `codeExecution`: the execution's id.
@@ -3778,11 +3781,14 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
   /// `codeExecution`: its name, when it has one (hosts say "Execution"
   /// otherwise).
   public var name: String?
-  /// `codeExecution`: the error it ended with, as plain text.
+  /// `codeExecution`, `codeInterpreter`: the error it ended with, as plain
+  /// text.
   /// `error`: the server's or provider's words, as plain text; empty when
   /// it gave none.
   public var error: String?
-  /// `codeExecution`: it ended with [error].
+  /// `codeExecution`: it ended with [error]. `codeInterpreter`: set when
+  /// the server's run was read (its output is then plain text); true when
+  /// it failed.
   public var isError: Bool?
   /// `details`: the section's `type` attribute; empty when absent.
   /// `alert`: its kind (`note`, `tip`, `important`, `warning`,
@@ -3798,6 +3804,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
   /// `status`: the timeline, oldest first.
   public var statuses: [MessageStatusDto]?
   /// `files`: the answer's files. `codeExecution`: files it wrote.
+  /// `codeInterpreter`: the pictures the run made.
   public var files: [ChatFileDto]?
   /// `sources`: what the answer cites, in the order `conduit-cite:`
   /// links count them.

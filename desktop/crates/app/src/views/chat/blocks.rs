@@ -189,7 +189,12 @@ pub fn reasoning_title(block: &MessageBlockDto, l10n: &L10n) -> String {
 /// clock") heads the call instead, as written. A name already in words (a
 /// sub-agent's task, "Count harbour markers") is not recased.
 pub fn tool_title(call: &ToolCallDto, l10n: &L10n) -> String {
-    if let Some(label) = call.label.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
+    if let Some(label) = call
+        .label
+        .as_deref()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+    {
         return label.to_string();
     }
     let raw = call.name.trim();
@@ -213,9 +218,10 @@ pub fn tool_title(call: &ToolCallDto, l10n: &L10n) -> String {
     }
 }
 
-/// A code run's header: running, ran, or (for an execution) failed.
+/// A code run's header: running, ran, or failed (an execution, or an
+/// interpreter run whose output the server's run was read from).
 pub fn code_title(block: &MessageBlockDto, l10n: &L10n) -> String {
-    if block.kind == MessageBlockKind::CodeExecution && block.is_error == Some(true) {
+    if block.is_error == Some(true) {
         l10n.desktop_code_failed()
     } else if block.pending == Some(true) {
         l10n.desktop_running_code()
@@ -1074,6 +1080,59 @@ impl AssistantRow {
                             .children(body),
                     )
                     .into_any_element()
+            }
+            // The server's run, read: drawn as an execution is.
+            MessageBlockKind::CodeInterpreter if block.is_error.is_some() => {
+                let x = format!("x{i}");
+                let expanded = self.shows(&x, cx);
+                let failed = block.is_error == Some(true);
+                let pending = block.pending == Some(true);
+                let language = block
+                    .language
+                    .clone()
+                    .filter(|l| !l.is_empty())
+                    .unwrap_or_else(|| "python".into());
+                let code = block.code.clone().unwrap_or_default();
+                let output = block.output.clone().filter(|o| !o.trim().is_empty());
+                let error = block.error.clone().filter(|e| !e.trim().is_empty());
+                let body = div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .when(!code.is_empty(), |d| {
+                        d.child(CodeBlock::new(code.clone()).lang(Some(language.to_lowercase())))
+                    })
+                    .when_some(output, |d, o| d.child(mono_box(&l10n.output(), o, &t)))
+                    .when_some(error, |d, e| {
+                        d.child(mono_box(&l10n.desktop_tool_result(), e, &t))
+                    })
+                    .children(
+                        block
+                            .files
+                            .as_ref()
+                            .filter(|f| !f.is_empty())
+                            .map(|f| self.files(i, f, &l10n, &t, window, cx)),
+                    );
+                let detail = code_summary(&code).map(|(text, mono)| LineDetail { text, mono });
+                self.card(
+                    format!("code-run-{key}-{i}"),
+                    x,
+                    IconName::SquareTerminal,
+                    code_title(block, &l10n),
+                    detail,
+                    if failed {
+                        Run::Failed
+                    } else if pending {
+                        Run::Running
+                    } else {
+                        Run::Done
+                    },
+                    expanded,
+                    Some(body.into_any_element()),
+                    &t,
+                    cx,
+                )
+                .into_any_element()
             }
             MessageBlockKind::CodeInterpreter => {
                 let x = format!("x{i}");
@@ -2242,6 +2301,20 @@ mod tests {
             used("get_current_timestamp", Some("  ")),
             de.desktop_tool_used("Get Current Timestamp")
         );
+    }
+
+    /// An interpreter run read from the server's output says it failed as
+    /// an execution does; one whose output was not read never does.
+    #[test]
+    fn an_interpreter_run_that_failed_says_so() {
+        let l10n = L10n::new("en");
+        let mut b = empty_block(MessageBlockKind::CodeInterpreter);
+        assert_eq!(code_title(&b, &l10n), l10n.desktop_ran_code());
+        b.is_error = Some(true);
+        assert_eq!(code_title(&b, &l10n), l10n.desktop_code_failed());
+        b.is_error = Some(false);
+        b.pending = Some(true);
+        assert_eq!(code_title(&b, &l10n), l10n.desktop_running_code());
     }
 
     #[test]

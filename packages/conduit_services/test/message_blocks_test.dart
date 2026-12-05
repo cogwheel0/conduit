@@ -314,7 +314,7 @@ void main() {
             'an older string result: as written': (
               [call('weather'), result('"Sunny"')],
               'weather',
-              '"Sunny"',
+              jsonEncode('"Sunny"'),
               null,
             ),
             'a sub-agent by its title': (
@@ -356,6 +356,135 @@ void main() {
           (tool, shown, label),
           reason: name,
         );
+      }
+    });
+
+    test('the server\'s code interpreter run reads as a run: printed text, '
+        'pictures by file id, failed as the web says', () {
+      Map<String, dynamic> executeCode({bool builtin = true}) => {
+        'type': 'function_call',
+        'id': 'c1',
+        'call_id': 'c1',
+        'name': 'execute_code',
+        'arguments': '{"code": "print(3.4)"}',
+        'status': 'completed',
+        if (builtin) 'tool_type': 'builtin',
+        if (builtin) 'tool_id': 'builtin:execute_code',
+      };
+      Map<String, dynamic> toolResult(Map<String, Object?> value) => {
+        'type': 'function_call_output',
+        'call_id': 'c1',
+        'status': 'completed',
+        'output': [
+          {'type': 'input_text', 'text': jsonEncode(value)},
+        ],
+      };
+      Map<String, dynamic> legacy(Object? output) => {
+        'type': 'open_webui:code_interpreter',
+        'id': 'ci_1',
+        'status': 'completed',
+        'lang': 'python',
+        'code': 'print(3.4)',
+        'duration': 1,
+        'output': output,
+      };
+      const picture = '![Output Image](/api/v1/files/pic-1/content)';
+      // (output items, (kind, output, error, isError, files))
+      final cases =
+          <
+            String,
+            (
+              List<Map<String, dynamic>>,
+              (MessageBlockKind, String?, String?, bool?, List<ChatFileDto>?),
+            )
+          >{
+            '0.13.4/0.13.5 legacy run': (
+              [
+                legacy({
+                  'stdout': '\u001b[0;32mHigh\u001b[0m water\n',
+                  'stderr': '',
+                  'result': '3.4',
+                }),
+              ],
+              (
+                MessageBlockKind.codeInterpreter,
+                'High water\n3.4',
+                null,
+                false,
+                const <ChatFileDto>[],
+              ),
+            ),
+            'a legacy picture loads by its file id': (
+              [
+                legacy({'stdout': '', 'stderr': '', 'result': picture}),
+              ],
+              (
+                MessageBlockKind.codeInterpreter,
+                '',
+                null,
+                false,
+                const [ChatFileDto(id: 'pic-1', name: 'image', image: true)],
+              ),
+            ),
+            'a legacy plain-text output stays markdown': (
+              [legacy('12.0')],
+              (MessageBlockKind.codeInterpreter, '12.0', null, null, null),
+            ),
+            'the server\'s execute_code tool': (
+              [
+                executeCode(),
+                toolResult({
+                  'status': 'success',
+                  'stdout': 'ok',
+                  'stderr': '',
+                  'result': '',
+                }),
+              ],
+              (
+                MessageBlockKind.codeInterpreter,
+                'ok',
+                null,
+                false,
+                const <ChatFileDto>[],
+              ),
+            ),
+            'execute_code that could not run': (
+              [
+                executeCode(),
+                toolResult({'error': 'Unknown code interpreter engine: x'}),
+              ],
+              (
+                MessageBlockKind.codeInterpreter,
+                '',
+                'Unknown code interpreter engine: x',
+                true,
+                const <ChatFileDto>[],
+              ),
+            ),
+            'a user\'s tool named execute_code stays a tool row': (
+              [
+                executeCode(builtin: false),
+                toolResult({'stdout': 'ok'}),
+              ],
+              (MessageBlockKind.toolCalls, null, null, null, null),
+            ),
+          };
+      for (final MapEntry(key: name, value: (output, expected))
+          in cases.entries) {
+        final message = answer(
+          content: renderStructuredOutputBlocks(
+            parseOpenWebUIStructuredOutput(output),
+          ),
+        ).copyWith(output: output, sources: const <ChatSourceReference>[]);
+        final dto = MessageBlocks().forMessage(message).single;
+        expect(
+          [dto.kind, dto.output, dto.error, dto.isError, dto.files],
+          [expected.$1, expected.$2, expected.$3, expected.$4, expected.$5],
+          reason: name,
+        );
+        if (dto.kind == MessageBlockKind.codeInterpreter) {
+          expect(dto.code, 'print(3.4)', reason: name);
+        }
       }
     });
 
