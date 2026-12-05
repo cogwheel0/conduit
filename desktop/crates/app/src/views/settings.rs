@@ -32,6 +32,7 @@
 //! [`data_controls`]). Accounts ends with Sign Out (this
 //! account, or all of them).
 
+pub mod account_security;
 pub mod audio;
 pub mod chats;
 pub mod connection;
@@ -619,6 +620,12 @@ impl SettingsView {
     /// change comes through here, so a recording never outlives its pane.
     pub fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         if tab != self.tab {
+            // The API key shown belongs to the Profile pane while it shows.
+            if self.tab == Tab::Profile
+                && let Some(profile) = self.profile.clone()
+            {
+                profile.update(cx, |p, _| p.forget_security());
+            }
             // Recording belongs to the pane it started in, and so does
             // Preview Voice.
             self.settings.update(cx, |s, cx| s.stop_recording(cx));
@@ -2738,6 +2745,40 @@ mod language_tests {
         view.update(vcx, |v, cx| v.show_tab(Tab::Language, cx));
         vcx.run_until_parked();
         assert_eq!(reads(), 3);
+    }
+
+    #[gpui_kit::test]
+    fn leaving_profile_drops_the_api_key_pane(cx: &mut TestAppContext) {
+        use crate::stores::accounts::tests::{account, list};
+        let daemon = FakeDaemon::new();
+        let scratch = std::env::temp_dir().join(format!("conduit-secpane-{}", std::process::id()));
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        stores.accounts.update(cx, |a, cx| {
+            a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
+        });
+        let settings =
+            cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let s = stores.clone();
+        let (view, vcx) = cx.add_window_view(move |window, cx| {
+            SettingsView::new(settings, s, Tab::Profile, window, cx)
+        });
+        let profile = view.update_in(vcx, |v, window, cx| v.profile_pane(window, cx));
+        profile.update_in(vcx, |p, window, cx| {
+            let stores = stores.clone();
+            p.security =
+                Some(cx.new(|cx| {
+                    super::account_security::AccountSecurityPane::new(stores, window, cx)
+                }));
+        });
+        view.update(vcx, |v, cx| v.show_tab(Tab::Appearance, cx));
+        vcx.run_until_parked();
+        assert!(
+            profile.read_with(vcx, |p, _| p.security.is_none()),
+            "the key outlives the tab"
+        );
     }
 
     #[gpui_kit::test]

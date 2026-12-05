@@ -6940,6 +6940,22 @@ const Map<String, String> protocolGoldens = <String, String>{
   "force": true
 }''',
 
+  'accountSecurityDto': r'''
+{
+  "apiKeyOffered": true,
+  "hasApiKey": true
+}''',
+
+  'apiKeyValue': r'''
+{
+  "key": "demo-api-key"
+}''',
+
+  'accountChangeRef': r'''
+{
+  "accountId": "account-1"
+}''',
+
   'memoryDto': r'''
 {
   "id": "m1",

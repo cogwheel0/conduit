@@ -302,6 +302,26 @@
       "result": "AccountChangeResult"
     },
     {
+      "name": "profile.security",
+      "params": null,
+      "result": "AccountSecurityDto"
+    },
+    {
+      "name": "profile.apiKey.get",
+      "params": null,
+      "result": "ApiKeyValue"
+    },
+    {
+      "name": "profile.apiKey.create",
+      "params": "AccountChangeRef",
+      "result": "OkResult"
+    },
+    {
+      "name": "profile.apiKey.delete",
+      "params": "AccountChangeRef",
+      "result": "OkResult"
+    },
+    {
       "name": "memories.list",
       "params": null,
       "result": "MemoryList"

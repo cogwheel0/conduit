@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -99,6 +100,7 @@ class ChatListEntry {
     this.folderId,
     this.lastReadAt,
     this.heldTextUnstored = false,
+    this.readStatesStored = 0,
   });
 
   final String id;
@@ -117,6 +119,10 @@ class ChatListEntry {
   /// Held unread for the server's text no pull has stored here yet
   /// ([Chats.heldTextAt]): a read here now leaves it unread.
   final bool heldTextUnstored;
+
+  /// [ChatsDao.readStatesStored] when this row was read: it shows that many
+  /// of this device's reads and unreads.
+  final int readStatesStored;
 }
 
 /// Minimal local envelope used by full-list server reconciliation.
@@ -391,6 +397,62 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     _readStateTouchedAt[chatId] = ++_readStateClock;
   }
 
+  int _readStatesStored = 0;
+
+  /// How many reads and unreads made on this device are stored. A chat list
+  /// read once it got here shows them all ([ChatListEntry.readStatesStored]).
+  int get readStatesStored => _readStatesStored;
+
+  /// Counts a read or unread as stored, then has the chat lists read again:
+  /// drift had them read when the write landed, before this count.
+  void _readStateStored() {
+    _readStatesStored++;
+    notifyUpdates({TableUpdate.onTable(chats, kind: UpdateKind.update)});
+  }
+
+  /// [read]'s result now and after each change to the chats, made after the
+  /// change, as drift's `watch()` does, and given [readStatesStored] from
+  /// when it was made. A result a later change made stale is dropped.
+  Stream<T> _watchChats<T>(Future<T> Function(int readStatesStored) read) {
+    late final StreamController<T> controller;
+    StreamSubscription<Set<TableUpdate>>? changes;
+    var reading = false;
+    var changed = false;
+    Future<void> readLatest() async {
+      if (reading) {
+        changed = true;
+        return;
+      }
+      reading = true;
+      try {
+        do {
+          changed = false;
+          final stored = _readStatesStored;
+          try {
+            final result = await read(stored);
+            if (!changed && !controller.isClosed) controller.add(result);
+          } catch (error, stackTrace) {
+            if (!changed && !controller.isClosed) {
+              controller.addError(error, stackTrace);
+            }
+          }
+        } while (changed && !controller.isClosed);
+      } finally {
+        reading = false;
+      }
+    }
+
+    controller = StreamController<T>(
+      onListen: () {
+        changes = tableUpdates(TableUpdateQuery.onTable(chats))
+            .listen((_) => readLatest(), onDone: controller.close);
+        readLatest();
+      },
+      onCancel: () => changes?.cancel(),
+    );
+    return controller.stream;
+  }
+
   /// Pin, archive and owner of every non-tombstoned chat with a server id.
   Future<Map<String, ({bool pinned, bool archived, String? userId})>>
   serverChatPinsAndArchives() async {
@@ -467,13 +529,19 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         variables: statement.variables,
         readsFrom: {chats},
       );
-      return query.watch().map(
-        (rows) => rows.map(_entryFromCustomRow).toList(growable: false),
+      return _watchChats(
+        (stored) async => [
+          for (final row in await query.get())
+            _entryFromCustomRow(row, readStatesStored: stored),
+        ],
       );
     }
     final query = _activeChatsListQuery();
-    return query.watch().map(
-      (rows) => rows.map(_entryFromProjection).toList(growable: false),
+    return _watchChats(
+      (stored) async => [
+        for (final row in await query.get())
+          _entryFromProjection(row, readStatesStored: stored),
+      ],
     );
   }
 
@@ -3562,10 +3630,10 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     String chatId,
     int epochSeconds, {
     bool explicit = false,
-  }) {
+  }) async {
     _touchReadState(chatId);
     if (explicit) {
-      return customUpdate(
+      await customUpdate(
         'UPDATE chats SET last_read_at = '
         'max(coalesce(last_read_at, 0), ?, coalesce(held_text_at, 0)), '
         'held_unread = 0 WHERE id = ?',
@@ -3576,14 +3644,19 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         updates: {chats},
         updateKind: UpdateKind.update,
       );
+    } else {
+      await customUpdate(
+        'UPDATE chats SET last_read_at = max(coalesce(last_read_at, 0), ?), '
+        'held_unread = held_unread AND held_text_at IS NOT NULL WHERE id = ?',
+        variables: [
+          Variable.withInt(epochSeconds),
+          Variable.withString(chatId),
+        ],
+        updates: {chats},
+        updateKind: UpdateKind.update,
+      );
     }
-    return customUpdate(
-      'UPDATE chats SET last_read_at = max(coalesce(last_read_at, 0), ?), '
-      'held_unread = held_unread AND held_text_at IS NOT NULL WHERE id = ?',
-      variables: [Variable.withInt(epochSeconds), Variable.withString(chatId)],
-      updates: {chats},
-      updateKind: UpdateKind.update,
-    );
+    _readStateStored();
   }
 
   /// A change of chat [chatId] made by this device dated it [at], adding
@@ -3686,7 +3759,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     _unreadMarksInFlight.update(chatId, (n) => n + 1, ifAbsent: () => 1);
     _touchReadState(chatId);
     try {
-      return await transaction(() async {
+      final previous = await transaction(() async {
         final existing = await getChat(chatId);
         if (existing == null) return null;
         await (update(chats)..where((t) => t.id.equals(chatId))).write(
@@ -3694,6 +3767,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         );
         return existing.lastReadAt;
       });
+      _readStateStored();
+      return previous;
     } catch (_) {
       _endUnreadMark(chatId);
       rethrow;
@@ -3716,6 +3791,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         updates: {chats},
         updateKind: UpdateKind.update,
       );
+      _readStateStored();
     } finally {
       _endUnreadMark(chatId);
     }
@@ -3924,7 +4000,10 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     ]);
   }
 
-  ChatListEntry _entryFromProjection(TypedResult row) {
+  ChatListEntry _entryFromProjection(
+    TypedResult row, {
+    int readStatesStored = 0,
+  }) {
     return ChatListEntry(
       id: row.read(chats.id)!,
       title: row.read(chats.title)!,
@@ -3940,10 +4019,11 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       ),
       heldTextUnstored:
           row.read(chats.heldUnread)! && row.read(chats.heldTextAt) != null,
+      readStatesStored: readStatesStored,
     );
   }
 
-  ChatListEntry _entryFromCustomRow(QueryRow row) {
+  ChatListEntry _entryFromCustomRow(QueryRow row, {int readStatesStored = 0}) {
     return ChatListEntry(
       id: row.read<String>('id'),
       title: row.read<String>('title'),
@@ -3960,6 +4040,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       heldTextUnstored:
           row.read<bool>('held_unread') &&
           row.readNullable<int>('held_text_at') != null,
+      readStatesStored: readStatesStored,
     );
   }
 }

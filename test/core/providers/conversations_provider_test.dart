@@ -258,7 +258,8 @@ void main() {
     });
 
     test(
-      'replacement-watch failure retains the last same-context page',
+      'replacement-watch failure retains the last same-context page, with a '
+      'read made since',
       () async {
         final repository = _ControlledChatListRepository(directDb);
         addTearDown(repository.dispose);
@@ -294,6 +295,9 @@ void main() {
 
         final notifier = container.read(conversationsProvider.notifier);
         check(notifier.hasMoreRegularChats()).isTrue();
+        final read = firstPage[5];
+        final readAt = DateTime.fromMillisecondsSinceEpoch(300 * 1000);
+        await notifier.markConversationRead(conversationScopedId(read), readAt);
         final replacement = notifier.loadMore();
         await waitFor(() => repository.listControllers.length == 2);
         repository.listControllers.last.addError(
@@ -304,6 +308,9 @@ void main() {
 
         check(retained.map((chat) => chat.id))
             .deepEquals(firstPage.map((chat) => chat.id));
+        check(
+          retained.singleWhere((chat) => chat.id == read.id).lastReadAt,
+        ).equals(readAt);
       },
     );
 

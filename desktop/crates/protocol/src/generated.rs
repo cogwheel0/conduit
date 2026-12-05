@@ -12219,6 +12219,39 @@ pub struct SignOutAll {
     pub force: bool,
 }
 
+/// The Open WebUI account's API key, as Settings › Profile shows it. Reply
+/// to `profile.security`. Carries no secret: the key's value comes only
+/// from `profile.apiKey.get`, when it is shown or copied.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountSecurityDto {
+    /// The server lets this account make an API key: API keys are on, and
+    /// the account is an admin or holds the API keys permission.
+    #[serde(default)]
+    pub api_key_offered: bool,
+    /// The account has an API key.
+    #[serde(default)]
+    pub has_api_key: bool,
+}
+
+/// Params for a `profile.*` change made for one Open WebUI account
+/// (`profile.apiKey.create`, `profile.apiKey.delete`): refused
+/// (`auth.sessionExpired`), with nothing changed, unless that account is the
+/// one in use.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountChangeRef {
+    pub account_id: String,
+}
+
+/// Reply to `profile.apiKey.get`: the key. The window keeps it only while
+/// it shows or copies it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiKeyValue {
+    pub key: String,
+}
+
 /// A saved prompt, as the `/` menu lists it.
 ///
 /// Without its content: the menu shows what a prompt is called, and the
@@ -17562,6 +17595,56 @@ pub mod methods {
         type Result = super::AccountChangeResult;
     }
 
+    /// Whether the account may make an API key and has one
+    /// (`AccountSecurityDto`): no secret.
+    ///
+    /// `profile.security`: no params -> AccountSecurityDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileSecurity;
+
+    impl RpcMethod for ProfileSecurity {
+        const NAME: &'static str = "profile.security";
+        type Params = NoParams;
+        type Result = super::AccountSecurityDto;
+    }
+
+    /// The account's API key, to show or copy it.
+    ///
+    /// `profile.apiKey.get`: no params -> ApiKeyValue.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileApiKeyGet;
+
+    impl RpcMethod for ProfileApiKeyGet {
+        const NAME: &'static str = "profile.apiKey.get";
+        type Params = NoParams;
+        type Result = super::ApiKeyValue;
+    }
+
+    /// A new API key, in place of any the account had. Its value is never
+    /// in the reply: `profile.security` and `profile.apiKey.get` read it back.
+    ///
+    /// `profile.apiKey.create`: AccountChangeRef -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileApiKeyCreate;
+
+    impl RpcMethod for ProfileApiKeyCreate {
+        const NAME: &'static str = "profile.apiKey.create";
+        type Params = super::AccountChangeRef;
+        type Result = super::OkResult;
+    }
+
+    /// Deletes the account's API key.
+    ///
+    /// `profile.apiKey.delete`: AccountChangeRef -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileApiKeyDelete;
+
+    impl RpcMethod for ProfileApiKeyDelete {
+        const NAME: &'static str = "profile.apiKey.delete";
+        type Params = super::AccountChangeRef;
+        type Result = super::OkResult;
+    }
+
     /// `memories.list`: no params -> MemoryList.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct MemoriesList;
@@ -22591,6 +22674,26 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("AccountChangeResult"),
     },
     MethodSpec {
+        name: "profile.security",
+        params: None,
+        result: Some("AccountSecurityDto"),
+    },
+    MethodSpec {
+        name: "profile.apiKey.get",
+        params: None,
+        result: Some("ApiKeyValue"),
+    },
+    MethodSpec {
+        name: "profile.apiKey.create",
+        params: Some("AccountChangeRef"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
+        name: "profile.apiKey.delete",
+        params: Some("AccountChangeRef"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
         name: "memories.list",
         params: None,
         result: Some("MemoryList"),
@@ -25487,9 +25590,11 @@ pub mod conformance {
         "AccessPrincipals",
         "AccessRef",
         "AccessState",
+        "AccountChangeRef",
         "AccountChangeResult",
         "AccountList",
         "AccountRef",
+        "AccountSecurityDto",
         "AccountSettingsDto",
         "AccountSettingsPatch",
         "AccountSignOut",
@@ -25502,6 +25607,7 @@ pub mod conformance {
         "AnswerRef",
         "AnswerText",
         "ApiKeyLogin",
+        "ApiKeyValue",
         "AppPreferences",
         "AppPreferencesPatch",
         "AppSettingsDto",
@@ -26216,9 +26322,11 @@ pub mod conformance {
             "AccessPrincipals" => roundtrip::<super::AccessPrincipals>(json),
             "AccessRef" => roundtrip::<super::AccessRef>(json),
             "AccessState" => roundtrip::<super::AccessState>(json),
+            "AccountChangeRef" => roundtrip::<super::AccountChangeRef>(json),
             "AccountChangeResult" => roundtrip::<super::AccountChangeResult>(json),
             "AccountList" => roundtrip::<super::AccountList>(json),
             "AccountRef" => roundtrip::<super::AccountRef>(json),
+            "AccountSecurityDto" => roundtrip::<super::AccountSecurityDto>(json),
             "AccountSettingsDto" => roundtrip::<super::AccountSettingsDto>(json),
             "AccountSettingsPatch" => roundtrip::<super::AccountSettingsPatch>(json),
             "AccountSignOut" => roundtrip::<super::AccountSignOut>(json),
@@ -26231,6 +26339,7 @@ pub mod conformance {
             "AnswerRef" => roundtrip::<super::AnswerRef>(json),
             "AnswerText" => roundtrip::<super::AnswerText>(json),
             "ApiKeyLogin" => roundtrip::<super::ApiKeyLogin>(json),
+            "ApiKeyValue" => roundtrip::<super::ApiKeyValue>(json),
             "AppPreferences" => roundtrip::<super::AppPreferences>(json),
             "AppPreferencesPatch" => roundtrip::<super::AppPreferencesPatch>(json),
             "AppSettingsDto" => roundtrip::<super::AppSettingsDto>(json),

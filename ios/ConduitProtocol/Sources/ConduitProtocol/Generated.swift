@@ -29856,6 +29856,96 @@ public struct SignOutAll: Codable, Equatable, Sendable {
   }
 }
 
+/// The Open WebUI account's API key, as Settings › Profile shows it. Reply
+/// to `profile.security`. Carries no secret: the key's value comes only
+/// from `profile.apiKey.get`, when it is shown or copied.
+public struct AccountSecurityDto: Codable, Equatable, Sendable {
+  /// The server lets this account make an API key: API keys are on, and
+  /// the account is an admin or holds the API keys permission.
+  public var apiKeyOffered: Bool
+  /// The account has an API key.
+  public var hasApiKey: Bool
+
+  public init(
+    apiKeyOffered: Bool = false,
+    hasApiKey: Bool = false
+  ) {
+    self.apiKeyOffered = apiKeyOffered
+    self.hasApiKey = hasApiKey
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case apiKeyOffered
+    case hasApiKey
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.apiKeyOffered = try container.decodeIfPresent(Bool.self, forKey: .apiKeyOffered) ?? false
+    self.hasApiKey = try container.decodeIfPresent(Bool.self, forKey: .hasApiKey) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.apiKeyOffered, forKey: .apiKeyOffered)
+    try container.encode(self.hasApiKey, forKey: .hasApiKey)
+  }
+}
+
+/// Params for a `profile.*` change made for one Open WebUI account
+/// (`profile.apiKey.create`, `profile.apiKey.delete`): refused
+/// (`auth.sessionExpired`), with nothing changed, unless that account is the
+/// one in use.
+public struct AccountChangeRef: Codable, Equatable, Sendable {
+  public var accountId: String
+
+  public init(
+    accountId: String
+  ) {
+    self.accountId = accountId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+  }
+}
+
+/// Reply to `profile.apiKey.get`: the key. The window keeps it only while
+/// it shows or copies it.
+public struct ApiKeyValue: Codable, Equatable, Sendable {
+  public var key: String
+
+  public init(
+    key: String
+  ) {
+    self.key = key
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case key
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.key = try container.decode(String.self, forKey: .key)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.key, forKey: .key)
+  }
+}
+
 /// A saved prompt, as the `/` menu lists it.
 ///
 /// Without its content: the menu shows what a prompt is called, and the
@@ -41249,6 +41339,44 @@ public enum Methods {
     public typealias Result = ConduitProtocol.AccountChangeResult
   }
 
+  /// Whether the account may make an API key and has one
+  /// ([AccountSecurityDto]): no secret.
+  ///
+  /// `profile.security`: no params -> AccountSecurityDto.
+  public enum ProfileSecurity: ConduitMethod {
+    public static let name = "profile.security"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.AccountSecurityDto
+  }
+
+  /// The account's API key, to show or copy it.
+  ///
+  /// `profile.apiKey.get`: no params -> ApiKeyValue.
+  public enum ProfileApiKeyGet: ConduitMethod {
+    public static let name = "profile.apiKey.get"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.ApiKeyValue
+  }
+
+  /// A new API key, in place of any the account had. Its value is never
+  /// in the reply: `profile.security` and `profile.apiKey.get` read it back.
+  ///
+  /// `profile.apiKey.create`: AccountChangeRef -> OkResult.
+  public enum ProfileApiKeyCreate: ConduitMethod {
+    public static let name = "profile.apiKey.create"
+    public typealias Params = ConduitProtocol.AccountChangeRef
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
+  /// Deletes the account's API key.
+  ///
+  /// `profile.apiKey.delete`: AccountChangeRef -> OkResult.
+  public enum ProfileApiKeyDelete: ConduitMethod {
+    public static let name = "profile.apiKey.delete"
+    public typealias Params = ConduitProtocol.AccountChangeRef
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
   /// `memories.list`: no params -> MemoryList.
   public enum MemoriesList: ConduitMethod {
     public static let name = "memories.list"
@@ -44872,6 +45000,10 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "profile.setStatus", params: "ProfileStatusEdit", result: "ProfileDto"),
   MethodSpec(name: "profile.changePassword", params: "PasswordChange", result: "PasswordChangeResult"),
   MethodSpec(name: "profile.signOutAll", params: "SignOutAll", result: "AccountChangeResult"),
+  MethodSpec(name: "profile.security", params: nil, result: "AccountSecurityDto"),
+  MethodSpec(name: "profile.apiKey.get", params: nil, result: "ApiKeyValue"),
+  MethodSpec(name: "profile.apiKey.create", params: "AccountChangeRef", result: "OkResult"),
+  MethodSpec(name: "profile.apiKey.delete", params: "AccountChangeRef", result: "OkResult"),
   MethodSpec(name: "memories.list", params: nil, result: "MemoryList"),
   MethodSpec(name: "memories.add", params: "MemoryEdit", result: "MemoryList"),
   MethodSpec(name: "memories.update", params: "MemoryEdit", result: "MemoryList"),
@@ -45959,9 +46091,11 @@ public enum Conformance {
     "AccessPrincipals",
     "AccessRef",
     "AccessState",
+    "AccountChangeRef",
     "AccountChangeResult",
     "AccountList",
     "AccountRef",
+    "AccountSecurityDto",
     "AccountSettingsDto",
     "AccountSettingsPatch",
     "AccountSignOut",
@@ -45974,6 +46108,7 @@ public enum Conformance {
     "AnswerRef",
     "AnswerText",
     "ApiKeyLogin",
+    "ApiKeyValue",
     "AppPreferences",
     "AppPreferencesPatch",
     "AppSettingsDto",
@@ -46678,9 +46813,11 @@ public enum Conformance {
     case "AccessPrincipals": return try json.roundTrip(AccessPrincipals.self)
     case "AccessRef": return try json.roundTrip(AccessRef.self)
     case "AccessState": return try json.roundTrip(AccessState.self)
+    case "AccountChangeRef": return try json.roundTrip(AccountChangeRef.self)
     case "AccountChangeResult": return try json.roundTrip(AccountChangeResult.self)
     case "AccountList": return try json.roundTrip(AccountList.self)
     case "AccountRef": return try json.roundTrip(AccountRef.self)
+    case "AccountSecurityDto": return try json.roundTrip(AccountSecurityDto.self)
     case "AccountSettingsDto": return try json.roundTrip(AccountSettingsDto.self)
     case "AccountSettingsPatch": return try json.roundTrip(AccountSettingsPatch.self)
     case "AccountSignOut": return try json.roundTrip(AccountSignOut.self)
@@ -46693,6 +46830,7 @@ public enum Conformance {
     case "AnswerRef": return try json.roundTrip(AnswerRef.self)
     case "AnswerText": return try json.roundTrip(AnswerText.self)
     case "ApiKeyLogin": return try json.roundTrip(ApiKeyLogin.self)
+    case "ApiKeyValue": return try json.roundTrip(ApiKeyValue.self)
     case "AppPreferences": return try json.roundTrip(AppPreferences.self)
     case "AppPreferencesPatch": return try json.roundTrip(AppPreferencesPatch.self)
     case "AppSettingsDto": return try json.roundTrip(AppSettingsDto.self)

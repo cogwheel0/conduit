@@ -5172,8 +5172,10 @@ class AuthStateManager extends _$AuthStateManager {
   }
 
   /// Signs out of the account in use, keeping its record to sign in to
-  /// again (after a password change, say). Its posted notifications go with
-  /// the session, as with any other sign-out.
+  /// again (after a password change, say). Only the session ends: what is
+  /// stored here for the account (its chats, drafts, notes and unsent
+  /// changes) stays for that sign-in. Its posted notifications go with the
+  /// session, as with any other sign-out.
   Future<void> logout() async {
     // Read before anything is awaited, as the logout itself reads it.
     final accountId = _accountLeftByPlainLogout();
@@ -5246,9 +5248,7 @@ class AuthStateManager extends _$AuthStateManager {
     final logoutApi = ref.read(apiServiceProvider);
     final logoutAuthSnapshot = logoutApi?.captureAuthSnapshot();
     final logoutToken = logoutApi?.authToken;
-    // The plain logout deletes the account's chats, as logout always has.
-    // Its record and settings stay, to sign in to again. Read now, with
-    // nothing awaited.
+    // The account the plain logout leaves. Read now, with nothing awaited.
     final loggedOutAccountId = clearAllAppData
         ? null
         : _accountLeftByPlainLogout();
@@ -5289,25 +5289,6 @@ class AuthStateManager extends _$AuthStateManager {
     var completeLocalCleanup = false;
     var finalizationYieldedOwnership = false;
     Object? terminalFailure;
-
-    // Once its sign-in is gone, and while its database is still open, so the
-    // purge keeps it closed until its files are gone.
-    Future<void> purgeLoggedOutAccountData() async {
-      final accountId = loggedOutAccountId;
-      if (accountId == null) return;
-      try {
-        await _accountStorageIsolation.purgeAccount(
-          accountId,
-          keepsRecord: true,
-        );
-      } catch (error, stackTrace) {
-        _logAuthenticationFailure(
-          'logout-data-purge-failed',
-          error,
-          stackTrace: stackTrace,
-        );
-      }
-    }
 
     Future<bool> clearAuthDataForCurrentOwnership() async {
       final storage = ref.read(optimizedStorageServiceProvider);
@@ -5466,7 +5447,6 @@ class AuthStateManager extends _$AuthStateManager {
         DebugLogger.auth('Logout cleanup yielded to a committed newer session');
         return FullAppDataClearOutcome.ownershipYielded;
       }
-      await purgeLoggedOutAccountData();
 
       DebugLogger.auth(
         clearAllAppData
@@ -5493,7 +5473,6 @@ class AuthStateManager extends _$AuthStateManager {
             );
             return FullAppDataClearOutcome.ownershipYielded;
           }
-          await purgeLoggedOutAccountData();
         } catch (clearError) {
           _logAuthenticationFailure('logout-clear-failed', clearError);
           terminalFailure = clearError;
