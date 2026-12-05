@@ -1574,11 +1574,18 @@ impl ComposerStore {
         }
         // The options are the shown model's: the next turn goes to it.
         let model_id = self.selected_model().map(|m| m.id.clone());
+        // A new chat's folder may fix the machine it runs on.
+        let folder = self
+            .chat_id()
+            .is_none()
+            .then(|| self.new_chat_folder.clone())
+            .flatten();
         let call =
             self.rpc
                 .call::<methods::ComposerOptions>(&conduit_protocol::ComposerOptionsQuery {
                     chat_id: self.chat_id(),
                     model_id: model_id.clone(),
+                    folder_id: folder.clone(),
                 });
         let scope = self.scope;
         let session = self.session;
@@ -1598,6 +1605,7 @@ impl ComposerStore {
                     if s.scope != scope
                         || s.session != session
                         || (s.chat_id(), s.selected_model().map(|m| m.id.clone())) != answers
+                        || (s.chat_id().is_none() && s.new_chat_folder != folder)
                     {
                         return;
                     }
@@ -2347,6 +2355,7 @@ impl ComposerStore {
                 .call::<methods::ComposerOptions>(&conduit_protocol::ComposerOptionsQuery {
                     chat_id: self.chat_id(),
                     model_id: key.1.clone(),
+                    folder_id: None,
                 });
         let (scope, session) = (self.scope, self.session);
         self._hermes_files = Some(cx.spawn(

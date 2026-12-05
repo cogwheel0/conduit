@@ -2598,6 +2598,33 @@ impl ChatComposer {
             .unwrap_or_default()
             .into_iter()
             .partition(|t| t.3);
+        // A chat whose folder fixes its machine (Open WebUI 0.13.5) runs
+        // there whatever the account selects: none can be chosen, and the
+        // folder's own shows as the chat's.
+        let fixed = options.folder_terminal.clone();
+        let lock = |list: Vec<(String, String, bool, bool)>| -> Vec<_> {
+            list.into_iter()
+                .map(|(id, name, selected, device)| {
+                    let selected = match &fixed {
+                        Some(f) => f.id.as_deref() == Some(id.as_str()),
+                        None => selected,
+                    };
+                    (id, name, selected, device)
+                })
+                .collect()
+        };
+        let (device_terminals, terminals) = (lock(device_terminals), lock(terminals));
+        let fixed_note = |rows: &mut Vec<PlusRow>| {
+            if let Some(f) = &fixed {
+                item(
+                    rows,
+                    l10n.folder_machine_only(&f.name),
+                    true,
+                    None,
+                    ComposerMenu::Heading,
+                );
+            }
+        };
         // A LibreChat model's own switches (web search, code, file search,
         // the user's MCP servers) are tools here too.
         let (device_tools, tools): (Vec<_>, Vec<_>) = options
@@ -2661,11 +2688,15 @@ impl ChatComposer {
                     ComposerMenu::Tool(tool.id.clone()),
                 );
             }
+            // Said once, here only when no other terminal is listed below.
+            if terminals.is_empty() && !device_terminals.is_empty() {
+                fixed_note(&mut rows);
+            }
             for (id, name, selected, _) in device_terminals {
                 item(
                     &mut rows,
                     name,
-                    false,
+                    fixed.is_some(),
                     Some(selected),
                     ComposerMenu::Terminal(id),
                 );
@@ -2693,11 +2724,12 @@ impl ChatComposer {
                 None,
                 ComposerMenu::Heading,
             );
+            fixed_note(&mut rows);
             for (id, name, selected, _) in terminals {
                 item(
                     &mut rows,
                     name,
-                    false,
+                    fixed.is_some(),
                     Some(selected),
                     ComposerMenu::Terminal(id),
                 );
