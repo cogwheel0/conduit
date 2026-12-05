@@ -407,6 +407,64 @@ mixin _AuthApi on _ApiServiceBase {
     }
   }
 
+  // The account's user variables (`/api/v1/users/user/variables`). Their
+  // values are never logged: only the request and its status.
+
+  /// The account's user variables, in the server's order. An answer this
+  /// app cannot read is a failed read, never "none".
+  Future<List<OpenWebUiUserVariable>> getUserVariables() async {
+    try {
+      final response = await _dio.get('/api/v1/users/user/variables');
+      final data = response.data;
+      final variables = data is Map ? data['variables'] : null;
+      if (variables is! Map) {
+        throw const OpenWebUiAccountSecurityException(
+          OpenWebUiAccountSecurityFailure.failed,
+        );
+      }
+      return [
+        for (final MapEntry(:key, :value) in variables.entries)
+          if (key is String && value is String)
+            OpenWebUiUserVariable(key, value),
+      ];
+    } on DioException catch (e) {
+      throw _userVariablesError('get', e, changes: false);
+    }
+  }
+
+  /// Replaces the account's user variables with [variables] (made by
+  /// [openWebUiUserVariablesPayload]). Made whatever its answer's body says:
+  /// the variables are read back, never taken from here.
+  Future<void> updateUserVariables(Map<String, String> variables) async {
+    try {
+      await _dio.post(
+        '/api/v1/users/user/variables/update',
+        data: {'variables': variables},
+        options: Options(responseType: ResponseType.bytes),
+      );
+    } on DioException catch (e) {
+      throw _userVariablesError('update', e, changes: true);
+    }
+  }
+
+  OpenWebUiAccountSecurityException _userVariablesError(
+    String action,
+    DioException e, {
+    required bool changes,
+  }) {
+    final status = e.response?.statusCode;
+    final failure = classifyOpenWebUiAccountSecurityError(
+      status,
+      changes: changes,
+    );
+    DebugLogger.warning(
+      'user-variables-failed',
+      scope: 'auth/user-variables',
+      data: {'action': action, 'status': status, 'failure': failure.name},
+    );
+    return OpenWebUiAccountSecurityException(failure);
+  }
+
   String? _apiKeyFrom(Object? data) {
     final key = data is Map ? data['api_key'] : null;
     return key is String && key.isNotEmpty ? key : null;

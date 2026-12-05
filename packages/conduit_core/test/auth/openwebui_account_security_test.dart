@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/openwebui_account_security.dart';
+import 'package:conduit_core/auth/openwebui_user_variables.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
@@ -161,6 +162,157 @@ void main() {
             );
       }
     });
+
+    const variablesPath = '/api/v1/users/user/variables';
+    const updatePath = '/api/v1/users/user/variables/update';
+
+    void failsAs(
+      Subject<OpenWebUiAccountSecurityException> e,
+      OpenWebUiAccountSecurityFailure failure,
+    ) => e.has((e) => e.failure, 'failure').equals(failure);
+
+    test("user variables come in the server's order, and an answer without "
+        'them is a failed read, never "none"', () async {
+      server.answer('GET', variablesPath, 200, {
+        'variables': {'zeta': 'last letter', 'alpha': 'first\nletter'},
+      });
+      check(await api.getUserVariables()).deepEquals(const [
+        OpenWebUiUserVariable('zeta', 'last letter'),
+        OpenWebUiUserVariable('alpha', 'first\nletter'),
+      ]);
+
+      for (final body in <Object>['<html>proxy</html>', {}, true]) {
+        server.answer('GET', variablesPath, 200, body);
+        await check(api.getUserVariables())
+            .throws<OpenWebUiAccountSecurityException>(
+              (e) => failsAs(e, OpenWebUiAccountSecurityFailure.failed),
+            );
+      }
+    });
+
+    test('user variables saved are made, refused or not known by the one '
+        'rule, and sent once', () async {
+      const variables = {'team_name': 'Lighthouse'};
+      server.answerRaw('POST', updatePath, 200, '<html>');
+      await api.updateUserVariables(variables);
+      check(server.sent['POST $updatePath'])
+          .isA<Map<Object?, Object?>>()
+          .deepEquals(const {'variables': variables});
+
+      server.answer('POST', updatePath, 400, {'detail': 'x'});
+      await check(api.updateUserVariables(variables))
+          .throws<OpenWebUiAccountSecurityException>(
+            (e) => failsAs(e, OpenWebUiAccountSecurityFailure.refused),
+          );
+      for (final status in [500, 502, 503, 504]) {
+        server.answer('POST', updatePath, status, {});
+        await check(api.updateUserVariables(variables))
+            .throws<OpenWebUiAccountSecurityException>(
+              (e) => failsAs(e, OpenWebUiAccountSecurityFailure.outcomeUnknown),
+            );
+      }
+      server.asked.clear();
+      server.lose('POST', updatePath);
+      await check(api.updateUserVariables(variables))
+          .throws<OpenWebUiAccountSecurityException>(
+            (e) => failsAs(e, OpenWebUiAccountSecurityFailure.outcomeUnknown),
+          );
+      check(server.asked).deepEquals(['POST $updatePath']);
+    });
+  });
+
+  group('user variables are checked as the web checks them', () {
+    OpenWebUiUserVariablesProblem? problem(List<(String, String)> rows) {
+      try {
+        openWebUiUserVariablesPayload([
+          for (final (name, value) in rows) OpenWebUiUserVariable(name, value),
+        ]);
+        return null;
+      } on OpenWebUiUserVariablesProblem catch (e) {
+        return e;
+      }
+    }
+
+    void fails(
+      List<(String, String)> rows,
+      OpenWebUiUserVariablesProblemKind kind,
+      int? row,
+    ) {
+      check(because: '$rows', problem(rows)).isNotNull()
+        ..has((p) => p.kind, 'kind').equals(kind)
+        ..has((p) => p.row, 'row').equals(row);
+    }
+
+    test('names trimmed, empty rows left out, the order kept', () {
+      check(
+        openWebUiUserVariablesPayload(const [
+          OpenWebUiUserVariable(' team_name ', 'Lighthouse'),
+          OpenWebUiUserVariable('', ''),
+          OpenWebUiUserVariable('city2', ''),
+          OpenWebUiUserVariable('a', ' spaced value '),
+        ]).entries.map((e) => (e.key, e.value)),
+      ).deepEquals([
+        ('team_name', 'Lighthouse'),
+        ('city2', ''),
+        ('a', ' spaced value '),
+      ]);
+    });
+
+    test('the first row at fault is named', () {
+      const name = OpenWebUiUserVariablesProblemKind.name;
+      fails([('ok', '1'), ('Team', '2')], name, 1);
+      fails([('2fa', 'x')], name, 0);
+      fails([('team-name', 'x')], name, 0);
+      fails([('', 'a value without a name')], name, 0);
+      fails([('', ' ')], name, 0);
+      fails(
+        [('team', '1'), ('city', '2'), (' team', '3')],
+        OpenWebUiUserVariablesProblemKind.duplicate,
+        2,
+      );
+    });
+
+    test('a value of at most 20,000 characters, CRLF counted as one', () {
+      final longest = 'é' * openWebUiUserVariableMaxValueLength;
+      check(problem([('a', longest)])).isNull();
+      check(problem([('a', '${'x' * 19999}\r\n')])).isNull();
+      fails(
+        [('ok', ''), ('a', '${longest}x')],
+        OpenWebUiUserVariablesProblemKind.tooLong,
+        1,
+      );
+    });
+
+    test("at most 100,000 characters together, as the server's JSON", () {
+      // Python's json.dumps: {"v0": "x…", "v1": "x…"}.
+      List<(String, String)> filling(int last) => [
+        for (var i = 0; i < 4; i++) ('v$i', 'x' * 20000),
+        ('v4', 'x' * last),
+      ];
+      // Braces; per row "vN" (4), ": " (2) and the value's quotes (2);
+      // ", " (2) between rows.
+      const overhead = 2 + 5 * 8 + 4 * 2;
+      const fits = 100000 - overhead - 4 * 20000;
+      check(problem(filling(fits))).isNull();
+      fails(
+        filling(fits + 1),
+        OpenWebUiUserVariablesProblemKind.tooLarge,
+        null,
+      );
+      // A newline goes as two characters, `\n`.
+      fails(
+        [...filling(0).take(4), ('v4', '${'x' * (fits - 1)}\n')],
+        OpenWebUiUserVariablesProblemKind.tooLarge,
+        null,
+      );
+    });
+
+    test('a problem says nothing of the values', () {
+      const secret = 'demo-secret-4f1a';
+      check('${problem([('Bad', secret)])}').not((it) => it.contains(secret));
+      check('${const OpenWebUiUserVariable('a', secret)}')
+          .not((it) => it.contains(secret));
+    });
   });
 }
 
@@ -170,6 +322,9 @@ final class _Server implements HttpClientAdapter {
   final _answers = <String, (int, Object)>{};
   final _lost = <String>{};
   final asked = <String>[];
+
+  /// Each request's body, decoded, by method and path.
+  final sent = <String, Object?>{};
 
   void answer(String method, String path, int status, Object body) {
     _lost.remove('$method $path');
@@ -190,6 +345,10 @@ final class _Server implements HttpClientAdapter {
   ) async {
     final key = '${options.method} ${options.uri.path}';
     asked.add(key);
+    if (requestStream != null) {
+      final bytes = await requestStream.expand((chunk) => chunk).toList();
+      sent[key] = jsonDecode(utf8.decode(bytes));
+    }
     if (_lost.contains(key)) {
       throw DioException.connectionError(
         requestOptions: options,

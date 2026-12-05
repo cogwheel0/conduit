@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:conduit_core/auth/openwebui_account_security.dart';
+import 'package:conduit_core/auth/openwebui_user_variables.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/account_metadata.dart';
 import 'package:conduit_core/persistence/account_scoped_preferences.dart';
@@ -521,7 +522,7 @@ final class ProfileService {
       } on OpenWebUiAccountSecurityException catch (error) {
         _stillIn(session, api);
         if (error.failure != OpenWebUiAccountSecurityFailure.refused) {
-          throw await _apiKeyError(error.failure, api);
+          throw await _accountError(error.failure, api);
         }
         offered = false;
       }
@@ -552,7 +553,7 @@ final class ProfileService {
       key = await api.getApiKey();
     } on OpenWebUiAccountSecurityException catch (error) {
       _stillIn(session, api);
-      throw await _apiKeyError(error.failure, api);
+      throw await _accountError(error.failure, api);
     }
     _stillIn(session, api);
     return ApiKeyValue(
@@ -576,7 +577,7 @@ final class ProfileService {
       try {
         await api.createApiKey();
       } on OpenWebUiAccountSecurityException catch (error) {
-        throw await _apiKeyError(error.failure, api);
+        throw await _accountError(error.failure, api);
       }
       return const OkResult(ok: true);
     });
@@ -592,7 +593,69 @@ final class ProfileService {
       try {
         await api.deleteApiKey();
       } on OpenWebUiAccountSecurityException catch (error) {
-        throw await _apiKeyError(error.failure, api);
+        throw await _accountError(error.failure, api);
+      }
+      return const OkResult(ok: true);
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // User variables (Open WebUI's Settings › Account). The server fills
+  // `{{user.variables.<name>}}` in model system prompts with them, so a value
+  // is never logged, kept here or put in an error: only names, row numbers
+  // and the kind of failure.
+  // ---------------------------------------------------------------------
+
+  /// `profile.variables`: the account's user variables, in the server's
+  /// order.
+  Future<UserVariablesDto> variables() async {
+    final session = _session();
+    final api = _api();
+    final List<OpenWebUiUserVariable> variables;
+    try {
+      variables = await api.getUserVariables();
+    } on OpenWebUiAccountSecurityException catch (error) {
+      _stillIn(session, api);
+      throw await _accountError(error.failure, api);
+    }
+    _stillIn(session, api);
+    return UserVariablesDto(
+      variables: [
+        for (final v in variables)
+          UserVariableDto(name: v.name, value: v.value),
+      ],
+    );
+  }
+
+  /// `profile.variables.update`: the rows as typed, checked as the web
+  /// checks them before anything is sent ([openWebUiUserVariablesPayload]),
+  /// then saved for [UserVariablesEdit.accountId] only. The window reads
+  /// them back.
+  Future<OkResult> updateVariables(UserVariablesEdit edit) {
+    final session = _session();
+    return _oneAtATime(() async {
+      final api = _apiFor(edit.accountId);
+      _stillIn(session, api);
+      final Map<String, String> payload;
+      try {
+        payload = openWebUiUserVariablesPayload([
+          for (final row in edit.variables)
+            OpenWebUiUserVariable(row.name, row.value),
+        ]);
+      } on OpenWebUiUserVariablesProblem catch (problem) {
+        throw RpcError(
+          code: ConduitErrorCodes.invalidParams,
+          args: <String, String>{
+            'reason': problem.kind.name,
+            if (problem.row case final row?) 'row': '$row',
+          },
+          debugMessage: 'user variables: ${problem.kind.name}',
+        );
+      }
+      try {
+        await api.updateUserVariables(payload);
+      } on OpenWebUiAccountSecurityException catch (error) {
+        throw await _accountError(error.failure, api);
       }
       return const OkResult(ok: true);
     });
@@ -602,7 +665,7 @@ final class ProfileService {
   /// permission: the account's own sign-in read is asked once, which takes
   /// the app's ordinary session-expired path when the server really ended
   /// the session.
-  Future<RpcError> _apiKeyError(
+  Future<RpcError> _accountError(
     OpenWebUiAccountSecurityFailure failure,
     ApiService api,
   ) async {
@@ -610,7 +673,7 @@ final class ProfileService {
       case OpenWebUiAccountSecurityFailure.refused:
         return const RpcError(
           code: ConduitErrorCodes.unsupported,
-          debugMessage: 'the server refused the API key request',
+          debugMessage: 'the server refused the request',
         );
       case OpenWebUiAccountSecurityFailure.sessionExpired:
         try {

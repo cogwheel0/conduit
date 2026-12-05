@@ -1,5 +1,6 @@
 //! `--e2e settings`: Settings' phone pages against the local Open WebUI:
-//! Profile (a field changed and put back), Personalization (a memory
+//! Profile (a field changed and put back, a user variable added and taken
+//! away again), Personalization (a memory
 //! added and deleted), Chat (switches and a quick action that persist in
 //! the daemon, message actions reordered and reset), Connection (the
 //! socket's health), Audio, Data Controls behind Advanced (the library
@@ -46,6 +47,23 @@ async fn daemon_settings(cx: &mut AsyncApp) -> Option<AppSettingsDto> {
             .call::<methods::SettingsGet>(&NoParams)
     });
     call.await.ok()
+}
+
+async fn daemon_variables(cx: &mut AsyncApp) -> Option<Vec<(String, String)>> {
+    let call = cx.update(|cx| {
+        cx.global::<AppState>()
+            .connection
+            .read(cx)
+            .rpc()
+            .call::<methods::ProfileVariables>(&NoParams)
+    });
+    let read = call.await.ok()?;
+    Some(
+        read.variables
+            .into_iter()
+            .map(|v| (v.name, v.value))
+            .collect(),
+    )
 }
 
 async fn daemon_profile(cx: &mut AsyncApp) -> Option<ProfileDto> {
@@ -208,6 +226,7 @@ async fn profile(dir: &Path, cx: &mut AsyncApp) -> bool {
             again(dir, "settings-profile-saved", true, cx).await;
         }
     }
+    pass &= variables(dir, cx).await;
     // Choosing Custom shows the field for the user's own words.
     in_settings(cx, |v, window, cx| {
         v.choose("profile-gender", "custom", window, cx)
@@ -229,6 +248,91 @@ async fn profile(dir: &Path, cx: &mut AsyncApp) -> bool {
     in_settings(cx, |v, window, cx| {
         v.choose("profile-gender", &back, window, cx)
     });
+    pass
+}
+
+/// A user variable (several lines) added and saved with Save Profile, read
+/// back from the server; then taken away again.
+async fn variables(dir: &Path, cx: &mut AsyncApp) -> bool {
+    let rows = |cx: &mut AsyncApp| {
+        in_settings(cx, |v, _, cx| {
+            v.profile.as_ref().and_then(|p| {
+                let p = p.read(cx);
+                (!p.busy && !p.variables.busy)
+                    .then(|| p.variables.kept.clone())
+                    .flatten()
+            })
+        })
+        .flatten()
+    };
+    let loaded = wait_until(cx, Duration::from_secs(20), |cx| {
+        settings_view(cx).is_some_and(|(_, v)| {
+            v.read(cx)
+                .profile
+                .as_ref()
+                .is_some_and(|p| p.read(cx).variables.kept.is_some())
+        })
+    })
+    .await;
+    let mut pass = ok("the user variables loaded", loaded);
+    let before = rows(cx).unwrap_or_default();
+    let added = (
+        "trail_name".to_string(),
+        "Ridge loop\nNorth side".to_string(),
+    );
+    in_settings(cx, |v, window, cx| {
+        if let Some(p) = v.profile.clone() {
+            p.update(cx, |p, cx| {
+                p.add_variable(window, cx);
+                if let Some(row) = p.variables.rows.last() {
+                    row.name
+                        .update(cx, |i, cx| i.set_value(added.0.clone(), window, cx));
+                    row.value
+                        .update(cx, |i, cx| i.set_value(added.1.clone(), window, cx));
+                }
+                p.save(window, cx);
+            });
+        }
+    });
+    let mut wanted = before.clone();
+    wanted.push(added.clone());
+    for (label, rows_now) in [("added", wanted), ("taken away", before.clone())] {
+        if label == "taken away" {
+            in_settings(cx, |v, window, cx| {
+                if let Some(p) = v.profile.clone() {
+                    p.update(cx, |p, cx| {
+                        if let Some(i) = p
+                            .variables
+                            .kept
+                            .as_ref()
+                            .and_then(|k| k.iter().position(|(name, _)| *name == added.0))
+                        {
+                            p.remove_variable(i, cx);
+                        }
+                        p.save(window, cx);
+                    });
+                }
+            });
+        }
+        let wait_for = rows_now.clone();
+        let shown = wait_until(cx, Duration::from_secs(20), move |cx| {
+            settings_view(cx).is_some_and(|(_, v)| {
+                v.read(cx).profile.as_ref().is_some_and(|p| {
+                    let p = p.read(cx);
+                    !p.busy && !p.variables.busy && p.variables.kept.as_ref() == Some(&wait_for)
+                })
+            })
+        })
+        .await;
+        let stored = daemon_variables(cx).await;
+        pass &= ok(
+            &format!("a user variable {label}, read back from the server"),
+            shown && stored.as_ref() == Some(&rows_now),
+        );
+        if label == "added" {
+            again(dir, "settings-profile-variables", true, cx).await;
+        }
+    }
     pass
 }
 

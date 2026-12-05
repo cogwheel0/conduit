@@ -52,7 +52,7 @@ pub enum ProfileNote {
 }
 
 pub struct ProfilePane {
-    stores: Stores,
+    pub(super) stores: Stores,
     pub profile: Option<ProfileDto>,
     pub load_failed: bool,
     pub name: Entity<InputState>,
@@ -77,6 +77,8 @@ pub struct ProfilePane {
     /// held when the tab is left
     /// ([`Self::forget_security`]).
     pub security: Option<Entity<super::account_security::AccountSecurityPane>>,
+    /// The account's user variables, saved with the details.
+    pub variables: super::user_variables::UserVariables,
 }
 
 impl ProfilePane {
@@ -147,12 +149,14 @@ impl ProfilePane {
             status_note: None,
             photo: None,
             security: None,
+            variables: Default::default(),
         };
         this.refresh(window, cx);
+        this.refresh_variables(window, cx);
         this
     }
 
-    fn rpc(&self, cx: &App) -> crate::stores::rpc::Rpc {
+    pub(super) fn rpc(&self, cx: &App) -> crate::stores::rpc::Rpc {
         self.stores.connection.read(cx).rpc()
     }
 
@@ -427,8 +431,7 @@ impl ProfilePane {
             date_of_birth: (!birth.is_empty()).then_some(birth),
             clear,
         };
-        let call = self.rpc(cx).call::<methods::ProfileUpdate>(&edit);
-        self.run(call, Target::Details, window, cx);
+        self.save_with_variables(edit, window, cx);
     }
 
     /// Choose Photo…: the system's picker, then `profile.setImage`.
@@ -486,7 +489,7 @@ impl ProfilePane {
         self.run(call, Target::Photo, window, cx);
     }
 
-    fn run(
+    pub(super) fn run(
         &mut self,
         call: impl std::future::Future<Output = Result<ProfileDto, conduit_daemon::RpcError>>
         + Send
@@ -815,6 +818,7 @@ impl ProfilePane {
             )
             .into_any_element(),
         );
+        let variables = self.variables_block(l10n, window, cx);
         let view = cx.entity().downgrade();
         let save = Button::new("profile-save", l10n.save_profile())
             .primary()
@@ -844,6 +848,7 @@ impl ProfilePane {
                     .child(SharedString::from(l10n.profile_details())),
             )
             .child(form_group(rows, cx))
+            .child(form_group(vec![variables], cx))
             .children(note)
             .child(controls::buttons(vec![save.into_any_element()]))
             .into_any_element()
@@ -985,7 +990,7 @@ impl ProfilePane {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Target {
+pub(super) enum Target {
     Details,
     Photo,
 }

@@ -176,3 +176,64 @@ abstract class ApiKeyValue with _$ApiKeyValue {
   @override
   String toString() => 'ApiKeyValue(<redacted>)';
 }
+
+/// One of the Open WebUI account's user variables: a name, and the value
+/// Open WebUI puts in a model's system prompt for
+/// `{{user.variables.<name>}}`. A value can be private, so [toString] leaves
+/// it out.
+@freezed
+abstract class UserVariableDto with _$UserVariableDto {
+  const UserVariableDto._();
+
+  const factory UserVariableDto({
+    required String name,
+    @Default('') String value,
+  }) = _UserVariableDto;
+
+  factory UserVariableDto.fromJson(Map<String, dynamic> json) =>
+      _$UserVariableDtoFromJson(json);
+
+  @override
+  String toString() => 'UserVariableDto($name, <redacted>)';
+}
+
+/// Reply to `profile.variables`: the account's user variables, in the
+/// server's order.
+@freezed
+abstract class UserVariablesDto with _$UserVariablesDto {
+  const UserVariablesDto._();
+
+  const factory UserVariablesDto({
+    @Default(<UserVariableDto>[]) List<UserVariableDto> variables,
+  }) = _UserVariablesDto;
+
+  factory UserVariablesDto.fromJson(Map<String, dynamic> json) =>
+      _$UserVariablesDtoFromJson(json);
+
+  @override
+  String toString() => 'UserVariablesDto(${variables.length} variables)';
+}
+
+/// Params for `profile.variables.update`: every row of the form, in order,
+/// for the account [accountId] (refused, `auth.sessionExpired`, with
+/// nothing sent, unless it is the one in use). Rows are checked as Open
+/// WebUI's web app checks them before anything is sent: a row with neither
+/// a name nor a value is left out; the first row at fault is refused with
+/// `invalidParams` and `args` `row` (its index) and `reason` (`name`,
+/// `duplicate` or `tooLong`), or `reason` `tooLarge` for the whole set.
+@freezed
+abstract class UserVariablesEdit with _$UserVariablesEdit {
+  const UserVariablesEdit._();
+
+  const factory UserVariablesEdit({
+    required String accountId,
+    @Default(<UserVariableDto>[]) List<UserVariableDto> variables,
+  }) = _UserVariablesEdit;
+
+  factory UserVariablesEdit.fromJson(Map<String, dynamic> json) =>
+      _$UserVariablesEditFromJson(json);
+
+  @override
+  String toString() =>
+      'UserVariablesEdit($accountId, ${variables.length} variables)';
+}

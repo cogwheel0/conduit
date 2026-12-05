@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.97.0";
+pub const PROTOCOL_VERSION: &str = "1.99.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -12228,6 +12228,42 @@ pub struct ApiKeyValue {
     pub key: String,
 }
 
+/// One of the Open WebUI account's user variables: a name, and the value
+/// Open WebUI puts in a model's system prompt for
+/// `{{user.variables.<name>}}`. A value can be private, so `toString` leaves
+/// it out.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserVariableDto {
+    pub name: String,
+    #[serde(default)]
+    pub value: String,
+}
+
+/// Reply to `profile.variables`: the account's user variables, in the
+/// server's order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct UserVariablesDto {
+    #[serde(default)]
+    pub variables: Vec<UserVariableDto>,
+}
+
+/// Params for `profile.variables.update`: every row of the form, in order,
+/// for the account `accountId` (refused, `auth.sessionExpired`, with
+/// nothing sent, unless it is the one in use). Rows are checked as Open
+/// WebUI's web app checks them before anything is sent: a row with neither
+/// a name nor a value is left out; the first row at fault is refused with
+/// `invalidParams` and `args` `row` (its index) and `reason` (`name`,
+/// `duplicate` or `tooLong`), or `reason` `tooLarge` for the whole set.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserVariablesEdit {
+    pub account_id: String,
+    #[serde(default)]
+    pub variables: Vec<UserVariableDto>,
+}
+
 /// A saved prompt, as the `/` menu lists it.
 ///
 /// Without its content: the menu shows what a prompt is called, and the
@@ -17621,6 +17657,31 @@ pub mod methods {
         type Result = super::OkResult;
     }
 
+    /// The account's user variables (`UserVariablesDto`).
+    ///
+    /// `profile.variables`: no params -> UserVariablesDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileVariables;
+
+    impl RpcMethod for ProfileVariables {
+        const NAME: &'static str = "profile.variables";
+        type Params = NoParams;
+        type Result = super::UserVariablesDto;
+    }
+
+    /// Replaces the account's user variables with the rows given
+    /// (`UserVariablesEdit`). The window reads them back.
+    ///
+    /// `profile.variables.update`: UserVariablesEdit -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileVariablesUpdate;
+
+    impl RpcMethod for ProfileVariablesUpdate {
+        const NAME: &'static str = "profile.variables.update";
+        type Params = super::UserVariablesEdit;
+        type Result = super::OkResult;
+    }
+
     /// `memories.list`: no params -> MemoryList.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct MemoriesList;
@@ -22670,6 +22731,16 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("OkResult"),
     },
     MethodSpec {
+        name: "profile.variables",
+        params: None,
+        result: Some("UserVariablesDto"),
+    },
+    MethodSpec {
+        name: "profile.variables.update",
+        params: Some("UserVariablesEdit"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
         name: "memories.list",
         params: None,
         result: Some("MemoryList"),
@@ -26199,6 +26270,9 @@ pub mod conformance {
         "UiResponse",
         "UiSettled",
         "UploadedFile",
+        "UserVariableDto",
+        "UserVariablesDto",
+        "UserVariablesEdit",
         "ValveEdit",
         "ValveField",
         "ValveTarget",
@@ -26935,6 +27009,9 @@ pub mod conformance {
             "UiResponse" => roundtrip::<super::UiResponse>(json),
             "UiSettled" => roundtrip::<super::UiSettled>(json),
             "UploadedFile" => roundtrip::<super::UploadedFile>(json),
+            "UserVariableDto" => roundtrip::<super::UserVariableDto>(json),
+            "UserVariablesDto" => roundtrip::<super::UserVariablesDto>(json),
+            "UserVariablesEdit" => roundtrip::<super::UserVariablesEdit>(json),
             "ValveEdit" => roundtrip::<super::ValveEdit>(json),
             "ValveField" => roundtrip::<super::ValveField>(json),
             "ValveTarget" => roundtrip::<super::ValveTarget>(json),
