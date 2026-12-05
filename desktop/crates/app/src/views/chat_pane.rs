@@ -890,6 +890,19 @@ impl ChatPane {
         self.toast(NoticeLevel::Success, text, cx);
     }
 
+    /// Open Thread: a sub-agent's chat, or the one a message came from,
+    /// opens here, with Back to this one. It joins no list: the server
+    /// keeps a sub-agent's chat out of them, and it is not stored here.
+    pub fn open_thread(&mut self, chat_id: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.stores
+            .navigation
+            .update(cx, |n, cx| n.open(chat_id, cx));
+        // The link that was clicked goes with the chat it was in: focus
+        // stays in this pane, so Back and the window's other commands still
+        // reach it.
+        window.focus(&self.dock_focus, cx);
+    }
+
     /// "Copied", after a copy action.
     pub fn notify_copied(&mut self, cx: &mut Context<Self>) {
         let text = cx.l10n().desktop_copied();
@@ -4343,7 +4356,7 @@ impl Render for ChatPane {
         let l10n = cx.l10n().clone();
         let t = cx.conduit().clone();
         let r = t.roles;
-        let (title, temporary, missing, read_only, hermes) = match &self.chat {
+        let (title, temporary, missing, read_only, hermes, internal) = match &self.chat {
             Some(chat) => {
                 let s = chat.store.read(cx);
                 (
@@ -4355,6 +4368,7 @@ impl Render for ChatPane {
                     s.missing,
                     s.read_only(),
                     s.hermes().cloned(),
+                    s.internal(),
                 )
             }
             None => (
@@ -4363,6 +4377,7 @@ impl Render for ChatPane {
                 false,
                 false,
                 None,
+                false,
             ),
         };
         let hermes_read_only = hermes.as_ref().is_some_and(|h| h.read_only);
@@ -4731,17 +4746,22 @@ impl Render for ChatPane {
                     } else if let Some(shared) = shared_link.as_ref() {
                         self.shared_link_notice(shared, &t, cx)
                     } else if read_only {
+                        let notice = if internal {
+                            l10n.desktop_sub_agent_chat_read_only()
+                        } else {
+                            l10n.read_only_shared_chat()
+                        };
                         div()
                             .id("read-only-notice")
                             .role(Role::Status)
-                            .aria_label(SharedString::from(l10n.read_only_shared_chat()))
+                            .aria_label(SharedString::from(notice.clone()))
                             .w_full()
                             .py(px(10.))
                             .flex()
                             .justify_center()
                             .text_size(px(t.metrics.small))
                             .text_color(r.text_subtle)
-                            .child(SharedString::from(l10n.read_only_shared_chat()))
+                            .child(SharedString::from(notice))
                             .into_any_element()
                     } else {
                         call_strip

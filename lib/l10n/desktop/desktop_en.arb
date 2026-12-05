@@ -7538,5 +7538,17 @@
   "desktopCompactingContext": "Compacting context…",
   "@desktopCompactingContext": {"description": "Line inside an answer of an Open WebUI chat while the server compacts the conversation (replaces its older messages with a summary) before the model goes on. Shown with a spinner until it is done."},
   "desktopContextCompactionFailed": "Context compaction failed",
-  "@desktopContextCompactionFailed": {"description": "Line inside an answer of an Open WebUI chat when the server tried to compact the conversation (replace its older messages with a summary) and could not; the model went on with the whole conversation."}
+  "@desktopContextCompactionFailed": {"description": "Line inside an answer of an Open WebUI chat when the server tried to compact the conversation (replace its older messages with a summary) and could not; the model went on with the whole conversation."},
+  "desktopSubAgentFinished": "Sub-agent finished",
+  "@desktopSubAgentFinished": {"description": "A line in a chat: a background sub-agent's report that its run finished, followed by its title (Open WebUI)."},
+  "desktopSubAgentStopped": "Sub-agent stopped",
+  "@desktopSubAgentStopped": {"description": "A line in a chat: a background sub-agent's report that its run was stopped before it finished, followed by its title (Open WebUI)."},
+  "desktopSubAgentFailed": "Sub-agent failed",
+  "@desktopSubAgentFailed": {"description": "A line in a chat: a background sub-agent's report that its run failed, followed by its title (Open WebUI)."},
+  "desktopTimer": "Timer",
+  "@desktopTimer": {"description": "A line in a chat: a timer the model set has fired, followed by the prompt it was set with (Open WebUI)."},
+  "desktopOpenThread": "Open Thread",
+  "@desktopOpenThread": {"description": "Button under a sub-agent's report or a message from another chat: opens that sub-agent's chat, or the chat the message came from."},
+  "desktopSubAgentChatReadOnly": "This is a sub-agent’s chat. It opens read-only here.",
+  "@desktopSubAgentChatReadOnly": {"description": "Shown in place of the message box in a sub-agent's chat, opened with Open Thread from its report: the chat can be read but not continued in this app."}
 }

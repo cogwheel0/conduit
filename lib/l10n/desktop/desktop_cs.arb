@@ -2197,5 +2197,11 @@
   "desktopContextCompacted": "Kontext zhuštěn",
   "desktopSubAgent": "Podagent",
   "desktopCompactingContext": "Zhušťuji kontext…",
-  "desktopContextCompactionFailed": "Zhuštění kontextu se nezdařilo"
+  "desktopContextCompactionFailed": "Zhuštění kontextu se nezdařilo",
+  "desktopSubAgentFinished": "Podagent dokončil",
+  "desktopSubAgentStopped": "Podagent zastaven",
+  "desktopSubAgentFailed": "Podagent selhal",
+  "desktopTimer": "Časovač",
+  "desktopOpenThread": "Otevřít vlákno",
+  "desktopSubAgentChatReadOnly": "Toto je chat podagenta. Zde se otevírá jen pro čtení."
 }

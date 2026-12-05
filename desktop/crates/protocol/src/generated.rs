@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.98.0";
+pub const PROTOCOL_VERSION: &str = "1.100.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -4428,6 +4428,14 @@ pub struct ChatMessageDto {
     /// text written by the model; null where the chat was not compacted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_summary: Option<String>,
+    /// Set on a message Open WebUI's server wrote into the chat itself (a
+    /// background sub-agent's report, a timer that fired, a message another
+    /// chat sent): what hosts draw in place of the user's bubble, one row
+    /// each, at the top of the reply under it (the message whose `parentId`
+    /// is this one), or where the bubble was while it has none. Hosts offer
+    /// no action on such a message. Empty for every other message.
+    #[serde(default)]
+    pub server_rows: Vec<ServerWrittenRowDto>,
 }
 
 /// One model's column of a Compare Models answer.
@@ -4591,6 +4599,10 @@ pub struct ChatDetail {
     /// before it is ever listed).
     #[serde(default)]
     pub read_only: bool,
+    /// A chat Open WebUI's server wrote for itself (a sub-agent's, opened
+    /// from its report with Open Thread): in no list, and read-only here.
+    #[serde(default)]
+    pub internal: bool,
     /// What this chat offers, as the core decides it for a phone.
     #[serde(default)]
     pub abilities: ChatAbilities,
@@ -4791,6 +4803,70 @@ pub struct ChatTreeNode {
     pub timestamp_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// A message Open WebUI's server wrote (`ChatMessageDto.serverRows`):
+    /// hosts name it by its rows, not as the user's.
+    #[serde(default)]
+    pub server_rows: Vec<ServerWrittenRowDto>,
+}
+
+/// What kind of message Open WebUI's server wrote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ServerWrittenKind {
+    /// A background sub-agent's report.
+    #[serde(rename = "subagent")]
+    Subagent,
+    /// A timer that fired: its prompt.
+    #[serde(rename = "timer")]
+    Timer,
+    /// A message another chat sent.
+    #[serde(rename = "message")]
+    Message,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// How a sub-agent's run ended, by its report: hosts say "Sub-agent
+/// finished", "Sub-agent stopped" or "Sub-agent failed".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SubAgentOutcome {
+    #[serde(rename = "finished")]
+    Finished,
+    #[serde(rename = "stopped")]
+    Stopped,
+    #[serde(rename = "failed")]
+    Failed,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// One row of a message Open WebUI's server wrote: one report, timer or
+/// message (a message the server merged from several holds a row each).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerWrittenRowDto {
+    pub kind: ServerWrittenKind,
+    /// `subagent`: how its run ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<SubAgentOutcome>,
+    /// `subagent`: its title, else its task. `message`: the title of the
+    /// chat it came from. Empty for a timer. Plain text.
+    #[serde(default)]
+    pub title: String,
+    /// `subagent`: how long it ran, as the report writes it (`12.3s`).
+    #[serde(default)]
+    pub duration: String,
+    /// What opens under the row: `subagent`, `message`: markdown, drawn
+    /// without HTML or embeds; `timer`: its prompt, plain text.
+    #[serde(default)]
+    pub body: String,
+    /// The chat Open Thread opens (`subagent`: its own; `message`: the one
+    /// it came from); empty when there is none.
+    #[serde(default)]
+    pub chat_id: String,
 }
 
 /// Reply to `chats.tree`: every message, on every branch.
@@ -26156,6 +26232,7 @@ pub mod conformance {
         "ServerRef",
         "ServerStatus",
         "ServerSummary",
+        "ServerWrittenRowDto",
         "ServersChanged",
         "SetChatFlag",
         "SetFastTier",
@@ -26892,6 +26969,7 @@ pub mod conformance {
             "ServerRef" => roundtrip::<super::ServerRef>(json),
             "ServerStatus" => roundtrip::<super::ServerStatus>(json),
             "ServerSummary" => roundtrip::<super::ServerSummary>(json),
+            "ServerWrittenRowDto" => roundtrip::<super::ServerWrittenRowDto>(json),
             "ServersChanged" => roundtrip::<super::ServersChanged>(json),
             "SetChatFlag" => roundtrip::<super::SetChatFlag>(json),
             "SetFastTier" => roundtrip::<super::SetFastTier>(json),

@@ -26,6 +26,7 @@
     "messages": [],
     "systemPrompt": "Answer briefly.",
     "readOnly": false,
+    "internal": false,
     "abilities": {
       "fork": false,
       "openWebUi": false,

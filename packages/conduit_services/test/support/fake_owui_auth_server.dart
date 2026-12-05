@@ -1328,16 +1328,18 @@ final class FakeOwuiChats {
       await holdChatLists?.future;
       return json(<Object>[
         for (final row in stored.values.toList().reversed)
-          <String, dynamic>{
-            'id': row['id'],
-            'title': row['title'],
-            'updated_at': row['updated_at'],
-            'created_at': row['created_at'],
-            'last_read_at': null,
-            'active': _running.containsValue(row['id']),
-            'pending_approval': false,
-            'archived': false,
-          },
+          // A chat the server wrote for itself (a sub-agent's) is in no list.
+          if ((row['meta'] as Map?)?['internal'] != true)
+            <String, dynamic>{
+              'id': row['id'],
+              'title': row['title'],
+              'updated_at': row['updated_at'],
+              'created_at': row['created_at'],
+              'last_read_at': null,
+              'active': _running.containsValue(row['id']),
+              'pending_approval': false,
+              'archived': false,
+            },
       ]);
     }
     // The pinned list leaves archived chats out; neither list is paged here.

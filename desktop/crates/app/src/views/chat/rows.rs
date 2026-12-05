@@ -74,6 +74,20 @@ impl RowSink {
         }
     }
 
+    /// Open Thread: chat `chat_id` opens in this window, with Back to this
+    /// one. Only the main window's pane opens another chat.
+    pub fn open_thread(&self) -> Option<super::server_rows::OpenThread> {
+        let Self::Pane(pane) = self else {
+            return None;
+        };
+        let pane = pane.clone();
+        Some(Rc::new(
+            move |chat_id: String, window: &mut Window, cx: &mut App| {
+                let _ = pane.update(cx, |p, cx| p.open_thread(chat_id, window, cx));
+            },
+        ))
+    }
+
     /// Sends `text` as the next message (a follow-up question).
     pub fn send(&self, text: String, window: &mut Window, cx: &mut App) {
         match self {
@@ -174,6 +188,9 @@ pub struct RowFlags {
     pub interface: conduit_protocol::InterfaceSettingsDto,
     /// The account has notes (`ComposerOptions.notes`): Save as Note.
     pub notes: bool,
+    /// Open Thread opens a sub-agent's chat, or the one a message came
+    /// from (not in a read-only chat, as a shared one or a sub-agent's).
+    pub open_thread: bool,
 }
 
 impl RowFlags {
@@ -745,6 +762,8 @@ pub struct AssistantRow {
     /// The field the answer is edited in, while it is ([`RowItem::editing`]).
     answer_editor: Option<Entity<TextareaState>>,
     _answer_editor: Option<Subscription>,
+    /// The rows of the message the server wrote that this answers.
+    server: super::server_rows::ServerRowsState,
 }
 
 /// One column of a Compare Models answer.
@@ -828,7 +847,43 @@ impl AssistantRow {
             selection_now: None,
             answer_editor: None,
             _answer_editor: None,
+            server: Default::default(),
         }
+    }
+
+    /// The rows of the message the server wrote that this row draws (see
+    /// [`RowItem::server_rows`]).
+    fn server_rows(
+        &mut self,
+        key: &str,
+        item: &RowItem,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if item.server_rows.is_empty() {
+            return None;
+        }
+        let this = cx.entity().downgrade();
+        let on_toggle = Rc::new(move |index: usize, _: &mut Window, cx: &mut App| {
+            let _ = this.update(cx, |row, cx| {
+                row.server.toggle(index);
+                cx.notify();
+            });
+        });
+        let open_thread = self
+            .flags
+            .open_thread
+            .then(|| self.host.pane.open_thread())
+            .flatten();
+        Some(super::server_rows::draw(
+            key,
+            &item.server_rows,
+            &mut self.server,
+            on_toggle,
+            open_thread,
+            window,
+            cx,
+        ))
     }
 
     /// The field Edit opens, made the first time the row draws it editing
@@ -2555,6 +2610,7 @@ impl Render for AssistantRow {
             .row_focus
             .get_or_insert_with(|| cx.focus_handle())
             .clone();
+        let server_rows = self.server_rows(&key, &item, window, cx);
         let summary = item.context_summary.as_deref().map(|summary| {
             let this = cx.entity().downgrade();
             super::compaction::label(
@@ -2661,6 +2717,7 @@ impl Render for AssistantRow {
                         )
                     }),
             )
+            .children(server_rows)
             .children(summary)
             .child(
                 div()
@@ -2813,6 +2870,9 @@ pub struct UserRow {
     markdown: Option<(String, Entity<TextViewState>)>,
     /// The compaction summary on this message is open.
     summary_open: bool,
+    /// The rows drawn in place of the bubble, for a message the server
+    /// wrote with no reply of its own yet.
+    server: super::server_rows::ServerRowsState,
 }
 
 impl UserRow {
@@ -2829,7 +2889,43 @@ impl UserRow {
             find: vec![],
             markdown: None,
             summary_open: false,
+            server: Default::default(),
         }
+    }
+
+    /// The rows of the message the server wrote that this row draws (see
+    /// [`RowItem::server_rows`]).
+    fn server_rows(
+        &mut self,
+        key: &str,
+        item: &RowItem,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if item.server_rows.is_empty() {
+            return None;
+        }
+        let this = cx.entity().downgrade();
+        let on_toggle = Rc::new(move |index: usize, _: &mut Window, cx: &mut App| {
+            let _ = this.update(cx, |row, cx| {
+                row.server.toggle(index);
+                cx.notify();
+            });
+        });
+        let open_thread = self
+            .flags
+            .open_thread
+            .then(|| self.host.pane.open_thread())
+            .flatten();
+        Some(super::server_rows::draw(
+            key,
+            &item.server_rows,
+            &mut self.server,
+            on_toggle,
+            open_thread,
+            window,
+            cx,
+        ))
     }
 
     /// The text's Markdown view, made again when the text changed.
@@ -2857,6 +2953,10 @@ impl UserRow {
     /// The question's text, as the bubble shows it (mentions by name), so
     /// Find's ranges fall on what is drawn.
     pub fn item_text(&self) -> String {
+        // A message the server wrote draws its rows, not its text.
+        if !self.item.server_rows.is_empty() {
+            return String::new();
+        }
         shown_mentions(&self.item.text)
     }
 
@@ -2887,7 +2987,7 @@ impl UserRow {
     /// Edit in place: the bubble becomes a field with Cancel and Send. A
     /// field already open keeps its words, and the cursor goes back to it.
     pub fn start_editing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.flags.can_edit() || !self.item.stored {
+        if !self.flags.can_edit() || !self.item.stored || !self.item.server_rows.is_empty() {
             return;
         }
         if let Some(editor) = &self.editor {
@@ -3009,6 +3109,30 @@ impl Render for UserRow {
         let m = t.metrics;
         let item = self.item.clone();
         let key = item.key.clone();
+        // A message the server wrote, with no reply yet: its rows in place
+        // of the bubble, with no actions (as on the web).
+        if let Some(rows) = self.server_rows(&key, &item, window, cx) {
+            let row_focus = self
+                .row_focus
+                .get_or_insert_with(|| cx.focus_handle())
+                .clone();
+            let label = item
+                .server_rows
+                .iter()
+                .map(|row| super::server_rows::line_text(row, &l10n))
+                .collect::<Vec<_>>()
+                .join(". ");
+            return div()
+                .id(ElementId::Name(format!("message-{key}").into()))
+                .track_focus(&row_focus)
+                .role(Role::Article)
+                .aria_label(SharedString::from(label))
+                .w_full()
+                .flex()
+                .flex_col()
+                .items_start()
+                .child(rows);
+        }
         let interface = self.flags.interface.clone();
         let you = your_name(&interface, &l10n, cx);
         let rtl = reads_right_to_left(interface.chat_direction, &item.text);
@@ -3130,7 +3254,9 @@ impl Render for UserRow {
         // Copy and Edit show beside the bubble, at its leading edge, on
         // hover (and while Tab has one): they take no height, so a question
         // sits as close over its answer whether or not they show.
+        let actions_selector = format!("question-actions-{key}");
         let actions = div()
+            .debug_selector(move || actions_selector)
             // Shown on hover, and while Tab has one of its buttons.
             .track_focus(&actions_focus)
             .on_mouse_down(gpui_kit::MouseButton::Left, |_, window, _| {
@@ -3794,6 +3920,7 @@ mod activity_tests {
 
     fn answer(blocks: Vec<conduit_protocol::MessageBlockDto>, text: &str) -> RowItem {
         RowItem {
+            server_rows: vec![],
             context_summary: None,
             usage: None,
             merged: None,

@@ -174,11 +174,13 @@ fn chat_value() -> Value {
                 },
                 queued: None,
                 held: false,
+                server_rows: vec![],
             }
         })
         .collect();
     serde_json::to_value(ChatResult {
         chat: Some(ChatDetail {
+            internal: false,
             hermes: None,
             shared_link: None,
             abilities: Default::default(),

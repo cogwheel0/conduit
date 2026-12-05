@@ -33,6 +33,17 @@ void main() {
     );
   });
 
+  test('a chat Open WebUI keeps out of its lists (a sub-agent\'s) is, the '
+      'account\'s own too', () {
+    expect(
+      chatSummaryOf(
+        chat(owner: 'user-a').copyWith(internal: true),
+        currentUserId: 'user-a',
+      ).readOnly,
+      isTrue,
+    );
+  });
+
   test('a chat with no owner on record is not (direct, Hermes, older '
       'rows)', () {
     expect(chatSummaryOf(chat(), currentUserId: 'user-a').readOnly, isFalse);

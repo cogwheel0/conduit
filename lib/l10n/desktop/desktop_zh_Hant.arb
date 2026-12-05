@@ -2197,5 +2197,11 @@
   "desktopContextCompacted": "上下文已壓縮",
   "desktopSubAgent": "子代理",
   "desktopCompactingContext": "正在壓縮上下文…",
-  "desktopContextCompactionFailed": "壓縮上下文失敗"
+  "desktopContextCompactionFailed": "壓縮上下文失敗",
+  "desktopSubAgentFinished": "子代理已完成",
+  "desktopSubAgentStopped": "子代理已停止",
+  "desktopSubAgentFailed": "子代理失敗",
+  "desktopTimer": "計時器",
+  "desktopOpenThread": "開啟對話串",
+  "desktopSubAgentChatReadOnly": "這是子代理的聊天。在此以唯讀方式開啟。"
 }

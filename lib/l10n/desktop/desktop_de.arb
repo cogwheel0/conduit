@@ -2197,5 +2197,11 @@
   "desktopContextCompacted": "Kontext komprimiert",
   "desktopSubAgent": "Sub-Agent",
   "desktopCompactingContext": "Kontext wird komprimiert…",
-  "desktopContextCompactionFailed": "Komprimierung des Kontexts fehlgeschlagen"
+  "desktopContextCompactionFailed": "Komprimierung des Kontexts fehlgeschlagen",
+  "desktopSubAgentFinished": "Sub-Agent fertig",
+  "desktopSubAgentStopped": "Sub-Agent gestoppt",
+  "desktopSubAgentFailed": "Sub-Agent fehlgeschlagen",
+  "desktopTimer": "Timer",
+  "desktopOpenThread": "Thread öffnen",
+  "desktopSubAgentChatReadOnly": "Dies ist der Chat eines Sub-Agents. Er wird hier schreibgeschützt geöffnet."
 }

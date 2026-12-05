@@ -24,6 +24,7 @@
   },
   "messages": [],
   "readOnly": true,
+  "internal": false,
   "abilities": {
     "fork": false,
     "openWebUi": false,

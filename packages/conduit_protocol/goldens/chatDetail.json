@@ -38,10 +38,12 @@
       "comparison": [],
       "mergeableIds": [],
       "siblingIds": [],
-      "held": false
+      "held": false,
+      "serverRows": []
     }
   ],
   "readOnly": true,
+  "internal": true,
   "abilities": {
     "fork": false,
     "openWebUi": false,

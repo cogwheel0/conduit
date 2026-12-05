@@ -2197,5 +2197,11 @@
   "desktopContextCompacted": "컨텍스트 압축됨",
   "desktopSubAgent": "하위 에이전트",
   "desktopCompactingContext": "컨텍스트 압축 중…",
-  "desktopContextCompactionFailed": "컨텍스트 압축 실패"
+  "desktopContextCompactionFailed": "컨텍스트 압축 실패",
+  "desktopSubAgentFinished": "하위 에이전트 완료",
+  "desktopSubAgentStopped": "하위 에이전트 중지됨",
+  "desktopSubAgentFailed": "하위 에이전트 실패",
+  "desktopTimer": "타이머",
+  "desktopOpenThread": "스레드 열기",
+  "desktopSubAgentChatReadOnly": "하위 에이전트의 채팅입니다. 여기서는 읽기 전용으로 열립니다."
 }

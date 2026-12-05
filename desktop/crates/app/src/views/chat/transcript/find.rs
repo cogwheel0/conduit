@@ -489,6 +489,7 @@ mod tests {
             },
             queued: None,
             held: false,
+            server_rows: vec![],
         }
     }
 
@@ -513,6 +514,7 @@ mod tests {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::ChatsGet>(ChatResult {
             chat: Some(ChatDetail {
+                internal: false,
                 shared_link: None,
                 hermes: None,
                 abilities: Default::default(),

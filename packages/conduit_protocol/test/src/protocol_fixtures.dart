@@ -3113,6 +3113,33 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     hasMore: true,
     archivedCount: 12,
   ),
+  'chatMessageServerWritten': const ChatMessageDto(
+    id: 'msg-s1',
+    role: 'user',
+    content: '[ASYNC SUBAGENT COMPLETE - deleg_ab12cd34]',
+    timestampMs: 1758412800000,
+    parentId: 'msg-a1',
+    serverRows: <ServerWrittenRowDto>[
+      ServerWrittenRowDto(
+        kind: ServerWrittenKind.subagent,
+        outcome: SubAgentOutcome.finished,
+        title: 'Count markers',
+        duration: '12.3s',
+        body: 'There are 12 markers.',
+        chatId: 'chat-sub',
+      ),
+      ServerWrittenRowDto(
+        kind: ServerWrittenKind.timer,
+        body: 'Check the tide gauge.',
+      ),
+    ],
+  ),
+  'serverWrittenRowDto': const ServerWrittenRowDto(
+    kind: ServerWrittenKind.message,
+    title: 'Tide planning',
+    body: 'The ferry leaves at nine.',
+    chatId: 'chat-7',
+  ),
   'chatMessage': const ChatMessageDto(
     id: 'msg-1',
     role: 'assistant',
@@ -3155,6 +3182,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       readOnly: true,
     ),
     readOnly: true,
+    internal: true,
     messages: <ChatMessageDto>[
       ChatMessageDto(
         id: 'msg-1',
@@ -6171,6 +6199,8 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'chatSummaryUnread': ChatSummary.fromJson,
       'comparisonSlotDto': ComparisonSlotDto.fromJson,
       'chatMessageCompared': ChatMessageDto.fromJson,
+      'chatMessageServerWritten': ChatMessageDto.fromJson,
+      'serverWrittenRowDto': ServerWrittenRowDto.fromJson,
       'chatMessageVersionFailed': ChatMessageVersionDto.fromJson,
       'chatAbilities': ChatAbilities.fromJson,
       'chatAbilitiesHermes': ChatAbilities.fromJson,

@@ -2197,5 +2197,11 @@
   "desktopContextCompacted": "Kontekst skompaktowany",
   "desktopSubAgent": "Podagent",
   "desktopCompactingContext": "Kompaktowanie kontekstu…",
-  "desktopContextCompactionFailed": "Nie udało się skompaktować kontekstu"
+  "desktopContextCompactionFailed": "Nie udało się skompaktować kontekstu",
+  "desktopSubAgentFinished": "Podagent zakończył",
+  "desktopSubAgentStopped": "Podagent zatrzymany",
+  "desktopSubAgentFailed": "Podagent nie powiódł się",
+  "desktopTimer": "Minutnik",
+  "desktopOpenThread": "Otwórz wątek",
+  "desktopSubAgentChatReadOnly": "To czat podagenta. Tutaj otwiera się tylko do odczytu."
 }

@@ -5,6 +5,9 @@ import 'package:collection/collection.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart';
 import 'package:conduit_core/features/chat/utils/openwebui_tasks.dart';
 import 'package:conduit_core/features/chat/views/chat_status_display.dart';
+import 'package:conduit_core/features/chat/utils/server_written_messages.dart'
+    as core_rows
+    show ServerWrittenKind, ServerWrittenRow, SubAgentOutcome;
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
@@ -395,6 +398,30 @@ List<ChatSourceDto> chatSourceDtos(List<core.ChatSourceReference> sources) =>
           type: (sources[i].type?.trim().isNotEmpty ?? false)
               ? sources[i].type!.trim()
               : null,
+        ),
+    ];
+
+/// A server-written message's rows ([serverWrittenRows]), as the wire
+/// carries them; empty for null.
+List<ServerWrittenRowDto> serverRowDtos(List<core_rows.ServerWrittenRow>? rows) =>
+    <ServerWrittenRowDto>[
+      for (final row in rows ?? const <core_rows.ServerWrittenRow>[])
+        ServerWrittenRowDto(
+          kind: switch (row.kind) {
+            core_rows.ServerWrittenKind.subagent => ServerWrittenKind.subagent,
+            core_rows.ServerWrittenKind.timer => ServerWrittenKind.timer,
+            core_rows.ServerWrittenKind.message => ServerWrittenKind.message,
+          },
+          outcome: switch (row.outcome) {
+            null => null,
+            core_rows.SubAgentOutcome.finished => SubAgentOutcome.finished,
+            core_rows.SubAgentOutcome.stopped => SubAgentOutcome.stopped,
+            core_rows.SubAgentOutcome.failed => SubAgentOutcome.failed,
+          },
+          title: row.title,
+          duration: row.duration,
+          body: row.body,
+          chatId: row.chatId,
         ),
     ];
 

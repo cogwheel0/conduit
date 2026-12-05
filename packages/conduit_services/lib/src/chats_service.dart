@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dio/dio.dart' show DioException, DioExceptionType;
 
@@ -37,6 +38,8 @@ import 'package:conduit_core/features/chat/services/chat_branch_service.dart'
     show ChatBranchException, ChatBranchFailure;
 import 'package:conduit_core/features/chat/utils/chat_share_url.dart';
 import 'package:conduit_core/features/chat/utils/chat_export_file_name.dart';
+import 'package:conduit_core/features/chat/utils/server_written_messages.dart'
+    show serverWrittenKindOf, serverWrittenRows, serverWrittenRowsOf;
 import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directContextLengthOverridesProvider;
@@ -140,7 +143,11 @@ ChatSummary chatSummaryOf(
   // Whether, not what: a share id is a public URL, and the sidebar only
   // needs to show a badge.
   shared: (conversation.shareId ?? '').isNotEmpty,
-  readOnly: isReadOnlySharedConversation(conversation, currentUserId),
+  // A chat Open WebUI keeps out of its lists (a sub-agent's or a timer's)
+  // is read here, not stored, so it takes no change: it opens read-only.
+  readOnly:
+      conversation.internal ||
+      isReadOnlySharedConversation(conversation, currentUserId),
   unread: isConversationUnread(conversation, generating: generating),
   onDevice: isDirectLocalConversation(conversation),
   answering: generating,
@@ -779,6 +786,7 @@ final class ChatsService {
       ),
       systemPrompt: prompt == null || prompt.isEmpty ? null : prompt,
       readOnly: opened.readOnly,
+      internal: conversation.internal,
       abilities: await _abilities(conversation),
       shareId: shareId == null || shareId.isEmpty ? null : shareId,
       tasks: chatTaskDtos(conversation.metadata),
@@ -1410,9 +1418,36 @@ final class ChatsService {
             // Stored as Open WebUI sends it, in seconds.
             timestampMs: row.createdAt * 1000,
             model: row.model,
+            serverRows: _storedServerRows(row.role, row.content, row.payload),
           ),
       ],
     );
+  }
+
+  /// The rows of a stored message Open WebUI's server wrote, from its
+  /// stored `meta`; empty for any other message.
+  static List<ServerWrittenRowDto> _storedServerRows(
+    String role,
+    String content,
+    String payload,
+  ) {
+    // Most rows have no `meta`; skip decoding those.
+    if (role != 'user' || !payload.contains('"internal"')) {
+      return const <ServerWrittenRowDto>[];
+    }
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(payload);
+    } on FormatException {
+      return const <ServerWrittenRowDto>[];
+    }
+    final kind = serverWrittenKindOf(
+      role,
+      decoded is Map ? decoded['meta'] : null,
+    );
+    return kind == null
+        ? const <ServerWrittenRowDto>[]
+        : serverRowDtos(serverWrittenRowsOf(kind, content));
   }
 
   /// Shows the branch through [ChatCurrent.messageId].
@@ -2933,6 +2968,7 @@ final class ChatsService {
       streaming: message.isStreaming,
       errorCode: message.error == null ? null : ConduitErrorCodes.serverError,
       contextSummary: message.contextSummary,
+      serverRows: serverRowDtos(serverWrittenRows(message)),
       versions: <ChatMessageVersionDto>[
         for (final (index, version) in message.versions.indexed)
           ChatMessageVersionDto(

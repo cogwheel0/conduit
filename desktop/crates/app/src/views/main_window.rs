@@ -2085,6 +2085,37 @@ mod chat_menu_tests {
         assert!(available(vcx, &GoForward), "Forward is off after Back");
     }
 
+    /// Open Thread opens a sub-agent's chat here, and Back still returns,
+    /// though the link that was clicked went with the chat it was in.
+    #[gpui_kit::test]
+    fn back_returns_from_the_chat_open_thread_opened(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (stores, view, vcx) = bench(&daemon, cx);
+        stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+        vcx.run_until_parked();
+        // Focus on a control the next chat does not draw (the link).
+        let link = vcx.update(|window, cx| {
+            let link = cx.focus_handle();
+            window.focus(&link, cx);
+            link
+        });
+        let pane = view.read_with(vcx, |v, _| v.chat_pane.clone());
+        vcx.update(|window, cx| {
+            pane.update(cx, |p, cx| p.open_thread("chat-sub".into(), window, cx))
+        });
+        vcx.run_until_parked();
+        drop(link);
+        assert!(available(vcx, &GoBack), "Back is off after Open Thread");
+        vcx.dispatch_action(GoBack);
+        vcx.run_until_parked();
+        assert_eq!(
+            stores
+                .navigation
+                .read_with(vcx, |n, _| n.selected_chat().map(String::from)),
+            Some("chat-a".into())
+        );
+    }
+
     /// View › Actual Size, Zoom In and Zoom Out, as AppKit asks (the app's
     /// own handlers too): each only while its step would change the text
     /// size. ⌘− still steps it in the main window.
