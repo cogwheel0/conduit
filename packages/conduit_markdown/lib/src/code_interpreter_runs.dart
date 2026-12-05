@@ -75,11 +75,22 @@ CodeInterpreterRun? _runOf(
 
   final images = <String>[];
   // Open WebUI's CodeBlock.svelte takes pictures out of stdout, then out of
-  // the result, a line at a time.
-  String withoutPictures(String text) => [
-    for (final line in const LineSplitter().convert(text))
-      if (!_takePicture(line.trim(), images)) line,
-  ].join('\n');
+  // the result, a line at a time: a picture line goes with the line break
+  // after it, and every other line break stays.
+  String withoutPictures(String text) {
+    final lines = text.split('\n');
+    final kept = <String>[];
+    for (var index = 0; index < lines.length; index++) {
+      final line = lines[index];
+      if (!_takePicture(line.trim(), images)) {
+        kept.add(line);
+      } else if (index == lines.length - 1) {
+        kept.add('');
+      }
+    }
+    return kept.join('\n');
+  }
+
   final printed = stripTerminalEscapes('${withoutPictures(stdout)}$stderr')
       .trimRight();
   final shownResult = stripTerminalEscapes(withoutPictures(result)).trim();

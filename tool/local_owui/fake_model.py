@@ -1046,7 +1046,9 @@ class Handler(BaseHTTPRequestHandler):
         last_user = users[-1] if users else {}
         user_text = text_of(last_user)
         lower = user_text.lower()
-        after_user = messages[messages.index(last_user) + 1:] if last_user else []
+        # By position: a chat may hold an earlier, equal user message.
+        last_index = max((i for i, m in enumerate(messages) if m.get('role') == 'user'), default=-1)
+        after_user = messages[last_index + 1:] if last_index >= 0 else []
         clock_answered = called(after_user, 'get_current_timestamp')
         fetch_answered = called(after_user, 'web_fetch')
         asked = tool_result(after_user, 'ask_user')

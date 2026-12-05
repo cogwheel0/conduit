@@ -758,6 +758,8 @@ void main() {
         ),
         ({'title': '', 'task': 'Read "the" log'}, 'Read "the" log'),
         ({'task': 'x' * 65}, 'x' * 60),
+        // Cut on whole characters: the wave stays whole at the limit.
+        ({'title': '${'x' * 59}\u{1F30A}more'}, '${'x' * 59}\u{1F30A}'),
         ({'title': '', 'task': ''}, 'Sub-agent'),
         ('[]', 'Sub-agent'),
         ('{', 'Sub-agent'),

@@ -67,6 +67,22 @@ void main() {
       legacy({'stdout': '', 'stderr': traceback, 'result': ''}),
       (plainTraceback, '', [], false),
     ),
+    'legacy: printed text, then the error on its own line': (
+      legacy({'stdout': 'Printed\n', 'stderr': 'Traceback: x', 'result': ''}),
+      ('Printed\nTraceback: x', '', [], false),
+    ),
+    'legacy: a picture last in stdout leaves its line break': (
+      legacy({'stdout': 'Printed\n$picture', 'stderr': 'Err', 'result': ''}),
+      ('Printed\nErr', '', ['/api/v1/files/e3daa72d-fd14/content'], false),
+    ),
+    'legacy: no stdout, then the error': (
+      legacy({'stdout': '', 'stderr': 'Err', 'result': ''}),
+      ('Err', '', [], false),
+    ),
+    'legacy: a picture line with its break, between two lines': (
+      legacy({'stdout': 'a\n$picture\nb', 'stderr': '', 'result': ''}),
+      ('a\nb', '', ['/api/v1/files/e3daa72d-fd14/content'], false),
+    ),
     'legacy: a data URL picture': (
       legacy({'stdout': 'data:image/png;base64,AAAA', 'result': ''}),
       ('', '', ['data:image/png;base64,AAAA'], false),
@@ -180,6 +196,33 @@ void main() {
       final blocks = segmentAssistantMessage(content, streaming: false);
       expect(blocks.single, isA<ToolCallsMessageBlock>(), reason: content);
     }
+  });
+
+  test('an execute_code call without a result is a run only while it runs; '
+      'waiting, refused, failed or cut off, it stays a tool row', () {
+    for (final (status, done, card) in [
+      ('in_progress', false, true),
+      ('completed', false, true),
+      ('pending', false, false),
+      ('rejected', true, false),
+      ('failed', true, false),
+      ('incomplete', true, false),
+    ]) {
+      final block = segmentAssistantMessage(
+        tool(null, status: status, done: done),
+        streaming: false,
+      ).single;
+      expect(block is CodeInterpreterMessageBlock, card, reason: status);
+      if (block case final ToolCallsMessageBlock row) {
+        expect(row.calls.single.status, status);
+      }
+    }
+    // With its result, it is a run.
+    final done = segmentAssistantMessage(
+      tool(parts({'status': 'success', 'stdout': 'ok'})),
+      streaming: false,
+    ).single;
+    expect(done, isA<CodeInterpreterMessageBlock>());
   });
 
   test('every kind of terminal escape goes', () {

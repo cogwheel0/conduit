@@ -85,9 +85,13 @@ bool isToolErrorValue(Object? result) {
 /// shows it: the text of its parts when it is a list of content parts
 /// (pictures left out), else as written. [status] is the call's `status`
 /// attribute, which only Open WebUI 0.13's structured output writes.
+///
+/// Only a list of objects is read as parts: any other list (numbers,
+/// strings, nested lists, a part beside a number) is shown as written,
+/// where the web's `getToolResultText` would show nothing of it.
 String toolResultText(String result, {String? status}) {
   final parsed = parseToolResultJson(result);
-  if (parsed is! List) return result;
+  if (parsed is! List || parsed.any((part) => part is! Map)) return result;
   return toolResultPartsText(parsed, structuredOpenWebUi: status != null) ??
       result;
 }

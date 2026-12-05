@@ -430,13 +430,18 @@ final class _BlockListBuilder {
   /// Open WebUI's own `execute_code` tool, as the code-interpreter run it
   /// is: its code from the arguments and its run from the result. Null,
   /// leaving the tool row, when the arguments hold no code or the result is
-  /// not a run.
+  /// not a run; and, without a result, unless it is running: a call that
+  /// waits on the user, was refused, failed or was cut off keeps the row,
+  /// which says so as the web's `ToolCallDisplay.svelte` does.
   CodeInterpreterMessageBlock? _executeCodeBlock(MessageToolCall call) {
     final arguments = parseToolResultJson(call.arguments);
     final code = arguments is Map ? arguments['code'] : null;
     if (code is! String) return null;
     final CodeInterpreterRun? run;
     if (call.result.isEmpty) {
+      if (!const {null, '', 'in_progress', 'completed'}.contains(call.status)) {
+        return null;
+      }
       run = null;
     } else {
       run = executeCodeRunOf(call);

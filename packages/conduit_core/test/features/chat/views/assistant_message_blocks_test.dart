@@ -6,6 +6,7 @@ import 'package:conduit_core/features/chat/views/chat_status_display.dart';
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/services/openwebui_response_stream.dart';
 import 'package:conduit_core/services/structured_output.dart';
 import 'package:conduit_core/services/structured_output_renderer.dart';
 import 'package:conduit_core/utils/openwebui_source_parser.dart';
@@ -507,6 +508,99 @@ void main() {
       output: [compaction('failed'), text('Kept it all.')],
     );
     expect(kinds(assistantMessageBlocks(other)), 'text');
+
+    // While the answer is written, its text runs ahead of the output copied
+    // onto the message (a text delta is not a structural event): the
+    // compaction stays in place and the new words go after it. Content
+    // that is not what the output renders is still drawn as it is.
+    final copied = [
+      call,
+      result,
+      compaction('completed', 'Earlier, in short.'),
+      text('Both'),
+    ];
+    final ahead = applyOpenWebUIResponseStreamEvent(copied, {
+      'type': 'response.output_text.delta',
+      'item_id': 'm-Both',
+      'delta': ' clocks agree.',
+    });
+    ChatMessage writing(String content, {bool streaming = true}) => ChatMessage(
+      id: 'msg-cc3',
+      role: 'assistant',
+      content: content,
+      timestamp: DateTime.utc(2026, 12, 5),
+      isStreaming: streaming,
+      output: copied,
+    );
+    final shown = renderStructuredOutputBlocks(
+      parseOpenWebUIStructuredOutput(ahead),
+    );
+    final live = assistantMessageBlocks(writing(shown), streaming: true);
+    expect(kinds(live), 'toolCalls compaction:done text');
+    expect(
+      ((live.last as AssistantMarkdownBlock).block as TextMessageBlock)
+          .markdown,
+      'Both clocks agree.',
+    );
+    expect(
+      kinds(assistantMessageBlocks(writing(shown, streaming: false))),
+      'toolCalls text',
+    );
+    expect(
+      kinds(assistantMessageBlocks(writing('Edited here.'), streaming: true)),
+      'text',
+    );
+  });
+
+  test('a streaming answer with a compaction re-reads only the text after '
+      'it, frame by frame', () {
+    final output = <Map<String, dynamic>>[
+      {
+        'type': 'message',
+        'id': 'm1',
+        'role': 'assistant',
+        'content': [
+          {'type': 'output_text', 'text': 'First, the tides.'},
+        ],
+      },
+      {
+        'type': 'open_webui:context_compaction',
+        'id': 'cc',
+        'status': 'completed',
+        'summary': 'Tides, in short.',
+      },
+      {
+        'type': 'message',
+        'id': 'm2',
+        'role': 'assistant',
+        'content': [
+          {'type': 'output_text', 'text': 'Then the ferry.'},
+        ],
+      },
+    ];
+    final rendered = renderStructuredOutputBlocks(
+      parseOpenWebUIStructuredOutput(output),
+    );
+    final live = StreamingContentBlocks();
+    List<AssistantBlock> frame(String more) => assistantMessageBlocks(
+      ChatMessage(
+        id: 'msg-cc4',
+        role: 'assistant',
+        content: '$rendered$more',
+        timestamp: DateTime.utc(2026, 12, 5),
+        isStreaming: true,
+        output: output,
+      ),
+      streaming: true,
+      live: live,
+    );
+    final first = frame(' It leaves at nine.\n\nIt is late.\n\nAnd');
+    final second = frame(' It leaves at nine.\n\nIt is late.\n\nAnd then.');
+    expect(kinds(second), 'text compaction:done text');
+    // The text before the compaction was read once, and kept.
+    expect(identical(first.first, second.first), isTrue);
+    // The text after it is read on as it grows, from where it closed.
+    expect(live.closedLength, greaterThan(0));
   });
 
   test('an earlier version shows its own parts and no status', () {

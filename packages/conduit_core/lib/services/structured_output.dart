@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../utils/unicode_prefix.dart';
+
 /// Typed representation of Open WebUI structured `output` items.
 ///
 /// These blocks keep protocol parsing separate from UI string rendering. Raw
@@ -456,7 +458,8 @@ String? _label(Object? value) {
 
 /// A call's name as Open WebUI 0.13.5's `buildToolCallToken` gives it: a
 /// sub-agent's task goes by its title, else its task, else "Sub-agent" (the
-/// web's own word, which hosts may say in theirs), cut at 60 code units.
+/// web's own word, which hosts may say in theirs), cut at 60 characters,
+/// never between the halves of one (the web cuts 60 code units).
 const String kSubAgentToolName = 'Sub-agent';
 
 String _toolName(Map<String, dynamic> item, String itemType) {
@@ -480,8 +483,7 @@ String _toolName(Map<String, dynamic> item, String itemType) {
   final named = arguments is Map
       ? truthy(arguments['title']) ?? truthy(arguments['task'])
       : null;
-  final shown = named ?? kSubAgentToolName;
-  return shown.length > 60 ? shown.substring(0, 60) : shown;
+  return takeUnicodeScalarPrefix(named ?? kSubAgentToolName, 60);
 }
 
 String _openAiToolName(String itemType) {

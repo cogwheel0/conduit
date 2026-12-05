@@ -338,8 +338,7 @@ int messageBlockInputsHash(core.ChatMessage message) => Object.hash(
   _deep.hash(message.files),
   _deep.hash(message.embeds),
   _deep.hash(displayedChatFiles(message.output)),
-  // A compaction's state can change while the text stays the same.
-  _deep.hash(outputCompactions(message.output)),
+  _compactionInputsHash(message.output),
   _deep.hash(message.attachmentIds),
   _deep.hash(message.statusHistory),
   message.error,
@@ -350,11 +349,18 @@ int messageBlockInputsHash(core.ChatMessage message) => Object.hash(
   _deep.hash(message.metadata?[kHermesErrorSurfaceMeta]),
 );
 
+/// What the cut at an answer's compactions reads besides its content: the
+/// whole output, whose render the content is checked against and whose
+/// compactions can change state while the text stays the same. An answer
+/// without a compaction is not cut, so its output is not hashed.
+int _compactionInputsHash(List<Map<String, dynamic>>? output) =>
+    outputCompactions(output).isEmpty ? 0 : _deep.hash(output);
+
 int _versionInputsHash(core.ChatMessageVersion version) => Object.hash(
   _deep.hash(version.files),
   _deep.hash(version.embeds),
   _deep.hash(displayedChatFiles(version.output)),
-  _deep.hash(outputCompactions(version.output)),
+  _compactionInputsHash(version.output),
   version.error,
   _deep.hash(version.codeExecutions),
   _deep.hash(version.sources),

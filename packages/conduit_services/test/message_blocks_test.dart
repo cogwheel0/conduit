@@ -101,6 +101,37 @@ void main() {
         [done.kind, done.pending, done.isError, done.summary],
         [MessageBlockKind.compaction, false, false, 'In short.'],
       );
+
+      // The cut reads the whole output: one whose render is no longer the
+      // content is drawn again, without the cut, though its compactions
+      // and the content are the same.
+      final cached = MessageBlocks();
+      List<Map<String, dynamic>> answered(String words) => [
+        {...compaction('completed'), 'summary': 'In short.'},
+        {
+          'type': 'message',
+          'id': 'm1',
+          'role': 'assistant',
+          'content': [
+            {'type': 'output_text', 'text': words},
+          ],
+        },
+      ];
+      final content = renderStructuredOutputBlocks(
+        parseOpenWebUIStructuredOutput(answered('Kept.')),
+      );
+      ChatMessage stored(String words) => answer(content: content).copyWith(
+        output: answered(words),
+        sources: const <ChatSourceReference>[],
+      );
+      expect(cached.forMessage(stored('Kept.')).map((b) => b.kind), [
+        MessageBlockKind.compaction,
+        MessageBlockKind.text,
+      ]);
+      expect(cached.forMessage(stored('Changed.')).map((b) => b.kind), [
+        MessageBlockKind.text,
+      ]);
+      expect((cached.hits, cached.misses), (0, 2));
     });
 
     test('keeps versions apart from the message they hang on', () {
@@ -339,7 +370,25 @@ void main() {
               'Taken.',
               null,
             ),
-            'a part that is not an object is skipped': (
+            'a list of numbers is no parts: as written': (
+              [
+                call('snapshot'),
+                result([1, 2]),
+              ],
+              'snapshot',
+              jsonEncode([1, 2]),
+              null,
+            ),
+            'a list of strings: as written': (
+              [
+                call('snapshot'),
+                result(['a', 'b']),
+              ],
+              'snapshot',
+              jsonEncode(['a', 'b']),
+              null,
+            ),
+            'a part beside a number: as written': (
               [
                 call('snapshot'),
                 result([
@@ -348,7 +397,35 @@ void main() {
                 ]),
               ],
               'snapshot',
-              'Kept.',
+              jsonEncode([
+                7,
+                {'type': 'input_text', 'text': 'Kept.'},
+              ]),
+              null,
+            ),
+            'nested lists: as written': (
+              [
+                call('snapshot'),
+                result([
+                  [1],
+                ]),
+              ],
+              'snapshot',
+              jsonEncode([
+                [1],
+              ]),
+              null,
+            ),
+            'a string holding a list: as written': (
+              [call('snapshot'), result('[1,2]')],
+              'snapshot',
+              jsonEncode('[1,2]'),
+              null,
+            ),
+            'no parts at all: nothing, as on the web': (
+              [call('snapshot'), result(<Object>[])],
+              'snapshot',
+              '',
               null,
             ),
             'an older string result: as written': (

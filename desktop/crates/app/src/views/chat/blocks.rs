@@ -1108,24 +1108,31 @@ impl AssistantRow {
                 let code = block.code.clone().unwrap_or_default();
                 let output = block.output.clone().filter(|o| !o.trim().is_empty());
                 let error = block.error.clone().filter(|e| !e.trim().is_empty());
-                let body = div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .when(!code.is_empty(), |d| {
-                        d.child(CodeBlock::new(code.clone()).lang(Some(language.to_lowercase())))
-                    })
-                    .when_some(output, |d, o| d.child(mono_box(&l10n.output(), o, &t)))
-                    .when_some(error, |d, e| {
-                        d.child(mono_box(&l10n.desktop_tool_result(), e, &t))
-                    })
-                    .children(
-                        block
-                            .files
-                            .as_ref()
-                            .filter(|f| !f.is_empty())
-                            .map(|f| self.files(i, f, &l10n, &t, window, cx)),
-                    );
+                // Built only while open: a closed card draws no body, and its
+                // pictures are not decoded.
+                let body = expanded.then(|| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.))
+                        .when(!code.is_empty(), |d| {
+                            d.child(
+                                CodeBlock::new(code.clone()).lang(Some(language.to_lowercase())),
+                            )
+                        })
+                        .when_some(output, |d, o| d.child(mono_box(&l10n.output(), o, &t)))
+                        .when_some(error, |d, e| {
+                            d.child(mono_box(&l10n.desktop_tool_result(), e, &t))
+                        })
+                        .children(
+                            block
+                                .files
+                                .as_ref()
+                                .filter(|f| !f.is_empty())
+                                .map(|f| self.files(i, f, &l10n, &t, window, cx)),
+                        )
+                        .into_any_element()
+                });
                 let detail = code_summary(&code).map(|(text, mono)| LineDetail { text, mono });
                 self.card(
                     format!("code-run-{key}-{i}"),
@@ -1141,7 +1148,7 @@ impl AssistantRow {
                         Run::Done
                     },
                     expanded,
-                    Some(body.into_any_element()),
+                    body,
                     &t,
                     cx,
                 )
@@ -1218,23 +1225,27 @@ impl AssistantRow {
                 let code = block.code.clone().unwrap_or_default();
                 let output = block.output.clone().filter(|o| !o.trim().is_empty());
                 let error = block.error.clone().filter(|e| !e.trim().is_empty());
-                let body = div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .when(!code.is_empty(), |d| {
-                        d.child(CodeBlock::new(code.clone()).lang(block.language.clone()))
-                    })
-                    .when_some(output, |d, o| d.child(mono_box(&l10n.output(), o, &t)))
-                    .when_some(error, |d, e| {
-                        d.child(mono_box(&l10n.desktop_tool_result(), e, &t))
-                    })
-                    .children(
-                        block
-                            .files
-                            .as_ref()
-                            .map(|f| self.files(i, f, &l10n, &t, window, cx)),
-                    );
+                // Built only while open, as the interpreter's card.
+                let body = expanded.then(|| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.))
+                        .when(!code.is_empty(), |d| {
+                            d.child(CodeBlock::new(code.clone()).lang(block.language.clone()))
+                        })
+                        .when_some(output, |d, o| d.child(mono_box(&l10n.output(), o, &t)))
+                        .when_some(error, |d, e| {
+                            d.child(mono_box(&l10n.desktop_tool_result(), e, &t))
+                        })
+                        .children(
+                            block
+                                .files
+                                .as_ref()
+                                .map(|f| self.files(i, f, &l10n, &t, window, cx)),
+                        )
+                        .into_any_element()
+                });
                 // The run's own name ("Average daily lag"), else what the
                 // code says of itself.
                 let detail = LineDetail::words(name)
@@ -1253,7 +1264,7 @@ impl AssistantRow {
                         Run::Done
                     },
                     expanded,
-                    Some(body.into_any_element()),
+                    body,
                     &t,
                     cx,
                 )
@@ -1829,6 +1840,21 @@ pub fn fit_image(width: f32, height: f32) -> (f32, f32) {
     ((width * scale).round(), (height * scale).round())
 }
 
+/// Each of `files`' pictures carried as a `data:` URL, decoded (None for
+/// any other file, or one that does not decode), in `files`' order.
+fn decoded_pictures(files: &[ChatFileDto]) -> Vec<Option<std::sync::Arc<gpui_kit::Image>>> {
+    files
+        .iter()
+        .map(|f| {
+            f.data_url
+                .as_deref()
+                .filter(|_| f.image)
+                .and_then(decode_data_image)
+                .map(std::sync::Arc::new)
+        })
+        .collect()
+}
+
 /// Files on a message: images inline, other files as chips that open in
 /// their app (PDFs and the rest go through the daemon's staging folder).
 ///
@@ -1847,6 +1873,8 @@ pub fn file_list(
     let r = t.roles;
     let m = t.metrics;
     let mut children: Vec<AnyElement> = Vec::with_capacity(files.len());
+    // Each `data:` picture decoded once, for both the viewer and its tile.
+    let decoded = decoded_pictures(files);
     // The message's pictures, for the viewer to step through.
     let gallery: Vec<(usize, crate::views::image_viewer::ViewerImage)> = files
         .iter()
@@ -1855,8 +1883,8 @@ pub fn file_list(
         .filter_map(|(n, f)| {
             let name = f.name.clone();
             let image = match (&f.data_url, server_id, &f.id) {
-                (Some(url), _, _) => crate::views::image_viewer::ViewerImage::Data {
-                    image: std::sync::Arc::new(decode_data_image(url)?),
+                (Some(_), _, _) => crate::views::image_viewer::ViewerImage::Data {
+                    image: decoded[n].clone()?,
                     name,
                 },
                 (None, Some(s), Some(id)) => crate::views::image_viewer::ViewerImage::File {
@@ -1885,11 +1913,8 @@ pub fn file_list(
         let element_id = ElementId::Name(format!("file-{id}-{n}").into());
         if f.image {
             let state = match (&f.data_url, &file_ref) {
-                (Some(url), _) => match decode_data_image(url) {
-                    Some(image) => ImageState::Ready(
-                        gpui_kit::ImageSource::Image(std::sync::Arc::new(image)),
-                        None,
-                    ),
+                (Some(_), _) => match decoded[n].clone() {
+                    Some(image) => ImageState::Ready(gpui_kit::ImageSource::Image(image), None),
                     None => ImageState::Failed,
                 },
                 (None, Some(file)) => match file_image_state(file, window, cx) {
@@ -2371,6 +2396,29 @@ mod tests {
         b.is_error = Some(false);
         b.pending = Some(true);
         assert_eq!(code_title(&b, &l10n), l10n.desktop_running_code());
+    }
+
+    /// A message's `data:` pictures are decoded once, in its files' order,
+    /// for both the viewer and the tile; nothing else is decoded.
+    #[test]
+    fn data_pictures_are_decoded_once_each() {
+        let picture = |data_url: Option<&str>, image: bool| ChatFileDto {
+            id: None,
+            name: "chart".into(),
+            image,
+            content_type: None,
+            data_url: data_url.map(Into::into),
+        };
+        let decoded = decoded_pictures(&[
+            picture(Some("data:image/png;base64,AAAA"), true),
+            picture(Some("data:image/png;base64,AAAA"), false),
+            picture(None, true),
+            picture(Some("data:text/plain;base64,AAAA"), true),
+        ]);
+        assert_eq!(
+            decoded.iter().map(Option::is_some).collect::<Vec<_>>(),
+            [true, false, false, false]
+        );
     }
 
     /// A compaction inside an answer reads by where it stands, as its

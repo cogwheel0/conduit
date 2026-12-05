@@ -520,28 +520,25 @@ List<AssistantBlock> _assemble({
   }
 
   final sourceNumbers = SourceReferenceHelper.citationNumbers(sources);
-  final pieces = _contentAroundCompactions(content, output, streaming);
-  if (pieces != null) {
-    for (final piece in pieces) {
-      switch (piece) {
-        case final String part:
-          final text = assistantDisplayContent(part);
-          if (text.trim().isEmpty) continue;
-          blocks.addAll(
-            plainMarkdownContentBlocks(
+  final split = output == null
+      ? null
+      : live?._compactionSplit(output) ?? _CompactionSplit.of(output);
+  final tail = split?.tailFor(content, streaming: streaming);
+  if (split != null && tail != null) {
+    blocks.addAll(
+      live?._headBlocks(split, sourceNumbers) ??
+          split.headBlocks(streaming: streaming, sourceNumbers: sourceNumbers),
+    );
+    final text = assistantDisplayContent(tail);
+    if (text.trim().isNotEmpty) {
+      final markdown = live != null
+          ? live.blocks(text, sourceNumbers: sourceNumbers)
+          : plainMarkdownContentBlocks(
               text,
               streaming: streaming,
               sourceNumbers: sourceNumbers,
-            ).map(AssistantMarkdownBlock.new),
-          );
-        case final OutputCompaction compaction:
-          blocks.add(
-            AssistantCompactionBlock(
-              stage: compaction.stage,
-              summary: compaction.summary,
-            ),
-          );
-      }
+            );
+      blocks.addAll(markdown.map(AssistantMarkdownBlock.new));
     }
   } else {
     final text = assistantDisplayContent(content);
@@ -584,33 +581,86 @@ List<AssistantBlock> _assemble({
   return List<AssistantBlock>.unmodifiable(blocks);
 }
 
-/// An answer's [content] cut at the compactions in its [output], in order:
-/// the content each stretch of items between them renders, and each
-/// compaction. Null, leaving the content as it is, when the output holds no
-/// compaction or [content] is not what the output renders (an answer read
-/// another way). A compaction still running shows only while the answer is
-/// written, as the web client hides one on a finished answer.
-List<Object>? _contentAroundCompactions(
-  String content,
-  List<Map<String, dynamic>>? output,
-  bool streaming,
-) {
-  final compactions = outputCompactions(output);
-  if (compactions.isEmpty) return null;
-  String render(List<Map<String, dynamic>> items) =>
-      renderStructuredOutputBlocks(parseOpenWebUIStructuredOutput(items));
-  if (render(output!) != content) return null;
-  final pieces = <Object>[];
-  var start = 0;
-  for (final compaction in compactions) {
-    pieces.add(render(output.sublist(start, compaction.index)));
-    if (streaming || compaction.stage != OutputCompactionStage.running) {
-      pieces.add(compaction);
+/// An answer's [output] cut at its compactions, rendered once for that
+/// output: the stretches of items before the last compaction with the
+/// compactions between them ([head], which no later text changes), and the
+/// stretch after it ([lastRun]).
+final class _CompactionSplit {
+  _CompactionSplit._(this.output, this.render, this.head, this.lastRun);
+
+  /// The split of [output]; null when it holds no compaction.
+  static _CompactionSplit? of(List<Map<String, dynamic>> output) {
+    final compactions = outputCompactions(output);
+    if (compactions.isEmpty) return null;
+    String render(List<Map<String, dynamic>> items) =>
+        renderStructuredOutputBlocks(parseOpenWebUIStructuredOutput(items));
+    final head = <Object>[];
+    var start = 0;
+    for (final compaction in compactions) {
+      head
+        ..add(render(output.sublist(start, compaction.index)))
+        ..add(compaction);
+      start = compaction.index + 1;
     }
-    start = compaction.index + 1;
+    return _CompactionSplit._(
+      output,
+      render(output),
+      List<Object>.unmodifiable(head),
+      render(output.sublist(start)),
+    );
   }
-  pieces.add(render(output.sublist(start)));
-  return pieces;
+
+  final List<Map<String, dynamic>> output;
+
+  /// What the whole output renders.
+  final String render;
+
+  final List<Object> head;
+  final String lastRun;
+
+  /// The content of the stretch after the last compaction, or null to leave
+  /// [content] as it is.
+  ///
+  /// The content is cut only where it is what the output renders: exactly,
+  /// or, while the answer is being written ([streaming]), followed by text
+  /// the output has not caught up with yet, which belongs to that last
+  /// stretch.
+  String? tailFor(String content, {required bool streaming}) {
+    if (content == render) return lastRun;
+    if (streaming && content.startsWith(render)) {
+      return '$lastRun${content.substring(render.length)}';
+    }
+    return null;
+  }
+
+  /// [head] as blocks. A compaction still running shows only while the
+  /// answer is written, as the web client hides one on a finished answer.
+  List<AssistantBlock> headBlocks({
+    required bool streaming,
+    required List<int> sourceNumbers,
+  }) => [
+    for (final piece in head)
+      ...switch (piece) {
+        final String part => [
+          for (final block in plainMarkdownContentBlocks(
+            assistantDisplayContent(part),
+            streaming: streaming,
+            sourceNumbers: sourceNumbers,
+          ))
+            AssistantMarkdownBlock(block),
+        ],
+        final OutputCompaction compaction
+            when streaming ||
+                compaction.stage != OutputCompactionStage.running =>
+          [
+            AssistantCompactionBlock(
+              stage: compaction.stage,
+              summary: compaction.summary,
+            ),
+          ],
+        _ => const <AssistantBlock>[],
+      },
+  ];
 }
 
 /// [content] (already through [assistantDisplayContent]) as content blocks
@@ -657,6 +707,36 @@ final class StreamingContentBlocks {
   /// diagnostics.
   @visibleForTesting
   int get closedLength => _prefix.length;
+
+  /// The answer's output cut at its compactions, and the blocks of the
+  /// stretch before its last one: kept while the output stays the same, so
+  /// a frame re-reads only the text after that compaction.
+  _CompactionSplit? _split;
+  List<AssistantBlock>? _head;
+  List<int> _headNumbers = const <int>[];
+
+  _CompactionSplit? _compactionSplit(List<Map<String, dynamic>> output) {
+    final kept = _split;
+    if (kept != null && _sameItems(kept.output, output)) return kept;
+    _head = null;
+    return _split = _CompactionSplit.of(output);
+  }
+
+  List<AssistantBlock> _headBlocks(
+    _CompactionSplit split,
+    List<int> sourceNumbers,
+  ) {
+    final kept = _head;
+    if (kept != null &&
+        const ListEquality<int>().equals(sourceNumbers, _headNumbers)) {
+      return kept;
+    }
+    _headNumbers = sourceNumbers;
+    return _head = split.headBlocks(
+      streaming: true,
+      sourceNumbers: sourceNumbers,
+    );
+  }
 
   /// [content]'s blocks, as [plainMarkdownContentBlocks] gives them while
   /// streaming.
@@ -716,6 +796,18 @@ final class StreamingContentBlocks {
     }
     return <MessageBlock>[...before, ...after];
   }
+}
+
+/// Whether [a] and [b] hold the same item objects, in order: an output that
+/// did not change, though a message's copy may wrap its list anew. Items are
+/// replaced, never changed in place, when the output changes.
+bool _sameItems(List<Map<String, dynamic>> a, List<Map<String, dynamic>> b) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var index = 0; index < a.length; index++) {
+    if (!identical(a[index], b[index])) return false;
+  }
+  return true;
 }
 
 final RegExp _detailsOpen = RegExp(r'<details\b', caseSensitive: false);
