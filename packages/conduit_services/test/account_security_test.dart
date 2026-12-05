@@ -468,11 +468,23 @@ void main() {
     });
 
     test('Sign In Again ends the session as signing out does, only for the '
-        'account it was asked for', () async {
+        'account it was asked for; each hand-off names its account, and '
+        'signs out nobody else', () async {
       await refused(
         profile.signInAgain(const AccountChangeRef(accountId: 'account-blake')),
         ConduitErrorCodes.sessionExpired,
       );
+      // Asked for one account while another is in use, with the owner
+      // unchanged: nothing ends, nothing is handed to the sign-in.
+      check(
+        await auth.endSessionShowingRecoveryCodes(
+          made,
+          owner: auth.owner,
+          accountId: 'account-blake',
+        ),
+      ).isFalse();
+      check(await auth.endSessionToSignInAgain('account-blake')).isFalse();
+      check((await auth.status()).twoStep).isNull();
       check(manager.logouts).equals(0);
       check((await profile.signInAgain(_mine)).ok).isTrue();
       check(manager.logouts).equals(1);

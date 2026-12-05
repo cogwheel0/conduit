@@ -297,9 +297,11 @@ final class AuthService {
   Future<bool> endSessionShowingRecoveryCodes(
     List<String> codes, {
     required int owner,
+    required String accountId,
   }) async {
-    if (owner != _owner) return false;
-    final serverId = _container.read(activeServerProvider).asData?.value?.id;
+    // Checked in the same step as the sign-out begins: nothing between.
+    final serverId = _container.read(activeServerProvider).value?.id;
+    if (owner != _owner || serverId != accountId) return false;
     final signIns = _signIns;
     await _manager.logout();
     if (signIns != _signIns) return true;
@@ -327,10 +329,17 @@ final class AuthService {
     return true;
   }
 
-  /// Ends the account's session so it can sign in again, as Settings'
+  /// Ends [accountId]'s session so it can sign in again, as Settings'
   /// two-step changes need a recent sign-in: signs out as
   /// [AuthStateManager.logout] does, keeping what is stored for the account.
-  Future<void> endSessionToSignInAgain() => _manager.logout();
+  /// Nothing, and false, when another account is in use.
+  Future<bool> endSessionToSignInAgain(String accountId) async {
+    if (_container.read(activeServerProvider).value?.id != accountId) {
+      return false;
+    }
+    await _manager.logout();
+    return true;
+  }
 
   /// Back to the sign-in form. The attempt ends in the core too, where its
   /// session would be committed: a code still being checked signs nobody in.

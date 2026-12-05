@@ -356,10 +356,13 @@ impl AccountSecurityPane {
                                 s.regen_note = Some(RegenNote::TooManyAttempts);
                             }
                             "auth.twoStepSignInFirst" => s.sign_in_first = true,
-                            // The session ended, or may have: the sign-in
-                            // takes over, and says what it knows.
+                            // The session ended: the sign-in takes over, and
+                            // says what it knows.
                             "auth.sessionExpired" => {}
                             _ if Self::outcome_unknown(&e) => {}
+                            // Not known, and the session did not end (had it
+                            // ended, this pane would have gone): nothing was
+                            // made, so it says so, and nothing is sent again.
                             _ => {
                                 log::warn!("profile.twoStep.regenerate: {}", e.code.as_str());
                                 s.regen_note = Some(RegenNote::Failed);
@@ -1254,6 +1257,7 @@ mod tests {
                 (Some(RegenNote::TooManyAttempts), false),
             ),
             ("net.serverError", (Some(RegenNote::Failed), false)),
+            ("rpc.timeout", (Some(RegenNote::Failed), false)),
             ("auth.twoStepSignInFirst", (None, true)),
         ] {
             daemon.once::<methods::ProfileTwoStepRegenerate>(Err(conduit_daemon::protocol::error(
@@ -1266,7 +1270,7 @@ mod tests {
         }
         assert_eq!(
             daemon.calls::<methods::ProfileTwoStepRegenerate>(),
-            vec![serde_json::json!({"accountId": "a", "code": "424242", "recovery": false}); 4]
+            vec![serde_json::json!({"accountId": "a", "code": "424242", "recovery": false}); 5]
         );
 
         view.update_in(vcx, |v, window, cx| v.toggle_recovery(window, cx));

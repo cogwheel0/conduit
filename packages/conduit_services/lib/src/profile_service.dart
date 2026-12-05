@@ -698,7 +698,7 @@ final class ProfileService {
         }
         switch (error.failure) {
           case OpenWebUiTwoStepChangeFailure.outcomeUnknown:
-            await _endSession(auth, const <String>[], owner);
+            await _endSession(auth, const <String>[], owner, request.accountId);
             throw const RpcError(
               code: ConduitErrorCodes.connectionFailed,
               args: <String, String>{'reason': 'outcomeUnknown'},
@@ -724,7 +724,7 @@ final class ProfileService {
         }
       }
       await _stillAccount(request.accountId);
-      await _endSession(auth, codes, owner);
+      await _endSession(auth, codes, owner, request.accountId);
       return const OkResult(ok: true);
     });
   }
@@ -737,8 +737,13 @@ final class ProfileService {
     AuthService auth,
     List<String> codes,
     int owner,
+    String accountId,
   ) async {
-    if (!await auth.endSessionShowingRecoveryCodes(codes, owner: owner)) {
+    if (!await auth.endSessionShowingRecoveryCodes(
+      codes,
+      owner: owner,
+      accountId: accountId,
+    )) {
       throw const RpcError(
         code: ConduitErrorCodes.sessionExpired,
         debugMessage: 'another account or a newer sign-in took over',
@@ -772,7 +777,12 @@ final class ProfileService {
     final session = _session();
     final api = _apiFor(ref.accountId);
     _stillIn(session, api);
-    await auth.endSessionToSignInAgain();
+    if (!await auth.endSessionToSignInAgain(ref.accountId)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        debugMessage: 'another account is in use',
+      );
+    }
     return const OkResult(ok: true);
   }
 
