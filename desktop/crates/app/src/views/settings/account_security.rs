@@ -359,7 +359,6 @@ impl AccountSecurityPane {
                             // The session ended: the sign-in takes over, and
                             // says what it knows.
                             "auth.sessionExpired" => {}
-                            _ if Self::outcome_unknown(&e) => {}
                             // Not known, and the session did not end (had it
                             // ended, this pane would have gone): nothing was
                             // made, so it says so, and nothing is sent again.
