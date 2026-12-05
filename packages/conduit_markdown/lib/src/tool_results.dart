@@ -86,12 +86,26 @@ bool isToolErrorValue(Object? result) {
 /// (pictures left out), else as written. [status] is the call's `status`
 /// attribute, which only Open WebUI 0.13's structured output writes.
 ///
-/// Only a list of objects is read as parts: any other list (numbers,
-/// strings, nested lists, a part beside a number) is shown as written,
-/// where the web's `getToolResultText` would show nothing of it.
+/// Only a list of content parts is read as parts: any other list (numbers,
+/// strings, nested lists, a part beside a number, a tool's own records such
+/// as `[{"name": "Harbour"}]`) is shown as written, where the web's
+/// `getToolResultText` would show nothing of it.
 String toolResultText(String result, {String? status}) {
   final parsed = parseToolResultJson(result);
-  if (parsed is! List || parsed.any((part) => part is! Map)) return result;
+  if (parsed is! List || !parsed.every(_isContentPart)) return result;
   return toolResultPartsText(parsed, structuredOpenWebUi: status != null) ??
       result;
+}
+
+/// Whether [value] is one part of a result's content: an object holding
+/// `text`, or typed as the Responses API types its parts (`input_text`,
+/// `output_text`, `input_image`, `input_file`, …) or as plain `text`.
+bool _isContentPart(Object? value) {
+  if (value is! Map) return false;
+  if (value.containsKey('text')) return true;
+  final type = value['type'];
+  return type is String &&
+      (type == 'text' ||
+          type.startsWith('input_') ||
+          type.startsWith('output_'));
 }

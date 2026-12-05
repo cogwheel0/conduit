@@ -416,6 +416,33 @@ void main() {
               ]),
               null,
             ),
+            'a list of records is no parts: as written': (
+              [
+                call('snapshot'),
+                result([
+                  {'name': 'Harbour'},
+                  {'name': 'Pier'},
+                ]),
+              ],
+              'snapshot',
+              jsonEncode([
+                {'name': 'Harbour'},
+                {'name': 'Pier'},
+              ]),
+              null,
+            ),
+            'a text part beside a file part: the text': (
+              [
+                call('snapshot'),
+                result([
+                  {'type': 'input_text', 'text': 'Saved.'},
+                  {'type': 'input_file', 'file_id': 'file-1'},
+                ]),
+              ],
+              'snapshot',
+              'Saved.',
+              null,
+            ),
             'a string holding a list: as written': (
               [call('snapshot'), result('[1,2]')],
               'snapshot',
