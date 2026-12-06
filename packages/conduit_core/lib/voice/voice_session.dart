@@ -163,7 +163,7 @@ class ChatVoiceModeSnapshot {
 
   /// Whether the assistant is currently speaking and can be interrupted.
   bool get canStopSpeaking {
-    return phase == ChatVoiceModePhase.speaking || isSpeaking;
+    return isActive && (phase == ChatVoiceModePhase.speaking || isSpeaking);
   }
 
   ChatVoiceModeSnapshot copyWith({

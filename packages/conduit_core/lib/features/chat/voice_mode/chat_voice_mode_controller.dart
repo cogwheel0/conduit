@@ -530,6 +530,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             clearErrorMessage: true,
             isCollapsed: false,
             isMuted: false,
+            isSpeaking: false,
             isSpeakerphoneEnabled: false,
           );
 

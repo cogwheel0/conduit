@@ -2474,6 +2474,8 @@ void main() {
           input.isHoldingServerRecorderForResponse &&
           tts.finishedTexts.isNotEmpty,
     );
+    check(container.read(chatVoiceModeControllerProvider).canStopSpeaking)
+        .isTrue();
 
     input.emitResponseCaptureFailure(StateError('held microphone failed'));
     await _until(
@@ -2485,6 +2487,8 @@ void main() {
     check(container.read(chatVoiceModeControllerProvider).errorMessage)
         .isNotNull()
         .contains('held microphone failed');
+    check(container.read(chatVoiceModeControllerProvider).canStopSpeaking)
+        .isFalse();
     check(input.isHoldingServerRecorderForResponse).isFalse();
     check(input.stopCalls).isGreaterThan(0);
   });
