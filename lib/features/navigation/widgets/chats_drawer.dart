@@ -1621,14 +1621,12 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
 
     final deleteFolderError = l10n.failedToDeleteFolder;
     try {
-      final api = ref.read(apiServiceProvider);
-      if (api == null) throw Exception('No API service');
-      await api.deleteFolder(folder.id);
+      await ref
+          .read(foldersProvider.notifier)
+          .deleteFolderKeepingContents(folder.id);
       // Back no longer returns to the deleted folder.
       NavigationService.forgetPath('/folder/${folder.id}');
       ConduitHaptics.mediumImpact();
-      ref.read(foldersProvider.notifier).removeFolderFromRemote(folder.id);
-      refreshConversationsCache(ref, includeFolders: true);
     } catch (e, stackTrace) {
       if (!mounted) return;
       DebugLogger.error(
