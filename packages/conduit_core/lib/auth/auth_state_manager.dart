@@ -5927,6 +5927,7 @@ class AuthStateManager extends _$AuthStateManager {
         (cleared) async {
           if (cleared && ref.mounted && !fence.desiredSuppressed) {
             _setIncompleteLogoutFenceInMemory(false);
+            ref.read(optimizedStorageServiceProvider).signOutMarkerRetired();
             return;
           }
           if (!cleared && fence.ownsRequest(clearGeneration)) {
@@ -5986,6 +5987,7 @@ class AuthStateManager extends _$AuthStateManager {
         if (!cleared || fence.desiredSuppressed) {
           throw StateError('Incomplete logout fence could not be cleared.');
         }
+        ref.read(optimizedStorageServiceProvider).signOutMarkerRetired();
         if (overtaken()) {
           throw StateError(
             'Authentication attempt was superseded during fence clear.',

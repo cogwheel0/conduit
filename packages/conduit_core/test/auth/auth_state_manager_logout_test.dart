@@ -507,6 +507,73 @@ void main() {
     check(await device.secure.read(key: 'auth_token_server_v1:b')).isNull();
   });
 
+  test('a purge that fails, then another sign-out whose purge succeeds: a '
+      'refresh then keeps every other account signed in', () async {
+    await device.twoAccounts();
+    device.webView.purgeSucceeds = false;
+    final process = await device.start();
+
+    final first = process.auth.logout();
+    await device.server.asked.future;
+    device.server.answer.complete();
+    await first;
+    check(device.markerSet).isTrue();
+
+    // A, signed out, is signed out of again; this time the purge succeeds.
+    device.webView.purgeSucceeds = true;
+    final asked = device.server.nextCall();
+    final second = process.auth.logout();
+    (await asked).complete();
+    await second;
+    await process.auth.refresh();
+    await process.settled();
+
+    await device.checkKept('b', _tokenB);
+    await process.auth.switchToAccount('b');
+    check((await process.settled()).token).equals(_tokenB);
+  });
+
+  for (final lets in [false, true]) {
+    test('the account signing in again keeps nothing its failed clear left '
+        '(${lets ? 'the Keychain lets go' : 'still refused'})', () async {
+      await device.twoAccounts();
+      // A stale copy of A's saved password in its vault, which the Keychain
+      // will not let go of.
+      await device.secure.write(
+        key: 'user_credentials_server_v1:a',
+        value: await device.secure.read(key: 'user_credentials_v2'),
+      );
+      device.secure.alwaysRefusedDeleteKey = 'user_credentials_server_v1:a';
+      final process = await device.start();
+
+      final signingOut = process.auth.logout();
+      await device.server.asked.future;
+      device.server.answer.complete();
+      await signingOut;
+      check(device.markerSet).isTrue();
+
+      // A signs in again, with no password saved this time.
+      if (lets) device.secure.alwaysRefusedDeleteKey = null;
+      check(
+        await process.auth.commitPrevalidatedProxySession(
+          serverConfig: _serverA,
+          token: _tokenNew,
+          user: _users[_tokenNew]!,
+        ),
+      ).isTrue();
+      check(
+        because: 'the leftover still stands',
+        device.markerSet,
+      ).equals(!lets);
+
+      device.secure.alwaysRefusedDeleteKey = null;
+      await device.restart();
+      await device.start();
+      check(await device.secure.read(key: 'user_credentials_server_v1:a'))
+          .isNull();
+    });
+  }
+
   test('a hold of renewals that fails still lets the clear run', () async {
     await device.twoAccounts();
     device.renewalHoldFails = true;
