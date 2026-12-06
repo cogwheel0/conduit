@@ -10169,11 +10169,11 @@
   },
   "libreChatDuplicateChat": "Duplicate Chat",
   "@libreChatDuplicateChat": {
-    "description": "Chat menu action that copies a LibreChat chat into a new chat on the server."
+    "description": "Chat menu action that copies a LibreChat or Open WebUI chat into a new chat on the server."
   },
   "libreChatCopyFailed": "Couldn't copy the chat. Check your connection and try again.",
   "@libreChatCopyFailed": {
-    "description": "Shown when branching or duplicating a LibreChat chat fails."
+    "description": "Shown when branching a LibreChat chat, or duplicating a LibreChat or Open WebUI chat, fails."
   },
   "libreChatMemoryKeyLabel": "Key",
   "@libreChatMemoryKeyLabel": {
