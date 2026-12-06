@@ -421,8 +421,10 @@ String _mcpServerDescription(Map<dynamic, dynamic> json) {
       '';
 }
 
-/// The longest [HermesMcpCatalogEntry.hostCommand] kept.
-const int _kMaxHermesMcpHostCommandCharacters = 240;
+/// The longest [HermesMcpCatalogEntry.hostCommand] kept: the question
+/// shows it whole, wrapped (it is the one chance to read a setup's later
+/// steps), so this only bounds a manifest far longer than any real one.
+const int _kMaxHermesMcpHostCommandCharacters = 2000;
 
 /// What adding catalog entry [json] runs on Hermes's computer.
 ///
@@ -452,20 +454,71 @@ const int _kMaxHermesMcpHostCommandCharacters = 240;
   final command = text(json['command']);
   if (setup) {
     final steps = bootstrap.map(_hostLine).join(' && ');
-    final line = [?installUrl, if (steps.isNotEmpty) steps].join(': ');
+    final source = installUrl == null ? '' : _hostLine(installUrl);
+    final line = [
+      if (source.isNotEmpty) source,
+      if (steps.isNotEmpty) steps,
+    ].join(': ');
     return (runsOnHost: true, setup: true, command: _bounded(line));
   }
   if (command != null) {
     final line = [command, ...words(json['args'])].map(_hostLine).join(' ');
     return (runsOnHost: true, setup: false, command: _bounded(line));
   }
-  // The gateway's kind: `http`, or a transport's description naming it.
-  final atAddress = transport == 'http' ||
-      transport == 'sse' ||
-      transport.contains("'http'") ||
-      transport.contains('url=') ||
-      (transport.isEmpty && text(json['url']) != null);
-  return (runsOnHost: !atAddress, setup: false, command: null);
+  // Added without asking only when known to be at a web address: the
+  // dashboard's kind, or the gateway's transport description naming an
+  // `http` or `sse` type with a URL. Anything else asks.
+  if (transport == 'http' || transport == 'sse') {
+    return (runsOnHost: false, setup: false, command: null);
+  }
+  final spec = _TransportSpec.parse(text(json['transport']));
+  if (spec != null &&
+      (spec.type == 'http' || spec.type == 'sse') &&
+      (spec.url?.isNotEmpty ?? false)) {
+    return (runsOnHost: false, setup: false, command: null);
+  }
+  final specCommand = spec?.command;
+  final specArgs = spec?.args;
+  if (specCommand != null && specArgs != null) {
+    final line = [specCommand, ...specArgs].map(_hostLine).join(' ');
+    return (runsOnHost: true, setup: false, command: _bounded(line));
+  }
+  return (runsOnHost: true, setup: false, command: null);
+}
+
+/// The fields of a gateway transport's description, the Python form
+/// `TransportSpec(type='stdio', command='npx', args=['-y', 'pkg'], url=None,
+/// …)` (`mcp.catalog`). Each field is read only when it is in exactly that
+/// plain form (no quote or backslash inside a value); one that is not is
+/// left unknown, never guessed.
+final class _TransportSpec {
+  const _TransportSpec(this.type, this.command, this.args, this.url);
+
+  final String type;
+  final String? command;
+  final List<String>? args;
+  final String? url;
+
+  static final _type = RegExp(r"^TransportSpec\(type='([a-z_]+)'");
+  static final _command = RegExp(r"[(,] command='([^'\\]*)'[,)]");
+  static final _args = RegExp(r"[(,] args=\[((?:'[^'\\]*'(?:, '[^'\\]*')*)?)\][,)]");
+  static final _arg = RegExp(r"'([^'\\]*)'");
+  static final _url = RegExp(r"[(,] url='([^'\\]*)'[,)]");
+
+  static _TransportSpec? parse(String? text) {
+    if (text == null) return null;
+    final type = _type.firstMatch(text)?.group(1);
+    if (type == null) return null;
+    final args = _args.firstMatch(text)?.group(1);
+    return _TransportSpec(
+      type,
+      _command.firstMatch(text)?.group(1),
+      args == null
+          ? null
+          : [for (final m in _arg.allMatches(args)) m.group(1)!],
+      _url.firstMatch(text)?.group(1),
+    );
+  }
 }
 
 String _hostLine(String words) => words
@@ -475,9 +528,13 @@ String _hostLine(String words) => words
     .map((w) => w.contains(r'${') ? '…' : w)
     .join(' ');
 
+/// [line], or, when longer than the bound, its first characters and `…`
+/// together exactly as long as the bound: cut between whole characters
+/// (runes), never inside one.
 String? _bounded(String line) {
   if (line.isEmpty) return null;
-  return line.length <= _kMaxHermesMcpHostCommandCharacters
-      ? line
-      : '${line.substring(0, _kMaxHermesMcpHostCommandCharacters)}…';
+  final runes = line.runes;
+  if (runes.length <= _kMaxHermesMcpHostCommandCharacters) return line;
+  final kept = runes.take(_kMaxHermesMcpHostCommandCharacters - 1);
+  return '${String.fromCharCodes(kept)}…';
 }

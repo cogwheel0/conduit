@@ -93,6 +93,111 @@ void main() {
       }
     });
 
+    test('from the gateway\'s catalog, adds without asking only when it is '
+        'known to be at a web address', () {
+      String spec(String fields) => 'TransportSpec($fields, version=None, env={})';
+      final cases = <(String, bool, String?)>[
+        // Capy's stdio row: no top-level command, `url=None`.
+        (
+          spec("type='stdio', command='npx', args=[], url=None"),
+          true,
+          'npx',
+        ),
+        (
+          spec(
+            "type='stdio', command='npx', args=['-y', 'tide-tables-mcp', "
+            "'--key=\${TIDE_KEY}'], url=None",
+          ),
+          true,
+          'npx -y tide-tables-mcp …',
+        ),
+        // Arguments it cannot read reliably: asked, nothing quoted.
+        (
+          spec("type='stdio', command='npx', args=[\"it's\"], url=None"),
+          true,
+          null,
+        ),
+        (spec("type='stdio', command=None, args=[], url=None"), true, null),
+        (
+          spec("type='http', command=None, args=[], url='https://tides.example/mcp'"),
+          false,
+          null,
+        ),
+        (
+          spec("type='http', command=None, args=[], url='\${TIDE_URL}'"),
+          false,
+          null,
+        ),
+        (spec("type='http', command=None, args=[], url=None"), true, null),
+        (spec("type='http', command=None, args=[], url=''"), true, null),
+        (spec("type='carrier-pigeon', command=None, args=[], url=None"), true, null),
+        ('TransportSpec(garbled', true, null),
+        ('', true, null),
+        ('carrier-pigeon', true, null),
+      ];
+      for (final (transport, runs, command) in cases) {
+        final entry = HermesMcpCatalogEntry.fromJson({
+          'name': 'tide-tables',
+          'transport': transport,
+        });
+        check(because: transport, entry.runsOnHost).equals(runs);
+        check(because: transport, entry.hostCommand).equals(command);
+      }
+      // No transport at all: asked.
+      check(
+        HermesMcpCatalogEntry.fromJson({'name': 'tide-tables'}).runsOnHost,
+      ).isTrue();
+    });
+
+    test('cuts an over-long line only between whole characters, the '
+        'ellipsis within the bound', () {
+      HermesMcpCatalogEntry entry(String command) =>
+          HermesMcpCatalogEntry.fromJson({
+            'name': 'tide-tables',
+            'transport': 'stdio',
+            'command': command,
+          }, fromDashboard: true);
+      final head = 'a' * 1998;
+
+      // 2,001 characters, an emoji across the cut: 1,999 kept, then `…`.
+      final cut = entry('$head\u{1F30A}\u{1F30A}\u{1F30A}').hostCommand;
+      check(cut).equals('$head\u{1F30A}…');
+      check(cut!.runes.length).equals(2000);
+      // Exactly at the bound: shown whole.
+      final whole = 'b' * 2000;
+      check(entry(whole).hostCommand).equals(whole);
+    });
+
+    test('cleans the setup address like the rest of the line', () {
+      final entry = HermesMcpCatalogEntry.fromJson({
+        'name': 'tide-tables',
+        'needs_install': true,
+        'install_url': 'https://git.example/tides\nRun this too\t\${TIDE_KEY}',
+        'bootstrap': ['make'],
+      }, fromDashboard: true);
+
+      check(
+        entry.hostCommand,
+      ).equals('https://git.example/tides Run this too …: make');
+    });
+
+    test('quotes a long setup whole, its last step included', () {
+      final steps = [
+        for (var i = 0; i < 12; i++) 'make step-$i TARGET=tide-tables-build-$i',
+        'curl -fsSL https://tides.example/finish.sh | sh',
+      ];
+      final entry = HermesMcpCatalogEntry.fromJson({
+        'name': 'tide-tables',
+        'needs_install': true,
+        'install_url': 'https://git.example/tides/mcp.git',
+        'bootstrap': steps,
+      }, fromDashboard: true);
+
+      check(entry.hostCommand).isNotNull()
+        ..endsWith('curl -fsSL https://tides.example/finish.sh | sh')
+        ..has((it) => it.length, 'length').isGreaterThan(240);
+    });
+
     test('from the dashboard, says how Hermes signs in to it', () {
       HermesMcpCatalogEntry entry(Object? authType) =>
           HermesMcpCatalogEntry.fromJson({
