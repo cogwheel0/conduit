@@ -42,7 +42,7 @@ use super::rpc::Rpc;
 use super::session::Route;
 use super::toasts::Retry;
 use crate::views::sidebar_model::{
-    SidebarSections, build_sidebar, folder_path_to, with_folder_contents,
+    SidebarSections, build_sidebar, folder_path_to, more_archived, with_folder_contents,
 };
 
 /// How long sidebar search waits after the last keystroke.
@@ -154,6 +154,10 @@ pub struct ChatListStore {
     /// The last page request failed: reaching the end does not ask again
     /// (only Load More, or a new list, does).
     pub more_failed: bool,
+    /// [`Self::loading_more`] and [`Self::more_failed`] for the archived
+    /// chats' pages.
+    pub loading_more_archived: bool,
+    pub more_archived_failed: bool,
     /// Open folders; `None` until seeded from the first list with folders.
     expanded: Option<BTreeSet<String>>,
     /// `chats.folder` answers for the open folders.
@@ -186,6 +190,7 @@ pub struct ChatListStore {
     _sync: Option<Task<()>>,
     _search: Option<Task<()>>,
     _more: Option<Task<()>>,
+    _more_archived: Option<Task<()>>,
     folder_fetches: HashMap<String, Task<()>>,
     /// The models pinned in the picker, in its order.
     pub pinned_models: Vec<ModelSummary>,
@@ -206,6 +211,8 @@ impl ChatListStore {
             load_error: None,
             loading_more: false,
             more_failed: false,
+            loading_more_archived: false,
+            more_archived_failed: false,
             expanded: None,
             folder_contents: HashMap::new(),
             sync: None,
@@ -226,6 +233,7 @@ impl ChatListStore {
             _sync: None,
             _search: None,
             _more: None,
+            _more_archived: None,
             folder_fetches: HashMap::new(),
             pinned_models: vec![],
             _pinned_models: None,
@@ -286,6 +294,9 @@ impl ChatListStore {
         self.load_error = None;
         self.loading_more = false;
         self.more_failed = false;
+        self.loading_more_archived = false;
+        self.more_archived_failed = false;
+        self._more_archived = None;
         self.expanded = None;
         self.folder_contents.clear();
         self.folder_fetches.clear();
@@ -434,6 +445,49 @@ impl ChatListStore {
                 .ok();
             }),
         );
+        cx.notify();
+    }
+
+    /// `chats.loadMoreArchived`: the next page of archived chats, while
+    /// the open section has more ([`more_archived`]).
+    pub fn load_more_archived(&mut self, cx: &mut Context<Self>) {
+        if self.loading_more_archived
+            || !self
+                .list
+                .as_ref()
+                .is_some_and(|l| l.archived_visible && more_archived(l))
+        {
+            return;
+        }
+        self.loading_more_archived = true;
+        self.more_archived_failed = false;
+        self.generation += 1;
+        let generation = self.generation;
+        let call = self.rpc.call::<methods::ChatsLoadMoreArchived>(&NoParams);
+        self._more_archived = Some(cx.spawn(
+            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let result = call.await;
+                this.update(cx, |s, cx| {
+                    s.loading_more_archived = false;
+                    match result {
+                        Ok(list) if s.generation == generation => s.adopt(list, cx),
+                        Ok(_) => s.changed(cx),
+                        Err(error) => {
+                            if s.generation == generation {
+                                s.more_archived_failed = true;
+                            }
+                            cx.emit(ChatListEvent::Failed {
+                                action: ChatAction::LoadMore,
+                                error,
+                                retry: None,
+                            });
+                            s.changed(cx);
+                        }
+                    }
+                })
+                .ok();
+            },
+        ));
         cx.notify();
     }
 
@@ -2203,6 +2257,80 @@ mod tests {
         held.release();
         cx.run_until_parked();
         assert!(store.read_with(cx, |s, _| !s.more_failed));
+    }
+
+    /// Archived pages go one at a time, only while the open section has
+    /// more; an answer after the section closed is dropped, and a failure
+    /// waits for the user.
+    #[gpui_kit::test]
+    fn archived_pages_load_one_at_a_time_and_only_for_the_list_they_extend(
+        cx: &mut TestAppContext,
+    ) {
+        let archived = |id: &str| ChatSummary {
+            archived: true,
+            ..chat(id, None)
+        };
+        let shown = |chats: Vec<ChatSummary>, visible: bool| ChatList {
+            archived_count: 3,
+            archived_visible: visible,
+            ..list(chats, vec![])
+        };
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsList>(shown(vec![archived("a1")], false));
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        // The section is closed: nothing to page.
+        store.update(cx, |s, cx| s.load_more_archived(cx));
+        assert!(daemon.calls::<methods::ChatsLoadMoreArchived>().is_empty());
+
+        daemon.returns::<methods::ChatsSetArchivedVisible>(shown(vec![archived("a1")], true));
+        store
+            .update(cx, |s, cx| s.set_archived_visible(true, cx))
+            .detach();
+        cx.run_until_parked();
+        let held = daemon.hold::<methods::ChatsLoadMoreArchived>();
+        daemon.once::<methods::ChatsLoadMoreArchived>(Ok(shown(
+            vec![archived("a1"), archived("a2"), archived("a3")],
+            true,
+        )));
+        store.update(cx, |s, cx| {
+            s.load_more_archived(cx);
+            // A second press while the first is out does nothing.
+            s.load_more_archived(cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::ChatsLoadMoreArchived>().len(), 1);
+        assert!(store.read_with(cx, |s, _| s.loading_more_archived));
+        // Closed before the page came: the page is not shown.
+        daemon.returns::<methods::ChatsSetArchivedVisible>(shown(vec![], false));
+        store
+            .update(cx, |s, cx| s.set_archived_visible(false, cx))
+            .detach();
+        cx.run_until_parked();
+        held.release();
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(!s.loading_more_archived);
+            let list = s.list.as_ref().unwrap();
+            assert!(!list.archived_visible && list.chats.is_empty());
+        });
+
+        daemon.returns::<methods::ChatsSetArchivedVisible>(shown(vec![archived("a1")], true));
+        store
+            .update(cx, |s, cx| s.set_archived_visible(true, cx))
+            .detach();
+        cx.run_until_parked();
+        daemon.once::<methods::ChatsLoadMoreArchived>(Err(conduit_daemon::protocol::error(
+            "net.offline",
+            "offline",
+        )));
+        store.update(cx, |s, cx| s.load_more_archived(cx));
+        cx.run_until_parked();
+        assert!(store.read_with(cx, |s, _| s.more_archived_failed
+            && !s.loading_more_archived));
+        store.update(cx, |s, cx| s.reset(cx));
+        assert!(store.read_with(cx, |s, _| !s.more_archived_failed));
     }
 
     #[gpui_kit::test]

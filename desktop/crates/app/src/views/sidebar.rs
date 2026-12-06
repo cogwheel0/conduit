@@ -1312,6 +1312,43 @@ impl SidebarView {
                 }))
                 .into_any_element()
             }
+            SidebarItem::LoadMoreArchived => {
+                let (loading, failed) = {
+                    let c = self.stores.chat_list.read(cx);
+                    (c.loading_more_archived, c.more_archived_failed)
+                };
+                // As the list's own Load More: reaching it loads the next
+                // page, but not again after a failure.
+                if !loading && !failed {
+                    let chat_list = self.stores.chat_list.clone();
+                    cx.defer(move |cx| chat_list.update(cx, |c, cx| c.load_more_archived(cx)));
+                }
+                footer_button(
+                    "load-more-archived",
+                    if loading {
+                        l.loading_short()
+                    } else {
+                        l.desktop_load_more()
+                    },
+                    None,
+                    None,
+                    self.is_selection(&KeyRow::LoadMoreArchived),
+                    self.list_focused,
+                    t,
+                )
+                .when(self.areas_shown, |d| {
+                    d.pl(px(ROW_CONTENT_INSET + ROW_STATUS_GUTTER))
+                })
+                // Two Load More buttons can show: this one says it is the
+                // archived chats'.
+                .aria_description(SharedString::from(l.archived()))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.stores
+                        .chat_list
+                        .update(cx, |c, cx| c.load_more_archived(cx))
+                }))
+                .into_any_element()
+            }
             SidebarItem::Archived { count, visible } => {
                 let visible = *visible;
                 footer_button(
@@ -2973,6 +3010,11 @@ impl SidebarView {
             }
             Some(KeyRow::LoadMore) => {
                 self.stores.chat_list.update(cx, |c, cx| c.load_more(cx));
+            }
+            Some(KeyRow::LoadMoreArchived) => {
+                self.stores
+                    .chat_list
+                    .update(cx, |c, cx| c.load_more_archived(cx));
             }
             Some(KeyRow::Archived) => {
                 let visible = self
