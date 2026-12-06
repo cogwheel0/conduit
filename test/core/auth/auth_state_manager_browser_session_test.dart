@@ -1889,6 +1889,7 @@ final class _Storage extends Mock implements OptimizedStorageService {
     required bool Function() newerSessionCommitted,
     required Future<bool> Function() markIncomplete,
     required Future<bool> Function() retireMarker,
+    bool byIdIfNotFound = true,
   }) async {
     await markIncomplete();
     try {
@@ -1901,6 +1902,9 @@ final class _Storage extends Mock implements OptimizedStorageService {
       return (inUse: true, token: token, error: error);
     }
   }
+
+  @override
+  bool get signOutUnfinishedHere => false;
 
   /// After a crash, as storage makes it: every saved sign-in cleared
   /// ([clearAuthData], which each test stubs) while the marker is still set.

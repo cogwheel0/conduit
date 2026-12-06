@@ -432,6 +432,11 @@ class OptimizedStorageService {
   /// the incomplete-sign-out marker set. The marker is then this process's,
   /// and not a crash's: see [clearAuthDataAfterCrash].
   bool _signOutUnfinishedHere = false;
+
+  /// Whether a sign-out of this process could not purge the shared WebView's
+  /// cookies: the marker stays until a purge succeeds, so the next start
+  /// purges them (`CookieJarPort.completePendingClear`) before any sign-in.
+  bool _webViewPurgeUnfinished = false;
   bool _serverConfigsReadSuppressed = false;
   bool _activeServerIdReadSuppressed = false;
 
@@ -2318,6 +2323,7 @@ class OptimizedStorageService {
           await _saveAuthTokenUnlocked(token);
           if (!canCommit()) throw const _StagedAuthAttemptSuperseded();
 
+          await _finishUnfinishedSignOutsUnlocked(targetConfig.id);
           _stagedServerConfigCandidate = null;
           try {
             await publish();
@@ -2706,6 +2712,7 @@ class OptimizedStorageService {
           // save therefore either won before this transaction (and invalidated
           // its marker) or runs after the authenticated state/config pair has
           // been published.
+          await _finishUnfinishedSignOutsUnlocked(candidate.id);
           _stagedServerConfigCandidate = null;
           try {
             await publish();
@@ -5251,7 +5258,10 @@ class OptimizedStorageService {
   Future<void> clearAuthData() async {
     final dropped = <StoredBrowserSignInSession>[];
     try {
-      await _authStateLock.synchronized(() => _clearAuthDataUnlocked(dropped));
+      await _authStateLock.synchronized(() async {
+        await _clearAuthDataUnlocked(dropped);
+        _forgetUnfinishedSignOuts();
+      });
     } finally {
       _notifyBrowserSessionsDropped(dropped);
     }
@@ -5273,6 +5283,7 @@ class OptimizedStorageService {
       cleared = await _authStateLock.synchronized(() async {
         if (!canClear()) return false;
         await _clearAuthDataUnlocked(dropped);
+        _forgetUnfinishedSignOuts();
         return true;
       });
     } finally {
@@ -5324,16 +5335,26 @@ class OptimizedStorageService {
   /// Takes a sign-out's session off this device, wherever it is by now, in
   /// one hold of the lock every change of the account in use takes.
   ///
-  /// The session is found by [token]: in the live slots, then in every
-  /// account's vault (a switch, an add or a park files it there; a merge
-  /// leaves it live under the account merged into). A crash part-way through
-  /// a move can leave it in two places; both are cleared. Found nowhere, and
-  /// with no newer session committed ([newerSessionCommitted]), it is looked
-  /// for by [accountId] instead: live when that account is the one in use,
-  /// otherwise in its vault. Without a token found or an id, nothing is
-  /// cleared. The live slots are never cleared while [newerSessionCommitted]
-  /// says a sign-in since owns them: a server that issues the same token
-  /// again must not have that newer session ended by this older sign-out.
+  /// The session a sign-out may clear is the one it began with: [token] on
+  /// the server of [accountId], held by that account or by another account
+  /// on the same server that a merge moved it to; never an account on
+  /// another server. A newer session, committed since with another token (or
+  /// with this one while [newerSessionCommitted] says it owns the live
+  /// slots), owns the live slots and its account's saved sign-in, browser
+  /// session and cookies: a stale copy of this session beside it goes alone.
+  /// When storage cannot tell (the saved servers or the live token
+  /// unreadable), nothing of another account is deleted, what may be this
+  /// session reads as none in this process, and the marker stays.
+  ///
+  /// So it is found by [token] in the live slots (when the account in use is
+  /// on that server) and in that server's vaults (a switch, an add or a park
+  /// files it there). A crash part-way through a move can leave it in two
+  /// places; both are cleared. Found nowhere, with no newer session and
+  /// [byIdIfNotFound], it is looked for by [accountId]: live when that
+  /// account is the one in use, otherwise in its vault. Without a token found
+  /// or an id, nothing is cleared. When the saved servers cannot be read,
+  /// [accountId]'s vault and browser sign-in session go whatever else was
+  /// found, and, found by id, the live slots read as none here.
   ///
   /// Where it is found, the session goes with every saved sign-in of the
   /// account holding it: the token, the saved credentials (a live one that
@@ -5344,15 +5365,17 @@ class OptimizedStorageService {
   /// [markIncomplete] sets the incomplete-sign-out marker before the first
   /// delete, and [retireMarker] clears it after the last, both inside this
   /// hold: no read made under the lock sees the marker set unless a step
-  /// failed, here or in an earlier sign-out of this process. Then it stays
-  /// set, the account's leftovers read as none in this process, and the next
-  /// start finishes the clear.
+  /// failed, here or in an earlier sign-out of this process, or a WebView
+  /// purge is pending. Then it stays set, the account's leftovers read as
+  /// none in this process, and the next start finishes the clear; a sign-in
+  /// committed meanwhile tries again first, and clears it only if all went.
   Future<SignOutSessionResult> signOutSession({
     required String? accountId,
     required String? token,
     required bool Function() newerSessionCommitted,
     required Future<bool> Function() markIncomplete,
     required Future<bool> Function() retireMarker,
+    bool byIdIfNotFound = true,
   }) async {
     final dropped = <StoredBrowserSignInSession>[];
     final SignOutSessionResult result;
@@ -5373,29 +5396,60 @@ class OptimizedStorageService {
           }
         });
         var configs = const <ServerConfig>[];
-        var configsRead = false;
+        OpenWebUiRegistry? registry;
         await attempt(() async {
           configs = await _serverConfigsLock.synchronized(
             _getServerConfigsStrictUnlockedBypassingSuppression,
           );
-          configsRead = true;
+          registry = await _retrySecureStorageRead<OpenWebUiRegistry>(
+            () => _getRegistryStrictUnlocked(bypassReadSuppression: true),
+            scope: 'storage/optimized/sign-out',
+          );
         });
+        final configsRead = registry != null;
         final activeId = _effectiveActiveServerId(
           configs: configs,
           rawActiveServerId: _rawStoredActiveServerId(
             bypassReadSuppression: true,
           ),
         );
+        // The session's server: the signed-out account's. Unknown (the
+        // account merged away, or none known), only the live slots can hold
+        // it, as the account in use.
+        final server = accountId == null
+            ? null
+            : registry?.account(accountId)?.serverId;
+        bool onItsServer(String? id) =>
+            server != null &&
+            id != null &&
+            registry?.account(id)?.serverId == server;
+
+        // The live slots, read again once if the first read fails. Still
+        // unread, whose they are cannot be told: they read as none here,
+        // nothing is deleted, and the marker stays.
+        String? liveToken;
+        var liveRead = false;
+        await attempt(() async {
+          liveToken = await _retrySecureStorageRead(
+            () => _getAuthTokenStrictUnlocked(bypassReadSuppression: true),
+            scope: 'storage/optimized/sign-out',
+          );
+          liveRead = true;
+        });
+        if (!liveRead) {
+          _authTokenReadSuppressed = true;
+          _savedCredentialsReadSuppressed = true;
+        }
 
         var live = false;
         final vaulted = <String>{};
         if (token != null && token.isNotEmpty) {
-          await attempt(() async {
-            live =
-                await _getAuthTokenStrictUnlocked(bypassReadSuppression: true) ==
-                token;
-          });
+          live =
+              liveRead &&
+              liveToken == token &&
+              (server == null || activeId == null || onItsServer(activeId));
           for (final config in configs) {
+            if (!onItsServer(config.id)) continue;
             await attempt(() async {
               if (await _secureCredentialStorage.getServerToken(config.id) ==
                   token) {
@@ -5405,15 +5459,15 @@ class OptimizedStorageService {
           }
         }
         var found = live || vaulted.isNotEmpty ? token : null;
-        if (!live &&
+        if (byIdIfNotFound &&
+            (liveRead || accountId != activeId) &&
+            !live &&
             vaulted.isEmpty &&
             accountId != null &&
             !newerSessionCommitted()) {
           await attempt(() async {
             found = accountId == activeId
-                ? await _getAuthTokenStrictUnlocked(
-                    bypassReadSuppression: true,
-                  )
+                ? liveToken
                 : await _secureCredentialStorage.getServerToken(accountId);
           });
           if (accountId == activeId) {
@@ -5430,6 +5484,9 @@ class OptimizedStorageService {
           }
         }
         if (live && newerSessionCommitted()) live = false;
+        // The vaults could not be searched: the account signed out may have a
+        // copy there whatever else was found, so it goes too.
+        if (!configsRead && accountId != null) vaulted.add(accountId);
 
         if (live) {
           // The live session is the active account's, wherever it began: a
@@ -5453,7 +5510,16 @@ class OptimizedStorageService {
         }
         for (final id in vaulted) {
           if (live && id == activeId) continue;
-          if (!await _clearVaultedAccountUnlocked(id, dropped)) {
+          // A stale copy beside a newer session of the same account (the
+          // account in use, its live slots holding another token): only the
+          // copy goes. That session's saved sign-in, browser session and
+          // cookies are its own.
+          final newerBeside =
+              id == activeId && liveRead && liveToken != null && liveToken != token;
+          final cleared = newerBeside
+              ? await _clearStaleVaultCopyUnlocked(id)
+              : await _clearVaultedAccountUnlocked(id, dropped);
+          if (!cleared) {
             firstError ??= StateError('A saved sign-in could not be deleted.');
           }
         }
@@ -5493,8 +5559,9 @@ class OptimizedStorageService {
   /// whether all succeeded. Until they have, its vault reads as empty here.
   Future<bool> _clearVaultedAccountUnlocked(
     String accountId,
-    List<StoredBrowserSignInSession> dropped,
-  ) async {
+    List<StoredBrowserSignInSession> dropped, {
+    bool configsLockHeld = false,
+  }) async {
     _signOutUnfinishedFor.add(accountId);
     if (_sessionLeftInVaultFor == accountId) _sessionLeftInVaultFor = null;
     var failed = false;
@@ -5506,7 +5573,7 @@ class OptimizedStorageService {
       }
     }
 
-    await _serverConfigsLock.synchronized(() async {
+    Future<void> clear() async {
       BrowserSignInSession? session;
       try {
         session = BrowserSignInSession.tryDecode(
@@ -5533,9 +5600,81 @@ class OptimizedStorageService {
       await attempt(
         () => _scrubServerConfigAuthArtifactsUnlocked(accountId: accountId),
       );
-    });
+    }
+
+    if (configsLockHeld) {
+      await clear();
+    } else {
+      await _serverConfigsLock.synchronized(clear);
+    }
     if (!failed) _signOutUnfinishedFor.remove(accountId);
     return !failed;
+  }
+
+  /// Drops a stale copy of a session from [accountId]'s vault, beside a
+  /// newer session of that account: its vaulted token and credentials only.
+  /// Returns whether both went; until they have, its vault reads as empty.
+  Future<bool> _clearStaleVaultCopyUnlocked(String accountId) async {
+    _signOutUnfinishedFor.add(accountId);
+    if (_sessionLeftInVaultFor == accountId) _sessionLeftInVaultFor = null;
+    var failed = false;
+    for (final delete in [
+      () => _secureCredentialStorage.deleteServerToken(accountId),
+      () => _secureCredentialStorage.deleteServerCredentials(accountId),
+    ]) {
+      try {
+        await delete();
+      } catch (_) {
+        failed = true;
+      }
+    }
+    if (!failed) _signOutUnfinishedFor.remove(accountId);
+    return !failed;
+  }
+
+  /// Whether a sign-out of this process left its clear unfinished: the
+  /// incomplete-sign-out marker is then the only durable record of it, and
+  /// nothing may clear the marker until the clear is finished.
+  bool get signOutUnfinishedHere => _signOutUnfinishedHere;
+
+  /// In a sign-in's commit, before it publishes, with both locks held: tries
+  /// again to finish what this process's sign-outs left, for every account
+  /// but [committing], whose own new session supersedes what was left of it.
+  /// All finished, the marker may go with the commit, as it always did;
+  /// otherwise it stays, and the next start clears every saved sign-in.
+  Future<void> _finishUnfinishedSignOutsUnlocked(String committing) async {
+    if (!_signOutUnfinishedHere) return;
+    _signOutUnfinishedFor.remove(committing);
+    final dropped = <StoredBrowserSignInSession>[];
+    for (final id in _signOutUnfinishedFor.toList()) {
+      await _clearVaultedAccountUnlocked(id, dropped, configsLockHeld: true);
+    }
+    _notifyBrowserSessionsDropped(dropped);
+    if (_signOutUnfinishedFor.isEmpty && !_webViewPurgeUnfinished) {
+      _signOutUnfinishedHere = false;
+    }
+  }
+
+  /// Every saved sign-in has gone: nothing a sign-out left of them is left.
+  /// A WebView purge still pending keeps the marker.
+  void _forgetUnfinishedSignOuts() {
+    _signOutUnfinishedFor.clear();
+    _signOutUnfinishedHere = _webViewPurgeUnfinished;
+  }
+
+  /// A sign-out's purge of the shared WebView's cookies did not succeed: the
+  /// marker the caller keeps stays until one does.
+  void keepSignOutUnfinishedForWebView() {
+    _webViewPurgeUnfinished = true;
+    _signOutUnfinishedHere = true;
+  }
+
+  /// A purge of the shared WebView's cookies succeeded: a pending one no
+  /// longer keeps the marker.
+  void webViewPurgeFinished() {
+    if (!_webViewPurgeUnfinished) return;
+    _webViewPurgeUnfinished = false;
+    if (_signOutUnfinishedFor.isEmpty) _signOutUnfinishedHere = false;
   }
 
   /// Clears every saved sign-in after a sign-out that a process did not live
@@ -5776,6 +5915,7 @@ class OptimizedStorageService {
             preserveServerDetails: preserveServerDetails,
             preserveLogoutFence: true,
           );
+          _forgetUnfinishedSignOuts();
           return true;
         }),
       );
