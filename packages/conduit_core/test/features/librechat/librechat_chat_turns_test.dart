@@ -894,16 +894,18 @@ void main() {
 
     test('still waits for an approval when one answers its pause and the '
         'other is paused on a later one', () async {
-      final (a, aStream, _, bStream) = await twoFollowing();
+      final (a, aStream, b, bStream) = await twoFollowing();
       chat
         ..emitOn(aStream, _pause('act_1', 'conv-live'))
         ..emitOn(bStream, _pause('act_2', 'conv-live'));
-      await _reaches(
-        a.container,
-        chatMessagesProvider,
-        (messages) =>
-            messages.lastOrNull?.metadata?[kLibreChatPendingActionKey] is Map,
-      );
+      for (final scope in [a, b]) {
+        await _reaches(
+          scope.container,
+          chatMessagesProvider,
+          (messages) =>
+              messages.lastOrNull?.metadata?[kLibreChatPendingActionKey] is Map,
+        );
+      }
       check(awaiting()).isTrue();
 
       await resolveLibreChatPendingAction(
@@ -2742,6 +2744,88 @@ void main() {
       await pumpEventQueue();
       check(answering('conv-new')).isFalse();
       check(pending()).isEmpty();
+    });
+
+    test('a reply that ends here while an ask is out, and starts again '
+        'elsewhere, is asked about once more', () async {
+      poll();
+      await asked(1);
+
+      final opened = chat.nextStream;
+      final send = sendMessageWithContainer(container, 'Write a lot', null);
+      await opened;
+      chat
+        ..created('u-srv', 'Write a lot')
+        ..text('a-srv', 'Once');
+      await generating('conv-new');
+
+      // An ask goes out while the reply runs; the reply ends here, and
+      // another device starts one in the chat before the answer lands.
+      // The chat is not on screen, so its end refreshes no list: only the
+      // poll can ask again.
+      listed = ['conv-new'];
+      final hold = askHold = Completer<void>();
+      unawaited(pullList());
+      await asked(2);
+      askHold = null;
+      container.read(activeConversationProvider.notifier).set(null);
+      fake.addConversation(
+        'conv-new',
+        title: 'Long',
+        messageList: [
+          _message('u-srv', 'Write a lot', user: true),
+          _message('a-srv', 'Once more', user: false, parent: 'u-srv'),
+        ],
+      );
+      chat.finish('a-srv', 'Once more');
+      await send;
+      await _reaches(
+        container,
+        libreChatActiveGenerationsProvider,
+        (running) => running.isEmpty,
+      );
+      final askedAgain = asked(3);
+      hold.complete();
+      await askedAgain;
+      await shows('conv-new');
+      await pumpEventQueue();
+      check(asks).equals(3);
+      check(pending().single.duration)
+          .equals(kLibreChatAnsweringPollWhileListed);
+    });
+
+    test('a chat a failed ask took off the list is pulled once the next '
+        'answer leaves it out, and only then', () async {
+      int pulls() => container.read(libreChatListPullsProvider);
+      listed = ['conv-elsewhere'];
+      poll();
+      await shows('conv-elsewhere');
+      askFails = true;
+      await nextAsk();
+      await shows('conv-elsewhere', answering: false);
+
+      // Still running at the next answer: nothing to pull, and the wait
+      // is back.
+      askFails = false;
+      var before = pulls();
+      await pullList();
+      await shows('conv-elsewhere');
+      await pumpEventQueue();
+      check(pulls()).equals(before + 1);
+      check(pending().single.duration)
+          .equals(kLibreChatAnsweringPollWhileListed);
+
+      // Failed again, and over by the next answer: what it wrote is pulled.
+      askFails = true;
+      await nextAsk();
+      await shows('conv-elsewhere', answering: false);
+      askFails = false;
+      listed = [];
+      before = pulls();
+      await pullList();
+      await _reaches(container, libreChatListPullsProvider, (n) => n >= before + 2);
+      await pumpEventQueue();
+      check(pulls()).equals(before + 2);
     });
 
     test('a failed ask, going offline and going to the background each '

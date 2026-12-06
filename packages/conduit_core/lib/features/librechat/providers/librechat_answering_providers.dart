@@ -127,6 +127,10 @@ final class _LibreChatAnsweringPoll {
   int _clock = 0;
   final Map<String, int> _endedHereAt = <String, int>{};
 
+  /// The chats a failed ask took off the list: one the next answer leaves
+  /// out has ended, and its answer is pulled.
+  final Set<String> _clearedByFailure = <String>{};
+
   LibreChatServerAnswering get _listed =>
       _ref.read(libreChatServerAnsweringProvider.notifier);
 
@@ -156,6 +160,7 @@ final class _LibreChatAnsweringPoll {
       for (final id in ended) {
         _endedHereAt[id] = _clock;
       }
+      _clearedByFailure.removeAll(ended);
       _listed._forget(ended);
     });
     // After this build: a list an earlier poll left is emptied, and a
@@ -183,6 +188,7 @@ final class _LibreChatAnsweringPoll {
     _askAgain = false;
     _cancelWait();
     _endedHereAt.clear();
+    _clearedByFailure.clear();
     _listed._replace(const <String>{});
     if (_mayAsk) unawaited(_ask());
   }
@@ -229,8 +235,17 @@ final class _LibreChatAnsweringPoll {
       _failed(client, failure);
       return;
     }
+    final known = listed.length;
     listed.removeWhere((id) => (_endedHereAt[id] ?? 0) > askedAt);
-    final left = _ref.read(libreChatServerAnsweringProvider).difference(listed);
+    // A chat whose reply ended here after this ask went out may have
+    // started again elsewhere: ask once more. That ask goes out after the
+    // end, so the end no longer removes the chat from its answer.
+    if (listed.length < known) _askAgain = true;
+    final left = {
+      ..._ref.read(libreChatServerAnsweringProvider),
+      ..._clearedByFailure,
+    }.difference(listed);
+    _clearedByFailure.clear();
     _listed._replace(listed);
     _cancelWait();
     if (listed.isNotEmpty) {
@@ -248,6 +263,7 @@ final class _LibreChatAnsweringPoll {
   }
 
   void _failed(LibreChatStreamClient client, Object? error) {
+    _clearedByFailure.addAll(_ref.read(libreChatServerAnsweringProvider));
     _listed._replace(const <String>{});
     _cancelWait();
     final unsupported =
