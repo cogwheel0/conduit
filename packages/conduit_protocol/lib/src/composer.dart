@@ -132,6 +132,11 @@ abstract class ComposerOptions with _$ComposerOptions {
     /// coding agent's, or a `model_controls` entry: `models.controls`), which
     /// takes the place of the app's Reasoning Effort.
     @Default(false) bool ownEffortControl,
+
+    /// The machine the chat's folder holds every chat in it to (Open WebUI
+    /// 0.13.5), which its turns run on whatever the account selects: the
+    /// Terminal section offers no other. Null when the folder fixes none.
+    FolderTerminal? folderTerminal,
   }) = _ComposerOptions;
 
   factory ComposerOptions.fromJson(Map<String, dynamic> json) =>
@@ -149,10 +154,31 @@ abstract class ComposerOptionsQuery with _$ComposerOptionsQuery {
     /// The model the composer shows, which the next turn goes to; null for
     /// the account's selection.
     String? modelId,
+
+    /// The folder a new chat is started in ("New Chat in Folder"); an open
+    /// chat's own folder is used instead.
+    String? folderId,
   }) = _ComposerOptionsQuery;
 
   factory ComposerOptionsQuery.fromJson(Map<String, dynamic> json) =>
       _$ComposerOptionsQueryFromJson(json);
+}
+
+/// A folder's machine, which every chat in the folder runs on.
+@freezed
+abstract class FolderTerminal with _$FolderTerminal {
+  const factory FolderTerminal({
+    /// The terminal (as `terminal.select` names it) the chat runs on; null
+    /// when the account cannot use the folder's machine, so its turns run on
+    /// none.
+    String? id,
+
+    /// The machine's name, else its id.
+    required String name,
+  }) = _FolderTerminal;
+
+  factory FolderTerminal.fromJson(Map<String, dynamic> json) =>
+      _$FolderTerminalFromJson(json);
 }
 
 /// A knowledge base, as the `#` menu lists it.

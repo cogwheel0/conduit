@@ -49,7 +49,11 @@ import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesApprovalMeta, kHermesTransport;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
-    show TerminalFileRequest, terminalDisplayFileProvider;
+    show
+        FolderMachine,
+        TerminalFileRequest,
+        chatFolderMachineProvider,
+        terminalDisplayFileProvider;
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart'
     show
         isTerminalAgentModelId,
@@ -875,6 +879,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         final folderId = request.folderId;
         if (folderId != null && folderId.isNotEmpty) {
           scope.read(pendingFolderIdProvider.notifier).set(folderId);
+          _followAccountTerminal(scope);
         }
         final params = request.chatParams;
         if (params != null && params.isNotEmpty) {
@@ -4767,6 +4772,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
         composerTextInsertionProvider,
         (_, next) => _insertText(session, next),
       ),
+      // The chat's folder may fix its machine, known once the folder's
+      // settings have been read.
+      scope.container.listen<FolderMachine?>(
+        chatFolderMachineProvider,
+        (_, _) => _followAccountTerminal(scope.container),
+      ),
       // The messages queued behind the answer, and whether one may be.
       scope.container.listen<List<ChatDraftQueue>>(
         chatDraftQueueProvider,
@@ -5170,13 +5181,22 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   /// Gives [scope] the terminal chats use: the account's (`terminal.select`,
   /// the composer's Terminal section), as on mobile, or a coding agent's own
-  /// when the scope's model is one (it runs nowhere else). The one place a
-  /// scope's terminal is set: when the scope opens, when a turn chooses its
-  /// composer, and whenever the account selects another, so every send
-  /// reads the selection current when it goes out.
+  /// when the scope's model is one (it runs nowhere else). A chat whose
+  /// folder fixes its machine runs on that one (Open WebUI refuses any
+  /// other). One a folder only suggests is not applied: the account's
+  /// selection is every chat's, so none selected cannot tell "none" from
+  /// "not chosen". The one place a scope's terminal is set: when the scope
+  /// opens, when a turn chooses its composer or its folder, when the
+  /// folder's machine is read, and whenever the account selects another, so
+  /// every send reads the selection current when it goes out.
   void _followAccountTerminal(ProviderContainer scope) {
     final agent = terminalAgentTerminalId(scope.read(selectedModelProvider));
-    final terminal = agent ?? _container.read(selectedTerminalIdProvider);
+    final folder = scope.read(chatFolderMachineProvider);
+    final terminal =
+        agent ??
+        (folder != null && folder.fixed
+            ? folder.selectionId
+            : _container.read(selectedTerminalIdProvider));
     if (scope.read(selectedTerminalIdProvider) != terminal) {
       scope.read(selectedTerminalIdProvider.notifier).set(terminal);
     }

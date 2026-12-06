@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.104.0"
+public let protocolVersion = "1.105.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -14361,6 +14361,10 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// coding agent's, or a `model_controls` entry: `models.controls`), which
   /// takes the place of the app's Reasoning Effort.
   public var ownEffortControl: Bool
+  /// The machine the chat's folder holds every chat in it to (Open WebUI
+  /// 0.13.5), which its turns run on whatever the account selects: the
+  /// Terminal section offers no other. Null when the folder fixes none.
+  public var folderTerminal: FolderTerminal?
 
   public init(
     webSearch: Bool = false,
@@ -14385,7 +14389,8 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     quickPills: [QuickPillOption] = [],
     voiceCall: Bool = false,
     agentChat: Bool = false,
-    ownEffortControl: Bool = false
+    ownEffortControl: Bool = false,
+    folderTerminal: FolderTerminal? = nil
   ) {
     self.webSearch = webSearch
     self.imageGeneration = imageGeneration
@@ -14410,6 +14415,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.voiceCall = voiceCall
     self.agentChat = agentChat
     self.ownEffortControl = ownEffortControl
+    self.folderTerminal = folderTerminal
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -14436,6 +14442,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     case voiceCall
     case agentChat
     case ownEffortControl
+    case folderTerminal
   }
 
   public init(from decoder: Decoder) throws {
@@ -14463,6 +14470,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.voiceCall = try container.decodeIfPresent(Bool.self, forKey: .voiceCall) ?? false
     self.agentChat = try container.decodeIfPresent(Bool.self, forKey: .agentChat) ?? false
     self.ownEffortControl = try container.decodeIfPresent(Bool.self, forKey: .ownEffortControl) ?? false
+    self.folderTerminal = try container.decodeIfPresent(FolderTerminal.self, forKey: .folderTerminal)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -14490,6 +14498,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     try container.encode(self.voiceCall, forKey: .voiceCall)
     try container.encode(self.agentChat, forKey: .agentChat)
     try container.encode(self.ownEffortControl, forKey: .ownEffortControl)
+    try container.encodeIfPresent(self.folderTerminal, forKey: .folderTerminal)
   }
 }
 
@@ -14501,30 +14510,73 @@ public struct ComposerOptionsQuery: Codable, Equatable, Sendable {
   /// The model the composer shows, which the next turn goes to; null for
   /// the account's selection.
   public var modelId: String?
+  /// The folder a new chat is started in ("New Chat in Folder"); an open
+  /// chat's own folder is used instead.
+  public var folderId: String?
 
   public init(
     chatId: String? = nil,
-    modelId: String? = nil
+    modelId: String? = nil,
+    folderId: String? = nil
   ) {
     self.chatId = chatId
     self.modelId = modelId
+    self.folderId = folderId
   }
 
   private enum CodingKeys: String, CodingKey {
     case chatId
     case modelId
+    case folderId
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
     self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
+    self.folderId = try container.decodeIfPresent(String.self, forKey: .folderId)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.chatId, forKey: .chatId)
     try container.encodeIfPresent(self.modelId, forKey: .modelId)
+    try container.encodeIfPresent(self.folderId, forKey: .folderId)
+  }
+}
+
+/// A folder's machine, which every chat in the folder runs on.
+public struct FolderTerminal: Codable, Equatable, Sendable {
+  /// The terminal (as `terminal.select` names it) the chat runs on; null
+  /// when the account cannot use the folder's machine, so its turns run on
+  /// none.
+  public var id: String?
+  /// The machine's name, else its id.
+  public var name: String
+
+  public init(
+    id: String? = nil,
+    name: String
+  ) {
+    self.id = id
+    self.name = name
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case name
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decodeIfPresent(String.self, forKey: .id)
+    self.name = try container.decode(String.self, forKey: .name)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.id, forKey: .id)
+    try container.encode(self.name, forKey: .name)
   }
 }
 
@@ -47636,6 +47688,7 @@ public enum Conformance {
     "FolderSettings",
     "FolderSummary",
     "FolderTagCountDto",
+    "FolderTerminal",
     "FolderUpdate",
     "ForkChat",
     "GeneratedTitle",
@@ -48376,6 +48429,7 @@ public enum Conformance {
     case "FolderSettings": return try json.roundTrip(FolderSettings.self)
     case "FolderSummary": return try json.roundTrip(FolderSummary.self)
     case "FolderTagCountDto": return try json.roundTrip(FolderTagCountDto.self)
+    case "FolderTerminal": return try json.roundTrip(FolderTerminal.self)
     case "FolderUpdate": return try json.roundTrip(FolderUpdate.self)
     case "ForkChat": return try json.roundTrip(ForkChat.self)
     case "GeneratedTitle": return try json.roundTrip(GeneratedTitle.self)
