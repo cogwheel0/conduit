@@ -64,11 +64,13 @@ void main() {
           terminalUpdate,
         ]);
 
-        // The prompt: its own settings, the write, the settings in effect.
+        // The prompt: its own settings, the write, the settings in effect,
+        // and once per client the server's config, for its memory default.
         // The terminal: the settings in effect it edits, its own, the write.
         expect(adapter.requestMethods, <String>[
           'GET',
           'POST',
+          'GET',
           'GET',
           'GET',
           'GET',
