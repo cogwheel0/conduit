@@ -523,6 +523,26 @@ void main() {
   );
 
   test(
+    'prefill after a first send keeps the input bound to the created chat',
+    () async {
+      final newChat = (
+        owner: context('a').owner,
+        scope: 'new:',
+        chatId: '',
+        store: store as ComposerDraftStore?,
+        temporary: false,
+      );
+      final created = context('created-chat');
+      await binding.bind(newChat);
+      await binding.bind(created, preserveInput: true);
+
+      expect(await binding.applyPrefill(created, 'Ask intent prompt'), isTrue);
+      expect(controller.text, 'Ask intent prompt');
+      expect(store.values['created-chat'], snapshot('Ask intent prompt'));
+    },
+  );
+
+  test(
     'prefill is dropped if the composer switches away before it applies',
     () async {
       final source = context('chat-1');
