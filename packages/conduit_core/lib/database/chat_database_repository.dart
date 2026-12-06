@@ -413,6 +413,16 @@ class ChatDatabaseRepository {
     return owner;
   }
 
+  /// Whether [chatId] is stored here as deleted: a delete made on this
+  /// device, which the server may not have heard of yet.
+  Future<bool> isDeletedHere(String chatId) async {
+    for (final location in _openLocations) {
+      final row = await location.database.chatsDao.getChat(chatId);
+      if (row != null && row.deleted) return true;
+    }
+    return false;
+  }
+
   /// Loads and assembles a full local conversation from the correct store.
   /// Returns null for a missing row or a server envelope whose body has not
   /// been materialized yet, allowing the caller to use its network fallback.

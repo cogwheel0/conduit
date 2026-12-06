@@ -61,6 +61,9 @@ Future<Conversation?> _unlistedChat(
         location.storage,
       );
     }
+    // Deleted here: its server copy, still there until the delete is sent,
+    // is not to be opened again.
+    if (await repository.isDeletedHere(chatId)) return null;
     final ChatStorageKind? server = chatId.startsWith('direct-local:')
         ? null
         : ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat

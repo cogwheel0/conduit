@@ -804,6 +804,16 @@ void main() {
       check(opened.messages.single.content).equals('hello');
     });
 
+    test('one deleted here, its delete not yet at the server, does not open',
+        () async {
+      await store('chat-deleted');
+      await db.chatsDao.tombstoneWithOutbox('chat-deleted');
+      final container = openWithList();
+
+      check(await handBack(container, 'chat-deleted')).isNull();
+      check(await handBack(container, 'chat-deleted', sharing: true)).isNull();
+    });
+
     test('one not stored here is fetched from its account\'s server once, '
         'by the open', () async {
       server.seedChat(
