@@ -4,6 +4,8 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
+import 'package:conduit_core/features/librechat/services/librechat_stream_client.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
@@ -76,21 +78,21 @@ class LibreChatServerAnswering extends Notifier<Set<String>> {
 }
 
 /// How often the server is asked while it lists a chat: a reply that ends
-/// elsewhere stops showing within this.
+/// elsewhere stops showing within this. While it lists none, nothing waits:
+/// it is asked again when the app comes to the front, signs in or comes
+/// back online, and after each pull of the LibreChat chat list.
 const Duration kLibreChatAnsweringPollWhileListed = Duration(seconds: 10);
 
-/// How often it is asked while it lists none: a reply started on another
-/// device shows within this.
-const Duration kLibreChatAnsweringPollIdle = Duration(seconds: 60);
-
-/// The waits between asks. Tests replace it to run without real time.
-final libreChatAnsweringPollSleepProvider =
-    Provider<Future<void> Function(Duration)>((ref) => Future<void>.delayed);
+/// Starts the wait before the next ask. Tests replace it to run without
+/// real time.
+final libreChatAnsweringPollTimerProvider =
+    Provider<Timer Function(Duration, void Function())>((ref) => Timer.new);
 
 /// Keeps [libreChatServerAnsweringProvider] current while LibreChat owns the
 /// Chats tab, the app is in front and online. Anything else empties it: a
 /// listing that cannot be refreshed would keep a row spinning after its
-/// reply ended. So does a failed ask.
+/// reply ended. So does a failed ask. A server without the list (older than
+/// LibreChat 0.8.2) is not asked again until the account or session changes.
 ///
 /// Held by the phone app's startup only. The Mac's windows do not draw a
 /// chat's answering, and its daemon reports the turns it runs itself, so
@@ -107,11 +109,17 @@ final class _LibreChatAnsweringPoll {
   final Ref _ref;
   StreamSubscription<AppLifecyclePhase>? _lifecycle;
   AppLifecyclePhase? _phase;
+  Timer? _wait;
   bool _disposed = false;
 
   /// Bumped whenever an answer in flight stops being worth applying.
   int _generation = 0;
   bool _asking = false;
+
+  /// The session whose server has no list, and the one a failure was last
+  /// logged for: each is said once, not on every ask.
+  LibreChatStreamClient? _withoutList;
+  LibreChatStreamClient? _failureLoggedFor;
 
   /// When each chat's reply last ended here, on [_clock]: an answer asked
   /// for before then may still list it.
@@ -138,6 +146,7 @@ final class _LibreChatAnsweringPoll {
     _ref.listen(isOnlineProvider, (previous, next) {
       if (previous != next) _restart();
     });
+    _ref.listen(libreChatListPullsProvider, (_, _) => unawaited(_ask()));
     // A reply that ended here is over, whatever the last answer said.
     _ref.listen(libreChatActiveGenerationsProvider, (previous, next) {
       final ended = (previous ?? const <String>{}).difference(next);
@@ -148,35 +157,37 @@ final class _LibreChatAnsweringPoll {
       }
       _listed._forget(ended);
     });
-    _restart();
+    // After this build: a list an earlier poll left is emptied, and a
+    // provider may not change another while it builds.
+    scheduleMicrotask(_restart);
   }
 
   bool get _foreground => !(_phase?.isBackground ?? false);
 
-  bool get _mayAsk =>
-      !_disposed &&
-      _foreground &&
-      _ref.read(isOnlineProvider) &&
-      _ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat &&
-      _ref.read(libreChatStreamClientProvider) != null;
+  bool get _mayAsk {
+    if (_disposed || !_foreground || !_ref.read(isOnlineProvider)) {
+      return false;
+    }
+    if (_ref.read(primaryAccountKindProvider) != PrimaryAccountKind.libreChat) {
+      return false;
+    }
+    final client = _ref.read(libreChatStreamClientProvider);
+    return client != null && !identical(client, _withoutList);
+  }
 
   void _restart() {
+    if (_disposed) return;
     _generation++;
     _asking = false;
+    _cancelWait();
     _endedHereAt.clear();
     _listed._replace(const <String>{});
     if (_mayAsk) unawaited(_ask());
   }
 
-  /// Asks again after [after], unless something restarted the asking
-  /// meanwhile.
-  void _schedule(Duration after) {
-    final generation = _generation;
-    unawaited(
-      _ref.read(libreChatAnsweringPollSleepProvider)(after).then((_) {
-        if (!_disposed && generation == _generation) unawaited(_ask());
-      }),
-    );
+  void _cancelWait() {
+    _wait?.cancel();
+    _wait = null;
   }
 
   Future<void> _ask() async {
@@ -186,31 +197,49 @@ final class _LibreChatAnsweringPoll {
     final askedAt = _clock;
     _asking = true;
     Set<String>? listed;
+    Object? failure;
     try {
       listed = (await client.activeConversations()).toSet();
     } on Object catch (error) {
-      DebugLogger.warning(
-        'active-list-failed',
-        scope: 'librechat/answering',
-        data: {'error': error.runtimeType.toString()},
-      );
+      failure = error;
     }
     if (_disposed || generation != _generation) return;
     _asking = false;
     if (!identical(client, _ref.read(libreChatStreamClientProvider))) return;
     if (listed == null) {
-      _listed._replace(const <String>{});
-      _schedule(kLibreChatAnsweringPollIdle);
+      _failed(client, failure);
       return;
     }
     listed.removeWhere((id) => (_endedHereAt[id] ?? 0) > askedAt);
     final left = _ref.read(libreChatServerAnsweringProvider).difference(listed);
     _listed._replace(listed);
+    _cancelWait();
+    if (listed.isNotEmpty) {
+      _wait = _ref.read(libreChatAnsweringPollTimerProvider)(
+        kLibreChatAnsweringPollWhileListed,
+        () {
+          _wait = null;
+          unawaited(_ask());
+        },
+      );
+    }
+    // A reply that ended elsewhere: the list fetches what it wrote. That
+    // pull asks once more, finding none left, so it pulls nothing again.
     if (left.isNotEmpty) _pullEndedReplies();
-    _schedule(
-      listed.isEmpty
-          ? kLibreChatAnsweringPollIdle
-          : kLibreChatAnsweringPollWhileListed,
+  }
+
+  void _failed(LibreChatStreamClient client, Object? error) {
+    _listed._replace(const <String>{});
+    _cancelWait();
+    final unsupported =
+        error is LibreChatApiException && error.statusCode == 404;
+    if (unsupported) _withoutList = client;
+    if (identical(_failureLoggedFor, client)) return;
+    _failureLoggedFor = client;
+    DebugLogger.warning(
+      unsupported ? 'active-list-unsupported' : 'active-list-failed',
+      scope: 'librechat/answering',
+      data: {'error': error.runtimeType.toString()},
     );
   }
 
@@ -236,6 +265,7 @@ final class _LibreChatAnsweringPoll {
   void _dispose() {
     _disposed = true;
     _generation++;
+    _cancelWait();
     unawaited(_lifecycle?.cancel());
   }
 }
