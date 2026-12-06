@@ -2286,5 +2286,9 @@
   "desktopHermesRedactOffTitle": "Geheimnisse in der Ausgabe anzeigen?",
   "desktopHermesRedactOffMessage": "Schlüssel und Tokens in der Ausgabe von Werkzeugen werden unverändert angezeigt.",
   "desktopHermesTurnOff": "Ausschalten",
-  "desktopHermesApprovalModeHelp": "Gilt sofort, auch für laufende Chats."
+  "desktopHermesApprovalModeHelp": "Gilt sofort, auch für laufende Chats.",
+  "desktopHermesMcpRunTitle": "{name} hinzufügen?",
+  "desktopHermesMcpRunMessage": "Hermes führt diesen Befehl auf seinem Computer aus: {command}",
+  "desktopHermesMcpSetupMessage": "Hermes lädt diese Einrichtung herunter und führt sie auf seinem Computer aus: {command}",
+  "desktopHermesMcpRunUnknownMessage": "Hermes führt einen Befehl auf seinem Computer aus. Das Gateway sagt nicht, welchen."
 }

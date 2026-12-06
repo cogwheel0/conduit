@@ -2286,5 +2286,9 @@
   "desktopHermesRedactOffTitle": "출력에 비밀 정보를 표시하시겠습니까?",
   "desktopHermesRedactOffMessage": "도구 출력의 키와 토큰이 그대로 표시됩니다.",
   "desktopHermesTurnOff": "끄기",
-  "desktopHermesApprovalModeHelp": "바로 적용되며, 진행 중인 채팅에도 적용됩니다."
+  "desktopHermesApprovalModeHelp": "바로 적용되며, 진행 중인 채팅에도 적용됩니다.",
+  "desktopHermesMcpRunTitle": "{name}을(를) 추가하시겠습니까?",
+  "desktopHermesMcpRunMessage": "Hermes가 자신의 컴퓨터에서 이 명령을 실행합니다: {command}",
+  "desktopHermesMcpSetupMessage": "Hermes가 이 설치를 내려받아 자신의 컴퓨터에서 실행합니다: {command}",
+  "desktopHermesMcpRunUnknownMessage": "Hermes가 자신의 컴퓨터에서 명령을 실행합니다. 어떤 명령인지는 게이트웨이가 알려 주지 않습니다."
 }

@@ -2286,5 +2286,9 @@
   "desktopHermesRedactOffTitle": "Показывать секреты в выводе?",
   "desktopHermesRedactOffMessage": "Ключи и токены в выводе инструментов будут показаны как есть.",
   "desktopHermesTurnOff": "Отключить",
-  "desktopHermesApprovalModeHelp": "Применяется сразу, в том числе к уже идущим чатам."
+  "desktopHermesApprovalModeHelp": "Применяется сразу, в том числе к уже идущим чатам.",
+  "desktopHermesMcpRunTitle": "Добавить {name}?",
+  "desktopHermesMcpRunMessage": "Hermes выполнит эту команду на своём компьютере: {command}",
+  "desktopHermesMcpSetupMessage": "Hermes загрузит эту установку и выполнит её на своём компьютере: {command}",
+  "desktopHermesMcpRunUnknownMessage": "Hermes выполнит команду на своём компьютере. Шлюз не сообщает, какую."
 }

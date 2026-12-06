@@ -2286,5 +2286,9 @@
   "desktopHermesRedactOffTitle": "Geheimen in uitvoer tonen?",
   "desktopHermesRedactOffMessage": "Sleutels en tokens in uitvoer van tools worden getoond zoals ze zijn.",
   "desktopHermesTurnOff": "Uitschakelen",
-  "desktopHermesApprovalModeHelp": "Geldt meteen, ook voor chats die lopen."
+  "desktopHermesApprovalModeHelp": "Geldt meteen, ook voor chats die lopen.",
+  "desktopHermesMcpRunTitle": "{name} toevoegen?",
+  "desktopHermesMcpRunMessage": "Hermes voert deze opdracht uit op zijn computer: {command}",
+  "desktopHermesMcpSetupMessage": "Hermes downloadt deze installatie en voert die uit op zijn computer: {command}",
+  "desktopHermesMcpRunUnknownMessage": "Hermes voert een opdracht uit op zijn computer. De gateway zegt niet welke."
 }

@@ -2286,5 +2286,9 @@
   "desktopHermesRedactOffTitle": "出力に秘密情報を表示しますか？",
   "desktopHermesRedactOffMessage": "ツールの出力に含まれるキーやトークンがそのまま表示されます。",
   "desktopHermesTurnOff": "オフにする",
-  "desktopHermesApprovalModeHelp": "すぐに適用され、実行中のチャットにも反映されます。"
+  "desktopHermesApprovalModeHelp": "すぐに適用され、実行中のチャットにも反映されます。",
+  "desktopHermesMcpRunTitle": "{name} を追加しますか？",
+  "desktopHermesMcpRunMessage": "Hermes は自身のコンピュータでこのコマンドを実行します：{command}",
+  "desktopHermesMcpSetupMessage": "Hermes はこのセットアップをダウンロードし、自身のコンピュータで実行します：{command}",
+  "desktopHermesMcpRunUnknownMessage": "Hermes は自身のコンピュータでコマンドを実行します。どのコマンドかはゲートウェイからは示されません。"
 }

@@ -2286,5 +2286,9 @@
   "desktopHermesRedactOffTitle": "Pokazywać sekrety w danych wyjściowych?",
   "desktopHermesRedactOffMessage": "Klucze i tokeny w danych wyjściowych narzędzi będą pokazywane bez zmian.",
   "desktopHermesTurnOff": "Wyłącz",
-  "desktopHermesApprovalModeHelp": "Działa od razu, także w trwających czatach."
+  "desktopHermesApprovalModeHelp": "Działa od razu, także w trwających czatach.",
+  "desktopHermesMcpRunTitle": "Dodać {name}?",
+  "desktopHermesMcpRunMessage": "Hermes uruchomi to polecenie na swoim komputerze: {command}",
+  "desktopHermesMcpSetupMessage": "Hermes pobierze tę instalację i uruchomi ją na swoim komputerze: {command}",
+  "desktopHermesMcpRunUnknownMessage": "Hermes uruchomi polecenie na swoim komputerze. Brama nie podaje, jakie."
 }

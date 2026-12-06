@@ -2286,5 +2286,9 @@
   "desktopHermesRedactOffTitle": "¿Mostrar secretos en la salida?",
   "desktopHermesRedactOffMessage": "Las claves y los tokens de la salida de las herramientas se mostrarán tal cual.",
   "desktopHermesTurnOff": "Desactivar",
-  "desktopHermesApprovalModeHelp": "Se aplica al instante, también a los chats en curso."
+  "desktopHermesApprovalModeHelp": "Se aplica al instante, también a los chats en curso.",
+  "desktopHermesMcpRunTitle": "¿Añadir {name}?",
+  "desktopHermesMcpRunMessage": "Hermes ejecutará este comando en su ordenador: {command}",
+  "desktopHermesMcpSetupMessage": "Hermes descargará esta configuración y la ejecutará en su ordenador: {command}",
+  "desktopHermesMcpRunUnknownMessage": "Hermes ejecutará un comando en su ordenador. El gateway no dice cuál."
 }

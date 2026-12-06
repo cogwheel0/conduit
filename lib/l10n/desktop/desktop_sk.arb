@@ -2286,5 +2286,9 @@
   "desktopHermesRedactOffTitle": "Zobrazovať tajné údaje vo výstupe?",
   "desktopHermesRedactOffMessage": "Kľúče a tokeny vo výstupe nástrojov sa zobrazia tak, ako sú.",
   "desktopHermesTurnOff": "Vypnúť",
-  "desktopHermesApprovalModeHelp": "Platí hneď, aj pre chaty, ktoré práve bežia."
+  "desktopHermesApprovalModeHelp": "Platí hneď, aj pre chaty, ktoré práve bežia.",
+  "desktopHermesMcpRunTitle": "Pridať {name}?",
+  "desktopHermesMcpRunMessage": "Hermes na svojom počítači spustí tento príkaz: {command}",
+  "desktopHermesMcpSetupMessage": "Hermes túto inštaláciu stiahne a spustí na svojom počítači: {command}",
+  "desktopHermesMcpRunUnknownMessage": "Hermes na svojom počítači spustí príkaz. Brána neuvádza aký."
 }

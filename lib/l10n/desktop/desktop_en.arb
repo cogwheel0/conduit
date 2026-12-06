@@ -7716,5 +7716,13 @@
   "desktopHermesTurnOff": "Turn Off",
   "@desktopHermesTurnOff": {"description": "Settings › Hermes Agent's gateway settings and the composer: confirm button of the Turn Off Approvals and Show Secrets confirmations."},
   "desktopHermesApprovalModeHelp": "Applies at once, also to chats that are running.",
-  "@desktopHermesApprovalModeHelp": {"description": "Settings › Hermes Agent's gateway settings: description under Approval Mode; unlike the other Safety settings it reaches running chats too."}
+  "@desktopHermesApprovalModeHelp": {"description": "Settings › Hermes Agent's gateway settings: description under Approval Mode; unlike the other Safety settings it reaches running chats too."},
+  "desktopHermesMcpRunTitle": "Add {name}?",
+  "@desktopHermesMcpRunTitle": {"description": "Settings › Hermes Agent › MCP Servers: title of the question before adding a server that runs something on the computer Hermes runs on. {name} is the server's name.", "placeholders": {"name": {"type": "String"}}},
+  "desktopHermesMcpRunMessage": "Hermes will run this command on its computer: {command}",
+  "@desktopHermesMcpRunMessage": {"description": "Settings › Hermes Agent › MCP Servers: message of that question for a server that runs a command. {command} is the command and its arguments, on one line, as the catalog gives it or as typed.", "placeholders": {"command": {"type": "String"}}},
+  "desktopHermesMcpSetupMessage": "Hermes will download this setup and run it on its computer: {command}",
+  "@desktopHermesMcpSetupMessage": {"description": "Settings › Hermes Agent › MCP Servers: message of that question for a catalog server that is downloaded and set up first. {command} is where it comes from and its setup commands, on one line, as the catalog gives them.", "placeholders": {"command": {"type": "String"}}},
+  "desktopHermesMcpRunUnknownMessage": "Hermes will run a command on its computer. The gateway doesn’t say which.",
+  "@desktopHermesMcpRunUnknownMessage": {"description": "Settings › Hermes Agent › MCP Servers: message of that question when the gateway's catalog does not say which command the server runs."}
 }

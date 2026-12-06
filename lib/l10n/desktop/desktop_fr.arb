@@ -2286,5 +2286,9 @@
   "desktopHermesRedactOffTitle": "Afficher les secrets dans la sortie ?",
   "desktopHermesRedactOffMessage": "Les clés et les jetons de la sortie des outils seront affichés tels quels.",
   "desktopHermesTurnOff": "Désactiver",
-  "desktopHermesApprovalModeHelp": "S’applique immédiatement, y compris aux discussions en cours."
+  "desktopHermesApprovalModeHelp": "S’applique immédiatement, y compris aux discussions en cours.",
+  "desktopHermesMcpRunTitle": "Ajouter {name} ?",
+  "desktopHermesMcpRunMessage": "Hermes exécutera cette commande sur son ordinateur : {command}",
+  "desktopHermesMcpSetupMessage": "Hermes téléchargera cette installation et l’exécutera sur son ordinateur : {command}",
+  "desktopHermesMcpRunUnknownMessage": "Hermes exécutera une commande sur son ordinateur. La passerelle n’indique pas laquelle."
 }
