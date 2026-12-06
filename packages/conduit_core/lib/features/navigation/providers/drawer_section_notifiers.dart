@@ -67,9 +67,12 @@ class ShowPinnedNotifier extends Notifier<bool> {
   }
 
   /// Toggles the visibility state and persists it.
-  void toggle() {
-    state = !state;
-    PreferencesStore.put(PreferenceKeys.drawerShowPinned, state);
+  void toggle() => set(!state);
+
+  /// Sets the visibility state and persists it.
+  void set(bool value) {
+    state = value;
+    PreferencesStore.put(PreferenceKeys.drawerShowPinned, value);
   }
 }
 
@@ -83,9 +86,12 @@ class ShowFoldersNotifier extends Notifier<bool> {
   }
 
   /// Toggles the visibility state and persists it.
-  void toggle() {
-    state = !state;
-    PreferencesStore.put(PreferenceKeys.drawerShowFolders, state);
+  void toggle() => set(!state);
+
+  /// Sets the visibility state and persists it.
+  void set(bool value) {
+    state = value;
+    PreferencesStore.put(PreferenceKeys.drawerShowFolders, value);
   }
 }
 
@@ -99,9 +105,12 @@ class ShowRecentNotifier extends Notifier<bool> {
   }
 
   /// Toggles the visibility state and persists it.
-  void toggle() {
-    state = !state;
-    PreferencesStore.put(PreferenceKeys.drawerShowRecent, state);
+  void toggle() => set(!state);
+
+  /// Sets the visibility state and persists it.
+  void set(bool value) {
+    state = value;
+    PreferencesStore.put(PreferenceKeys.drawerShowRecent, value);
   }
 }
 

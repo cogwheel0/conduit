@@ -16,6 +16,12 @@ import 'package:conduit_core/features/direct_connections/providers/apple_pcc_pro
     show applePccHostProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
     show DirectModelId;
+import 'package:conduit_core/features/navigation/providers/drawer_section_notifiers.dart'
+    show showFoldersProvider, showPinnedProvider;
+import 'package:conduit_core/persistence/persistence_keys.dart'
+    show PreferenceKeys;
+import 'package:conduit_core/persistence/preferences_store.dart'
+    show PreferencesStore;
 import 'package:conduit_core/ports/ports.dart';
 import 'package:conduit_core/providers/host_ports.dart'
     show cookieJarProvider, openExternalUrlProvider, uiRequestPortProvider;
@@ -219,6 +225,38 @@ void main() {
       await phone.ask(ConduitMethods.settingsGetApp),
     );
     check(prefs.themeMode).equals(AppThemeMode.dark);
+  });
+
+  test('a screen opens and closes the sidebar sections the app shows, and '
+      'reads back a change the app made', () async {
+    await startApp();
+    final app = runtime.container;
+    check(app.read(showPinnedProvider)).isTrue();
+    final (host, _) = await startHost();
+    final phone = connect(host, 'phone');
+    await phone.handshake();
+
+    await phone.ask(
+      ConduitMethods.settingsSetApp,
+      const AppPreferencesPatch(drawerShowPinned: false).toJson(),
+    );
+    check(app.read(showPinnedProvider)).isFalse();
+    check(PreferencesStore.getBool(PreferenceKeys.drawerShowPinned))
+        .equals(false);
+
+    app.read(showFoldersProvider.notifier).toggle();
+    // A patch from a client that knows nothing of the sections.
+    final prefs = AppPreferences.fromJson(
+      await phone.ask(
+        ConduitMethods.settingsSetApp,
+        const AppPreferencesPatch(themeMode: AppThemeMode.dark).toJson(),
+      ),
+    );
+    check(prefs)
+      ..has((p) => p.drawerShowPinned, 'pinned').isFalse()
+      ..has((p) => p.drawerShowFolders, 'folders').isFalse()
+      ..has((p) => p.drawerShowRecent, 'recent').isTrue();
+    check(app.read(showPinnedProvider)).isFalse();
   });
 
   test("a client that falls behind gets each chat's latest streaming state "
