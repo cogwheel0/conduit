@@ -105,6 +105,8 @@ pub struct AppState {
     /// First run and sign-in ([`windows`]), while there is no session.
     pub setup_window: Option<(AnyWindowHandle, Entity<views::setup_window::SetupWindow>)>,
     pub settings_window: Option<(AnyWindowHandle, Entity<SettingsView>)>,
+    /// The Admin Panel, for the account it was opened for.
+    pub admin_window: Option<(AnyWindowHandle, Entity<views::admin::AdminWindow>)>,
     #[cfg(target_os = "macos")]
     _network: Option<shell::macos::NetworkMonitor>,
     #[cfg(not(target_os = "macos"))]
@@ -365,6 +367,7 @@ pub(crate) fn install_main_for_test(
             main_view: Some(view),
             setup_window: None,
             settings_window: None,
+            admin_window: None,
             _network: None,
         });
         desktop::install_without_services(cx);
@@ -398,6 +401,7 @@ pub(crate) fn install_state_for_test(stores: Stores, cx: &mut App) {
         main_view: None,
         setup_window: None,
         settings_window: None,
+        admin_window: None,
         _network: None,
     });
 }
@@ -929,6 +933,7 @@ pub fn run() {
             main_view: None,
             setup_window: None,
             settings_window: None,
+            admin_window: None,
             _network: network,
         });
         // Pages earlier runs handed to the browser are read by now.
@@ -1114,6 +1119,15 @@ fn close_window(w: AnyWindowHandle, cx: &mut App) {
     if main == Some(w) {
         desktop::main_window_leaving(cx);
     }
+    // The Admin Panel's rows and details go with its window, not at the next
+    // open (remove_window runs no should-close handler).
+    if cx
+        .try_global::<AppState>()
+        .and_then(|s| s.admin_window.as_ref())
+        .is_some_and(|(h, _)| *h == w)
+    {
+        cx.global_mut::<AppState>().admin_window = None;
+    }
     let _ = w.update(cx, |_, window, _| window.remove_window());
 }
 
@@ -1163,6 +1177,7 @@ fn register_actions(cx: &mut App) {
     views::chat_pane::register_actions(cx);
     views::chat::rows::register_actions(cx);
     cx.on_action(|_: &OpenSettings, cx| open_settings(None, cx));
+    cx.on_action(|_: &actions::OpenAdminPanel, cx| open_admin(cx));
     cx.on_action(|_: &ShowShortcuts, cx| open_settings(Some(Tab::Keyboard), cx));
     // New Chat and ⌘K from another window (Settings): the main window's.
     cx.on_action(|_: &NewChat, cx| {
@@ -1459,6 +1474,51 @@ pub(crate) fn install_component_strings(cx: &mut App) {
         .map(l10n::components::component_strings)
         .unwrap_or_default();
     cx.set_global(strings);
+}
+
+/// Opens (or raises) the Admin Panel, for the Open WebUI account in use
+/// when it is an admin there; nothing otherwise.
+pub fn open_admin(cx: &mut App) {
+    if let Some((handle, _)) = cx.global::<AppState>().admin_window.clone()
+        && handle
+            .update(cx, |_, window, cx| {
+                conduit_components::chrome::activate(window, cx)
+            })
+            .is_ok()
+    {
+        return;
+    }
+    let stores = cx.global::<AppState>().stores.clone();
+    let session = stores.session.read(cx);
+    if !session.capabilities().admin_panel || session.hermes_only(cx) {
+        return;
+    }
+    let Some(account_id) = stores.accounts.read(cx).active().map(|a| a.id.clone()) else {
+        return;
+    };
+    let title = cx.l10n().desktop_admin_panel();
+    let (w, h) = views::admin::ADMIN_SIZE;
+    let bounds = Bounds::centered(None, size(px(w), px(h)), cx);
+    let mut options = cw::window_options(&title, bounds, true, true);
+    let (min_w, min_h) = views::admin::ADMIN_MIN_SIZE;
+    options.window_min_size = Some(size(px(min_w), px(min_h)));
+    if let Some(titlebar) = options.titlebar.as_mut() {
+        titlebar.appears_transparent = cw::OS_TITLE_BAR_TRANSPARENT;
+    }
+    match cw::open_window_clear_root(options, cx, |window, cx| {
+        cx.new(|cx| views::admin::AdminWindow::new(stores, account_id, window, cx))
+    }) {
+        Ok((handle, view)) => {
+            cx.global_mut::<AppState>().admin_window = Some((handle, view));
+            let _ = handle.update(cx, |_, window, cx| {
+                window.on_window_should_close(cx, |_, cx| {
+                    cx.global_mut::<AppState>().admin_window = None;
+                    true
+                });
+            });
+        }
+        Err(e) => log::error!("could not open the Admin Panel: {e}"),
+    }
 }
 
 /// Opens (or raises) Settings, on `tab` when given.

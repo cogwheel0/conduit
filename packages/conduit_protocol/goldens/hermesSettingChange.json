@@ -1,0 +1,16 @@
+{
+  "outcome": "refused",
+  "reason": "notStored",
+  "setting": {
+    "key": "approvals.mode",
+    "value": {
+      "text": "smart",
+      "unreadable": false
+    },
+    "choices": [
+      "manual",
+      "smart",
+      "off"
+    ]
+  }
+}

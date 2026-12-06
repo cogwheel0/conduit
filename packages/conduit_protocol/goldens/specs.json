@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.100.0",
+  "protocolVersion": "1.105.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -1292,6 +1292,21 @@
       "result": "CalendarDraftState"
     },
     {
+      "name": "admin.users.list",
+      "params": "AdminUserQuery",
+      "result": "AdminUserPage"
+    },
+    {
+      "name": "admin.users.get",
+      "params": "AdminUserRef",
+      "result": "AdminUserDetail"
+    },
+    {
+      "name": "admin.users.setRole",
+      "params": "AdminRoleChange",
+      "result": "AdminChangeResult"
+    },
+    {
       "name": "automations.list",
       "params": "AutomationQuery",
       "result": "AutomationList"
@@ -1820,6 +1835,16 @@
       "name": "hermes.approvalMode.set",
       "params": "HermesApprovalModeSet",
       "result": "HermesApprovalModeDto"
+    },
+    {
+      "name": "hermes.gatewaySettings.get",
+      "params": null,
+      "result": "HermesSettingsDto"
+    },
+    {
+      "name": "hermes.gatewaySettings.set",
+      "params": "HermesSettingSet",
+      "result": "HermesSettingChange"
     },
     {
       "name": "hermes.jobs.runs",

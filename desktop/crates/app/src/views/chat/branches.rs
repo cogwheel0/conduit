@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::views::kit::Button;
-use conduit_protocol::{ChatTree, ChatTreeNode};
+use conduit_protocol::{ChatTree, ChatTreeNode, ServerWrittenRowDto};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     App, Context, ElementId, FocusHandle, Focusable, FontWeight, Role, ScrollHandle, SharedString,
@@ -25,11 +25,15 @@ pub const WIDTH: f32 = 560.;
 pub const HEIGHT: f32 = 520.;
 
 /// One line of the outline.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Line {
     pub id: String,
     pub depth: usize,
+    /// The user's message (not one the server wrote).
     pub user: bool,
+    /// A message the server wrote: its first row, which the line reads as
+    /// the transcript draws it.
+    pub server: Option<ServerWrittenRowDto>,
     pub preview: String,
     pub model: Option<String>,
     /// On the branch the transcript shows.
@@ -84,7 +88,8 @@ pub fn outline(tree: &ChatTree) -> Vec<Line> {
         out.push(Line {
             id: n.id.clone(),
             depth,
-            user: n.role == "user",
+            user: n.role == "user" && n.server_rows.is_empty(),
+            server: n.server_rows.first().cloned(),
             preview: one_line(&n.preview, 140),
             model: n.model.clone(),
             current: current.contains(&n.id),
@@ -214,7 +219,14 @@ impl Render for BranchesSheet {
                 .bg(r.content)
                 .py(px(4.))
                 .children(lines.iter().enumerate().map(|(i, line)| {
-                    let who = if line.user {
+                    let server = line
+                        .server
+                        .as_ref()
+                        .map(|row| one_line(&super::server_rows::line_text(row, &l10n), 140));
+                    let preview = server.clone().unwrap_or_else(|| line.preview.clone());
+                    let who = if server.is_some() {
+                        String::new()
+                    } else if line.user {
                         l10n.you()
                     } else {
                         line.model
@@ -222,14 +234,13 @@ impl Render for BranchesSheet {
                             .map(|m| self.names.get(m).cloned().unwrap_or(m.clone()))
                             .unwrap_or_default()
                     };
-                    let spoken = if line.current {
-                        format!(
-                            "{who}: {}. {}",
-                            line.preview,
-                            l10n.desktop_branches_current()
-                        )
-                    } else {
-                        format!("{who}: {}", line.preview)
+                    let spoken = match (server.is_some(), line.current) {
+                        (true, true) => format!("{preview}. {}", l10n.desktop_branches_current()),
+                        (true, false) => preview.clone(),
+                        (false, true) => {
+                            format!("{who}: {preview}. {}", l10n.desktop_branches_current())
+                        }
+                        (false, false) => format!("{who}: {preview}"),
                     };
                     let choose = weak.clone();
                     let id = line.id.clone();
@@ -276,7 +287,7 @@ impl Render for BranchesSheet {
                                 .text_size(px(m.control))
                                 .when(line.current, |d| d.font_weight(FontWeight::MEDIUM))
                                 .text_color(if line.current { r.text } else { r.text_subtle })
-                                .child(SharedString::from(line.preview.clone())),
+                                .child(SharedString::from(preview)),
                         )
                         .when(line.forks, |d| {
                             d.child(icon(IconName::GitBranch, 12., r.text_faint))
@@ -335,7 +346,45 @@ mod tests {
             preview: format!("text of {id}"),
             timestamp_ms: at,
             model: (role == "assistant").then(|| "fake-model".into()),
+            server_rows: vec![],
         }
+    }
+
+    #[test]
+    fn a_message_the_server_wrote_is_not_the_users_and_reads_as_its_row() {
+        let report = ServerWrittenRowDto {
+            kind: conduit_protocol::ServerWrittenKind::Subagent,
+            outcome: Some(conduit_protocol::SubAgentOutcome::Finished),
+            title: "Count markers".into(),
+            duration: "12.3s".into(),
+            body: "There are 12 markers.".into(),
+        };
+        let tree = ChatTree {
+            chat_id: "c".into(),
+            nodes: vec![
+                node("q1", None, "user", 1),
+                node("a1", Some("q1"), "assistant", 2),
+                ChatTreeNode {
+                    server_rows: vec![report.clone()],
+                    ..node("s1", Some("a1"), "user", 3)
+                },
+                node("a2", Some("s1"), "assistant", 4),
+            ],
+            current_id: Some("a2".into()),
+        };
+        let got: Vec<_> = outline(&tree)
+            .into_iter()
+            .map(|l| (l.id, l.user, l.server))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("q1".to_string(), true, None),
+                ("a1".to_string(), false, None),
+                ("s1".to_string(), false, Some(report)),
+                ("a2".to_string(), false, None),
+            ]
+        );
     }
 
     #[test]

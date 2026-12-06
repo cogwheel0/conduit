@@ -179,6 +179,7 @@ final class CapabilitiesService {
       codeExecution: features.codeExecution,
       imageGeneration: features.imageGeneration,
       webSearch: features.webSearch,
+      adminPanel: features.adminPanel,
       libreChat: libreChat == null
           ? null
           : LibreChatFeatures(

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/admin/openwebui_admin_access.dart';
 import 'package:conduit_core/features/automations/providers/automation_providers.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -200,6 +201,7 @@ void main() {
             userPermissionsProvider.overrideWith((ref) => permissions()),
           ],
           workspaceCapabilitiesProvider.overrideWith((ref) async => workspace),
+          openWebUiAdminPanelOfferedProvider.overrideWithValue(flags),
         ],
       );
       addTearDown(c.dispose);
@@ -232,6 +234,7 @@ void main() {
       check(features.codeExecution).isTrue();
       check(features.imageGeneration).isTrue();
       check(features.webSearch).isTrue();
+      check(features.adminPanel).isTrue();
       check(features.workspaceSections).deepEquals(<WorkspaceSection>[
         WorkspaceSection.models,
         WorkspaceSection.prompts,
@@ -314,6 +317,7 @@ void main() {
       check(on == off).isFalse();
       check(on == await settled(container())).isTrue();
       check(off.memories).isFalse();
+      check(off.adminPanel).isFalse();
     });
   });
 }
