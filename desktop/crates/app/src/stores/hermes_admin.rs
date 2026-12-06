@@ -369,6 +369,13 @@ impl HermesAdminStore {
         }
     }
 
+    /// [`Self::still_in_use`], and the same profile of it: what acts on
+    /// the gateway's profile (an MCP server added or removed) is good only
+    /// for the profile it was asked under.
+    pub fn still_in_use_on_profile(&self, opened: &Opened) -> bool {
+        self.still_in_use(opened) && opened.agent_epoch == self.agent_epoch
+    }
+
     /// Whether `opened` (the connection in use when a sheet opened) is
     /// still the one in use, as far as this window knows: a sheet sends
     /// nothing once another has come into use (and the daemon refuses

@@ -84,6 +84,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
   final selectedAtResolutionStart = ref.read(selectedModelProvider);
   final manualAtResolutionStart = ref.read(isManualModelSelectionProvider);
   final restoreOwnerIsCurrent = ref.read(defaultModelRestoreGuardProvider);
+  bool restoreIsCurrent() => restoreOwnerIsCurrent?.call() ?? true;
 
   bool isGenuinelyNewManualSelection(
     Model? latestSelected,
@@ -138,6 +139,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
         latestManual != isManualSelection) {
       return _resolveDefaultModel(ref);
     }
+    if (!restoreIsCurrent()) return latestSelected;
     if (models.isNotEmpty) {
       final defaultModel = models.first;
       if (!isManualSelection) {
@@ -264,7 +266,8 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
         standalone == null ||
         !isLocallyMintedDirectModel(standalone) ||
         ref.read(directModelRegistryProvider).resolve(standalone) != null;
-    if (!preferenceIsCurrent ||
+    if (!restoreIsCurrent() ||
+        !preferenceIsCurrent ||
         !authStillAllowsAccountless ||
         !hermesSnapshotIsCurrent ||
         !directBindingIsCurrent ||
@@ -316,7 +319,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
               );
     return latestAuth.authenticated &&
         ownershipIsCurrent &&
-        (restoreOwnerIsCurrent?.call() ?? true) &&
+        restoreIsCurrent() &&
         ref.read(authTokenProvider3) == authenticatedTokenSnapshot &&
         identical(ref.read(apiServiceProvider), apiSnapshot) &&
         ref.read(preferredBackendProvider) == preferredBackend &&
@@ -359,7 +362,9 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
     // Respect manual selection if present
     if (ref.read(isManualModelSelectionProvider)) {
       final current = ref.read(selectedModelProvider);
-      if (current != null && !current.isHidden) return current;
+      if ((current != null && !current.isHidden) || !restoreIsCurrent()) {
+        return current;
+      }
       ref.read(isManualModelSelectionProvider.notifier).set(false);
       ref.read(selectedModelProvider.notifier).clear();
     }

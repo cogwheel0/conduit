@@ -1,3 +1,4 @@
+import Combine
 import ConduitProtocol
 import XCTest
 
@@ -16,6 +17,8 @@ private final class FakeHost: ScreenHostClient {
   private var waiting: [String: [CheckedContinuation<Void, Never>]] = [:]
   private var handlers: [(HostConnectionEvent) -> Void] = []
   private(set) var reconnects = 0
+  /// The last token `watch` handed out, while its watcher keeps it.
+  private(set) weak var token: AnyObject?
 
   func call<M: ConduitMethod>(_ method: M.Type, _ params: M.Params) async throws -> M.Result {
     calls.append((M.name, params))
@@ -35,7 +38,9 @@ private final class FakeHost: ScreenHostClient {
 
   func watch(_ handler: @escaping (HostConnectionEvent) -> Void) -> AnyObject {
     handlers.append(handler)
-    return NSObject()
+    let token = NSObject()
+    self.token = token
+    return token
   }
 
   func reconnect() { reconnects += 1 }
@@ -143,23 +148,70 @@ final class ArchivedChatsModelTests: XCTestCase {
     XCTAssertEqual(model.content, .rows)
   }
 
-  func testOnlyTheNewestListIsShown() async {
+  func testChangesDuringAListAskOnceMoreAfterItAndOnlyTheNewestIsShown() async {
     host.hold(Methods.ChatsSetArchivedVisible.self)
     host.answer(
       Methods.ChatsSetArchivedVisible.self, list([chat("old")]), list([chat("new")]))
     let model = ArchivedChatsModel(client: host)
     await settle()
-    host.send(.chatsChanged(ChatsChanged()), named: "chats.changed")
+    for _ in 0..<3 { host.send(.chatsChanged(ChatsChanged()), named: "chats.changed") }
     await settle()
+    XCTAssertEqual(host.count(Methods.ChatsSetArchivedVisible.self), 1, "one on its way")
 
-    // The second list answers first; the first, older one, then arrives.
-    host.release(Methods.ChatsSetArchivedVisible.self, newest: true)
-    await settle()
-    XCTAssertEqual(model.chats?.map(\.id), ["new"])
+    // An action answers meanwhile: the list on its way is older.
+    host.answer(Methods.ChatsRename.self, list([chat("renamed")]))
+    await model.rename("renamed", to: "Ferry times")
     host.release(Methods.ChatsSetArchivedVisible.self)
     await settle()
-    XCTAssertEqual(host.count(Methods.ChatsSetArchivedVisible.self), 2)
+
+    XCTAssertEqual(host.count(Methods.ChatsSetArchivedVisible.self), 2, "once more, not thrice")
     XCTAssertEqual(model.chats?.map(\.id), ["new"])
+  }
+
+  func testAListRepeatingWhatIsShownChangesNothing() async {
+    let folders = [FolderSummary(id: "f1", name: "Sailing")]
+    let model = await opened(list([chat("a"), chat("b")], count: 3, folders: folders))
+    var changes = 0
+    let counting = model.objectWillChange.sink { changes += 1 }
+    defer { counting.cancel() }
+
+    host.answer(
+      Methods.ChatsSetArchivedVisible.self,
+      list([chat("a"), chat("b"), chat("c", archived: false)], count: 3, folders: folders))
+    host.send(.chatsChanged(ChatsChanged()), named: "chats.changed")
+    host.send(.settingsChanged, named: "settings.changed")
+    host.send(.capabilitiesChanged, named: "capabilities.changed")
+    await settle()
+    XCTAssertEqual(changes, 0)
+
+    host.answer(
+      Methods.ChatsSetArchivedVisible.self,
+      list([chat("a"), chat("b", unread: true)], count: 3, folders: folders))
+    host.send(.chatsChanged(ChatsChanged()), named: "chats.changed")
+    await settle()
+    XCTAssertEqual(changes, 1)
+    XCTAssertEqual(model.chats?.map(\.unread), [false, true])
+  }
+
+  func testTheModelAndItsWatchGoWithTheScreen() async {
+    host.answer(Methods.ChatsLoadMoreArchived.self, list([chat("a"), chat("b")]))
+    weak var gone: ArchivedChatsModel?
+    do {
+      let model = await opened(list([chat("a")], count: 2))
+      var exits: [ArchivedChatsModel.Exit] = []
+      model.onExit = { exits.append($0) }
+      model.onAppearance = { [weak model] _ in _ = model?.chats }
+      host.send(.chatsChanged(ChatsChanged()), named: "chats.changed")
+      host.send(.settingsChanged, named: "settings.changed")
+      await model.rowAppeared("a")
+      await model.refresh()
+      await settle()
+      gone = model
+    }
+    await settle()
+
+    XCTAssertNil(gone)
+    XCTAssertNil(host.token, "no longer watching the host")
   }
 
   func testPagesInTheNextArchivedChatsWhenTheLastRowShows() async {
@@ -280,7 +332,7 @@ final class ArchivedChatsModelTests: XCTestCase {
           FolderSummary(id: "f4", name: "Tides", parentId: "f2"),
         ]))
 
-    let targets = model.moveTargets(for: model.chats![0])
+    let targets = ArchivedChatsModel.moveTargets(for: model.chats![0], in: model.folders)
 
     XCTAssertEqual(targets.map(\.id), ["f1", "f4"])
     XCTAssertEqual(targets.map(\.path), [["Sailing"], ["Sailing", "Charts", "Tides"]])
