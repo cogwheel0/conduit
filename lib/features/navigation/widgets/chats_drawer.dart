@@ -1710,7 +1710,6 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
               context: context,
               ref: ref,
               conversation: conversation,
-              foldersEnabled: foldersEnabled,
               folders: folders,
               // Search results are a server snapshot that would keep showing
               // the chat read, and leaving the open chat marks it read again.
