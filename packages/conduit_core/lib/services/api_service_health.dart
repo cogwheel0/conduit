@@ -321,6 +321,7 @@ mixin _HealthApi on _ApiServiceBase {
       }
 
       _setChatRequestMetadataFormatFromVersion(data['version']);
+      _setMemoryDefaultFromConfig(data);
       return await _enrichBackendConfigWithAudioConfig(
         BackendConfig.fromJson(data),
       );
@@ -354,6 +355,7 @@ mixin _HealthApi on _ApiServiceBase {
         return null;
       }
       _setChatRequestMetadataFormatFromVersion(jsonMap['version']);
+      _setMemoryDefaultFromConfig(jsonMap);
       return await _enrichBackendConfigWithAudioConfig(
         BackendConfig.fromJson(jsonMap),
         authSnapshot: authSnapshot,

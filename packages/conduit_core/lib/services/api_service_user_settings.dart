@@ -18,6 +18,7 @@ mixin _UserSettingsApi on _ApiServiceBase {
   }
 
   // User Settings
+  @override
   Future<Map<String, dynamic>> getUserSettings({
     ApiAuthSnapshot? authSnapshot,
   }) async {
@@ -110,12 +111,20 @@ mixin _UserSettingsApi on _ApiServiceBase {
     }
   }
 
-  ServerUserSettings? _serverUserSettingsOrNull(Map<String, dynamic>? data) =>
-      data == null ? null : ServerUserSettings.fromJson(data);
+  Future<ServerUserSettings?> _serverUserSettingsOrNull(
+    Map<String, dynamic>? data,
+  ) async => data == null ? null : await _serverUserSettings(data);
 
-  @override
+  Future<ServerUserSettings> _serverUserSettings(
+    Map<String, dynamic> data,
+  ) async => ServerUserSettings.fromJson(
+    data,
+    memoryDefault:
+        memorySettingIn(data) == null && await _serverMemoryDefault(),
+  );
+
   Future<ServerUserSettings> getServerUserSettingsModel() async {
-    return ServerUserSettings.fromJson(await getUserSettings());
+    return _serverUserSettings(await getUserSettings());
   }
 
   /// Each of these writes returns the settings in effect after it, or null

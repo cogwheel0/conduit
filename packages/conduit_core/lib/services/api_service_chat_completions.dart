@@ -263,6 +263,12 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     if (regenerationMessageId != null || queueIfRunning) {
       await _readServerVersionIfUnknown();
     }
+    // Settings that could not be read say nothing of the account's choice,
+    // so the server's default counts only when they were read and hold none.
+    final memoryDefault =
+        userSettings != null &&
+        memorySettingIn(userSettings) == null &&
+        await _serverMemoryDefault();
     var includeClientModelFields = _sendsClientModelFields ?? true;
     // Another send can learn the version while this one waits on its refusal.
     final versionUnknown = _sendsClientModelFields == null;
@@ -318,6 +324,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
         queue: askToQueue,
         metadataFormat: metadataFormat,
         includeClientModelFields: includeClientModelFields,
+        memoryDefault: memoryDefault,
       );
       askToQueue = false;
 

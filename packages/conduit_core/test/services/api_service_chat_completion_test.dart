@@ -172,13 +172,21 @@ class _TimeoutResponse extends _FakeAdapter {
   }
 }
 
-/// Answers `/api/config` with [version], and each chat completion with the
-/// next of [completions], whose bodies it keeps; anything else gets `{}`.
+/// Answers `/api/config` with [version] and [features], the account's
+/// settings with [settings], and each chat completion with the next of
+/// [completions], whose bodies it keeps; anything else gets `{}`.
 class _VersionedServer implements HttpClientAdapter {
-  _VersionedServer({required this.version, required this.completions});
+  _VersionedServer({
+    required this.version,
+    required this.completions,
+    this.features = const <String, dynamic>{},
+    this.settings = const <String, dynamic>{},
+  });
 
   String? version;
   final List<_FakeAdapter> completions;
+  final Map<String, dynamic> features;
+  final Map<String, dynamic> settings;
   final completionBodies = <Map<String, dynamic>>[];
 
   @override
@@ -192,8 +200,9 @@ class _VersionedServer implements HttpClientAdapter {
       '/api/config' => _FakeAdapter.json({
         'status': true,
         'version': version,
-        'features': <String, dynamic>{},
+        'features': features,
       }),
+      '/api/v1/users/user/settings' => _FakeAdapter.json(settings),
       _ => _FakeAdapter.json({}),
     };
     if (options.path == '/api/chat/completions') {
@@ -1965,6 +1974,80 @@ void main() {
         because: '$version, read before: $read',
       ).equals(named ? 'assistant-2' : null);
     }
+  });
+
+  // Open WebUI 0.10.0's web client turns memory on for an account with no
+  // Memory setting of its own when the server enables memories. Older
+  // servers send that flag too, but leave such an account's memory off.
+  test('an account with no Memory setting follows the server on 0.10.0 and '
+      'later, in the request and in Settings', () async {
+    const none = <String, dynamic>{};
+    const off = <String, dynamic>{
+      'ui': {'memory': false},
+    };
+    const on = <String, dynamic>{
+      'ui': {'memory': true},
+    };
+    for (final (version, serverOn, settings, readFirst, memory) in const [
+      ('0.10.0', true, none, false, true),
+      ('0.13.5', true, none, true, true),
+      ('0.13.5', false, none, false, false),
+      ('0.13.5', true, off, false, false),
+      ('0.13.5', false, on, false, true),
+      ('0.9.6', true, none, false, false),
+      ('0.9.6', true, none, true, false),
+      (null, true, none, false, false),
+    ]) {
+      final server = _VersionedServer(
+        version: version,
+        features: {'enable_memories': serverOn},
+        settings: settings,
+        completions: [
+          _FakeAdapter.json({'task_id': 'task-1', 'status': true}),
+        ],
+      );
+      final api = _buildApiServiceForTest(server);
+      if (readFirst) await api.getBackendConfig();
+      final because = '$version, server on: $serverOn, $settings';
+
+      final shown = await api.getServerUserSettingsModel();
+      await api.sendMessageSession(
+        messages: _minimalMessages,
+        model: _model,
+        conversationId: 'chat-1',
+        responseMessageId: 'assistant-2',
+        userSettings: await api.getUserSettings(),
+      );
+
+      check(shown.memoryEnabled, because: because).equals(memory);
+      check(
+        (server.completionBodies.single['features'] as Map)['memory'],
+        because: because,
+      ).equals(memory ? true : null);
+    }
+  });
+
+  test('settings that could not be read leave memory off', () async {
+    final server = _VersionedServer(
+      version: '0.13.5',
+      features: {'enable_memories': true},
+      completions: [
+        _FakeAdapter.json({'task_id': 'task-1', 'status': true}),
+      ],
+    );
+    final api = _buildApiServiceForTest(server);
+    await api.getBackendConfig();
+
+    await api.sendMessageSession(
+      messages: _minimalMessages,
+      model: _model,
+      conversationId: 'chat-1',
+      responseMessageId: 'assistant-2',
+    );
+
+    check(
+      (server.completionBodies.single['features'] as Map).containsKey('memory'),
+    ).isFalse();
   });
 
   test('a version that could not be told is read again later', () async {

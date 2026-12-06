@@ -96,7 +96,7 @@ abstract class _ApiServiceBase {
     String channelId,
     String messageId,
   );
-  Future<ServerUserSettings> getServerUserSettingsModel();
+  Future<Map<String, dynamic>> getUserSettings({ApiAuthSnapshot? authSnapshot});
   Future<bool> deleteChatRaw(String id, {ApiAuthSnapshot? authSnapshot});
   Future<Map<String, dynamic>?> getChatRaw(
     String id, {
@@ -142,6 +142,9 @@ abstract class _ApiServiceBase {
   // Whether the server serves its terminals at `/api/v1/machines`: null until
   // its version says.
   bool? _servesMachines;
+  // What memory is for an account with no Memory setting of its own: null
+  // until a signed-in read of `/api/config` says.
+  bool? _memoryDefault;
   // Whether `/api/config` has answered with a version that can be told, and
   // the read of it a request is waiting on.
   bool _serverVersionRead = false;
@@ -1305,6 +1308,18 @@ abstract class _ApiServiceBase {
 
   Future<void> _readServerVersionIfUnknown() async {
     if (_serverVersionRead) return;
+    await _readServerConfig();
+  }
+
+  /// What memory is for an account with no Memory setting of its own,
+  /// reading `/api/config` on the same terms as the version when no read has
+  /// told it yet. Off while it cannot be told.
+  Future<bool> _serverMemoryDefault() async {
+    if (_memoryDefault == null) await _readServerConfig();
+    return _memoryDefault ?? false;
+  }
+
+  Future<void> _readServerConfig() async {
     final reading = _serverVersionReading ??= () async {
       try {
         final response = await _dio.get('/api/config');
@@ -1313,6 +1328,7 @@ abstract class _ApiServiceBase {
             : response.data;
         if (data is Map) {
           _setChatRequestMetadataFormatFromVersion(data['version']);
+          _setMemoryDefaultFromConfig(data);
         }
       } finally {
         _serverVersionReading = null;
@@ -1358,6 +1374,24 @@ abstract class _ApiServiceBase {
       ServerVersionCompat.machinesVersion,
     );
     if (servesMachines != null) _servesMachines = servesMachines;
+  }
+
+  /// Open WebUI's web client turns memory on for an account with no setting
+  /// of its own when the server's `features.enable_memories` says so, from
+  /// [ServerVersionCompat.memoryDefaultVersion]; an older one leaves it off.
+  /// The flag reaches only a signed-in read.
+  void _setMemoryDefaultFromConfig(Map<dynamic, dynamic> config) {
+    final followsServer = ServerVersionCompat.knownAtLeast(
+      config['version']?.toString(),
+      ServerVersionCompat.memoryDefaultVersion,
+    );
+    final features = config['features'];
+    final enabled = features is Map ? features['enable_memories'] : null;
+    if (followsServer == false) {
+      _memoryDefault = false;
+    } else if (followsServer == true && enabled is bool) {
+      _memoryDefault = enabled;
+    }
   }
 
   _ChatRequestMetadataFormat? _inferChatRequestMetadataFormatFromVersion(
@@ -1682,6 +1716,7 @@ abstract class _ApiServiceBase {
     _ChatRequestMetadataFormat metadataFormat =
         _ChatRequestMetadataFormat.modernV09,
     bool includeClientModelFields = true,
+    bool memoryDefault = false,
   }) {
     bool isImageFile(Map<String, dynamic> file) {
       if (file['type'] == 'image') {
@@ -1882,8 +1917,7 @@ abstract class _ApiServiceBase {
     // Feature flags via 'features' object (not top-level params).
     // Mirror the web client by always sending the base feature flags, even
     // when disabled, so pipes receive a stable request shape.
-    final uiMemorySettings = userSettings?['ui'] as Map<String, dynamic>?;
-    final bool memoryEnabled = uiMemorySettings?['memory'] == true;
+    final memoryEnabled = memorySettingIn(userSettings) ?? memoryDefault;
 
     final features = <String, dynamic>{
       'voice': isVoiceMode,
@@ -1903,7 +1937,7 @@ abstract class _ApiServiceBase {
       _traceApi('Code interpreter enabled in streaming request');
     }
     if (memoryEnabled) {
-      _traceApi('Memory enabled in streaming request (from user settings)');
+      _traceApi('Memory enabled in streaming request');
     }
 
     // Template variables for prompt substitution ({{USER_NAME}}, etc.)

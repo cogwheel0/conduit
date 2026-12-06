@@ -32,7 +32,12 @@ class ServerUserSettings {
   String? get defaultModelId =>
       defaultModelIds.isEmpty ? null : defaultModelIds.first;
 
-  factory ServerUserSettings.fromJson(Map<String, dynamic> json) {
+  /// [memoryDefault] is what memory is when [json] holds no Memory setting
+  /// (see [memorySettingIn]).
+  factory ServerUserSettings.fromJson(
+    Map<String, dynamic> json, {
+    bool memoryDefault = false,
+  }) {
     final ui = _coerceJsonMap(json['ui']);
     final uiSystem = normalizeServerSettingText(ui?['system']);
     final rootSystem = normalizeServerSettingText(json['system']);
@@ -40,7 +45,7 @@ class ServerUserSettings {
 
     return ServerUserSettings(
       systemPrompt: uiSystem ?? rootSystem,
-      memoryEnabled: _coerceBool(ui?['memory']) ?? false,
+      memoryEnabled: memorySettingIn(json) ?? memoryDefault,
       defaultModelIds: _coerceStringList(ui?['models']),
       pinnedModelIds: _coerceUniqueStringList(ui?['pinnedModels']),
       reasoningEffort: normalizeServerSettingText(params?['reasoning_effort']),
@@ -85,6 +90,13 @@ class ServerUserSettings {
 }
 
 const Object _serverUserSettingsUnset = Object();
+
+/// The Memory setting in [settings], as `/api/v1/users/user/settings` gives
+/// them (the account's own, else one the server's Interface defaults hold),
+/// or null when there is none: Open WebUI's web client then follows the
+/// server's default.
+bool? memorySettingIn(Map<String, dynamic>? settings) =>
+    _coerceBool(_coerceJsonMap(settings?['ui'])?['memory']);
 
 Map<String, dynamic>? _coerceJsonMap(dynamic value) {
   if (value is Map<String, dynamic>) {
