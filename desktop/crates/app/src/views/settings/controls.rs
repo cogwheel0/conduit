@@ -6,11 +6,14 @@ use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
+use conduit_components::theme::ConduitTheme;
 use conduit_components::views::focus::{ControlExt as _, Ring, pressed_fill};
 use conduit_components::views::kit::ClickHandler;
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Div, ElementId, SharedString, Stateful, Toggled, Window, div, px, relative};
+use gpui_kit::{
+    App, Div, ElementId, Hsla, SharedString, Stateful, Toggled, Window, div, px, relative,
+};
 
 use crate::actions::SettingsChoice;
 
@@ -117,11 +120,7 @@ pub fn checkbox(
 ) -> Stateful<Div> {
     let t = cx.conduit().clone();
     let r = t.roles;
-    let fill = if on {
-        r.checked
-    } else {
-        conduit_components::views::kit::field_fill(&t)
-    };
+    let fill = check_fill(on, &t);
     div()
         .id(id)
         .role(gpui_kit::Role::CheckBox)
@@ -142,6 +141,32 @@ pub fn checkbox(
         })
         .on_click(move |e, w, cx| on_click(e, w, cx))
         .keyboard_control(Ring::Outset(4.), window, cx)
+}
+
+fn check_fill(on: bool, t: &ConduitTheme) -> Hsla {
+    if on {
+        t.roles.checked
+    } else {
+        conduit_components::views::kit::field_fill(t)
+    }
+}
+
+/// A checkbox's drawing alone, for a row that is itself the checkbox (it
+/// takes the click, the keys and VoiceOver's press, once).
+pub fn check_mark(on: bool, t: &ConduitTheme) -> Div {
+    let r = t.roles;
+    div()
+        .size(px(16.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(4.))
+        .bg(check_fill(on, t))
+        .when(!on, |d| d.border_1().border_color(r.control_edge))
+        .when(on, |d| {
+            d.child(icon(IconName::Check, 11., r.checked_foreground))
+        })
 }
 
 /// A setting's value, in the secondary colour (an email, a version).

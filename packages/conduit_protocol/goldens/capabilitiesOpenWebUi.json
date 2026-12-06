@@ -8,6 +8,7 @@
   "automations": true,
   "scheduledTasks": true,
   "adminPanel": true,
+  "adminGroups": false,
   "hermesOnly": false,
   "workspaceModels": false,
   "workspaceKnowledge": true,

@@ -78,13 +78,20 @@ void main() {
       expect(of(advanced: true).scheduledTasks, isTrue);
     });
 
-    test("the Admin Panel follows the core's rule for the account", () {
-      Capabilities of({required bool admin}) =>
+    test("the Admin Panel and its groups follow the core's rules for the "
+        'account', () {
+      Capabilities of({required bool admin, bool groups = false}) =>
           CapabilitiesService.capabilitiesOf(
-            AccountFeatures(sidebar: openWebUi, adminPanel: admin),
+            AccountFeatures(
+              sidebar: openWebUi,
+              adminPanel: admin,
+              adminGroups: groups,
+            ),
           );
       expect(of(admin: true).adminPanel, isTrue);
       expect(of(admin: false).adminPanel, isFalse);
+      expect(of(admin: true, groups: true).adminGroups, isTrue);
+      expect(of(admin: true).adminGroups, isFalse);
     });
 
     test('with no server, the server-only flags stay off', () {
