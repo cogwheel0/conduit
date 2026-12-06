@@ -2352,5 +2352,9 @@
   "desktopAdminGroupParentCycle": "Un gruppo non può stare dentro uno dei suoi sottogruppi.",
   "desktopAdminGroupParentGone": "Il gruppo principale scelto non esiste più.",
   "desktopAdminGroupChangedElsewhere": "Questo gruppo è stato modificato altrove da quando hai iniziato, quindi le tue modifiche non sono state salvate. Ora mostra ciò che ha il server.",
+  "desktopAdminGroupChangedElsewhereUnread": "Questo gruppo è stato modificato altrove da quando hai iniziato, quindi le tue modifiche non sono state salvate. Non è stato possibile rileggerlo, quindi viene ancora mostrato com’era, con le tue modifiche.",
+  "desktopAdminGroupNotSent": "Non è stato possibile leggere il gruppo prima di salvare, quindi non è stato inviato nulla. Le tue modifiche sono ancora qui.",
+  "desktopAdminGroupMadeUnread": "La modifica è stata fatta, ma non è stato possibile rileggere il gruppo. Viene mostrato com’era prima.",
+  "desktopAdminGroupUnverifiedBefore": "Il server non ha confermato la modifica, quindi non si sa se sia stata fatta. Non è stato possibile rileggere il gruppo, quindi viene mostrato com’era prima.",
   "desktopAdminGroupDeleted": "{group} è stato eliminato."
 }

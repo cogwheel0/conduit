@@ -428,7 +428,20 @@ final class AdminService {
     e.groupId,
     'admin-group-update',
     (api, snapshot) async {
-      final now = await api.getAdminGroup(e.groupId, authSnapshot: snapshot);
+      final OpenWebUiAdminGroup now;
+      try {
+        now = await api.getAdminGroup(e.groupId, authSnapshot: snapshot);
+      } on OpenWebUiAdminException catch (error) {
+        // Not read for a reason other than these: nothing is sent, and the
+        // answer says so rather than that the server refused it.
+        if (error.failure
+            case OpenWebUiAdminFailure.notFound ||
+                OpenWebUiAdminFailure.notAdmin ||
+                OpenWebUiAdminFailure.sessionExpired) {
+          rethrow;
+        }
+        throw const _NotSent();
+      }
       if (now.updatedAt != e.seenUpdatedAt) {
         throw const _ChangedElsewhere();
       }
@@ -536,6 +549,9 @@ final class AdminService {
         } on _ChangedElsewhere {
           outcome = AdminChangeOutcome.refused;
           refusal = AdminRefusal.changedElsewhere;
+        } on _NotSent {
+          outcome = AdminChangeOutcome.refused;
+          refusal = AdminRefusal.notSent;
         } on OpenWebUiAdminException catch (e) {
           _stillIn(accountId, session, api, snapshot);
           _learn(e, session);
@@ -822,4 +838,9 @@ final class AdminService {
 /// A group update found the group changed since editing began.
 final class _ChangedElsewhere implements Exception {
   const _ChangedElsewhere();
+}
+
+/// An edit's group couldn't be read before it: nothing was sent.
+final class _NotSent implements Exception {
+  const _NotSent();
 }

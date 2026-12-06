@@ -65,6 +65,10 @@ enum AdminRefusal {
   /// sent (the server keeps no version to merge against).
   changedElsewhere,
 
+  /// Nothing was sent: the group couldn't be read before the change (an
+  /// edit reads it first), so the server never saw it.
+  notSent,
+
   /// Any other refusal.
   other,
 }

@@ -650,6 +650,22 @@ void main() {
     check(stale.outcome).equals(AdminChangeOutcome.refused);
     check(stale.refusal).equals(AdminRefusal.changedElsewhere);
     check(owui.asked.where((r) => r.startsWith('POST'))).isEmpty();
+    // The group couldn't be read before saving: refused as nothing sent,
+    // never as the server refusing it.
+    owui.lose('GET', '/api/v1/groups/id/g-night');
+    owui.asked.clear();
+    final unread = await admin.updateGroup(
+      const AdminGroupEdit(
+        accountId: _account,
+        groupId: 'g-night',
+        seenUpdatedAt: 100,
+        name: 'Night Crew',
+      ),
+    );
+    check(unread.outcome).equals(AdminChangeOutcome.refused);
+    check(unread.refusal).equals(AdminRefusal.notSent);
+    check(unread.detail?.failure).equals(AdminReadFailure.unreachable);
+    check(owui.asked.where((r) => r.startsWith('POST'))).isEmpty();
   });
 
   test('a members page past the last, after members left, comes back as '

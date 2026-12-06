@@ -2352,5 +2352,9 @@
   "desktopAdminGroupParentCycle": "グループを自分のサブグループの中に入れることはできません。",
   "desktopAdminGroupParentGone": "選んだ親グループはもう存在しません。",
   "desktopAdminGroupChangedElsewhere": "編集を始めてからこのグループが別の場所で変更されたため、変更は保存されませんでした。サーバーにある内容を表示しています。",
+  "desktopAdminGroupChangedElsewhereUnread": "編集を始めてからこのグループはほかの場所で変更されたため、変更は保存されませんでした。再読み込みできなかったため、変更を含めて以前のまま表示しています。",
+  "desktopAdminGroupNotSent": "保存前にグループを読み込めなかったため、何も送信されませんでした。変更はそのまま残っています。",
+  "desktopAdminGroupMadeUnread": "変更は行われましたが、グループを再読み込みできませんでした。以前の状態を表示しています。",
+  "desktopAdminGroupUnverifiedBefore": "サーバーが変更を確認しなかったため、変更されたかどうかはわかりません。グループを再読み込みできなかったため、以前の状態を表示しています。",
   "desktopAdminGroupDeleted": "{group}を削除しました。"
 }

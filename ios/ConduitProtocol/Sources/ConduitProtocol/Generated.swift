@@ -1168,6 +1168,9 @@ public enum AdminRefusal: Codable, Hashable, Sendable {
   /// The group changed on the server since editing began: nothing was
   /// sent (the server keeps no version to merge against).
   case changedElsewhere
+  /// Nothing was sent: the group couldn't be read before the change (an
+  /// edit reads it first), so the server never saw it.
+  case notSent
   /// Any other refusal.
   case other
   /// A value this build does not know, from a newer core, kept as it came.
@@ -1183,6 +1186,7 @@ public enum AdminRefusal: Codable, Hashable, Sendable {
     case "parentNotFound": self = .parentNotFound
     case "parentCycle": self = .parentCycle
     case "changedElsewhere": self = .changedElsewhere
+    case "notSent": self = .notSent
     case "other": self = .other
     default: self = .unknown(rawValue)
     }
@@ -1199,6 +1203,7 @@ public enum AdminRefusal: Codable, Hashable, Sendable {
     case .parentNotFound: return "parentNotFound"
     case .parentCycle: return "parentCycle"
     case .changedElsewhere: return "changedElsewhere"
+    case .notSent: return "notSent"
     case .other: return "other"
     case .unknown(let raw): return raw
     }

@@ -1517,6 +1517,10 @@ fn notice_text(notice: GroupNotice, l: &L10n) -> String {
         GroupNotice::ParentCycle => l.desktop_admin_group_parent_cycle(),
         GroupNotice::ParentGone => l.desktop_admin_group_parent_gone(),
         GroupNotice::ChangedElsewhere => l.desktop_admin_group_changed_elsewhere(),
+        GroupNotice::ChangedElsewhereUnread => l.desktop_admin_group_changed_elsewhere_unread(),
+        GroupNotice::NotSent => l.desktop_admin_group_not_sent(),
+        GroupNotice::MadeUnread => l.desktop_admin_group_made_unread(),
+        GroupNotice::UnverifiedBefore => l.desktop_admin_group_unverified_before(),
         GroupNotice::Dropped(n) => l.desktop_admin_members_dropped(n as i64),
         GroupNotice::MembersUnchecked => l.desktop_admin_members_unchecked(),
     }

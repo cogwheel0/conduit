@@ -537,6 +537,10 @@ pub enum AdminRefusal {
     /// sent (the server keeps no version to merge against).
     #[serde(rename = "changedElsewhere")]
     ChangedElsewhere,
+    /// Nothing was sent: the group couldn't be read before the change (an
+    /// edit reads it first), so the server never saw it.
+    #[serde(rename = "notSent")]
+    NotSent,
     /// Any other refusal.
     #[serde(rename = "other")]
     Other,

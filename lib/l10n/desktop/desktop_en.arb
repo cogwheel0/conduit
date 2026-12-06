@@ -7847,6 +7847,14 @@
   "@desktopAdminGroupParentGone": {"description": "Admin Panel › Groups: when the server refused a parent group that was gone."},
   "desktopAdminGroupChangedElsewhere": "This group changed elsewhere since you began, so your changes weren’t saved. It now shows what the server has.",
   "@desktopAdminGroupChangedElsewhere": {"description": "Admin Panel › Groups: after Save, when the group had been changed by someone else since editing began; nothing was sent."},
+  "desktopAdminGroupChangedElsewhereUnread": "This group changed elsewhere since you began, so your changes weren’t saved. It couldn’t be read again, so this still shows it as it was, with your changes.",
+  "@desktopAdminGroupChangedElsewhereUnread": {"description": "Admin Panel › Groups: after Save, when the group had changed elsewhere since editing began (nothing was sent) and it couldn’t be read again, so the pane still shows it as last read, with what was typed."},
+  "desktopAdminGroupNotSent": "The group couldn’t be read before saving, so nothing was sent. Your changes are still here.",
+  "@desktopAdminGroupNotSent": {"description": "Admin Panel › Groups: after Save, when the group couldn’t be read just before saving (it is read first to check nobody changed it), so nothing was sent; the form keeps what was typed."},
+  "desktopAdminGroupMadeUnread": "The change was made, but the group couldn’t be read again. This shows it as it was before.",
+  "@desktopAdminGroupMadeUnread": {"description": "Admin Panel › Groups: after a change the server made (Save, Add, Remove), when the group couldn’t be read again afterwards, so the pane still shows it as it was before."},
+  "desktopAdminGroupUnverifiedBefore": "The server didn’t confirm the change, so it isn’t known whether it was made. The group couldn’t be read again, so this shows it as it was before.",
+  "@desktopAdminGroupUnverifiedBefore": {"description": "Admin Panel › Groups: after a change the server didn’t confirm, when the group couldn’t be read again either, so the pane still shows it as it was before the change."},
   "desktopAdminGroupDeleted": "{group} was deleted.",
   "@desktopAdminGroupDeleted": {"description": "Admin Panel › Groups: in the details pane after a group was deleted. {group} is its name.", "placeholders": {"group": {"type": "String", "example": "Night Shift"}}}
 }

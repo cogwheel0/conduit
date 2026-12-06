@@ -2352,5 +2352,9 @@
   "desktopAdminGroupParentCycle": "Grupa nie może znajdować się w jednej ze swoich podgrup.",
   "desktopAdminGroupParentGone": "Wybrana grupa nadrzędna już nie istnieje.",
   "desktopAdminGroupChangedElsewhere": "Ta grupa została zmieniona gdzie indziej, odkąd zacząłeś, więc twoje zmiany nie zostały zapisane. Pokazuje teraz to, co ma serwer.",
+  "desktopAdminGroupChangedElsewhereUnread": "Ta grupa została zmieniona gdzie indziej, odkąd zacząłeś, więc twoje zmiany nie zostały zapisane. Nie udało się jej ponownie odczytać, więc nadal jest pokazana tak, jak była, z twoimi zmianami.",
+  "desktopAdminGroupNotSent": "Nie udało się odczytać grupy przed zapisaniem, więc nic nie zostało wysłane. Twoje zmiany nadal tu są.",
+  "desktopAdminGroupMadeUnread": "Zmiana została wprowadzona, ale nie udało się ponownie odczytać grupy. Jest pokazana tak, jak była wcześniej.",
+  "desktopAdminGroupUnverifiedBefore": "Serwer nie potwierdził zmiany, więc nie wiadomo, czy została wprowadzona. Nie udało się ponownie odczytać grupy, więc jest pokazana tak, jak była wcześniej.",
   "desktopAdminGroupDeleted": "Grupa {group} została usunięta."
 }

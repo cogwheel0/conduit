@@ -50,6 +50,17 @@ pub enum GroupNotice {
     ParentGone,
     /// The group changed elsewhere since editing began: nothing was sent.
     ChangedElsewhere,
+    /// The same, and the group couldn't be read again: it shows as last
+    /// read, with what was typed.
+    ChangedElsewhereUnread,
+    /// The group couldn't be read before saving: nothing was sent.
+    NotSent,
+    /// The change was made, but the group couldn't be read again: it shows
+    /// as last read.
+    MadeUnread,
+    /// The server didn't confirm the change, and the group couldn't be read
+    /// again: it shows as last read.
+    UnverifiedBefore,
     /// People chosen weren't in the group when it was read after an add.
     Dropped(usize),
     /// An add was made, but who is in the group couldn't be read after it.
@@ -63,6 +74,7 @@ impl GroupNotice {
             Some(AdminRefusal::ParentCycle) => Self::ParentCycle,
             Some(AdminRefusal::ParentNotFound) => Self::ParentGone,
             Some(AdminRefusal::ChangedElsewhere) => Self::ChangedElsewhere,
+            Some(AdminRefusal::NotSent) => Self::NotSent,
             _ => Self::Refused,
         }
     }
@@ -939,12 +951,36 @@ impl GroupsState {
         if !selected {
             return true;
         }
-        let notice = match (result.outcome, &result.detail) {
-            (AdminChangeOutcome::Unknown, Some(d)) if d.group.is_some() => {
+        // One rule for every read: a read that fails for a reason Try Again
+        // may get past never un-reads a group that was read. The read-back
+        // of a change is such a read: the group stays as last read, with
+        // the failure and Try Again beside it, and nothing is offered until
+        // it reads again; the notice says the change's outcome truly.
+        let read_back = result.detail.as_ref().and_then(|d| d.group.as_ref());
+        let unread = read_back.is_none()
+            && result
+                .detail
+                .as_ref()
+                .is_none_or(|d| d.failure == Some(AdminReadFailure::Unreachable));
+        let kept = unread && self.group().is_some();
+        if result
+            .detail
+            .as_ref()
+            .is_some_and(|d| d.failure == Some(AdminReadFailure::NotAdmin))
+        {
+            self.not_admin = true;
+        }
+        let notice = match (result.outcome, result.refusal) {
+            (AdminChangeOutcome::Unknown, _) if read_back.is_some() => {
                 Some(GroupNotice::OutcomeUnknown)
             }
+            (AdminChangeOutcome::Unknown, _) if kept => Some(GroupNotice::UnverifiedBefore),
             (AdminChangeOutcome::Unknown, _) => Some(GroupNotice::Unverified),
-            (AdminChangeOutcome::Refused, _) => Some(GroupNotice::refused(result.refusal)),
+            (AdminChangeOutcome::Refused, Some(AdminRefusal::ChangedElsewhere)) if kept => {
+                Some(GroupNotice::ChangedElsewhereUnread)
+            }
+            (AdminChangeOutcome::Refused, refusal) => Some(GroupNotice::refused(refusal)),
+            (AdminChangeOutcome::Made, _) if kept => Some(GroupNotice::MadeUnread),
             (AdminChangeOutcome::Made, _) if result.members_unchecked => {
                 Some(GroupNotice::MembersUnchecked)
             }
@@ -954,9 +990,17 @@ impl GroupsState {
             _ => None,
         };
         match change.action {
-            // Made, or not known: the form shows what the server has now
-            // (the notice says which). Refused: kept, to be corrected.
+            // Made, or not known: the form closes, showing the group as the
+            // notice says (now, or as last read). Refused: kept, to be
+            // corrected, except an edit refused because the group changed
+            // elsewhere, which starts over from the read that says so.
             GroupAction::Edit if result.outcome != AdminChangeOutcome::Refused => {
+                self.general = None
+            }
+            GroupAction::Edit
+                if result.refusal == Some(AdminRefusal::ChangedElsewhere)
+                    && read_back.is_some() =>
+            {
                 self.general = None
             }
             GroupAction::AddMembers if made => self.picker = None,
@@ -973,20 +1017,17 @@ impl GroupsState {
                 change.action,
                 GroupAction::AddMembers | GroupAction::RemoveMembers
             )
-            && let (Some(draft), Some(g)) = (
-                self.general.as_mut(),
-                result.detail.as_ref().and_then(|d| d.group.as_ref()),
-            )
+            && let (Some(draft), Some(g)) = (self.general.as_mut(), read_back)
             && draft.began_from(g)
         {
             draft.seen_updated_at = g.updated_at;
         }
-        // An edit refused because the group changed: the form starts over
-        // from the read below.
-        if result.refusal == Some(AdminRefusal::ChangedElsewhere) {
-            self.general = None;
-        }
         self.detail_generation += 1;
+        if kept && let Some(shown) = self.shown.as_mut() {
+            shown.refresh_failed = true;
+            shown.notice = notice;
+            return true;
+        }
         self.shown = Some(ShownGroup {
             group_id: result.group_id,
             detail: result.detail,
@@ -1771,5 +1812,207 @@ mod tests {
         let (_, q) = s.people_again().unwrap();
         assert_eq!((q.query.as_str(), q.page), ("", 1));
         assert!(s.picker.as_ref().unwrap().people.is_none());
+    }
+
+    #[test]
+    fn a_change_whose_read_back_fails_never_un_reads_the_group() {
+        use AdminChangeOutcome::{Made, Refused, Unknown};
+        use GroupNotice as N;
+        #[derive(Clone, Copy, Debug)]
+        enum Act {
+            Edit,
+            Add,
+            Remove,
+        }
+        #[derive(Clone, Copy, Debug)]
+        enum Back {
+            Read,
+            Unreachable,
+            NotFound,
+            NotAdmin,
+        }
+        // (action, outcome, refusal, read-back) → the group still shown as
+        // last read with Try Again beside it, the form (or picker) kept,
+        // the notice
+        type Row = (
+            Act,
+            AdminChangeOutcome,
+            Option<AdminRefusal>,
+            Back,
+            bool,
+            bool,
+            Option<N>,
+        );
+        let rows: [Row; 16] = [
+            (Act::Edit, Made, None, Back::Read, false, false, None),
+            (
+                Act::Edit,
+                Made,
+                None,
+                Back::Unreachable,
+                true,
+                false,
+                Some(N::MadeUnread),
+            ),
+            (Act::Edit, Made, None, Back::NotFound, false, false, None),
+            (Act::Edit, Made, None, Back::NotAdmin, false, false, None),
+            (
+                Act::Edit,
+                Unknown,
+                None,
+                Back::Read,
+                false,
+                false,
+                Some(N::OutcomeUnknown),
+            ),
+            (
+                Act::Edit,
+                Unknown,
+                None,
+                Back::Unreachable,
+                true,
+                false,
+                Some(N::UnverifiedBefore),
+            ),
+            // Nothing sent: the group couldn't be read before saving.
+            (
+                Act::Edit,
+                Refused,
+                Some(AdminRefusal::NotSent),
+                Back::Unreachable,
+                true,
+                true,
+                Some(N::NotSent),
+            ),
+            (
+                Act::Edit,
+                Refused,
+                Some(AdminRefusal::NotSent),
+                Back::Read,
+                false,
+                true,
+                Some(N::NotSent),
+            ),
+            (
+                Act::Edit,
+                Refused,
+                Some(AdminRefusal::ChangedElsewhere),
+                Back::Read,
+                false,
+                false,
+                Some(N::ChangedElsewhere),
+            ),
+            (
+                Act::Edit,
+                Refused,
+                Some(AdminRefusal::ChangedElsewhere),
+                Back::Unreachable,
+                true,
+                true,
+                Some(N::ChangedElsewhereUnread),
+            ),
+            (
+                Act::Edit,
+                Refused,
+                Some(AdminRefusal::Other),
+                Back::Unreachable,
+                true,
+                true,
+                Some(N::Refused),
+            ),
+            (
+                Act::Add,
+                Made,
+                None,
+                Back::Unreachable,
+                true,
+                false,
+                Some(N::MadeUnread),
+            ),
+            (
+                Act::Add,
+                Refused,
+                Some(AdminRefusal::Other),
+                Back::Unreachable,
+                true,
+                true,
+                Some(N::Refused),
+            ),
+            (
+                Act::Add,
+                Unknown,
+                None,
+                Back::Unreachable,
+                true,
+                true,
+                Some(N::UnverifiedBefore),
+            ),
+            (
+                Act::Remove,
+                Unknown,
+                None,
+                Back::Unreachable,
+                true,
+                true,
+                Some(N::UnverifiedBefore),
+            ),
+            (Act::Remove, Made, None, Back::Read, false, false, None),
+        ];
+        for (act, outcome, refusal, back, kept, form, notice) in rows {
+            let label = format!("{act:?} {outcome:?} {refusal:?} {back:?}");
+            let mut s = showing(vec![group("a", None)], "a");
+            s.follow_read(false).unwrap();
+            match act {
+                Act::Edit => {
+                    let d = s.general.clone().unwrap();
+                    s.edit_request("Night Crew", &d.description, d.parent.clone(), d.share)
+                        .unwrap();
+                }
+                Act::Add => {
+                    assert!(s.begin_picker());
+                    s.toggle_chosen("u-wren");
+                    s.add_request().unwrap();
+                }
+                Act::Remove => {
+                    s.member = Some("u-wren".into());
+                    s.remove_request().unwrap();
+                }
+            }
+            let failed = |f| AdminGroupDetail {
+                account_id: ME.into(),
+                group_id: "a".into(),
+                group: None,
+                failure: Some(f),
+            };
+            let detail = match back {
+                Back::Read => detail(group("a", None)),
+                Back::Unreachable => failed(AdminReadFailure::Unreachable),
+                Back::NotFound => failed(AdminReadFailure::NotFound),
+                Back::NotAdmin => failed(AdminReadFailure::NotAdmin),
+            };
+            let mut answer = result(outcome, "a", Some(detail));
+            answer.refusal = refusal;
+            assert!(s.adopt_change(answer), "{label}");
+            let shown = s.shown.clone();
+            assert_eq!(
+                shown.as_ref().is_some_and(|g| g.refresh_failed),
+                kept,
+                "{label}: kept as last read"
+            );
+            if kept {
+                assert!(s.group().is_some(), "{label}: still shown");
+                assert!(!s.can(GroupAction::Edit), "{label}: nothing until read");
+            }
+            let form_kept = match act {
+                Act::Edit => s.general.is_some(),
+                Act::Add => s.picker.is_some(),
+                Act::Remove => s.member.is_some(),
+            };
+            assert_eq!(form_kept, form, "{label}: form");
+            assert_eq!(shown.and_then(|g| g.notice), notice, "{label}: notice");
+            if matches!(back, Back::NotAdmin) {
+                assert!(s.not_admin, "{label}");
+            }
+        }
     }
 }

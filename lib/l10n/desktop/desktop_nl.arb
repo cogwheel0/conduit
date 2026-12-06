@@ -2352,5 +2352,9 @@
   "desktopAdminGroupParentCycle": "Een groep kan niet in een van haar eigen subgroepen zitten.",
   "desktopAdminGroupParentGone": "De gekozen bovenliggende groep bestaat niet meer.",
   "desktopAdminGroupChangedElsewhere": "Deze groep is ergens anders gewijzigd sinds je begon, dus je wijzigingen zijn niet bewaard. Ze toont nu wat de server heeft.",
+  "desktopAdminGroupChangedElsewhereUnread": "Deze groep is elders gewijzigd sinds je begon, dus je wijzigingen zijn niet bewaard. Hij kon niet opnieuw worden gelezen, dus je ziet hem nog zoals hij was, met je wijzigingen.",
+  "desktopAdminGroupNotSent": "De groep kon voor het bewaren niet worden gelezen, dus er is niets verzonden. Je wijzigingen staan er nog.",
+  "desktopAdminGroupMadeUnread": "De wijziging is doorgevoerd, maar de groep kon niet opnieuw worden gelezen. Je ziet hem zoals hij eerder was.",
+  "desktopAdminGroupUnverifiedBefore": "De server heeft de wijziging niet bevestigd, dus het is niet bekend of die is doorgevoerd. De groep kon niet opnieuw worden gelezen, dus je ziet hem zoals hij eerder was.",
   "desktopAdminGroupDeleted": "{group} is verwijderd."
 }
