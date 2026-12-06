@@ -422,9 +422,23 @@ class AuthStateManager extends _$AuthStateManager {
   int _activeLogoutOperations = 0;
 
   /// The plain logouts (one account) this process is running, by the account
-  /// each signs out. While one runs, the incomplete-logout fence it wrote is
-  /// not a crash: see [_initialize].
+  /// each signs out (null when none was in use). While one runs, the
+  /// incomplete-logout fence it wrote is not a crash: see [_initialize].
   final _plainLogoutsRunning = <({String? account, Future<void> done})>[];
+
+  /// Waits for every plain logout this process is running. A plain logout
+  /// clears the account in use once the server has answered: had the active
+  /// account moved meanwhile, it would clear that one. So every method that
+  /// moves the active account calls this first, before it reads or claims
+  /// anything. A logout never calls one of them, nor awaits one, so this
+  /// never waits on itself.
+  Future<void> _afterPlainLogouts() async {
+    while (_plainLogoutsRunning.isNotEmpty) {
+      await Future.wait([
+        for (final logout in _plainLogoutsRunning) logout.done,
+      ]);
+    }
+  }
   AuthState _lastSettledState = const AuthState(status: AuthStatus.initial);
 
   // Prevent infinite retry loops
@@ -1032,12 +1046,14 @@ class AuthStateManager extends _$AuthStateManager {
           PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence) ==
               true;
       final ownLogouts = _plainLogoutsRunning.toList();
-      if (fenced &&
-          ownLogouts.isNotEmpty &&
-          ownLogouts.every((logout) => logout.account != null)) {
+      if (fenced && ownLogouts.isNotEmpty) {
         final activeId = await storage.getEffectiveActiveServerId();
         if (_authAttemptSuperseded(attemptRevision)) return;
-        if (ownLogouts.any((logout) => logout.account == activeId)) {
+        // A logout of no known account could be of any: nothing is restored
+        // until it ends, and nothing is cleared here either.
+        if (ownLogouts.any(
+          (logout) => logout.account == null || logout.account == activeId,
+        )) {
           clearInheritedTransactionalOwnership();
           _updateApiServiceToken(null);
           _set(
@@ -2021,14 +2037,7 @@ class AuthStateManager extends _$AuthStateManager {
   /// Returns whether the new account is signed in. False means it needs a
   /// sign-in, the ordinary case for an account that was signed out of.
   Future<bool> switchToAccount(String accountId) async {
-    // A plain logout this process is running clears the account in use once
-    // the server has answered: a switch that moved the account first would
-    // have it clear the next one. The switch waits for it.
-    while (_plainLogoutsRunning.isNotEmpty) {
-      await Future.wait([
-        for (final logout in _plainLogoutsRunning) logout.done,
-      ]);
-    }
+    await _afterPlainLogouts();
     final storage = ref.read(optimizedStorageServiceProvider);
     // Taken before anything is awaited: a sign-in started meanwhile owns
     // what comes next.
@@ -2101,6 +2110,7 @@ class AuthStateManager extends _$AuthStateManager {
   /// unannounced server change; then it is closed for real, since no Open
   /// WebUI account will open another while parked.
   Future<void> parkActiveAccount() async {
+    await _afterPlainLogouts();
     final storage = ref.read(optimizedStorageServiceProvider);
     final previousActiveId = await storage.getEffectiveActiveServerId();
     final attemptRevision = _enterAccountBoundary();
@@ -2138,6 +2148,7 @@ class AuthStateManager extends _$AuthStateManager {
   ///
   /// Returns whether an account is signed in afterwards.
   Future<bool> signOutAccount(String accountId, {String? thenActivate}) async {
+    await _afterPlainLogouts();
     _activeLogoutOperations++;
     // Released once the account is removed, and before anything settles on
     // the account in use next.
@@ -2269,6 +2280,7 @@ class AuthStateManager extends _$AuthStateManager {
     String accountId, {
     required String thenActivate,
   }) async {
+    await _afterPlainLogouts();
     final storage = ref.read(optimizedStorageServiceProvider);
     // As for a sign-out, recorded before the account goes; when it cannot
     // be, the account stays.
@@ -2325,6 +2337,7 @@ class AuthStateManager extends _$AuthStateManager {
     required String expectedSourceAccountId,
     String? expectedToken,
   }) async {
+    await _afterPlainLogouts();
     // Taken before anything is awaited: a sign-in started meanwhile owns
     // what comes next, and the boundary below would cancel it.
     final revision = _authAttemptRevision;
@@ -2693,6 +2706,7 @@ class AuthStateManager extends _$AuthStateManager {
     bool Function()? canCommit,
     bool Function(OpenWebUiRegistry stored)? joins,
   }) async {
+    await _afterPlainLogouts();
     // The attempt is claimed only as storage begins to write: a selection
     // declined before that ([joins], [canCommit]) supersedes nothing, so an
     // account still settling (a refresh, its start) finishes as it would
