@@ -38,6 +38,10 @@ actions!(
     ]
 );
 
+// The app menu's Admin Panel… (☰ off the Mac), for an admin of the Open
+// WebUI account in use.
+actions!(conduit, [OpenAdminPanel]);
+
 // Chat › Stop Speaking (⌘.): ends the reading, wherever it is.
 actions!(conduit, [StopSpeaking]);
 

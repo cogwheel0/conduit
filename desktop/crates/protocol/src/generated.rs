@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.99.0";
+pub const PROTOCOL_VERSION: &str = "1.105.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -440,6 +440,260 @@ pub struct AccountChangeResult {
 pub struct AccountsChanged {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_account_id: Option<String>,
+}
+
+/// The column the user list is sorted by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AdminUserSort {
+    #[serde(rename = "name")]
+    Name,
+    #[serde(rename = "role")]
+    Role,
+    #[serde(rename = "email")]
+    Email,
+    #[serde(rename = "lastActive")]
+    LastActive,
+    #[serde(rename = "created")]
+    Created,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// A role this app sends. A role the server stores but this app does not
+/// know comes as written in `AdminUserRow.role` and is never sent back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AdminRole {
+    #[serde(rename = "admin")]
+    Admin,
+    #[serde(rename = "user")]
+    User,
+    #[serde(rename = "pending")]
+    Pending,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Why a read answered nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AdminReadFailure {
+    /// The account is no longer an admin on its server.
+    #[serde(rename = "notAdmin")]
+    NotAdmin,
+    /// The person is not on the server (any more).
+    #[serde(rename = "notFound")]
+    NotFound,
+    /// The server could not be reached, or answered nothing usable.
+    #[serde(rename = "unreachable")]
+    Unreachable,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// What came of a change: made (2xx), refused (4xx) or not known (no
+/// answer, or a 5xx). Never retried by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AdminChangeOutcome {
+    #[serde(rename = "made")]
+    Made,
+    #[serde(rename = "refused")]
+    Refused,
+    /// Also what a value this build does not know decodes as.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Params for `admin.users.list`.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserQuery {
+    pub account_id: String,
+    #[serde(default)]
+    pub query: String,
+    #[serde(default = "default_admin_user_query_sort")]
+    pub sort: AdminUserSort,
+    #[serde(default)]
+    pub descending: bool,
+    /// From 1. One past the last page answers the last page.
+    #[serde(default = "default_admin_user_query_page")]
+    pub page: i64,
+}
+
+impl std::fmt::Debug for AdminUserQuery {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminUserQuery(<redacted>)")
+    }
+}
+
+fn default_admin_user_query_sort() -> AdminUserSort {
+    AdminUserSort::Created
+}
+
+fn default_admin_user_query_page() -> i64 {
+    1
+}
+
+/// One person, as the user list and its detail show them.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserRow {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub email: String,
+    /// As the server stores it: `admin`, `user`, `pending`, or a role this
+    /// app does not know, which is shown as written and offers no change.
+    #[serde(default)]
+    pub role: String,
+    /// Milliseconds since the epoch.
+    #[serde(default)]
+    pub last_active_at: i64,
+    #[serde(default)]
+    pub created_at: i64,
+}
+
+impl std::fmt::Debug for AdminUserRow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminUserRow(<redacted>)")
+    }
+}
+
+/// Reply to `admin.users.list`: one page, with the total and the page the
+/// server answered for (the last one when the one asked for is past the
+/// end).
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserPage {
+    pub account_id: String,
+    #[serde(default)]
+    pub query: String,
+    #[serde(default = "default_admin_user_page_sort")]
+    pub sort: AdminUserSort,
+    #[serde(default)]
+    pub descending: bool,
+    #[serde(default = "default_admin_user_page_page")]
+    pub page: i64,
+    #[serde(default = "default_admin_user_page_page_size")]
+    pub page_size: i64,
+    #[serde(default)]
+    pub total: i64,
+    #[serde(default)]
+    pub items: Vec<AdminUserRow>,
+    /// Set when nothing could be read; `items` is then empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<AdminReadFailure>,
+}
+
+impl std::fmt::Debug for AdminUserPage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminUserPage(<redacted>)")
+    }
+}
+
+fn default_admin_user_page_sort() -> AdminUserSort {
+    AdminUserSort::Created
+}
+
+fn default_admin_user_page_page() -> i64 {
+    1
+}
+
+fn default_admin_user_page_page_size() -> i64 {
+    30
+}
+
+/// Params for `admin.users.get`.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserRef {
+    pub account_id: String,
+    pub user_id: String,
+}
+
+impl std::fmt::Debug for AdminUserRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminUserRef(<redacted>)")
+    }
+}
+
+/// A group a person is in.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminGroupRef {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+}
+
+impl std::fmt::Debug for AdminGroupRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminGroupRef(<redacted>)")
+    }
+}
+
+/// Reply to `admin.users.get`: the person as the server has them now.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserDetail {
+    pub account_id: String,
+    pub user_id: String,
+    /// Null with a `failure`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<AdminUserRow>,
+    #[serde(default)]
+    pub groups: Vec<AdminGroupRef>,
+    /// Active within the last few minutes, as the server says.
+    #[serde(default)]
+    pub is_active: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<AdminReadFailure>,
+}
+
+impl std::fmt::Debug for AdminUserDetail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminUserDetail(<redacted>)")
+    }
+}
+
+/// Params for `admin.users.setRole`.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminRoleChange {
+    pub account_id: String,
+    pub user_id: String,
+    pub role: AdminRole,
+}
+
+impl std::fmt::Debug for AdminRoleChange {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminRoleChange(<redacted>)")
+    }
+}
+
+/// Reply to `admin.users.setRole`. After `AdminChangeOutcome.made` or
+/// `AdminChangeOutcome.unknown` the person is read again: `detail` is that
+/// read (with its own failure when it got nothing). After a refusal too, so
+/// a person deleted meanwhile shows as gone.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminChangeResult {
+    pub outcome: AdminChangeOutcome,
+    pub detail: AdminUserDetail,
+    /// Refused because the account is no longer an admin.
+    #[serde(default)]
+    pub not_admin: bool,
+}
+
+impl std::fmt::Debug for AdminChangeResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminChangeResult(<redacted>)")
+    }
 }
 
 /// Apple's Foundation Models: the one on this Mac (`onDevice`), or the one
@@ -2745,6 +2999,10 @@ pub struct Capabilities {
     /// Settings' Advanced is on (as the phone shows them).
     #[serde(default)]
     pub scheduled_tasks: bool,
+    /// The account in use is an admin on its Open WebUI server: the Admin
+    /// Panel (`admin.*`) is offered.
+    #[serde(default)]
+    pub admin_panel: bool,
     /// Hermes is the only backend: its sessions take the chats' place, and
     /// Open WebUI's own sections are hidden.
     #[serde(default)]
@@ -4430,6 +4688,14 @@ pub struct ChatMessageDto {
     /// text written by the model; null where the chat was not compacted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_summary: Option<String>,
+    /// Set on a message Open WebUI's server wrote into the chat itself (a
+    /// background sub-agent's report, a timer that fired, a message another
+    /// chat sent): what hosts draw in place of the user's bubble, one row
+    /// each, at the top of the reply under it (the message whose `parentId`
+    /// is this one), or where the bubble was while it has none. Hosts offer
+    /// no action on such a message. Empty for every other message.
+    #[serde(default)]
+    pub server_rows: Vec<ServerWrittenRowDto>,
 }
 
 /// One model's column of a Compare Models answer.
@@ -4793,6 +5059,67 @@ pub struct ChatTreeNode {
     pub timestamp_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// A message Open WebUI's server wrote (`ChatMessageDto.serverRows`):
+    /// hosts name it by its rows, not as the user's.
+    #[serde(default)]
+    pub server_rows: Vec<ServerWrittenRowDto>,
+}
+
+/// What kind of message Open WebUI's server wrote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ServerWrittenKind {
+    /// A background sub-agent's report.
+    #[serde(rename = "subagent")]
+    Subagent,
+    /// A timer that fired: its prompt.
+    #[serde(rename = "timer")]
+    Timer,
+    /// A message another chat sent.
+    #[serde(rename = "message")]
+    Message,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// How a sub-agent's run ended, by its report: hosts say "Sub-agent
+/// finished", "Sub-agent stopped" or "Sub-agent failed".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SubAgentOutcome {
+    #[serde(rename = "finished")]
+    Finished,
+    #[serde(rename = "stopped")]
+    Stopped,
+    #[serde(rename = "failed")]
+    Failed,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// One row of a message Open WebUI's server wrote: one report, timer or
+/// message (a message the server merged from several holds a row each).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerWrittenRowDto {
+    pub kind: ServerWrittenKind,
+    /// `subagent`: how its run ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<SubAgentOutcome>,
+    /// `subagent`: its title, else its task. `message`: the title of the
+    /// chat it came from. Empty for a timer. Plain text.
+    #[serde(default)]
+    pub title: String,
+    /// `subagent`: how long it ran, as the report writes it (`12.3s`).
+    #[serde(default)]
+    pub duration: String,
+    /// What opens under the row: `subagent`, `message`: markdown, drawn as
+    /// the web client draws it (`allowHtml={false}`): raw HTML as text, its
+    /// images as any answer's; `timer`: its prompt, plain text.
+    #[serde(default)]
+    pub body: String,
 }
 
 /// Reply to `chats.tree`: every message, on every branch.
@@ -5761,6 +6088,11 @@ pub struct ComposerOptions {
     /// takes the place of the app's Reasoning Effort.
     #[serde(default)]
     pub own_effort_control: bool,
+    /// The machine the chat's folder holds every chat in it to (Open WebUI
+    /// 0.13.5), which its turns run on whatever the account selects: the
+    /// Terminal section offers no other. Null when the folder fixes none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_terminal: Option<FolderTerminal>,
 }
 
 /// Params for `composer.options`: the chat the composer is for. Nothing set
@@ -5775,6 +6107,23 @@ pub struct ComposerOptionsQuery {
     /// the account's selection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_id: Option<String>,
+    /// The folder a new chat is started in ("New Chat in Folder"); an open
+    /// chat's own folder is used instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_id: Option<String>,
+}
+
+/// A folder's machine, which every chat in the folder runs on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderTerminal {
+    /// The terminal (as `terminal.select` names it) the chat runs on; null
+    /// when the account cannot use the folder's machine, so its turns run on
+    /// none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// The machine's name, else its id.
+    pub name: String,
 }
 
 /// A knowledge base, as the `#` menu lists it.
@@ -8448,6 +8797,128 @@ pub struct HermesMcpTestResultDto {
     pub error: Option<String>,
     #[serde(default)]
     pub tool_names: Vec<String>,
+}
+
+/// How a change to a gateway setting ended (`hermes.gatewaySettings.set`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum HermesSettingOutcome {
+    /// The read after it shows the value asked for.
+    #[serde(rename = "made")]
+    Made,
+    /// Not made: `HermesSettingChange.reason` says why.
+    #[serde(rename = "refused")]
+    Refused,
+    /// It isn't known whether it was made; `HermesSettingChange.setting` is
+    /// what the gateway holds now, or null when it couldn't be read again.
+    ///
+    /// Also what a value this build does not know decodes as.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Why a gateway setting's change was refused, or, for an unknown one,
+/// `unverified` when the gateway couldn't be read again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum HermesSettingReason {
+    /// The gateway held another value than the one shown: nothing was sent.
+    #[serde(rename = "changedElsewhere")]
+    ChangedElsewhere,
+    /// The gateway answered but kept the old value (its settings may be
+    /// managed by the system it is installed with).
+    #[serde(rename = "notStored")]
+    NotStored,
+    /// The value can't be sent: a time zone the gateway doesn't list, a
+    /// number out of bounds, a command list with an empty, multi-line or
+    /// repeated command, or a value the setting doesn't take.
+    #[serde(rename = "timeZoneUnknown")]
+    TimeZoneUnknown,
+    #[serde(rename = "outOfRange")]
+    OutOfRange,
+    #[serde(rename = "commandInvalid")]
+    CommandInvalid,
+    #[serde(rename = "notAllowed")]
+    NotAllowed,
+    /// The gateway refused the request, or couldn't be read before it.
+    #[serde(rename = "failed")]
+    Failed,
+    #[serde(rename = "unverified")]
+    Unverified,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// A gateway setting's value: one of `flag`, `number`, `text` or `items`,
+/// or `unreadable` when what the gateway holds is not of the setting's kind.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesSettingValueDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flag: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<Vec<String>>,
+    #[serde(default)]
+    pub unreadable: bool,
+    /// For an unreadable value: an opaque hash of what the gateway holds,
+    /// so a change made where it was shown is refused if the gateway now
+    /// holds another. Never the value itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
+}
+
+/// One of the gateway's settings Conduit edits (its key in the gateway's
+/// config, such as `approvals.mode`), with the names a choice can take.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesSettingDto {
+    pub key: String,
+    pub value: HermesSettingValueDto,
+    #[serde(default)]
+    pub choices: Vec<String>,
+}
+
+/// Reply to `hermes.gatewaySettings.get`: the connection in use's gateway
+/// settings, in the order they are shown. Unavailable on an API server.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesSettingsDto {
+    #[serde(default)]
+    pub available: bool,
+    #[serde(default)]
+    pub settings: Vec<HermesSettingDto>,
+}
+
+/// Params for `hermes.gatewaySettings.set`: set `key` to `value` if the
+/// gateway still holds `seen`, the value shown when it was changed. A list
+/// is sent whole.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesSettingSet {
+    pub key: String,
+    pub value: HermesSettingValueDto,
+    pub seen: HermesSettingValueDto,
+    /// The Hermes connection the request was made under
+    /// (`HermesChanged.connection`): refused when none, or once another is
+    /// in use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+}
+
+/// Reply to `hermes.gatewaySettings.set`: the outcome, decided from a read
+/// of the gateway made after the change, and that read's setting.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesSettingChange {
+    pub outcome: HermesSettingOutcome,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<HermesSettingReason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setting: Option<HermesSettingDto>,
 }
 
 /// A Bot Mode bot: a Hermes profile the gateway marks as a bot, with its
@@ -12235,9 +12706,10 @@ pub struct SignOutAll {
     pub force: bool,
 }
 
-/// The Open WebUI account's API key, as Settings › Profile shows it. Reply
-/// to `profile.security`. Carries no secret: the key's value comes only
-/// from `profile.apiKey.get`, when it is shown or copied.
+/// The Open WebUI account's API key and two-step verification status, as
+/// Settings › Profile shows them. Reply to `profile.security`. Carries no
+/// secret: the key's value comes only from `profile.apiKey.get`, when it is
+/// shown or copied.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountSecurityDto {
@@ -12248,6 +12720,30 @@ pub struct AccountSecurityDto {
     /// The account has an API key.
     #[serde(default)]
     pub has_api_key: bool,
+    /// Two-step verification, or null when there is none to show: the
+    /// server could not say for this session (one signed in with an API
+    /// key), or `twoStepUnread`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub two_step: Option<TwoStepStatusDto>,
+    /// The two-step status could not be read: shown as a failed read with
+    /// Try Again, never as no two-step verification.
+    #[serde(default)]
+    pub two_step_unread: bool,
+}
+
+/// The account's two-step verification, read only. Open WebUI shows it in
+/// Settings only while the server requires it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TwoStepStatusDto {
+    /// An authenticator is set up.
+    #[serde(default)]
+    pub enabled: bool,
+    /// The server requires two-step verification for this sign-in.
+    #[serde(default)]
+    pub required: bool,
+    #[serde(default)]
+    pub recovery_codes_remaining: i64,
 }
 
 /// Params for a `profile.*` change made for one Open WebUI account
@@ -20086,6 +20582,43 @@ pub mod methods {
         type Result = super::CalendarDraftState;
     }
 
+    /// One page of the server's people, for a search and a sort.
+    ///
+    /// `admin.users.list`: AdminUserQuery -> AdminUserPage.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminUsersList;
+
+    impl RpcMethod for AdminUsersList {
+        const NAME: &'static str = "admin.users.list";
+        type Params = super::AdminUserQuery;
+        type Result = super::AdminUserPage;
+    }
+
+    /// One person, with the groups they are in.
+    ///
+    /// `admin.users.get`: AdminUserRef -> AdminUserDetail.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminUsersGet;
+
+    impl RpcMethod for AdminUsersGet {
+        const NAME: &'static str = "admin.users.get";
+        type Params = super::AdminUserRef;
+        type Result = super::AdminUserDetail;
+    }
+
+    /// Sets a person's role (Approve sets a pending person's to user), then
+    /// reads them again.
+    ///
+    /// `admin.users.setRole`: AdminRoleChange -> AdminChangeResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminUsersSetRole;
+
+    impl RpcMethod for AdminUsersSetRole {
+        const NAME: &'static str = "admin.users.setRole";
+        type Params = super::AdminRoleChange;
+        type Result = super::AdminChangeResult;
+    }
+
     /// The tasks, newest first, for a search and a status.
     ///
     /// `automations.list`: AutomationQuery -> AutomationList.
@@ -21326,6 +21859,29 @@ pub mod methods {
         const NAME: &'static str = "hermes.approvalMode.set";
         type Params = super::HermesApprovalModeSet;
         type Result = super::HermesApprovalModeDto;
+    }
+
+    /// The gateway's own Chat, Safety and Archiving settings (a Desktop
+    /// Gateway's `config.yaml`), read and changed one at a time.
+    ///
+    /// `hermes.gatewaySettings.get`: no params -> HermesSettingsDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesGatewaySettingsGet;
+
+    impl RpcMethod for HermesGatewaySettingsGet {
+        const NAME: &'static str = "hermes.gatewaySettings.get";
+        type Params = NoParams;
+        type Result = super::HermesSettingsDto;
+    }
+
+    /// `hermes.gatewaySettings.set`: HermesSettingSet -> HermesSettingChange.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesGatewaySettingsSet;
+
+    impl RpcMethod for HermesGatewaySettingsSet {
+        const NAME: &'static str = "hermes.gatewaySettings.set";
+        type Params = super::HermesSettingSet;
+        type Result = super::HermesSettingChange;
     }
 
     /// The sessions a scheduled agent's runs wrote, newest first (a Desktop
@@ -23746,6 +24302,21 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("CalendarDraftState"),
     },
     MethodSpec {
+        name: "admin.users.list",
+        params: Some("AdminUserQuery"),
+        result: Some("AdminUserPage"),
+    },
+    MethodSpec {
+        name: "admin.users.get",
+        params: Some("AdminUserRef"),
+        result: Some("AdminUserDetail"),
+    },
+    MethodSpec {
+        name: "admin.users.setRole",
+        params: Some("AdminRoleChange"),
+        result: Some("AdminChangeResult"),
+    },
+    MethodSpec {
         name: "automations.list",
         params: Some("AutomationQuery"),
         result: Some("AutomationList"),
@@ -24274,6 +24845,16 @@ pub const METHODS: &[MethodSpec] = &[
         name: "hermes.approvalMode.set",
         params: Some("HermesApprovalModeSet"),
         result: Some("HermesApprovalModeDto"),
+    },
+    MethodSpec {
+        name: "hermes.gatewaySettings.get",
+        params: None,
+        result: Some("HermesSettingsDto"),
+    },
+    MethodSpec {
+        name: "hermes.gatewaySettings.set",
+        params: Some("HermesSettingSet"),
+        result: Some("HermesSettingChange"),
     },
     MethodSpec {
         name: "hermes.jobs.runs",
@@ -25695,6 +26276,14 @@ pub mod conformance {
         "AccountsChanged",
         "AddAccount",
         "AddMessagePair",
+        "AdminChangeResult",
+        "AdminGroupRef",
+        "AdminRoleChange",
+        "AdminUserDetail",
+        "AdminUserPage",
+        "AdminUserQuery",
+        "AdminUserRef",
+        "AdminUserRow",
         "AnswerNotice",
         "AnswerRef",
         "AnswerText",
@@ -25920,6 +26509,7 @@ pub mod conformance {
         "FolderSettings",
         "FolderSummary",
         "FolderTagCountDto",
+        "FolderTerminal",
         "FolderUpdate",
         "ForkChat",
         "GeneratedTitle",
@@ -26031,7 +26621,12 @@ pub mod conformance {
         "HermesSessionSearchResults",
         "HermesSessionUpdate",
         "HermesSessions",
+        "HermesSettingChange",
+        "HermesSettingDto",
+        "HermesSettingSet",
+        "HermesSettingValueDto",
         "HermesSettings",
+        "HermesSettingsDto",
         "HermesSettingsEdit",
         "HermesSideTaskDto",
         "HermesSideTaskRef",
@@ -26244,6 +26839,7 @@ pub mod conformance {
         "ServerRef",
         "ServerStatus",
         "ServerSummary",
+        "ServerWrittenRowDto",
         "ServersChanged",
         "SetChatFlag",
         "SetFastTier",
@@ -26310,6 +26906,7 @@ pub mod conformance {
         "TwoStepCode",
         "TwoStepResetToken",
         "TwoStepSetup",
+        "TwoStepStatusDto",
         "UiInputOption",
         "UiRequest",
         "UiResponse",
@@ -26430,6 +27027,14 @@ pub mod conformance {
             "AccountsChanged" => roundtrip::<super::AccountsChanged>(json),
             "AddAccount" => roundtrip::<super::AddAccount>(json),
             "AddMessagePair" => roundtrip::<super::AddMessagePair>(json),
+            "AdminChangeResult" => roundtrip::<super::AdminChangeResult>(json),
+            "AdminGroupRef" => roundtrip::<super::AdminGroupRef>(json),
+            "AdminRoleChange" => roundtrip::<super::AdminRoleChange>(json),
+            "AdminUserDetail" => roundtrip::<super::AdminUserDetail>(json),
+            "AdminUserPage" => roundtrip::<super::AdminUserPage>(json),
+            "AdminUserQuery" => roundtrip::<super::AdminUserQuery>(json),
+            "AdminUserRef" => roundtrip::<super::AdminUserRef>(json),
+            "AdminUserRow" => roundtrip::<super::AdminUserRow>(json),
             "AnswerNotice" => roundtrip::<super::AnswerNotice>(json),
             "AnswerRef" => roundtrip::<super::AnswerRef>(json),
             "AnswerText" => roundtrip::<super::AnswerText>(json),
@@ -26655,6 +27260,7 @@ pub mod conformance {
             "FolderSettings" => roundtrip::<super::FolderSettings>(json),
             "FolderSummary" => roundtrip::<super::FolderSummary>(json),
             "FolderTagCountDto" => roundtrip::<super::FolderTagCountDto>(json),
+            "FolderTerminal" => roundtrip::<super::FolderTerminal>(json),
             "FolderUpdate" => roundtrip::<super::FolderUpdate>(json),
             "ForkChat" => roundtrip::<super::ForkChat>(json),
             "GeneratedTitle" => roundtrip::<super::GeneratedTitle>(json),
@@ -26768,7 +27374,12 @@ pub mod conformance {
             "HermesSessionSearchResults" => roundtrip::<super::HermesSessionSearchResults>(json),
             "HermesSessionUpdate" => roundtrip::<super::HermesSessionUpdate>(json),
             "HermesSessions" => roundtrip::<super::HermesSessions>(json),
+            "HermesSettingChange" => roundtrip::<super::HermesSettingChange>(json),
+            "HermesSettingDto" => roundtrip::<super::HermesSettingDto>(json),
+            "HermesSettingSet" => roundtrip::<super::HermesSettingSet>(json),
+            "HermesSettingValueDto" => roundtrip::<super::HermesSettingValueDto>(json),
             "HermesSettings" => roundtrip::<super::HermesSettings>(json),
+            "HermesSettingsDto" => roundtrip::<super::HermesSettingsDto>(json),
             "HermesSettingsEdit" => roundtrip::<super::HermesSettingsEdit>(json),
             "HermesSideTaskDto" => roundtrip::<super::HermesSideTaskDto>(json),
             "HermesSideTaskRef" => roundtrip::<super::HermesSideTaskRef>(json),
@@ -26983,6 +27594,7 @@ pub mod conformance {
             "ServerRef" => roundtrip::<super::ServerRef>(json),
             "ServerStatus" => roundtrip::<super::ServerStatus>(json),
             "ServerSummary" => roundtrip::<super::ServerSummary>(json),
+            "ServerWrittenRowDto" => roundtrip::<super::ServerWrittenRowDto>(json),
             "ServersChanged" => roundtrip::<super::ServersChanged>(json),
             "SetChatFlag" => roundtrip::<super::SetChatFlag>(json),
             "SetFastTier" => roundtrip::<super::SetFastTier>(json),
@@ -27049,6 +27661,7 @@ pub mod conformance {
             "TwoStepCode" => roundtrip::<super::TwoStepCode>(json),
             "TwoStepResetToken" => roundtrip::<super::TwoStepResetToken>(json),
             "TwoStepSetup" => roundtrip::<super::TwoStepSetup>(json),
+            "TwoStepStatusDto" => roundtrip::<super::TwoStepStatusDto>(json),
             "UiInputOption" => roundtrip::<super::UiInputOption>(json),
             "UiRequest" => roundtrip::<super::UiRequest>(json),
             "UiResponse" => roundtrip::<super::UiResponse>(json),

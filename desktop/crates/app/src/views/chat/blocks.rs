@@ -2374,7 +2374,7 @@ mod tests {
             call(SUB_AGENT_TOOL_NAME, None, true),
             de.desktop_tool_used(&de.desktop_sub_agent())
         );
-        // A user's own tool that happens to be named so is a tool id.
+        // A name not marked as a title is read as a tool's id.
         assert_eq!(
             used("delegate_task", None),
             de.desktop_tool_used("Delegate Task")

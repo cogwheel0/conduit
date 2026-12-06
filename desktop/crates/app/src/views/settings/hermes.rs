@@ -8,9 +8,10 @@
 //! * for the connection in use: **Server Status** (reachable, what it can
 //!   do, what it reports), **Scheduled Agents** (Review Schedules opens
 //!   them in the main window), **Skills** and **Toolsets** (the catalog),
-//!   and on a Desktop Gateway **MCP Servers**: test, sign in, an API key,
-//!   tools on or off, remove (asked first), add one of the user's own or
-//!   from Hermes's catalog.
+//!   and on a Desktop Gateway the gateway's own **Chat**, **Safety** and
+//!   **Archiving** settings ([`super::hermes_agent`]) and **MCP Servers**:
+//!   test, sign in, an API key, tools on or off, remove (asked first), add
+//!   one of the user's own or from Hermes's catalog.
 //!
 //! The pane reads what it shows when it first draws, and again on
 //! `hermes.changed` ([`crate::stores::hermes_admin`]).
@@ -47,7 +48,12 @@ pub const CATALOG_MENU: &str = "hermes-mcp-catalog";
 const SKILLS_SHOWN: usize = 12;
 
 /// The pane's sections.
-pub fn sections(stores: &Stores, window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
+pub fn sections(
+    stores: &Stores,
+    agent_fields: &gpui_kit::Entity<super::hermes_agent::AgentFields>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Vec<AnyElement> {
     load(stores, cx);
     let l = cx.l10n().clone();
     let (connections, active, status, catalog, mcp) = {
@@ -108,6 +114,13 @@ pub fn sections(stores: &Stores, window: &mut Window, cx: &mut App) -> Vec<AnyEl
     out.push(status_section(stores, status.as_ref(), &l, window, cx));
     let gateway = active.is_some_and(|c| c.mode == "desktop");
     if gateway {
+        out.extend(super::hermes_agent::sections(
+            stores,
+            agent_fields,
+            &l,
+            window,
+            cx,
+        ));
         out.push(mcp_section(stores, mcp.as_ref(), &l, window, cx));
     }
     let jobs = status
@@ -352,7 +365,7 @@ fn status_section(
     let refresh = {
         let store = stores.hermes_admin.clone();
         Button::new("hermes-status-refresh", l.desktop_hermes_refresh()).on_click(Rc::new(
-            move |_, _, cx| store.update(cx, |a, cx| a.refresh_status(cx)),
+            move |_, _, cx| store.update(cx, |a, cx| a.refresh_shown(cx)),
         ))
     };
     let _ = window;

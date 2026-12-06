@@ -1,4 +1,5 @@
 import 'access.dart';
+import 'admin.dart';
 import 'accounts.dart';
 import 'auth.dart';
 import 'automations.dart';
@@ -1518,6 +1519,26 @@ abstract final class ConduitMethodSpecs {
         result: CalendarDraftState.fromJson,
       );
 
+  // admin.*
+
+  static const adminUsersList =
+      ConduitMethodSpec<AdminUserQuery, AdminUserPage>(
+        ConduitMethods.adminUsersList,
+        params: AdminUserQuery.fromJson,
+        result: AdminUserPage.fromJson,
+      );
+  static const adminUsersGet = ConduitMethodSpec<AdminUserRef, AdminUserDetail>(
+    ConduitMethods.adminUsersGet,
+    params: AdminUserRef.fromJson,
+    result: AdminUserDetail.fromJson,
+  );
+  static const adminUsersSetRole =
+      ConduitMethodSpec<AdminRoleChange, AdminChangeResult>(
+        ConduitMethods.adminUsersSetRole,
+        params: AdminRoleChange.fromJson,
+        result: AdminChangeResult.fromJson,
+      );
+
   // automations.*
 
   static const automationsList =
@@ -2091,6 +2112,17 @@ abstract final class ConduitMethodSpecs {
         ConduitMethods.hermesApprovalModeSet,
         params: HermesApprovalModeSet.fromJson,
         result: HermesApprovalModeDto.fromJson,
+      );
+  static const hermesGatewaySettingsGet =
+      ConduitMethodSpec<void, HermesSettingsDto>(
+        ConduitMethods.hermesGatewaySettingsGet,
+        result: HermesSettingsDto.fromJson,
+      );
+  static const hermesGatewaySettingsSet =
+      ConduitMethodSpec<HermesSettingSet, HermesSettingChange>(
+        ConduitMethods.hermesGatewaySettingsSet,
+        params: HermesSettingSet.fromJson,
+        result: HermesSettingChange.fromJson,
       );
   static const hermesJobsRuns = ConduitMethodSpec<HermesJobRef, HermesSessions>(
     ConduitMethods.hermesJobsRuns,
@@ -2926,6 +2958,9 @@ abstract final class ConduitMethodSpecs {
         calendarEditor,
         calendarCheckDraft,
         calendarSave,
+        adminUsersList,
+        adminUsersGet,
+        adminUsersSetRole,
         automationsList,
         automationsLoadMore,
         automationsGet,
@@ -3032,6 +3067,8 @@ abstract final class ConduitMethodSpecs {
         hermesCompletePath,
         hermesApprovalModeGet,
         hermesApprovalModeSet,
+        hermesGatewaySettingsGet,
+        hermesGatewaySettingsSet,
         hermesJobsRuns,
         hermesJobsStop,
         hermesJobsDelivery,

@@ -2196,6 +2196,23 @@ impl ChatComposer {
         menu.show(window.mouse_position(), window, cx);
     }
 
+    fn send_approval_mode(
+        &mut self,
+        mode: &str,
+        connection: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let task = self
+            .composer
+            .update(cx, |c, cx| c.set_approval_mode(mode, connection, cx));
+        cx.spawn(async move |_, _| {
+            if let Err(e) = task.await {
+                log::warn!("hermes.approvalMode.set: {e}");
+            }
+        })
+        .detach();
+    }
+
     fn on_picker_action(
         &mut self,
         action: &PickerAction,
@@ -2204,17 +2221,35 @@ impl ChatComposer {
     ) {
         match action {
             PickerAction::Approval(mode) => {
-                let connection = cx
-                    .try_global::<crate::AppState>()
-                    .and_then(|s| s.stores.hermes_admin.read(cx).connection());
-                let task = self
-                    .composer
-                    .update(cx, |c, cx| c.set_approval_mode(mode, connection, cx));
-                cx.spawn(async move |_, _| {
-                    if let Err(e) = task.await {
-                        log::warn!("hermes.approvalMode.set: {e}");
-                    }
-                })
+                let connection = hermes_connection(cx);
+                if mode != "off" {
+                    self.send_approval_mode(mode, connection, cx);
+                    return;
+                }
+                // Every Off is asked first, as in Settings › Hermes Agent,
+                // whatever mode the composer last read (that read may be
+                // out or have failed); a Yes once another connection is in
+                // use changes nothing.
+                let l = cx.l10n().clone();
+                let ask = crate::shell::sheet::present_sheet(
+                    window,
+                    crate::views::settings::hermes_agent::approvals_off_sheet(&l),
+                    cx,
+                );
+                let mode = mode.clone();
+                let asked = hermes_identity(cx);
+                cx.spawn(
+                    async move |this: gpui_kit::WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
+                        if !ask.await {
+                            return;
+                        }
+                        let _ = this.update(cx, |v, cx| {
+                            if hermes_identity(cx) == asked {
+                                v.send_approval_mode(&mode, connection, cx);
+                            }
+                        });
+                    },
+                )
                 .detach();
             }
             PickerAction::Effort(effort) => {
@@ -2598,6 +2633,33 @@ impl ChatComposer {
             .unwrap_or_default()
             .into_iter()
             .partition(|t| t.3);
+        // A chat whose folder fixes its machine (Open WebUI 0.13.5) runs
+        // there whatever the account selects: none can be chosen, and the
+        // folder's own shows as the chat's.
+        let fixed = options.folder_terminal.clone();
+        let lock = |list: Vec<(String, String, bool, bool)>| -> Vec<_> {
+            list.into_iter()
+                .map(|(id, name, selected, device)| {
+                    let selected = match &fixed {
+                        Some(f) => f.id.as_deref() == Some(id.as_str()),
+                        None => selected,
+                    };
+                    (id, name, selected, device)
+                })
+                .collect()
+        };
+        let (device_terminals, terminals) = (lock(device_terminals), lock(terminals));
+        let fixed_note = |rows: &mut Vec<PlusRow>| {
+            if let Some(f) = &fixed {
+                item(
+                    rows,
+                    l10n.folder_machine_only(&f.name),
+                    true,
+                    None,
+                    ComposerMenu::Heading,
+                );
+            }
+        };
         // A LibreChat model's own switches (web search, code, file search,
         // the user's MCP servers) are tools here too.
         let (device_tools, tools): (Vec<_>, Vec<_>) = options
@@ -2661,11 +2723,15 @@ impl ChatComposer {
                     ComposerMenu::Tool(tool.id.clone()),
                 );
             }
+            // Said once, here only when no other terminal is listed below.
+            if terminals.is_empty() && !device_terminals.is_empty() {
+                fixed_note(&mut rows);
+            }
             for (id, name, selected, _) in device_terminals {
                 item(
                     &mut rows,
                     name,
-                    false,
+                    fixed.is_some(),
                     Some(selected),
                     ComposerMenu::Terminal(id),
                 );
@@ -2693,11 +2759,12 @@ impl ChatComposer {
                 None,
                 ComposerMenu::Heading,
             );
+            fixed_note(&mut rows);
             for (id, name, selected, _) in terminals {
                 item(
                     &mut rows,
                     name,
-                    false,
+                    fixed.is_some(),
                     Some(selected),
                     ComposerMenu::Terminal(id),
                 );
@@ -5307,6 +5374,21 @@ pub fn sends_dictation(base: Option<&str>, text: &str, restore: bool, auto_send:
         && !text.trim().is_empty()
 }
 
+/// The Hermes connection in use, as the daemon names it.
+fn hermes_connection(cx: &App) -> Option<String> {
+    cx.try_global::<crate::AppState>()
+        .and_then(|s| s.stores.hermes_admin.read(cx).connection())
+}
+
+/// The connection in use and which of its profiles: a question asked
+/// under one is good only while it is still the one.
+fn hermes_identity(cx: &App) -> Option<(Option<String>, u64)> {
+    cx.try_global::<crate::AppState>().map(|s| {
+        let admin = s.stores.hermes_admin.read(cx);
+        (admin.connection(), admin.agent_epoch())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -5472,6 +5554,73 @@ mod tests {
 
     fn value(view: &Entity<ChatComposer>, cx: &mut VisualTestContext) -> String {
         view.read_with(cx, |c, cx| c.text(cx))
+    }
+
+    /// Approvals turned off from the composer are asked first, as in
+    /// Settings › Hermes Agent: Cancel sends nothing; the other modes are
+    /// not asked.
+    #[gpui_kit::test]
+    fn turning_approvals_off_is_asked_first(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.on::<conduit_protocol::methods::HermesApprovalModeSet>(|params| {
+            Ok(serde_json::json!({"available": true, "mode": params["mode"]}))
+        });
+        let (view, vcx, _) = composer_on(daemon.clone(), cx);
+        let store = view.read_with(vcx, |c, _| c.composer.clone());
+        store.update(vcx, |s, _| {
+            s.approval_mode = Some(conduit_protocol::HermesApprovalModeDto {
+                available: true,
+                mode: Some("smart".into()),
+            })
+        });
+        let pick = |mode: &str, answer: bool, vcx: &mut VisualTestContext| {
+            vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(answer))));
+            let action = PickerAction::Approval(mode.into());
+            view.update_in(vcx, |c, window, cx| c.on_picker_action(&action, window, cx));
+            vcx.run_until_parked();
+        };
+        let sent = || {
+            daemon
+                .calls::<conduit_protocol::methods::HermesApprovalModeSet>()
+                .iter()
+                .map(|p| p["mode"].as_str().unwrap_or_default().to_string())
+                .collect::<Vec<_>>()
+        };
+        pick("off", false, vcx);
+        assert!(sent().is_empty(), "Cancel sent the change");
+        pick("manual", false, vcx);
+        assert_eq!(sent(), ["manual"], "another mode was asked");
+        pick("off", true, vcx);
+        assert_eq!(sent(), ["manual", "off"]);
+    }
+
+    /// Every Off sent from the composer is asked first, even when the
+    /// composer believes approvals are already off (a read on menu open
+    /// still out, or failed, while the gateway now holds another mode).
+    #[gpui_kit::test]
+    fn off_is_asked_first_even_when_the_composer_holds_off(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.on::<conduit_protocol::methods::HermesApprovalModeSet>(|params| {
+            Ok(serde_json::json!({"available": true, "mode": params["mode"]}))
+        });
+        let (view, vcx, _) = composer_on(daemon.clone(), cx);
+        let store = view.read_with(vcx, |c, _| c.composer.clone());
+        store.update(vcx, |s, _| {
+            s.approval_mode = Some(conduit_protocol::HermesApprovalModeDto {
+                available: true,
+                mode: Some("off".into()),
+            })
+        });
+        vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(false))));
+        let action = PickerAction::Approval("off".into());
+        view.update_in(vcx, |c, window, cx| c.on_picker_action(&action, window, cx));
+        vcx.run_until_parked();
+        assert!(
+            daemon
+                .calls::<conduit_protocol::methods::HermesApprovalModeSet>()
+                .is_empty(),
+            "Off went out without being asked"
+        );
     }
 
     #[test]

@@ -135,9 +135,10 @@ abstract class SignOutAll with _$SignOutAll {
       _$SignOutAllFromJson(json);
 }
 
-/// The Open WebUI account's API key, as Settings › Profile shows it. Reply
-/// to `profile.security`. Carries no secret: the key's value comes only
-/// from `profile.apiKey.get`, when it is shown or copied.
+/// The Open WebUI account's API key and two-step verification status, as
+/// Settings › Profile shows them. Reply to `profile.security`. Carries no
+/// secret: the key's value comes only from `profile.apiKey.get`, when it is
+/// shown or copied.
 @freezed
 abstract class AccountSecurityDto with _$AccountSecurityDto {
   const factory AccountSecurityDto({
@@ -147,10 +148,36 @@ abstract class AccountSecurityDto with _$AccountSecurityDto {
 
     /// The account has an API key.
     @Default(false) bool hasApiKey,
+
+    /// Two-step verification, or null when there is none to show: the
+    /// server could not say for this session (one signed in with an API
+    /// key), or [twoStepUnread].
+    TwoStepStatusDto? twoStep,
+
+    /// The two-step status could not be read: shown as a failed read with
+    /// Try Again, never as no two-step verification.
+    @Default(false) bool twoStepUnread,
   }) = _AccountSecurityDto;
 
   factory AccountSecurityDto.fromJson(Map<String, dynamic> json) =>
       _$AccountSecurityDtoFromJson(json);
+}
+
+/// The account's two-step verification, read only. Open WebUI shows it in
+/// Settings only while the server requires it.
+@freezed
+abstract class TwoStepStatusDto with _$TwoStepStatusDto {
+  const factory TwoStepStatusDto({
+    /// An authenticator is set up.
+    @Default(false) bool enabled,
+
+    /// The server requires two-step verification for this sign-in.
+    @Default(false) bool required,
+    @Default(0) int recoveryCodesRemaining,
+  }) = _TwoStepStatusDto;
+
+  factory TwoStepStatusDto.fromJson(Map<String, dynamic> json) =>
+      _$TwoStepStatusDtoFromJson(json);
 }
 
 /// Params for a `profile.*` change made for one Open WebUI account

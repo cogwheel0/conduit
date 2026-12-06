@@ -275,6 +275,14 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     /// compacted here, and requests send the summary in their place. Plain
     /// text written by the model; null where the chat was not compacted.
     String? contextSummary,
+
+    /// Set on a message Open WebUI's server wrote into the chat itself (a
+    /// background sub-agent's report, a timer that fired, a message another
+    /// chat sent): what hosts draw in place of the user's bubble, one row
+    /// each, at the top of the reply under it (the message whose [parentId]
+    /// is this one), or where the bubble was while it has none. Hosts offer
+    /// no action on such a message. Empty for every other message.
+    @Default(<ServerWrittenRowDto>[]) List<ServerWrittenRowDto> serverRows,
   }) = _ChatMessageDto;
 
   factory ChatMessageDto.fromJson(Map<String, dynamic> json) =>
@@ -658,10 +666,57 @@ abstract class ChatTreeNode with _$ChatTreeNode {
     required String preview,
     required int timestampMs,
     String? model,
+
+    /// A message Open WebUI's server wrote ([ChatMessageDto.serverRows]):
+    /// hosts name it by its rows, not as the user's.
+    @Default(<ServerWrittenRowDto>[]) List<ServerWrittenRowDto> serverRows,
   }) = _ChatTreeNode;
 
   factory ChatTreeNode.fromJson(Map<String, dynamic> json) =>
       _$ChatTreeNodeFromJson(json);
+}
+
+/// What kind of message Open WebUI's server wrote.
+enum ServerWrittenKind {
+  /// A background sub-agent's report.
+  subagent,
+
+  /// A timer that fired: its prompt.
+  timer,
+
+  /// A message another chat sent.
+  message,
+}
+
+/// How a sub-agent's run ended, by its report: hosts say "Sub-agent
+/// finished", "Sub-agent stopped" or "Sub-agent failed".
+enum SubAgentOutcome { finished, stopped, failed }
+
+/// One row of a message Open WebUI's server wrote: one report, timer or
+/// message (a message the server merged from several holds a row each).
+@freezed
+abstract class ServerWrittenRowDto with _$ServerWrittenRowDto {
+  const factory ServerWrittenRowDto({
+    required ServerWrittenKind kind,
+
+    /// `subagent`: how its run ended.
+    SubAgentOutcome? outcome,
+
+    /// `subagent`: its title, else its task. `message`: the title of the
+    /// chat it came from. Empty for a timer. Plain text.
+    @Default('') String title,
+
+    /// `subagent`: how long it ran, as the report writes it (`12.3s`).
+    @Default('') String duration,
+
+    /// What opens under the row: `subagent`, `message`: markdown, drawn as
+    /// the web client draws it (`allowHtml={false}`): raw HTML as text, its
+    /// images as any answer's; `timer`: its prompt, plain text.
+    @Default('') String body,
+  }) = _ServerWrittenRowDto;
+
+  factory ServerWrittenRowDto.fromJson(Map<String, dynamic> json) =>
+      _$ServerWrittenRowDtoFromJson(json);
 }
 
 /// Reply to `chats.tree`: every message, on every branch.

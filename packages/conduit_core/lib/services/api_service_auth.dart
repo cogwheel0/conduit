@@ -364,6 +364,23 @@ mixin _AuthApi on _ApiServiceBase {
   // The account's API key (`/api/v1/auths/api_key`). The key is never
   // logged: only the request and its status.
 
+  /// The account's two-step verification. Refused as the key read is: a
+  /// 401 is the session ([OpenWebUiAccountSecurityFailure.sessionExpired]);
+  /// a 403 is a session that cannot manage it (Open WebUI's "A human session
+  /// is required." for one signed in with an API key: `refused`); anything
+  /// else, an unreadable answer included, is `failed`.
+  Future<OpenWebUiTwoStepStatus> getTwoStepStatus() async {
+    try {
+      final response = await _dio.get('/api/v1/auths/mfa/status');
+      return OpenWebUiTwoStepStatus.fromJson(response.data) ??
+          (throw const OpenWebUiAccountSecurityException(
+            OpenWebUiAccountSecurityFailure.failed,
+          ));
+    } on DioException catch (e) {
+      throw _apiKeyError('two-step status', e, changes: false);
+    }
+  }
+
   /// The account's API key, or null when it has none (the server answers
   /// 404). An answer without a key this app can read is a failure, never
   /// "no key".

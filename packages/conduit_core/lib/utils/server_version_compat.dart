@@ -44,6 +44,10 @@ class ServerVersionCompat {
   /// The first Open WebUI release that can mark a chat unread.
   static const String markChatUnreadVersion = '0.11.0';
 
+  /// The first Open WebUI release with two-step verification
+  /// (`/api/v1/auths/mfa/status`).
+  static const String twoStepVersion = '0.12.0';
+
   /// The first Open WebUI release that stores a note as pages, with its
   /// attachments as links in the page content.
   static const String notePagesVersion = '0.12.5';

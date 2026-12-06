@@ -784,7 +784,8 @@ void main() {
           check(block.nameIsTitle).isTrue();
         }
       }
-      // A user's own tool that shares the name keeps its name, an id.
+      // A user's own tool that shares the name is named so too, as the web
+      // names it.
       final own =
           parseOpenWebUIStructuredOutput([
                 {
@@ -797,7 +798,7 @@ void main() {
                 },
               ]).single
               as StructuredOutputToolCallBlock;
-      check((own.name, own.nameIsTitle)).equals(('delegate_task', false));
+      check((own.name, own.nameIsTitle)).equals(('iOS', true));
       // Any other call's name is an id.
       final clock =
           parseOpenWebUIStructuredOutput([

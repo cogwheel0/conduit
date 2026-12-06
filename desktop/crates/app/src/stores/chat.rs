@@ -59,7 +59,8 @@ use conduit_protocol::{
     Event, ForkChat, KnowledgeSummary, McpAppEvent, MergeProgress, MergeTurn, MessageBlockDto,
     MessageBlockKind, QueueAdd, QueueDraftRef, QueueEdit, QueueSendNowResult, QueueState,
     QueuedCompletionDto, QueuedTurnRef, RateTurn, RatingDetailsDto, RegenerateTurn, SendTurn,
-    SendTurnAccepted, SteerResult, SteerTurn, StopTurn, TurnFeedback, events, methods,
+    SendTurnAccepted, ServerWrittenRowDto, SteerResult, SteerTurn, StopTurn, TurnFeedback, events,
+    methods,
 };
 use gpui_kit::{
     App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Subscription, Task, WeakEntity,
@@ -394,6 +395,11 @@ pub struct RowItem {
     /// Counts the changes to its code blocks' runs (Run): a run starting
     /// or ending draws the row again.
     pub code_runs: u64,
+    /// The rows of a message Open WebUI's server wrote (a sub-agent's
+    /// report, a timer, a message from another chat): on its reply, drawn
+    /// at its top; on a user row, drawn in place of the bubble, with no
+    /// actions.
+    pub server_rows: Vec<ServerWrittenRowDto>,
 }
 
 /// A rating's save on its way ([`ChatStore::rating_save`]): done once the
@@ -838,6 +844,9 @@ pub struct ChatStore {
     /// How many of the newest messages show.
     window: usize,
     rows: Vec<Row>,
+    /// Rows that draw, at their top, the rows of a message the server wrote
+    /// (`messages[i]`, hidden): its reply's.
+    carried: Vec<(Row, usize)>,
     hidden: usize,
     generation: u64,
     /// The read (its [`Self::generation`]) whose stored copy is shown.
@@ -973,6 +982,7 @@ impl ChatStore {
             newest_for_key: HashMap::new(),
             window: PAGE,
             rows: vec![],
+            carried: vec![],
             hidden: 0,
             generation: 0,
             shown_read: 0,
@@ -2296,32 +2306,71 @@ impl ChatStore {
                 .is_some_and(|newest| newest != id && present.contains(newest.as_str()))
         };
         let mut live_placed = false;
+        // A message the server wrote (Open WebUI's sub-agent report, timer,
+        // message) is drawn at the top of its reply, as its web client draws
+        // it; with no reply of its own in the transcript, in its own place.
+        let mut carried = Vec::new();
+        // The window's first message may answer one the server wrote just
+        // above it, out of view: its rows still go on that answer.
+        let mut carry: Option<usize> = hidden.checked_sub(1).filter(|&above| {
+            hidden < cut
+                && !messages[above].server_rows.is_empty()
+                && messages[hidden].role == "assistant"
+                && messages[hidden].parent_id.as_deref() == Some(messages[above].id.as_str())
+        });
         for (i, m) in messages.iter().enumerate().take(cut).skip(hidden) {
-            if live_at == Some(i) {
-                rows.push(Row::Live);
+            let row = if live_at == Some(i) {
                 live_placed = true;
-                continue;
-            }
-            if let Some(live) = &self.live
+                Some(Row::Live)
+            } else if let Some(live) = &self.live
                 && (live.message_id == m.id || live.replaces.as_deref() == Some(&m.id))
             {
+                None
+            } else if m.role == "assistant" && (versions.contains(m.id.as_str()) || replaced(&m.id))
+            {
+                None
+            } else {
+                Some(Row::Stored(i))
+            };
+            if let Some(from) = carry.take() {
+                match row {
+                    Some(row) => carried.push((row, from)),
+                    // Its reply has no row of its own: it is drawn itself,
+                    // when it is in the window.
+                    None if from >= hidden => rows.push(Row::Stored(from)),
+                    None => {}
+                }
+            }
+            let Some(row) = row else { continue };
+            // Only onto the server's reply: a user's own message under it
+            // stays theirs, and it stays in its own place.
+            if !m.server_rows.is_empty()
+                && i + 1 < cut
+                && messages[i + 1].role == "assistant"
+                && messages[i + 1].parent_id.as_deref() == Some(m.id.as_str())
+            {
+                carry = Some(i);
                 continue;
             }
-            if m.role == "assistant" && (versions.contains(m.id.as_str()) || replaced(&m.id)) {
-                continue;
-            }
-            rows.push(Row::Stored(i));
+            rows.push(row);
+        }
+        if let Some(from) = carry {
+            rows.push(Row::Stored(from));
         }
         if pending_shown.is_some() {
             rows.push(Row::Pending);
         }
         if self.live.is_some() && !live_placed {
+            // A reply the stored copy does not have yet: which message it
+            // answers is not known (a turn's events name no parent), so a
+            // message the server wrote keeps its own place until it is.
             rows.push(Row::Live);
         }
         if self.waits() {
             rows.push(Row::Waiting);
         }
         self.rows = rows;
+        self.carried = carried;
         self.hidden = hidden;
         self.stored_rev += 1;
         self.live_rev += 1;
@@ -2464,7 +2513,29 @@ impl ChatStore {
         item.editing = item.role == Role::Assistant
             && item.stored
             && self.editing_answer.as_deref() == Some(item.key.as_str());
+        item.server_rows = self.server_rows(row);
         Some(item)
+    }
+
+    /// The rows of the message the server wrote that `row` draws: its own
+    /// (shown in place of its bubble), or those of the message it replies
+    /// to.
+    fn server_rows(&self, row: Row) -> Vec<ServerWrittenRowDto> {
+        let shown = match row {
+            Row::Stored(i) => self.messages().get(i),
+            _ => None,
+        };
+        // A user's message: only its own (the server's, unanswered).
+        if let Some(m) = shown.filter(|m| m.role == "user") {
+            return m.server_rows.clone();
+        }
+        // An answer: those of the message it replies to, when it carries them.
+        self.carried
+            .iter()
+            .find(|(carrier, _)| *carrier == row)
+            .and_then(|(_, from)| self.messages().get(*from))
+            .map(|m| m.server_rows.clone())
+            .unwrap_or_default()
     }
 
     /// The stored answer a regenerate's row still draws while `l`, the
@@ -2601,6 +2672,8 @@ impl ChatStore {
                     } else {
                         0
                     },
+                    // Set by [`Self::item`].
+                    server_rows: vec![],
                 })
             }
             Row::Pending => {
@@ -4410,6 +4483,7 @@ mod tests {
             },
             queued: None,
             held: false,
+            server_rows: vec![],
         }
     }
 
@@ -4508,6 +4582,291 @@ mod tests {
                 .collect::<Vec<_>>()
         });
         assert_eq!(texts, vec!["Waiting turn".to_string()]);
+    }
+
+    /// A sub-agent's report the server wrote under `a1`, and its rows.
+    fn report_under_a1() -> (ChatMessageDto, Vec<ServerWrittenRowDto>) {
+        let rows = vec![ServerWrittenRowDto {
+            kind: conduit_protocol::ServerWrittenKind::Subagent,
+            outcome: Some(conduit_protocol::SubAgentOutcome::Finished),
+            title: "Count markers".into(),
+            duration: "12.3s".into(),
+            body: "There are 12 markers.".into(),
+        }];
+        let report = ChatMessageDto {
+            parent_id: Some("a1".into()),
+            server_rows: rows.clone(),
+            ..message("s1", "user", "[ASYNC SUBAGENT COMPLETE - deleg_1]")
+        };
+        (report, rows)
+    }
+
+    fn reply_to(id: &str, parent: &str, text: &str) -> ChatMessageDto {
+        ChatMessageDto {
+            parent_id: Some(parent.into()),
+            streaming: text.is_empty(),
+            ..message(id, "assistant", text)
+        }
+    }
+
+    /// A message Open WebUI's server wrote is drawn once: in its own place
+    /// while its reply's words arrive before the stored copy has the reply,
+    /// then at the top of the reply, from the reload that brings the reply's
+    /// placeholder to the reply as stored; and in its own place again once
+    /// the reply is deleted.
+    #[gpui_kit::test]
+    fn a_message_the_server_wrote_is_drawn_once_in_its_reply_or_in_its_place(
+        cx: &mut TestAppContext,
+    ) {
+        let (report, rows) = report_under_a1();
+        let before = vec![
+            message("q1", "user", "Count the markers in the background."),
+            ChatMessageDto {
+                parent_id: Some("q1".into()),
+                ..message("a1", "assistant", "Started a sub-agent.")
+            },
+            report,
+        ];
+        let with_reply = |reply: ChatMessageDto| {
+            let mut messages = before.clone();
+            messages.push(reply);
+            chat("c1", messages)
+        };
+        let carried = |s: &ChatStore, row: Row| s.item(row).unwrap().server_rows;
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::ChatsGet>(Ok(chat("c1", before.clone())));
+        let (store, _) = open(&daemon, "c1", cx);
+        // No reply yet: its rows in place of its bubble.
+        assert_eq!(keys(&store, cx), vec!["q1", "a1", "s1"]);
+        store.read_with(cx, |s, _| {
+            let item = s.item(Row::Stored(2)).unwrap();
+            assert_eq!((item.role, item.server_rows), (Role::User, rows.clone()));
+            assert!(carried(s, Row::Stored(1)).is_empty());
+        });
+
+        // The reply's first words, before the stored copy has it: which
+        // message it answers is not known yet, so the report keeps its own
+        // place, and the overlay draws none of its rows.
+        store.update(cx, |s, cx| {
+            s.on_event(&blocks("c1", "a2", vec![text_block("Twelve")]), cx)
+        });
+        assert_eq!(keys(&store, cx), vec!["q1", "a1", "s1", "a2"]);
+        store.read_with(cx, |s, _| {
+            assert_eq!(carried(s, Row::Stored(2)), rows);
+            assert!(carried(s, Row::Live).is_empty());
+        });
+
+        // `chat:reload` with the reply's placeholder: the overlay takes its
+        // place, still carrying the rows.
+        daemon.once::<methods::ChatsGet>(Ok(with_reply(reply_to("a2", "s1", ""))));
+        store.update(cx, |s, cx| {
+            s.on_event(
+                &Event::ChatsChanged(ChatsChanged {
+                    chat_id: Some("c1".into()),
+                }),
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        assert_eq!(keys(&store, cx), vec!["q1", "a1", "a2"]);
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.rows()[2], Row::Live);
+            assert_eq!(carried(s, Row::Live), rows);
+        });
+
+        // The reply as stored, the overlay gone.
+        let stored = with_reply(reply_to("a2", "s1", "Twelve markers."));
+        daemon.once::<methods::ChatsGet>(Ok(stored.clone()));
+        store.update(cx, |s, cx| {
+            s.on_event(
+                &Event::TurnCompleted(TurnCompleted {
+                    chat_id: "c1".into(),
+                    message_id: "a2".into(),
+                    text: "Twelve markers.".into(),
+                    reasoning: None,
+                    usage: None,
+                }),
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        daemon.returns::<methods::ChatsGet>(stored);
+        store.update(cx, |s, cx| {
+            s.on_event(
+                &Event::ChatsChanged(ChatsChanged {
+                    chat_id: Some("c1".into()),
+                }),
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        assert_eq!(keys(&store, cx), vec!["q1", "a1", "a2"]);
+        store.read_with(cx, |s, _| {
+            assert!(s.live.is_none());
+            assert_eq!(s.rows()[2], Row::Stored(3));
+            assert_eq!(carried(s, Row::Stored(3)), rows);
+        });
+
+        // The reply deleted: the message in its own place again.
+        daemon.returns::<methods::ChatsGet>(chat("c1", before.clone()));
+        store.update(cx, |s, cx| {
+            s.on_event(
+                &Event::ChatsChanged(ChatsChanged {
+                    chat_id: Some("c1".into()),
+                }),
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        assert_eq!(keys(&store, cx), vec!["q1", "a1", "s1"]);
+        store.read_with(cx, |s, _| assert_eq!(carried(s, Row::Stored(2)), rows));
+    }
+
+    /// The first reply in the window answers a message the server wrote
+    /// just above it, among those not loaded into the window: it still
+    /// draws its rows, and the older messages stay out of view.
+    #[gpui_kit::test]
+    fn the_first_reply_in_the_window_draws_the_rows_of_a_report_above_it(cx: &mut TestAppContext) {
+        let (report, rows) = report_under_a1();
+        let mut messages = vec![
+            message("q1", "user", "Count the markers in the background."),
+            ChatMessageDto {
+                parent_id: Some("q1".into()),
+                ..message("a1", "assistant", "Started a sub-agent.")
+            },
+            report,
+            reply_to("r1", "s1", "Twelve markers."),
+        ];
+        for i in 0..(PAGE - 1) {
+            let (id, parent) = (format!("m{i}"), messages.last().unwrap().id.clone());
+            let role = if i % 2 == 0 { "user" } else { "assistant" };
+            messages.push(ChatMessageDto {
+                parent_id: Some(parent),
+                ..message(&id, role, "More.")
+            });
+        }
+        assert_eq!(messages.len(), PAGE + 3);
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::ChatsGet>(Ok(chat("c1", messages)));
+        let (store, _) = open(&daemon, "c1", cx);
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.rows().len(), PAGE);
+            assert_eq!(s.rows()[0], Row::Stored(3));
+            assert_eq!(s.item(Row::Stored(3)).unwrap().server_rows, rows);
+        });
+    }
+
+    /// A message the server wrote with no reply, then the user's own next
+    /// message under it: the server's rows stay in their own place, and the
+    /// user's message is drawn as theirs (its words and actions), with or
+    /// without its answer.
+    #[gpui_kit::test]
+    fn a_users_message_under_a_message_the_server_wrote_stays_theirs(cx: &mut TestAppContext) {
+        let (report, rows) = report_under_a1();
+        let mut messages = vec![
+            message("q1", "user", "Count the markers in the background."),
+            ChatMessageDto {
+                parent_id: Some("q1".into()),
+                ..message("a1", "assistant", "Started a sub-agent.")
+            },
+            report,
+            ChatMessageDto {
+                parent_id: Some("s1".into()),
+                ..message("u2", "user", "And the tide logs?")
+            },
+        ];
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::ChatsGet>(Ok(chat("c1", messages.clone())));
+        let (store, _) = open(&daemon, "c1", cx);
+        let shown = |store: &Entity<ChatStore>, cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| {
+                s.rows()
+                    .iter()
+                    .map(|row| {
+                        let item = s.item(*row).unwrap();
+                        (item.key, item.server_rows.is_empty())
+                    })
+                    .collect::<Vec<_>>()
+            })
+        };
+        let row = |key: &str, plain: bool| (key.to_string(), plain);
+        assert_eq!(
+            shown(&store, cx),
+            vec![
+                row("q1", true),
+                row("a1", true),
+                row("s1", false),
+                row("u2", true)
+            ]
+        );
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.item(Row::Stored(2)).unwrap().server_rows, rows)
+        });
+
+        messages.push(reply_to("a3", "u2", "Nine entries."));
+        daemon.returns::<methods::ChatsGet>(chat("c1", messages));
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        assert_eq!(
+            shown(&store, cx),
+            vec![
+                row("q1", true),
+                row("a1", true),
+                row("s1", false),
+                row("u2", true),
+                row("a3", true),
+            ]
+        );
+    }
+
+    /// The reply regenerated: the new answer's overlay, in the old one's
+    /// place, carries the rows; then the new answer, stored with the old
+    /// one as its other version.
+    #[gpui_kit::test]
+    fn a_regenerated_reply_keeps_the_rows_of_the_message_it_answers(cx: &mut TestAppContext) {
+        let (report, rows) = report_under_a1();
+        let mut messages = vec![
+            message("q1", "user", "Count the markers in the background."),
+            ChatMessageDto {
+                parent_id: Some("q1".into()),
+                ..message("a1", "assistant", "Started a sub-agent.")
+            },
+            report,
+            reply_to("a2", "s1", "Twelve markers."),
+        ];
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::ChatsGet>(Ok(chat("c1", messages.clone())));
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| {
+            s.live = Some(LiveTurn {
+                replaces: Some("a2".into()),
+                ..LiveTurn::new("a2b")
+            });
+            s.rebuild(cx);
+        });
+        assert_eq!(keys(&store, cx), vec!["q1", "a1", "a2b"]);
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.item(Row::Live).unwrap().server_rows, rows)
+        });
+
+        let mut regenerated = reply_to("a2b", "s1", "Twelve, counted again.");
+        regenerated.versions = vec![
+            serde_json::from_value(json!({
+                "id": "a2", "content": "Twelve markers.", "timestampMs": 1
+            }))
+            .unwrap(),
+        ];
+        messages[3] = regenerated;
+        daemon.returns::<methods::ChatsGet>(chat("c1", messages));
+        store.update(cx, |s, cx| {
+            s.live = None;
+            s.fetch(cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(keys(&store, cx), vec!["q1", "a1", "a2b"]);
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.item(Row::Stored(3)).unwrap().server_rows, rows)
+        });
     }
 
     fn keys(store: &Entity<ChatStore>, cx: &mut TestAppContext) -> Vec<String> {

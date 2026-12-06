@@ -468,13 +468,10 @@ String? _label(Object? value) {
 /// never between the halves of one (the web cuts 60 code units).
 const String kSubAgentToolName = 'Sub-agent';
 
-/// Whether [item] is Open WebUI's own sub-agent tool: a `delegate_task`
-/// call that Open WebUI did not mark as another kind of tool (a user's own
-/// tool may share the name; a store from before the mark has none).
+/// Whether [item] is named as a sub-agent's task: any `delegate_task` call,
+/// as Open WebUI's web client names one, whichever tool it is.
 bool _isSubAgentCall(Map<String, dynamic> item, String itemType) =>
-    itemType == 'function_call' &&
-    item['name'] == 'delegate_task' &&
-    (item['tool_type'] == null || item['tool_type'] == 'builtin');
+    itemType == 'function_call' && item['name'] == 'delegate_task';
 
 String _toolName(Map<String, dynamic> item, String itemType) {
   final name =
