@@ -1311,12 +1311,10 @@ abstract class _ApiServiceBase {
     await _readServerConfig();
   }
 
-  /// What memory is for an account with no Memory setting of its own,
-  /// reading `/api/config` on the same terms as the version when no read has
-  /// told it yet. Off while it cannot be told.
-  Future<bool> _serverMemoryDefault() async {
+  /// Reads `/api/config`, on the same terms as the version, when no read has
+  /// told this client the server's memory default yet.
+  Future<void> _readMemoryDefaultIfUnknown() async {
     if (_memoryDefault == null) await _readServerConfig();
-    return _memoryDefault ?? false;
   }
 
   Future<void> _readServerConfig() async {

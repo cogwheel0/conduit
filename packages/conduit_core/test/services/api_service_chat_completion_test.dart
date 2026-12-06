@@ -188,6 +188,7 @@ class _VersionedServer implements HttpClientAdapter {
   final Map<String, dynamic> features;
   final Map<String, dynamic> settings;
   final completionBodies = <Map<String, dynamic>>[];
+  final paths = <String>[];
 
   @override
   Future<ResponseBody> fetch(
@@ -195,6 +196,7 @@ class _VersionedServer implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelOnError,
   ) {
+    paths.add(options.path);
     final answer = switch (options.path) {
       '/api/chat/completions' => completions.removeAt(0),
       '/api/config' => _FakeAdapter.json({
@@ -1988,15 +1990,13 @@ void main() {
     const on = <String, dynamic>{
       'ui': {'memory': true},
     };
-    for (final (version, serverOn, settings, readFirst, memory) in const [
-      ('0.10.0', true, none, false, true),
-      ('0.13.5', true, none, true, true),
-      ('0.13.5', false, none, false, false),
-      ('0.13.5', true, off, false, false),
-      ('0.13.5', false, on, false, true),
-      ('0.9.6', true, none, false, false),
-      ('0.9.6', true, none, true, false),
-      (null, true, none, false, false),
+    for (final (version, serverOn, settings, memory) in const [
+      ('0.10.0', true, none, true),
+      ('0.13.5', false, none, false),
+      ('0.13.5', true, off, false),
+      ('0.13.5', false, on, true),
+      ('0.9.6', true, none, false),
+      (null, true, none, false),
     ]) {
       final server = _VersionedServer(
         version: version,
@@ -2006,17 +2006,15 @@ void main() {
           _FakeAdapter.json({'task_id': 'task-1', 'status': true}),
         ],
       );
-      // One client each, so each reads the server's default itself.
-      Future<ApiService> client() async {
-        final api = _buildApiServiceForTest(server);
-        if (readFirst) await api.getBackendConfig();
-        return api;
-      }
-
       final because = '$version, server on: $serverOn, $settings';
 
-      final shown = await (await client()).getServerUserSettingsModel();
-      final sender = await client();
+      // Settings, on a client that has not read the config yet.
+      final shown = await _buildApiServiceForTest(
+        server,
+      ).getServerUserSettingsModel();
+      // A send, on a client that has, as the app reads it as each starts.
+      final sender = _buildApiServiceForTest(server);
+      await sender.getBackendConfig();
       await sender.sendMessageSession(
         messages: _minimalMessages,
         model: _model,
@@ -2054,6 +2052,33 @@ void main() {
     check(
       (server.completionBodies.single['features'] as Map).containsKey('memory'),
     ).isFalse();
+  });
+
+  // A continuation's guard has already passed when the request is built: a
+  // read that found an older server then would rewrite the stored chat for
+  // a request that server cannot take.
+  test('a continuation on a client that has not read the config leaves the '
+      'stored chat alone', () async {
+    final server = _VersionedServer(
+      version: '0.8.12',
+      features: {'enable_memories': true},
+      completions: [
+        _FakeAdapter.json({'task_id': 'task-1', 'status': true}),
+      ],
+    );
+    final api = _buildApiServiceForTest(server);
+
+    await api.sendMessageSession(
+      messages: _minimalMessages,
+      model: _model,
+      conversationId: 'chat-1',
+      responseMessageId: 'assistant-2',
+      continueAnswer: true,
+      userMessage: const {'id': 'user-1', 'role': 'user', 'content': 'hi'},
+      userSettings: const <String, dynamic>{},
+    );
+
+    check(server.paths).deepEquals(['/api/chat/completions']);
   });
 
   test('a version that could not be told is read again later', () async {
