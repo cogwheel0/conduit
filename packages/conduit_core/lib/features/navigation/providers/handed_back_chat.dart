@@ -54,6 +54,9 @@ Future<Conversation?> _unlistedChat(
         ref.read(chatDatabaseRepositoryProvider) as ChatDatabaseRepository;
     final location = await repository.resolveChat(chatId);
     final entry = await location?.database.chatsDao.getChatMeta(chatId);
+    // Deleted here, even while this looked: its server copy, still there
+    // until the delete is sent, is not to be opened again.
+    if (await repository.isDeletedHere(chatId)) return null;
     if (location != null && entry != null) {
       // As the list maps its rows.
       return withChatStorageProvenance(
@@ -61,9 +64,6 @@ Future<Conversation?> _unlistedChat(
         location.storage,
       );
     }
-    // Deleted here: its server copy, still there until the delete is sent,
-    // is not to be opened again.
-    if (await repository.isDeletedHere(chatId)) return null;
     final ChatStorageKind? server = chatId.startsWith('direct-local:')
         ? null
         : ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat

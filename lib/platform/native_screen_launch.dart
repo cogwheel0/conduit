@@ -3,6 +3,8 @@ import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
 import 'package:conduit_core/features/navigation/providers/handed_back_chat.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show activeConversationProvider;
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show primaryAccountProvider;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -45,15 +47,16 @@ Future<NativeScreenOutcome> presentNativeScreen(
   resolveChat: (chatId, {required sharing}) => context.mounted
       ? resolveHandedBackChat(ref, chatId, sharing: sharing)
       : null,
-  // Another chat picked, a page gone to, or New Chat (which, in the tabbed
-  // layout, changes neither the route nor the selection) while a chat is
-  // read.
+  // Another chat picked, a page gone to, New Chat (which, in the tabbed
+  // layout, changes neither the route nor the selection), or another account
+  // in charge, while a chat is read.
   whereShown: () => context.mounted
       ? (
           NavigationService.currentRoute,
           NavigationService.currentRouteRevision,
           ref.read(conversationSelectionProvider).generation,
           ref.read(activeConversationProvider)?.id,
+          ref.read(primaryAccountProvider),
         )
       : null,
   openChat: (chat) async {
