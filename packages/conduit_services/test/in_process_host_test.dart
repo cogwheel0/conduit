@@ -279,6 +279,17 @@ void main() {
       ),
     ).throws<json_rpc.RpcException>();
     check(app.read(showRecentProvider)).isTrue();
+
+    // Two refused changes at once leave what is stored, not each other's.
+    final recent = app.read(showRecentProvider.notifier);
+    await check(
+      Future.wait([recent.set(false), recent.set(true)]),
+    ).throws<StateError>();
+    check(app.read(showRecentProvider)).isTrue();
+    await check(
+      Future.wait([recent.set(true), recent.set(false)]),
+    ).throws<StateError>();
+    check(app.read(showRecentProvider)).isTrue();
   });
 
   test("a tap in the app's sidebar while a screen's section change is being "

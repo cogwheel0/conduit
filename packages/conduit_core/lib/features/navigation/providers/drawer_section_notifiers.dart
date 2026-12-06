@@ -74,14 +74,13 @@ class ShowPinnedNotifier extends Notifier<bool> {
 
   /// Shows [value] at once and stores it, in the order of the calls, as
   /// [toggle] does. A store that refuses the write throws, and the section
-  /// goes back to what it was unless it has changed since.
+  /// goes back to what is stored.
   Future<void> set(bool value) async {
-    final previous = state;
     state = value;
     try {
       await PreferencesStore.put(PreferenceKeys.drawerShowPinned, value);
     } catch (_) {
-      if (ref.mounted && state == value) state = previous;
+      if (ref.mounted) state = build();
       rethrow;
     }
   }
@@ -104,14 +103,13 @@ class ShowFoldersNotifier extends Notifier<bool> {
 
   /// Shows [value] at once and stores it, in the order of the calls, as
   /// [toggle] does. A store that refuses the write throws, and the section
-  /// goes back to what it was unless it has changed since.
+  /// goes back to what is stored.
   Future<void> set(bool value) async {
-    final previous = state;
     state = value;
     try {
       await PreferencesStore.put(PreferenceKeys.drawerShowFolders, value);
     } catch (_) {
-      if (ref.mounted && state == value) state = previous;
+      if (ref.mounted) state = build();
       rethrow;
     }
   }
@@ -134,14 +132,13 @@ class ShowRecentNotifier extends Notifier<bool> {
 
   /// Shows [value] at once and stores it, in the order of the calls, as
   /// [toggle] does. A store that refuses the write throws, and the section
-  /// goes back to what it was unless it has changed since.
+  /// goes back to what is stored.
   Future<void> set(bool value) async {
-    final previous = state;
     state = value;
     try {
       await PreferencesStore.put(PreferenceKeys.drawerShowRecent, value);
     } catch (_) {
-      if (ref.mounted && state == value) state = previous;
+      if (ref.mounted) state = build();
       rethrow;
     }
   }
