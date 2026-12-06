@@ -590,10 +590,15 @@ void main() {
 
         async.elapse(const Duration(minutes: 1));
         line('data: {"choices":[{"delta":$delta}]}');
-        async.elapse(const Duration(minutes: 6));
+        // Still read just before the 5-minute pause runs out, and not after.
+        async.elapse(const Duration(minutes: 4, seconds: 59));
+        line(': keep-alive');
+        async.elapse(const Duration(minutes: 5, seconds: 1));
         line(late);
         async.elapse(const Duration(seconds: 1));
 
+        expect(emitted, contains('data: {"choices":[{"delta":$delta}]}'));
+        expect(emitted, contains(': keep-alive'));
         expect(emitted, isNot(contains(late)));
       });
     });
