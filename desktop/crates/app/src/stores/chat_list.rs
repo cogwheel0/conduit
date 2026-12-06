@@ -2321,6 +2321,21 @@ mod tests {
             .update(cx, |s, cx| s.set_archived_visible(true, cx))
             .detach();
         cx.run_until_parked();
+        // A page that lands with the section open is shown, and the next
+        // is offered only while the count says more remain.
+        daemon.once::<methods::ChatsLoadMoreArchived>(Ok(shown(
+            vec![archived("a1"), archived("a2")],
+            true,
+        )));
+        store.update(cx, |s, cx| s.load_more_archived(cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(!s.loading_more_archived);
+            let list = s.list.as_ref().unwrap();
+            assert_eq!(list.chats.len(), 2);
+            assert!(more_archived(list));
+        });
+
         daemon.once::<methods::ChatsLoadMoreArchived>(Err(conduit_daemon::protocol::error(
             "net.offline",
             "offline",
