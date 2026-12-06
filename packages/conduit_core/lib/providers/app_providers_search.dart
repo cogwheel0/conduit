@@ -57,14 +57,17 @@ void _rerunWhenChatsChange(Ref ref, ChatDatabaseRepository repository) {
 /// when they do, which runs the search again.
 final chatSearchSourcesProvider = Provider<ChatSearchSources>((ref) {
   final repository = ref.watch(chatDatabaseRepositoryProvider);
-  final hermesOnly = ref.watch(hermesOnlyModeProvider);
   if (ref.watch(primaryAccountKindProvider) != PrimaryAccountKind.libreChat) {
+    final api = ref.watch(apiServiceProvider);
     return ChatSearchSources(
       repository: repository,
-      openWebUi: ref.watch(apiServiceProvider),
-      hermesOnly: hermesOnly,
+      account: api == null ? null : ChatStorageKind.openWebUi,
+      openWebUi: api,
+      hermesOnly: ref.watch(hermesOnlyModeProvider),
     );
   }
+  // A LibreChat account owns the Chats tab, whatever Hermes-only says: it
+  // reads only that no Open WebUI server is active.
   final api = ref.watch(libreChatApiServiceProvider);
   final searches =
       api != null &&
@@ -72,8 +75,8 @@ final chatSearchSourcesProvider = Provider<ChatSearchSources>((ref) {
           false);
   return ChatSearchSources(
     repository: repository,
+    account: api == null ? null : ChatStorageKind.libreChat,
     libreChat: searches ? api : null,
-    hermesOnly: hermesOnly,
   );
 });
 

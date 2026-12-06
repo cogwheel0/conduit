@@ -1,12 +1,23 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
+
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show ApiAuthSnapshot;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/librechat/models/librechat_capabilities.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
+import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
+import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
+import 'package:conduit_core/features/librechat/services/librechat_sync_engine.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -19,12 +30,14 @@ import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
-/// Open WebUI's search, answered by [server].
+/// Open WebUI's search, answered by [server]: [asked] counts its requests;
+/// refused for the network while [offline], after [hold] when one is set.
 final class _SearchApi extends ApiService {
   _SearchApi(this.server)
     : super(
@@ -37,6 +50,16 @@ final class _SearchApi extends ApiService {
       );
 
   final FakeOpenWebUiServer server;
+  int asked = 0;
+  bool offline = false;
+  Completer<void>? hold;
+
+  @override
+  Future<List<Map<String, dynamic>>> addChatTag(
+    String chatId,
+    String name, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async => const <Map<String, dynamic>>[];
 
   @override
   Future<List<Conversation>> searchChats({
@@ -53,14 +76,26 @@ final class _SearchApi extends ApiService {
     int? offset,
     String? sortBy,
     String? sortOrder,
-  }) async => parseConversationSummaryModels(<String, dynamic>{
-    'regular': server.searchChats(query ?? ''),
-  });
+  }) async {
+    asked++;
+    await hold?.future;
+    if (offline) {
+      throw DioException.connectionError(
+        requestOptions: RequestOptions(path: '/api/v1/chats/search'),
+        reason: 'offline',
+      );
+    }
+    return parseConversationSummaryModels(<String, dynamic>{
+      'regular': server.searchChats(query ?? ''),
+    });
+  }
 }
 
 final class _Engine extends SyncEngine {
   @override
   SyncStatus build() => const SyncStatus();
+
+  void report(SyncStatus status) => state = status;
 
   @override
   Future<PullResult?> requestPull({required String reason}) async => null;
@@ -200,5 +235,164 @@ void main() {
     // Not in the list: no summary to read a menu from.
     expect(found.hits[2].summary, isNull);
     expect(found.hits.last.summary, isNull);
+  });
+
+  group('an answer from this device', () {
+    late AppDatabase deviceDb;
+    late _SearchApi api;
+
+    setUp(() {
+      final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      addTearDown(
+        () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
+      );
+      deviceDb = AppDatabase(NativeDatabase.memory());
+      addTearDown(deviceDb.close);
+      api = _SearchApi(FakeOpenWebUiServer());
+    });
+
+    ProviderContainer host({AppDatabase? accountDb}) {
+      final container = ProviderContainer(
+        overrides: [
+          reviewerModeProvider.overrideWithValue(false),
+          hermesOnlyModeProvider.overrideWithValue(false),
+          primaryAccountKindProvider.overrideWithValue(
+            PrimaryAccountKind.openWebUi,
+          ),
+          appDatabaseProvider.overrideWithValue(accountDb),
+          directLocalDatabaseProvider.overrideWithValue(deviceDb),
+          apiServiceProvider.overrideWithValue(api),
+          syncEngineProvider.overrideWith(_Engine.new),
+          conversationsProvider.overrideWith(() => _Conversations(const [])),
+          currentUserProvider2.overrideWithValue(null),
+        ],
+      );
+      addTearDown(container.dispose);
+      return container;
+    }
+
+    test('is not complete while the account\'s store is not open', () async {
+      api.offline = true;
+      final container = host();
+      // A whole copy, as far as the sync knows: the store is what is
+      // missing.
+      (container.read(syncEngineProvider.notifier) as _Engine).report(
+        const SyncStatus(lastSuccessUpdatedAtWatermark: 1),
+      );
+
+      final found = await ChatsService(container)
+          .search(const ChatSearchQuery(query: 'harbour'));
+
+      expect(found.complete, isFalse);
+    });
+
+    test(
+      'is not complete when the first sync ends while it searches',
+      () async {
+        final accountDb = AppDatabase(NativeDatabase.memory());
+        addTearDown(accountDb.close);
+        final container = host(accountDb: accountDb);
+        final engine = container.read(syncEngineProvider.notifier) as _Engine;
+        engine.report(const SyncStatus(phase: SyncPhase.running));
+        api
+          ..offline = true
+          ..hold = Completer<void>();
+
+        final searching = ChatsService(container)
+            .search(const ChatSearchQuery(query: 'harbour'));
+        // The index was read before the sync finished.
+        engine.report(const SyncStatus(lastSuccessUpdatedAtWatermark: 1));
+        api.hold!.complete();
+
+        expect((await searching).complete, isFalse);
+      },
+    );
+
+    test('asks the server again after a change made here', () async {
+      final container = host(accountDb: AppDatabase(NativeDatabase.memory()));
+      addTearDown(container.read(appDatabaseProvider)!.close);
+      final chats = ChatsService(container);
+      const query = ChatSearchQuery(query: 'harbour');
+
+      await chats.search(query);
+      await chats.search(query);
+      expect(api.asked, 2, reason: 'the second reuses the first answer');
+
+      await chats.addTag(const ChatTagEdit(chatId: 'chat-1', name: 'trips'));
+      await chats.search(query);
+      expect(api.asked, 4);
+    });
+
+    test('from LibreChat\'s stored copy is complete only once its first '
+        'pull has succeeded', () async {
+      final libreChatDb = AppDatabase(NativeDatabase.memory());
+      addTearDown(libreChatDb.close);
+      final client = LibreChatHttpClient(
+        server: const LibreChatServer(baseUrl: 'https://chat.example.com'),
+      );
+      addTearDown(client.close);
+      final container = ProviderContainer(
+        overrides: [
+          reviewerModeProvider.overrideWithValue(false),
+          hermesOnlyModeProvider.overrideWithValue(false),
+          primaryAccountKindProvider.overrideWithValue(
+            PrimaryAccountKind.libreChat,
+          ),
+          libreChatDatabaseProvider.overrideWithValue(libreChatDb),
+          directLocalDatabaseProvider.overrideWithValue(deviceDb),
+          libreChatApiServiceProvider.overrideWithValue(
+            LibreChatApiService(client),
+          ),
+          // Its server cannot search: the stored copy answers.
+          libreChatCapabilitiesProvider.overrideWith(
+            (ref) async => LibreChatCapabilities.minimal,
+          ),
+          libreChatSyncEngineProvider.overrideWithValue(null),
+          conversationsProvider.overrideWith(() => _Conversations(const [])),
+          currentUserProvider2.overrideWithValue(null),
+        ],
+      );
+      addTearDown(container.dispose);
+      final chats = ChatsService(container);
+      const query = ChatSearchQuery(query: 'harbour');
+
+      expect((await chats.search(query)).complete, isFalse);
+
+      await libreChatDb.syncMetaDao.setValue(
+        LibreChatSyncEngine.watermarkKey,
+        '1',
+      );
+      expect((await chats.search(query)).complete, isTrue);
+    });
+
+    test('tag: with no Open WebUI account is refused as signed out', () async {
+      final container = ProviderContainer(
+        overrides: [
+          reviewerModeProvider.overrideWithValue(false),
+          hermesOnlyModeProvider.overrideWithValue(false),
+          primaryAccountKindProvider.overrideWithValue(
+            PrimaryAccountKind.openWebUi,
+          ),
+          appDatabaseProvider.overrideWithValue(null),
+          directLocalDatabaseProvider.overrideWithValue(deviceDb),
+          apiServiceProvider.overrideWithValue(null),
+          conversationsProvider.overrideWith(() => _Conversations(const [])),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await expectLater(
+        ChatsService(container)
+            .search(const ChatSearchQuery(query: 'tag:trips')),
+        throwsA(
+          isA<RpcError>().having(
+            (error) => error.code,
+            'code',
+            ConduitErrorCodes.unauthenticated,
+          ),
+        ),
+      );
+    });
   });
 }

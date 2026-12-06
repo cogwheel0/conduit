@@ -16,6 +16,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 final class ChatSearchSources {
   const ChatSearchSources({
     required this.repository,
+    this.account,
     this.openWebUi,
     this.libreChat,
     this.hermesOnly = false,
@@ -24,6 +25,10 @@ final class ChatSearchSources {
   /// This device's stores: the account in charge's copy, when one is open,
   /// and the chats kept on this device only.
   final ChatDatabaseRepository repository;
+
+  /// The store of the account in charge, signed in; null with none (Direct
+  /// and Apple only). Its copy here may still be opening.
+  final ChatStorageKind? account;
 
   /// The server of the Open WebUI account in charge, while one is signed in.
   final ApiService? openWebUi;
@@ -51,6 +56,15 @@ final class FoundChat {
   final String? snippet;
 }
 
+/// A `tag:` search with no Open WebUI account in charge to answer it: this
+/// device does not keep chats' tags.
+final class TagSearchUnavailable implements Exception {
+  const TagSearchUnavailable();
+
+  @override
+  String toString() => 'TagSearchUnavailable: no Open WebUI account to ask';
+}
+
 /// What a chat search found.
 final class ChatSearchAnswer {
   const ChatSearchAnswer({
@@ -58,9 +72,10 @@ final class ChatSearchAnswer {
     this.localOnly = false,
   });
 
-  /// Online, the account's chats made here that its server does not have
-  /// yet, then the server's hits in its order (its archived ones after its
-  /// others), then the on-device chats it cannot see; offline, this
+  /// Online, the account's chats with changes made here that its server
+  /// does not have yet, then the server's hits in its order (its archived
+  /// ones after its others, a chat deleted here and not yet there left
+  /// out), then the on-device chats it cannot see; offline, this
   /// device's hits by relevance. Archived chats are among them, marked
   /// archived.
   final List<FoundChat> chats;
@@ -83,7 +98,8 @@ final class ChatSearchAnswer {
 ///
 /// `tag:name` is a filter, not a phrase, as in Open WebUI's own search box:
 /// the Open WebUI server answers it (this device does not keep chats'
-/// tags), and a failure is thrown, as there is nothing here to fall back to.
+/// tags), and a failure is thrown, as there is nothing here to fall back to;
+/// with no Open WebUI account in charge it throws [TagSearchUnavailable].
 ///
 /// [limit] bounds each part searched on this device and is passed to the
 /// server, which may answer a page of its own (Open WebUI's is 60). With
@@ -104,8 +120,13 @@ Future<ChatSearchAnswer> searchChats(
   }
 
   final repository = sources.repository;
-  final account = repository.openWebUiLocation ?? repository.libreChatLocation;
-  final server = switch (account?.storage) {
+  final inCharge = sources.account;
+  final account = switch (inCharge) {
+    ChatStorageKind.openWebUi => repository.openWebUiLocation,
+    ChatStorageKind.libreChat => repository.libreChatLocation,
+    _ => null,
+  };
+  final server = switch (inCharge) {
     ChatStorageKind.openWebUi => switch (sources.openWebUi) {
       final api? => (api, () => _askOpenWebUi(api, text, limit)),
       null => null,
@@ -119,7 +140,7 @@ Future<ChatSearchAnswer> searchChats(
   if (server == null) {
     return ChatSearchAnswer(
       chats: await _onThisDevice(repository, text, limit),
-      localOnly: account != null,
+      localOnly: inCharge != null,
     );
   }
 
@@ -135,13 +156,19 @@ Future<ChatSearchAnswer> searchChats(
       limit: limit,
     ),
   );
-  final copy = _safely(
-    () => repository.searchChatsInStorage(
-      text,
-      storage: account!.storage,
-      limit: limit,
-    ),
-  );
+  // The account's copy may still be opening: the server answers alone.
+  final copy = account == null
+      ? Future<List<LocatedSearchHit>>.value(const [])
+      : _safely(
+          () => repository.searchChatsInStorage(
+            text,
+            storage: account.storage,
+            limit: limit,
+          ),
+        );
+  final deletedHere = account == null
+      ? Future<Set<String>>.value(const {})
+      : _deletedHere(account);
   final (client, ask) = server;
   final List<Conversation> served;
   try {
@@ -155,23 +182,28 @@ Future<ChatSearchAnswer> searchChats(
   }
 
   final stored = await copy;
+  final gone = await deletedHere;
   final snippets = <String, String?>{
     for (final located in stored) located.hit.chatId: located.hit.snippet,
   };
+  final servedIds = {for (final conversation in served) conversation.id};
   final seen = <String>{};
   final chats = <FoundChat>[
-    // An Open WebUI chat made here keeps its `local:` id until its create
-    // reaches the server, which cannot find it before then: the newest
-    // chats, first. Any other stored match the server left out was deleted
-    // or changed there since the last pull, and stays out.
+    // What the server cannot know yet comes first, as the newest: a chat
+    // made here (an Open WebUI chat keeps its `local:` id until its create
+    // reaches the server) or changed here and not yet sent. Any other
+    // stored match the server left out was deleted or changed there since
+    // the last pull, and stays out.
     for (final located in stored)
-      if (located.storage == ChatStorageKind.openWebUi &&
-          located.hit.chatId.startsWith('local:'))
+      if ((located.hit.dirty || located.hit.chatId.startsWith('local:')) &&
+          !servedIds.contains(located.hit.chatId))
         if (_found(located) case final found
             when seen.add(conversationScopedId(found.conversation)))
           found,
     for (final conversation in served)
-      if (seen.add(conversationScopedId(conversation)))
+      // Deleted here, the delete not sent yet.
+      if (!gone.contains(conversation.id) &&
+          seen.add(conversationScopedId(conversation)))
         FoundChat(
           conversation: conversation,
           snippet: snippets[conversation.id],
@@ -209,6 +241,10 @@ Future<List<Conversation>> _askOpenWebUi(
             ),
         ],
       );
+  // Open WebUI's own reading of the words: `archived:true` first.
+  final words = text.toLowerCase().split(RegExp(r'\s+'));
+  if (words.contains('archived:true')) return ask(text, archived: true);
+  if (words.contains('archived:false')) return ask(text, archived: false);
   return _liveThenArchived(
     ask(text, archived: false),
     ask('$text archived:true', archived: true),
@@ -270,7 +306,8 @@ Future<ChatSearchAnswer> _tagged(
   String name,
   int limit,
 ) async {
-  if (api == null || name.isEmpty) return const ChatSearchAnswer();
+  if (api == null) throw const TagSearchUnavailable();
+  if (name.isEmpty) return const ChatSearchAnswer();
   final rows = await api.getChatsByTag(name, limit: limit);
   return ChatSearchAnswer(
     chats: [
@@ -307,6 +344,17 @@ FoundChat _found(LocatedSearchHit located) => FoundChat(
   ),
   snippet: located.hit.snippet,
 );
+
+/// The account's chats deleted here whose delete has not reached the
+/// server: it still lists them until then.
+Future<Set<String>> _deletedHere(ChatDatabaseLocation account) async {
+  try {
+    return await account.database.chatsDao.tombstonedChatIds();
+  } catch (error) {
+    DebugLogger.error('local-search-failed', scope: 'search', error: error);
+    return const <String>{};
+  }
+}
 
 /// A store that cannot be read (closing for an account change) finds
 /// nothing, rather than failing what the other stores found.

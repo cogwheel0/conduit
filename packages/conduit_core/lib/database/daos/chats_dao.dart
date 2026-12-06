@@ -636,6 +636,15 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     return (select(chats)..where((t) => t.id.equals(chatId))).getSingleOrNull();
   }
 
+  /// Ids of the chats deleted here whose delete has not reached the server
+  /// (the tombstones it still drains).
+  Future<Set<String>> tombstonedChatIds() async {
+    final query = selectOnly(chats)
+      ..addColumns([chats.id])
+      ..where(chats.deleted.equals(true));
+    return {for (final row in await query.get()) row.read(chats.id)!};
+  }
+
   /// The chat's own stored `params` (empty when it has none), or null when the
   /// chat is absent, tombstoned, or only an envelope stub: a stub's empty
   /// `rawExtra` says nothing about the chat's params, so it must not shadow a

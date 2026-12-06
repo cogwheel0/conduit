@@ -33,6 +33,7 @@ class SearchHit {
     this.lastReadAt,
     this.snippet,
     this.messageId,
+    this.dirty = false,
   });
 
   /// Whether this hit is a chat or a note (CDT-RFC-001 Phase 5). The UI routes
@@ -68,6 +69,9 @@ class SearchHit {
 
   /// bm25 score of the best hit for this chat. LOWER is more relevant.
   final double rank;
+
+  /// The chat has changes made here that have not reached its server.
+  final bool dirty;
 }
 
 /// Offline full-text search accessor (CDT-RFC-001 Phase 4 §F).
@@ -143,7 +147,7 @@ class SearchDao extends DatabaseAccessor<AppDatabase> with _$SearchDaoMixin {
       '  FROM hits'
       ') '
       'SELECT c.id, c.title, c.created_at, c.updated_at, c.pinned, c.archived, '
-      '       c.folder_id, c.last_read_at, c.held_unread, '
+      '       c.folder_id, c.last_read_at, c.held_unread, c.dirty, '
       '       r.score AS rank, r.snip AS snippet, r.message_id AS message_id '
       'FROM ranked r JOIN chats c ON c.id = r.chat_id '
       'WHERE r.rn = 1 AND c.deleted = 0 '
@@ -256,6 +260,7 @@ class SearchDao extends DatabaseAccessor<AppDatabase> with _$SearchDaoMixin {
       snippet: row.read<String?>('snippet'),
       messageId: (messageId == null || messageId.isEmpty) ? null : messageId,
       rank: row.read<double>('rank'),
+      dirty: row.read<bool>('dirty'),
     );
   }
 

@@ -7,6 +7,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
@@ -22,7 +23,7 @@ import 'package:conduit_core/services/conversation_parsing.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
-import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -74,7 +75,8 @@ final class _SearchApi extends ApiService {
     final found = parseConversationSummaryModels(<String, dynamic>{
       'regular': server.searchChats(query ?? ''),
     });
-    (answered[query ?? ''] ??= Completer<void>()).complete();
+    final signal = answered[query ?? ''] ??= Completer<void>();
+    if (!signal.isCompleted) signal.complete();
     return found;
   }
 }
@@ -155,6 +157,7 @@ void main() {
       openWebUiDatabase: accountDb,
       directLocalDatabase: deviceDb,
     ),
+    account: ChatStorageKind.openWebUi,
     openWebUi: api,
   );
 
@@ -191,7 +194,11 @@ void main() {
     );
 
     final answer = await searchChats(
-      ChatSearchSources(repository: repository, openWebUi: api),
+      ChatSearchSources(
+        repository: repository,
+        account: ChatStorageKind.openWebUi,
+        openWebUi: api,
+      ),
       'harbour',
     );
 
@@ -267,17 +274,23 @@ void main() {
     check(api.asked).deepEquals(['harbour', 'harbour archived:true']);
 
     now = now.add(const Duration(seconds: 4));
+    // The on-device chats are searched each time: one made since is found.
+    await deviceDb.chatsDao.upsertLocalOnlyChat(
+      rows: _rows('direct-local:pier', 'the harbour pier'),
+    );
     final again = await searchChats(openWebUi(), 'harbour', recent: recent);
     check(api.asked).length.equals(2);
-    // The on-device chats are searched each time.
-    check(_ids(again)).contains('direct-local:trip');
+    check(_ids(again)).contains('direct-local:pier');
 
     await searchChats(openWebUi(), 'ferries', recent: recent);
     check(api.asked).length.equals(4);
 
     now = now.add(const Duration(seconds: 5));
-    await searchChats(openWebUi(), 'ferries', recent: recent);
+    final expired = await searchChats(openWebUi(), 'ferries', recent: recent);
     check(api.asked).length.equals(6);
+    // Answered by the server again, not by this device's copy.
+    check(expired.localOnly).isFalse();
+    check(_ids(expired)).contains('chat-older');
 
     // A failed answer is not kept.
     api.offline = true;
@@ -285,6 +298,90 @@ void main() {
     api.offline = false;
     await searchChats(openWebUi(), 'tides', recent: recent);
     check(api.asked).length.equals(10);
+  });
+
+  test('an archived: word in the words asks only for that part', () async {
+    server.seedChat(
+      id: 'chat-shelved',
+      blob: _blob('chat-shelved', 'the harbour in winter'),
+      createdAt: 80,
+      updatedAt: 80,
+      archived: true,
+    );
+
+    final archived = await searchChats(openWebUi(), 'harbour archived:true');
+    check(api.asked).deepEquals(['harbour archived:true']);
+    check([
+      for (final found in archived.chats)
+        if (chatStorageKindOf(found.conversation) == ChatStorageKind.openWebUi)
+          (found.conversation.id, found.conversation.archived),
+    ]).deepEquals([('chat-shelved', true)]);
+
+    api.asked.clear();
+    final live = await searchChats(openWebUi(), 'harbour archived:false');
+    check(api.asked).deepEquals(['harbour archived:false']);
+    check(_ids(live)).not((it) => it.contains('chat-shelved'));
+  });
+
+  test('online, a chat deleted here and not yet on the server stays out, '
+      'and one changed here and not yet sent is found', () async {
+    // Deleted here; the server still has it until the delete is sent.
+    await accountDb.chatsDao.tombstoneWithOutbox('chat-pulled');
+    // Renamed here to match, the rename still queued: the server's copy
+    // does not match yet.
+    server.seedChat(
+      id: 'chat-renamed',
+      blob: _blob('chat-renamed', 'nothing to see'),
+      createdAt: 90,
+      updatedAt: 90,
+    );
+    await accountDb.chatsDao.upsertServerChat(
+      rows: _rows('chat-renamed', 'nothing to see'),
+    );
+    await accountDb.chatsDao.updateEnvelopeWithOutbox(
+      'chat-renamed',
+      title: const Value('Harbour plans'),
+      enqueue: true,
+    );
+
+    final answer = await searchChats(openWebUi(), 'harbour');
+
+    check(_ids(answer))
+        .deepEquals(['chat-renamed', 'chat-older', 'direct-local:trip']);
+  });
+
+  test('tag: with no Open WebUI account to ask fails rather than finding '
+      'nothing', () async {
+    final repository = ChatDatabaseRepository(
+      openWebUiDatabase: null,
+      directLocalDatabase: deviceDb,
+    );
+
+    await check(
+      searchChats(ChatSearchSources(repository: repository), 'tag:work'),
+    ).throws<Object>();
+  });
+
+  test('a LibreChat account with Hermes set up is searched, not taken for '
+      'Hermes-only', () {
+    final container = ProviderContainer(
+      overrides: [
+        hermesOnlyModeProvider.overrideWithValue(true),
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.libreChat,
+        ),
+        chatDatabaseRepositoryProvider.overrideWithValue(
+          ChatDatabaseRepository(
+            openWebUiDatabase: null,
+            directLocalDatabase: deviceDb,
+          ),
+        ),
+        libreChatApiServiceProvider.overrideWithValue(null),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    check(container.read(chatSearchSourcesProvider).hermesOnly).isFalse();
   });
 
   test('offline, this device\'s copy answers with the on-device chat, and '
@@ -382,6 +479,7 @@ void main() {
             directLocalDatabase: deviceDb,
             libreChatDatabase: libreChatDb,
           ),
+          account: ChatStorageKind.libreChat,
           libreChat: serverSearches ? libreChat : null,
           // An Open WebUI client beside it is never asked.
           openWebUi: api,
@@ -421,46 +519,5 @@ void main() {
       check(_ids(answer)).unorderedEquals(['lc-pulled', 'direct-local:trip']);
       check(answer.localOnly).isTrue();
     });
-  });
-
-  test('an older query\'s answer that arrives after a newer one\'s never '
-      'reaches what shows the newer one', () async {
-    final container = ProviderContainer(
-      overrides: [
-        reviewerModeProvider.overrideWithValue(false),
-        hermesOnlyModeProvider.overrideWithValue(false),
-        primaryAccountKindProvider.overrideWithValue(
-          PrimaryAccountKind.openWebUi,
-        ),
-        appDatabaseProvider.overrideWithValue(accountDb),
-        directLocalDatabaseProvider.overrideWithValue(deviceDb),
-        apiServiceProvider.overrideWithValue(api),
-      ],
-    );
-    addTearDown(container.dispose);
-    final held = Completer<void>();
-    api.holds['ferries'] = held;
-    final older = container.listen(serverSearchProvider('ferries'), (_, _) {});
-    addTearDown(older.close);
-
-    final shown = <List<String>>[];
-    final newer = container.listen(serverSearchProvider('harbour'), (_, next) {
-      if (next.value case final chats?) {
-        shown.add([for (final chat in chats) chat.id]);
-      }
-    });
-    addTearDown(newer.close);
-    await container.read(serverSearchProvider('harbour').future);
-    held.complete();
-    check([
-      for (final chat in await container.read(
-        serverSearchProvider('ferries').future,
-      ))
-        chat.id,
-    ]).deepEquals(['chat-older']);
-
-    check(shown).deepEquals([
-      ['chat-pulled', 'chat-older', 'direct-local:trip'],
-    ]);
   });
 }

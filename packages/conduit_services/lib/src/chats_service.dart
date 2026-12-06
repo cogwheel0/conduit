@@ -29,8 +29,12 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         shareConversationLink;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatCapabilitiesProvider;
+import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
+    show libreChatSyncEngineProvider;
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
     show LibreChatApiException;
+import 'package:conduit_core/features/librechat/services/librechat_sync_engine.dart'
+    show LibreChatSyncEngine;
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
 import 'package:conduit_core/features/chat/providers/conversation_title_generation.dart';
@@ -78,7 +82,11 @@ import 'package:conduit_core/database/mappers/chat_blob_mapper.dart'
 import 'package:conduit_core/models/openwebui_compaction.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/chat_search.dart'
-    show RecentServerSearch, searchChats;
+    show
+        ChatSearchAnswer,
+        RecentServerSearch,
+        TagSearchUnavailable,
+        searchChats;
 import 'package:conduit_core/services/conversation_parsing.dart'
     show kMessageRatingMetadataKey;
 import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
@@ -1009,12 +1017,23 @@ final class ChatsService {
     if (trimmed.isEmpty) return const ChatSearchResults();
 
     final account = AccountScope.capture(_container);
-    final answer = await searchChats(
-      _container.read(chatSearchSourcesProvider),
-      trimmed,
-      limit: query.limit,
-      recent: _recentSearch,
-    );
+    // Read before the search: a first sync that ends while it runs did not
+    // fill the index the search read.
+    final copyComplete = _storedCopyComplete();
+    final ChatSearchAnswer answer;
+    try {
+      answer = await searchChats(
+        _container.read(chatSearchSourcesProvider),
+        trimmed,
+        limit: query.limit,
+        recent: _recentSearch,
+      );
+    } on TagSearchUnavailable {
+      throw const RpcError(
+        code: ConduitErrorCodes.unauthenticated,
+        debugMessage: 'sign in to Open WebUI to search by tag',
+      );
+    }
     // Found for the account that was in charge, not this one.
     account.require('the search answered');
     final listed = <String, Conversation>{
@@ -1024,7 +1043,7 @@ final class ChatsService {
         conversationScopedId(conversation): conversation,
     };
     return ChatSearchResults(
-      complete: !answer.localOnly || _storedCopyComplete(),
+      complete: !answer.localOnly || await copyComplete,
       hits: <ChatSearchHit>[
         for (final found in answer.chats)
           if (listed[conversationScopedId(found.conversation)]
@@ -1051,16 +1070,32 @@ final class ChatsService {
     );
   }
 
-  /// Whether this device's copy of the account's chats is whole: once a
-  /// full sync has succeeded, and not while one runs. The watermark is only
-  /// set by a successful cycle, so its absence means the index has never
-  /// been known complete. LibreChat's list is whole once its sync has
-  /// pulled it, which the list answering already waited for.
-  bool _storedCopyComplete() {
+  /// Tells the windows of a change made here to the account's chats, and
+  /// forgets the server's last search answer, which predates it.
+  void _announceChange(ChatsChanged changed) {
+    _recentSearch.forget();
+    _events?.emit(ConduitEventSpecs.chatsChanged, changed);
+  }
+
+  /// Whether this device's copy of the account's chats is whole: its store
+  /// is open, a full sync has succeeded, and none runs now. Each sync's
+  /// watermark is only set by a successful pass, so its absence means the
+  /// copy has never been known whole.
+  Future<bool> _storedCopyComplete() async {
+    final repository = _container.read(chatDatabaseRepositoryProvider);
     if (_container.read(primaryAccountKindProvider) ==
         PrimaryAccountKind.libreChat) {
-      return true;
+      final database = repository.libreChatLocation?.database;
+      if (database == null) return false;
+      if (_container.read(libreChatSyncEngineProvider)?.pulling ?? false) {
+        return false;
+      }
+      return await database.syncMetaDao.getValue(
+            LibreChatSyncEngine.watermarkKey,
+          ) !=
+          null;
     }
+    if (repository.openWebUiLocation == null) return false;
     final sync = _container.read(syncEngineProvider);
     return sync.phase == SyncPhase.idle &&
         sync.lastSuccessUpdatedAtWatermark != null;
@@ -1156,7 +1191,7 @@ final class ChatsService {
     }
     if (changedAccount()) return;
     _container.invalidate(loadConversationProvider(chatId));
-    _events?.emit(ConduitEventSpecs.chatsChanged, ChatsChanged(chatId: chatId));
+    _announceChange(ChatsChanged(chatId: chatId));
   }
 
   static List<TagDto> _tagsFrom(List<Map<String, dynamic>> rows) => <TagDto>[
@@ -1741,7 +1776,7 @@ final class ChatsService {
         request.chatId,
         upToMessageId: request.messageId,
       );
-      _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
+      _announceChange(const ChatsChanged());
       return ChatForked(chatId: copy.id);
     }
     final conversation = await _load(request.chatId);
@@ -1755,7 +1790,7 @@ final class ChatsService {
     } on ChatBranchException catch (error) {
       throw branchError(error);
     }
-    _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
+    _announceChange(const ChatsChanged());
     return ChatForked(chatId: outcome.chatId);
   }
 
@@ -1773,7 +1808,7 @@ final class ChatsService {
         // The copy is the asking account's: another in charge since hears
         // nothing of it.
         if (account.isCurrent) {
-          _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
+          _announceChange(const ChatsChanged());
         }
         return ChatForked(chatId: copy.id);
       } on LibreChatApiException catch (error) {
@@ -1798,7 +1833,7 @@ final class ChatsService {
     // The copy is the asking account's: another in charge since hears
     // nothing of it.
     if (account.isCurrent) {
-      _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
+      _announceChange(const ChatsChanged());
     }
     return ChatForked(chatId: copyId);
   }
@@ -1920,7 +1955,7 @@ final class ChatsService {
     // The copy is the asking account's: another in charge since hears
     // nothing of it.
     if (account.isCurrent) {
-      _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
+      _announceChange(const ChatsChanged());
     }
     return ChatForked(chatId: copyId);
   }
@@ -2040,7 +2075,7 @@ final class ChatsService {
     if (!account.isCurrent) return null;
     turns?.forgetIdle(chatId);
     _container.invalidate(loadConversationProvider(chatId));
-    _events?.emit(ConduitEventSpecs.chatsChanged, ChatsChanged(chatId: chatId));
+    _announceChange(ChatsChanged(chatId: chatId));
     final chat = await get(chatId);
     // Read after a wait: another account in charge by then is not answered
     // with its chat of that id. The change landed; no chat says so.
@@ -2324,10 +2359,7 @@ final class ChatsService {
         if (account.isCurrent) {
           turns?.forgetIdle(current);
           _container.invalidate(loadConversationProvider(current));
-          _events?.emit(
-            ConduitEventSpecs.chatsChanged,
-            ChatsChanged(chatId: current),
-          );
+          _announceChange(ChatsChanged(chatId: current));
         }
       }
       final chat = account.isCurrent ? await get(current) : null;
