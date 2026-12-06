@@ -1781,6 +1781,26 @@ void main() {
       await checkBKept();
     });
 
+    test('the saved servers unreadable, A switched away from: its own vault '
+        'goes by its id, nothing of another account\'s, and the marker stays',
+        () async {
+      await twoAccounts();
+      await storage.switchActiveServer(fromServerId: 'a', toServerId: 'b');
+      await secure.write(key: 'auth_token_server_v1:c', value: 'token-c');
+      secure.unreadableKey = 'openwebui_registry_v1';
+
+      final result = await signOut(accountId: 'a', token: 'token-a');
+
+      secure.unreadableKey = null;
+      check(result.error).isNotNull();
+      check(marker).deepEquals(['set']);
+      check(await vaultedToken('a')).isNull();
+      check(await vaultedCredentials('a')).isNull();
+      check(await storedBrowserSession('a')).isNull();
+      check(await storedBrowserSession('b')).isNotNull();
+      check(await vaultedToken('c')).equals('token-c');
+    });
+
     test('the saved servers unreadable, the token live: the live slots go as '
         'a sign-out of the account in use deletes them, nothing more, and the '
         'marker stays for the next refresh to clear everything', () async {
