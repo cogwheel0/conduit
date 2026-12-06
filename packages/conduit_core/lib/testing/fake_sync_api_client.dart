@@ -344,7 +344,13 @@ class FakeSyncApiClient implements SyncApiClient {
     String id,
     String? folderId,
   ) async {
-    return server.moveChatToFolder(id, folderId);
+    try {
+      return server.moveChatToFolder(id, folderId);
+    } on FakeOpenWebUiHttpException catch (e) {
+      // As the real client: a folder that is gone answers 404, read as null.
+      if (e.statusCode == 404) return null;
+      rethrow;
+    }
   }
 
   @override

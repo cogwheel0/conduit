@@ -384,14 +384,19 @@ class Folders extends _$Folders {
   /// Applies a server-confirmed folder deletion.
   void removeFolderFromRemote(String id) => removeFolder(id);
 
-  /// Applies a server-confirmed delete of [id] that kept its contents
-  /// (`delete_contents=false`): the folder and its subfolders leave this
-  /// device, and every chat in them leaves the folder, loaded or not.
+  /// Deletes folder [id] and its subfolders on the server, keeping the chats
+  /// and notes in them (`delete_contents=false`; Open WebUI's default would
+  /// delete them all), then here: the folders leave this device, and every
+  /// chat in them leaves the folder, loaded or not, open or not.
   ///
   /// Open WebUI moves those chats without touching their `updated_at`, so
   /// no pull rewrites them, and a chat still naming the folder would be
   /// moved back into it by its next push.
-  Future<void> removeFolderTreeFromRemote(String id) async {
+  Future<void> deleteFolderKeepingContents(String id) async {
+    final api = ref.read(apiServiceProvider);
+    if (api == null) throw StateError('No API service');
+    // Worked out before the request: a pull that lands while it is out
+    // already drops the subfolders from the list.
     final subtree = <String>{id};
     final folders = state.asData?.value ?? const <Folder>[];
     var grew = true;
@@ -406,18 +411,29 @@ class Folders extends _$Folders {
         }
       }
     }
+    await api.deleteFolderRaw(id, deleteContents: false);
+    await _removeFolderTree(subtree);
+    refreshConversationsCache(ref, includeFolders: true);
+  }
+
+  Future<void> _removeFolderTree(Set<String> subtree) async {
+    final folders = state.asData?.value ?? const <Folder>[];
     final kept = folders.where((f) => !subtree.contains(f.id)).toList();
     if (kept.length != folders.length) _replaceState(kept);
     // An open chat writes its own copy back to the list and the database
     // with each message action, so each copy leaves the folder too: the
     // app's, and each chat scope's. Only this account's chats: an
-    // on-device or LibreChat chat may share the id.
+    // on-device or LibreChat chat may share the id. A new chat started in
+    // the folder is not made there either.
     final reads = <T Function<T>(ProviderListenable<T>)>[
       ref.read,
       for (final scope in ref.read(chatSessionRegistryProvider).scopes)
         if (!scope.isDisposed) scope.container.read,
     ];
     for (final read in reads) {
+      if (subtree.contains(read(pendingFolderIdProvider))) {
+        read(pendingFolderIdProvider.notifier).clear();
+      }
       final open = read(activeConversationProvider);
       if (open == null ||
           !subtree.contains(open.folderId) ||
@@ -437,13 +453,16 @@ class Folders extends _$Folders {
     for (final folderId in subtree) {
       await db.foldersDao.hardDelete(folderId);
       for (final chat in await db.chatsDao.getChatsInFolder(folderId)) {
-        await locks.runExclusive(
-          chat.id,
-          () => db.chatsDao.updateEnvelope(
+        await locks.runExclusive(chat.id, () async {
+          // Read again under the lock: the chat may have been moved to a
+          // folder that stays while this waited for it.
+          final row = await db.chatsDao.getChat(chat.id);
+          if (row == null || !subtree.contains(row.folderId)) return;
+          await db.chatsDao.updateEnvelope(
             chat.id,
             folderId: const Value<String?>(null),
-          ),
-        );
+          );
+        });
       }
     }
   }
