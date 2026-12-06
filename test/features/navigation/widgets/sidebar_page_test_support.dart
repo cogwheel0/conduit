@@ -475,18 +475,6 @@ class SidebarTestSidebarApiService extends Mock implements ApiService {
     String? sortBy,
     String? sortOrder,
   }) async => const <Conversation>[];
-
-  @override
-  Future<List<Map<String, dynamic>>> searchMessages({
-    required String query,
-    String? chatId,
-    String? userId,
-    String? role,
-    DateTime? fromDate,
-    DateTime? toDate,
-    int? limit,
-    int? offset,
-  }) async => const <Map<String, dynamic>>[];
 }
 
 final class SidebarTestFixedSyncEngine extends SyncEngine {

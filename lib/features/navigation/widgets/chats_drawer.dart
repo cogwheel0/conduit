@@ -1022,7 +1022,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
           child: Padding(
             padding: const EdgeInsets.all(Spacing.md),
             child: Text(
-              'Search failed',
+              AppLocalizations.of(context)!.errorMessage,
               style: AppTypography.bodyMediumStyle.copyWith(
                 color: context.sidebarTheme.foreground.withValues(alpha: 0.7),
               ),

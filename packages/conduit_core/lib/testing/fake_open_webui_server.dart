@@ -291,6 +291,47 @@ class FakeOpenWebUiServer {
         .toList();
   }
 
+  /// Mirrors `GET /api/v1/chats/search?text=` (`search_user_chats` ->
+  /// `get_chats_by_user_id_and_search_text`) for a plain phrase: the
+  /// account's own chats, not archived, whose title or any message holds
+  /// [text] (case-insensitive), phrase matches in `updated_at DESC, id`
+  /// order, one page of [pageSize], `ChatTitleIdResponse` shape. The
+  /// `tag:`, `folder:`, `pinned:`, `archived:` and `shared:` filters and the
+  /// word-by-word fallback are not ported.
+  List<Map<String, dynamic>> searchChats(String text) {
+    final phrase = text.trim().toLowerCase();
+    bool holds(_ChatRecord c) {
+      if (c.title.toLowerCase().contains(phrase)) return true;
+      final messages = (c.chat['history'] as Map?)?['messages'];
+      if (messages is! Map) return false;
+      return messages.values.any(
+        (message) =>
+            message is Map &&
+            '${message['content'] ?? ''}'.toLowerCase().contains(phrase),
+      );
+    }
+
+    final records =
+        _chats.values
+            .where((c) => !c.archived && c.ownerId == null && holds(c))
+            .toList()
+          ..sort((a, b) {
+            final byUpdated = b.updatedAt.compareTo(a.updatedAt);
+            if (byUpdated != 0) return byUpdated;
+            return a.id.compareTo(b.id);
+          });
+    return [
+      for (final c in records.take(pageSize))
+        <String, dynamic>{
+          'id': c.id,
+          'title': c.title,
+          'updated_at': c.updatedAt,
+          'created_at': c.createdAt,
+          'last_read_at': c.lastReadAt,
+        },
+    ];
+  }
+
   /// Mirrors `POST /api/v1/chats/new`. The id is always server-generated.
   ///
   /// Throws [FakeOpenWebUiHttpException] (404) when [folderId] is non-null

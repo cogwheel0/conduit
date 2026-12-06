@@ -518,12 +518,24 @@ final class FakeLibreChatServer implements HttpClientAdapter {
       final archived = query['isArchived'] == 'true';
       final pinnedOnly = query['pinned'] == 'true';
       final limit = int.tryParse(query['limit'] ?? '') ?? defaultPageSize;
+      // `getConvosByCursor` with `search`: the conversations whose title or
+      // any message Meilisearch matches, here a case-insensitive phrase.
+      final search = query['search']?.toLowerCase();
+      bool found(Map<String, dynamic> c) {
+        if (search == null) return true;
+        if ('${c['title'] ?? ''}'.toLowerCase().contains(search)) return true;
+        return (messages[c['conversationId']] ?? const []).any(
+          (m) => '${m['text'] ?? ''}'.toLowerCase().contains(search),
+        );
+      }
+
       final sorted =
           conversations.values
               .where(
                 (c) =>
                     (c['isArchived'] == true) == archived &&
-                    (!pinnedOnly || c['pinned'] == true),
+                    (!pinnedOnly || c['pinned'] == true) &&
+                    found(c),
               )
               .toList()
             ..sort(
