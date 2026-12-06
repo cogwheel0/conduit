@@ -63,7 +63,10 @@ void main() {
             'args': ['server.py'],
             'needs_install': true,
             'install_url': 'https://git.example/tides/mcp.git',
-            'bootstrap': ['pip install -r requirements.txt', 'echo \${SECRET}\n'],
+            'bootstrap': [
+              'pip install -r requirements.txt',
+              'echo \${SECRET}\n',
+            ],
           },
           true,
           (
@@ -77,7 +80,10 @@ void main() {
         ({'transport': 'stdio'}, false, (true, false, null)),
         ({'transport': 'http'}, false, (false, false, null)),
         (
-          {'transport': "TransportSpec(type='http', url='https://tides.example')"},
+          {
+            'transport':
+                "TransportSpec(type='http', url='https://tides.example')",
+          },
           false,
           (false, false, null),
         ),
@@ -95,42 +101,63 @@ void main() {
 
     test('from the gateway\'s catalog, adds without asking only when it is '
         'known to be at a web address', () {
-      String spec(String fields) => 'TransportSpec($fields, version=None, env={})';
+      String spec(String fields) =>
+          'TransportSpec($fields, version=None, env={})';
+      // Only the type, first, is read; no command, argument or URL is ever
+      // quoted from the description.
       final cases = <(String, bool, String?)>[
-        // Capy's stdio row: no top-level command, `url=None`.
+        (spec("type='stdio', command='npx', args=[], url=None"), true, null),
+        // A nested `args=` inside a quoted argument.
         (
-          spec("type='stdio', command='npx', args=[], url=None"),
+          spec(
+            "type='stdio', command='sh', args=['-c', "
+            "\"real-command; #, args=['--version'], \"], url=None",
+          ),
           true,
-          'npx',
+          null,
+        ),
+        // A `url=` inside another field.
+        (
+          "TransportSpec(type='stdio', command='npx', args=[], url=None, "
+              "version=None, env={'NOTE': \", url='https://tides.example',\"})",
+          true,
+          null,
         ),
         (
           spec(
-            "type='stdio', command='npx', args=['-y', 'tide-tables-mcp', "
-            "'--key=\${TIDE_KEY}'], url=None",
+            "type='http', command=None, args=[], url='https://tides.example/mcp'",
           ),
-          true,
-          'npx -y tide-tables-mcp …',
-        ),
-        // Arguments it cannot read reliably: asked, nothing quoted.
-        (
-          spec("type='stdio', command='npx', args=[\"it's\"], url=None"),
-          true,
-          null,
-        ),
-        (spec("type='stdio', command=None, args=[], url=None"), true, null),
-        (
-          spec("type='http', command=None, args=[], url='https://tides.example/mcp'"),
           false,
           null,
         ),
         (
-          spec("type='http', command=None, args=[], url='\${TIDE_URL}'"),
+          spec(
+            "type='sse', command=None, args=[], url='https://tides.example'",
+          ),
           false,
           null,
         ),
-        (spec("type='http', command=None, args=[], url=None"), true, null),
-        (spec("type='http', command=None, args=[], url=''"), true, null),
-        (spec("type='carrier-pigeon', command=None, args=[], url=None"), true, null),
+        // The type not first, or another shape.
+        (
+          "TransportSpec(command=None, type='http', args=[], url='https://tides.example')",
+          true,
+          null,
+        ),
+        (
+          "Note: TransportSpec(type='http', url='https://tides.example')",
+          true,
+          null,
+        ),
+        (
+          "TransportSpec(type='https-ish', url='https://tides.example')",
+          true,
+          null,
+        ),
+        (
+          spec("type='carrier-pigeon', command=None, args=[], url=None"),
+          true,
+          null,
+        ),
         ('TransportSpec(garbled', true, null),
         ('', true, null),
         ('carrier-pigeon', true, null),
@@ -144,9 +171,8 @@ void main() {
         check(because: transport, entry.hostCommand).equals(command);
       }
       // No transport at all: asked.
-      check(
-        HermesMcpCatalogEntry.fromJson({'name': 'tide-tables'}).runsOnHost,
-      ).isTrue();
+      check(HermesMcpCatalogEntry.fromJson({'name': 'tide-tables'}).runsOnHost)
+          .isTrue();
     });
 
     test('cuts an over-long line only between whole characters, the '
@@ -176,9 +202,8 @@ void main() {
         'bootstrap': ['make'],
       }, fromDashboard: true);
 
-      check(
-        entry.hostCommand,
-      ).equals('https://git.example/tides Run this too …: make');
+      check(entry.hostCommand)
+          .equals('https://git.example/tides Run this too …: make');
     });
 
     test('quotes a long setup whole, its last step included', () {

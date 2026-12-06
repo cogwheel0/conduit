@@ -428,10 +428,11 @@ const int _kMaxHermesMcpHostCommandCharacters = 2000;
 
 /// What adding catalog entry [json] runs on Hermes's computer.
 ///
-/// The dashboard's catalog says it: `transport`, `command` and `args` for a
-/// server it starts, and `needs_install`, `install_url` and `bootstrap` for
-/// one it downloads and sets up first. The gateway's (`mcp.catalog`) gives
-/// only the transport's kind, so what it runs is not known. The line is the
+/// The dashboard's catalog says it, as JSON values: `transport`, `command`
+/// and `args` for a server it starts, and `needs_install`, `install_url`
+/// and `bootstrap` for one it downloads and sets up first. The gateway's
+/// (`mcp.catalog`) gives only a text description of the transport, of
+/// which only the type is read: what an entry there runs is never quoted. The line is the
 /// catalog's own words: an argument holding a `${…}` reference (where a
 /// secret is filled in when the server starts) is shown as `…`, and
 /// control characters become spaces.
@@ -471,55 +472,19 @@ const int _kMaxHermesMcpHostCommandCharacters = 2000;
   if (transport == 'http' || transport == 'sse') {
     return (runsOnHost: false, setup: false, command: null);
   }
-  final spec = _TransportSpec.parse(text(json['transport']));
-  if (spec != null &&
-      (spec.type == 'http' || spec.type == 'sse') &&
-      (spec.url?.isNotEmpty ?? false)) {
+  // The gateway's catalog describes the transport as Python's
+  // `TransportSpec(type='http', …)`. Only its type, anchored at the very
+  // start, is read: an `http` (or `sse`) entry is configured with its URL
+  // and starts no local process (`hermes_cli/mcp_catalog.py`
+  // `_build_server_config`: only a `stdio` entry gets a `command`). No
+  // command, argument or URL is ever read out of the description.
+  if (_webAddressSpec.hasMatch(text(json['transport']) ?? '')) {
     return (runsOnHost: false, setup: false, command: null);
-  }
-  final specCommand = spec?.command;
-  final specArgs = spec?.args;
-  if (specCommand != null && specArgs != null) {
-    final line = [specCommand, ...specArgs].map(_hostLine).join(' ');
-    return (runsOnHost: true, setup: false, command: _bounded(line));
   }
   return (runsOnHost: true, setup: false, command: null);
 }
 
-/// The fields of a gateway transport's description, the Python form
-/// `TransportSpec(type='stdio', command='npx', args=['-y', 'pkg'], url=None,
-/// …)` (`mcp.catalog`). Each field is read only when it is in exactly that
-/// plain form (no quote or backslash inside a value); one that is not is
-/// left unknown, never guessed.
-final class _TransportSpec {
-  const _TransportSpec(this.type, this.command, this.args, this.url);
-
-  final String type;
-  final String? command;
-  final List<String>? args;
-  final String? url;
-
-  static final _type = RegExp(r"^TransportSpec\(type='([a-z_]+)'");
-  static final _command = RegExp(r"[(,] command='([^'\\]*)'[,)]");
-  static final _args = RegExp(r"[(,] args=\[((?:'[^'\\]*'(?:, '[^'\\]*')*)?)\][,)]");
-  static final _arg = RegExp(r"'([^'\\]*)'");
-  static final _url = RegExp(r"[(,] url='([^'\\]*)'[,)]");
-
-  static _TransportSpec? parse(String? text) {
-    if (text == null) return null;
-    final type = _type.firstMatch(text)?.group(1);
-    if (type == null) return null;
-    final args = _args.firstMatch(text)?.group(1);
-    return _TransportSpec(
-      type,
-      _command.firstMatch(text)?.group(1),
-      args == null
-          ? null
-          : [for (final m in _arg.allMatches(args)) m.group(1)!],
-      _url.firstMatch(text)?.group(1),
-    );
-  }
-}
+final _webAddressSpec = RegExp(r"^TransportSpec\(type='(?:http|sse)'[,)]");
 
 String _hostLine(String words) => words
     .replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ')
