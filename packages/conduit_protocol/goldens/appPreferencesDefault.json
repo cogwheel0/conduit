@@ -1,5 +1,8 @@
 {
   "themeMode": "system",
   "themePaletteId": "conduit",
-  "uiFontSize": 14
+  "uiFontSize": 14,
+  "drawerShowPinned": true,
+  "drawerShowFolders": true,
+  "drawerShowRecent": true
 }

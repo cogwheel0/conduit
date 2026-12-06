@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.108.0",
+  "protocolVersion": "1.110.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -17,7 +17,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.108.0",
+  "protocolVersion": "1.110.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -6717,7 +6717,10 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "themeMode": "system",
   "themePaletteId": "conduit",
-  "uiFontSize": 14
+  "uiFontSize": 14,
+  "drawerShowPinned": true,
+  "drawerShowFolders": true,
+  "drawerShowRecent": true
 }''',
 
   'appPreferencesFull': r'''
@@ -6725,14 +6728,18 @@ const Map<String, String> protocolGoldens = <String, String>{
   "themeMode": "dark",
   "themePaletteId": "t3_chat",
   "uiFontSize": 16,
-  "localeCode": "zh-Hant"
+  "localeCode": "zh-Hant",
+  "drawerShowPinned": false,
+  "drawerShowFolders": true,
+  "drawerShowRecent": false
 }''',
 
   'appPreferencesPatch': r'''
 {
   "themePaletteId": "claude",
   "uiFontSize": 15,
-  "clearLocaleCode": true
+  "clearLocaleCode": true,
+  "drawerShowFolders": false
 }''',
 
   'okResult': r'''
