@@ -1540,9 +1540,11 @@ void main() {
     Future<SignOutSessionResult> signOut({
       String? accountId,
       String? token,
+      String? serverId,
       bool newer = false,
     }) => storage.signOutSession(
       accountId: accountId,
+      serverId: serverId,
       token: token,
       newerSessionCommitted: () => newer,
       markIncomplete: () async {
@@ -1634,6 +1636,10 @@ void main() {
         username: 'user',
         password: 'pw-new',
       );
+      // Captured as the sign-out began, before the merge removed 'new'.
+      final server = (await storage.getOpenWebUiRegistryStrict())
+          .account('new')!
+          .serverId;
       check(
         await storage.mergeActiveAccountInto(
           'existing',
@@ -1642,8 +1648,13 @@ void main() {
         ),
       ).isTrue();
 
-      final result = await signOut(accountId: 'new', token: 'token-new');
+      final result = await signOut(
+        accountId: 'new',
+        token: 'token-new',
+        serverId: server,
+      );
 
+      check(result.error).isNull();
       check(result.inUse).isTrue();
       check(await storage.getAuthTokenStrict()).isNull();
       check(await storage.getSavedCredentialsStrict()).isNull();
@@ -1708,8 +1719,9 @@ void main() {
       check(await storage.getAuthTokenStrict()).equals('token-b');
     });
 
-    test('the account in use unreadable, found by id: the live slots read '
-        'as none here too, and the marker stays', () async {
+    test('the saved servers unreadable, looked for by id: whose the live '
+        'slots are cannot be told, so they go as a sign-out of the account '
+        'in use deletes them, and it stops there with the marker kept', () async {
       await twoAccounts();
       secure.unreadableKey = 'openwebui_registry_v1';
 
@@ -1718,14 +1730,14 @@ void main() {
       secure.unreadableKey = null;
       check(result.error).isNotNull();
       check(marker).deepEquals(['set']);
-      check(await storage.getAuthTokenStrict()).isNull();
-      check(await storage.getSavedCredentialsStrict()).isNull();
+      check(await secure.read(key: 'auth_token_v2')).isNull();
+      await checkBKept();
     });
 
-    test('the account in use unreadable, found live by token: its vault '
-        'copy and browser session go too, and the marker stays', () async {
+    test('the saved servers unreadable, the token live: the live slots go as '
+        'a sign-out of the account in use deletes them, nothing more, and the '
+        'marker stays for the next refresh to clear everything', () async {
       await twoAccounts();
-      // A copy of A's session left in its vault by a move cut short.
       await secure.write(key: 'auth_token_server_v1:a', value: 'token-a');
       secure.unreadableKey = 'openwebui_registry_v1';
 
@@ -1734,14 +1746,12 @@ void main() {
       secure.unreadableKey = null;
       check(result.error).isNotNull();
       check(marker).deepEquals(['set']);
-      check(await storage.getAuthTokenStrict()).isNull();
-      check(await vaultedToken('a')).isNull();
-      check(await storedBrowserSession('a')).isNull();
+      check(await secure.read(key: 'auth_token_v2')).isNull();
       await checkBKept();
     });
 
-    test('the live token unreadable: nothing of another account goes, the '
-        'live slots read as none here, and the marker stays', () async {
+    test('the live token unreadable: the live slots go as a sign-out of the '
+        'account in use deletes them, nothing more, and the marker stays', () async {
       await twoAccounts();
       secure.unreadableKey = 'auth_token_v2';
 
@@ -1750,8 +1760,7 @@ void main() {
       secure.unreadableKey = null;
       check(result.error).isNotNull();
       check(marker).deepEquals(['set']);
-      check(await secure.read(key: 'auth_token_v2')).equals('token-a');
-      check(await storage.getAuthTokenStrict()).isNull();
+      check(await secure.read(key: 'auth_token_v2')).isNull();
       await checkBKept();
     });
 
@@ -1795,23 +1804,6 @@ void main() {
       await checkBKept();
     });
 
-    test('after a failed clear, a full wipe finishes it: the next sign-out '
-        'clears its marker', () async {
-      await twoAccounts();
-      await storage.switchActiveServer(fromServerId: 'a', toServerId: 'b');
-      secure.refusedDeleteKey = 'auth_token_server_v1:a';
-      await signOut(accountId: 'a', token: 'token-a');
-      check(marker).deepEquals(['set']);
-
-      secure.refusedDeleteKey = null;
-      await storage.clearAuthData();
-      await signIn('b', password: 'pw-b');
-      marker.clear();
-      await signOut(accountId: 'b', token: 'token-b');
-
-      check(marker).deepEquals(['set', 'retired']);
-    });
-
     test('a newer sign-in given the same token keeps the live session', () async {
       await twoAccounts();
 
@@ -1826,8 +1818,8 @@ void main() {
       check(await storage.getSavedCredentialsStrict()).isNotNull();
     });
 
-    test('one delete failing: every other step still runs, the marker '
-        'stays, and what is left reads as none here', () async {
+    test('one delete failing: every saved sign-in is cleared in the same '
+        'hold, and the marker kept', () async {
       await twoAccounts();
       await storage.switchActiveServer(fromServerId: 'a', toServerId: 'b');
       secure.refusedDeleteKey = 'auth_token_server_v1:a';
@@ -1836,19 +1828,43 @@ void main() {
 
       check(result.error).isNotNull();
       check(marker).deepEquals(['set']);
-      check(await vaultedToken('a')).equals('token-a');
-      check(await vaultedCredentials('a')).isNull();
-      check(await storedBrowserSession('a')).isNull();
-      check(await storage.getAuthTokenStrict()).equals('token-b');
-      // Switching back takes nothing up, and no crash recovery runs here.
-      check(
-        await storage.switchActiveServer(fromServerId: 'b', toServerId: 'a'),
-      ).isFalse();
       check(await storage.getAuthTokenStrict()).isNull();
+      check(await vaultedToken('b')).isNull();
+      check(await vaultedCredentials('b')).isNull();
+      check(await storedBrowserSession('b')).isNull();
+    });
+
+    test('merged away, then parked: found by the server captured when the '
+        'sign-out began, in the vault of the account it was merged into', () async {
+      await storage.saveServerConfigs([account('existing'), account('new')]);
+      await signIn('existing', password: 'pw-existing');
+      await storage.switchActiveServer(
+        fromServerId: 'existing',
+        toServerId: 'new',
+      );
+      await storage.saveAuthToken('token-new');
+      final server = (await storage.getOpenWebUiRegistryStrict())
+          .account('new')!
+          .serverId;
       check(
-        await storage.clearAuthDataAfterCrash(stillMarked: () => true),
-      ).isFalse();
-      check(await vaultedToken('b')).equals('token-b');
+        await storage.mergeActiveAccountInto(
+          'existing',
+          expectedSourceAccountId: 'new',
+          expectedToken: 'token-new',
+        ),
+      ).isTrue();
+      await storage.parkActiveServer(fromServerId: 'existing');
+      check(await vaultedToken('existing')).equals('token-new');
+
+      final result = await signOut(
+        accountId: 'new',
+        token: 'token-new',
+        serverId: server,
+      );
+
+      check(result.error).isNull();
+      check(marker).deepEquals(['set', 'retired']);
+      check(await vaultedToken('existing')).isNull();
     });
   });
 

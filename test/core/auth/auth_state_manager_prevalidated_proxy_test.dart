@@ -987,6 +987,7 @@ void main() {
     when(() => storage.saveLocalUser(null)).thenAnswer((_) async {});
     when(() => storage.saveLocalUserWithAvatar(user, avatarUrl: null))
         .thenAnswer((_) async {});
+    when(() => storage.clearAuthData()).thenAnswer((_) async {});
     _routeConditionalAuthClearToLegacyMock(storage);
     when(
       () => storage.captureServerSessionOwnership(
@@ -3855,6 +3856,8 @@ final class _Storage extends Mock implements OptimizedStorageService {
     required bool Function() newerSessionCommitted,
     required Future<bool> Function() markIncomplete,
     required Future<bool> Function() retireMarker,
+    String? serverId,
+    Future<bool>? webViewPurge,
     bool byIdIfNotFound = true,
   }) async {
     await markIncomplete();
@@ -3869,16 +3872,13 @@ final class _Storage extends Mock implements OptimizedStorageService {
     }
   }
 
-  @override
-  bool get signOutUnfinishedHere => false;
 
-  /// After a crash, as storage makes it: every saved sign-in cleared
-  /// ([clearAuthData], which each test stubs) while the marker is still set.
+  /// The crash recovery's clear, as storage makes it: every saved sign-in
+  /// cleared ([clearAuthData], which each test stubs) while [canClear] says
+  /// the marker is still set.
   @override
-  Future<bool> clearAuthDataAfterCrash({
-    required bool Function() stillMarked,
-  }) {
-    if (!stillMarked()) return Future.value(false);
+  Future<bool> clearAuthDataIf({required bool Function() canClear}) {
+    if (!canClear()) return Future.value(false);
     return clearAuthData().then((_) => true);
   }
 }
