@@ -538,7 +538,8 @@ void main() {
   });
 
   // A local server can read a long prompt for many minutes before its first
-  // token; keep-alive comments and empty deltas before it are not an answer.
+  // token; keep-alive comments, SSE fields and empty deltas before it are not
+  // an answer.
   test('relays a first answer that comes 20 minutes in', () {
     fakeAsync((async) {
       final body = StreamController<Uint8List>();
@@ -575,6 +576,9 @@ void main() {
 
       async.elapse(const Duration(seconds: 1));
       line(': keep-alive');
+      line('retry: 1000');
+      line('id: 1');
+      line('event: message');
       line('data: {"choices":[{"delta":{"role":"assistant"}}]}');
       line('data: {"choices":[{"delta":{"content":""}}]}');
       async.elapse(const Duration(minutes: 20));
@@ -591,6 +595,82 @@ void main() {
       expect(emitted.last, const <String, dynamic>{'done': true});
     });
   });
+
+  test('gives headers and body one 30-minute wait for the first answer', () {
+    fakeAsync((async) {
+      const answer = 'data: {"choices":[{"delta":{"content":"High tide"}}]}';
+      final emitted = <Object>[];
+      final relay = OpenWebUiDirectCompletionRelay(
+        emitChannel: (_, payload) => _recordEmission(emitted, payload),
+        dioFactory: (_) => _dio(
+          _HeldHeadersHttpAdapter(
+            headersAfter: const Duration(minutes: 25),
+            frames: [(const Duration(minutes: 31), '$answer\n\n')],
+          ),
+        ),
+        closeClients: false,
+      );
+      relay.start(
+        profile: _profile(),
+        trustedRemoteModelId: 'trusted-model',
+        trustedUrlIndex: 2,
+        expectedAccountId: 'user-1',
+        expectedSessionId: 'socket-1',
+        payload: _payload(
+          formData: <String, dynamic>{'model': 'model', 'stream': true},
+        ),
+        acknowledge: (_) {},
+      );
+
+      // Headers 25 minutes in leave the body 5 minutes, not 30: an answer
+      // 31 minutes in comes after the relay stopped reading.
+      async.elapse(const Duration(minutes: 32));
+
+      expect(emitted, isNot(contains(answer)));
+    });
+  });
+}
+
+/// Holds the response headers for [headersAfter], as dart:io's adapter
+/// waits for them under the request's receive timeout, then sends each frame
+/// at its time from the request's start.
+final class _HeldHeadersHttpAdapter implements HttpClientAdapter {
+  _HeldHeadersHttpAdapter({required this.headersAfter, this.frames = const []});
+
+  final Duration headersAfter;
+  final List<(Duration, String)> frames;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final body = StreamController<Uint8List>();
+    unawaited(cancelFuture?.whenComplete(body.close));
+    await Future<void>.delayed(headersAfter).timeout(
+      options.receiveTimeout!,
+      onTimeout: () => throw DioException.receiveTimeout(
+        timeout: options.receiveTimeout!,
+        requestOptions: options,
+      ),
+    );
+    for (final (at, frame) in frames) {
+      Timer(at - headersAfter, () {
+        if (!body.isClosed) body.add(utf8.encode(frame));
+      });
+    }
+    return ResponseBody(
+      body.stream,
+      200,
+      headers: const <String, List<String>>{
+        'content-type': <String>['text/event-stream'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
 
 bool _recordEmission(List<Object> emitted, Object payload) {
