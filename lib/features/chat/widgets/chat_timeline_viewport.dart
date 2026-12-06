@@ -320,6 +320,7 @@ class ChatTimelineViewport extends StatefulWidget {
     this.initialAnchor,
     this.pinnedUserMessageId,
     this.liveFooter,
+    this.leadingContent,
     this.trailingContent,
     this.hideUntilSettled = false,
     this.rowRebuildKeys = const <Object?>[],
@@ -361,6 +362,10 @@ class ChatTimelineViewport extends StatefulWidget {
   final ChatTimelineRowBuilder rowBuilder;
   final String? pinnedUserMessageId;
   final Widget? liveFooter;
+
+  /// Sits above the oldest row, outside every row, so it can come and go
+  /// without moving the rows on screen.
+  final Widget? leadingContent;
   final Widget? trailingContent;
   final double topContentInset;
   final double bottomPadding;
@@ -413,6 +418,9 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       debugChatTimelineInitialPositionMaxAttempts;
   static const Key _liveFooterSliverKey = ValueKey<String>(
     'chat-timeline-live-footer-sliver',
+  );
+  static const Key _leadingContentSliverKey = ValueKey<String>(
+    'chat-timeline-leading-content-sliver',
   );
   static const Key _trailingContentSliverKey = ValueKey<String>(
     'chat-timeline-trailing-content-sliver',
@@ -2351,6 +2359,16 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
                   height: math.max(0, widget.topContentInset),
                 ),
               ),
+              if (widget.leadingContent case final leadingContent?)
+                SliverPadding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: widget.horizontalPadding,
+                  ),
+                  sliver: SliverToBoxAdapter(
+                    key: _leadingContentSliverKey,
+                    child: leadingContent,
+                  ),
+                ),
               SliverPadding(
                 padding: EdgeInsets.symmetric(
                   horizontal: widget.horizontalPadding,

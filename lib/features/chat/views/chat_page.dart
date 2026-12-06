@@ -3390,6 +3390,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 );
               },
             ),
+      // A Hermes chat showing only its newest page says so above it.
+      leadingContent: hermesEarlierHistoryPending(timeline.historyMessages)
+          ? const HermesEarlierHistoryRow()
+          : null,
       topContentInset: topPadding,
       bottomPadding: bottomPadding,
       horizontalPadding: Spacing.inputPadding,
@@ -3528,7 +3532,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           suppressStreamingHaptics: suppressStreamingHaptics,
         );
       }
-      final row = _buildHistoryRow(
+      return _buildHistoryRow(
         timeline: timeline,
         layoutMetadata: layoutMetadata,
         requestedMessageId: renderedMessageId,
@@ -3537,9 +3541,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         layoutRowByMessageId: layoutRowByMessageId,
         suppressStreamingHaptics: suppressStreamingHaptics,
       );
-      // A Hermes chat showing only its newest page says so above it.
-      if (renderIndex != 0) return row;
-      return HermesEarlierHistoryRow(messageId: renderedMessageId, child: row);
     }
 
     _rowBuilderTimeline = timeline;
@@ -5813,10 +5814,15 @@ typedef ChatGroupingPlacement = ({
 /// reachable, and so acts as its own one-row action group. That does not
 /// affect the header pass: header suppression is decided by the model name
 /// alone, exactly as before grouped bars existed.
+///
+/// [followsUnloadedRows] says [rows] continue earlier rows not loaded yet. Its
+/// first answer is drawn as announced by them, as it will be once they arrive,
+/// so their arrival does not change its height.
 @visibleForTesting
 List<ChatGroupingPlacement> debugResolveAssistantGroupingForTesting(
-  List<ChatGroupingRow> rows,
-) {
+  List<ChatGroupingRow> rows, {
+  bool followsUnloadedRows = false,
+}) {
   // Display model of the response currently being grouped; null once a user
   // turn closes it. Drives header suppression only.
   String? openGroupModelName;
@@ -5824,6 +5830,13 @@ List<ChatGroupingPlacement> debugResolveAssistantGroupingForTesting(
   // survives user turns, so consecutive answers from the same model stay
   // unlabeled and a header appears only when the responding model changes.
   String? lastAnnouncedModelName;
+  if (followsUnloadedRows) {
+    for (final row in rows) {
+      if (row.isUser || row.isSkipped) continue;
+      lastAnnouncedModelName = row.displayModelName;
+      break;
+    }
+  }
   // Members of the action group being accumulated. It tracks the header group
   // except that a versioned row is always alone in its own.
   var openActionGroup = <int>[];
@@ -6193,6 +6206,10 @@ _ChatListStableLayoutSignature _buildChatListStableLayoutSignature(
       // is layout input just like `archivedVariant`.
       ..write(message.metadata?['restoredDesktopDecision'] == true ? 1 : 0)
       ..write('\u0000')
+      ..write(
+        message.metadata?[kHermesEarlierHistoryPendingMeta] == true ? 1 : 0,
+      )
+      ..write('\u0000')
       ..write(message.versions.length);
     for (final version in message.versions) {
       buffer
@@ -6249,7 +6266,10 @@ _ChatListStableLayoutMetadata _buildChatListStableLayoutMetadata({
     ));
   }
 
-  final grouping = debugResolveAssistantGroupingForTesting(groupingRows);
+  final grouping = debugResolveAssistantGroupingForTesting(
+    groupingRows,
+    followsUnloadedRows: hermesEarlierHistoryPending(messages),
+  );
 
   for (var index = 0; index < messages.length; index++) {
     final message = messages[index];

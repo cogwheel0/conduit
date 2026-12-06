@@ -1332,6 +1332,51 @@ void main() {
     check(controller.rowRect(anchorId)!.top).isCloseTo(before, 1);
   });
 
+  // A Hermes chat opened on its newest page shows a line above its oldest
+  // row until the earlier messages arrive and take its place.
+  _viewportTest('older pages that replace the leading line move no row', (
+    tester,
+  ) async {
+    final controller = _controller(tester);
+    var ids = List<String>.generate(50, (index) => 'message-${index + 50}');
+    const lineKey = ValueKey<String>('leading-line');
+    Widget? leading = const SizedBox(key: lineKey, height: 40);
+    late StateSetter rebuild;
+
+    await tester.pumpWidget(
+      _viewportHost(
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return _viewport(
+              controller: controller,
+              ids: ids,
+              leadingContent: leading,
+              maintainVisibleAnchor: true,
+              followLatest: false,
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 4000));
+    await tester.pumpAndSettle();
+    final oldest = find.byKey(const ValueKey<String>('label-message-50'));
+    final before = tester.getTopLeft(oldest).dy;
+    check(tester.getRect(find.byKey(lineKey)).bottom).isCloseTo(before, 1);
+
+    rebuild(() {
+      ids = [...List<String>.generate(50, (index) => 'message-$index'), ...ids];
+      leading = null;
+    });
+    await tester.pump();
+    await tester.pump();
+
+    check(tester.getTopLeft(oldest).dy).isCloseTo(before, 1);
+  });
+
   _viewportTest(
     'route transition transform outage preserves the visible anchor',
     (tester) async {
@@ -3588,6 +3633,7 @@ Widget _viewport({
   // latest ownership remain mutually exclusive in tests, as in ChatPage.
   bool? followLatest,
   Widget? liveFooter,
+  Widget? leadingContent,
   Widget? trailingContent,
   bool hideUntilSettled = false,
   double Function(String id)? rowHeight,
@@ -3613,6 +3659,7 @@ Widget _viewport({
     initialAnchor: initialAnchor,
     pinnedUserMessageId: pinnedUserMessageId,
     liveFooter: liveFooter,
+    leadingContent: leadingContent,
     trailingContent: trailingContent,
     topContentInset: _topContentInset,
     bottomPadding: 80,
