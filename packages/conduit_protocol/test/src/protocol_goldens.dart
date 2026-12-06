@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.104.0",
+  "protocolVersion": "1.108.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -17,7 +17,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.104.0",
+  "protocolVersion": "1.108.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -10839,7 +10839,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "name": "Harbour Crew"
     }
   ],
-  "isActive": true
+  "isActive": true,
+  "isSelf": false
 }''',
 
   'adminRoleChange': r'''
@@ -10857,8 +10858,62 @@ const Map<String, String> protocolGoldens = <String, String>{
     "userId": "user-1",
     "groups": [],
     "isActive": false,
+    "isSelf": false,
     "failure": "unreachable"
   },
+  "notAdmin": false
+}''',
+
+  'adminChangeRefused': r'''
+{
+  "outcome": "refused",
+  "detail": {
+    "accountId": "account-1",
+    "userId": "user-1",
+    "user": {
+      "id": "user-1",
+      "name": "Juniper Vale",
+      "email": "",
+      "role": "user",
+      "lastActiveAt": 0,
+      "createdAt": 0
+    },
+    "groups": [],
+    "isActive": false,
+    "isSelf": false
+  },
+  "refusal": "emailTaken",
+  "notAdmin": false
+}''',
+
+  'adminUserEdit': r'''
+{
+  "accountId": "account-1",
+  "userId": "user-1",
+  "name": "Juniper Vale-Hart"
+}''',
+
+  'adminPasswordChange': r'''
+{
+  "accountId": "account-1",
+  "userId": "user-1",
+  "password": "harbour-lantern-42"
+}''',
+
+  'adminUserNew': r'''
+{
+  "accountId": "account-1",
+  "name": "Wren Abernathy",
+  "email": "wren.abernathy@example.test",
+  "password": "harbour-lantern-42",
+  "role": "user"
+}''',
+
+  'adminAddResult': r'''
+{
+  "accountId": "account-1",
+  "outcome": "made",
+  "userId": "user-2",
   "notAdmin": false
 }''',
 

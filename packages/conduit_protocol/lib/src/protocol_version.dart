@@ -7,7 +7,7 @@
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-const String kConduitProtocolVersion = '1.104.0';
+const String kConduitProtocolVersion = '1.108.0';
 
 /// The WebSocket subprotocol token that identifies a Conduit RPC client.
 ///

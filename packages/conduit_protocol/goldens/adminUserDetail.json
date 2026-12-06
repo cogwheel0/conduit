@@ -15,5 +15,6 @@
       "name": "Harbour Crew"
     }
   ],
-  "isActive": true
+  "isActive": true,
+  "isSelf": false
 }

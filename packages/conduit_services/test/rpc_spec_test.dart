@@ -19,6 +19,8 @@ void main() {
   late Directory tempDir;
   late RpcSession session;
   late json_rpc.Peer client;
+  // Every frame the daemon sends, as written on the wire.
+  late List<String> frames;
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('conduitd_rpc_spec');
@@ -38,7 +40,15 @@ void main() {
       services: () => const CoreServices(),
     );
     unawaited(session.listen());
-    client = json_rpc.Peer(pipe.foreign);
+    frames = <String>[];
+    client = json_rpc.Peer(
+      pipe.foreign.changeStream(
+        (sent) => sent.map((frame) {
+          frames.add(frame);
+          return frame;
+        }),
+      ),
+    );
     unawaited(client.listen());
   });
 
@@ -103,6 +113,37 @@ void main() {
       (await _errorOf(client, 'chats.notAMethod')).code,
       ConduitErrorCodes.unsupported,
     );
+  });
+
+  test('a refused call never sends its params back: a password typed for '
+      'someone else stays out of every frame', () async {
+    const password = 'harbour-lantern-42';
+    for (final (method, params) in <(String, Map<String, dynamic>)>[
+      // Refused by the handler (no handshake yet).
+      (
+        ConduitMethods.adminUsersSetPassword,
+        {'accountId': 'a', 'userId': 'u-nell', 'password': password},
+      ),
+      (
+        ConduitMethods.adminUsersAdd,
+        {
+          'accountId': 'a',
+          'name': 'Nell Brightwater',
+          'email': 'nell@example.test',
+          'password': password,
+          'role': 'user',
+        },
+      ),
+      // Refused while decoding.
+      (ConduitMethods.adminUsersSetPassword, {'password': password}),
+    ]) {
+      await _errorOf(client, method, params: params);
+    }
+    expect(frames, hasLength(3));
+    for (final frame in frames) {
+      expect(frame, isNot(contains(password)));
+      expect(frame, isNot(contains('nell@example.test')));
+    }
   });
 
   test('params that do not decode are invalidParams', () async {

@@ -5,6 +5,8 @@ import 'package:conduit_core/admin/openwebui_admin_access.dart';
 import 'package:conduit_core/admin/openwebui_admin_users.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -111,57 +113,178 @@ final class AdminService {
 
   /// Sets a role, one change at a time, then reads the person back (after a
   /// refusal too, so one deleted meanwhile shows as gone). Never retried.
-  Future<AdminChangeResult> setRole(AdminRoleChange change) {
+  Future<AdminChangeResult> setRole(AdminRoleChange change) => _change(
+    change.accountId,
+    change.userId,
+    'admin-set-role',
+    (api, snapshot) => api.setAdminUserRole(
+      change.userId,
+      _roles[change.role]!,
+      authSnapshot: snapshot,
+    ),
+  );
+
+  /// Changes only the name or email given.
+  Future<AdminChangeResult> update(AdminUserEdit edit) => _change(
+    edit.accountId,
+    edit.userId,
+    'admin-edit-user',
+    (api, snapshot) => api.updateAdminUser(
+      edit.userId,
+      name: edit.name,
+      email: edit.email,
+      authSnapshot: snapshot,
+    ),
+  );
+
+  /// Sets a password; the person is signed out everywhere.
+  Future<AdminChangeResult> setPassword(AdminPasswordChange change) => _change(
+    change.accountId,
+    change.userId,
+    'admin-set-password',
+    (api, snapshot) => api.updateAdminUser(
+      change.userId,
+      password: change.password,
+      authSnapshot: snapshot,
+    ),
+  );
+
+  Future<AdminChangeResult> revokeSessions(AdminUserRef ref) => _change(
+    ref.accountId,
+    ref.userId,
+    'admin-revoke-sessions',
+    (api, snapshot) =>
+        api.revokeAdminUserSessions(ref.userId, authSnapshot: snapshot),
+  );
+
+  /// Deletes the person; the read after a made delete finds them gone.
+  Future<AdminChangeResult> delete(AdminUserRef ref) => _change(
+    ref.accountId,
+    ref.userId,
+    'admin-delete-user',
+    (api, snapshot) => api.deleteAdminUser(ref.userId, authSnapshot: snapshot),
+  );
+
+  /// Adds a person, one change at a time. Only the new id comes back.
+  Future<AdminAddResult> add(AdminUserNew person) {
+    final (Object, ApiService, ApiAuthSnapshot) begun;
+    try {
+      begun = _begin(person.accountId);
+    } on RpcError catch (e) {
+      return Future<AdminAddResult>.error(e);
+    }
+    return _oneAtATime(
+      () => _guard(() async {
+        final (session, api, snapshot) = begun;
+        _stillIn(person.accountId, session, api, snapshot);
+        AdminAddResult result(
+          AdminChangeOutcome outcome, {
+          String? userId,
+          AdminRefusal? refusal,
+          bool notAdmin = false,
+        }) => AdminAddResult(
+          accountId: person.accountId,
+          outcome: outcome,
+          userId: userId,
+          refusal: refusal,
+          notAdmin: notAdmin,
+        );
+        if (!_offered()) {
+          return result(AdminChangeOutcome.refused, notAdmin: true);
+        }
+        final AdminAddResult answer;
+        try {
+          final id = await api.addAdminUser(
+            name: person.name,
+            email: person.email,
+            password: person.password,
+            role: _roles[person.role]!,
+            authSnapshot: snapshot,
+          );
+          answer = result(AdminChangeOutcome.made, userId: id);
+        } on OpenWebUiAdminException catch (e) {
+          _stillIn(person.accountId, session, api, snapshot);
+          _learn(e, session);
+          return switch (e.failure) {
+            OpenWebUiAdminFailure.notAdmin => result(
+              AdminChangeOutcome.refused,
+              notAdmin: true,
+            ),
+            OpenWebUiAdminFailure.sessionExpired => throw _sessionExpired,
+            OpenWebUiAdminFailure.outcomeUnknown => result(
+              AdminChangeOutcome.unknown,
+            ),
+            _ => result(
+              AdminChangeOutcome.refused,
+              refusal: _refusals[e.refusal ?? OpenWebUiAdminRefusal.other],
+            ),
+          };
+        }
+        _stillIn(person.accountId, session, api, snapshot);
+        DebugLogger.info(
+          'admin-add-user',
+          scope: 'admin/users',
+          data: {'outcome': answer.outcome.name},
+        );
+        return answer;
+      }),
+    );
+  }
+
+  /// One change for [userId]: run after the change before it, its outcome
+  /// by the one rule, then the person read back (after a refusal too).
+  Future<AdminChangeResult> _change(
+    String accountId,
+    String userId,
+    String event,
+    Future<void> Function(ApiService api, ApiAuthSnapshot snapshot) send,
+  ) {
     // The account is checked when asked: a call refused here is answered at
     // once and never joins the chain, so it cannot let the next change
     // start before the one still out.
     final (Object, ApiService, ApiAuthSnapshot) begun;
     try {
-      begun = _begin(change.accountId);
+      begun = _begin(accountId);
     } on RpcError catch (e) {
       return Future<AdminChangeResult>.error(e);
     }
     return _oneAtATime(
       () => _guard(() async {
         final (session, api, snapshot) = begun;
-        _stillIn(change.accountId, session, api, snapshot);
-        if (!_offered()) return _notAdmin(change);
+        _stillIn(accountId, session, api, snapshot);
+        if (!_offered()) return _notAdmin(accountId, userId);
         AdminChangeOutcome outcome;
+        AdminRefusal? refusal;
         try {
-          await api.setAdminUserRole(
-            change.userId,
-            _roles[change.role]!,
-            authSnapshot: snapshot,
-          );
+          await send(api, snapshot);
           outcome = AdminChangeOutcome.made;
         } on OpenWebUiAdminException catch (e) {
-          _stillIn(change.accountId, session, api, snapshot);
+          _stillIn(accountId, session, api, snapshot);
           _learn(e, session);
           switch (e.failure) {
             case OpenWebUiAdminFailure.notAdmin:
-              return _notAdmin(change);
+              return _notAdmin(accountId, userId);
             case OpenWebUiAdminFailure.sessionExpired:
               throw _sessionExpired;
             case OpenWebUiAdminFailure.outcomeUnknown:
               outcome = AdminChangeOutcome.unknown;
             case _:
               outcome = AdminChangeOutcome.refused;
+              refusal = _refusals[e.refusal ?? OpenWebUiAdminRefusal.other];
           }
         }
-        _stillIn(change.accountId, session, api, snapshot);
+        _stillIn(accountId, session, api, snapshot);
         DebugLogger.info(
-          'admin-set-role',
+          event,
           scope: 'admin/users',
           data: {'outcome': outcome.name},
         );
-        final detail = await _read(
-          change.accountId,
-          change.userId,
-          session,
-          api,
-          snapshot,
+        final detail = await _read(accountId, userId, session, api, snapshot);
+        return AdminChangeResult(
+          outcome: outcome,
+          refusal: refusal,
+          detail: detail,
         );
-        return AdminChangeResult(outcome: outcome, detail: detail);
       }),
     );
   }
@@ -175,15 +298,16 @@ final class AdminService {
     return previous.then((_) => change()).whenComplete(done.complete);
   }
 
-  AdminChangeResult _notAdmin(AdminRoleChange change) => AdminChangeResult(
-    outcome: AdminChangeOutcome.refused,
-    notAdmin: true,
-    detail: AdminUserDetail(
-      accountId: change.accountId,
-      userId: change.userId,
-      failure: AdminReadFailure.notAdmin,
-    ),
-  );
+  AdminChangeResult _notAdmin(String accountId, String userId) =>
+      AdminChangeResult(
+        outcome: AdminChangeOutcome.refused,
+        notAdmin: true,
+        detail: AdminUserDetail(
+          accountId: accountId,
+          userId: userId,
+          failure: AdminReadFailure.notAdmin,
+        ),
+      );
 
   Future<AdminUserDetail> _read(
     String accountId,
@@ -203,6 +327,7 @@ final class AdminService {
           for (final (id, name) in d.groups) AdminGroupRef(id: id, name: name),
         ],
         isActive: d.isActive,
+        isSelf: d.user.id == _container.read(currentUserProvider2)?.id,
       );
     } on OpenWebUiAdminException catch (e) {
       _stillIn(accountId, session, api, snapshot);
@@ -310,6 +435,15 @@ final class AdminService {
     AdminUserSort.email: OpenWebUiUserSort.email,
     AdminUserSort.lastActive: OpenWebUiUserSort.lastActive,
     AdminUserSort.created: OpenWebUiUserSort.created,
+  };
+
+  static const _refusals = <OpenWebUiAdminRefusal, AdminRefusal>{
+    OpenWebUiAdminRefusal.prohibited: AdminRefusal.prohibited,
+    OpenWebUiAdminRefusal.notFound: AdminRefusal.notFound,
+    OpenWebUiAdminRefusal.emailTaken: AdminRefusal.emailTaken,
+    OpenWebUiAdminRefusal.invalidEmail: AdminRefusal.invalidEmail,
+    OpenWebUiAdminRefusal.password: AdminRefusal.password,
+    OpenWebUiAdminRefusal.other: AdminRefusal.other,
   };
 
   static const _roles = <AdminRole, OpenWebUiUserRole>{

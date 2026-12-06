@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.104.0",
+  "protocolVersion": "1.108.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -1305,6 +1305,31 @@
       "name": "admin.users.setRole",
       "params": "AdminRoleChange",
       "result": "AdminChangeResult"
+    },
+    {
+      "name": "admin.users.update",
+      "params": "AdminUserEdit",
+      "result": "AdminChangeResult"
+    },
+    {
+      "name": "admin.users.setPassword",
+      "params": "AdminPasswordChange",
+      "result": "AdminChangeResult"
+    },
+    {
+      "name": "admin.users.revokeSessions",
+      "params": "AdminUserRef",
+      "result": "AdminChangeResult"
+    },
+    {
+      "name": "admin.users.delete",
+      "params": "AdminUserRef",
+      "result": "AdminChangeResult"
+    },
+    {
+      "name": "admin.users.add",
+      "params": "AdminUserNew",
+      "result": "AdminAddResult"
     },
     {
       "name": "automations.list",

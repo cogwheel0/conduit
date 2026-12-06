@@ -1,0 +1,9 @@
+{
+  "id": "u-new",
+  "name": "Wren Abernathy",
+  "role": "user",
+  "email": "wren.abernathy@example.test",
+  "profile_image_url": "/api/v1/users/u-new/profile/image",
+  "token": "synthetic-session-token-0001",
+  "token_type": "Bearer"
+}

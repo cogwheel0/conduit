@@ -689,6 +689,17 @@ class RpcSession {
     _on(ConduitMethodSpecs.adminUsersList, (p) => _need(_admin).list(p));
     _on(ConduitMethodSpecs.adminUsersGet, (p) => _need(_admin).get(p));
     _on(ConduitMethodSpecs.adminUsersSetRole, (p) => _need(_admin).setRole(p));
+    _on(ConduitMethodSpecs.adminUsersUpdate, (p) => _need(_admin).update(p));
+    _on(
+      ConduitMethodSpecs.adminUsersSetPassword,
+      (p) => _need(_admin).setPassword(p),
+    );
+    _on(
+      ConduitMethodSpecs.adminUsersRevokeSessions,
+      (p) => _need(_admin).revokeSessions(p),
+    );
+    _on(ConduitMethodSpecs.adminUsersDelete, (p) => _need(_admin).delete(p));
+    _on(ConduitMethodSpecs.adminUsersAdd, (p) => _need(_admin).add(p));
     _on(ConduitMethodSpecs.librechatProbe, (p) => _need(_libreChat).probe(p));
     _on(ConduitMethodSpecs.librechatSignIn, (p) => _need(_libreChat).signIn(p));
     _on(ConduitMethodSpecs.librechatVerify, (p) => _need(_libreChat).verify(p));

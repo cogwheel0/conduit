@@ -94,7 +94,10 @@ abstract class RpcError with _$RpcError implements Exception {
     // `message` is required by the spec and shows up in raw transport logs.
     // The UI ignores it; it reads `code` out of `data`.
     debugMessage ?? code,
-    data: toJson(),
+    // json_rpc_2 copies the whole request into `data.request` unless the
+    // key is there already: a refused call would send its params back, a
+    // password or a code among them. Said here, it never carries them.
+    data: <String, Object?>{...toJson(), 'request': null},
   );
 }
 
