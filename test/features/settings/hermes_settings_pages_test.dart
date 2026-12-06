@@ -39,6 +39,8 @@ String _row(String field, String connectionId) =>
 HermesConnectionsDocument _connections({
   String? workBaseUrl,
   bool workDesktop = false,
+  HermesDesktopAuthKind workAuth = HermesDesktopAuthKind.nativePkce,
+  String workProfile = 'default',
   bool onlyHome = false,
 }) => HermesConnectionsDocument(
   connections: [
@@ -57,8 +59,9 @@ HermesConnectionsDocument _connections({
             ? HermesBackendMode.desktopGateway
             : HermesBackendMode.responsesApi,
         desktopAuthKind: workDesktop
-            ? HermesDesktopAuthKind.nativePkce
+            ? workAuth
             : HermesDesktopAuthKind.legacyToken,
+        desktopProfile: workProfile,
         documentTrustPrincipalId: 'bbbbbbbb-0000-4000-8000-000000000000',
       ),
   ],
@@ -131,6 +134,87 @@ final class _Rig {
       () => Future<void>.delayed(const Duration(milliseconds: 30)),
     );
     await tester.pump(const Duration(milliseconds: 50));
+  }
+
+}
+
+/// The editor of the saved connection [_work], signed in through the
+/// dashboard of [gateway], which also offers native sign-in. For a plain
+/// test: the gateway answers over a real socket, so everything runs in the
+/// real zone, with no fake clock to advance.
+final class _DashboardEditor {
+  _DashboardEditor._(this.container, this.browser);
+
+  final ProviderContainer container;
+  final _ScriptedBrowser browser;
+
+  static final String page = hermesConnectionPageId(_work);
+  static final String offer = _row('switch-to-native', _work);
+
+  HermesSettingsPages get module => container
+      .read(settingsPageModulesProvider)
+      .whereType<HermesSettingsPages>()
+      .single;
+
+  NativeSheetItemConfig? row(String rowId) {
+    final detail = container.read(settingsPagesProvider)[page];
+    if (detail == null) return null;
+    return [
+      ...detail.items,
+      for (final section in detail.sections) ...section.items,
+    ].where((row) => row.id == rowId).firstOrNull;
+  }
+
+  Future<HermesConfig> saved() => container
+      .read(hermesConfigProvider.notifier)
+      .savedConnectionConfig(_work);
+
+  /// Opens the editor, and completes once it shows the offer.
+  static Future<_DashboardEditor> open({
+    required _OpenGateway gateway,
+    required SecureKeyValueStore secrets,
+  }) async {
+    _store(
+      connections: _connections(
+        workBaseUrl: gateway.baseUrl,
+        workDesktop: true,
+        workAuth: HermesDesktopAuthKind.dashboardCookie,
+        // One the gateway does not list: a switch keeps it all the same.
+        workProfile: 'travel',
+      ),
+    );
+    final browser = _ScriptedBrowser();
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        secureStorageProvider.overrideWithValue(secrets),
+        browserAuthPortProvider.overrideWithValue(browser),
+      ],
+    );
+    addTearDown(container.dispose);
+    final editor = _DashboardEditor._(container, browser);
+    // Hermes has read its connections and their secrets, and settled on the
+    // one in use: the editors redraw when it changes.
+    await editor.saved();
+    final settled = Completer<void>();
+    final active = container.listen(hermesActiveConnectionIdProvider, (_, id) {
+      if (id == _home && !settled.isCompleted) settled.complete();
+    }, fireImmediately: true);
+    await settled.future;
+    active.close();
+    container.read(settingsPagesProvider.notifier).register([
+      NativeSheetDetailConfig(id: page, title: ''),
+    ]);
+    final offered = Completer<void>();
+    final listening = container.listen(settingsPagesProvider, (_, _) {
+      if (editor.row(offer) != null && !offered.isCompleted) {
+        offered.complete();
+      }
+    });
+    await editor.module.hydrate(page, _l10n);
+    await offered.future;
+    listening.close();
+    return editor;
   }
 }
 
@@ -324,6 +408,92 @@ void main() {
 
     final profile = rig.row(editor, _row('profile', _work))!;
     check(profile.options.map((option) => option.id)).contains('travel');
+  });
+
+  test('a dashboard sign-in is offered native sign-in, and keeps its own '
+      'until that one signs in', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final blockedHttp = HttpOverrides.current;
+    HttpOverrides.global = _RealHttpOverrides();
+    addTearDown(() => HttpOverrides.global = blockedHttp);
+    final gateway = await _OpenGateway.start();
+    addTearDown(gateway.close);
+    final editor = await _DashboardEditor.open(
+      gateway: gateway,
+      secrets: secrets,
+    );
+    final offer = _DashboardEditor.offer;
+
+    // Closed browser: the dashboard sign-in stays, and so does the offer.
+    await editor.module.handleChange(offer, true, _l10n);
+    var saved = await editor.saved();
+    check(saved.desktopAuthKind).equals(HermesDesktopAuthKind.dashboardCookie);
+    check(saved.desktopCredentials?.nativeTokens).isNull();
+    check(editor.row(offer)).isNotNull();
+
+    // A name typed first is saved with the switch. The switch is shown
+    // edited before it is shown saved: a renderer clears its own edits only
+    // on that change, so leaving the page asks nothing.
+    await editor.module.handleChange(
+      _row('name', _work),
+      'Synthetic work agent',
+      _l10n,
+    );
+    final shown = <({bool edited, Object? auth})>[];
+    final watching = editor.container.listen(settingsPagesProvider, (_, next) {
+      if (next[_DashboardEditor.page] case final page?) {
+        shown.add((
+          edited: page.edited,
+          auth: editor.row(_row('auth', _work))?.value,
+        ));
+      }
+    });
+    addTearDown(watching.close);
+    editor.browser.signsIn = true;
+    await editor.module.handleChange(offer, true, _l10n);
+    final switched = shown.indexWhere(
+      (page) =>
+          page.edited && page.auth == HermesDesktopAuthKind.nativePkce.name,
+    );
+    check(switched).isGreaterOrEqual(0);
+    check(shown.skip(switched).any((page) => !page.edited)).isTrue();
+    check(shown.last.edited).isFalse();
+    saved = await editor.saved();
+    check(saved.name).equals('Synthetic work agent');
+    check(saved.desktopAuthKind).equals(HermesDesktopAuthKind.nativePkce);
+    check(
+      saved.desktopCredentials?.nativeTokens?.refreshToken,
+    ).equals('refresh-native');
+    check(saved.desktopProfile).equals('travel');
+    check(editor.row(offer)).isNull();
+  });
+
+  test('a new address sent with the tap withdraws the native sign-in offer '
+      'before any browser opens', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final blockedHttp = HttpOverrides.current;
+    HttpOverrides.global = _RealHttpOverrides();
+    addTearDown(() => HttpOverrides.global = blockedHttp);
+    final gateway = await _OpenGateway.start();
+    addTearDown(gateway.close);
+    final editor = await _DashboardEditor.open(
+      gateway: gateway,
+      secrets: secrets,
+    );
+    final offer = _DashboardEditor.offer;
+
+    await editor.module.handleChange(
+      _row('url', _work),
+      '${gateway.baseUrl}/elsewhere',
+      _l10n,
+    );
+    await editor.module.handleChange(offer, true, _l10n);
+
+    check(editor.browser.opened).equals(0);
+    check(editor.row(offer)).isNull();
+    final saved = await editor.saved();
+    check(saved.desktopAuthKind).equals(HermesDesktopAuthKind.dashboardCookie);
+    check(saved.baseUrl).equals(gateway.baseUrl);
   });
 
   testWidgets('a change on the Advanced page marks the editor edited', (
@@ -1093,7 +1263,8 @@ final class _HiddenSessions extends HermesSessionsController {
 class _RealHttpOverrides extends HttpOverrides {}
 
 /// A Desktop gateway that, under `/hermes`, needs only a token, and whose
-/// profiles there answer only once its status was asked for.
+/// profiles there answer only once its status was asked for. At its root it
+/// offers native sign-in beside the dashboard's.
 final class _OpenGateway {
   _OpenGateway._(this._server) {
     _server.listen(_handle);
@@ -1120,7 +1291,17 @@ final class _OpenGateway {
         await Future<void>.delayed(const Duration(milliseconds: 20));
         request.response.write('{"profiles":[{"name":"travel"}]}');
       case '/api/status':
-        request.response.write('{"auth_required":true}');
+        request.response.write(
+          '{"auth_required":true,"auth_flows":["cookie","native_pkce"]}',
+        );
+      case '/auth/native/token':
+        request.response.write(
+          jsonEncode({
+            'access_token': 'access-native',
+            'refresh_token': 'refresh-native',
+            'expires_at': DateTime.utc(2100).millisecondsSinceEpoch ~/ 1000,
+          }),
+        );
       case '/api/profiles':
         request.response.write('{"profiles":[{"name":"default"}]}');
       default:
@@ -1130,6 +1311,53 @@ final class _OpenGateway {
   }
 
   Future<void> close() => _server.close(force: true);
+}
+
+/// The system browser's sign-in sheet: closed by the user, or, once
+/// [signsIn], signed in, which sends the gateway's redirect to the app's
+/// loopback listener.
+final class _ScriptedBrowser implements BrowserAuthPort {
+  bool signsIn = false;
+
+  /// How many sign-ins were shown.
+  int opened = 0;
+
+  @override
+  bool get isSupported => true;
+
+  @override
+  Future<BrowserAuthResult> authorize(
+    Uri url, {
+    required Uri redirectUri,
+    bool preferEphemeral = false,
+  }) async {
+    opened++;
+    if (!signsIn) return const BrowserAuthResult.cancelled();
+    final callback = Uri.parse(url.queryParameters['redirect_uri']!).replace(
+      queryParameters: {
+        'code': 'native-code',
+        'state': url.queryParameters['state']!,
+      },
+    );
+    final client = HttpClient();
+    try {
+      final request = await client.getUrl(callback);
+      request.followRedirects = false;
+      final response = await request.close();
+      await response.drain<void>();
+      return BrowserAuthResult(
+        outcome: BrowserAuthOutcome.success,
+        callbackUri: Uri.parse(
+          response.headers.value(HttpHeaders.locationHeader)!,
+        ),
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  @override
+  Future<void> cancel() async {}
 }
 
 /// A Desktop gateway whose first token refresh waits for [release]. Each
