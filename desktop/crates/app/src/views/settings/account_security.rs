@@ -482,8 +482,16 @@ impl AccountSecurityPane {
                         s.regen_busy = false;
                         match result {
                             Ok(security) => {
+                                // An answer that could not get the two-step
+                                // status is no read of it: said beside the
+                                // row, as a read that failed is.
+                                let unread = security.two_step_unread;
                                 s.adopt_two_step(security);
-                                s.regen_note = Some(RegenNote::NotKnown);
+                                s.regen_note = Some(if unread {
+                                    RegenNote::NotKnownUnread
+                                } else {
+                                    RegenNote::NotKnown
+                                });
                             }
                             Err(e) => {
                                 log::warn!("profile.security: {}", e.code.as_str());
@@ -1378,6 +1386,25 @@ mod tests {
             assert_eq!(v.regen_note, Some(RegenNote::NotKnown));
             assert!(!v.regen_busy);
         });
+        // The read answers, but could not get the two-step status: that is
+        // no read of it either, and the row says so where it can be seen.
+        daemon.once::<methods::ProfileTwoStepRegenerate>(timeout());
+        daemon.once::<methods::ProfileSecurity>(Ok(with_two_step(
+            false,
+            serde_json::json!({"twoStepUnread": true}),
+        )));
+        type_code(&view, vcx, "424242");
+        view.update_in(vcx, |v, window, cx| v.regenerate(window, cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| {
+            assert_eq!(
+                v.regen_note,
+                Some(RegenNote::NotKnownUnread),
+                "an unread status told as what the server has"
+            );
+            assert!(v.security.as_ref().is_some_and(|s| s.two_step_unread));
+            assert!(!v.regen_busy);
+        });
         daemon.once::<methods::ProfileTwoStepRegenerate>(timeout());
         daemon.once::<methods::ProfileSecurity>(Err(conduit_daemon::protocol::error(
             "net.serverError",
@@ -1396,7 +1423,7 @@ mod tests {
         });
         assert_eq!(
             daemon.calls::<methods::ProfileTwoStepRegenerate>().len(),
-            8,
+            9,
             "resent"
         );
 
