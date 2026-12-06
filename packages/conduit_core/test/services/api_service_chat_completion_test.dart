@@ -2009,9 +2009,8 @@ void main() {
       final because = '$version, server on: $serverOn, $settings';
 
       // Settings, on a client that has not read the config yet.
-      final shown = await _buildApiServiceForTest(
-        server,
-      ).getServerUserSettingsModel();
+      final shown = await _buildApiServiceForTest(server)
+          .getServerUserSettingsModel();
       // A send, on a client that has, as the app reads it as each starts.
       final sender = _buildApiServiceForTest(server);
       await sender.getBackendConfig();
