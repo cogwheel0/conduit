@@ -5462,20 +5462,28 @@ class OptimizedStorageService {
           );
         }
 
+        // The bearer to end at the server when a wipe goes first: the one
+        // captured, else the account's own, read before anything deletes it.
+        Future<String?> heldById() async {
+          if (hasToken) return token;
+          if (accountId == null) return null;
+          try {
+            return await _secureCredentialStorage.getServerToken(accountId);
+          } catch (_) {
+            return null;
+          }
+        }
+
         final unfinishedBefore = markerFound?.call() ?? false;
         if (!await twice(markIncomplete)) {
           return failSafe(
             StateError('The incomplete sign-out marker was not written.'),
+            ended: await heldById(),
           );
         }
 
         if (unfinishedBefore) {
-          var ended = hasToken ? token : null;
-          if (ended == null && accountId != null) {
-            try {
-              ended = await _secureCredentialStorage.getServerToken(accountId);
-            } catch (_) {}
-          }
+          final ended = await heldById();
           try {
             await _clearAuthDataUnlocked(dropped);
           } catch (error) {
@@ -5522,6 +5530,7 @@ class OptimizedStorageService {
           // the account in use deletes them. The account's own vault is its
           // by its id, with nothing to attribute: it goes too (empty while
           // the account is in use; its session after a switch or a park).
+          final ended = await heldById();
           try {
             await _clearActiveAccountAuthDataUnlocked(
               onBrowserSessionDropped: dropped.add,
@@ -5534,7 +5543,7 @@ class OptimizedStorageService {
           }
           return (
             inUse: true,
-            token: token,
+            token: ended,
             error: StateError('Whose the signed-out session is was not read.'),
           );
         }
@@ -5545,25 +5554,33 @@ class OptimizedStorageService {
             bypassReadSuppression: true,
           ),
         );
-        bool onItsServer(String? id) =>
-            id != null && registry!.account(id)?.serverId == server;
+        bool isThisSession(String? id, String? held, {bool live = false}) =>
+            _isSignedOutSession(
+              token: token,
+              server: server,
+              registry: registry!,
+              id: id,
+              held: held,
+              live: live,
+            );
 
+        String? found;
         try {
           var live = false;
           final vaulted = <String>{};
           if (hasToken) {
-            live =
-                liveToken == token &&
-                (server == null || activeId == null || onItsServer(activeId));
+            live = isThisSession(activeId, liveToken, live: true);
             for (final config in configs) {
-              if (!onItsServer(config.id)) continue;
-              if (await _secureCredentialStorage.getServerToken(config.id) ==
-                  token) {
+              if (server == null) break;
+              if (isThisSession(
+                config.id,
+                await _secureCredentialStorage.getServerToken(config.id),
+              )) {
                 vaulted.add(config.id);
               }
             }
           }
-          var found = live || vaulted.isNotEmpty ? token : null;
+          found = live || vaulted.isNotEmpty ? token : null;
           // A token found nowhere left only what has no token of its own:
           // another token in the account's slots is a sign-in since (a
           // renewal's bearer is committed as one), never this session.
@@ -5611,7 +5628,7 @@ class OptimizedStorageService {
           _sessionRevocationRevision++;
           return await finish(inUse: live, ended: found);
         } catch (error) {
-          return await failSafe(error);
+          return await failSafe(error, ended: found);
         }
       });
     } finally {
@@ -5624,6 +5641,23 @@ class OptimizedStorageService {
       scope: 'storage/optimized',
     );
     return result;
+  }
+
+  /// Whether [held], in [id]'s slots, is the session a sign-out began with:
+  /// its [token], on its [server]. Without a server known (no account was),
+  /// only the live slots can hold it; live slots with no account in use
+  /// count as its server's.
+  static bool _isSignedOutSession({
+    required String? token,
+    required String? server,
+    required OpenWebUiRegistry registry,
+    required String? id,
+    required String? held,
+    required bool live,
+  }) {
+    if (token == null || token.isEmpty || held != token) return false;
+    if (server == null || id == null) return live;
+    return registry.account(id)?.serverId == server;
   }
 
   /// A sign-out a newer sign-in overtook: the live slots when they hold
@@ -5667,12 +5701,24 @@ class OptimizedStorageService {
         ),
       );
       bool onItsServer(String id) => registry.account(id)?.serverId == server;
+      bool isThisSession(String? id, String? held, {bool live = false}) =>
+          _isSignedOutSession(
+            token: token,
+            server: server,
+            registry: registry,
+            id: id,
+            held: held,
+            live: live,
+          );
       if (token != null && !signedInSince(activeId)) {
-        // This very token, live for an account that has not signed in since
-        // (one switched back to): this session.
+        // This session, live for an account that has not signed in since
+        // (one switched back to).
         try {
-          if (await _getAuthTokenStrictUnlocked(bypassReadSuppression: true) ==
-              token) {
+          if (isThisSession(
+            activeId,
+            await _getAuthTokenStrictUnlocked(bypassReadSuppression: true),
+            live: true,
+          )) {
             await _clearActiveAccountAuthDataUnlocked(
               onBrowserSessionDropped: dropped.add,
             );
@@ -5683,10 +5729,11 @@ class OptimizedStorageService {
       }
       if (token != null) {
         for (final config in configs) {
-          if (!onItsServer(config.id)) continue;
           try {
-            if (await _secureCredentialStorage.getServerToken(config.id) !=
-                token) {
+            if (!isThisSession(
+              config.id,
+              await _secureCredentialStorage.getServerToken(config.id),
+            )) {
               continue;
             }
             if (config.id == activeId) {
