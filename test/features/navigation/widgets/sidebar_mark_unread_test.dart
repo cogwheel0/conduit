@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
@@ -6,6 +8,10 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show isChatStreamingProvider;
+import 'package:conduit_core/providers/answering_chats.dart'
+    show answeringChatIdsProvider;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
@@ -230,4 +236,57 @@ void main() {
     expect(opened.id, 'copy-1');
     expect(chatStorageKindOf(opened), ChatStorageKind.openWebUi);
   });
+
+  testWidgets('Duplicate on the open chat while its answer is still arriving '
+      'here says to wait, whatever the server has reported', (tester) async {
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final server = withChatStorageProvenance(
+      chat('server', lastReadAt: readAt),
+      ChatStorageKind.openWebUi,
+    );
+    final api = _CloningApi();
+
+    await tester.pumpWidget(
+      sidebarTestBuildHarness(
+        controllers: SidebarTestSidebarHarnessControllers(),
+        currentUser: _admin,
+        conversations: [server],
+        apiService: api,
+        extraOverrides: [
+          conversationSelectionProvider.overrideWith(_Selection.new),
+          activeConversationProvider.overrideWith(
+            () => _OpenChat(server),
+          ),
+          // Streaming over HTTP: no activity event has named the chat.
+          isChatStreamingProvider.overrideWithValue(true),
+          answeringChatIdsProvider.overrideWithValue(const <String>{}),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    unawaited(
+      menuOf(tester, server).actions
+          .singleWhere(
+            (action) =>
+                action.label == AppLocalizationsEn().libreChatDuplicateChat,
+          )
+          .onSelected(),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text(AppLocalizationsEn().chatBranchWaitForResponse), findsOne);
+    expect(api.cloned, isEmpty);
+  });
+}
+
+class _OpenChat extends ActiveConversationNotifier {
+  _OpenChat(this._chat);
+
+  final Conversation _chat;
+
+  @override
+  Conversation? build() => _chat;
 }

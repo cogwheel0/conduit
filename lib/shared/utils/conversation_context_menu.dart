@@ -352,9 +352,21 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
     // listed.
     final startedSelection = ref.read(conversationSelectionProvider).generation;
     final startedFor = ref.read(primaryAccountProvider);
-    bool answering() =>
-        context.mounted &&
-        conversationIsAmong(conversation, ref.read(answeringChatIdsProvider));
+    // The chats reported as answering, and the open chat while its answer
+    // is still arriving here: one streamed over HTTP may never be reported.
+    bool answering() {
+      if (!context.mounted) return false;
+      if (conversationIsAmong(
+        conversation,
+        ref.read(answeringChatIdsProvider),
+      )) {
+        return true;
+      }
+      final open = ref.read(activeConversationProvider);
+      return open != null &&
+          conversationScopedId(open) == selectionId &&
+          ref.read(chat.isChatStreamingProvider);
+    }
     try {
       final Conversation copy;
       if (isLibreChat) {
