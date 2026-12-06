@@ -4344,7 +4344,23 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "canAdd": true,
   "fromDashboard": true,
-  "oauth": false
+  "oauth": false,
+  "runsOnHost": true,
+  "hostSetup": false,
+  "hostCommand": "npx -y calendar-mcp …"
+}''',
+
+  'hermesMcpCatalogEntryDtoSetup': r'''
+{
+  "name": "tide-tables",
+  "description": "",
+  "credentials": [],
+  "canAdd": true,
+  "fromDashboard": false,
+  "oauth": false,
+  "runsOnHost": true,
+  "hostSetup": true,
+  "hostCommand": "https://git.example/tides/mcp.git: pip install -r requirements.txt"
 }''',
 
   'hermesMcpCatalogCredentialDto': r'''
@@ -4391,7 +4407,9 @@ const Map<String, String> protocolGoldens = <String, String>{
       "credentials": [],
       "canAdd": true,
       "fromDashboard": false,
-      "oauth": false
+      "oauth": false,
+      "runsOnHost": false,
+      "hostSetup": false
     }
   ]
 }''',

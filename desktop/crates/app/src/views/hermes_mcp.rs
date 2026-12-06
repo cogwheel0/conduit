@@ -20,7 +20,7 @@ use gpui_kit::{
     WeakEntity, Window, div, px, relative,
 };
 
-use crate::l10n::ActiveL10n as _;
+use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::hermes_admin::Opened;
@@ -87,6 +87,33 @@ fn discard(window: &mut Window, cx: &mut App) {
         }
     })
     .detach();
+}
+
+/// The question before adding a catalog entry that runs something on
+/// Hermes's computer, quoting what it runs when the catalog says.
+pub fn runs_on_host_sheet(entry: &HermesMcpCatalogEntryDto, l: &L10n) -> SheetSpec {
+    let message = match (&entry.host_command, entry.host_setup) {
+        (Some(command), true) => l.desktop_hermes_mcp_setup_message(command),
+        (Some(command), false) => l.desktop_hermes_mcp_run_message(command),
+        (None, _) => l.desktop_hermes_mcp_run_unknown_message(),
+    };
+    SheetSpec::new(
+        l.desktop_hermes_mcp_run_title(&entry.name),
+        message,
+        l.hermes_mcp_add(),
+        l.cancel(),
+    )
+}
+
+/// The question before adding a server by hand that runs `command`, as the
+/// user typed it.
+pub fn runs_command_sheet(name: &str, command: &str, l: &L10n) -> SheetSpec {
+    SheetSpec::new(
+        l.desktop_hermes_mcp_run_title(name),
+        l.desktop_hermes_mcp_run_message(command),
+        l.hermes_mcp_add(),
+        l.cancel(),
+    )
 }
 
 pub struct AddMcpSheet {
@@ -179,12 +206,56 @@ impl AddMcpSheet {
         )
     }
 
-    pub fn add(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    /// Add: a server that runs a command is asked first, quoting the
+    /// command and its arguments as typed (never the API key); one at a web
+    /// address is added at once.
+    pub fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_add(cx) {
+            return;
+        }
+        if !self.by_command {
+            self.send(cx);
+            return;
+        }
+        let line = std::iter::once(forms::text(&self.command, cx))
+            .chain(self.arguments(cx))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let l = cx.l10n().clone();
+        let spec = runs_command_sheet(&forms::text(&self.name, cx), &line, &l);
+        let ask = present_sheet(window, spec, cx);
+        let asked = self.snapshot(cx);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            if !ask.await {
+                return;
+            }
+            let _ = this.update(cx, |s, cx| {
+                // What was asked about is what is sent.
+                if s.snapshot(cx) == asked {
+                    s.send(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn arguments(&self, cx: &App) -> Vec<String> {
+        self.args
+            .read(cx)
+            .value()
+            .lines()
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+            .map(String::from)
+            .collect()
+    }
+
+    fn send(&mut self, cx: &mut Context<Self>) {
         if !self.can_add(cx) {
             return;
         }
         let admin = self.stores.hermes_admin.read(cx);
-        if !admin.still_in_use(&self.opened) {
+        if !admin.still_in_use_on_profile(&self.opened) {
             self.error = Some(cx.l10n().desktop_hermes_mcp_action_failed());
             cx.notify();
             return;
@@ -197,14 +268,7 @@ impl AddMcpSheet {
             url: (!self.by_command).then(|| forms::text(&self.url, cx)),
             command: self.by_command.then(|| forms::text(&self.command, cx)),
             args: if self.by_command {
-                self.args
-                    .read(cx)
-                    .value()
-                    .lines()
-                    .map(str::trim)
-                    .filter(|a| !a.is_empty())
-                    .map(String::from)
-                    .collect()
+                self.arguments(cx)
             } else {
                 vec![]
             },
@@ -682,7 +746,30 @@ impl CatalogSheet {
             cx.notify();
             return;
         }
-        if !self.stores.hermes_admin.read(cx).still_in_use(&self.opened) {
+        if self.entry.runs_on_host {
+            let l = cx.l10n().clone();
+            let ask = present_sheet(window, runs_on_host_sheet(&self.entry, &l), cx);
+            cx.spawn_in(window, async move |this: WeakEntity<Self>, cx| {
+                if ask.await {
+                    let _ = this.update_in(cx, |s, window, cx| s.send(window, cx));
+                }
+            })
+            .detach();
+            return;
+        }
+        self.send(window, cx);
+    }
+
+    fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || !self.can_add(cx) {
+            return;
+        }
+        if !self
+            .stores
+            .hermes_admin
+            .read(cx)
+            .still_in_use_on_profile(&self.opened)
+        {
             self.error = Some(cx.l10n().hermes_mcp_action_failed());
             cx.notify();
             return;
@@ -1437,5 +1524,195 @@ mod tests {
             daemon.calls::<methods::HermesMcpAdd>().is_empty(),
             "the server was added to the connection in use now"
         );
+    }
+
+    fn on_profile(active: &str, profile: &str) -> conduit_protocol::HermesConnections {
+        let mut l = list(active);
+        for c in &mut l.connections {
+            c.desktop_profile = profile.into();
+        }
+        l
+    }
+
+    fn catalog_entry(name: &str, runs: bool) -> HermesMcpCatalogEntryDto {
+        serde_json::from_value(json!({
+            "name": name,
+            "runsOnHost": runs,
+            "hostCommand": runs.then_some("npx -y tide-tables-mcp"),
+        }))
+        .unwrap()
+    }
+
+    /// The catalog Add from Catalog last showed, read for connection A.
+    fn shows_catalog(stores: &Stores, vcx: &mut VisualTestContext) {
+        stores.hermes_admin.update(vcx, |a, _| {
+            let asked = a.ask_catalog();
+            assert!(a.take_catalog(
+                &asked,
+                vec![
+                    catalog_entry("tide-site", false),
+                    catalog_entry("tide-tables", true),
+                ],
+            ));
+        });
+    }
+
+    fn answer_held(vcx: &mut VisualTestContext, yes: bool) {
+        vcx.update(|_, cx| {
+            for answer in std::mem::take(&mut cx.global_mut::<crate::shell::sheet::HeldAnswers>().0)
+            {
+                let _ = answer.send(yes);
+            }
+        });
+        vcx.run_until_parked();
+    }
+
+    /// A catalog server that runs a command is asked first, quoting it; one
+    /// at a web address is added at once. Cancel sends nothing; Yes sends
+    /// one add naming the connection it was asked under.
+    #[gpui_kit::test]
+    fn a_catalog_server_that_runs_a_command_is_asked_first(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        use_connection(&stores, vcx, "a");
+        shows_catalog(&stores, vcx);
+        let pick = |name: &str, vcx: &mut VisualTestContext| {
+            let s = stores.clone();
+            let name = name.to_string();
+            vcx.update(|window, cx| {
+                crate::views::settings::hermes::choose(
+                    &s,
+                    crate::views::settings::hermes::CATALOG_MENU,
+                    &name,
+                    window,
+                    cx,
+                )
+            });
+            vcx.run_until_parked();
+        };
+        let adds = || daemon.calls::<methods::HermesMcpAddFromCatalog>();
+        // The bench answers No.
+        pick("tide-site", vcx);
+        assert_eq!(adds().len(), 1, "a web-address server was asked about");
+        pick("tide-tables", vcx);
+        assert_eq!(adds().len(), 1, "Cancel added the server");
+        vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(true))));
+        pick("tide-tables", vcx);
+        assert_eq!(adds().len(), 2);
+        assert_eq!(adds()[1]["name"], "tide-tables");
+        assert_eq!(adds()[1]["connection"], "0a1b2c3d:a");
+
+        let l = vcx.update(|_, cx| cx.l10n().clone());
+        let quoted = runs_on_host_sheet(&catalog_entry("tide-tables", true), &l);
+        assert!(
+            quoted.message.contains("npx -y tide-tables-mcp"),
+            "the command is not quoted"
+        );
+    }
+
+    /// A server added by hand that runs a command is asked first; one at a
+    /// web address is added at once.
+    #[gpui_kit::test]
+    fn a_server_added_by_hand_with_a_command_is_asked_first(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        use_connection(&stores, vcx, "a");
+        daemon.returns::<methods::HermesMcpAdd>(conduit_protocol::HermesMcpServers::default());
+        let s = stores.clone();
+        vcx.update(|window, cx| open_add(&s, window, cx));
+        vcx.run_until_parked();
+        on_sheet::<AddMcpSheet>(vcx, |s, w, cx| {
+            s.name.update(cx, |i, cx| i.set_value("tide-tables", w, cx));
+            s.by_command = true;
+            s.command.update(cx, |i, cx| i.set_value("npx", w, cx));
+            s.args
+                .update(cx, |i, cx| i.set_value("-y\ntide-tables-mcp", w, cx));
+        });
+        // The bench answers No.
+        on_sheet::<AddMcpSheet>(vcx, |s, w, cx| s.add(w, cx));
+        vcx.run_until_parked();
+        assert!(
+            daemon.calls::<methods::HermesMcpAdd>().is_empty(),
+            "Cancel added it"
+        );
+        vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(true))));
+        on_sheet::<AddMcpSheet>(vcx, |s, w, cx| s.add(w, cx));
+        vcx.run_until_parked();
+        let sent = daemon.calls::<methods::HermesMcpAdd>();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["command"], "npx");
+        assert_eq!(sent[0]["connection"], "0a1b2c3d:a");
+
+        // At a web address: added at once, even with questions answered No.
+        vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(false))));
+        let s = stores.clone();
+        vcx.update(|window, cx| open_add(&s, window, cx));
+        vcx.run_until_parked();
+        on_sheet::<AddMcpSheet>(vcx, |s, w, cx| {
+            s.name.update(cx, |i, cx| i.set_value("tide-site", w, cx));
+            s.url
+                .update(cx, |i, cx| i.set_value("http://127.0.0.1:20403/mcp", w, cx));
+            s.add(w, cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesMcpAdd>().len(), 2);
+    }
+
+    /// A Yes given after another profile of the connection came into use
+    /// sends nothing: not a catalog add, not a server added by hand, not a
+    /// removal.
+    #[gpui_kit::test]
+    fn a_yes_after_a_profile_change_sends_nothing(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        use_connection(&stores, vcx, "a");
+        shows_catalog(&stores, vcx);
+        vcx.update(|_, cx| cx.set_global(crate::shell::sheet::HeldAnswers::default()));
+        let profile = |name: &str, vcx: &mut VisualTestContext| {
+            stores
+                .hermes_admin
+                .update(vcx, |a, cx| a.adopt_connections(on_profile("a", name), cx));
+            vcx.run_until_parked();
+        };
+
+        let s = stores.clone();
+        vcx.update(|window, cx| {
+            crate::views::settings::hermes::choose(
+                &s,
+                crate::views::settings::hermes::CATALOG_MENU,
+                "tide-tables",
+                window,
+                cx,
+            )
+        });
+        vcx.run_until_parked();
+        profile("research", vcx);
+        answer_held(vcx, true);
+
+        let s = stores.clone();
+        vcx.update(|window, cx| {
+            crate::views::settings::hermes::choose(&s, "mcp", "remove:tide-tables", window, cx)
+        });
+        vcx.run_until_parked();
+        profile("default", vcx);
+        answer_held(vcx, true);
+
+        let s = stores.clone();
+        vcx.update(|window, cx| open_add(&s, window, cx));
+        vcx.run_until_parked();
+        on_sheet::<AddMcpSheet>(vcx, |s, w, cx| {
+            s.name.update(cx, |i, cx| i.set_value("tide-tables", w, cx));
+            s.by_command = true;
+            s.command.update(cx, |i, cx| i.set_value("npx", w, cx));
+            s.add(w, cx);
+        });
+        vcx.run_until_parked();
+        profile("research", vcx);
+        answer_held(vcx, true);
+
+        assert!(
+            daemon
+                .calls::<methods::HermesMcpAddFromCatalog>()
+                .is_empty()
+        );
+        assert!(daemon.calls::<methods::HermesMcpRemove>().is_empty());
+        assert!(daemon.calls::<methods::HermesMcpAdd>().is_empty());
     }
 }

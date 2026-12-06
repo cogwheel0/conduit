@@ -487,6 +487,16 @@ abstract class HermesMcpCatalogEntryDto with _$HermesMcpCatalogEntryDto {
 
     /// Signs in with OAuth once added.
     @Default(false) bool oauth,
+
+    /// Adding it runs something on the computer Hermes runs on: a command
+    /// it starts, or a setup it downloads and runs first ([hostSetup]). A
+    /// server at a web address runs nothing there.
+    @Default(false) bool runsOnHost,
+    @Default(false) bool hostSetup,
+
+    /// What runs, on one line in the catalog's own words (an argument with
+    /// a `${…}` reference shown as `…`); null when the catalog does not say.
+    String? hostCommand,
   }) = _HermesMcpCatalogEntryDto;
 
   factory HermesMcpCatalogEntryDto.fromJson(Map<String, dynamic> json) =>
