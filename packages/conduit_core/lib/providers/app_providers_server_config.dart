@@ -510,18 +510,15 @@ final socketTransportOptionsProvider = Provider<SocketTransportAvailability>((
 /// until cleanup or a durable session commit establishes a new owner.
 ///
 /// A sign-out of one account sets it and clears it inside the single hold of
-/// storage's auth lock in which it clears that account's session, before the
-/// server is told (`OptimizedStorageService.signOutSession`). So it is left
-/// set only when a process died in that hold, or a step of the clear failed.
-/// Read set, it means a crash only once storage confirms it under that lock
-/// and no sign-out of this process failed: then every saved sign-in is
-/// cleared. After this process's own failed clear, or a WebView purge that
-/// failed, it stays set: the account's leftovers read as none here, nothing
-/// else is cleared, no later sign-in or sign-out of this process clears it
-/// until what was left is finished (a sign-in's commit tries again first),
-/// and the next start finishes the clear
-/// (`OptimizedStorageService.clearAuthDataAfterCrash`). Signing out of every
-/// account (Reset) sets it before asking the servers and wipes everything.
+/// storage's auth lock in which it clears that account's session and waits
+/// for the WebView purge, before the server is told
+/// (`OptimizedStorageService.signOutSession`). The crash recovery below reads
+/// it only after taking that lock, so a refresh never sees it mid-sign-out.
+/// It is left set when a process died in that hold, or when the sign-out
+/// could not finish: then every saved sign-in is cleared (in the same hold,
+/// or by the next refresh or start), as a failed sign-out always has.
+/// Signing out of every account (Reset) sets it before asking the servers
+/// and wipes everything.
 @Riverpod(keepAlive: true)
 final class IncompleteLogoutFence extends _$IncompleteLogoutFence {
   Future<void> _writeTail = Future<void>.value();

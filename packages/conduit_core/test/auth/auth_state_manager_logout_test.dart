@@ -24,6 +24,7 @@ import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:mocktail/mocktail.dart';
@@ -77,6 +78,28 @@ void main() {
     await device.checkSignedOut('a', _tokenA);
     await device.checkKept('b', _tokenB);
     check(device.server.endedTokens).deepEquals([_tokenA]);
+    await thenRefreshAndSwitchToB(process);
+  });
+
+  test('a refresh while the sign-out holds the lock, its marker set, clears '
+      'nothing more: the marker is read again under the lock', () async {
+    await device.twoAccounts();
+    final process = await device.start();
+    final inHold = device.secure.gate('auth_token_v2');
+
+    final signingOut = process.auth.logout();
+    await inHold.reached.future;
+    check(device.markerSet).isTrue();
+    final refreshing = process.auth.refresh();
+    inHold.release.complete();
+    await device.server.asked.future;
+    device.server.answer.complete();
+    await signingOut;
+    await refreshing;
+
+    await device.checkSignedOut('a', _tokenA);
+    await device.checkKept('b', _tokenB);
+    check(device.markerSet).isFalse();
     await thenRefreshAndSwitchToB(process);
   });
 
@@ -136,12 +159,41 @@ void main() {
     await signingOut;
 
     // The switch closed the client the sign-out began with: the server is
-    // still asked, once, to end A's token.
-    check(device.server.endedTokens).deepEquals([_tokenA]);
+    // still asked, once, to end A's session, on a real client built from
+    // what was captured: to A, with A's bearer and A's proxy cookie.
+    check(device.server.requests).deepEquals([
+      (url: 'https://a.example', token: _tokenA, cookie: 'proxy_session=a'),
+    ]);
     await device.checkSignedOut('a', _tokenA);
     await device.checkKept('b', _tokenB);
     check((await process.settled()).token).equals(_tokenB);
     await thenRefreshAndSwitchToB(process);
+  });
+
+  test('a switch while a renewal is waited for, then a delete failing: every '
+      'account is signed out, the marker kept, and the server still told, '
+      'with A\'s proxy cookie', () async {
+    await device.twoAccounts();
+    final process = await device.start();
+    final renewal = device.holdNextRenewalHold();
+
+    final signingOut = process.auth.logout();
+    await renewal.reached.future;
+    await process.auth.switchToAccount('b');
+    // A's session is in its vault now; that delete fails.
+    device.secure.refusedDeleteKey = 'auth_token_server_v1:a';
+    renewal.release.complete();
+    await device.server.asked.future;
+    device.server.answer.complete();
+    await signingOut;
+
+    check(device.markerSet).isTrue();
+    check(process.current.error).isNotNull();
+    check(await device.secure.read(key: 'auth_token_v2')).isNull();
+    check(await device.secure.read(key: 'auth_token_server_v1:b')).isNull();
+    check(device.server.requests).deepEquals([
+      (url: 'https://a.example', token: _tokenA, cookie: 'proxy_session=a'),
+    ]);
   });
 
   for (final beforeClear in [true, false]) {
@@ -173,35 +225,6 @@ void main() {
       },
     );
   }
-
-  test('a merge before the clear: the session goes from the account it was '
-      'merged into, and nothing of B', () async {
-    await device.duplicateAccounts();
-    final process = await device.start();
-    final renewal = device.holdNextRenewalHold();
-
-    final signingOut = process.auth.logout();
-    await renewal.reached.future;
-    check(
-      await process.auth.mergeActiveAccountInto(
-        'a',
-        expectedSourceAccountId: 'a-new',
-        expectedToken: _tokenNew,
-      ),
-    ).isTrue();
-    renewal.release.complete();
-    await device.server.asked.future;
-    device.server.answer.complete();
-    await signingOut;
-
-    await device.checkSignedOut('a', _tokenNew);
-    await device.checkKept('b', _tokenB);
-    check(device.server.endedTokens).deepEquals([_tokenNew]);
-    await process.auth.refresh();
-    await process.auth.switchToAccount('b');
-    check((await process.settled()).token).equals(_tokenB);
-    await device.checkSignedOut('a', _tokenNew);
-  });
 
   test('a merge after the clear moves nothing: the account it would merge '
       'into keeps its own session', () async {
@@ -254,8 +277,8 @@ void main() {
     });
   }
 
-  test('one delete failing: A stays signed out here, nothing else is '
-      'cleared, and the next start finishes the clear', () async {
+  test('one delete failing: every saved sign-in is cleared at once, the '
+      'marker kept, as a sign-out that cannot finish always ended', () async {
     await device.twoAccounts();
     device.secure.refusedDeleteKey = 'auth_token_server_v1:a';
     final process = await device.start();
@@ -268,61 +291,17 @@ void main() {
     check(process.current.status).equals(AuthStatus.unauthenticated);
     check(process.current.error).isNotNull();
     check(device.markerSet).isTrue();
+    await device.checkSignedOut('a', _tokenA);
+    check(await device.secure.read(key: 'auth_token_server_v1:b')).isNull();
+    check(await device.secure.read(key: 'user_credentials_server_v1:b'))
+        .isNull();
+
+    // The next refresh finds the marker: the crash recovery clears (nothing
+    // is left) and clears it.
     await process.auth.refresh();
     check((await process.settled()).status).equals(AuthStatus.unauthenticated);
-    await process.auth.switchToAccount('b');
-    check((await process.settled()).token).equals(_tokenB);
-    check(await process.auth.switchToAccount('a')).isFalse();
-    check((await process.settled()).status).equals(AuthStatus.unauthenticated);
-    await device.checkKept('b', _tokenB);
-
-    await device.restart();
-    await device.start();
-    check(await device.secure.read(key: 'auth_token_server_v1:a')).isNull();
-    check(await device.secure.read(key: 'auth_token_server_v1:b')).isNull();
-    check(device.markerSet).isFalse();
+    check(await process.auth.switchToAccount('b')).isFalse();
   });
-
-  for (final failedFirst in [true, false]) {
-    test('two sign-outs overlapping, the first failing to clear '
-        '(${failedFirst ? 'it ends first' : 'the other ends first'}): the '
-        'marker stays, this process clears nothing else, and the next start '
-        'finishes the clear', () async {
-      await device.twoAccounts();
-      device.secure.refusedDeleteKey = 'auth_token_server_v1:a';
-      final process = await device.start();
-
-      final signingOutA = process.auth.logout();
-      await device.server.asked.future;
-      if (failedFirst) {
-        device.server.answer.complete();
-        await signingOutA;
-      }
-      await process.auth.switchToAccount('b');
-      check((await process.settled()).token).equals(_tokenB);
-      final asked = device.server.nextCall();
-      final signingOutB = process.auth.logout();
-      final answerB = await asked;
-      answerB.complete();
-      await signingOutB;
-      if (!failedFirst) {
-        device.server.answer.complete();
-        await signingOutA;
-      }
-
-      check(device.markerSet).isTrue();
-      await device.checkSignedOut('b', _tokenB);
-      await process.auth.refresh();
-      check(await process.auth.switchToAccount('a')).isFalse();
-      check((await process.settled()).status)
-          .equals(AuthStatus.unauthenticated);
-
-      await device.restart();
-      await device.start();
-      check(await device.secure.read(key: 'auth_token_server_v1:a')).isNull();
-      check(device.markerSet).isFalse();
-    });
-  }
 
   test('a crash after the clear, before the server answers: the next start '
       'finds A signed out and B as it was', () async {
@@ -409,82 +388,8 @@ void main() {
     });
   }
 
-  test('a clear that failed is not forgotten when another account signs in: '
-      'after a restart, A cannot come back', () async {
-    await device.twoAccounts();
-    // A copy of A's session left in its vault by a move cut short, and A's
-    // browser sign-in session, which the Keychain will not let go of in
-    // this process.
-    await device.secure.write(key: 'auth_token_server_v1:a', value: _tokenA);
-    device.secure.alwaysRefusedDeleteKey = 'browser_sign_in_session_v1:a';
-    final process = await device.start();
-
-    final signingOut = process.auth.logout();
-    await device.server.asked.future;
-    device.server.answer.complete();
-    await signingOut;
-    check(device.markerSet).isTrue();
-
-    // B signs in afresh.
-    await process.auth.switchToAccount('b');
-    check(
-      await process.auth.commitPrevalidatedProxySession(
-        serverConfig: _serverB,
-        token: _tokenB,
-        user: _users[_tokenB]!,
-      ),
-    ).isTrue();
-    check(process.current.token).equals(_tokenB);
-    check(
-      because: 'the marker went with A unfinished',
-      device.markerSet,
-    ).isTrue();
-
-    device.secure.alwaysRefusedDeleteKey = null;
-    await device.restart();
-    final next = await device.start();
-    check(next.current.token).not((it) => it.equals(_tokenA));
-    check(await next.auth.switchToAccount('a')).isFalse();
-    check((await next.settled()).token).not((it) => it.equals(_tokenA));
-    check(await device.secure.read(key: 'auth_token_server_v1:a')).isNull();
-  });
-
-  test(
-    'a clear that failed is finished by another account signing in once '
-    'it can be: the marker goes, and after a restart B is kept and A gone',
-    () async {
-      await device.twoAccounts();
-      await device.secure.write(key: 'auth_token_server_v1:a', value: _tokenA);
-      device.secure.alwaysRefusedDeleteKey = 'browser_sign_in_session_v1:a';
-      final process = await device.start();
-
-      final signingOut = process.auth.logout();
-      await device.server.asked.future;
-      device.server.answer.complete();
-      await signingOut;
-      check(device.markerSet).isTrue();
-
-      // The Keychain lets go; B signs in afresh, and its commit finishes A's.
-      device.secure.alwaysRefusedDeleteKey = null;
-      await process.auth.switchToAccount('b');
-      check(
-        await process.auth.commitPrevalidatedProxySession(
-          serverConfig: _serverB,
-          token: _tokenB,
-          user: _users[_tokenB]!,
-        ),
-      ).isTrue();
-      check(device.markerSet).isFalse();
-
-      await device.restart();
-      final next = await device.start();
-      check(next.current.token).equals(_tokenB);
-      await device.checkSignedOut('a', _tokenA);
-    },
-  );
-
-  test('a WebView purge that fails keeps the marker: the next start purges '
-      'the WebView before anything, and clears', () async {
+  test('a WebView purge that fails: every saved sign-in is cleared at once, '
+      'the marker kept, and the next start purges the WebView', () async {
     await device.twoAccounts();
     device.webView.purgeSucceeds = false;
     final process = await device.start();
@@ -497,82 +402,38 @@ void main() {
     check(process.current.error).isNotNull();
     check(device.markerSet).isTrue();
     await device.checkSignedOut('a', _tokenA);
+    check(await device.secure.read(key: 'auth_token_server_v1:b')).isNull();
 
     device.webView.purgeSucceeds = true;
     await device.restart();
     final next = await device.start();
     check(device.webView.pendingPurgesFinished).equals(1);
     check(next.current.status).equals(AuthStatus.unauthenticated);
-    // Cleared as after a crash: every saved sign-in, B's too.
-    check(await device.secure.read(key: 'auth_token_server_v1:b')).isNull();
   });
 
-  test('a purge that fails, then another sign-out whose purge succeeds: a '
-      'refresh then keeps every other account signed in', () async {
+  test('the process ends inside the sign-out\'s hold, its marker set: the '
+      'next start clears every saved sign-in and purges, as a crash in the '
+      'clear always did', () async {
     await device.twoAccounts();
-    device.webView.purgeSucceeds = false;
+    device.webView.holdPurges = Completer<void>();
     final process = await device.start();
 
-    final first = process.auth.logout();
-    await device.server.asked.future;
-    device.server.answer.complete();
-    await first;
+    // Inside the hold, the marker set; the process ends here (nothing more
+    // of it runs), before the purge, started as the sign-out began, answers.
+    final inHold = device.secure.gate('auth_token_v2');
+    unawaited(process.auth.logout());
+    await inHold.reached.future;
     check(device.markerSet).isTrue();
+    check(device.server.endedTokens).isEmpty();
 
-    // A, signed out, is signed out of again; this time the purge succeeds.
-    device.webView.purgeSucceeds = true;
-    final asked = device.server.nextCall();
-    final second = process.auth.logout();
-    (await asked).complete();
-    await second;
-    await process.auth.refresh();
-    await process.settled();
-
-    await device.checkKept('b', _tokenB);
-    await process.auth.switchToAccount('b');
-    check((await process.settled()).token).equals(_tokenB);
+    device.webView.holdPurges = null;
+    await device.restart();
+    final next = await device.start();
+    check(device.webView.pendingPurgesFinished).equals(1);
+    check(next.current.status).equals(AuthStatus.unauthenticated);
+    check(await device.secure.read(key: 'auth_token_v2')).isNull();
+    check(await device.secure.read(key: 'auth_token_server_v1:b')).isNull();
   });
-
-  for (final lets in [false, true]) {
-    test('the account signing in again keeps nothing its failed clear left '
-        '(${lets ? 'the Keychain lets go' : 'still refused'})', () async {
-      await device.twoAccounts();
-      // A stale copy of A's saved password in its vault, which the Keychain
-      // will not let go of.
-      await device.secure.write(
-        key: 'user_credentials_server_v1:a',
-        value: await device.secure.read(key: 'user_credentials_v2'),
-      );
-      device.secure.alwaysRefusedDeleteKey = 'user_credentials_server_v1:a';
-      final process = await device.start();
-
-      final signingOut = process.auth.logout();
-      await device.server.asked.future;
-      device.server.answer.complete();
-      await signingOut;
-      check(device.markerSet).isTrue();
-
-      // A signs in again, with no password saved this time.
-      if (lets) device.secure.alwaysRefusedDeleteKey = null;
-      check(
-        await process.auth.commitPrevalidatedProxySession(
-          serverConfig: _serverA,
-          token: _tokenNew,
-          user: _users[_tokenNew]!,
-        ),
-      ).isTrue();
-      check(
-        because: 'the leftover still stands',
-        device.markerSet,
-      ).equals(!lets);
-
-      device.secure.alwaysRefusedDeleteKey = null;
-      await device.restart();
-      await device.start();
-      check(await device.secure.read(key: 'user_credentials_server_v1:a'))
-          .isNull();
-    });
-  }
 
   test('a hold of renewals that fails still lets the clear run', () async {
     await device.twoAccounts();
@@ -635,7 +496,13 @@ const _users = {
   ),
 };
 
-const _serverA = ServerConfig(id: 'a', name: 'A', url: 'https://a.example');
+const _serverA = ServerConfig(
+  id: 'a',
+  name: 'A',
+  url: 'https://a.example',
+  // A's proxy session, sent with every request to A.
+  customHeaders: {'Cookie': 'proxy_session=a'},
+);
 const _serverB = ServerConfig(id: 'b', name: 'B', url: 'https://b.example');
 const _serverC = ServerConfig(id: 'c', name: 'C', url: 'https://c.example');
 // A second account on A's server, signed in to as A's user again.
@@ -752,10 +619,33 @@ final class _Device {
           ref.onDispose(api.dispose);
           return api;
         }),
-        savedCredentialAuthApiFactoryProvider.overrideWithValue(
-          ({required serverConfig, required workerManager}) =>
-              _Api(serverConfig, workerManager, server),
-        ),
+        // As the production client: real, its proxy cookie kept off while
+        // the incomplete-sign-out marker is set.
+        savedCredentialAuthApiFactoryProvider.overrideWithValue(({
+          required serverConfig,
+          required workerManager,
+        }) {
+          final api = ApiService(
+            serverConfig: serverConfig,
+            workerManager: workerManager,
+            shouldSuppressCookieCustomHeader: () => markerSet,
+          );
+          api.dio.httpClientAdapter = _ServerTransport(server);
+          return api;
+        }),
+        // The real client, interceptor and all, with only its transport
+        // answered by the server.
+        signOutRequestApiFactoryProvider.overrideWithValue(({
+          required serverConfig,
+          required workerManager,
+        }) {
+          final api = ApiService(
+            serverConfig: serverConfig,
+            workerManager: workerManager,
+          );
+          api.dio.httpClientAdapter = _ServerTransport(server);
+          return api;
+        }),
         browserSignInServiceProvider.overrideWith(
           (ref) => _Renewals(ref.watch(browserAuthPortProvider), this),
         ),
@@ -884,14 +774,22 @@ final class _Server {
   final asked = Completer<void>();
   final answer = Completer<void>();
   final endedTokens = <String?>[];
+
+  /// Each sign-out request: where it went, its bearer, and its Cookie.
+  final requests = <({String url, String? token, String? cookie})>[];
   Object? failure;
   Completer<Completer<void>>? _next;
 
   /// The answer of the next sign-out call after the first, once asked.
   Future<Completer<void>> nextCall() => (_next = Completer()).future;
 
-  Future<void> signOut(String? token) async {
+  Future<void> signOut(
+    String? token, {
+    required String url,
+    String? cookie,
+  }) async {
     endedTokens.add(token);
+    requests.add((url: url, token: token, cookie: cookie));
     final Completer<void> held;
     if (!asked.isCompleted) {
       asked.complete();
@@ -941,7 +839,11 @@ final class _Api extends ApiService {
   @override
   Future<void> logout({ApiAuthSnapshot? authSnapshot}) async {
     if (_closed) throw StateError('closed before the request was sent');
-    return _server.signOut(authToken);
+    return _server.signOut(
+      authToken,
+      url: serverConfig.url,
+      cookie: serverConfig.customHeaders['Cookie'],
+    );
   }
 }
 
@@ -964,6 +866,8 @@ final class _Storage extends OptimizedStorageService {
     required bool Function() newerSessionCommitted,
     required Future<bool> Function() markIncomplete,
     required Future<bool> Function() retireMarker,
+    String? serverId,
+    Future<bool>? webViewPurge,
     bool byIdIfNotFound = true,
   }) {
     if (_device.signOutThrows) {
@@ -976,6 +880,8 @@ final class _Storage extends OptimizedStorageService {
       newerSessionCommitted: newerSessionCommitted,
       markIncomplete: markIncomplete,
       retireMarker: retireMarker,
+      serverId: serverId,
+      webViewPurge: webViewPurge,
       byIdIfNotFound: byIdIfNotFound,
     );
   }
@@ -987,11 +893,21 @@ final class _Renewals extends BrowserSignInService {
 
   final _Device _device;
 
+  final _held = <String, Future<void>>{};
+
+  // As the real service: a hold waits for the holds of the same accounts
+  // taken before it to be let go.
   @override
   Future<void Function()> holdRenewalsOf(Iterable<String> accountIds) async {
     if (_device.renewalHoldFails) {
       _device.renewalHoldFails = false;
       throw StateError('renewals could not be held');
+    }
+    final ids = accountIds.toSet();
+    final before = [for (final id in ids) ?_held[id]];
+    final released = Completer<void>();
+    for (final id in ids) {
+      _held[id] = released.future;
     }
     final gate = _device._renewalGate;
     _device._renewalGate = null;
@@ -999,8 +915,43 @@ final class _Renewals extends BrowserSignInService {
       gate.reached.complete();
       await gate.release.future;
     }
-    return () {};
+    await Future.wait(before);
+    return () {
+      if (!released.isCompleted) released.complete();
+    };
   }
+}
+
+/// The transport of a real client, answered by [_Server]: what the
+/// interceptor let through, as sent.
+final class _ServerTransport implements HttpClientAdapter {
+  _ServerTransport(this._server);
+
+  final _Server _server;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final bearer = options.headers['Authorization'] as String?;
+    await _server.signOut(
+      bearer?.replaceFirst('Bearer ', ''),
+      url: options.uri.origin,
+      cookie: options.headers['Cookie'] as String?,
+    );
+    return ResponseBody.fromString(
+      '{}',
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
 
 /// The secure store, with one read that can be held and one delete that is
@@ -1047,11 +998,22 @@ final class _WebView implements CookieJarPort {
   var purgeSucceeds = true;
   var pendingPurgesFinished = 0;
 
+  /// While set, a full purge does not answer until it completes.
+  Completer<void>? holdPurges;
+
+  /// Completes when a full purge is asked for.
+  final purgeAsked = Completer<void>();
+
   @override
   bool get isSupported => true;
 
   @override
-  Future<bool> clearAll() async => purgeSucceeds;
+  Future<bool> clearAll() async {
+    if (!purgeAsked.isCompleted) purgeAsked.complete();
+    final hold = holdPurges;
+    if (hold != null) await hold.future;
+    return purgeSucceeds;
+  }
 
   @override
   Future<bool> completePendingClear() async {
