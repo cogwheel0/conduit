@@ -58,9 +58,11 @@ final class ChatSearchAnswer {
     this.localOnly = false,
   });
 
-  /// The server's hits in its order, its archived ones after its others,
-  /// then the on-device chats it cannot see; offline, this device's hits
-  /// by relevance. Archived chats are among them, marked archived.
+  /// Online, the account's chats made here that its server does not have
+  /// yet, then the server's hits in its order (its archived ones after its
+  /// others), then the on-device chats it cannot see; offline, this
+  /// device's hits by relevance. Archived chats are among them, marked
+  /// archived.
   final List<FoundChat> chats;
 
   /// The account's server was not asked, or did not answer: its chats come
@@ -122,7 +124,8 @@ Future<ChatSearchAnswer> searchChats(
   }
 
   // Beside the server's search: the on-device chats it cannot see, and
-  // this device's copy of the account's chats for the matching text. The
+  // this device's copy of the account's chats, for the matching text and
+  // for the chats made here that the server does not have yet. The
   // on-device search has a budget of its own, so cached account chats
   // cannot crowd it out.
   final onDevice = _safely(
@@ -151,11 +154,22 @@ Future<ChatSearchAnswer> searchChats(
     );
   }
 
+  final stored = await copy;
   final snippets = <String, String?>{
-    for (final located in await copy) located.hit.chatId: located.hit.snippet,
+    for (final located in stored) located.hit.chatId: located.hit.snippet,
   };
   final seen = <String>{};
   final chats = <FoundChat>[
+    // An Open WebUI chat made here keeps its `local:` id until its create
+    // reaches the server, which cannot find it before then: the newest
+    // chats, first. Any other stored match the server left out was deleted
+    // or changed there since the last pull, and stays out.
+    for (final located in stored)
+      if (located.storage == ChatStorageKind.openWebUi &&
+          located.hit.chatId.startsWith('local:'))
+        if (_found(located) case final found
+            when seen.add(conversationScopedId(found.conversation)))
+          found,
     for (final conversation in served)
       if (seen.add(conversationScopedId(conversation)))
         FoundChat(

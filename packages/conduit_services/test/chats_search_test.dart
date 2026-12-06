@@ -2,6 +2,7 @@
 library;
 
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -143,6 +144,17 @@ void main() {
       updatedAt: DateTime.utc(2026, 11, 2),
       pinned: true,
     );
+    // Made here, its create still queued: listed as the core lists a chat
+    // of the account's store.
+    final queued = withChatStorageProvenance(
+      Conversation(
+        id: 'local:queued',
+        title: 'Sketches',
+        createdAt: DateTime.utc(2026, 11, 3),
+        updatedAt: DateTime.utc(2026, 11, 3),
+      ),
+      ChatStorageKind.openWebUi,
+    );
     final container = ProviderContainer(
       overrides: [
         reviewerModeProvider.overrideWithValue(false),
@@ -154,27 +166,39 @@ void main() {
         directLocalDatabaseProvider.overrideWithValue(deviceDb),
         apiServiceProvider.overrideWithValue(_SearchApi(server)),
         syncEngineProvider.overrideWith(_Engine.new),
-        conversationsProvider.overrideWith(() => _Conversations([listed])),
+        conversationsProvider.overrideWith(
+          () => _Conversations([queued, listed]),
+        ),
         currentUserProvider2.overrideWithValue(null),
       ],
     );
     addTearDown(container.dispose);
+    final repository = container.read(chatDatabaseRepositoryProvider);
+    await repository.persistNewDirectChat(
+      repository.openWebUiLocation!,
+      _rows('local:queued', 'a harbour sketch'),
+      openWebUiContentHash: 'hash',
+    );
     await container.read(conversationsProvider.future);
 
     final found = await ChatsService(container)
         .search(const ChatSearchQuery(query: 'harbour'));
 
     expect(found.hits.map((hit) => hit.chatId), [
+      'local:queued',
       'chat-listed',
       'chat-older',
       'direct-local:trip',
     ]);
-    final hit = found.hits.first;
+    // Not on the server yet, and listed: its summary and the list's title.
+    expect(found.hits.first.summary?.id, 'local:queued');
+    expect(found.hits.first.title, 'Sketches');
+    final hit = found.hits[1];
     expect(hit.summary?.pinned, isTrue);
     // This device's index gives the matching text of a chat it holds.
     expect(hit.snippet, contains('\u2068harbour\u2069'));
     // Not in the list: no summary to read a menu from.
-    expect(found.hits[1].summary, isNull);
+    expect(found.hits[2].summary, isNull);
     expect(found.hits.last.summary, isNull);
   });
 }

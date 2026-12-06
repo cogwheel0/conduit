@@ -176,6 +176,49 @@ void main() {
     check(answer.chats[1].snippet).isNull();
   });
 
+  test('online, a chat made here whose upload is still queued is found once, '
+      'with its matching text, before the server\'s hits', () async {
+    final repository = ChatDatabaseRepository(
+      openWebUiDatabase: accountDb,
+      directLocalDatabase: deviceDb,
+    );
+    // Made here, its createChat still in the outbox: the server cannot
+    // know it.
+    await repository.persistNewDirectChat(
+      repository.openWebUiLocation!,
+      _rows('local:queued', 'a harbour sketch'),
+      openWebUiContentHash: 'hash',
+    );
+
+    final answer = await searchChats(
+      ChatSearchSources(repository: repository, openWebUi: api),
+      'harbour',
+    );
+
+    check(_ids(answer)).deepEquals([
+      'local:queued',
+      'chat-pulled',
+      'chat-older',
+      'direct-local:trip',
+    ]);
+    check(chatStorageKindOf(answer.chats.first.conversation))
+        .equals(ChatStorageKind.openWebUi);
+    check(answer.chats.first.snippet)
+        .isNotNull()
+        .contains('\u2068harbour\u2069');
+  });
+
+  test('online, a chat this device still holds but the server no longer '
+      'returns (deleted there) is left out', () async {
+    await accountDb.chatsDao.upsertServerChat(
+      rows: _rows('chat-gone', 'the harbour wall'),
+    );
+
+    final answer = await searchChats(openWebUi(), 'harbour');
+
+    check(_ids(answer)).not((it) => it.contains('chat-gone'));
+  });
+
   test('online, an archived chat that matches is found and marked '
       'archived', () async {
     server.seedChat(
