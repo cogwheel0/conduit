@@ -1073,6 +1073,31 @@ abstract final class ConduitMethods {
   /// Adds a person.
   static const String adminUsersAdd = 'admin.users.add';
 
+  /// Every group on the server.
+  static const String adminGroupsList = 'admin.groups.list';
+
+  /// One group.
+  static const String adminGroupsGet = 'admin.groups.get';
+
+  /// Makes a group (it uses the default permissions).
+  static const String adminGroupsCreate = 'admin.groups.create';
+
+  /// Changes a group's name, description, parent or sharing, never its
+  /// permissions; refused with nothing sent if it changed since editing began.
+  static const String adminGroupsUpdate = 'admin.groups.update';
+
+  /// Deletes a group.
+  static const String adminGroupsDelete = 'admin.groups.delete';
+
+  /// One page of a group's members.
+  static const String adminGroupsMembers = 'admin.groups.members';
+
+  /// Adds people to a group directly.
+  static const String adminGroupsAddMembers = 'admin.groups.addMembers';
+
+  /// Removes direct members from a group.
+  static const String adminGroupsRemoveMembers = 'admin.groups.removeMembers';
+
   // automations.* -- the account's Open WebUI scheduled tasks (core's
   // Automations), behind Settings' Advanced as on the phone.
   static const String automationsPrefix = 'automations.';

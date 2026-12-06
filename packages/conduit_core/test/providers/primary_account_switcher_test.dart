@@ -3,10 +3,14 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
+import 'package:conduit_core/features/navigation/providers/sidebar_availability_provider.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -18,7 +22,6 @@ import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
-import 'package:conduit_core/providers/storage_providers.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:hive_ce/hive.dart';
@@ -73,6 +76,18 @@ final class _Storage extends OptimizedStorageService {
     }
     return super.getServerConfigsStrict();
   }
+}
+
+/// The Hermes connection, off until a test sets one up.
+final class _Hermes extends HermesConfigController {
+  @override
+  HermesConfig build() => const HermesConfig();
+
+  void setUp() => state = const HermesConfig(
+    enabled: true,
+    baseUrl: 'https://hermes.example.com/v1',
+    apiKey: 'test-key',
+  );
 }
 
 final class _Accounts extends OpenWebUiAccountsController {
@@ -153,6 +168,7 @@ void main() {
         ),
         accountChangeReplyGuardProvider.overrideWithValue(() => replying),
         accountChangeStopRepliesProvider.overrideWithValue(() {}),
+        hermesConfigProvider.overrideWith(_Hermes.new),
       ],
     );
     await container.read(authStateManagerProvider.future);
@@ -186,6 +202,43 @@ void main() {
       PrimaryAccountRef(PrimaryAccountKind.libreChat, libreChatAccount.id),
     );
     check(PrimarySwitchIntent.read()).isNull();
+  });
+
+  group('beside a Hermes agent', () {
+    setUp(
+      () => (container.read(hermesConfigProvider.notifier) as _Hermes).setUp(),
+    );
+
+    List<SidebarTabId> tabs() =>
+        visibleSidebarTabs(container.read(sidebarTabAvailabilityProvider));
+
+    /// Puts LibreChat in charge, reading the servers again after the park
+    /// as the real one does.
+    Future<void> useLibreChat() async {
+      await switcher().useLibreChat(libreChatAccount.id);
+      container.invalidate(activeServerProvider);
+    }
+
+    test('LibreChat in charge keeps its Chats tab', () async {
+      await useLibreChat();
+      // Open WebUI is parked: no Open WebUI account is active.
+      check(await container.read(activeServerProvider.future)).isNull();
+      check(container.read(hermesOnlyModeProvider)).isFalse();
+      check(tabs()).deepEquals([SidebarTabId.chats, SidebarTabId.hermes]);
+    });
+
+    test(
+      'Hermes chosen while LibreChat waits has the sidebar to itself',
+      () async {
+        await useLibreChat();
+        await container
+            .read(preferredBackendProvider.notifier)
+            .set(PreferredBackend.hermes);
+        check(await container.read(activeServerProvider.future)).isNull();
+        check(container.read(hermesOnlyModeProvider)).isTrue();
+        check(tabs()).deepEquals([SidebarTabId.hermes]);
+      },
+    );
   });
 
   test('back to Open WebUI takes its session up again', () async {

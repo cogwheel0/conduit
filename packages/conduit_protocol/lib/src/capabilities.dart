@@ -45,6 +45,11 @@ abstract class Capabilities with _$Capabilities {
     /// Panel (`admin.*`) is offered.
     @Default(false) bool adminPanel,
 
+    /// The Admin Panel offers groups (`admin.groups.*`): not on a server
+    /// known to be older than Open WebUI 0.12, which has no group hierarchy
+    /// and no members route.
+    @Default(false) bool adminGroups,
+
     /// Hermes is the only backend: its sessions take the chats' place, and
     /// Open WebUI's own sections are hidden.
     @Default(false) bool hermesOnly,

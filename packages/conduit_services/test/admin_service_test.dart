@@ -60,8 +60,10 @@ void main() {
   late ProviderContainer container;
   late AdminService admin;
   late _Records records;
+  var groupsOffered = true;
 
   setUp(() {
+    groupsOffered = true;
     records = _Records();
     DebugLogger.sink = records;
     addTearDown(() => DebugLogger.sink = const NullLogSink());
@@ -83,6 +85,9 @@ void main() {
         openWebUiAccountAvailableProvider.overrideWith((ref) => true),
         openWebUiAuthSessionEpochProvider.overrideWith((ref) => epoch),
         currentUserProvider2.overrideWith((ref) => user),
+        openWebUiAdminGroupsOfferedProvider.overrideWith(
+          (ref) => groupsOffered,
+        ),
       ],
     );
     addTearDown(container.dispose);
@@ -551,6 +556,379 @@ void main() {
     check(owui.bodies.single).equals('{"password":" harbour lantern "}');
   });
 
+  // An invented group stored with a permission key this app doesn't know.
+  Map<String, Object?> group(
+    String id, {
+    int updatedAt = 100,
+    Object share = 'members',
+  }) => {
+    'id': id,
+    'name': 'Night Shift',
+    'description': 'Overnight crew',
+    'parent_group_id': 'g-harbour',
+    'data': {
+      'config': {
+        'share': share,
+        'default_models': ['model-lark'],
+      },
+      'badge': 'harbour',
+    },
+    'permissions': {
+      'chat': {'temporary_enforced': true},
+      'features': {'some_future_switch': true},
+    },
+    'member_count': 2,
+    'updated_at': updatedAt,
+  };
+
+  test('a group edit reads the group first, sends only what changed with '
+      'the name and description as just read, never permissions, and is '
+      'refused with nothing sent if the group changed since', () async {
+    owui.answer('GET', '/api/v1/groups/id/g-night', 200, group('g-night'));
+    owui.answer('POST', '/api/v1/groups/id/g-night/update', 200, true);
+    // The server's group after the write, as the result must show it.
+    owui.answerAfter(
+      'POST /api/v1/groups/id/g-night/update',
+      'GET',
+      '/api/v1/groups/id/g-night',
+      200,
+      group('g-night', share: false),
+    );
+    owui.bodies.clear();
+    final made = await admin.updateGroup(
+      const AdminGroupEdit(
+        accountId: _account,
+        groupId: 'g-night',
+        seenUpdatedAt: 100,
+        share: AdminGroupShare.noOne,
+      ),
+    );
+    check(made.outcome).equals(AdminChangeOutcome.made);
+    check(made.detail?.group?.share).equals(AdminGroupShare.noOne);
+    final sent = jsonDecode(owui.bodies.single) as Map<String, Object?>;
+    // The group's other data goes back as read (Open WebUI 0.11 writes the
+    // column whole).
+    check(sent).deepEquals({
+      'name': 'Night Shift',
+      'description': 'Overnight crew',
+      'data': {
+        'config': {'share': false, 'default_models': <String>['model-lark']},
+        'badge': 'harbour',
+      },
+    });
+    check(sent.containsKey('permissions')).isFalse();
+    check(sent.containsKey('parent_group_id')).isFalse();
+    // Moved to the top level: the parent is sent, as null.
+    owui.bodies.clear();
+    await admin.updateGroup(
+      const AdminGroupEdit(
+        accountId: _account,
+        groupId: 'g-night',
+        seenUpdatedAt: 100,
+        move: true,
+      ),
+    );
+    final moved = jsonDecode(owui.bodies.single) as Map<String, Object?>;
+    check(moved.containsKey('parent_group_id')).isTrue();
+    check(moved['parent_group_id']).isNull();
+    // Changed elsewhere since editing began: refused, nothing sent.
+    owui.answer(
+      'GET',
+      '/api/v1/groups/id/g-night',
+      200,
+      group('g-night', updatedAt: 101),
+    );
+    owui.asked.clear();
+    final stale = await admin.updateGroup(
+      const AdminGroupEdit(
+        accountId: _account,
+        groupId: 'g-night',
+        seenUpdatedAt: 100,
+        name: 'Night Crew',
+      ),
+    );
+    check(stale.outcome).equals(AdminChangeOutcome.refused);
+    check(stale.refusal).equals(AdminRefusal.changedElsewhere);
+    check(owui.asked.where((r) => r.startsWith('POST'))).isEmpty();
+    // The group couldn't be read before saving: refused as nothing sent,
+    // never as the server refusing it.
+    owui.lose('GET', '/api/v1/groups/id/g-night');
+    owui.asked.clear();
+    final unread = await admin.updateGroup(
+      const AdminGroupEdit(
+        accountId: _account,
+        groupId: 'g-night',
+        seenUpdatedAt: 100,
+        name: 'Night Crew',
+      ),
+    );
+    check(unread.outcome).equals(AdminChangeOutcome.refused);
+    check(unread.refusal).equals(AdminRefusal.notSent);
+    check(unread.detail?.failure).equals(AdminReadFailure.unreachable);
+    check(owui.asked.where((r) => r.startsWith('POST'))).isEmpty();
+  });
+
+  test('a members page past the last, after members left, comes back as '
+      'the last page there is', () async {
+    const path = '/api/v1/groups/id/g-night/members';
+    Map<String, Object?> members(int count) => {
+      'items': [
+        for (var i = 0; i < count; i++)
+          {
+            'id': 'u-$i',
+            'name': 'Crew $i',
+            'email': 'crew$i@example.test',
+            'role': 'user',
+            'membership_type': 'direct',
+            'via_group_ids': <String>[],
+          },
+      ],
+      'total': 30,
+      'counts': {'direct': 30, 'inherited': 0},
+    };
+    owui.answerAt(path, 2, 200, members(0));
+    owui.answerAt(path, 1, 200, members(30));
+    final page = await admin.groupMembers(
+      const AdminGroupMembersQuery(
+        accountId: _account,
+        groupId: 'g-night',
+        page: 2,
+      ),
+    );
+    check(page.page).equals(1);
+    check(page.items).length.equals(30);
+    // Nobody left at all: page 1, never an empty page 2.
+    owui.answerAt(path, 2, 200, {
+      'items': <Object>[],
+      'total': 0,
+      'counts': {'direct': 0, 'inherited': 0},
+    });
+    final none = await admin.groupMembers(
+      const AdminGroupMembersQuery(
+        accountId: _account,
+        groupId: 'g-night',
+        page: 2,
+      ),
+    );
+    check(none.page).equals(1);
+    check(none.total).equals(0);
+  });
+
+  test('a group call that waited behind another change is refused with '
+      'nothing sent if the server became known to be older than 0.12 '
+      'meanwhile', () async {
+    owui.answer('GET', '/api/v1/groups/id/g-night', 200, group('g-night'));
+    owui.answer('GET', '/api/v1/groups/id/g-night/export', 200, {
+      'id': 'g-night',
+      'user_ids': ['u-wren'],
+    });
+    final held = owui.hold(
+      'POST',
+      '/api/v1/groups/id/g-night/users/add',
+      200,
+      true,
+    );
+    final first = admin.addGroupMembers(
+      const AdminGroupMemberChange(
+        accountId: _account,
+        groupId: 'g-night',
+        userIds: ['u-wren'],
+      ),
+    );
+    await held.arrived;
+    // Each outcome is caught as it comes (an error before anyone listens
+    // would be unhandled).
+    Future<Object?> outcome(Future<Object?> call) =>
+        call.then<Object?>((_) => null, onError: (Object e) => e);
+    final second = outcome(
+      admin.removeGroupMembers(
+        const AdminGroupMemberChange(
+          accountId: _account,
+          groupId: 'g-night',
+          userIds: ['u-wren'],
+        ),
+      ),
+    );
+    final read = outcome(
+      admin.groupMembers(
+        const AdminGroupMembersQuery(accountId: _account, groupId: 'g-night'),
+      ),
+    );
+    // The server's version becomes known while they wait.
+    groupsOffered = false;
+    container.invalidate(openWebUiAdminGroupsOfferedProvider);
+    held.release();
+    await first;
+    owui.asked.clear();
+    for (final call in <Future<Object?>>[second, read]) {
+      final error = await call;
+      check(error).isA<RpcError>().has((e) => e.code, 'code').equals(
+        ConduitErrorCodes.unsupported,
+      );
+    }
+    check(owui.asked).isEmpty();
+  });
+
+  test('an admin demoted while an add is checked: the add stays made, and '
+      'the demotion is learned and said', () async {
+    owui.answer('POST', '/api/v1/groups/id/g-new/users/add', 200, true);
+    owui.answer('GET', '/api/v1/groups/id/g-new', 200, group('g-new'));
+    owui.answer('GET', '/api/v1/groups/id/g-new/export', 401, {
+      'detail': 'not permitted',
+    });
+    owui.answer('GET', '/api/v1/auths/', 200, {'id': 'u-avery', 'role': 'user'});
+    final added = await admin.addGroupMembers(
+      const AdminGroupMemberChange(
+        accountId: _account,
+        groupId: 'g-new',
+        userIds: ['u-wren'],
+      ),
+    );
+    check(added.outcome).equals(AdminChangeOutcome.made);
+    check(added.notAdmin).isTrue();
+    check(container.read(openWebUiAdminPanelOfferedProvider)).isFalse();
+  });
+
+  test('on a server known to be older than 0.12 every group call is refused '
+      'as unsupported with nothing sent; a non-admin is still told so', () async {
+    groupsOffered = false;
+    container.invalidate(openWebUiAdminGroupsOfferedProvider);
+    owui.asked.clear();
+    for (final call in <Future<Object?> Function()>[
+      () => admin.listGroups(const AdminGroupListQuery(accountId: _account)),
+      () => admin.getGroup(
+        const AdminGroupKey(accountId: _account, groupId: 'g-night'),
+      ),
+      () => admin.groupMembers(
+        const AdminGroupMembersQuery(accountId: _account, groupId: 'g-night'),
+      ),
+      () => admin.createGroup(
+        const AdminGroupNew(accountId: _account, name: 'Night Shift'),
+      ),
+      () => admin.updateGroup(
+        const AdminGroupEdit(
+          accountId: _account,
+          groupId: 'g-night',
+          seenUpdatedAt: 100,
+          name: 'Night Crew',
+        ),
+      ),
+      () => admin.deleteGroup(
+        const AdminGroupKey(accountId: _account, groupId: 'g-night'),
+      ),
+      () => admin.addGroupMembers(
+        const AdminGroupMemberChange(
+          accountId: _account,
+          groupId: 'g-night',
+          userIds: ['u-wren'],
+        ),
+      ),
+      () => admin.removeGroupMembers(
+        const AdminGroupMemberChange(
+          accountId: _account,
+          groupId: 'g-night',
+          userIds: ['u-wren'],
+        ),
+      ),
+    ]) {
+      await check(call()).throws<RpcError>(
+        (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.unsupported),
+      );
+    }
+    check(owui.asked).isEmpty();
+    // Not an admin: told that, not that the server is too old.
+    user = const User(
+      id: 'u-avery',
+      username: 'avery',
+      email: 'avery@example.test',
+      role: 'user',
+    );
+    container.invalidate(currentUserProvider2);
+    final list = await admin.listGroups(
+      const AdminGroupListQuery(accountId: _account),
+    );
+    check(list.failure).equals(AdminReadFailure.notAdmin);
+  });
+
+  test('a group made, deleted, and given members: each read back, and an '
+      'add names the people the server dropped', () async {
+    owui.answer('POST', '/api/v1/groups/create', 200, group('g-new'));
+    owui.answer('GET', '/api/v1/groups/id/g-new', 200, group('g-new'));
+    final created = await admin.createGroup(
+      const AdminGroupNew(accountId: _account, name: 'Night Shift'),
+    );
+    check(created.outcome).equals(AdminChangeOutcome.made);
+    check(created.groupId).equals('g-new');
+    check(created.detail?.group?.id).equals('g-new');
+    owui.answer('POST', '/api/v1/groups/id/g-new/users/add', 200, true);
+    owui.answer('GET', '/api/v1/groups/id/g-new/export', 200, {
+      'id': 'g-new',
+      'user_ids': ['u-wren'],
+    });
+    final added = await admin.addGroupMembers(
+      const AdminGroupMemberChange(
+        accountId: _account,
+        groupId: 'g-new',
+        userIds: ['u-wren', 'u-nobody'],
+      ),
+    );
+    check(added.outcome).equals(AdminChangeOutcome.made);
+    check(added.droppedUserIds).deepEquals(['u-nobody']);
+    check(added.membersUnchecked).isFalse();
+    // Who is in couldn't be read after the add: made, and said unchecked
+    // rather than all added.
+    owui.lose('GET', '/api/v1/groups/id/g-new/export');
+    final unread = await admin.addGroupMembers(
+      const AdminGroupMemberChange(
+        accountId: _account,
+        groupId: 'g-new',
+        userIds: ['u-wren', 'u-nobody'],
+      ),
+    );
+    check(unread.outcome).equals(AdminChangeOutcome.made);
+    check(unread.membersUnchecked).isTrue();
+    check(unread.droppedUserIds).isEmpty();
+    owui.answer('DELETE', '/api/v1/groups/id/g-new/delete', 200, true);
+    owui.answer('GET', '/api/v1/groups/id/g-new', 404, {
+      'detail': "We could not find what you're looking for :/",
+    });
+    final deleted = await admin.deleteGroup(
+      const AdminGroupKey(accountId: _account, groupId: 'g-new'),
+    );
+    check(deleted.outcome).equals(AdminChangeOutcome.made);
+    check(deleted.detail?.failure).equals(AdminReadFailure.notFound);
+    // Another account's group changes are refused with nothing sent.
+    owui.asked.clear();
+    for (final call in <Future<Object?> Function()>[
+      () => admin.listGroups(
+        const AdminGroupListQuery(accountId: 'account-riley'),
+      ),
+      () => admin.createGroup(
+        const AdminGroupNew(accountId: 'account-riley', name: 'x'),
+      ),
+      () => admin.updateGroup(
+        const AdminGroupEdit(
+          accountId: 'account-riley',
+          groupId: 'g-new',
+          seenUpdatedAt: 1,
+        ),
+      ),
+      () => admin.deleteGroup(
+        const AdminGroupKey(accountId: 'account-riley', groupId: 'g-new'),
+      ),
+      () => admin.addGroupMembers(
+        const AdminGroupMemberChange(
+          accountId: 'account-riley',
+          groupId: 'g-new',
+          userIds: ['u-wren'],
+        ),
+      ),
+    ]) {
+      await expired(call());
+    }
+    check(owui.asked).isEmpty();
+  });
+
   test('a person is added once, one change at a time; only the new id comes '
       'back, and a refusal says why', () async {
     const person = AdminUserNew(
@@ -798,6 +1176,7 @@ final class _Owui implements HttpClientAdapter {
   final _answers = <String, (int, Object)>{};
   final _lost = <String>{};
   final _held = <String, _Held>{};
+  final _after = <String, (String, int, Object)>{};
   final asked = <String>[];
   final queries = <Map<String, String>>[];
   final bodies = <String>[];
@@ -811,6 +1190,19 @@ final class _Owui implements HttpClientAdapter {
       _answers['GET /api/v1/users/ $page'] = (status, body);
 
   void lose(String method, String path) => _lost.add('$method $path');
+
+  /// From the request [after] (method and path) on, [method] [path]
+  /// answers this instead.
+  void answerAfter(
+    String after,
+    String method,
+    String path,
+    int status,
+    Object body,
+  ) => _after[after] = ('$method $path', status, body);
+
+  void answerAt(String path, int page, int status, Object body) =>
+      _answers['GET $path $page'] = (status, body);
 
   _Held hold(String method, String path, int status, Object body) {
     answer(method, path, status, body);
@@ -846,6 +1238,9 @@ final class _Owui implements HttpClientAdapter {
         _answers['$key ${options.uri.queryParameters['page']}'] ??
         _answers[key] ??
         (404, {'detail': 'Not Found'});
+    if (_after.remove(key) case (final next, final s, final b)) {
+      _answers[next] = (s, b);
+    }
     return ResponseBody.fromString(
       body is String ? body : jsonEncode(body),
       status,

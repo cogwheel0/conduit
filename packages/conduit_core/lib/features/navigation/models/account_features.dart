@@ -26,6 +26,7 @@ final class AccountFeatures {
     this.imageGeneration = false,
     this.webSearch = false,
     this.adminPanel = false,
+    this.adminGroups = false,
     this.workspaceSections = const <WorkspaceSection>[],
   });
 
@@ -78,6 +79,11 @@ final class AccountFeatures {
   /// ([openWebUiAdminPanelOfferedProvider]).
   final bool adminPanel;
 
+  /// The admin panel offers groups
+  /// ([openWebUiAdminGroupsOfferedProvider]): not on a server known to be
+  /// older than 0.12.
+  final bool adminGroups;
+
   /// The workspace sections the account may manage, in the workspace's
   /// order; empty when it may manage none.
   final List<WorkspaceSection> workspaceSections;
@@ -100,6 +106,7 @@ final class AccountFeatures {
       other.imageGeneration == imageGeneration &&
       other.webSearch == webSearch &&
       other.adminPanel == adminPanel &&
+      other.adminGroups == adminGroups &&
       _sameSections(other.workspaceSections, workspaceSections);
 
   @override
@@ -116,6 +123,7 @@ final class AccountFeatures {
     imageGeneration,
     webSearch,
     adminPanel,
+    adminGroups,
     Object.hashAll(workspaceSections),
   );
 
@@ -139,5 +147,6 @@ final class AccountFeatures {
       'codeInterpreter: $codeInterpreter, codeExecution: $codeExecution, '
       'imageGeneration: $imageGeneration, '
       'webSearch: $webSearch, adminPanel: $adminPanel, '
+      'adminGroups: $adminGroups, '
       'workspace: ${workspaceSections.map((s) => s.name).join(',')})';
 }

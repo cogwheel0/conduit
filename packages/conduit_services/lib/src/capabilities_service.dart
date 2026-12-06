@@ -180,6 +180,7 @@ final class CapabilitiesService {
       imageGeneration: features.imageGeneration,
       webSearch: features.webSearch,
       adminPanel: features.adminPanel,
+      adminGroups: features.adminGroups,
       libreChat: libreChat == null
           ? null
           : LibreChatFeatures(

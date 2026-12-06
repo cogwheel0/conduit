@@ -1,0 +1,36 @@
+{
+  "items": [
+    {
+      "id": "9a666766-c2e7-4dc4-8ca5-c72547d99fdf",
+      "name": "Juniper Vale",
+      "email": "juniper.vale@example.test",
+      "role": "user",
+      "membership_type": "direct",
+      "via_group_ids": []
+    },
+    {
+      "id": "4214833a-a997-465f-bbe9-448ffca1794b",
+      "name": "Tobias Fernweh",
+      "email": "tobias.fernweh@example.test",
+      "role": "user",
+      "membership_type": "direct",
+      "via_group_ids": []
+    },
+    {
+      "id": "104570c6-3529-4bc1-b1cc-73c87f2c0494",
+      "name": "Wren Abernathy",
+      "email": "wren.abernathy@example.test",
+      "role": "user",
+      "membership_type": "inherited",
+      "via_group_ids": [
+        "9140f171-c506-40f6-802e-a23c289950fc"
+      ]
+    }
+  ],
+  "total": 3,
+  "counts": {
+    "direct": 2,
+    "effective": 3,
+    "inherited": 1
+  }
+}
