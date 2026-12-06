@@ -870,6 +870,9 @@ final class HermesAdminService {
     canAdd: entry.canAdd,
     fromDashboard: entry.fromDashboard,
     oauth: entry.usesOAuth,
+    runsOnHost: entry.runsOnHost,
+    hostSetup: entry.hostSetup,
+    hostCommand: entry.hostCommand,
   );
 
   Future<HermesMcpServers> addMcp(HermesMcpAdd add) => _change(add.connection, (

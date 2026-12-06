@@ -1,0 +1,11 @@
+{
+  "name": "tide-tables",
+  "description": "",
+  "credentials": [],
+  "canAdd": true,
+  "fromDashboard": false,
+  "oauth": false,
+  "runsOnHost": true,
+  "hostSetup": true,
+  "hostCommand": "https://git.example/tides/mcp.git: pip install -r requirements.txt"
+}
