@@ -335,23 +335,29 @@ mixin _HealthApi on _ApiServiceBase {
   /// captured, rather than being read under a later account's token.
   ///
   /// A send that needs the server's memory default while this read is under
-  /// way waits for it rather than reading the config again.
+  /// way waits for the config's answer, not the audio reads after it, rather
+  /// than reading the config again.
   Future<BackendConfig?> getBackendConfig({ApiAuthSnapshot? authSnapshot}) {
-    final read = _getBackendConfig(authSnapshot: authSnapshot);
-    final settled = _backendConfigRead = read.then<void>(
-      (_) {},
-      onError: (Object _) {},
+    final answered = Completer<void>();
+    final waiting = _backendConfigRead = answered.future;
+    void settle() {
+      if (!answered.isCompleted) answered.complete();
+      if (identical(_backendConfigRead, waiting)) _backendConfigRead = null;
+    }
+
+    final read = _getBackendConfig(
+      authSnapshot: authSnapshot,
+      onAnswered: settle,
     );
     unawaited(
-      settled.whenComplete(() {
-        if (identical(_backendConfigRead, settled)) _backendConfigRead = null;
-      }),
+      read.then<void>((_) => settle(), onError: (Object _) => settle()),
     );
     return read;
   }
 
   Future<BackendConfig?> _getBackendConfig({
     ApiAuthSnapshot? authSnapshot,
+    required void Function() onAnswered,
   }) async {
     try {
       final response = await _dio.get(
@@ -373,6 +379,7 @@ mixin _HealthApi on _ApiServiceBase {
       }
       _setChatRequestMetadataFormatFromVersion(jsonMap['version']);
       _setMemoryDefaultFromConfig(jsonMap);
+      onAnswered();
       return await _enrichBackendConfigWithAudioConfig(
         BackendConfig.fromJson(jsonMap),
         authSnapshot: authSnapshot,

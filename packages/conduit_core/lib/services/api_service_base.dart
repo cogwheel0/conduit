@@ -1314,11 +1314,11 @@ abstract class _ApiServiceBase {
     await _readServerConfig();
   }
 
-  /// The server's memory default as this client knows it, waiting for a
-  /// [getBackendConfig] read under way when it knows none yet. Off while it
-  /// cannot be told.
+  /// The server's memory default as this client knows it, waiting at most 5
+  /// seconds for a [getBackendConfig] read under way when it knows none yet,
+  /// as on a first launch with no saved config. Off while it cannot be told.
   Future<bool> _knownMemoryDefault() async {
-    if (_memoryDefault == null) await _backendConfigRead;
+    await _awaitBackendConfigReadIfUnknown();
     return _memoryDefault == true;
   }
 
@@ -1326,8 +1326,14 @@ abstract class _ApiServiceBase {
   /// read under way nor an earlier one has told this client the server's
   /// memory default.
   Future<void> _readMemoryDefaultIfUnknown() async {
-    if (_memoryDefault == null) await _backendConfigRead;
+    await _awaitBackendConfigReadIfUnknown();
     if (_memoryDefault == null) await _readServerConfig();
+  }
+
+  Future<void> _awaitBackendConfigReadIfUnknown() async {
+    final read = _backendConfigRead;
+    if (_memoryDefault != null || read == null) return;
+    await read.timeout(const Duration(seconds: 5), onTimeout: () {});
   }
 
   /// Takes the server's memory default from [config], the app's saved copy
@@ -1412,9 +1418,11 @@ abstract class _ApiServiceBase {
       version,
       ServerVersionCompat.memoryDefaultVersion,
     );
-    if (followsServer == false) {
+    // An answer whose version cannot be told is followed as an older
+    // server's, as the app's saved copy of it will be on the next launch.
+    if (followsServer != true) {
       _memoryDefault = false;
-    } else if (followsServer == true && enabled is bool) {
+    } else if (enabled is bool) {
       _memoryDefault = enabled;
     }
   }

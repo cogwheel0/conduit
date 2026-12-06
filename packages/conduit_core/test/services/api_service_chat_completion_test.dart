@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -181,12 +182,15 @@ class _VersionedServer implements HttpClientAdapter {
     required this.completions,
     this.features = const <String, dynamic>{},
     this.settings = const <String, dynamic>{},
+    this.held = const <String>{},
   });
 
   String? version;
   final List<_FakeAdapter> completions;
   final Map<String, dynamic> features;
   final Map<String, dynamic> settings;
+  // Paths that never answer.
+  final Set<String> held;
   final completionBodies = <Map<String, dynamic>>[];
   final paths = <String>[];
 
@@ -197,6 +201,7 @@ class _VersionedServer implements HttpClientAdapter {
     Future<void>? cancelOnError,
   ) {
     paths.add(options.path);
+    if (held.contains(options.path)) return Completer<ResponseBody>().future;
     final answer = switch (options.path) {
       '/api/chat/completions' => completions.removeAt(0),
       '/api/config' => _FakeAdapter.json({
@@ -2055,6 +2060,74 @@ void main() {
       (server.completionBodies.single['features'] as Map)['memory'],
     ).equals(true);
     check(server.paths.where((path) => path == '/api/config')).length.equals(1);
+  });
+
+  test('a send waits for the config answer under way, not the reads after '
+      'it, and at most 5 seconds', () {
+    for (final (held, memory) in const [
+      ({'/api/v1/audio/config'}, true),
+      ({'/api/config'}, null),
+    ]) {
+      fakeAsync((async) {
+        final server = _VersionedServer(
+          version: '0.13.5',
+          features: {'enable_memories': true},
+          held: held,
+          completions: [
+            _FakeAdapter.json({'task_id': 'task-1', 'status': true}),
+          ],
+        );
+        final api = _buildApiServiceForTest(server);
+        unawaited(api.getBackendConfig());
+        var sent = false;
+        api
+            .sendMessageSession(
+              messages: _minimalMessages,
+              model: _model,
+              conversationId: 'chat-1',
+              responseMessageId: 'assistant-2',
+              userSettings: const <String, dynamic>{},
+            )
+            .then((_) => sent = true);
+
+        async.elapse(const Duration(seconds: 4));
+        check(sent, because: '$held').equals(memory == true);
+        async.elapse(const Duration(seconds: 2));
+        check(sent, because: '$held').isTrue();
+        check(
+          (server.completionBodies.single['features'] as Map)['memory'],
+          because: '$held',
+        ).equals(memory);
+      });
+    }
+  });
+
+  test('a config answer whose version cannot be told turns a saved memory '
+      'default off', () async {
+    final server = _VersionedServer(
+      version: null,
+      features: {'enable_memories': true},
+      completions: [
+        _FakeAdapter.json({'task_id': 'task-1', 'status': true}),
+      ],
+    );
+    final api = _buildApiServiceForTest(server)
+      ..seedMemoryDefault(
+        const BackendConfig(version: '0.13.5', enableMemories: true),
+      );
+
+    await api.getBackendConfig();
+    await api.sendMessageSession(
+      messages: _minimalMessages,
+      model: _model,
+      conversationId: 'chat-1',
+      responseMessageId: 'assistant-2',
+      userSettings: const <String, dynamic>{},
+    );
+
+    check(
+      (server.completionBodies.single['features'] as Map).containsKey('memory'),
+    ).isFalse();
   });
 
   test('settings that could not be read leave memory off', () async {
