@@ -151,7 +151,6 @@ class ComposerDraftBinding {
       _prefill = prefill;
       _edited = true;
       _memory.remove(composerDraftKey(previous));
-      await _save();
       final store = previous.store;
       final sameRow =
           identical(store, next.store) && previous.scope == next.scope;
@@ -162,6 +161,7 @@ class ComposerDraftBinding {
               .catchError((Object _) {}),
         );
       }
+      await _save();
       return;
     }
     final modeChanged = sameKey && previous.temporary != next.temporary;
