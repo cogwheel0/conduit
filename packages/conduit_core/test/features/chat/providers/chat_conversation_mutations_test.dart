@@ -30,21 +30,28 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/optimized_storage_service.dart';
+import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:drift/drift.dart'
     show ApplyInterceptor, QueryExecutor, QueryInterceptor, driftRuntimeOptions;
@@ -119,6 +126,45 @@ final class _HeldChatList extends QueryInterceptor {
 final class _ActiveConversation extends ActiveConversationNotifier {
   @override
   Conversation? build() => null;
+}
+
+const _defaultModel = Model(id: 'default-model', name: 'Default');
+const _shownModel = Model(id: 'shown-model', name: 'Shown');
+
+/// The model list, held until [gate] completes; [asked] completes as it is
+/// first built.
+final class _GatedModels extends Models {
+  final asked = Completer<void>();
+  final gate = Completer<void>();
+
+  @override
+  Future<List<Model>> build() async {
+    if (!asked.isCompleted) asked.complete();
+    await gate.future;
+    return const [_defaultModel, _shownModel];
+  }
+}
+
+final class _Storage implements OptimizedStorageService {
+  @override
+  Future<Model?> getLocalDefaultModel() async => null;
+
+  @override
+  Future<void> saveLocalDefaultModel(Model? model) async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError(invocation.memberName.toString());
+}
+
+final class _UnsetBackend extends PreferredBackendController {
+  @override
+  PreferredBackend build() => PreferredBackend.unset;
+}
+
+final class _NoHermes extends HermesConfigController {
+  @override
+  HermesConfig build() => const HermesConfig();
 }
 
 final class _RecordingSyncEngine extends SyncEngine {
@@ -383,6 +429,8 @@ void main() {
     Override? apiOverride,
     List<Override>? storageOverrides,
     List<Override> extraOverrides = const [],
+    bool signedIn = true,
+    bool reviewer = false,
   }) {
     final container = ProviderContainer(
       overrides: [
@@ -391,8 +439,8 @@ void main() {
             openWebUiStorageOpenOverrides(database: serverDb),
         directLocalDatabaseProvider.overrideWithValue(directDb),
         activeConversationProvider.overrideWith(_ActiveConversation.new),
-        isAuthenticatedProvider2.overrideWithValue(true),
-        reviewerModeProvider.overrideWithValue(false),
+        isAuthenticatedProvider2.overrideWithValue(signedIn),
+        reviewerModeProvider.overrideWithValue(reviewer),
         socketServiceProvider.overrideWithValue(null),
         syncEngineProvider.overrideWith(() => _RecordingSyncEngine(pulls)),
         legacyConversationCachePurgerProvider.overrideWith(
@@ -793,6 +841,63 @@ void main() {
         expect(container.read(chatMessagesProvider), hasLength(1));
       });
     });
+
+    for (final (shape, signedIn, reviewer) in [
+      ('no account', false, false),
+      ('reviewer demo', true, true),
+    ]) {
+      test('another chat opened while the default resolved keeps its model '
+          '($shape)', () async {
+        final models = _GatedModels();
+        final container = containerWith(
+          pulls: <String>[],
+          signedIn: signedIn,
+          reviewer: reviewer,
+          extraOverrides: [
+            modelsProvider.overrideWith(() => models),
+            optimizedStorageServiceProvider.overrideWithValue(_Storage()),
+            appSettingsProvider.overrideWithValue(
+              const AppSettings(defaultModel: ''),
+            ),
+            preferredBackendProvider.overrideWith(_UnsetBackend.new),
+            hermesConfigProvider.overrideWith(_NoHermes.new),
+            isAuthLoadingProvider2.overrideWithValue(false),
+            authStatusProvider.overrideWithValue(
+              signedIn ? AuthStatus.authenticated : AuthStatus.unauthenticated,
+            ),
+          ],
+        );
+        final restoring = Completer<void>();
+        container.listen(defaultModelRestoreGuardProvider, (_, next) {
+          if (next != null && !restoring.isCompleted) restoring.complete();
+        });
+
+        await runAsync(() async {
+          await seedDirect('chat-a', title: 'Direct');
+          await container.read(conversationsProvider.future);
+          container.read(selectedModelProvider.notifier).set(_shownModel);
+          container
+              .read(activeConversationProvider.notifier)
+              .set(
+                _conversation('chat-a', storage: ChatStorageKind.directLocal),
+              );
+
+          await deleteConversation(container, _directScoped('chat-a'));
+          await restoring.future;
+          await models.asked.future;
+          container
+              .read(activeConversationProvider.notifier)
+              .set(
+                _conversation('chat-b', storage: ChatStorageKind.directLocal),
+              );
+          models.gate.complete();
+          await container.read(defaultModelProvider.future);
+
+          expect(container.read(activeConversationProvider)?.id, 'chat-b');
+          expect(container.read(selectedModelProvider)?.id, _shownModel.id);
+        });
+      });
+    }
 
     test('a refused server delete keeps the chat listed', () async {
       final api = _MutationApi()..failure = Exception('offline');
