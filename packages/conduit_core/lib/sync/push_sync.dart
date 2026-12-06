@@ -139,7 +139,15 @@ class PushSync {
           'createChat deferred until folder remap completes: $localId',
         );
       }
-      final resp = await client.createChat(blob, folderId: chat.folderId);
+      Map<String, dynamic> resp;
+      try {
+        resp = await client.createChat(blob, folderId: chat.folderId);
+      } on ChatFolderGoneException {
+        // The server made nothing: the chat is created outside any folder,
+        // here too, as a refused move is.
+        resp = await client.createChat(blob);
+        await _db.chatsDao.updateEnvelope(localId, folderId: const Value(null));
+      }
       final serverId = resp['id'];
       if (serverId is! String || serverId.isEmpty) {
         throw StateError('createChat response without a string id');
