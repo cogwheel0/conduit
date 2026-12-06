@@ -1603,16 +1603,7 @@ class HermesSettingsPages extends SettingsPageModule {
       legacyTokenConfigured:
           config.desktopCredentials?.legacyToken?.isNotEmpty == true,
       desktopAuthKind: controller.desktopAuthKind,
-      // Offered for the server it was asked of, while the draft still signs
-      // in as saved.
-      offersNativeSignIn:
-          editor.nativeSignInOffered &&
-          controller.mode == HermesBackendMode.desktopGateway &&
-          controller.desktopAuthKind == HermesDesktopAuthKind.dashboardCookie &&
-          config.desktopAuthKind == HermesDesktopAuthKind.dashboardCookie &&
-          controller.accessHeaders.isEmpty &&
-          HermesConfig.connectionEndpoint(controller.url.text) ==
-              HermesConfig.connectionEndpoint(config.baseUrl),
+      offersNativeSignIn: _offersNativeSignIn(editor),
       desktopProfile: controller.desktopProfile,
       profiles: editor.profiles,
       profilesError: editor.profilesError,
@@ -2051,6 +2042,21 @@ class HermesSettingsPages extends SettingsPageModule {
     }
   }
 
+  /// Whether [editor] offers native sign-in: for the server it was asked of,
+  /// while the draft still signs in to it as saved.
+  bool _offersNativeSignIn(_Editor editor) {
+    final controller = editor.controller;
+    if (controller == null || !editor.nativeSignInOffered) return false;
+    final saved = _saved(editor);
+    return saved.connectionId != null &&
+        controller.mode == HermesBackendMode.desktopGateway &&
+        controller.desktopAuthKind == HermesDesktopAuthKind.dashboardCookie &&
+        saved.desktopAuthKind == HermesDesktopAuthKind.dashboardCookie &&
+        controller.accessHeaders.isEmpty &&
+        HermesConfig.connectionEndpoint(controller.url.text) ==
+            HermesConfig.connectionEndpoint(saved.baseUrl);
+  }
+
   /// Moves a connection that signs in through the dashboard to native
   /// sign-in. The browser sign-in runs first, on a client of its own, and
   /// only once it signed in is the connection switched: closing the browser
@@ -2061,11 +2067,12 @@ class HermesSettingsPages extends SettingsPageModule {
     _Editor editor,
   ) async {
     final controller = editor.controller!;
-    final saved = _saved(editor);
-    if (saved.connectionId == null ||
-        saved.desktopAuthKind != HermesDesktopAuthKind.dashboardCookie) {
-      return;
+    // An edit sent with the tap (a new address, say) withdraws the offer:
+    // the sign-in would be to a server the save then leaves.
+    if (!_offersNativeSignIn(editor)) {
+      return _applyEditor(l10n, key, editor, withPages: false);
     }
+    final saved = _saved(editor);
     // Stores the tokens beside the dashboard session, for the connection as
     // saved; the switch below takes them up.
     final writeCredentials = _ref
@@ -2095,6 +2102,11 @@ class HermesSettingsPages extends SettingsPageModule {
     if (!signedIn || !identical(_editors[key], editor)) return;
     await _refreshStored(key, editor);
     if (!identical(_editors[key], editor)) return;
+    // The tokens are stored either way; the connection moves to them only
+    // while the draft is still for the server they came from.
+    if (!_offersNativeSignIn(editor)) {
+      return _applyEditor(l10n, key, editor, withPages: false);
+    }
     editor
       ..authChosen = true
       ..nativeSignInOffered = false;

@@ -134,11 +134,76 @@ final class _Rig {
     await tester.pump(const Duration(milliseconds: 50));
   }
 
-  /// Real event-loop turns until [done] holds.
-  Future<void> settleIoUntil(bool Function() done) async {
-    for (var i = 0; i < 200 && !done(); i++) {
-      await settleIo();
-    }
+}
+
+/// The editor of the saved connection [_work], signed in through the
+/// dashboard of [gateway], which also offers native sign-in. For a plain
+/// test: the gateway answers over a real socket, so everything runs in the
+/// real zone, with no fake clock to advance.
+final class _DashboardEditor {
+  _DashboardEditor._(this.container, this.browser);
+
+  final ProviderContainer container;
+  final _ScriptedBrowser browser;
+
+  static final String page = hermesConnectionPageId(_work);
+  static final String offer = _row('switch-to-native', _work);
+
+  HermesSettingsPages get module => container
+      .read(settingsPageModulesProvider)
+      .whereType<HermesSettingsPages>()
+      .single;
+
+  NativeSheetItemConfig? row(String rowId) {
+    final detail = container.read(settingsPagesProvider)[page];
+    if (detail == null) return null;
+    return [
+      ...detail.items,
+      for (final section in detail.sections) ...section.items,
+    ].where((row) => row.id == rowId).firstOrNull;
+  }
+
+  Future<HermesConfig> saved() => container
+      .read(hermesConfigProvider.notifier)
+      .savedConnectionConfig(_work);
+
+  /// Opens the editor, and completes once it shows the offer.
+  static Future<_DashboardEditor> open({
+    required _OpenGateway gateway,
+    required SecureKeyValueStore secrets,
+  }) async {
+    _store(
+      connections: _connections(
+        workBaseUrl: gateway.baseUrl,
+        workDesktop: true,
+        workAuth: HermesDesktopAuthKind.dashboardCookie,
+      ),
+    );
+    final browser = _ScriptedBrowser();
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        secureStorageProvider.overrideWithValue(secrets),
+        browserAuthPortProvider.overrideWithValue(browser),
+      ],
+    );
+    addTearDown(container.dispose);
+    final editor = _DashboardEditor._(container, browser);
+    // Hermes has read its connections and their secrets.
+    await editor.saved();
+    container.read(settingsPagesProvider.notifier).register([
+      NativeSheetDetailConfig(id: page, title: ''),
+    ]);
+    final offered = Completer<void>();
+    final listening = container.listen(settingsPagesProvider, (_, _) {
+      if (editor.row(offer) != null && !offered.isCompleted) {
+        offered.complete();
+      }
+    });
+    await editor.module.hydrate(page, _l10n);
+    await offered.future;
+    listening.close();
+    return editor;
   }
 }
 
@@ -334,57 +399,63 @@ void main() {
     check(profile.options.map((option) => option.id)).contains('travel');
   });
 
-  testWidgets('a dashboard sign-in is offered native sign-in, and keeps its '
-      'own until that one signs in', (tester) async {
+  test('a dashboard sign-in is offered native sign-in, and keeps its own '
+      'until that one signs in', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
     final blockedHttp = HttpOverrides.current;
     HttpOverrides.global = _RealHttpOverrides();
     addTearDown(() => HttpOverrides.global = blockedHttp);
-    final gateway = (await tester.runAsync(_OpenGateway.start))!;
+    final gateway = await _OpenGateway.start();
     addTearDown(gateway.close);
-    _store(
-      connections: _connections(
-        workBaseUrl: gateway.baseUrl,
-        workDesktop: true,
-        workAuth: HermesDesktopAuthKind.dashboardCookie,
-      ),
-    );
-    final browser = _ScriptedBrowser();
-    final rig = await _pump(
-      tester,
+    final editor = await _DashboardEditor.open(
+      gateway: gateway,
       secrets: secrets,
-      overrides: [browserAuthPortProvider.overrideWithValue(browser)],
     );
-    final notifier = rig.container.read(hermesConfigProvider.notifier);
-    final editor = hermesConnectionPageId(_work);
-    final offer = _row('switch-to-native', _work);
-    await rig.open(editor);
-    await rig.settleIoUntil(() => rig.row(editor, offer) != null);
-    check(rig.row(editor, offer)).isNotNull();
-
-    Future<void> switchSignIn() async {
-      var done = false;
-      final switching = rig.module
-          .handleChange(offer, true, _l10n)
-          .whenComplete(() => done = true);
-      await rig.settleIoUntil(() => done);
-      await switching;
-    }
+    final offer = _DashboardEditor.offer;
 
     // Closed browser: the dashboard sign-in stays, and so does the offer.
-    await switchSignIn();
-    var saved = await notifier.savedConnectionConfig(_work);
+    await editor.module.handleChange(offer, true, _l10n);
+    var saved = await editor.saved();
     check(saved.desktopAuthKind).equals(HermesDesktopAuthKind.dashboardCookie);
     check(saved.desktopCredentials?.nativeTokens).isNull();
-    check(rig.row(editor, offer)).isNotNull();
+    check(editor.row(offer)).isNotNull();
 
-    browser.signsIn = true;
-    await switchSignIn();
-    saved = await notifier.savedConnectionConfig(_work);
+    editor.browser.signsIn = true;
+    await editor.module.handleChange(offer, true, _l10n);
+    saved = await editor.saved();
     check(saved.desktopAuthKind).equals(HermesDesktopAuthKind.nativePkce);
     check(
       saved.desktopCredentials?.nativeTokens?.refreshToken,
     ).equals('refresh-native');
-    check(rig.row(editor, offer)).isNull();
+    check(editor.row(offer)).isNull();
+  });
+
+  test('a new address sent with the tap withdraws the native sign-in offer '
+      'before any browser opens', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final blockedHttp = HttpOverrides.current;
+    HttpOverrides.global = _RealHttpOverrides();
+    addTearDown(() => HttpOverrides.global = blockedHttp);
+    final gateway = await _OpenGateway.start();
+    addTearDown(gateway.close);
+    final editor = await _DashboardEditor.open(
+      gateway: gateway,
+      secrets: secrets,
+    );
+    final offer = _DashboardEditor.offer;
+
+    await editor.module.handleChange(
+      _row('url', _work),
+      '${gateway.baseUrl}/elsewhere',
+      _l10n,
+    );
+    await editor.module.handleChange(offer, true, _l10n);
+
+    check(editor.browser.opened).equals(0);
+    check(editor.row(offer)).isNull();
+    final saved = await editor.saved();
+    check(saved.desktopAuthKind).equals(HermesDesktopAuthKind.dashboardCookie);
+    check(saved.baseUrl).equals(gateway.baseUrl);
   });
 
   testWidgets('a change on the Advanced page marks the editor edited', (
@@ -1210,6 +1281,9 @@ final class _OpenGateway {
 final class _ScriptedBrowser implements BrowserAuthPort {
   bool signsIn = false;
 
+  /// How many sign-ins were shown.
+  int opened = 0;
+
   @override
   bool get isSupported => true;
 
@@ -1219,6 +1293,7 @@ final class _ScriptedBrowser implements BrowserAuthPort {
     required Uri redirectUri,
     bool preferEphemeral = false,
   }) async {
+    opened++;
     if (!signsIn) return const BrowserAuthResult.cancelled();
     final callback = Uri.parse(url.queryParameters['redirect_uri']!).replace(
       queryParameters: {
