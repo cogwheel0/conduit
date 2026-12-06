@@ -292,14 +292,19 @@ class FakeOpenWebUiServer {
   }
 
   /// Mirrors `GET /api/v1/chats/search?text=` (`search_user_chats` ->
-  /// `get_chats_by_user_id_and_search_text`) for a plain phrase: the
-  /// account's own chats, not archived, whose title or any message holds
-  /// [text] (case-insensitive), phrase matches in `updated_at DESC, id`
-  /// order, one page of [pageSize], `ChatTitleIdResponse` shape. The
-  /// `tag:`, `folder:`, `pinned:`, `archived:` and `shared:` filters and the
-  /// word-by-word fallback are not ported.
+  /// `get_chats_by_user_id_and_search_text`) for a phrase: the account's
+  /// own chats whose title or any message holds it (case-insensitive), in
+  /// `updated_at DESC, id` order, one page of [pageSize],
+  /// `ChatTitleIdResponse` shape (which says nothing of archiving). The
+  /// word `archived:true` lists archived chats only; without it (or with
+  /// `archived:false`) none are. The `tag:`, `folder:`, `pinned:` and
+  /// `shared:` filters and the word-by-word fallback are not ported.
   List<Map<String, dynamic>> searchChats(String text) {
-    final phrase = text.trim().toLowerCase();
+    final words = text.trim().toLowerCase().split(RegExp(r'\s+'));
+    final archived = words.contains('archived:true');
+    final phrase = words
+        .where((word) => !word.startsWith('archived:'))
+        .join(' ');
     bool holds(_ChatRecord c) {
       if (c.title.toLowerCase().contains(phrase)) return true;
       final messages = (c.chat['history'] as Map?)?['messages'];
@@ -313,7 +318,7 @@ class FakeOpenWebUiServer {
 
     final records =
         _chats.values
-            .where((c) => !c.archived && c.ownerId == null && holds(c))
+            .where((c) => c.archived == archived && c.ownerId == null && holds(c))
             .toList()
           ..sort((a, b) {
             final byUpdated = b.updatedAt.compareTo(a.updatedAt);

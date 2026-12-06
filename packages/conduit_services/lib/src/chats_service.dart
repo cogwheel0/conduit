@@ -77,7 +77,8 @@ import 'package:conduit_core/database/mappers/chat_blob_mapper.dart'
     show contextSummariesOfBlob;
 import 'package:conduit_core/models/openwebui_compaction.dart';
 import 'package:conduit_core/services/api_service.dart';
-import 'package:conduit_core/services/chat_search.dart' show searchChats;
+import 'package:conduit_core/services/chat_search.dart'
+    show RecentServerSearch, searchChats;
 import 'package:conduit_core/services/conversation_parsing.dart'
     show kMessageRatingMetadataKey;
 import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
@@ -467,6 +468,9 @@ final class ChatsService {
 
   /// Shared chats opened from their links, read-only.
   final SharedLinkChats _sharedLinks = SharedLinkChats();
+
+  /// The server's last search answer, reused for a few seconds.
+  late final RecentServerSearch _recentSearch = RecentServerSearch(now: _now);
 
   Conversations get _conversations =>
       _container.read(conversationsProvider.notifier);
@@ -990,9 +994,13 @@ final class ChatsService {
   /// chats kept on this device; this device's copy without it.
   ///
   /// Each hit carries the chat's summary when the list holds it, for a
-  /// row's menus and markers. A newer query does not cancel an older one
-  /// here: several windows and the palette search at once, and each drops
-  /// the answers it no longer wants.
+  /// row's menus and markers, and the list's title and time. A newer query
+  /// does not cancel an older one here: several windows and the palette
+  /// search at once, and each drops the answers it no longer wants.
+  ///
+  /// A window searches again on every `chats.changed` and sync step, which
+  /// come a chat at a time during a pull: the server's answer to the same
+  /// words is reused for a few seconds ([_recentSearch]).
   Future<ChatSearchResults> search(ChatSearchQuery query) async {
     final trimmed = query.query.trim();
     // An empty query is not a search for everything. Returning the whole
@@ -1005,6 +1013,7 @@ final class ChatsService {
       _container.read(chatSearchSourcesProvider),
       trimmed,
       limit: query.limit,
+      recent: _recentSearch,
     );
     // Found for the account that was in charge, not this one.
     account.require('the search answered');
@@ -1018,18 +1027,26 @@ final class ChatsService {
       complete: !answer.localOnly || _storedCopyComplete(),
       hits: <ChatSearchHit>[
         for (final found in answer.chats)
-          ChatSearchHit(
-            chatId: found.conversation.id,
-            title: found.conversation.title,
-            // As the index produced it. Re-deriving a snippet in the UI
-            // would mean reimplementing the tokenizer to agree with it.
-            snippet: found.snippet,
-            updatedAtMs: found.conversation.updatedAt.millisecondsSinceEpoch,
-            summary: switch (listed[conversationScopedId(found.conversation)]) {
-              final conversation? => _summarize(conversation),
-              null => null,
-            },
-          ),
+          if (listed[conversationScopedId(found.conversation)]
+              case final conversation?)
+            // The list's own copy: a server answer reused for a few seconds
+            // may predate a rename.
+            ChatSearchHit(
+              chatId: found.conversation.id,
+              title: conversation.title,
+              // As the index produced it. Re-deriving a snippet in the UI
+              // would mean reimplementing the tokenizer to agree with it.
+              snippet: found.snippet,
+              updatedAtMs: conversation.updatedAt.millisecondsSinceEpoch,
+              summary: _summarize(conversation),
+            )
+          else
+            ChatSearchHit(
+              chatId: found.conversation.id,
+              title: found.conversation.title,
+              snippet: found.snippet,
+              updatedAtMs: found.conversation.updatedAt.millisecondsSinceEpoch,
+            ),
       ],
     );
   }
@@ -2818,6 +2835,8 @@ final class ChatsService {
   /// of the local database, so invalidating alone would re-read the same
   /// stale rows and report the rename as having done nothing.
   Future<ChatList> _refresh() async {
+    // The server's answer to a search predates this change.
+    _recentSearch.forget();
     await _pull('chats.mutation');
     _container.invalidate(conversationsProvider);
     return list();

@@ -28,7 +28,8 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 /// Open WebUI's search, answered by [server]; refused for the network while
-/// [offline], and held at [holds] for a query listed there.
+/// [offline], and held at [holds] for a query listed there. [asked] records
+/// each request's text, and [answered] completes once that text is answered.
 final class _SearchApi extends ApiService {
   _SearchApi(this.server)
     : super(
@@ -43,6 +44,8 @@ final class _SearchApi extends ApiService {
   final FakeOpenWebUiServer server;
   bool offline = false;
   final Map<String, Completer<void>> holds = <String, Completer<void>>{};
+  final List<String> asked = <String>[];
+  final Map<String, Completer<void>> answered = <String, Completer<void>>{};
 
   @override
   Future<List<Conversation>> searchChats({
@@ -60,6 +63,7 @@ final class _SearchApi extends ApiService {
     String? sortBy,
     String? sortOrder,
   }) async {
+    asked.add(query ?? '');
     await holds[query]?.future;
     if (offline) {
       throw DioException.connectionError(
@@ -67,9 +71,11 @@ final class _SearchApi extends ApiService {
         reason: 'offline',
       );
     }
-    return parseConversationSummaryModels(<String, dynamic>{
+    final found = parseConversationSummaryModels(<String, dynamic>{
       'regular': server.searchChats(query ?? ''),
     });
+    (answered[query ?? ''] ??= Completer<void>()).complete();
+    return found;
   }
 }
 
@@ -170,6 +176,74 @@ void main() {
     check(answer.chats[1].snippet).isNull();
   });
 
+  test('online, an archived chat that matches is found and marked '
+      'archived', () async {
+    server.seedChat(
+      id: 'chat-shelved',
+      blob: _blob('chat-shelved', 'the harbour in winter'),
+      createdAt: 80,
+      updatedAt: 80,
+      archived: true,
+    );
+
+    final answer = await searchChats(openWebUi(), 'harbour');
+
+    final shelved = answer.chats.singleWhere(
+      (found) => found.conversation.id == 'chat-shelved',
+    );
+    check(shelved.conversation.archived).isTrue();
+    check(
+      answer.chats
+          .where((found) => found.conversation.id != 'chat-shelved')
+          .map((found) => found.conversation.archived),
+    ).every((it) => it.isFalse());
+  });
+
+  test(
+    'a chat both requests find, archived between them, shows once',
+    () async {
+      final archivedAsk = Completer<void>();
+      api.holds['harbour archived:true'] = archivedAsk;
+
+      final searching = searchChats(openWebUi(), 'harbour');
+      await (api.answered['harbour'] ??= Completer<void>()).future;
+      server.toggleArchive('chat-pulled');
+      archivedAsk.complete();
+      final answer = await searching;
+
+      check(_ids(answer).where((id) => id == 'chat-pulled')).length.equals(1);
+    },
+  );
+
+  test('the same words again within a few seconds reuse the server\'s '
+      'answer; new words, or later, ask again', () async {
+    var now = DateTime.utc(2026, 12, 6, 12);
+    final recent = RecentServerSearch(now: () => now);
+
+    await searchChats(openWebUi(), 'harbour', recent: recent);
+    check(api.asked).deepEquals(['harbour', 'harbour archived:true']);
+
+    now = now.add(const Duration(seconds: 4));
+    final again = await searchChats(openWebUi(), 'harbour', recent: recent);
+    check(api.asked).length.equals(2);
+    // The on-device chats are searched each time.
+    check(_ids(again)).contains('direct-local:trip');
+
+    await searchChats(openWebUi(), 'ferries', recent: recent);
+    check(api.asked).length.equals(4);
+
+    now = now.add(const Duration(seconds: 5));
+    await searchChats(openWebUi(), 'ferries', recent: recent);
+    check(api.asked).length.equals(6);
+
+    // A failed answer is not kept.
+    api.offline = true;
+    await searchChats(openWebUi(), 'tides', recent: recent);
+    api.offline = false;
+    await searchChats(openWebUi(), 'tides', recent: recent);
+    check(api.asked).length.equals(10);
+  });
+
   test('offline, this device\'s copy answers with the on-device chat, and '
       'says it is local only', () async {
     api.offline = true;
@@ -230,6 +304,14 @@ void main() {
           messageList: [
             {'messageId': 'b', 'text': 'ferries leave the harbour'},
           ],
+        )
+        ..addConversation(
+          'lc-shelved',
+          title: 'Winter',
+          archived: true,
+          messageList: [
+            {'messageId': 'c', 'text': 'the harbour in winter'},
+          ],
         );
       final auth = LibreChatAuthService(address, adapter: fake);
       addTearDown(auth.close);
@@ -269,9 +351,19 @@ void main() {
         'harbour',
       );
 
-      check(_ids(answer))
-          .unorderedEquals(['lc-pulled', 'lc-elsewhere', 'direct-local:trip']);
+      check(_ids(answer)).unorderedEquals([
+        'lc-pulled',
+        'lc-elsewhere',
+        'lc-shelved',
+        'direct-local:trip',
+      ]);
       check(_ids(answer).last).equals('direct-local:trip');
+      check(
+        answer.chats
+            .singleWhere((found) => found.conversation.id == 'lc-shelved')
+            .conversation
+            .archived,
+      ).isTrue();
       check(chatStorageKindOf(answer.chats.first.conversation))
           .equals(ChatStorageKind.libreChat);
       check(answer.localOnly).isFalse();

@@ -58,8 +58,9 @@ final class ChatSearchAnswer {
     this.localOnly = false,
   });
 
-  /// The server's hits in its order, then the on-device chats it cannot
-  /// see; offline, this device's hits by relevance.
+  /// The server's hits in its order, its archived ones after its others,
+  /// then the on-device chats it cannot see; offline, this device's hits
+  /// by relevance. Archived chats are among them, marked archived.
   final List<FoundChat> chats;
 
   /// The account's server was not asked, or did not answer: its chats come
@@ -71,9 +72,9 @@ final class ChatSearchAnswer {
 /// list finds the same chats for the same words.
 ///
 /// The account in charge's server answers while it can (Open WebUI matches
-/// titles and messages; LibreChat only with Meilisearch set up), and the
-/// chats kept on this device, which no server sees, are added after its
-/// hits. Without an answer from it, this device's copy of the account's
+/// titles and messages; LibreChat only with Meilisearch set up), archived
+/// chats included, and the chats kept on this device, which no server sees,
+/// are added after its hits. Without an answer from it, this device's copy of the account's
 /// chats answers instead, with the on-device ones. With no account, only the
 /// on-device chats are searched; Hermes-only has no chat list and finds
 /// nothing.
@@ -83,11 +84,14 @@ final class ChatSearchAnswer {
 /// tags), and a failure is thrown, as there is nothing here to fall back to.
 ///
 /// [limit] bounds each part searched on this device and is passed to the
-/// server, which may answer a page of its own (Open WebUI's is 60).
+/// server, which may answer a page of its own (Open WebUI's is 60). With
+/// [recent], a search of the same words again soon reuses the server's
+/// answer.
 Future<ChatSearchAnswer> searchChats(
   ChatSearchSources sources,
   String query, {
   int limit = 50,
+  RecentServerSearch? recent,
 }) async {
   final text = query.trim();
   if (text.isEmpty || limit <= 0 || sources.hermesOnly) {
@@ -99,12 +103,18 @@ Future<ChatSearchAnswer> searchChats(
 
   final repository = sources.repository;
   final account = repository.openWebUiLocation ?? repository.libreChatLocation;
-  final fromServer = switch (account?.storage) {
-    ChatStorageKind.openWebUi => _askOpenWebUi(sources.openWebUi, text, limit),
-    ChatStorageKind.libreChat => _askLibreChat(sources.libreChat, text, limit),
+  final server = switch (account?.storage) {
+    ChatStorageKind.openWebUi => switch (sources.openWebUi) {
+      final api? => (api, () => _askOpenWebUi(api, text, limit)),
+      null => null,
+    },
+    ChatStorageKind.libreChat => switch (sources.libreChat) {
+      final api? => (api, () => _askLibreChat(api, text, limit)),
+      null => null,
+    },
     _ => null,
   };
-  if (fromServer == null) {
+  if (server == null) {
     return ChatSearchAnswer(
       chats: await _onThisDevice(repository, text, limit),
       localOnly: account != null,
@@ -129,9 +139,10 @@ Future<ChatSearchAnswer> searchChats(
       limit: limit,
     ),
   );
+  final (client, ask) = server;
   final List<Conversation> served;
   try {
-    served = await fromServer;
+    served = await (recent?._answer(client, text, limit, ask) ?? ask());
   } catch (error) {
     DebugLogger.error('server-search-failed', scope: 'search', error: error);
     return ChatSearchAnswer(
@@ -159,16 +170,18 @@ Future<ChatSearchAnswer> searchChats(
   return ChatSearchAnswer(chats: chats);
 }
 
-Future<List<Conversation>>? _askOpenWebUi(
-  ApiService? api,
+/// Open WebUI's search answers live chats, or archived ones only when its
+/// words hold `archived:true`, and its answer does not say which: both are
+/// asked at once, and the second's marked archived.
+Future<List<Conversation>> _askOpenWebUi(
+  ApiService api,
   String text,
   int limit,
 ) {
-  if (api == null) return null;
-  return api
+  Future<List<Conversation>> ask(String words, {required bool archived}) => api
       .searchChats(
-        query: text,
-        archived: false,
+        query: words,
+        archived: archived,
         limit: limit,
         sortBy: 'updated_at',
         sortOrder: 'desc',
@@ -176,31 +189,53 @@ Future<List<Conversation>>? _askOpenWebUi(
       .then(
         (found) => [
           for (final conversation in found)
-            withChatStorageProvenance(conversation, ChatStorageKind.openWebUi),
+            withChatStorageProvenance(
+              archived ? conversation.copyWith(archived: true) : conversation,
+              ChatStorageKind.openWebUi,
+            ),
         ],
       );
+  return _liveThenArchived(
+    ask(text, archived: false),
+    ask('$text archived:true', archived: true),
+  );
 }
 
-Future<List<Conversation>>? _askLibreChat(
-  LibreChatApiService? api,
+/// LibreChat's search, like its list, answers live conversations or, asked
+/// for them, archived ones only: both are asked at once.
+Future<List<Conversation>> _askLibreChat(
+  LibreChatApiService api,
   String text,
   int limit,
 ) {
-  if (api == null) return null;
-  return api
-      .conversations(search: text, limit: limit)
+  Future<List<Conversation>> ask({required bool archived}) => api
+      .conversations(search: text, limit: limit, archived: archived)
       .then(
         (page) => [
           for (final conversation in page.conversations)
             withChatStorageProvenance(
-              _libreChatSummary(conversation),
+              _libreChatSummary(conversation, archived: archived),
               ChatStorageKind.libreChat,
             ),
         ],
       );
+  return _liveThenArchived(ask(archived: false), ask(archived: true));
 }
 
-Conversation _libreChatSummary(LibreChatConversation conversation) {
+/// One answer from the two; either failing fails both. A chat in both (one
+/// archived between the two requests) is dropped later, after its first.
+Future<List<Conversation>> _liveThenArchived(
+  Future<List<Conversation>> live,
+  Future<List<Conversation>> archived,
+) async {
+  final answers = await Future.wait([live, archived]);
+  return [...answers[0], ...answers[1]];
+}
+
+Conversation _libreChatSummary(
+  LibreChatConversation conversation, {
+  required bool archived,
+}) {
   final updated =
       conversation.updatedAt ??
       conversation.createdAt ??
@@ -212,7 +247,7 @@ Conversation _libreChatSummary(LibreChatConversation conversation) {
     updatedAt: updated,
     model: conversation.model,
     pinned: conversation.pinned,
-    archived: conversation.isArchived,
+    archived: archived || conversation.isArchived,
   );
 }
 
@@ -270,4 +305,60 @@ Future<List<LocatedSearchHit>> _safely(
     DebugLogger.error('local-search-failed', scope: 'search', error: error);
     return const <LocatedSearchHit>[];
   }
+}
+
+/// The account's server's last answer to a search, kept a few seconds, so
+/// a host that runs the same search again on every change of its list (the
+/// Mac does, through `chats.search`) asks the server at most once in that
+/// time. A search under way is shared; a failure is not kept.
+final class RecentServerSearch {
+  RecentServerSearch({
+    DateTime Function()? now,
+    this.keepFor = const Duration(seconds: 5),
+  }) : _now = now ?? DateTime.now;
+
+  final DateTime Function() _now;
+  final Duration keepFor;
+  _Kept? _kept;
+
+  Future<List<Conversation>> _answer(
+    Object server,
+    String text,
+    int limit,
+    Future<List<Conversation>> Function() ask,
+  ) {
+    final now = _now();
+    if (_kept case final kept?
+        when identical(kept.server, server) &&
+            kept.text == text &&
+            kept.limit == limit &&
+            now.difference(kept.at) < keepFor) {
+      return kept.answer;
+    }
+    final kept = _Kept(server, text, limit, now, ask());
+    _kept = kept;
+    kept.answer.then<void>(
+      (_) {},
+      onError: (Object _) {
+        if (identical(_kept, kept)) _kept = null;
+      },
+    );
+    return kept.answer;
+  }
+
+  /// Asks the server next time: after a change this host made to the
+  /// account's chats.
+  void forget() => _kept = null;
+}
+
+final class _Kept {
+  _Kept(this.server, this.text, this.limit, this.at, this.answer);
+
+  /// The client asked: another account's, or another sign-in's, is
+  /// another client.
+  final Object server;
+  final String text;
+  final int limit;
+  final DateTime at;
+  final Future<List<Conversation>> answer;
 }
