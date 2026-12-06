@@ -1629,13 +1629,46 @@ void main() {
 
     test('found in two places (a move cut short): both go', () async {
       await twoAccounts();
+      // A copy under another account on A's server, beside A's own.
+      await storage.saveServerConfigs([account('a'), account('b'), account('c')]);
       await secure.write(key: 'auth_token_server_v1:a', value: 'token-a');
+      await secure.write(key: 'auth_token_server_v1:c', value: 'token-a');
 
       await signOut(accountId: 'a', token: 'token-a');
 
       check(await storage.getAuthTokenStrict()).isNull();
       check(await vaultedToken('a')).isNull();
+      check(await vaultedToken('c')).isNull();
       await checkBKept();
+    });
+
+    test('found live under another account on its server, the account\'s own '
+        'vault holding another token: that newer sign-in stays', () async {
+      await storage.saveServerConfigs([account('a'), account('a2')]);
+      await signIn('a2', password: 'pw-a2');
+      // The session moved to a2 by a merge; A has signed in again since.
+      await storage.saveAuthToken('token-a');
+      await secure.write(key: 'auth_token_server_v1:a', value: 'token-new');
+
+      final result = await signOut(accountId: 'a', token: 'token-a');
+
+      check(result.error).isNull();
+      check(await storage.getAuthTokenStrict()).isNull();
+      check(await vaultedToken('a')).equals('token-new');
+    });
+
+    test('nothing named, the only account in use with no active id stored: '
+        'it is signed out, as the account in use', () async {
+      await storage.saveServerConfigs([account('a')]);
+      await signIn('a', password: 'pw-a');
+      await PreferencesStore.remove(PreferenceKeys.activeServerId);
+
+      final result = await signOut();
+
+      check(result.error).isNull();
+      check(result.token).equals('token-a');
+      check(await storage.getAuthTokenStrict()).isNull();
+      check(await storage.getSavedCredentialsStrict()).isNull();
     });
 
     test('moved by a merge: it goes from the account merged into', () async {
@@ -1795,6 +1828,8 @@ void main() {
     test('nothing in use, its purge failing: the sign-out does not finish, and '
         'the marker stays', () async {
       await twoAccounts();
+      // No live session either.
+      await secure.delete(key: 'auth_token_v2');
 
       final result = await signOut(webViewPurge: Future.value(false));
 
@@ -1836,6 +1871,21 @@ void main() {
       check(await storedBrowserSession('a')).isNull();
       check(await storedBrowserSession('b')).isNotNull();
       check(await vaultedToken('c')).equals('token-c');
+    });
+
+    test('the saved servers unreadable, a token known, A\'s vault holding '
+        'another: that newer sign-in stays', () async {
+      await twoAccounts();
+      await storage.switchActiveServer(fromServerId: 'a', toServerId: 'b');
+      await secure.write(key: 'auth_token_server_v1:a', value: 'token-new');
+      secure.unreadableKey = 'openwebui_registry_v1';
+
+      final result = await signOut(accountId: 'a', token: 'token-a');
+
+      secure.unreadableKey = null;
+      check(result.error).isNotNull();
+      check(marker).deepEquals(['set']);
+      check(await vaultedToken('a')).equals('token-new');
     });
 
     test('the saved servers unreadable, the token live: the live slots go as '

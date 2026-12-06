@@ -5524,9 +5524,23 @@ class OptimizedStorageService {
             serverId ??
             (accountId == null ? null : registry?.account(accountId)?.serverId);
 
-        if (accountId == null && !hasToken) {
-          // Nothing was in use: nothing to clear but the WebView.
-          return finish(inUse: false, ended: null);
+        if (accountId == null && !hasToken && liveRead) {
+          // No account named and no token (no client, and no active id kept
+          // while the server reloads): the account in use, as storage counts
+          // it, signs out, as it always has. With no live token, nothing was
+          // in use: nothing to clear but the WebView.
+          final inUse = liveToken;
+          if (inUse == null || inUse.isEmpty) {
+            return finish(inUse: false, ended: null);
+          }
+          try {
+            await _clearActiveAccountAuthDataUnlocked(
+              onBrowserSessionDropped: dropped.add,
+            );
+          } catch (error) {
+            return failSafe(error, ended: inUse);
+          }
+          return finish(inUse: true, ended: inUse);
         }
         // With no account known there is no server to tell it by: as a
         // sign-out of the account in use, only the live slots can hold it.
@@ -5546,7 +5560,13 @@ class OptimizedStorageService {
           } catch (_) {}
           if (accountId != null) {
             try {
-              await _clearVaultedAccountUnlocked(accountId, dropped);
+              // Another token there came with a sign-in since: it stays.
+              final held = await _secureCredentialStorage.getServerToken(
+                accountId,
+              );
+              if (!hasToken || held == null || held == token) {
+                await _clearVaultedAccountUnlocked(accountId, dropped);
+              }
             } catch (_) {}
           }
           return (
@@ -5617,10 +5637,17 @@ class OptimizedStorageService {
             await _clearActiveAccountAuthDataUnlocked(
               onBrowserSessionDropped: dropped.add,
             );
+            // The signed-out account's own vault, unless it holds another
+            // token: a sign-in of its own since.
             if (accountId != null &&
                 accountId != activeId &&
                 configs.any((config) => config.id == accountId)) {
-              vaulted.add(accountId);
+              final held = await _secureCredentialStorage.getServerToken(
+                accountId,
+              );
+              if (held == null || isThisSession(accountId, held)) {
+                vaulted.add(accountId);
+              }
             }
           }
           for (final id in vaulted) {

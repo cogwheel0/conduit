@@ -5197,8 +5197,14 @@ class AuthStateManager extends _$AuthStateManager {
   }
 
   /// Publishes a tokenless state after logout cleanup.
+  ///
+  /// With [markerRetired], storage has already cleared the persisted marker
+  /// in its hold: nothing more is written to it (a write in flight would read
+  /// as a crashed sign-out to a refresh), and only the live suppression is
+  /// released, unless a newer request owns the fence.
   void _publishTokenlessLogout({
     required bool durableAuthDataCleared,
+    bool markerRetired = false,
     String? error,
   }) {
     final safeState = AuthState(
@@ -5211,7 +5217,12 @@ class AuthStateManager extends _$AuthStateManager {
     _cacheManager.clearAuthCache();
     _set(safeState);
     _updateApiServiceToken(null);
-    if (durableAuthDataCleared) {
+    if (markerRetired) {
+      final fence = ref.read(incompleteLogoutFenceProvider.notifier);
+      if (!fence.desiredSuppressed && !_incompleteSignOutMarkerStored()) {
+        _setIncompleteLogoutFenceInMemory(false);
+      }
+    } else if (durableAuthDataCleared) {
       _clearIncompleteLogoutFenceAfterTokenlessCleanup();
     } else {
       _setIncompleteLogoutFenceInMemory(true);
@@ -5253,8 +5264,9 @@ class AuthStateManager extends _$AuthStateManager {
   /// answer, or none, changes nothing on the device. The state is published
   /// signed out after that answer, as it always was.
   ///
-  /// Returns false when it yielded to a newer sign-in, as a sign-out always
-  /// has: nothing of the account was cleared here.
+  /// Returns false when nothing of the account was signed out here: it
+  /// yielded to a newer sign-in, as a sign-out always has, or the account
+  /// signed in again since and that session owns auth.
   Future<bool> _signOutSession(String? accountId) async {
     final logoutApi = ref.read(apiServiceProvider);
     final logoutAuthSnapshot = logoutApi?.captureAuthSnapshot();
@@ -5484,7 +5496,7 @@ class AuthStateManager extends _$AuthStateManager {
     } else if (!_authAttemptSuperseded(attemptRevision)) {
       // Storage cleared the marker with the session; the live fence an
       // earlier failure set is released with it, as a sign-out always did.
-      _publishTokenlessLogout(durableAuthDataCleared: true);
+      _publishTokenlessLogout(durableAuthDataCleared: true, markerRetired: true);
     } else if ((cleared.inUse &&
             identical(ref.read(apiServiceProvider), logoutApi)) ||
         holdsEnded(_current.token) ||
@@ -5519,9 +5531,18 @@ class AuthStateManager extends _$AuthStateManager {
       ref.invalidate(apiServiceProvider);
     }
 
-    // Signed out here, unless the sign-out yielded: then nothing of it was
-    // cleared, as a sign-out always yielded.
-    return !yielded;
+    // Signed out here, unless the sign-out yielded (nothing of it was
+    // cleared, as a sign-out always yielded) or the account has signed in
+    // again since and that session owns auth now: what the host shows for it
+    // is the new session's. Read now, as the caller tells the host at once.
+    final signedInAgain =
+        ref.mounted &&
+        _newerCommittedSessionOwnsAuthData(
+          attemptRevision,
+          remotelyRevokedToken: holdsEnded(_current.token) ? ended : null,
+        ) &&
+        PreferencesStore.getString(PreferenceKeys.activeServerId) == accountId;
+    return !yielded && !signedInAgain;
   }
 
   /// The saved servers, for telling which server the account in use is on;

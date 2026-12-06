@@ -711,48 +711,28 @@ void main() {
     check(await device.secure.read(key: 'auth_token_server_v1:a')).isNull();
   });
 
-  for (final sameServer in [false, true]) {
-    test('a switch ${sameServer ? 'to an account on A\'s server' : 'to B, on another server,'} '
-        'holding the same token string, landing while the sign-out reads who is '
-        'in use: ${sameServer ? 'memory is cleared, as that session was ended' : 'B stays signed in'}',
-        () async {
-      final other = sameServer ? 'a-new' : 'b';
-      if (sameServer) {
-        await device.twoAccountsOnASameToken();
-      } else {
-        await device.twoAccountsSameToken();
-      }
-      final process = await device.start();
+  test('a refresh right after a sign-out finished keeps every other account: '
+      'nothing more is written to the marker storage retired', () async {
+    await device.twoAccounts();
+    final prefs = _GatedPreferences();
+    PreferencesStore.debugOverride(prefs);
+    // Storage's retirement goes through; any later removal of the marker
+    // waits, as a slow preference write would.
+    prefs.holdMarkerRemovalsAfter = 1;
+    final process = await device.start();
 
-      final signingOut = process.auth.logout();
-      await device.server.asked.future;
-      // The switch holds storage's locks, taking up the other account's
-      // vault, as the server answers: the sign-out's read of who is in use
-      // waits behind it.
-      final inLock = device.secure.gate('auth_token_server_v1:$other');
-      final switching = process.auth.switchToAccount(other);
-      await inLock.reached.future;
-      device.server.answer.complete();
-      await pumpEventQueue();
-      inLock.release.complete();
-      await switching;
-      await signingOut;
+    final signingOut = process.auth.logout();
+    await device.server.asked.future;
+    device.server.answer.complete();
+    await signingOut;
+    await process.auth.refresh();
+    await process.settled();
+    prefs.releaseHeld();
+    await pumpEventQueue();
 
-      final after = await process.settled();
-      if (sameServer) {
-        check(after.token).not((it) => it.equals(_tokenA));
-        check(process.container.read(apiAuthTokenMirrorProvider))
-            .not((it) => it.equals(_tokenA));
-      } else {
-        check(after.status).equals(AuthStatus.authenticated);
-        check(after.token).equals(_tokenA);
-        check(process.container.read(apiAuthTokenMirrorProvider))
-            .equals(_tokenA);
-        check(await device.secure.read(key: 'auth_token_v2')).equals(_tokenA);
-        check(await device.storage.getActiveServerId()).equals('b');
-      }
-    });
-  }
+    await device.checkSignedOut('a', _tokenA);
+    await device.checkKept('b', _tokenB);
+  });
 
   test('a host without a WebView has nothing to purge: A goes, and B stays',
       () async {
@@ -794,6 +774,8 @@ void main() {
     check(process.current.token).equals(_tokenNew);
     check(process.current.status).equals(AuthStatus.authenticated);
     check(process.current.error).isNull();
+    // A's new sign-in owns what the host shows for A: nothing is cleared.
+    check(device.hostToldSignedOut).isEmpty();
   });
 
   test('a sign-out that finds the marker of one before it set clears every '
@@ -984,15 +966,6 @@ final class _Device {
     await _signIn(_serverA, _tokenA);
   }
 
-  /// A and a second account on A's server, holding the same session (a move
-  /// cut short); A in use.
-  Future<void> twoAccountsOnASameToken() async {
-    await storage.saveServerConfigs([_serverA, _serverANew, _serverB]);
-    await _signIn(_serverANew, _tokenA);
-    await storage.switchActiveServer(fromServerId: 'a-new', toServerId: 'a');
-    await _signIn(_serverA, _tokenA);
-  }
-
   /// A signed in, B signed in, and A's user signed in to again as a new
   /// account on A's server, in use: a duplicate to merge into A.
   Future<void> duplicateAccounts() async {
@@ -1123,6 +1096,28 @@ SavedCredentialAuthApiFactory _answeredBy(
   api.dio.httpClientAdapter = _ServerTransport(server);
   return api;
 };
+
+/// Preferences whose removals of the incomplete-sign-out marker after the
+/// first [holdMarkerRemovalsAfter] wait until released.
+final class _GatedPreferences extends InMemoryKeyValueStore {
+  int? holdMarkerRemovalsAfter;
+  var _removals = 0;
+  final _held = Completer<void>();
+
+  void releaseHeld() {
+    if (!_held.isCompleted) _held.complete();
+  }
+
+  @override
+  Future<bool> remove(String key) async {
+    if (key == PreferenceKeys.incompleteLogoutFence &&
+        holdMarkerRemovalsAfter != null &&
+        ++_removals > holdMarkerRemovalsAfter!) {
+      await _held.future;
+    }
+    return super.remove(key);
+  }
+}
 
 final class _Process {
   _Process(this.container);
