@@ -3398,6 +3398,8 @@
   "hermesAuthNative": "Нативный",
   "hermesAuthDashboard": "Панель",
   "hermesNativeSignIn": "Войти через Hermes",
+  "hermesSwitchToNativeSignIn": "Перейти на «Войти через Hermes»",
+  "hermesNativeSignInOffer": "Этот сервер также поддерживает «Войти через Hermes»: подключение идёт напрямую, а не через страницу панели. Вам нужно будет войти ещё раз; чаты и настройки этого подключения сохранятся.",
   "hermesDashboardSignIn": "Открыть вход в панель",
   "hermesGatewayAccessHeaders": "Заголовки доступа шлюза",
   "hermesGatewayAccessHeadersHelp": "Необязательные заголовки для защищённой панели Hermes.",

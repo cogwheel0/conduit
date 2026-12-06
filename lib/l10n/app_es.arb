@@ -3364,6 +3364,8 @@
   "hermesAuthNative": "Nativo",
   "hermesAuthDashboard": "Panel",
   "hermesNativeSignIn": "Iniciar sesión con Hermes",
+  "hermesSwitchToNativeSignIn": "Cambiar a Iniciar sesión con Hermes",
+  "hermesNativeSignInOffer": "Este servidor también ofrece Iniciar sesión con Hermes, que se conecta directamente en lugar de a través de la página del panel. Inicias sesión una vez más; los chats y ajustes de esta conexión se conservan.",
   "hermesDashboardSignIn": "Abrir inicio de sesión del panel",
   "hermesGatewayAccessHeaders": "Encabezados de acceso de la puerta de enlace",
   "hermesGatewayAccessHeadersHelp": "Encabezados opcionales para un panel de Hermes protegido.",

@@ -39,6 +39,7 @@ String _row(String field, String connectionId) =>
 HermesConnectionsDocument _connections({
   String? workBaseUrl,
   bool workDesktop = false,
+  HermesDesktopAuthKind workAuth = HermesDesktopAuthKind.nativePkce,
   bool onlyHome = false,
 }) => HermesConnectionsDocument(
   connections: [
@@ -57,7 +58,7 @@ HermesConnectionsDocument _connections({
             ? HermesBackendMode.desktopGateway
             : HermesBackendMode.responsesApi,
         desktopAuthKind: workDesktop
-            ? HermesDesktopAuthKind.nativePkce
+            ? workAuth
             : HermesDesktopAuthKind.legacyToken,
         documentTrustPrincipalId: 'bbbbbbbb-0000-4000-8000-000000000000',
       ),
@@ -131,6 +132,13 @@ final class _Rig {
       () => Future<void>.delayed(const Duration(milliseconds: 30)),
     );
     await tester.pump(const Duration(milliseconds: 50));
+  }
+
+  /// Real event-loop turns until [done] holds.
+  Future<void> settleIoUntil(bool Function() done) async {
+    for (var i = 0; i < 200 && !done(); i++) {
+      await settleIo();
+    }
   }
 }
 
@@ -324,6 +332,59 @@ void main() {
 
     final profile = rig.row(editor, _row('profile', _work))!;
     check(profile.options.map((option) => option.id)).contains('travel');
+  });
+
+  testWidgets('a dashboard sign-in is offered native sign-in, and keeps its '
+      'own until that one signs in', (tester) async {
+    final blockedHttp = HttpOverrides.current;
+    HttpOverrides.global = _RealHttpOverrides();
+    addTearDown(() => HttpOverrides.global = blockedHttp);
+    final gateway = (await tester.runAsync(_OpenGateway.start))!;
+    addTearDown(gateway.close);
+    _store(
+      connections: _connections(
+        workBaseUrl: gateway.baseUrl,
+        workDesktop: true,
+        workAuth: HermesDesktopAuthKind.dashboardCookie,
+      ),
+    );
+    final browser = _ScriptedBrowser();
+    final rig = await _pump(
+      tester,
+      secrets: secrets,
+      overrides: [browserAuthPortProvider.overrideWithValue(browser)],
+    );
+    final notifier = rig.container.read(hermesConfigProvider.notifier);
+    final editor = hermesConnectionPageId(_work);
+    final offer = _row('switch-to-native', _work);
+    await rig.open(editor);
+    await rig.settleIoUntil(() => rig.row(editor, offer) != null);
+    check(rig.row(editor, offer)).isNotNull();
+
+    Future<void> switchSignIn() async {
+      var done = false;
+      final switching = rig.module
+          .handleChange(offer, true, _l10n)
+          .whenComplete(() => done = true);
+      await rig.settleIoUntil(() => done);
+      await switching;
+    }
+
+    // Closed browser: the dashboard sign-in stays, and so does the offer.
+    await switchSignIn();
+    var saved = await notifier.savedConnectionConfig(_work);
+    check(saved.desktopAuthKind).equals(HermesDesktopAuthKind.dashboardCookie);
+    check(saved.desktopCredentials?.nativeTokens).isNull();
+    check(rig.row(editor, offer)).isNotNull();
+
+    browser.signsIn = true;
+    await switchSignIn();
+    saved = await notifier.savedConnectionConfig(_work);
+    check(saved.desktopAuthKind).equals(HermesDesktopAuthKind.nativePkce);
+    check(
+      saved.desktopCredentials?.nativeTokens?.refreshToken,
+    ).equals('refresh-native');
+    check(rig.row(editor, offer)).isNull();
   });
 
   testWidgets('a change on the Advanced page marks the editor edited', (
@@ -1093,7 +1154,8 @@ final class _HiddenSessions extends HermesSessionsController {
 class _RealHttpOverrides extends HttpOverrides {}
 
 /// A Desktop gateway that, under `/hermes`, needs only a token, and whose
-/// profiles there answer only once its status was asked for.
+/// profiles there answer only once its status was asked for. At its root it
+/// offers native sign-in beside the dashboard's.
 final class _OpenGateway {
   _OpenGateway._(this._server) {
     _server.listen(_handle);
@@ -1120,7 +1182,17 @@ final class _OpenGateway {
         await Future<void>.delayed(const Duration(milliseconds: 20));
         request.response.write('{"profiles":[{"name":"travel"}]}');
       case '/api/status':
-        request.response.write('{"auth_required":true}');
+        request.response.write(
+          '{"auth_required":true,"auth_flows":["cookie","native_pkce"]}',
+        );
+      case '/auth/native/token':
+        request.response.write(
+          jsonEncode({
+            'access_token': 'access-native',
+            'refresh_token': 'refresh-native',
+            'expires_at': DateTime.utc(2100).millisecondsSinceEpoch ~/ 1000,
+          }),
+        );
       case '/api/profiles':
         request.response.write('{"profiles":[{"name":"default"}]}');
       default:
@@ -1130,6 +1202,49 @@ final class _OpenGateway {
   }
 
   Future<void> close() => _server.close(force: true);
+}
+
+/// The system browser's sign-in sheet: closed by the user, or, once
+/// [signsIn], signed in, which sends the gateway's redirect to the app's
+/// loopback listener.
+final class _ScriptedBrowser implements BrowserAuthPort {
+  bool signsIn = false;
+
+  @override
+  bool get isSupported => true;
+
+  @override
+  Future<BrowserAuthResult> authorize(
+    Uri url, {
+    required Uri redirectUri,
+    bool preferEphemeral = false,
+  }) async {
+    if (!signsIn) return const BrowserAuthResult.cancelled();
+    final callback = Uri.parse(url.queryParameters['redirect_uri']!).replace(
+      queryParameters: {
+        'code': 'native-code',
+        'state': url.queryParameters['state']!,
+      },
+    );
+    final client = HttpClient();
+    try {
+      final request = await client.getUrl(callback);
+      request.followRedirects = false;
+      final response = await request.close();
+      await response.drain<void>();
+      return BrowserAuthResult(
+        outcome: BrowserAuthOutcome.success,
+        callbackUri: Uri.parse(
+          response.headers.value(HttpHeaders.locationHeader)!,
+        ),
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  @override
+  Future<void> cancel() async {}
 }
 
 /// A Desktop gateway whose first token refresh waits for [release]. Each

@@ -3142,6 +3142,8 @@
   "hermesAuthNative": "네이티브",
   "hermesAuthDashboard": "대시보드",
   "hermesNativeSignIn": "Hermes로 로그인",
+  "hermesSwitchToNativeSignIn": "Hermes로 로그인으로 전환",
+  "hermesNativeSignInOffer": "이 서버는 Hermes로 로그인도 지원합니다. 대시보드 페이지를 거치지 않고 직접 연결합니다. 한 번 더 로그인해야 하며, 이 연결의 채팅과 설정은 그대로 유지됩니다.",
   "hermesDashboardSignIn": "대시보드 로그인 열기",
   "hermesGatewayAccessHeaders": "게이트웨이 액세스 헤더",
   "hermesGatewayAccessHeadersHelp": "보호된 Hermes 대시보드를 위한 선택적 헤더입니다.",

@@ -5186,6 +5186,8 @@
   "hermesAuthNative": "ネイティブ",
   "hermesAuthDashboard": "ダッシュボード",
   "hermesNativeSignIn": "Hermes でサインイン",
+  "hermesSwitchToNativeSignIn": "「Hermes でサインイン」に切り替える",
+  "hermesNativeSignInOffer": "このサーバーは「Hermes でサインイン」にも対応しています。ダッシュボードのページを経由せず、直接接続します。もう一度サインインが必要ですが、この接続のチャットと設定はそのまま残ります。",
   "hermesDashboardSignIn": "ダッシュボードのサインインを開く",
   "hermesGatewayAccessHeaders": "ゲートウェイアクセスヘッダー",
   "hermesGatewayAccessHeadersHelp": "保護された Hermes ダッシュボード用の任意のヘッダーです。",

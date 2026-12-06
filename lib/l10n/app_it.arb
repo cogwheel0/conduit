@@ -3364,6 +3364,8 @@
   "hermesAuthNative": "Nativo",
   "hermesAuthDashboard": "Dashboard",
   "hermesNativeSignIn": "Accedi con Hermes",
+  "hermesSwitchToNativeSignIn": "Passa ad Accedi con Hermes",
+  "hermesNativeSignInOffer": "Questo server offre anche Accedi con Hermes, che si collega direttamente invece che tramite la pagina della dashboard. Accedi ancora una volta; le chat e le impostazioni di questa connessione restano.",
   "hermesDashboardSignIn": "Apri accesso alla dashboard",
   "hermesGatewayAccessHeaders": "Intestazioni di accesso del gateway",
   "hermesGatewayAccessHeadersHelp": "Intestazioni facoltative per una dashboard Hermes protetta.",

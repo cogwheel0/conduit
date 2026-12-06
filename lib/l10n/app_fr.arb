@@ -3364,6 +3364,8 @@
   "hermesAuthNative": "Natif",
   "hermesAuthDashboard": "Tableau de bord",
   "hermesNativeSignIn": "Se connecter avec Hermes",
+  "hermesSwitchToNativeSignIn": "Passer à Se connecter avec Hermes",
+  "hermesNativeSignInOffer": "Ce serveur propose aussi Se connecter avec Hermes, qui se connecte directement plutôt que par la page du tableau de bord. Vous vous connectez une fois de plus ; les discussions et les réglages de cette connexion sont conservés.",
   "hermesDashboardSignIn": "Ouvrir la connexion au tableau de bord",
   "hermesGatewayAccessHeaders": "En-têtes d'accès de la passerelle",
   "hermesGatewayAccessHeadersHelp": "En-têtes facultatifs pour un tableau de bord Hermes protégé.",

@@ -239,6 +239,7 @@ final class HermesConnectionPageState {
     this.apiKeyConfigured = false,
     this.legacyTokenConfigured = false,
     this.desktopAuthKind = HermesDesktopAuthKind.legacyToken,
+    this.offersNativeSignIn = false,
     this.desktopProfile = 'default',
     this.profiles = const [],
     this.profilesError,
@@ -277,6 +278,10 @@ final class HermesConnectionPageState {
   final bool apiKeyConfigured;
   final bool legacyTokenConfigured;
   final HermesDesktopAuthKind desktopAuthKind;
+
+  /// The connection is saved with the dashboard sign-in, and its server also
+  /// offers native sign-in, which the page offers to move it to.
+  final bool offersNativeSignIn;
   final String desktopProfile;
   final List<String> profiles;
   final String? profilesError;
@@ -540,6 +545,20 @@ NativeSheetDetailConfig buildHermesConnectionPage(
             ),
           ],
         ),
+        if (state.offersNativeSignIn)
+          NativeSheetSectionConfig(
+            footer: l10n.hermesNativeSignInOffer,
+            items: [
+              NativeSheetItemConfig(
+                id: row('switch-to-native'),
+                title: l10n.hermesSwitchToNativeSignIn,
+                sfSymbol: 'person.badge.key',
+                accent: true,
+                showsDisclosure: false,
+                disabled: working,
+              ),
+            ],
+          ),
         NativeSheetSectionConfig(
           title: l10n.hermesDesktopAuthentication,
           footer: authFooter,
@@ -1056,6 +1075,10 @@ final class _Editor {
   /// Whether the user chose how to sign in to the Desktop Gateway; the
   /// server's recommendation never replaces their choice.
   bool authChosen = false;
+
+  /// The saved connection signs in through the dashboard, and its server
+  /// recommends native sign-in instead.
+  bool nativeSignInOffered = false;
   String? notice;
 
   /// Work that can rotate an inactive connection's stored tokens; a switch
@@ -1580,6 +1603,16 @@ class HermesSettingsPages extends SettingsPageModule {
       legacyTokenConfigured:
           config.desktopCredentials?.legacyToken?.isNotEmpty == true,
       desktopAuthKind: controller.desktopAuthKind,
+      // Offered for the server it was asked of, while the draft still signs
+      // in as saved.
+      offersNativeSignIn:
+          editor.nativeSignInOffered &&
+          controller.mode == HermesBackendMode.desktopGateway &&
+          controller.desktopAuthKind == HermesDesktopAuthKind.dashboardCookie &&
+          config.desktopAuthKind == HermesDesktopAuthKind.dashboardCookie &&
+          controller.accessHeaders.isEmpty &&
+          HermesConfig.connectionEndpoint(controller.url.text) ==
+              HermesConfig.connectionEndpoint(config.baseUrl),
       desktopProfile: controller.desktopProfile,
       profiles: editor.profiles,
       profilesError: editor.profilesError,
@@ -1942,7 +1975,9 @@ class HermesSettingsPages extends SettingsPageModule {
     final controller = editor.controller!;
     if (editor.authChosen) return;
     final saved = _saved(editor);
-    if (!force && saved.mode == HermesBackendMode.desktopGateway) return;
+    if (!force && saved.mode == HermesBackendMode.desktopGateway) {
+      return _offerNativeSignIn(key, editor, saved);
+    }
     final draft = controller.buildDraft(saved).config.copyWith(enabled: true);
     if (HermesConfig.connectionOrigin(draft.baseUrl) == null) return;
     // Not unencrypted unasked: the access headers go with the probe.
@@ -1984,6 +2019,91 @@ class HermesSettingsPages extends SettingsPageModule {
     } catch (_) {
       // Testing the connection says what is wrong with the server.
     }
+  }
+
+  /// A saved connection's sign-in is never replaced unasked: when it signs
+  /// in through the dashboard and its server recommends native sign-in, the
+  /// page offers the move instead.
+  Future<void> _offerNativeSignIn(
+    String key,
+    _Editor editor,
+    HermesConfig saved,
+  ) async {
+    if (saved.desktopAuthKind != HermesDesktopAuthKind.dashboardCookie ||
+        saved.accessHeaders.isNotEmpty ||
+        HermesConfig.connectionOrigin(saved.baseUrl) == null ||
+        !saved.mayUsePlainHttp) {
+      return;
+    }
+    try {
+      final recommended = await _desktopConnection.recommendedAuth(
+        saved.copyWith(enabled: true),
+      );
+      if (!identical(_editors[key], editor) ||
+          recommended != HermesDesktopAuthKind.nativePkce) {
+        return;
+      }
+      editor.nativeSignInOffered = true;
+      final l10n = _l10n;
+      if (l10n != null) await _applyEditor(l10n, key, editor, withPages: false);
+    } catch (_) {
+      // Testing the connection says what is wrong with the server.
+    }
+  }
+
+  /// Moves a connection that signs in through the dashboard to native
+  /// sign-in. The browser sign-in runs first, on a client of its own, and
+  /// only once it signed in is the connection switched: closing the browser
+  /// leaves the dashboard sign-in as it was.
+  Future<void> _switchToNativeSignIn(
+    AppLocalizations l10n,
+    String key,
+    _Editor editor,
+  ) async {
+    final controller = editor.controller!;
+    final saved = _saved(editor);
+    if (saved.connectionId == null ||
+        saved.desktopAuthKind != HermesDesktopAuthKind.dashboardCookie) {
+      return;
+    }
+    // Stores the tokens beside the dashboard session, for the connection as
+    // saved; the switch below takes them up.
+    final writeCredentials = _ref
+        .read(hermesConfigProvider.notifier)
+        .credentialsWriterFor(saved);
+    final bool signedIn;
+    try {
+      signedIn = await _desktopConnection.signInNative(
+        saved.copyWith(
+          enabled: true,
+          desktopAuthKind: HermesDesktopAuthKind.nativePkce,
+        ),
+        onCredentialsChanged: writeCredentials,
+      );
+    } catch (error) {
+      DebugLogger.warning(
+        'native-sign-in-switch-failed',
+        scope: 'settings/hermes',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      if (identical(_editors[key], editor)) {
+        controller.reportFailure(l10n.hermesNativeSignInFailed);
+        await _applyEditor(l10n, key, editor, withPages: false);
+      }
+      return;
+    }
+    if (!signedIn || !identical(_editors[key], editor)) return;
+    await _refreshStored(key, editor);
+    if (!identical(_editors[key], editor)) return;
+    editor
+      ..authChosen = true
+      ..nativeSignInOffered = false;
+    controller.setDesktopAuthKind(HermesDesktopAuthKind.nativePkce);
+    await _draftChanged(key, editor);
+    if (await _save(l10n, key, editor)) {
+      await _test(l10n, key, editor);
+    }
+    await _applyEditor(l10n, key, editor, withPages: false);
   }
 
   Future<void> _loadProfiles(
@@ -2623,6 +2743,8 @@ class HermesSettingsPages extends SettingsPageModule {
         await _signInNative(l10n, key, editor);
       case 'sign-in-dashboard':
         await _signInDashboard(l10n, key, editor);
+      case 'switch-to-native':
+        await _switchToNativeSignIn(l10n, key, editor);
       case 'toolset' when extra != null && value is bool:
         await _configureToolset(l10n, key, editor, extra, value);
       case 'reload-skills':
