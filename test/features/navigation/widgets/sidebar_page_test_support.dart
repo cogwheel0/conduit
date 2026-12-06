@@ -275,8 +275,10 @@ Widget sidebarTestBuildHarness({
           profilePresenter,
         ),
       ...openWebUiStorageOpenOverrides(open: openWebUiStorageOpen),
-      if (noteEditor != null)
-        connectivityStatusProvider.overrideWithValue(ConnectivityStatus.online),
+      // Every chat's menu asks whether the app is online, which the rig's
+      // API cannot answer. A test about being offline overrides
+      // isOnlineProvider in [extraOverrides].
+      connectivityStatusProvider.overrideWithValue(ConnectivityStatus.online),
       if (syncStatus != null)
         syncEngineProvider.overrideWith(
           () => SidebarTestFixedSyncEngine(syncStatus),

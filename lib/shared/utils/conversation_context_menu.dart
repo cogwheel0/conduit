@@ -4,8 +4,6 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
-import 'package:conduit_core/services/connectivity_service.dart'
-    show isOnlineProvider;
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
@@ -16,12 +14,16 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     as chat;
 import 'package:conduit_core/features/chat/providers/conversation_title_generation.dart';
-import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/features/chat/services/chat_branch_service.dart'
+    show ChatBranchException, ChatBranchFailure;
+import 'package:conduit_core/providers/answering_chats.dart'
+    show answeringChatIdsProvider;
 import 'package:conduit/features/chat/widgets/chat_share_sheet.dart';
 import 'package:conduit/features/navigation/widgets/create_folder_dialog.dart';
 import 'package:conduit/features/navigation/widgets/folder_tree_guides.dart';
@@ -250,7 +252,6 @@ List<ConduitContextMenuAction> buildConversationActions({
     context: context,
     ref: ref,
     conversation: conversation,
-    foldersEnabled: foldersEnabled,
     folders: folders,
   );
 }
@@ -262,7 +263,6 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
   required BuildContext context,
   required WidgetRef ref,
   required dynamic conversation,
-  required bool foldersEnabled,
   required List<Folder> folders,
   bool canMarkUnread = false,
 }) {
@@ -274,42 +274,17 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
   final bool isPinned = conversation.pinned == true;
   final bool isArchived = conversation.archived == true;
   final bool isOnDevice = isDirectLocalConversation(conversation);
-  // LibreChat has no folders. It shares through its own server when the
-  // server allows links, and copies chats there too. A link the chat already
-  // has can be deleted without that, so its sheet stays reachable.
   final bool isLibreChat = isLibreChatConversation(conversation);
-  final String? shareId = conversation.shareId as String?;
-  // Watched: the actions are built with the menu, and capabilities that load
-  // (or a connection that comes back) afterwards must show in it.
-  final bool canShare =
-      !isOnDevice &&
-      (!isLibreChat ||
-          (shareId != null && shareId.isNotEmpty) ||
-          ref.watch(
-            libreChatCapabilitiesProvider.select(
-              (capabilities) => capabilities.asData?.value.sharedLinks ?? false,
-            ),
-          ));
-  final bool canDuplicate = isLibreChat && ref.watch(isOnlineProvider);
+  // The core's rule for every chat menu, the desktop's included. Move is
+  // offered even with no folder to move to: its sheet starts with New
+  // Folder, which is also how the first folder gets made once the sidebar
+  // hides an empty Folders group.
+  final offered = chat.chatMenuAvailability(
+    _WatchedMenuReads(ref),
+    conversation as Conversation,
+  );
   final selectionId = conversationScopedId(conversation);
   final currentFolderId = _conversationFolderId(conversation);
-  // Move is offered even with no folder to move to: its sheet starts with
-  // New Folder, which is also how the first folder gets made once the
-  // sidebar hides an empty Folders group. LibreChat chats have no folders.
-  final canMove = !isOnDevice && !isLibreChat && foldersEnabled;
-  final showMarkUnread =
-      canMarkUnread &&
-      !isOnDevice &&
-      !isLibreChat &&
-      ref.watch(chatMarkUnreadSupportedProvider);
-  // The server titles a chat it holds; on-device and temporary chats have
-  // nothing there to read.
-  final canGenerateTitle =
-      !isOnDevice &&
-      !isLibreChat &&
-      !isTemporaryChat(conversation.id as String?) &&
-      !isNativeHermesConversation(conversation as Conversation?) &&
-      ref.watch(apiServiceProvider) != null;
 
   Future<void> togglePin() async {
     final errorMessage = l10n.failedToUpdatePin;
@@ -350,7 +325,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
       context,
       ref,
       selectionId,
-      conversation.title ?? '',
+      conversation.title,
       isOnDevice: isOnDevice,
       isLibreChat: isLibreChat,
     );
@@ -377,8 +352,44 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
     // listed.
     final startedSelection = ref.read(conversationSelectionProvider).generation;
     final startedFor = ref.read(primaryAccountProvider);
+    // The chats reported as answering, and the open chat while its answer
+    // is still arriving here: one streamed over HTTP may never be reported.
+    bool answering() {
+      if (!context.mounted) return false;
+      if (conversationIsAmong(
+        conversation,
+        ref.read(answeringChatIdsProvider),
+      )) {
+        return true;
+      }
+      final open = ref.read(activeConversationProvider);
+      return open != null &&
+          conversationScopedId(open) == selectionId &&
+          ref.read(chat.isChatStreamingProvider);
+    }
     try {
-      final copy = await chat.copyLibreChatConversation(ref, selectionId);
+      final Conversation copy;
+      if (isLibreChat) {
+        // Refused while it answers, as the desktop's Duplicate refuses it.
+        if (answering()) {
+          throw const ChatBranchException(ChatBranchFailure.responseRunning);
+        }
+        copy = await chat.copyLibreChatConversation(ref, selectionId);
+      } else {
+        // Open WebUI's Clone, as the desktop's Duplicate makes it: the
+        // server's "Clone of …", stored here.
+        final copyId = await chat.cloneChatOnServer(
+          ref,
+          conversation: conversation,
+          answering: answering,
+        );
+        refreshConversationsCache(ref);
+        final now = DateTime.now();
+        copy = withChatStorageProvenance(
+          Conversation(id: copyId, title: '', createdAt: now, updatedAt: now),
+          ChatStorageKind.openWebUi,
+        );
+      }
       if (!context.mounted) return;
       if (ref.read(conversationSelectionProvider).generation !=
               startedSelection ||
@@ -399,6 +410,14 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
           // Another chat was chosen meanwhile: nothing to report.
           break;
       }
+    } on ChatBranchException catch (error) {
+      if (!context.mounted) return;
+      await _showConversationError(
+        context,
+        error.reason == ChatBranchFailure.responseRunning
+            ? l10n.chatBranchWaitForResponse
+            : failed,
+      );
     } catch (_) {
       if (!context.mounted) return;
       await _showConversationError(context, failed);
@@ -438,7 +457,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
       onBeforeClose: () => ConduitHaptics.lightImpact(),
       onSelected: toggleArchive,
     ),
-    if (canShare)
+    if (offered.share)
       ConduitContextMenuAction(
         cupertinoIcon: CupertinoIcons.share,
         sfSymbol: 'square.and.arrow.up',
@@ -455,7 +474,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
       onBeforeClose: () => ConduitHaptics.selectionClick(),
       onSelected: rename,
     ),
-    if (canGenerateTitle)
+    if (offered.generateTitle)
       ConduitContextMenuAction(
         cupertinoIcon: CupertinoIcons.sparkles,
         sfSymbol: 'sparkles',
@@ -464,7 +483,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
         onBeforeClose: () => ConduitHaptics.selectionClick(),
         onSelected: generateTitle,
       ),
-    if (showMarkUnread)
+    if (canMarkUnread && offered.markUnread)
       ConduitContextMenuAction(
         cupertinoIcon: CupertinoIcons.envelope_badge,
         sfSymbol: 'message.badge',
@@ -473,7 +492,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
         onBeforeClose: () => ConduitHaptics.selectionClick(),
         onSelected: markUnread,
       ),
-    if (canDuplicate)
+    if (offered.duplicate)
       ConduitContextMenuAction(
         cupertinoIcon: CupertinoIcons.plus_square_on_square,
         sfSymbol: 'plus.square.on.square',
@@ -482,7 +501,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
         onBeforeClose: () => ConduitHaptics.selectionClick(),
         onSelected: duplicateConversation,
       ),
-    if (canMove)
+    if (offered.move)
       ConduitContextMenuAction(
         cupertinoIcon: CupertinoIcons.folder,
         sfSymbol: 'folder',
@@ -501,6 +520,17 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
       onSelected: deleteConversation,
     ),
   ];
+}
+
+/// What [chat.chatMenuAvailability] reads, watched: the actions are built
+/// with the menu, and a permission that loads (or a connection that comes
+/// back) afterwards must show in it.
+final class _WatchedMenuReads {
+  const _WatchedMenuReads(this.ref);
+
+  final WidgetRef ref;
+
+  Object? read(ProviderListenable<Object?> provider) => ref.watch(provider);
 }
 
 String? _conversationFolderId(dynamic conversation) {
