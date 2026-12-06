@@ -143,8 +143,11 @@ abstract class _ApiServiceBase {
   // its version says.
   bool? _servesMachines;
   // What memory is for an account with no Memory setting of its own: null
-  // until a signed-in read of `/api/config` says.
+  // until a signed-in read of `/api/config`, or the app's saved copy of one
+  // ([seedMemoryDefault]), says.
   bool? _memoryDefault;
+  // The [getBackendConfig] read under way, which can tell it.
+  Future<void>? _backendConfigRead;
   // Whether `/api/config` has answered with a version that can be told, and
   // the read of it a request is waiting on.
   bool _serverVersionRead = false;
@@ -1311,10 +1314,28 @@ abstract class _ApiServiceBase {
     await _readServerConfig();
   }
 
-  /// Reads `/api/config`, on the same terms as the version, when no read has
-  /// told this client the server's memory default yet.
+  /// The server's memory default as this client knows it, waiting for a
+  /// [getBackendConfig] read under way when it knows none yet. Off while it
+  /// cannot be told.
+  Future<bool> _knownMemoryDefault() async {
+    if (_memoryDefault == null) await _backendConfigRead;
+    return _memoryDefault == true;
+  }
+
+  /// Reads `/api/config`, on the same terms as the version, when neither a
+  /// read under way nor an earlier one has told this client the server's
+  /// memory default.
   Future<void> _readMemoryDefaultIfUnknown() async {
+    if (_memoryDefault == null) await _backendConfigRead;
     if (_memoryDefault == null) await _readServerConfig();
+  }
+
+  /// Takes the server's memory default from [config], the app's saved copy
+  /// of the server's last answer, until a read of this client's own says:
+  /// a send right after launch, or after that read fails, then follows it.
+  void seedMemoryDefault(BackendConfig config) {
+    if (_memoryDefault != null) return;
+    _setMemoryDefault(config.version, config.enableMemories);
   }
 
   Future<void> _readServerConfig() async {
@@ -1379,12 +1400,18 @@ abstract class _ApiServiceBase {
   /// [ServerVersionCompat.memoryDefaultVersion]; an older one leaves it off.
   /// The flag reaches only a signed-in read.
   void _setMemoryDefaultFromConfig(Map<dynamic, dynamic> config) {
-    final followsServer = ServerVersionCompat.knownAtLeast(
+    final features = config['features'];
+    _setMemoryDefault(
       config['version']?.toString(),
+      features is Map ? features['enable_memories'] : null,
+    );
+  }
+
+  void _setMemoryDefault(String? version, Object? enabled) {
+    final followsServer = ServerVersionCompat.knownAtLeast(
+      version,
       ServerVersionCompat.memoryDefaultVersion,
     );
-    final features = config['features'];
-    final enabled = features is Map ? features['enable_memories'] : null;
     if (followsServer == false) {
       _memoryDefault = false;
     } else if (followsServer == true && enabled is bool) {

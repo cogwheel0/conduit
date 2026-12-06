@@ -333,7 +333,24 @@ mixin _HealthApi on _ApiServiceBase {
   /// Reads `/api/config`. With [authSnapshot], every request here (the audio
   /// enrichment included) is refused if the session changed since it was
   /// captured, rather than being read under a later account's token.
-  Future<BackendConfig?> getBackendConfig({
+  ///
+  /// A send that needs the server's memory default while this read is under
+  /// way waits for it rather than reading the config again.
+  Future<BackendConfig?> getBackendConfig({ApiAuthSnapshot? authSnapshot}) {
+    final read = _getBackendConfig(authSnapshot: authSnapshot);
+    final settled = _backendConfigRead = read.then<void>(
+      (_) {},
+      onError: (Object _) {},
+    );
+    unawaited(
+      settled.whenComplete(() {
+        if (identical(_backendConfigRead, settled)) _backendConfigRead = null;
+      }),
+    );
+    return read;
+  }
+
+  Future<BackendConfig?> _getBackendConfig({
     ApiAuthSnapshot? authSnapshot,
   }) async {
     try {

@@ -2030,6 +2030,33 @@ void main() {
     }
   });
 
+  test('with no saved config, a send waits for the config read under way '
+      'rather than making its own', () async {
+    final server = _VersionedServer(
+      version: '0.13.5',
+      features: {'enable_memories': true},
+      completions: [
+        _FakeAdapter.json({'task_id': 'task-1', 'status': true}),
+      ],
+    );
+    final api = _buildApiServiceForTest(server);
+
+    final refresh = api.getBackendConfig();
+    await api.sendMessageSession(
+      messages: _minimalMessages,
+      model: _model,
+      conversationId: 'chat-1',
+      responseMessageId: 'assistant-2',
+      userSettings: const <String, dynamic>{},
+    );
+    await refresh;
+
+    check(
+      (server.completionBodies.single['features'] as Map)['memory'],
+    ).equals(true);
+    check(server.paths.where((path) => path == '/api/config')).length.equals(1);
+  });
+
   test('settings that could not be read leave memory off', () async {
     final server = _VersionedServer(
       version: '0.13.5',
