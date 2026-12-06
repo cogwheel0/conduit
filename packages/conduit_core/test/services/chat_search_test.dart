@@ -51,6 +51,18 @@ final class _SearchApi extends ApiService {
   /// Completes once a request for these words has been sent.
   final Map<String, Completer<void>> sent = <String, Completer<void>>{};
 
+  /// Tag lookups asked, by name.
+  final List<String> taggedAsked = <String>[];
+
+  @override
+  Future<List<Map<String, dynamic>>> getChatsByTag(
+    String name, {
+    int limit = 50,
+  }) async {
+    taggedAsked.add(name);
+    return const <Map<String, dynamic>>[];
+  }
+
   @override
   Future<List<Conversation>> searchChats({
     String? query,
@@ -261,6 +273,38 @@ void main() {
     check(_ids(answer)).contains('local:queued');
   });
 
+  test('a chat made here is found when a chat changed here, which the '
+      'server also finds, ranks above it and only one may be listed', () async {
+    final repository = ChatDatabaseRepository(
+      openWebUiDatabase: accountDb,
+      directLocalDatabase: deviceDb,
+    );
+    // Changed here and not sent, and still found by the server.
+    await accountDb.chatsDao.updateEnvelopeWithOutbox(
+      'chat-pulled',
+      title: const Value('Harbour harbour harbour'),
+      enqueue: true,
+    );
+    await repository.persistNewDirectChat(
+      repository.openWebUiLocation!,
+      _rows('local:queued', 'a sketch of the harbour'),
+      openWebUiContentHash: 'hash',
+    );
+
+    final answer = await searchChats(
+      ChatSearchSources(
+        repository: repository,
+        account: ChatStorageKind.openWebUi,
+        openWebUi: api,
+      ),
+      'harbour',
+      limit: 1,
+    );
+
+    check(_ids(answer)).contains('local:queued');
+    check(_ids(answer).where((id) => id == 'chat-pulled')).length.equals(1);
+  });
+
   test('online, a chat this device holds with no change made here, that '
       'the server no longer returns (deleted there), is left out', () async {
     await accountDb.chatsDao.upsertServerChat(
@@ -362,11 +406,15 @@ void main() {
         if (chatStorageKindOf(found.conversation) == ChatStorageKind.openWebUi)
           (found.conversation.id, found.conversation.archived),
     ]).deepEquals([('chat-shelved', true)]);
+    // The on-device chat is not archived, so it is not among them.
+    check(_ids(archived)).not((it) => it.contains('direct-local:trip'));
 
     api.asked.clear();
     final live = await searchChats(openWebUi(), 'harbour archived:false');
     check(api.asked).deepEquals(['harbour archived:false']);
     check(_ids(live)).not((it) => it.contains('chat-shelved'));
+    // This device's chats are matched by the words, not by the filter.
+    check(_ids(live)).contains('direct-local:trip');
   });
 
   test('online, a chat deleted here and not yet on the server stays out, '
@@ -406,6 +454,19 @@ void main() {
     await check(
       searchChats(ChatSearchSources(repository: repository), 'tag:work'),
     ).throws<Object>();
+
+    // LibreChat in charge, an Open WebUI client beside it: not asked.
+    await check(
+      searchChats(
+        ChatSearchSources(
+          repository: repository,
+          account: ChatStorageKind.libreChat,
+          openWebUi: api,
+        ),
+        'tag:work',
+      ),
+    ).throws<TagSearchUnavailable>();
+    check(api.taggedAsked).isEmpty();
   });
 
   test('a LibreChat account with Hermes set up is searched, not taken for '

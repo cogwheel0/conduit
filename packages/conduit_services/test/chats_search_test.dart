@@ -108,6 +108,19 @@ final class _MarkersUnreadable extends QueryInterceptor {
   }
 }
 
+/// A store whose search index cannot be read.
+final class _SearchUnreadable extends QueryInterceptor {
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    if (statement.contains('chat_fts')) throw StateError('unreadable');
+    return executor.runSelect(statement, args);
+  }
+}
+
 final class _Engine extends SyncEngine {
   @override
   SyncStatus build() => const SyncStatus();
@@ -422,6 +435,11 @@ void main() {
       // Read, as a window's list does, so the change is seen before the
       // next: a real answer takes far longer than this.
       container.read(answeringChatIdsProvider);
+      // A window searches while it answers: the server's answer, from
+      // before the answer lands, is kept.
+      now = now.add(const Duration(seconds: 1));
+      expect((await chats.search(query)).hits, isEmpty);
+      expect(api.asked, 4);
       server.seedChat(
         id: 'chat-quiet',
         blob: _blob('chat-quiet', 'a quiet morning by the harbour'),
@@ -435,7 +453,7 @@ void main() {
       // follows.
       now = now.add(const Duration(seconds: 1));
       final found = await chats.search(query);
-      expect(api.asked, 4);
+      expect(api.asked, 6);
       expect(found.hits.map((hit) => hit.chatId), ['chat-quiet']);
     });
 
@@ -531,6 +549,44 @@ void main() {
         final found = await chats.search(query);
         expect(api.asked, 4);
         expect(found.hits.map((hit) => hit.chatId), ['chat-sketch']);
+      },
+    );
+
+    test(
+      'is not complete when this device\'s chats could not be read',
+      () async {
+        api.offline = true;
+        final accountDb = AppDatabase(NativeDatabase.memory());
+        addTearDown(accountDb.close);
+        final unreadable = AppDatabase(
+          NativeDatabase.memory().interceptWith(_SearchUnreadable()),
+        );
+        addTearDown(unreadable.close);
+        final container = ProviderContainer(
+          overrides: [
+            reviewerModeProvider.overrideWithValue(false),
+            hermesOnlyModeProvider.overrideWithValue(false),
+            primaryAccountKindProvider.overrideWithValue(
+              PrimaryAccountKind.openWebUi,
+            ),
+            appDatabaseProvider.overrideWithValue(accountDb),
+            directLocalDatabaseProvider.overrideWithValue(unreadable),
+            apiServiceProvider.overrideWithValue(api),
+            syncEngineProvider.overrideWith(_Engine.new),
+            conversationsProvider.overrideWith(() => _Conversations(const [])),
+            currentUserProvider2.overrideWithValue(null),
+          ],
+        );
+        addTearDown(container.dispose);
+        // The account's copy is whole, as far as its sync knows.
+        (container.read(syncEngineProvider.notifier) as _Engine).report(
+          const SyncStatus(lastSuccessUpdatedAtWatermark: 1),
+        );
+
+        final found = await ChatsService(container)
+            .search(const ChatSearchQuery(query: 'harbour'));
+
+        expect(found.complete, isFalse);
       },
     );
 

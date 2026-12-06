@@ -70,6 +70,7 @@ final class ChatSearchAnswer {
   const ChatSearchAnswer({
     this.chats = const <FoundChat>[],
     this.localOnly = false,
+    this.unreadStore = false,
   });
 
   /// Online, the account's chats with changes made here that its server
@@ -83,6 +84,10 @@ final class ChatSearchAnswer {
   /// The account's server was not asked, or did not answer: its chats come
   /// from what this device holds of them.
   final bool localOnly;
+
+  /// A store on this device could not be read: matches from it may be
+  /// missing.
+  final bool unreadStore;
 }
 
 /// The chat search behind the phone's sidebar and `chats.search`, so every
@@ -94,7 +99,7 @@ final class ChatSearchAnswer {
 /// are added after its hits. Without an answer from it, this device's copy
 /// of the account's chats answers instead, with the on-device ones. With no
 /// account, only the on-device chats are searched; Hermes-only has no chat
-/// list and finds nothing.
+/// list and finds nothing, `tag:` included.
 ///
 /// Online, what the person wrote here and the server has not received is
 /// still found by those words: an account chat made here and not yet sent,
@@ -108,6 +113,10 @@ final class ChatSearchAnswer {
 /// the Open WebUI server answers it (this device does not keep chats'
 /// tags), and a failure is thrown, as there is nothing here to fall back to;
 /// with no Open WebUI account in charge it throws [TagSearchUnavailable].
+///
+/// An `archived:true` or `archived:false` word filters, as on the server:
+/// this device's chats are matched by the other words and kept only when
+/// they are archived, or not, as the word says.
 ///
 /// [limit] bounds each part searched on this device and is passed to the
 /// server, which may answer a page of its own (Open WebUI's is 60). With
@@ -124,9 +133,29 @@ Future<ChatSearchAnswer> searchChats(
     return const ChatSearchAnswer();
   }
   if (text.toLowerCase().startsWith('tag:')) {
+    if (sources.account != ChatStorageKind.openWebUi) {
+      throw const TagSearchUnavailable();
+    }
     return _tagged(sources.openWebUi, text.substring(4).trim(), limit);
   }
 
+  // The server reads `archived:` words itself; this device's searches get
+  // the other words and follow the filter.
+  final words = text.split(RegExp(r'\s+'));
+  final lower = [for (final word in words) word.toLowerCase()];
+  final bool? archived = lower.contains('archived:true')
+      ? true
+      : lower.contains('archived:false')
+      ? false
+      : null;
+  final localText = [
+    for (var i = 0; i < words.length; i++)
+      if (!lower[i].startsWith('archived:')) words[i],
+  ].join(' ');
+  bool kept(LocatedSearchHit located) =>
+      archived == null || located.hit.archived == archived;
+
+  final reads = _Reads();
   final repository = sources.repository;
   final inCharge = sources.account;
   final account = switch (inCharge) {
@@ -146,20 +175,26 @@ Future<ChatSearchAnswer> searchChats(
     _ => null,
   };
   if (server == null) {
+    final chats = await _onThisDevice(reads, repository, localText, limit);
     return ChatSearchAnswer(
-      chats: await _onThisDevice(repository, text, limit),
+      chats: [
+        for (final found in chats)
+          if (archived == null || found.conversation.archived == archived)
+            found,
+      ],
       localOnly: inCharge != null,
+      unreadStore: reads.failed,
     );
   }
 
   // Beside the server's search: the on-device chats it cannot see, and
-  // this device's copy of the account's chats, for the matching text and
-  // for the chats made here that the server does not have yet. The
+  // this device's copy of the account's chats for the matching text. The
   // on-device search has a budget of its own, so cached account chats
   // cannot crowd it out.
   final onDevice = _safely(
+    reads,
     () => repository.searchChatsInStorage(
-      text,
+      localText,
       storage: ChatStorageKind.directLocal,
       limit: limit,
     ),
@@ -168,23 +203,11 @@ Future<ChatSearchAnswer> searchChats(
   final copy = account == null
       ? Future<List<LocatedSearchHit>>.value(const [])
       : _safely(
+          reads,
           () => repository.searchChatsInStorage(
-            text,
+            localText,
             storage: account.storage,
             limit: limit,
-          ),
-        );
-  // The chats made or changed here that the server cannot know yet, with
-  // a budget of their own: stored matches it does find must not crowd them
-  // out.
-  final unsent = account == null
-      ? Future<List<LocatedSearchHit>>.value(const [])
-      : _safely(
-          () => repository.searchChatsInStorage(
-            text,
-            storage: account.storage,
-            limit: limit,
-            unsentOnly: true,
           ),
         );
   final (client, ask) = server;
@@ -193,19 +216,39 @@ Future<ChatSearchAnswer> searchChats(
     served = await (recent?._answer(client, text, limit, ask) ?? ask());
   } catch (error) {
     DebugLogger.error('server-search-failed', scope: 'search', error: error);
+    final chats = await _onThisDevice(reads, repository, localText, limit);
     return ChatSearchAnswer(
-      chats: await _onThisDevice(repository, text, limit),
+      chats: [
+        for (final found in chats)
+          if (archived == null || found.conversation.archived == archived)
+            found,
+      ],
       localOnly: true,
+      unreadStore: reads.failed,
     );
   }
 
+  final servedIds = {for (final conversation in served) conversation.id};
+  // The chats made or changed here that the server cannot know yet, with
+  // a budget of their own: stored matches it does find must not crowd them
+  // out, nor spend it.
+  final unsent = account == null
+      ? const <LocatedSearchHit>[]
+      : await _safely(
+          reads,
+          () => repository.searchChatsInStorage(
+            localText,
+            storage: account.storage,
+            limit: limit + servedIds.length,
+            unsentOnly: true,
+          ),
+        );
   final stored = await copy;
   // Read after the server answered: a chat deleted here meanwhile is gone.
   final gone = account == null ? const <String>{} : await _deletedHere(account);
   final snippets = <String, String?>{
     for (final located in stored) located.hit.chatId: located.hit.snippet,
   };
-  final servedIds = {for (final conversation in served) conversation.id};
   final seen = <String>{};
   final chats = <FoundChat>[
     // What the server cannot know yet comes first, as the newest: a chat
@@ -213,12 +256,16 @@ Future<ChatSearchAnswer> searchChats(
     // reaches the server) or changed here and not yet sent. Any other
     // stored match the server left out was deleted or changed there since
     // the last pull, and stays out.
-    for (final located in await unsent)
-      if (!servedIds.contains(located.hit.chatId) &&
-          !gone.contains(located.hit.chatId))
-        if (_found(located) case final found
-            when seen.add(conversationScopedId(found.conversation)))
-          found,
+    ...unsent
+        .where(
+          (located) =>
+              kept(located) &&
+              !servedIds.contains(located.hit.chatId) &&
+              !gone.contains(located.hit.chatId),
+        )
+        .take(limit)
+        .map(_found)
+        .where((found) => seen.add(conversationScopedId(found.conversation))),
     for (final conversation in served)
       // Deleted here, the delete not sent yet.
       if (!gone.contains(conversation.id) &&
@@ -229,10 +276,11 @@ Future<ChatSearchAnswer> searchChats(
         ),
   ];
   for (final located in await onDevice) {
+    if (!kept(located)) continue;
     final found = _found(located);
     if (seen.add(conversationScopedId(found.conversation))) chats.add(found);
   }
-  return ChatSearchAnswer(chats: chats);
+  return ChatSearchAnswer(chats: chats, unreadStore: reads.failed);
 }
 
 /// Open WebUI's search answers live chats, or archived ones only when its
@@ -346,11 +394,13 @@ Future<ChatSearchAnswer> _tagged(
 /// The account's copy on this device and the on-device chats, merged by
 /// relevance.
 Future<List<FoundChat>> _onThisDevice(
+  _Reads reads,
   ChatDatabaseRepository repository,
   String text,
   int limit,
 ) async => [
   for (final located in await _safely(
+    reads,
     () => repository.searchMergedChats(text, limit: limit),
   ))
     _found(located),
@@ -375,14 +425,22 @@ Future<Set<String>> _deletedHere(ChatDatabaseLocation account) async {
   }
 }
 
+/// Whether a search of this device's stores failed.
+final class _Reads {
+  bool failed = false;
+}
+
 /// A store that cannot be read (closing for an account change) finds
-/// nothing, rather than failing what the other stores found.
+/// nothing, rather than failing what the other stores found; [reads] says
+/// so.
 Future<List<LocatedSearchHit>> _safely(
+  _Reads reads,
   Future<List<LocatedSearchHit>> Function() search,
 ) async {
   try {
     return await search();
   } catch (error) {
+    reads.failed = true;
     DebugLogger.error('local-search-failed', scope: 'search', error: error);
     return const <LocatedSearchHit>[];
   }

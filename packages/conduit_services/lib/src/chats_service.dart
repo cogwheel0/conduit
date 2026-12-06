@@ -1025,10 +1025,10 @@ final class ChatsService {
     if (trimmed.isEmpty) return const ChatSearchResults();
 
     final account = AccountScope.capture(_container);
-    // Read before the search: a first sync that ends while it runs did not
-    // fill the index the search read. Handled here, as a search that fails
-    // never awaits it.
-    final copyComplete = _storedCopyComplete().catchError((Object error) {
+    // Read, whole, before the search reads the stores: a pull that ends
+    // after this did not fill what the search reads, and only makes this
+    // say "not complete". A read that fails says so too.
+    final copyComplete = await _storedCopyComplete().catchError((Object error) {
       DebugLogger.error(
         'copy-complete-failed',
         scope: 'daemon/chats',
@@ -1059,7 +1059,7 @@ final class ChatsService {
         conversationScopedId(conversation): conversation,
     };
     return ChatSearchResults(
-      complete: !answer.localOnly || await copyComplete,
+      complete: !answer.unreadStore && (!answer.localOnly || copyComplete),
       hits: <ChatSearchHit>[
         for (final found in answer.chats)
           if (listed[conversationScopedId(found.conversation)]
@@ -1093,19 +1093,17 @@ final class ChatsService {
     _events?.emit(ConduitEventSpecs.chatsChanged, changed);
   }
 
-  /// Whether this device's copy of the account's chats is whole: its store
-  /// is open, a full sync has succeeded, and none runs now. Each sync's
-  /// watermark is only set by a successful pass, so its absence means the
-  /// copy has never been known whole.
+  /// Whether this device's copy of the account's chats has had its first
+  /// full pull: its store is open, a pull of every list it syncs (for
+  /// LibreChat, the live list and the archive) has succeeded, and none runs
+  /// now. Each list's watermark is only set by a successful pass. A chat a
+  /// later pull could not fetch is not looked for here.
   Future<bool> _storedCopyComplete() async {
     final repository = _container.read(chatDatabaseRepositoryProvider);
     if (_container.read(primaryAccountKindProvider) ==
         PrimaryAccountKind.libreChat) {
       final database = repository.libreChatLocation?.database;
       if (database == null) return false;
-      if (_container.read(libreChatSyncEngineProvider)?.pulling ?? false) {
-        return false;
-      }
       // The archive is listed and pulled apart, with a marker of its own.
       for (final key in const [
         LibreChatSyncEngine.watermarkKey,
@@ -1113,7 +1111,8 @@ final class ChatsService {
       ]) {
         if (await database.syncMetaDao.getValue(key) == null) return false;
       }
-      return true;
+      // After the reads: a pull that started during them is seen.
+      return !(_container.read(libreChatSyncEngineProvider)?.pulling ?? false);
     }
     if (repository.openWebUiLocation == null) return false;
     final sync = _container.read(syncEngineProvider);
