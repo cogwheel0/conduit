@@ -777,7 +777,7 @@ extension ConduitStrings {
 
   /// Duplicate Chat
   ///
-  /// Chat menu action that copies a LibreChat chat into a new chat on the server.
+  /// Chat menu action that copies a LibreChat or Open WebUI chat into a new chat on the server.
   public var libreChatDuplicateChat: String { self.table.text("libreChatDuplicateChat") }
 
   /// Move
@@ -887,7 +887,7 @@ extension ConduitStrings {
 
   /// Couldn't copy the chat. Check your connection and try again.
   ///
-  /// Shown when branching or duplicating a LibreChat chat fails.
+  /// Shown when branching a LibreChat chat, or duplicating a LibreChat or Open WebUI chat, fails.
   public var libreChatCopyFailed: String { self.table.text("libreChatCopyFailed") }
 
   /// The server didn't make a title for this chat. Title generation may be turned off.
