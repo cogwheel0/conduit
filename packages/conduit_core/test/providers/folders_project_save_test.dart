@@ -5,8 +5,14 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart'
+    show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
@@ -79,6 +85,13 @@ class _DetailApi extends ApiService {
   }
 
   @override
+  Future<void> deleteConversationMessage(
+    String conversationId,
+    String messageId, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {}
+
+  @override
   Future<Map<String, dynamic>> getFileInfo(
     String fileId, {
     ApiAuthSnapshot? authSnapshot,
@@ -93,6 +106,26 @@ class _DetailApi extends ApiService {
       response: Response<Object?>(requestOptions: request, statusCode: status),
     );
   }
+}
+
+final class _LoadedConversations extends Conversations {
+  _LoadedConversations(this.loaded);
+
+  final List<Conversation> loaded;
+
+  @override
+  Future<List<Conversation>> build() async => loaded;
+}
+
+final class _Transcript extends ChatMessagesNotifier {
+  @override
+  List<ChatMessage> build() => const [];
+
+  @override
+  void setMessages(List<ChatMessage> messages) => state = messages;
+
+  @override
+  void cancelActiveMessageStream() {}
 }
 
 /// Marks a folder answer that has no `data` key at all.
@@ -658,5 +691,73 @@ void main() {
     };
     check(folderOf)
         .deepEquals({'in-p': null, 'in-child': null, 'in-shared': 'shared'});
+  });
+
+  // A message action in the chat on screen writes its copy of the chat back
+  // to the list and the database: a copy still naming the deleted folder
+  // would file the chat there again, and its next push would move it back.
+  test('a chat open in a deleted folder is out of it for the message actions '
+      'that follow', () async {
+    await db.chatsDao.upsertEnvelopeStub(
+      id: 'open',
+      title: 'Open',
+      createdAt: 1,
+      updatedAt: 2,
+      folderId: const Value('p'),
+    );
+    final messages = <ChatMessage>[
+      ChatMessage(
+        id: 'u1',
+        role: 'user',
+        content: 'A question',
+        timestamp: DateTime.utc(2026, 12, 1),
+        metadata: const {
+          'childrenIds': ['a1'],
+        },
+      ),
+      ChatMessage(
+        id: 'a1',
+        role: 'assistant',
+        content: 'An answer',
+        timestamp: DateTime.utc(2026, 12, 1),
+        metadata: const {'parentId': 'u1', 'childrenIds': <String>[]},
+      ),
+    ];
+    final open = withChatStorageProvenance(
+      Conversation(
+        id: 'open',
+        title: 'Open',
+        createdAt: DateTime.utc(2026, 12, 1),
+        updatedAt: DateTime.utc(2026, 12, 1),
+        folderId: 'p',
+        messages: messages,
+      ),
+      ChatStorageKind.openWebUi,
+    );
+    final chat = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWith((ref) => db),
+        apiServiceProvider.overrideWithValue(api),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        syncEngineProvider.overrideWith(() => engine),
+        conversationsProvider.overrideWith(() => _LoadedConversations([open])),
+        chatMessagesProvider.overrideWith(_Transcript.new),
+      ],
+    );
+    addTearDown(chat.dispose);
+    await chat.read(conversationsProvider.future);
+    await chat.read(foldersProvider.future);
+    chat.read(activeConversationProvider.notifier).set(open);
+    chat.read(chatMessagesProvider.notifier).setMessages(messages);
+
+    await chat.read(foldersProvider.notifier).removeFolderTreeFromRemote('p');
+    await deleteChatMessageGroup(chat, ['a1']);
+    // The list writes its envelope under the chat's lock; once the lock is
+    // free again, that write has landed.
+    await chat.read(chatLocksProvider).runExclusive('open', () async {});
+
+    check((await db.chatsDao.getChat('open'))!.folderId).isNull();
+    check(await db.outboxDao.activeForChat('open')).isEmpty();
+    check(chat.read(activeConversationProvider)?.folderId).isNull();
   });
 }

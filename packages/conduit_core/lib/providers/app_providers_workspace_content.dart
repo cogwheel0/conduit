@@ -408,6 +408,29 @@ class Folders extends _$Folders {
     }
     final kept = folders.where((f) => !subtree.contains(f.id)).toList();
     if (kept.length != folders.length) _replaceState(kept);
+    // An open chat writes its own copy back to the list and the database
+    // with each message action, so each copy leaves the folder too: the
+    // app's, and each chat scope's. Only this account's chats: an
+    // on-device or LibreChat chat may share the id.
+    final reads = <T Function<T>(ProviderListenable<T>)>[
+      ref.read,
+      for (final scope in ref.read(chatSessionRegistryProvider).scopes)
+        if (!scope.isDisposed) scope.container.read,
+    ];
+    for (final read in reads) {
+      final open = read(activeConversationProvider);
+      if (open == null ||
+          !subtree.contains(open.folderId) ||
+          !conversationUsesOpenWebUiStorage(open)) {
+        continue;
+      }
+      read(activeConversationProvider.notifier).set(
+        inheritNativeHermesConversationProvenance(
+          open,
+          open.copyWith(folderId: null),
+        ),
+      );
+    }
     final db = ref.read(appDatabaseProvider);
     if (db == null) return;
     final locks = ref.read(chatLocksProvider);
