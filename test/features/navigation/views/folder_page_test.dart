@@ -70,7 +70,7 @@ import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show DatabaseConnection, Value;
 import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -958,7 +958,14 @@ void main() {
         FlutterError.onError = originalFlutterErrorOnError;
       });
 
-      final directDb = AppDatabase(NativeDatabase.memory());
+      // Its watches close without a timer: one cancelled in the last frame
+      // would still be pending when the test ends.
+      final directDb = AppDatabase(
+        DatabaseConnection(
+          NativeDatabase.memory(),
+          closeStreamsSynchronously: true,
+        ),
+      );
       addTearDown(() => pumpDatabaseOperation(tester, directDb.close));
       final profile = DirectConnectionProfile(
         id: 'folder-direct',
@@ -1057,7 +1064,14 @@ void main() {
         FlutterError.onError = originalFlutterErrorOnError;
       });
 
-      final directDb = AppDatabase(NativeDatabase.memory());
+      // Its watches close without a timer: one cancelled in the last frame
+      // would still be pending when the test ends.
+      final directDb = AppDatabase(
+        DatabaseConnection(
+          NativeDatabase.memory(),
+          closeStreamsSynchronously: true,
+        ),
+      );
       addTearDown(() => pumpDatabaseOperation(tester, directDb.close));
       final profile = DirectConnectionProfile(
         id: 'folder-text-only',

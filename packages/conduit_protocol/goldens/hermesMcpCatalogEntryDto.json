@@ -15,5 +15,8 @@
   ],
   "canAdd": true,
   "fromDashboard": true,
-  "oauth": false
+  "oauth": false,
+  "runsOnHost": true,
+  "hostSetup": false,
+  "hostCommand": "npx -y calendar-mcp …"
 }

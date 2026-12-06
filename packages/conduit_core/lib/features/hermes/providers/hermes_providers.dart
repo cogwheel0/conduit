@@ -4586,9 +4586,11 @@ class HermesRunRegistry {
     }
   }
 
-  List<Future<void>> cancelAll() {
+  List<Future<void>> cancelAll() => cancelWhere((_) => true);
+
+  List<Future<void>> cancelWhere(bool Function(HermesRunKey key) test) {
     final stops = <Future<void>>[];
-    for (final key in _runs.keys.toList(growable: false)) {
+    for (final key in _runs.keys.where(test).toList(growable: false)) {
       final stop = cancel(key);
       if (stop != null) stops.add(stop);
     }

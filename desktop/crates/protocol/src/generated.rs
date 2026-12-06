@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.106.0";
+pub const PROTOCOL_VERSION: &str = "1.107.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -8683,6 +8683,17 @@ pub struct HermesMcpCatalogEntryDto {
     /// Signs in with OAuth once added.
     #[serde(default)]
     pub oauth: bool,
+    /// Adding it runs something on the computer Hermes runs on: a command
+    /// it starts, or a setup it downloads and runs first (`hostSetup`). A
+    /// server at a web address runs nothing there.
+    #[serde(default)]
+    pub runs_on_host: bool,
+    #[serde(default)]
+    pub host_setup: bool,
+    /// What runs, on one line in the catalog's own words (an argument with
+    /// a `${…}` reference shown as `…`); null when the catalog does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_command: Option<String>,
 }
 
 fn default_hermes_mcp_catalog_entry_dto_can_add() -> bool {
