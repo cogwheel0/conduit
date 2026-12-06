@@ -64,6 +64,7 @@ import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_manager.dart';
 
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_answering_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart'
     show kLibreChatRootParentId;
@@ -93,6 +94,7 @@ import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 
 import 'package:conduit_core/providers/host_ports.dart';
 
+import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 

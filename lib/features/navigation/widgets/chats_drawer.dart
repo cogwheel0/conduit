@@ -8,6 +8,7 @@ import 'package:conduit/core/services/haptic_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
+import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
@@ -1752,12 +1753,12 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     // whole set: any chat going active/inactive anywhere used to rebuild
     // every mounted tile in the drawer.
     final bool isGenerating = ref.watch(
-      activeChatIdsProvider.select(
-        (activeChatIds) => conversationIsAmong(conversation, activeChatIds),
+      answeringChatIdsProvider.select(
+        (answering) => conversationIsAmong(conversation, answering),
       ),
     );
     final bool isAwaitingApproval = ref.watch(
-      pendingApprovalChatIdsProvider.select(
+      awaitingApprovalChatIdsProvider.select(
         (pending) => conversationIsAmong(conversation, pending),
       ),
     );

@@ -24,6 +24,7 @@ import 'package:conduit_core/providers/host_ports.dart'
     show appLifecycleProvider;
 
 import 'package:conduit_core/sync/sync_triggers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_answering_providers.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
@@ -1223,6 +1224,10 @@ class AppStartupFlow extends _$AppStartupFlow {
     // Install the sync engine's pull triggers (CDT-RFC-001 §7.6): app start,
     // auth, foreground, connectivity-regained, and the periodic timer.
     _keepAlive(syncTriggersProvider);
+
+    // The LibreChat chats its server says are answering, which the Chats
+    // list spins: replies from another device or from before a relaunch.
+    _keepAlive(libreChatServerAnsweringPollProvider);
 
     // Install the remap-route consumer (Wiring C): swaps the active-chat /
     // pending-folder id in place when a local id is remapped to a server id.

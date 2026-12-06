@@ -131,6 +131,7 @@ class _HermesConversationOwner {
   void bindOpenWebUiRemap(String conversationId) {
     _conversationId = conversationId;
     _scopedConversationId = openWebUiChatMutationOwnerScope(conversationId);
+    _moveAnswering();
     final snapshot = _conversationSnapshot;
     if (snapshot != null) {
       _conversationSnapshot = snapshot.copyWith(id: conversationId);
@@ -162,6 +163,17 @@ class _HermesConversationOwner {
     _conversationId = conversation.id;
     _scopedConversationId = chatMutationOwnerScopeForConversation(conversation);
     _conversationSnapshot = conversation;
+    _moveAnswering();
+  }
+
+  /// The places among the chats answering here of the turns running for
+  /// this owner's chat.
+  final Set<AnsweringHereHold> _answering = <AnsweringHereHold>{};
+
+  void _moveAnswering() {
+    for (final hold in _answering) {
+      hold.moveTo(_scopedConversationId);
+    }
   }
 }
 
@@ -1233,6 +1245,8 @@ Future<void> _dispatchHermesRunFromChat(
   bool replaysStoredPrompt = false,
 }) async {
   final releaseGeneration = holdLocalChatGeneration(ref);
+  AnsweringHereHold? answering;
+  _HermesConversationOwner? answeringOwner;
   try {
     // Capture both ownership and session continuity before the first await. A
     // keychain write can rebuild providers while the user navigates; the turn
@@ -1243,6 +1257,12 @@ Future<void> _dispatchHermesRunFromChat(
     final owner =
         capturedOwner ??
         _HermesConversationOwner.capture(ref, originConversation);
+    // An Open WebUI chat's Hermes answer shows on its row; a Hermes
+    // session's own chat is listed in the Hermes tab, not here.
+    if (owner.usesOpenWebUiBackend) {
+      answering = holdAnsweringChat(ref, owner.scopedConversationId);
+      answeringOwner = owner.._answering.add(answering);
+    }
     var ownedDatabaseLease = databaseLease;
     var allowCapturedDatabasePersistence = false;
     if (owner.usesOpenWebUiBackend && ownedDatabaseLease == null) {
@@ -1292,6 +1312,10 @@ Future<void> _dispatchHermesRunFromChat(
       await ownedDatabaseLease?.release();
     }
   } finally {
+    if (answering != null) {
+      answeringOwner?._answering.remove(answering);
+      answering.release();
+    }
     releaseGeneration();
   }
 }
