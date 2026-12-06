@@ -36,8 +36,25 @@ final class AuthService {
     _ownerWatch = _container.listen<String?>(
       activeServerProvider.select((server) => server.value?.id),
       (previous, next) {
-        if (previous != next) _owner++;
+        if (previous != next) {
+          _owner++;
+          // In the same step: never shown under another account, never back.
+          _settingsCodes = null;
+        }
       },
+    );
+    // Every way a session comes to exist for an account (a password, LDAP
+    // or token sign-in, a second step finished, a browser or SSO sign-in, a
+    // silent sign-in with saved credentials, an account switched to that
+    // arrives signed in) ends in a new token here. The same session restored
+    // (start-up, a reconnect) keeps its token, and the server ending one
+    // clears it: neither is new.
+    _sessionWatch = _container.listen<String?>(
+      authStateManagerProvider.select((state) => state.value?.token),
+      (previous, next) {
+        if (next != null) _sessionSeen(next.hashCode);
+      },
+      fireImmediately: true,
     );
     if (events == null) return;
     // A session that changes in a way the account list does not show -- a
@@ -72,6 +89,8 @@ final class AuthService {
     _watch = null;
     _ownerWatch?.close();
     _ownerWatch = null;
+    _sessionWatch?.close();
+    _sessionWatch = null;
     _announcing?.cancel();
     _announcing = null;
   }
@@ -85,19 +104,32 @@ final class AuthService {
   /// hands nothing to the sign-in under another ([owner]).
   int _owner = 0;
   ProviderSubscription<String?>? _ownerWatch;
+  ProviderSubscription<String?>? _sessionWatch;
+
+  /// The last session's token, as a fingerprint only.
+  int? _lastSession;
+
+  /// A new session: the owner moves, and any codes or notice waiting on
+  /// the sign-in go (the account is signed in).
+  void _sessionSeen(int session) {
+    if (_lastSession == session) return;
+    _lastSession = session;
+    _owner++;
+    _settingsCodes = null;
+  }
 
   /// Read before a two-step change is sent, and compared when its answer
   /// lands.
   int get owner => _owner;
 
-  /// New recovery codes made from Settings, by the account they belong to;
-  /// empty when they may have been made but could not be shown (the notice
-  /// instead). Held in this process's memory only, never logged or put in an
-  /// error, until they are dealt with: Continue, a sign-in to that account
-  /// beginning, or the process ending. Returned only in a snapshot for that
-  /// account while it is signed out; another account in use neither sees
-  /// them nor drops them, so a trip to it and back keeps them.
-  final _held = <String, List<String>>{};
+  /// New recovery codes made from Settings, for the sign-in of the account
+  /// they belong to while it is signed out; empty when they may have been
+  /// made but could not be shown (the notice instead). The sign-in's single
+  /// pending step for them, in this process's memory only, never logged or
+  /// put in an error. It goes, and never comes back, when another account
+  /// comes into use, Continue is pressed, a sign-in begins, or the account
+  /// is signed in by any path.
+  ({String accountId, List<String> codes})? _settingsCodes;
 
   AuthStateManager get _manager =>
       _container.read(authStateManagerProvider.notifier);
@@ -160,6 +192,7 @@ final class AuthService {
   }) async {
     _owner++;
     _twoStep = null;
+    _settingsCodes = null;
     // The server a second step belongs to, once it has settled: during
     // startup it is still being read, and a step filed under none would be
     // dropped the moment it is.
@@ -167,8 +200,6 @@ final class AuthService {
       _container,
       activeServerProvider.future,
     ))?.id;
-    // A sign-in to the account deals with its codes: they were shown.
-    _held.remove(serverId);
     try {
       await run();
     } on OpenWebUiTwoStepRequired catch (required) {
@@ -269,9 +300,8 @@ final class AuthService {
     final pending = _currentTwoStep();
     final issued = pending?.issued;
     if (pending == null || issued == null) {
-      final active = _container.read(activeServerProvider).value?.id;
-      if (_held[active]?.isNotEmpty ?? false) {
-        _held.remove(active);
+      if (_settingsCodes?.codes.isNotEmpty ?? false) {
+        _settingsCodes = null;
         _announce();
         return _snapshot();
       }
@@ -288,7 +318,8 @@ final class AuthService {
   /// before its form; with none (made with an answer that could not be read,
   /// or not known) it says the codes may have been replaced instead.
   ///
-  /// The codes are held for [accountId] (see [_held] for when they go).
+  /// The codes wait on [accountId]'s sign-in (see [_settingsCodes] for when
+  /// they go).
   ///
   /// Nothing at all when [owner] (read before the change was sent) is no
   /// longer the owner: another account, or a sign-in the user began, came
@@ -306,7 +337,7 @@ final class AuthService {
     if (owner != _owner || serverId != accountId) return false;
     await _manager.logout();
     if (owner != _owner) return false;
-    _held[accountId] = List.unmodifiable(codes);
+    _settingsCodes = (accountId: accountId, codes: List.unmodifiable(codes));
     _announce();
     return true;
   }
@@ -358,14 +389,18 @@ final class AuthService {
 
   /// The pending step, if it is still for the active server. A server still
   /// being read (no answer yet) is not another one: the step stays.
-  /// The codes held for [accountId] as the sign-in's recovery-codes step,
-  /// if there are any to show.
-  TwoStepChallenge? _heldStep(String? accountId) {
-    final codes = _held[accountId];
-    if (codes == null || codes.isEmpty) return null;
+  /// The codes from Settings as [accountId]'s recovery-codes step, if
+  /// there are any for it.
+  TwoStepChallenge? _codesStep(String? accountId) {
+    final pending = _settingsCodes;
+    if (pending == null ||
+        pending.accountId != accountId ||
+        pending.codes.isEmpty) {
+      return null;
+    }
     return TwoStepChallenge(
       stage: TwoStepStage.recoveryCodes,
-      recoveryCodes: codes,
+      recoveryCodes: pending.codes,
     );
   }
 
@@ -790,8 +825,11 @@ final class AuthService {
       return const AuthSnapshot(phase: AuthPhase.loading, isLoading: true);
     }
     final signedIn = state.isAuthenticated;
-    if (signedIn) _twoStep = null;
-    final held = _held[active?.id];
+    if (signedIn) {
+      _twoStep = null;
+      _settingsCodes = null;
+    }
+    final pending = _settingsCodes;
     return AuthSnapshot(
       phase: _mapPhase(state.status),
       isAuthenticated: signedIn,
@@ -804,9 +842,12 @@ final class AuthService {
       isReviewerMode: _container.read(reviewerModeProvider),
       twoStep: signedIn
           ? null
-          : _currentTwoStep()?.dto ?? _heldStep(active?.id),
+          : _currentTwoStep()?.dto ?? _codesStep(active?.id),
       canRenewProxy: serverConfigHasProxyCookie(active),
-      notice: !signedIn && held != null && held.isEmpty
+      notice:
+          pending != null &&
+              pending.accountId == active?.id &&
+              pending.codes.isEmpty
           ? 'twoStepCodesNotShown'
           : null,
     );

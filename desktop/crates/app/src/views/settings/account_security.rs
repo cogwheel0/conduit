@@ -97,7 +97,9 @@ pub struct AccountSecurityPane {
     pub sign_in_first: bool,
     /// A Generate the server made (or may have made) whose codes went to no
     /// sign-in, as another account or a newer sign-in took over meanwhile:
-    /// the codes may have been replaced. Shown only on this account's pane.
+    /// the codes may have been replaced. Set only by this pane, when the
+    /// answer lands while it still exists and belongs to that account again;
+    /// a pane made afterwards (Settings reopened, say) starts without it.
     pub codes_lost: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -357,8 +359,9 @@ impl AccountSecurityPane {
                         if e.code.as_str() == "auth.sessionExpired"
                             && e.args.get("reason").map(String::as_str) == Some("codesNotShown"));
                     if !s.key_current(&asked, cx) {
-                        // The pane moved on meanwhile: the codes' fate is
-                        // told only if it is this account's pane again.
+                        // This pane moved on meanwhile (another account, or
+                        // that one again): told only if it belongs to that
+                        // account now. Nothing keeps it for a later pane.
                         if codes_lost && s.account_id(cx).as_deref() == Some(account.as_str()) {
                             s.codes_lost = true;
                             cx.notify();

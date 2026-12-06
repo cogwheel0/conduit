@@ -523,47 +523,115 @@ void main() {
       }
     });
 
-    test('codes stay with their account until dealt with: a trip to another '
-        'account and back keeps them, whether a snapshot was read there or '
-        'not, and shows them nowhere else; Continue, or a sign-in to the '
-        'account beginning, ends them', () async {
+    test('codes, or the notice, end in the same step another account comes '
+        'into use and never come back, whether or not anything was read '
+        'there; a Continue in that gap finds no step; Continue, or a sign-in '
+        'beginning, ends them too', () async {
       Future<void> backToRobin() async {
         active = _server;
         container.invalidate(activeServerProvider);
         await container.read(activeServerProvider.future);
       }
 
-      Future<void> generate() async {
+      Future<void> generate(Object body) async {
         manager.signBackIn();
-        owui.answer('POST', path, 200, {'recovery_codes': made});
+        owui.answer('POST', path, 200, body);
         check((await profile.regenerateTwoStep(asked())).ok).isTrue();
       }
 
-      await generate();
-      for (final readThere in [true, false]) {
+      for (final (body, readThere) in <(Object, bool)>[
+        ({'recovery_codes': made}, true),
+        ({'recovery_codes': made}, false),
+        ('<html>proxy</html>', true),
+        ('<html>proxy</html>', false),
+      ]) {
+        await generate(body);
         switchAccount();
         await container.read(activeServerProvider.future);
         if (readThere) {
           final there = await auth.status();
           check(there.twoStep).isNull();
           check(there.notice).isNull();
+          await check(auth.twoStepFinish()).throws<RpcError>(
+            (e) => e
+                .has((e) => e.code, 'code')
+                .equals(ConduitErrorCodes.twoStepExpired),
+          );
         }
         await backToRobin();
-        check(
-          because: 'read there: $readThere',
-          (await auth.status()).twoStep?.recoveryCodes,
-        ).isNotNull().deepEquals(made);
+        final back = await auth.status();
+        check(because: '$body read there $readThere', back.twoStep).isNull();
+        check(back.notice).isNull();
       }
+
+      await generate({'recovery_codes': made});
       check((await auth.twoStepFinish()).twoStep).isNull();
       check((await auth.status()).twoStep).isNull();
 
-      await generate();
+      await generate({'recovery_codes': made});
       final signingIn = await auth.loginWithPassword(
         const PasswordLogin(username: 'robin', password: 'tide-tables'),
       );
       check(signingIn.twoStep?.stage).equals(TwoStepStage.verify);
       await auth.twoStepCancel();
       check((await auth.status()).twoStep).isNull();
+    });
+
+    test('a new session for the account by any path (here a browser '
+        'sign-in) deals with its codes and the notice, and a Generate still '
+        'out when it comes ends nothing', () async {
+      var sessions = 0;
+      String newSession() => 'browser-session-${sessions++}';
+
+      for (final body in <Object>[
+        {'recovery_codes': made},
+        '<html>proxy</html>',
+      ]) {
+        manager.signBackIn();
+        owui.answer('POST', path, 200, body);
+        check((await profile.regenerateTwoStep(asked())).ok).isTrue();
+        // Nothing is read while signed in: the new session alone ends them.
+        manager
+          ..signInWith(newSession())
+          ..signedOutElsewhere();
+        final later = await auth.status();
+        check(because: '$body', later.twoStep).isNull();
+        check(later.notice).isNull();
+      }
+
+      // Generate out; the session is lost, and a browser sign-in to the
+      // same account completes before the answer lands.
+      manager.signBackIn();
+      final logouts = manager.logouts;
+      final held = owui.hold('POST', path, 200, {'recovery_codes': made});
+      final making = profile.regenerateTwoStep(asked());
+      await held.arrived;
+      manager
+        ..signedOutElsewhere()
+        ..signInWith(newSession());
+      held.release();
+      await refused(making, ConduitErrorCodes.sessionExpired, 'codesNotShown');
+      check(manager.logouts).equals(logouts);
+      manager.signedOutElsewhere();
+      final after = await auth.status();
+      check(after.twoStep).isNull();
+      check(after.notice).isNull();
+
+      // The same session lost and restored while Generate is out (as the
+      // server's own disconnect can): not a new one, so the answer still
+      // ends it and the sign-in shows the codes.
+      manager.signBackIn();
+      final restored = owui.hold('POST', path, 200, {'recovery_codes': made});
+      final again = profile.regenerateTwoStep(asked());
+      await restored.arrived;
+      manager
+        ..signedOutElsewhere()
+        ..signBackIn();
+      restored.release();
+      check((await again).ok).isTrue();
+      check((await auth.status()).twoStep?.recoveryCodes)
+          .isNotNull()
+          .deepEquals(made);
     });
 
     test('Sign In Again ends the session as signing out does, only for the '
@@ -1032,6 +1100,11 @@ final class _Manager extends AuthStateManager {
   Future<AuthState> build() async => _signedIn;
 
   void signBackIn() => state = const AsyncData(_signedIn);
+
+  /// A new session (a sign-in by any path), with its own token.
+  void signInWith(String token) => state = AsyncData(
+    AuthState(status: AuthStatus.authenticated, token: token),
+  );
 
   /// Signed out by something other than [logout] (not counted).
   void signedOutElsewhere() =>
