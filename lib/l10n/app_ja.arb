@@ -7216,5 +7216,10 @@
   "labsTitle": "ラボ",
   "labsArchivedChats": "ネイティブのアーカイブ済みチャット",
   "labsFooter": "一部の画面のネイティブ版を試せます。変更または削除される場合があります。Hermes セッションには独自の「アーカイブ済み」リストがあります。",
-  "archivedChatsEmpty": "アーカイブ済みのチャットはありません"
+  "archivedChatsEmpty": "アーカイブ済みのチャットはありません",
+  "chatShowEarlier": "以前のメッセージを表示",
+  "chatShowEarlierFailed": "以前のメッセージを読み込めませんでした。もう一度お試しください。",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  }
 }

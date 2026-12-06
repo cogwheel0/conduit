@@ -7522,5 +7522,10 @@
   "labsTitle": "Laboratórium",
   "labsArchivedChats": "Natívne archivované chaty",
   "labsFooter": "Vyskúšajte natívne verzie niektorých obrazoviek. Môžu sa zmeniť alebo zmiznúť. Relácie Hermes majú vlastný zoznam Archivované.",
-  "archivedChatsEmpty": "Žiadne archivované chaty"
+  "archivedChatsEmpty": "Žiadne archivované chaty",
+  "chatShowEarlier": "Zobraziť staršie",
+  "chatShowEarlierFailed": "Staršie správy sa nepodarilo načítať. Skúste to znova.",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  }
 }

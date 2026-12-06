@@ -30,6 +30,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart';
@@ -1180,6 +1181,55 @@ void main() {
           index: 2,
         ),
       ).isNull();
+    });
+
+    test('matches a tail-loaded message by durable row id against full history', () {
+      final fullTranscript = [
+        {'id': 1, 'role': 'user', 'content': 'Again'},
+        {'id': 2, 'role': 'assistant', 'content': 'One'},
+        {'id': 3, 'role': 'user', 'content': 'Middle'},
+        {'id': 4, 'role': 'assistant', 'content': 'Two'},
+        {'id': 5, 'role': 'user', 'content': 'Again'},
+        {'id': 6, 'role': 'assistant', 'content': 'Three'},
+      ];
+      // Simulate a tail-only chat open showing only the newest turn.
+      final tailMessages = hermesMessagesToChatMessages(
+        fullTranscript.sublist(4),
+      );
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: fullTranscript,
+          messages: tailMessages,
+          index: 0,
+        ),
+      ).equals(4);
+      final branch = hermesBranchCut(
+        transcript: fullTranscript,
+        messages: tailMessages,
+        index: 1,
+      );
+      check(branch).isNotNull();
+      check(branch!.throughRowId).equals(6);
+      check(branch.end).equals(6);
+
+      // A new prompt sent after opening the tail carries no row_id yet; it
+      // anchors off the previous tail message's durable row_id instead of 0.
+      final withNewTurn = [
+        ...fullTranscript,
+        {'id': 7, 'role': 'user', 'content': 'Again'},
+        {'id': 8, 'role': 'assistant', 'content': 'Four'},
+      ];
+      final screenWithNew = [
+        ...tailMessages,
+        _message('new-u', 'user', 'Again'),
+      ];
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: withNewTurn,
+          messages: screenWithNew,
+          index: 2,
+        ),
+      ).equals(6);
     });
   });
 

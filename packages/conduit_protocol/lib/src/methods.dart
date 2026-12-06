@@ -206,6 +206,9 @@ abstract final class ConduitMethods {
   /// One conversation with its transcript.
   static const String chatsGet = 'chats.get';
 
+  /// Fetches the next older page of messages for a remotely paged chat.
+  static const String chatsLoadOlder = 'chats.loadOlder';
+
   /// Full-text search over titles and message bodies.
   static const String chatsSearch = 'chats.search';
 

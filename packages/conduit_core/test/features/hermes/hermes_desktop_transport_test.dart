@@ -3,9 +3,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show HermesTranscriptPagingState, shiftHermesPagingAfterUndo;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
+import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/hermes/services/hermes_json_guard.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_mcp.dart';
@@ -388,6 +391,267 @@ void main() {
 
     check(requests).deepEquals([(0, 200), (200, 200), (400, 50)]);
     check(messages).length.equals(450);
+  });
+
+  test('single-page tail reader backs off per page without crippling later pages', () async {
+    final firstLimits = <int>[];
+    final first = await loadHermesDesktopSingleTranscriptPage((limit) async {
+      firstLimits.add(limit);
+      if (limit > 25) throw const HermesResponseTooLargeException();
+      return {
+        'messages': List.generate(limit, (i) => {'id': i + 1}),
+        'pagination': {'limit': limit, 'offset': 0, 'order': 'latest', 'returned': limit},
+      };
+    });
+    check(firstLimits).deepEquals([50, 25]);
+    check(first.usedLimit).equals(25);
+    check(hermesDesktopPageHonorsLatestOrder(first.response)).isTrue();
+
+    final nextLimits = <int>[];
+    final next = await loadHermesDesktopSingleTranscriptPage((limit) async {
+      nextLimits.add(limit);
+      return {
+        'messages': List.generate(limit, (i) => {'id': i + 26}),
+        'pagination': {'limit': limit, 'offset': 25, 'order': 'latest', 'returned': limit},
+      };
+    });
+    check(nextLimits).deepEquals([50]);
+    check(next.usedLimit).equals(50);
+
+    check(hermesDesktopPageHonorsLatestOrder({'messages': []})).isFalse();
+    check(
+      hermesDesktopPageHonorsLatestOrder({
+        'messages': [],
+        'pagination': {'limit': 50, 'offset': 0, 'order': 'oldest'},
+      }),
+    ).isFalse();
+  });
+
+  test('prepends older pages deduplicating shifted rows and merges live tail refreshes', () {
+    final tail = [
+      {'id': 51, 'role': 'user', 'content': 'u51'},
+      {'id': 52, 'role': 'assistant', 'content': 'a52'},
+    ];
+    // Suppose 1 new row arrived before requesting offset 2, causing row 51 to overlap.
+    final older = prependHermesOlderTranscriptPage(
+      tail,
+      const HermesTranscriptPage(
+        messages: [
+          {'id': 50, 'role': 'assistant', 'content': 'a50'},
+          {'id': 51, 'role': 'user', 'content': 'u51'},
+        ],
+        hasOlder: true,
+        nextOffset: 4,
+        honoredLatest: true,
+      ),
+    );
+    check(older.raw.map((r) => r['id'])).deepEquals([50, 51, 52]);
+    check(older.hasOlder).isTrue();
+    check(older.nextOffset).equals(4);
+
+    // Live refresh brings rows 52..53 (overlapping at 52): keeps row 50..51 and updates nextOffset.
+    final merged = mergeHermesTranscriptTailPage(
+      existingRaw: older.raw,
+      freshPage: const HermesTranscriptPage(
+        messages: [
+          {'id': 52, 'role': 'assistant', 'content': 'a52'},
+          {'id': 53, 'role': 'user', 'content': 'u53'},
+        ],
+        hasOlder: true,
+        nextOffset: 2,
+        honoredLatest: true,
+      ),
+      existingHasOlder: true,
+      existingNextOffset: 3,
+      existingNextCursor: null,
+    );
+    check(merged.raw.map((r) => r['id'])).deepEquals([50, 51, 52, 53]);
+    check(merged.hasOlder).isTrue();
+    check(merged.nextOffset).equals(4);
+
+    // Cursor-paged Bot Chat preserves existing cursor across live tail refresh.
+    final botMerged = mergeHermesTranscriptTailPage(
+      existingRaw: older.raw,
+      freshPage: const HermesTranscriptPage(
+        messages: [
+          {'row_id': 52, 'role': 'assistant', 'text': 'a52'},
+          {'row_id': 53, 'role': 'user', 'text': 'u53'},
+        ],
+        hasOlder: true,
+        nextCursor: 'cursor-tail',
+        honoredLatest: true,
+      ),
+      existingHasOlder: true,
+      existingNextOffset: null,
+      existingNextCursor: 'cursor-older',
+    );
+    check(botMerged.raw.length).equals(4);
+    check(botMerged.nextCursor).equals('cursor-older');
+    check(botMerged.nextOffset).isNull();
+
+    // Shortened (undo/compaction) replaces with the fresh tail and resets paging.
+    final shortened = mergeHermesTranscriptTailPage(
+      existingRaw: older.raw,
+      freshPage: const HermesTranscriptPage(
+        messages: [
+          {'id': 50, 'role': 'assistant', 'content': 'a50'},
+        ],
+        hasOlder: false,
+        honoredLatest: true,
+      ),
+      existingHasOlder: true,
+      existingNextOffset: 3,
+      existingNextCursor: null,
+      shortened: true,
+    );
+    check(shortened.raw.map((r) => r['id'])).deepEquals([50]);
+    check(shortened.hasOlder).isFalse();
+
+    // More rows arrived elsewhere than a page holds: the newest page touches
+    // nothing already loaded, and the gap it leaves is a fresh read's to fill.
+    final gapped = mergeHermesTranscriptTailPage(
+      existingRaw: tail,
+      freshPage: const HermesTranscriptPage(
+        messages: [
+          {'id': 151, 'role': 'user', 'content': 'u151'},
+          {'id': 152, 'role': 'assistant', 'content': 'a152'},
+        ],
+        hasOlder: true,
+        nextOffset: 2,
+        honoredLatest: true,
+      ),
+      existingHasOlder: false,
+      existingNextOffset: null,
+      existingNextCursor: null,
+    );
+    check(gapped.raw.map((r) => r['id'])).deepEquals([151, 152]);
+    check(gapped.gap).isTrue();
+    check(merged.gap).isFalse();
+    check(shortened.gap).isFalse();
+  });
+
+  test('an older page pairs a tool result with the call the tail holds', () {
+    final tail = [
+      {'id': 11, 'role': 'tool', 'tool_call_id': 'call-1', 'content': 'Ferry 09:00'},
+      {'id': 12, 'role': 'assistant', 'content': 'The 09:00 ferry.'},
+    ];
+    final page = const HermesTranscriptPage(
+      messages: [
+        {'id': 9, 'role': 'user', 'content': 'Ferry times?'},
+        {
+          'id': 10,
+          'role': 'assistant',
+          'content': '',
+          'tool_calls': [
+            {
+              'id': 'call-1',
+              'function': {'name': 'ferries', 'arguments': '{"port":"hull"}'},
+            },
+          ],
+        },
+      ],
+      hasOlder: false,
+      nextOffset: 12,
+      honoredLatest: true,
+    );
+    final prepended = prependHermesOlderTranscriptPage(tail, page);
+    check(prepended.keptOlder.map((r) => r['id'])).deepEquals([9, 10]);
+
+    // Each page mapped on its own loses the result: the call is on the page
+    // that was not read yet.
+    final apart = [
+      ...hermesMessagesToChatMessages(prepended.keptOlder),
+      ...hermesMessagesToChatMessages(tail),
+    ];
+    check(
+      apart
+          .expand((message) => message.statusHistory)
+          .where((status) => status.done == true),
+    ).isEmpty();
+
+    // Mapped as one record, the result completes the call.
+    final whole = hermesMessagesToChatMessages(prepended.raw);
+    final call = whole.firstWhere(
+      (message) => message.statusHistory.isNotEmpty,
+    );
+    check(call.statusHistory.single.done).equals(true);
+    check(
+      call.statusHistory.single.items.map((item) => item.title),
+    ).contains('Result');
+  });
+
+  test('an undo shifts a tail window down by the rows it took off', () {
+    final paging = HermesTranscriptPagingState(
+      sessionId: 'sess-1',
+      loadedRaw: const [
+        {'id': 51},
+        {'id': 52},
+        {'id': 53},
+      ],
+      hasOlder: true,
+      nextOffset: 50,
+      honoredLatest: true,
+    );
+
+    final shifted = shiftHermesPagingAfterUndo(
+      paging,
+      sessionId: 'sess-1',
+      removedRows: 2,
+    );
+    check(shifted).isNotNull();
+    check(shifted!.loadedRaw.map((r) => r['id'])).deepEquals([51]);
+    check(shifted.nextOffset).equals(48);
+    check(shifted.hasOlder).isTrue();
+
+    // The window's own rows say which page comes before it, however many
+    // rows arrived since the window was read.
+    check(shifted.olderOffset).equals(1);
+    check(
+      HermesTranscriptPagingState(
+        sessionId: 'sess-1',
+        loadedRaw: const [
+          {'id': 51},
+          {'id': 52},
+          {'id': 60},
+        ],
+        hasOlder: true,
+      ).olderOffset,
+    ).equals(10);
+    check(
+      const HermesTranscriptPagingState(
+        sessionId: 'sess-1',
+        loadedRaw: [
+          {'row_id': null, 'text': 'no ids'},
+        ],
+        hasOlder: true,
+      ).olderOffset,
+    ).isNull();
+
+    // Another chat's window, and one that counts from the oldest row, stay.
+    check(
+      shiftHermesPagingAfterUndo(
+        paging,
+        sessionId: 'sess-2',
+        removedRows: 2,
+      ),
+    ).identicalTo(paging);
+    final legacy = HermesTranscriptPagingState(
+      sessionId: 'sess-1',
+      loadedRaw: const [
+        {'id': 1},
+        {'id': 2},
+      ],
+      hasOlder: true,
+      nextOffset: 2,
+      honoredLatest: false,
+    );
+    check(
+      shiftHermesPagingAfterUndo(
+        legacy,
+        sessionId: 'sess-1',
+        removedRows: 1,
+      ),
+    ).identicalTo(legacy);
   });
 
   test('keeps the last usable transcript across empty or partial reads', () {

@@ -13,7 +13,12 @@ import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
 import 'package:conduit_core/features/chat/utils/file_utils.dart';
 import 'package:conduit_core/features/chat/utils/message_targeting.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
-    show hermesApiServiceProvider;
+    show
+        HermesTranscriptPaging,
+        HermesTranscriptPagingState,
+        hermesApiServiceProvider,
+        hermesTranscriptPagingProvider,
+        shiftHermesPagingAfterUndo;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
@@ -399,6 +404,28 @@ Future<bool> undoLastHermesTurn(dynamic ref) async {
   }
 }
 
+/// Moves a tail-paged chat's window down by the rows the undo took off the
+/// end, so the next older page starts where the chat now ends rather than
+/// past rows this chat has not shown yet.
+void _shiftHermesPagingAfterUndo(
+  dynamic ref,
+  String sessionId,
+  List<Map<String, dynamic>> transcript,
+  int? undoneRow,
+) {
+  if (undoneRow == null) return;
+  final paging = ref.read(hermesTranscriptPagingProvider)
+      as HermesTranscriptPagingState?;
+  final shifted = shiftHermesPagingAfterUndo(
+    paging,
+    sessionId: sessionId,
+    removedRows: transcript.length - undoneRow,
+  );
+  if (identical(shifted, paging)) return;
+  (ref.read(hermesTranscriptPagingProvider.notifier) as HermesTranscriptPaging)
+      .set(shifted);
+}
+
 bool _sameUserTurns(List<ChatMessage> left, List<ChatMessage> right) {
   List<String> turns(List<ChatMessage> messages) => [
     for (final message in messages)
@@ -443,9 +470,27 @@ Future<bool> _undoLastHermesTurn(
   );
   final ordinal = hermesSentUserTurnsBefore(messages, lastUser);
   final stored = row != null && userRows.isNotEmpty && row == userRows.last;
+  var previousUser = lastUser - 1;
+  while (previousUser >= 0 &&
+      (messages[previousUser].role != 'user' ||
+          hermesUserTurnNeverSent(messages, previousUser))) {
+    previousUser--;
+  }
+  final previousRow = previousUser >= 0
+      ? hermesTranscriptUserRowIndex(
+          transcript: transcript,
+          messages: messages,
+          index: previousUser,
+          inPlaceOnly: true,
+        )
+      : null;
+  final previousUserPos = previousRow == null
+      ? -1
+      : userRows.indexOf(previousRow);
+  final expectedRowCount = previousUserPos >= 0 ? previousUserPos + 1 : ordinal;
   if (!stored &&
       !hermesUserTurnNeverSent(messages, lastUser) &&
-      (row != null || userRows.length > ordinal)) {
+      (row != null || userRows.length > expectedRowCount)) {
     throw StateError(
       'The last turn could not be found in the Hermes chat. Reopen the chat '
       'and try again.',
@@ -482,6 +527,7 @@ Future<bool> _undoLastHermesTurn(
   ]);
   (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
       .setMessages(kept);
+  _shiftHermesPagingAfterUndo(ref, sessionId, transcript, row);
   final updated = inheritNativeHermesConversationProvenance(
     current,
     current.copyWith(messages: kept, updatedAt: DateTime.now()),

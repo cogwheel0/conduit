@@ -5394,5 +5394,10 @@
   "labsTitle": "Labor",
   "labsArchivedChats": "Native archivierte Chats",
   "labsFooter": "Probiere native Versionen einiger Bildschirme aus. Sie können sich ändern oder wegfallen. Hermes-Sitzungen behalten ihre eigene Liste „Archiviert“.",
-  "archivedChatsEmpty": "Keine archivierten Chats"
+  "archivedChatsEmpty": "Keine archivierten Chats",
+  "chatShowEarlier": "Frühere anzeigen",
+  "chatShowEarlierFailed": "Ältere Nachrichten konnten nicht geladen werden. Versuche es erneut.",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  }
 }

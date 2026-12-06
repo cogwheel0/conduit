@@ -174,7 +174,219 @@ List<Map<String, dynamic>> parseHermesDesktopConfiguredModels(
 /// REST transport's character cap, so the pager starts smaller and shrinks
 /// further whenever a page is rejected as too large.
 const int kHermesDesktopTranscriptPageSize = 200;
+const int kHermesDesktopTranscriptTailPageSize = 50;
 const int kHermesDesktopTranscriptMinimumPageSize = 25;
+
+/// One page of a Hermes session's stored transcript, in chronological order.
+final class HermesTranscriptPage {
+  const HermesTranscriptPage({
+    required this.messages,
+    required this.hasOlder,
+    this.nextOffset,
+    this.nextCursor,
+    this.honoredLatest = false,
+    this.reset = false,
+  });
+
+  final List<Map<String, dynamic>> messages;
+  final bool hasOlder;
+  final int? nextOffset;
+  final String? nextCursor;
+  final bool honoredLatest;
+  final bool reset;
+}
+
+/// True only when a Desktop Gateway REST transcript response proves the
+/// server honored `order=latest` by echoing `pagination.order == 'latest'`.
+/// Older Hermes gateways silently ignore `order` and page from the oldest
+/// row while omitting that echo.
+@visibleForTesting
+bool hermesDesktopPageHonorsLatestOrder(Map<String, dynamic> response) {
+  final pagination = response['pagination'];
+  return pagination is Map && pagination['order'] == 'latest';
+}
+
+/// Fetches a single transcript page, shrinking the requested limit for this
+/// page alone when a dense page exceeds the transport frame cap.
+@visibleForTesting
+Future<({Map<String, dynamic> response, int usedLimit})>
+loadHermesDesktopSingleTranscriptPage(
+  Future<Map<String, dynamic>> Function(int limit) loadPage, {
+  int pageSize = kHermesDesktopTranscriptTailPageSize,
+  int minimumPageSize = kHermesDesktopTranscriptMinimumPageSize,
+}) async {
+  assert(pageSize > 0 && minimumPageSize > 0);
+  var currentLimit = pageSize;
+  while (true) {
+    try {
+      final response = await loadPage(currentLimit);
+      return (response: response, usedLimit: currentLimit);
+    } on HermesResponseTooLargeException {
+      if (currentLimit <= minimumPageSize) rethrow;
+      currentLimit = max(minimumPageSize, currentLimit ~/ 2);
+      DebugLogger.warning(
+        'transcript-page-too-large',
+        scope: 'hermes/desktop',
+        data: {'retryLimit': currentLimit},
+      );
+    }
+  }
+}
+
+/// Prepends an older page onto [existingRaw], deduplicating by durable
+/// `row_id` when new turns shifted an offset-paged window.
+({
+  List<Map<String, dynamic>> raw,
+  List<Map<String, dynamic>> keptOlder,
+  bool hasOlder,
+  int? nextOffset,
+  String? nextCursor,
+  bool reset,
+})
+prependHermesOlderTranscriptPage(
+  List<Map<String, dynamic>> existingRaw,
+  HermesTranscriptPage olderPage,
+) {
+  if (olderPage.reset) {
+    final replaced = List<Map<String, dynamic>>.of(olderPage.messages);
+    return (
+      raw: replaced,
+      keptOlder: replaced,
+      hasOlder: olderPage.hasOlder,
+      nextOffset: olderPage.nextOffset,
+      nextCursor: olderPage.nextCursor,
+      reset: true,
+    );
+  }
+  final existingRowIds = <int>{};
+  int? minExistingRowId;
+  for (final row in existingRaw) {
+    final rowId = hermesTranscriptRowId(row);
+    if (rowId != null) {
+      existingRowIds.add(rowId);
+      if (minExistingRowId == null || rowId < minExistingRowId) {
+        minExistingRowId = rowId;
+      }
+    }
+  }
+  final keptOlder = <Map<String, dynamic>>[
+    for (final row in olderPage.messages)
+      if (hermesTranscriptRowId(row) case final rowId?)
+        if (!existingRowIds.contains(rowId) &&
+            (minExistingRowId == null || rowId < minExistingRowId))
+          row
+        else
+          ...const <Map<String, dynamic>>[]
+      else
+        row,
+  ];
+  final combined = <Map<String, dynamic>>[...keptOlder, ...existingRaw];
+  return (
+    raw: combined,
+    keptOlder: keptOlder,
+    hasOlder: olderPage.hasOlder,
+    nextOffset: olderPage.nextOffset,
+    nextCursor: olderPage.nextCursor,
+    reset: false,
+  );
+}
+
+/// Reconciles a fresh tail page from a live refresh against [existingRaw]
+/// (which may include already-loaded earlier pages), preserving earlier pages
+/// and adjusting offset/cursor bookkeeping without wiping history.
+({
+  List<Map<String, dynamic>> raw,
+  bool hasOlder,
+  int? nextOffset,
+  String? nextCursor,
+  /// Whether the read starts past what [existingRaw] held: more rows arrived
+  /// than a page holds while the chat was elsewhere, so the newest page and
+  /// the loaded one touch no more, and the gap between them is a fresh read's
+  /// to fill.
+  bool gap,
+})
+mergeHermesTranscriptTailPage({
+  required List<Map<String, dynamic>> existingRaw,
+  required HermesTranscriptPage freshPage,
+  required bool existingHasOlder,
+  required int? existingNextOffset,
+  required String? existingNextCursor,
+  bool shortened = false,
+}) {
+  if (!freshPage.honoredLatest ||
+      shortened ||
+      freshPage.reset ||
+      existingRaw.isEmpty) {
+    return (
+      raw: List<Map<String, dynamic>>.of(freshPage.messages),
+      hasOlder: freshPage.hasOlder,
+      nextOffset: freshPage.nextOffset,
+      nextCursor: freshPage.nextCursor,
+      gap: false,
+    );
+  }
+  if (freshPage.messages.isEmpty) {
+    return (
+      raw: List<Map<String, dynamic>>.of(existingRaw),
+      hasOlder: existingHasOlder,
+      nextOffset: existingNextOffset,
+      nextCursor: existingNextCursor,
+      gap: false,
+    );
+  }
+  int? tailMinRowId;
+  for (final row in freshPage.messages) {
+    final rowId = hermesTranscriptRowId(row);
+    if (rowId != null && (tailMinRowId == null || rowId < tailMinRowId)) {
+      tailMinRowId = rowId;
+    }
+  }
+  if (tailMinRowId == null) {
+    return (
+      raw: List<Map<String, dynamic>>.of(freshPage.messages),
+      hasOlder: freshPage.hasOlder,
+      nextOffset: freshPage.nextOffset,
+      nextCursor: freshPage.nextCursor,
+      gap: false,
+    );
+  }
+  final hasOverlap = existingRaw.any((row) {
+    final rowId = hermesTranscriptRowId(row);
+    return rowId != null && rowId >= tailMinRowId!;
+  });
+  if (!hasOverlap) {
+    return (
+      raw: List<Map<String, dynamic>>.of(freshPage.messages),
+      hasOlder: freshPage.hasOlder,
+      nextOffset: freshPage.nextOffset,
+      nextCursor: freshPage.nextCursor,
+      gap: true,
+    );
+  }
+  final keptEarlier = <Map<String, dynamic>>[
+    for (final row in existingRaw)
+      if ((hermesTranscriptRowId(row) ?? tailMinRowId) < tailMinRowId) row,
+  ];
+  if (keptEarlier.isEmpty) {
+    return (
+      raw: List<Map<String, dynamic>>.of(freshPage.messages),
+      hasOlder: freshPage.hasOlder,
+      nextOffset: freshPage.nextOffset,
+      nextCursor: freshPage.nextCursor,
+      gap: false,
+    );
+  }
+  final combined = <Map<String, dynamic>>[...keptEarlier, ...freshPage.messages];
+  final isCursorPaged =
+      freshPage.nextCursor != null || existingNextCursor != null;
+  return (
+    raw: combined,
+    hasOlder: existingHasOlder,
+    nextOffset: isCursorPaged || !existingHasOlder ? null : combined.length,
+    nextCursor: isCursorPaged ? existingNextCursor : null,
+    gap: false,
+  );
+}
 
 @visibleForTesting
 Future<List<Map<String, dynamic>>> loadHermesDesktopTranscriptPages(
@@ -183,9 +395,10 @@ Future<List<Map<String, dynamic>>> loadHermesDesktopTranscriptPages(
   int pageSize = kHermesDesktopTranscriptPageSize,
   int minimumPageSize = kHermesDesktopTranscriptMinimumPageSize,
   bool complete = false,
+  List<Map<String, dynamic>> initialMessages = const [],
 }) async {
   assert(pageSize > 0 && minimumPageSize > 0);
-  final messages = <Map<String, dynamic>>[];
+  final messages = <Map<String, dynamic>>[...initialMessages];
   var currentPageSize = pageSize;
   while (messages.length < maximum) {
     final limit = min(currentPageSize, maximum - messages.length);
@@ -706,6 +919,19 @@ final class HermesDesktopApiService
     String id, {
     CancelToken? cancelToken,
   }) => _runtimeGetSessionMessages(id, cancelToken: cancelToken);
+  Future<HermesTranscriptPage> getSessionMessagesPage(
+    String id, {
+    int offset = 0,
+    String? cursor,
+    int limit = kHermesDesktopTranscriptTailPageSize,
+    CancelToken? cancelToken,
+  }) => _runtimeGetSessionMessagesPage(
+    id,
+    offset: offset,
+    cursor: cursor,
+    limit: limit,
+    cancelToken: cancelToken,
+  );
   @override
   Future<List<Map<String, dynamic>>> getCurrentSessionMessages(String id) =>
       _runtimeGetSessionMessages(id, current: true);
