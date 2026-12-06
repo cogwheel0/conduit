@@ -217,6 +217,9 @@ class _FakeServerCreateAdapter implements HttpClientAdapter {
   int? refuseWith;
   final List<Map<String, dynamic>> createBodies = [];
 
+  /// Called as each create is answered, before its answer is returned.
+  void Function()? onAnswered;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -238,6 +241,7 @@ class _FakeServerCreateAdapter implements HttpClientAdapter {
         payload = {'detail': e.detail};
       }
     }
+    onAnswered?.call();
     return ResponseBody.fromString(
       jsonEncode(payload),
       status,
@@ -2705,6 +2709,32 @@ void main() {
       check(stored['folder_id']).isNull();
       final history = (stored['chat'] as Map)['history'] as Map;
       check((history['messages'] as Map)['user-1']['content']).equals('hello');
+    });
+
+    test('createConversation does not send again as another account when '
+        'the session changed while the folder was refused', () async {
+      final server = FakeOpenWebUiServer();
+      final adapter = _FakeServerCreateAdapter(server);
+      final api = _buildApiServiceForTest(adapter)..updateAuthToken('first');
+      adapter.onAnswered = () => api.updateAuthToken('second');
+
+      await check(
+        api.createConversation(
+          title: 'New Chat',
+          folderId: 'gone-folder',
+          messages: [
+            ChatMessage(
+              id: 'user-1',
+              role: 'user',
+              content: 'hello',
+              timestamp: DateTime.fromMillisecondsSinceEpoch(1700000000000),
+            ),
+          ],
+        ),
+      ).throws<DioException>();
+
+      check(adapter.createBodies).length.equals(1);
+      check(server.getChatList()).isEmpty();
     });
 
     test('createConversation refused for another reason still fails', () async {

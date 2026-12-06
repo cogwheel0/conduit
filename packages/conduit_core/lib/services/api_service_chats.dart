@@ -160,20 +160,27 @@ mixin _ChatsApi on _ApiServiceBase {
     _traceApi('Sending chat data with proper parent-child structure');
     _traceApi('Request data: $chatData');
 
-    Future<Response<dynamic>> post() => _dio.post(
+    final session = captureAuthSnapshot();
+    Future<Response<dynamic>> post([ApiAuthSnapshot? pinned]) => _dio.post(
       '/api/v1/chats/new',
       data: chatData,
-      options: Options(responseType: ResponseType.bytes),
+      options: _withAuthSnapshot(
+        Options(responseType: ResponseType.bytes),
+        pinned,
+      ),
     );
     Response<dynamic> response;
     try {
       response = await post();
     } on DioException catch (e) {
       if (folderId == null || e.response?.statusCode != 404) rethrow;
+      // Sent again only as the session that asked: another account may
+      // have taken this client over while the first create was out.
+      if (!authSnapshotIsCurrent(session)) rethrow;
       // Open WebUI answers 404 for a folder it no longer has, and made
       // nothing: the chat is created outside any folder.
       chatData['folder_id'] = null;
-      response = await post();
+      response = await post(session);
     }
 
     DebugLogger.log(
