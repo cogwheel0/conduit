@@ -167,6 +167,8 @@ void main() {
     await device.checkSignedOut('a', _tokenA);
     await device.checkKept('b', _tokenB);
     check((await process.settled()).token).equals(_tokenB);
+    // B's sign-in owns the live session now; A was still signed out here.
+    check(device.hostToldSignedOut).deepEquals(['a']);
     await thenRefreshAndSwitchToB(process);
   });
 
@@ -435,6 +437,156 @@ void main() {
     check(await device.secure.read(key: 'auth_token_server_v1:b')).isNull();
   });
 
+  for (final failure in [
+    'the purge failing',
+    'the purge never answering',
+    'a stale copy that will not delete',
+    'the saved servers unreadable',
+  ]) {
+    test('a sign-in that commits during the renewal wait, then $failure: '
+        'the sign-out yields to it, as a sign-out always has; it stays '
+        'signed in, no marker is left, and A\'s token is ended once', () async {
+      await device.twoAccounts();
+      if (failure == 'a stale copy that will not delete') {
+        await device.secure.write(
+          key: 'auth_token_server_v1:a',
+          value: _tokenA,
+        );
+        device.secure.refusedDeleteKey = 'auth_token_server_v1:a';
+      }
+      final process = await device.start();
+      // The purge starts with the sign-out.
+      switch (failure) {
+        case 'the purge failing':
+          device.webView.purgeSucceeds = false;
+        case 'the purge never answering':
+          device.webView.holdPurges = Completer<void>();
+      }
+      final renewal = device.holdNextRenewalHold();
+
+      final signingOut = process.auth.logout();
+      await renewal.reached.future;
+      // A signs in again, with a session of its own.
+      check(
+        await process.auth.commitPrevalidatedProxySession(
+          serverConfig: _serverA,
+          token: _tokenNew,
+          user: _users[_tokenNew]!,
+        ),
+      ).isTrue();
+      if (failure == 'the saved servers unreadable') {
+        device.secure.unreadableKey = 'openwebui_registry_v1';
+      }
+      renewal.release.complete();
+      await device.server.asked.future;
+      device.server.answer.complete();
+      await signingOut;
+      device.secure.unreadableKey = null;
+
+      check(process.current.token).equals(_tokenNew);
+      check(process.current.status).equals(AuthStatus.authenticated);
+      check(device.markerSet).isFalse();
+      check(device.server.endedTokens).deepEquals([_tokenA]);
+      await process.auth.refresh();
+      final after = await process.settled();
+      check(after.token).equals(_tokenNew);
+      check(after.status).equals(AuthStatus.authenticated);
+      check(await device.secure.read(key: 'auth_token_server_v1:b'))
+          .equals(_tokenB);
+      // A's own newer sign-in owns the live session: A is signed in here.
+      check(device.hostToldSignedOut).isEmpty();
+    });
+  }
+
+  test('a sign-in to B that commits during the renewal wait: the sign-out '
+      'yields to it, A still goes, and the host is told A signed out', () async {
+    await device.twoAccounts();
+    final process = await device.start();
+    final renewal = device.holdNextRenewalHold();
+
+    final signingOut = process.auth.logout();
+    await renewal.reached.future;
+    check(
+      await process.auth.commitPrevalidatedProxySession(
+        serverConfig: _serverB,
+        token: _tokenB,
+        user: _users[_tokenB]!,
+      ),
+    ).isTrue();
+    renewal.release.complete();
+    await device.server.asked.future;
+    device.server.answer.complete();
+    await signingOut;
+
+    check(process.current.token).equals(_tokenB);
+    check(device.markerSet).isFalse();
+    check(device.server.endedTokens).deepEquals([_tokenA]);
+    await device.checkSignedOut('a', _tokenA);
+    check(device.hostToldSignedOut).deepEquals(['a']);
+  });
+
+  test('a host without a WebView has nothing to purge: A goes, and B stays',
+      () async {
+    await device.twoAccounts();
+    device.webView.supported = false;
+    final process = await device.start();
+
+    final signingOut = process.auth.logout();
+    await device.server.asked.future;
+    device.server.answer.complete();
+    await signingOut;
+
+    check(process.current.error).isNull();
+    check(device.markerSet).isFalse();
+    await device.checkSignedOut('a', _tokenA);
+    await device.checkKept('b', _tokenB);
+    await thenRefreshAndSwitchToB(process);
+  });
+
+  test('a sign-in that commits while the server answers a sign-out that could '
+      'not finish keeps its session, and is shown no error', () async {
+    await device.twoAccounts();
+    device.webView.purgeSucceeds = false;
+    final process = await device.start();
+
+    final signingOut = process.auth.logout();
+    await device.server.asked.future;
+    device.webView.purgeSucceeds = true;
+    check(
+      await process.auth.commitPrevalidatedProxySession(
+        serverConfig: _serverA,
+        token: _tokenNew,
+        user: _users[_tokenNew]!,
+      ),
+    ).isTrue();
+    device.server.answer.complete();
+    await signingOut;
+
+    check(process.current.token).equals(_tokenNew);
+    check(process.current.status).equals(AuthStatus.authenticated);
+    check(process.current.error).isNull();
+  });
+
+  test('a sign-out that finds the marker of one before it set clears every '
+      'saved sign-in, as the next refresh would have', () async {
+    await device.twoAccounts();
+    final process = await device.start();
+    // A sign-out before this one could not finish.
+    await PreferencesStore.put(PreferenceKeys.incompleteLogoutFence, true);
+
+    final signingOut = process.auth.logout();
+    await device.server.asked.future;
+    device.server.answer.complete();
+    await signingOut;
+
+    await device.checkSignedOut('a', _tokenA);
+    check(await device.secure.read(key: 'auth_token_server_v1:b')).isNull();
+    check(await device.secure.read(key: 'user_credentials_server_v1:b'))
+        .isNull();
+    check(device.markerSet).isFalse();
+    check(device.server.endedTokens).deepEquals([_tokenA]);
+  });
+
   test('a hold of renewals that fails still lets the clear run', () async {
     await device.twoAccounts();
     device.renewalHoldFails = true;
@@ -554,6 +706,9 @@ final class _Device {
   /// When set, the next hold of browser renewals fails.
   var renewalHoldFails = false;
 
+  /// The accounts the host was told were signed out, in order.
+  final hostToldSignedOut = <String?>[];
+
   OptimizedStorageService _newStorage() => _Storage(
     this,
     database: () => _database,
@@ -619,33 +774,15 @@ final class _Device {
           ref.onDispose(api.dispose);
           return api;
         }),
-        // As the production client: real, its proxy cookie kept off while
-        // the incomplete-sign-out marker is set.
-        savedCredentialAuthApiFactoryProvider.overrideWithValue(({
-          required serverConfig,
-          required workerManager,
-        }) {
-          final api = ApiService(
-            serverConfig: serverConfig,
-            workerManager: workerManager,
-            shouldSuppressCookieCustomHeader: () => markerSet,
-          );
-          api.dio.httpClientAdapter = _ServerTransport(server);
-          return api;
-        }),
-        // The real client, interceptor and all, with only its transport
-        // answered by the server.
-        signOutRequestApiFactoryProvider.overrideWithValue(({
-          required serverConfig,
-          required workerManager,
-        }) {
-          final api = ApiService(
-            serverConfig: serverConfig,
-            workerManager: workerManager,
-          );
-          api.dio.httpClientAdapter = _ServerTransport(server);
-          return api;
-        }),
+        // The production factories, interceptor and all, with only their
+        // transport answered by the server.
+        savedCredentialAuthApiFactoryProvider.overrideWith(
+          (ref) => _answeredBy(server, savedCredentialAuthApiFactory(ref)),
+        ),
+        signOutRequestApiFactoryProvider.overrideWith(
+          (ref) => _answeredBy(server, signOutRequestApiFactory(ref)),
+        ),
+        hostSignedOutProvider.overrideWithValue(hostToldSignedOut.add),
         browserSignInServiceProvider.overrideWith(
           (ref) => _Renewals(ref.watch(browserAuthPortProvider), this),
         ),
@@ -727,6 +864,18 @@ final class _Device {
     ).isTrue();
   }
 }
+
+SavedCredentialAuthApiFactory _answeredBy(
+  _Server server,
+  SavedCredentialAuthApiFactory factory,
+) => ({required serverConfig, required workerManager}) {
+  final api = factory(
+    serverConfig: serverConfig,
+    workerManager: workerManager,
+  );
+  api.dio.httpClientAdapter = _ServerTransport(server);
+  return api;
+};
 
 final class _Process {
   _Process(this.container);
@@ -866,6 +1015,7 @@ final class _Storage extends OptimizedStorageService {
     required bool Function() newerSessionCommitted,
     required Future<bool> Function() markIncomplete,
     required Future<bool> Function() retireMarker,
+    bool Function()? markerFound,
     String? serverId,
     Future<bool>? webViewPurge,
     bool byIdIfNotFound = true,
@@ -880,6 +1030,7 @@ final class _Storage extends OptimizedStorageService {
       newerSessionCommitted: newerSessionCommitted,
       markIncomplete: markIncomplete,
       retireMarker: retireMarker,
+      markerFound: markerFound,
       serverId: serverId,
       webViewPurge: webViewPurge,
       byIdIfNotFound: byIdIfNotFound,
@@ -959,6 +1110,9 @@ final class _ServerTransport implements HttpClientAdapter {
 final class _GatedSecureStore extends InMemorySecureKeyValueStore {
   String? refusedDeleteKey;
 
+  /// Read as failing while set.
+  String? unreadableKey;
+
   /// Refused every time, until cleared.
   String? alwaysRefusedDeleteKey;
   String? _gatedKey;
@@ -971,6 +1125,7 @@ final class _GatedSecureStore extends InMemorySecureKeyValueStore {
 
   @override
   Future<String?> read({required String key}) async {
+    if (key == unreadableKey) throw StateError('keychain locked');
     final gate = _gate;
     if (gate != null && key == _gatedKey) {
       _gate = null;
@@ -996,6 +1151,10 @@ final class _GatedSecureStore extends InMemorySecureKeyValueStore {
 /// The shared WebView's cookie store, whose purge can fail.
 final class _WebView implements CookieJarPort {
   var purgeSucceeds = true;
+
+  /// False on a host without a WebView: as the phone's jar, its purge then
+  /// answers false, having nothing to clear.
+  var supported = true;
   var pendingPurgesFinished = 0;
 
   /// While set, a full purge does not answer until it completes.
@@ -1005,10 +1164,11 @@ final class _WebView implements CookieJarPort {
   final purgeAsked = Completer<void>();
 
   @override
-  bool get isSupported => true;
+  bool get isSupported => supported;
 
   @override
   Future<bool> clearAll() async {
+    if (!supported) return false;
     if (!purgeAsked.isCompleted) purgeAsked.complete();
     final hold = holdPurges;
     if (hold != null) await hold.future;

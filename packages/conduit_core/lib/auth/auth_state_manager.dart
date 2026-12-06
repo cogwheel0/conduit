@@ -5259,8 +5259,8 @@ class AuthStateManager extends _$AuthStateManager {
   /// answer, or none, changes nothing on the device. The state is published
   /// signed out after that answer, as it always was.
   ///
-  /// Returns false when a sign-in since owned the session in use, which
-  /// stays.
+  /// Returns false when the account was not signed out here: a sign-in of
+  /// its own since owns the session in use, which stays.
   Future<bool> _signOutSession(String? accountId) async {
     final logoutApi = ref.read(apiServiceProvider);
     final logoutAuthSnapshot = logoutApi?.captureAuthSnapshot();
@@ -5280,9 +5280,15 @@ class AuthStateManager extends _$AuthStateManager {
           current.copyWith(status: AuthStatus.loading, isLoading: true),
     );
     // Queued before any newer auth route can construct a WebView: entry
-    // points serialize behind it.
+    // points serialize behind it. A host without a WebView has nothing to
+    // purge: cleared.
     final cookieJar = ref.read(cookieJarProvider);
-    final webViewDataClear = cookieJar.clearAll();
+    final webViewDataClear = cookieJar.clearAll().then(
+      (cleared) => cleared || !cookieJar.isSupported,
+    );
+    // Awaited in the hold, unless the sign-out yields first: its failure is
+    // then the newer sign-in's to meet, never unhandled.
+    webViewDataClear.ignore();
     // Renewals of the account wait until it is cleared: a renewal running
     // has rotated its refresh token, and the clear must take the rotated one
     // for it to be revoked.
@@ -5334,6 +5340,7 @@ class AuthStateManager extends _$AuthStateManager {
         ),
         markIncomplete: () => fence.persist(true, publishState: false),
         retireMarker: () => fence.persist(false, publishState: false),
+        markerFound: _incompleteSignOutMarkerStored,
         webViewPurge: webViewDataClear,
       );
     } catch (error) {
@@ -5383,6 +5390,7 @@ class AuthStateManager extends _$AuthStateManager {
     } else if (ended != null && serverConfig != null) {
       await _endSignedOutSessionAtServer(config: serverConfig, token: ended);
     }
+    Object? revokedCopyError;
     if (ended != null &&
         ref.mounted &&
         _newerCommittedSessionReusesRevokedToken(attemptRevision, ended)) {
@@ -5391,7 +5399,7 @@ class AuthStateManager extends _$AuthStateManager {
       // it goes from storage as well as from memory.
       _sanitizeRevokedCommittedSession(ended);
       try {
-        await storage.signOutSession(
+        final again = await storage.signOutSession(
           accountId: accountId,
           serverId: serverId,
           token: ended,
@@ -5399,16 +5407,24 @@ class AuthStateManager extends _$AuthStateManager {
           byIdIfNotFound: false,
           markIncomplete: () => fence.persist(true, publishState: false),
           retireMarker: () => fence.persist(false, publishState: false),
+          markerFound: _incompleteSignOutMarkerStored,
         );
+        revokedCopyError = again.error;
       } catch (error) {
-        _logAuthenticationFailure('revoked-session-clear-failed', error);
+        revokedCopyError = error;
         try {
           await fence.persist(true, publishState: false);
         } catch (_) {}
       }
+      if (revokedCopyError != null) {
+        _logAuthenticationFailure(
+          'revoked-session-clear-failed',
+          revokedCopyError,
+        );
+      }
     }
 
-    final complete = cleared.error == null;
+    final complete = cleared.error == null && revokedCopyError == null;
     if (cleared.error case final error?) {
       _logAuthenticationFailure('logout-clear-incomplete', error);
     }
@@ -5419,6 +5435,9 @@ class AuthStateManager extends _$AuthStateManager {
     );
     if (!ref.mounted) {
       // Nothing left to publish to.
+    } else if (newerOwns) {
+      // A sign-in since owns auth: its state and its client are its own.
+      // What this sign-out left undone, the marker holds.
     } else if (!complete) {
       // As a sign-out that could not finish always has ended: signed out,
       // the marker kept for the crash recovery, and told so.
@@ -5433,8 +5452,7 @@ class AuthStateManager extends _$AuthStateManager {
     } else if (!_authAttemptSuperseded(attemptRevision)) {
       // Storage cleared the marker with the session.
       _publishTokenlessLogout(durableAuthDataCleared: true, settlesFence: false);
-    } else if (!newerOwns &&
-        cleared.inUse &&
+    } else if (cleared.inUse &&
         identical(ref.read(apiServiceProvider), logoutApi)) {
       // A newer attempt that has not committed (one that failed, say) keeps
       // its state; the live client still carries the session just cleared,
@@ -5465,8 +5483,14 @@ class AuthStateManager extends _$AuthStateManager {
       ref.invalidate(apiServiceProvider);
     }
 
-    return !newerOwns;
+    // Signed out here, unless the sign-in that owns auth now is this
+    // account's own.
+    return !newerOwns || _accountLeftByPlainLogout() != accountId;
   }
+
+  /// The marker of a sign-out that could not finish, as stored.
+  static bool _incompleteSignOutMarkerStored() =>
+      PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence) == true;
 
   /// The account a plain logout leaves: the one in use, else the one stored
   /// as active while that is still loading. A refresh keeps the account it
