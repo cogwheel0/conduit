@@ -3,6 +3,26 @@ import 'dart:async';
 import '../providers/composer_draft_provider.dart';
 import '../widgets/mention_text_controller.dart';
 
+/// Whether the composer is opening the same new chat under another backend, as
+/// when the default model settles after an App Intent or a share prefilled it.
+///
+/// An account change keeps its backend and is not this: a prompt must not
+/// follow the composer out of the account it was shared into.
+bool isNewChatSettlement({
+  required ComposerDraftContext? previous,
+  required ComposerDraftContext next,
+  required String? pendingFolderId,
+}) {
+  if (previous == null || previous == next) return false;
+  if (previous.chatId.isNotEmpty || next.chatId.isNotEmpty) return false;
+  if (previous.owner.backend == next.owner.backend) return false;
+  final folder = ':${pendingFolderId ?? ''}';
+  bool isNewScope(String scope) =>
+      scope == 'new$folder' ||
+      (scope.startsWith('new:hermes:') && scope.endsWith(folder));
+  return isNewScope(previous.scope) && isNewScope(next.scope);
+}
+
 /// Binds one input to its account/chat without letting a late read replace an
 /// edit, prefill, or another chat's input. Temporary inputs stay in memory.
 class ComposerDraftBinding {

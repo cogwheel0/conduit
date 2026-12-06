@@ -3711,16 +3711,11 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   bool _newChatSettlement(
     ComposerDraftContext? previous,
     ComposerDraftContext next,
-  ) {
-    if (previous == null || previous == next) return false;
-    if (previous.chatId.isNotEmpty || next.chatId.isNotEmpty) return false;
-    if (previous.owner == next.owner) return false;
-    final folderSuffix = ':${ref.read(pendingFolderIdProvider) ?? ''}';
-    bool isNewScope(String scope) =>
-        scope == 'new$folderSuffix' ||
-        (scope.startsWith('new:hermes:') && scope.endsWith(folderSuffix));
-    return isNewScope(previous.scope) && isNewScope(next.scope);
-  }
+  ) => isNewChatSettlement(
+    previous: previous,
+    next: next,
+    pendingFolderId: ref.read(pendingFolderIdProvider),
+  );
 
   bool Function(ComposerDraftContext current) _prefillTargetMatcher(
     ComposerDraftContext target,

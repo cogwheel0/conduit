@@ -528,7 +528,7 @@ void main() {
     () async {
       final hermes = (
         owner: (backend: 'hermes', account: 'one', principal: 'r', session: null),
-        scope: 'new:hermes:one',
+        scope: 'new:hermes:one:',
         chatId: '',
         store: null,
         temporary: false,
@@ -584,6 +584,48 @@ void main() {
     expect(controller.text, isEmpty);
     expect(first.values[''], snapshot('Handoff prompt'));
     expect(second.values, isEmpty);
+  });
+
+  test('a prefill does not follow the composer into another account', () {
+    final hermes = (
+      owner: (backend: 'hermes', account: 'one', principal: 'r', session: null),
+      scope: 'new:hermes:one:',
+      chatId: '',
+      store: null,
+      temporary: false,
+    );
+    final account = (
+      owner: (
+        backend: 'account',
+        account: 'example',
+        principal: 'reader',
+        session: null,
+      ),
+      scope: 'new:',
+      chatId: '',
+      store: store as ComposerDraftStore?,
+      temporary: false,
+    );
+    final otherAccount = (
+      owner: (
+        backend: 'account',
+        account: 'example',
+        principal: 'someone else',
+        session: null,
+      ),
+      scope: 'new:',
+      chatId: '',
+      store: store as ComposerDraftStore?,
+      temporary: false,
+    );
+
+    bool settles(ComposerDraftContext from, ComposerDraftContext to) =>
+        isNewChatSettlement(previous: from, next: to, pendingFolderId: null);
+
+    expect(settles(hermes, account), isTrue);
+    expect(settles(account, hermes), isTrue);
+    expect(settles(account, otherAccount), isFalse);
+    expect(settles(hermes, otherAccount), isTrue);
   });
 
   test(
