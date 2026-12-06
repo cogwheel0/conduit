@@ -1807,6 +1807,35 @@ void main() {
       check(result.token).equals('token-a');
     });
 
+    test('found by the account, then a delete failing: the token it found is '
+        'still given back to end', () async {
+      await twoAccounts();
+      await storage.switchActiveServer(fromServerId: 'a', toServerId: 'b');
+      secure.refusedDeleteKey = 'auth_token_server_v1:a';
+
+      final result = await signOut(accountId: 'a', token: null);
+
+      check(result.error).isNotNull();
+      check(result.token).equals('token-a');
+    });
+
+    test('the marker not written, no token known: the account\'s token is '
+        'still given back to end', () async {
+      await twoAccounts();
+      await storage.switchActiveServer(fromServerId: 'a', toServerId: 'b');
+
+      final result = await storage.signOutSession(
+        accountId: 'a',
+        token: null,
+        newerSessionCommitted: () => false,
+        markIncomplete: () async => false,
+        retireMarker: () async => true,
+      );
+
+      check(result.error).isNotNull();
+      check(result.token).equals('token-a');
+    });
+
     test('nothing in use, its purge failing: the sign-out does not finish, and '
         'the marker stays', () async {
       await twoAccounts();
@@ -1840,10 +1869,11 @@ void main() {
       await secure.write(key: 'auth_token_server_v1:c', value: 'token-c');
       secure.unreadableKey = 'openwebui_registry_v1';
 
-      final result = await signOut(accountId: 'a', token: 'token-a');
+      final result = await signOut(accountId: 'a', token: null);
 
       secure.unreadableKey = null;
       check(result.error).isNotNull();
+      check(result.token).equals('token-a');
       check(marker).deepEquals(['set']);
       check(await vaultedToken('a')).isNull();
       check(await vaultedCredentials('a')).isNull();
@@ -1901,6 +1931,37 @@ void main() {
       check(await vaultedToken('b')).equals('token-a');
       check(await vaultedCredentials('b')).isNotNull().containsKey('password');
       check(await storedBrowserSession('b')).isNotNull();
+    });
+
+    test('under a newer sign-in, the same token live for an account on another '
+        'server is left alone', () async {
+      await storage.saveServerConfigs([
+        account('a'),
+        account('c', url: 'https://other.example.com'),
+      ]);
+      await signIn('a', password: 'pw-a');
+      await storage.switchActiveServer(fromServerId: 'a', toServerId: 'c');
+      // C's server accepted the same bearer.
+      await storage.saveAuthToken('token-a');
+      await storage.saveCredentials(
+        serverId: 'c',
+        username: 'user-c',
+        password: 'pw-c',
+      );
+      await saveBrowserSession('c');
+
+      final result = await signOut(
+        accountId: 'a',
+        token: 'token-a',
+        signedInSince: {'b'},
+      );
+
+      check(result.token).equals('token-a');
+      check(await vaultedToken('a')).isNull();
+      check(await storage.getAuthTokenStrict()).equals('token-a');
+      check((await storage.getSavedCredentialsStrict())?['password'])
+          .equals('pw-c');
+      check(await storedBrowserSession('c')).isNotNull();
     });
 
     test('a stale copy beside a newer sign-in of the same account: only the '
