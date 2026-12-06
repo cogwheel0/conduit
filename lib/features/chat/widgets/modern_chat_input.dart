@@ -3707,23 +3707,38 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   }
 
   /// The account the last prefill was applied under. A settlement keeps it; an
-  /// account change does not, and a prompt never follows that switch.
-  ({String? serverId, String? userId, Object? session})? _prefillAccount;
+  /// account change does not, and a prompt never follows that switch. A token
+  /// refresh or a late-arriving user is not an account change, so an unknown
+  /// half of the pair never blocks the carry.
+  ({String? serverId, String? userId})? _prefillAccount;
 
-  ({String? serverId, String? userId, Object? session}) _currentAccount() => (
+  ({String? serverId, String? userId}) _currentAccount() => (
     serverId: ref.read(activeServerProvider).value?.id,
     userId: ref.read(currentUserProvider2)?.id,
-    session: ref.read(openWebUiAuthSessionEpochProvider),
   );
+
+  bool _sameAccount(
+    ({String? serverId, String? userId}) applied,
+    ({String? serverId, String? userId}) now,
+  ) =>
+      (applied.serverId == null ||
+          now.serverId == null ||
+          applied.serverId == now.serverId) &&
+      (applied.userId == null ||
+          now.userId == null ||
+          applied.userId == now.userId);
 
   /// Whether the composer is opening the same new chat under another backend,
   /// as when the default model settles after an App Intent or share prefilled
-  /// it. A switch to another chat, folder, user, or session is not this.
+  /// it. A switch to another chat, folder, account, or session is not this.
   bool _newChatSettlement(
     ComposerDraftContext? previous,
     ComposerDraftContext next,
   ) {
-    if (_prefillAccount != _currentAccount()) return false;
+    final applied = _prefillAccount;
+    if (applied != null && !_sameAccount(applied, _currentAccount())) {
+      return false;
+    }
     return isNewChatSettlement(
       previous: previous,
       next: next,

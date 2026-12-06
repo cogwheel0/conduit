@@ -628,6 +628,26 @@ void main() {
     expect(settles(hermes, otherAccount), isTrue);
   });
 
+  test('a temporary-mode rebind keeps the prefill it carried', () async {
+    final first = _Store(database);
+    final second = _Store(database);
+    final origin = context('', scope: 'new:origin', storage: first);
+    final switched = context('', scope: 'new:switched', storage: second);
+    await binding.bind(origin);
+    expect(await binding.applyPrefill(origin, 'Handoff prompt'), isTrue);
+
+    // Temporary mode keeps the same draft key and the same input.
+    await binding.bind(
+      context('', scope: 'new:origin', temporary: true, storage: first),
+    );
+    expect(controller.text, 'Handoff prompt');
+
+    await binding.bind(switched, preservePrefill: true);
+
+    expect(controller.text, 'Handoff prompt');
+    expect(second.values[''], snapshot('Handoff prompt'));
+  });
+
   test('a draft that only matches a prefill does not follow the composer', () async {
     final first = _Store(database);
     final second = _Store(database);
