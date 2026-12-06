@@ -1330,6 +1330,7 @@ void main() {
       final listed = [
         {'id': 'tip-2', 'title': 'Ferry times', 'pinned': true},
         {'id': 'old-1', 'title': 'Garden plan'},
+        {'id': 'blank-3'},
       ];
       Future<({HermesSessionSearchKind kind, List<String> ids, bool asked})>
       search({
@@ -1338,6 +1339,7 @@ void main() {
         bool offline = false,
         bool refreshFails = false,
         String? hiddenHere,
+        String query = 'ferry',
       }) async {
         final routes = _Routes({
           'GET /api/sessions': (_) =>
@@ -1371,7 +1373,7 @@ void main() {
           await check(container.read(hermesSessionsProvider.future)).throws();
         }
         final answered = Completer<HermesSessionSearchResult>();
-        container.listen(hermesSessionSearchProvider('ferry'), (_, next) {
+        container.listen(hermesSessionSearchProvider(query), (_, next) {
           if (next case AsyncData(:final value) when !answered.isCompleted) {
             answered.complete(value);
           }
@@ -1431,10 +1433,14 @@ void main() {
       ).equals(HermesSessionSearchKind.titlesNoServerSearch);
       check(apiServer.ids).deepEquals(['tip-2']);
       check(apiServer.asked).isFalse();
+
+      // A chat Hermes gave no title is listed as untitled, and found so.
+      final untitled = await search(desktop: false, query: 'untitled');
+      check(untitled.ids).deepEquals(['blank-3']);
     });
 
     test('an answer from a connection replaced while it was asked is never '
-        'shown, nor are its chats', () async {
+        'shown, nor are its chats, even one sharing an id', () async {
       final released = Completer<void>();
       final before = _Routes({
         'GET /api/sessions': (_) => (
@@ -1442,6 +1448,7 @@ void main() {
           {
             'sessions': [
               {'id': 'before-2', 'title': 'Ferry notes from before'},
+              {'id': 'shared-1', 'title': 'Ferry plans from before'},
             ],
           },
         ),
@@ -1456,8 +1463,34 @@ void main() {
       })..hold = (options) => options.uri.path == '/api/sessions/search'
           ? released.future
           : Future<void>.value();
+      // The new connection has a chat with the same id, archived, and no
+      // chat search. Its archived list answers while its chat list is still
+      // on its way.
+      final listed = Completer<void>();
       final after = _Routes({
-        'GET /api/sessions': (_) => (200, {'data': <Object>[]}),
+        'GET /api/sessions': (options) =>
+            options.uri.queryParameters['archived'] == 'only'
+            ? (
+                200,
+                {
+                  'sessions': [
+                    {
+                      'id': 'shared-1',
+                      'title': 'Ferry archive now',
+                      'archived': true,
+                    },
+                  ],
+                },
+              )
+            : (200, {'sessions': <Object>[]}),
+        'GET /api/sessions/search': (_) => (404, {'detail': 'Not Found'}),
+      })..hold = (options) =>
+          options.uri.path == '/api/sessions' &&
+              options.uri.queryParameters['archived'] != 'only'
+          ? listed.future
+          : Future<void>.value();
+      addTearDown(() {
+        if (!listed.isCompleted) listed.complete();
       });
       final container = ProviderContainer(
         overrides: [
@@ -1474,25 +1507,24 @@ void main() {
       final shown = <List<String>>[];
       container.listen(hermesSessionSearchProvider('ferry'), (_, next) {
         if (next case AsyncData(:final value)) {
-          shown.add([for (final session in value.sessions) session.id]);
+          shown.add([for (final session in value.sessions) session.title]);
         }
       }, fireImmediately: true);
       await pumpEventQueue();
       check(before.called('GET', '/api/sessions/search')).length.equals(1);
 
-      // The new connection is an API server: no gateway search, so its own
-      // listed titles answer, never the last connection's.
-      container.read(_connectionInUse.notifier).use(_rest(after));
-      final answered = Completer<void>();
-      container.listen(hermesSessionSearchProvider('ferry'), (_, next) {
-        if (next is AsyncData && !answered.isCompleted) answered.complete();
-      }, fireImmediately: true);
-      await answered.future;
+      container
+          .read(_connectionInUse.notifier)
+          .use(_desktop(after, connectionId: 'after'));
+      await container.read(hermesArchivedSessionsProvider.future);
       released.complete();
       await pumpEventQueue();
 
       check(shown).isNotEmpty();
-      check(shown).every((ids) => ids.isEmpty());
+      check(
+        shown.expand((titles) => titles),
+      ).every((title) => title.not((it) => it.contains('before')));
+      check(shown.last).deepEquals(['Ferry archive now']);
     });
   });
 

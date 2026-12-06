@@ -89,19 +89,16 @@ final _hermesGatewaySessionSearchProvider = FutureProvider.autoDispose
       }
     });
 
-/// The rows [list] holds that [service], the connection in use, listed. A
-/// list that reloads for a new connection, or fails to, still holds the last
-/// connection's rows; a refresh that fails keeps this one's.
+/// The rows [list] holds when [service], the connection in use, listed
+/// them. A list that reloads for a new connection, or fails to, still holds
+/// the last connection's; a refresh that fails keeps this one's.
 List<HermesSessionSummary> _rowsOf(
   HermesBackendService? service,
   AsyncValue<List<HermesSessionSummary>> list,
 ) {
-  if (service == null) return const [];
-  final known = hermesKnownSessionTitles(service);
-  return [
-    for (final row in list.value ?? const <HermesSessionSummary>[])
-      if (known.containsKey(row.id)) row,
-  ];
+  final rows = list.value;
+  if (service == null || rows == null) return const [];
+  return identical(hermesSessionListOwner(rows), service) ? rows : const [];
 }
 
 /// The Hermes chats a search for [query] finds. The gateway's full-text

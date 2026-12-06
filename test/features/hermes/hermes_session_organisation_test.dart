@@ -237,6 +237,23 @@ void main() {
     await tester.pump();
     expect(find.text('Synthetic garden plan'), findsOneWidget);
     expect(notice, findsNothing);
+
+    // A field handed over while the last one's typing waits: the new
+    // field's words are searched, not the old one's.
+    search.text = 'ferry';
+    await tester.pump(const Duration(milliseconds: 100));
+    final other = TextEditingController(text: 'garden');
+    addTearDown(other.dispose);
+    await tester.pumpWidget(
+      _host(
+        container,
+        HermesSessionsTab(showBottomNavigationBar: false, searchController: other),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('Synthetic garden plan'), findsOneWidget);
+    expect(find.text('Synthetic ferry times'), findsNothing);
   });
 
   testWidgets('the sessions tab lists pinned chats first and archived ones '

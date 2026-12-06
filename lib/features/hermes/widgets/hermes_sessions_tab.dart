@@ -83,6 +83,8 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
 
   void _bindSearch(TextEditingController controller) {
     if (identical(_search, controller)) return;
+    // The last field's typing is not this one's search.
+    _searchDebounce?.cancel();
     _search?.removeListener(_onSearchChanged);
     _search = controller..addListener(_onSearchChanged);
     _query = controller.text.trim();
