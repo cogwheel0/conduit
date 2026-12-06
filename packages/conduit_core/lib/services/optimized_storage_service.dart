@@ -149,6 +149,11 @@ typedef StoredBrowserSignInSession = ({
   BrowserSignInSession session,
 });
 
+/// What [OptimizedStorageService.signOutSession] did: whether the session
+/// it cleared was the one in use (the live slots), its token (for the server
+/// to end), and the first step that failed, if any did.
+typedef SignOutSessionResult = ({bool inUse, String? token, Object? error});
+
 /// Signals that a staged session could not be returned to a known durable
 /// server/token pair after its forward commit had started.
 ///
@@ -416,6 +421,17 @@ class OptimizedStorageService {
   // the corresponding category succeeds.
   bool _authTokenReadSuppressed = false;
   bool _savedCredentialsReadSuppressed = false;
+
+  /// Accounts a sign-out could not finish clearing out of the vault: their
+  /// vaulted session and browser sign-in session read as none in this
+  /// process, so nothing takes them up again before the next start finishes
+  /// the clear. A new session filed for the account lifts it.
+  final Set<String> _signOutUnfinishedFor = {};
+
+  /// Whether a sign-out of this process left its clear unfinished, keeping
+  /// the incomplete-sign-out marker set. The marker is then this process's,
+  /// and not a crash's: see [clearAuthDataAfterCrash].
+  bool _signOutUnfinishedHere = false;
   bool _serverConfigsReadSuppressed = false;
   bool _activeServerIdReadSuppressed = false;
 
@@ -891,6 +907,8 @@ class OptimizedStorageService {
           );
     if (token != null && token.isNotEmpty) {
       await _secureCredentialStorage.saveServerToken(accountId, token);
+      // A session signed in to since: the vault is the account's again.
+      _signOutUnfinishedFor.remove(accountId);
     } else if (!keepVaulted) {
       await _secureCredentialStorage.deleteServerToken(accountId);
     }
@@ -928,7 +946,9 @@ class OptimizedStorageService {
   /// [accountId]'s vaulted token and saved sign-in.
   Future<({String? token, String? credentials})> _readVaultedSessionUnlocked(
     String accountId,
-  ) async => (
+  ) async => _signOutUnfinishedFor.contains(accountId)
+      ? (token: null, credentials: null)
+      : (
     token: await _retrySecureStorageRead(
       () => _secureCredentialStorage.getServerToken(accountId),
       scope: 'storage/optimized/token-adopt',
@@ -2306,6 +2326,8 @@ class OptimizedStorageService {
             _stagedServerConfigCandidate = stagedBeforeCommit;
             rethrow;
           }
+          // Signed in to again: what a sign-out left of it is its own again.
+          _signOutUnfinishedFor.remove(targetConfig.id);
           dropped = [
             ..._droppedBrowserSessions(
               vaultUndo,
@@ -3764,7 +3786,9 @@ class OptimizedStorageService {
 
   Future<BrowserSignInSession?> _readBrowserSessionUnlocked(
     String accountId,
-  ) async => BrowserSignInSession.tryDecode(
+  ) async => _signOutUnfinishedFor.contains(accountId)
+      ? null
+      : BrowserSignInSession.tryDecode(
     await _retrySecureStorageRead(
       () => _secureCredentialStorage.getBrowserSignInSession(accountId),
       scope: 'storage/optimized/browser-sign-in',
@@ -5295,6 +5319,228 @@ class OptimizedStorageService {
       );
     }
     return cleared;
+  }
+
+  /// Takes a sign-out's session off this device, wherever it is by now, in
+  /// one hold of the lock every change of the account in use takes.
+  ///
+  /// The session is found by [token]: in the live slots, then in every
+  /// account's vault (a switch, an add or a park files it there; a merge
+  /// leaves it live under the account merged into). A crash part-way through
+  /// a move can leave it in two places; both are cleared. Found nowhere, and
+  /// with no newer session committed ([newerSessionCommitted]), it is looked
+  /// for by [accountId] instead: live when that account is the one in use,
+  /// otherwise in its vault. Without a token found or an id, nothing is
+  /// cleared. The live slots are never cleared while [newerSessionCommitted]
+  /// says a sign-in since owns them: a server that issues the same token
+  /// again must not have that newer session ended by this older sign-out.
+  ///
+  /// Where it is found, the session goes with every saved sign-in of the
+  /// account holding it: the token, the saved credentials (a live one that
+  /// names the account too), the browser sign-in session (told of on
+  /// [droppedBrowserSessions], to be revoked) and its captured proxy cookies.
+  /// Every step is attempted; the first failure is reported once all ran.
+  ///
+  /// [markIncomplete] sets the incomplete-sign-out marker before the first
+  /// delete, and [retireMarker] clears it after the last, both inside this
+  /// hold: no read made under the lock sees the marker set unless a step
+  /// failed, here or in an earlier sign-out of this process. Then it stays
+  /// set, the account's leftovers read as none in this process, and the next
+  /// start finishes the clear.
+  Future<SignOutSessionResult> signOutSession({
+    required String? accountId,
+    required String? token,
+    required bool Function() newerSessionCommitted,
+    required Future<bool> Function() markIncomplete,
+    required Future<bool> Function() retireMarker,
+  }) async {
+    final dropped = <StoredBrowserSignInSession>[];
+    final SignOutSessionResult result;
+    try {
+      result = await _authStateLock.synchronized(() async {
+        Object? firstError;
+        Future<void> attempt(Future<void> Function() step) async {
+          try {
+            await step();
+          } catch (error) {
+            firstError ??= error;
+          }
+        }
+
+        await attempt(() async {
+          if (!await markIncomplete()) {
+            throw StateError('The incomplete sign-out marker was not written.');
+          }
+        });
+        var configs = const <ServerConfig>[];
+        await attempt(() async {
+          configs = await _serverConfigsLock.synchronized(
+            _getServerConfigsStrictUnlockedBypassingSuppression,
+          );
+        });
+        final activeId = _effectiveActiveServerId(
+          configs: configs,
+          rawActiveServerId: _rawStoredActiveServerId(
+            bypassReadSuppression: true,
+          ),
+        );
+
+        var live = false;
+        final vaulted = <String>{};
+        if (token != null && token.isNotEmpty) {
+          await attempt(() async {
+            live =
+                await _getAuthTokenStrictUnlocked(bypassReadSuppression: true) ==
+                token;
+          });
+          for (final config in configs) {
+            await attempt(() async {
+              if (await _secureCredentialStorage.getServerToken(config.id) ==
+                  token) {
+                vaulted.add(config.id);
+              }
+            });
+          }
+        }
+        var found = live || vaulted.isNotEmpty ? token : null;
+        if (!live &&
+            vaulted.isEmpty &&
+            accountId != null &&
+            !newerSessionCommitted()) {
+          await attempt(() async {
+            found = accountId == activeId
+                ? await _getAuthTokenStrictUnlocked(
+                    bypassReadSuppression: true,
+                  )
+                : await _secureCredentialStorage.getServerToken(accountId);
+          });
+          if (accountId == activeId) {
+            live = true;
+          } else {
+            vaulted.add(accountId);
+          }
+        }
+        if (live && newerSessionCommitted()) live = false;
+
+        if (live) {
+          // The live session is the active account's, wherever it began: a
+          // merge hands it on with the saved sign-in it came with.
+          try {
+            await _clearActiveAccountAuthDataUnlocked(
+              onBrowserSessionDropped: dropped.add,
+            );
+          } catch (error) {
+            firstError ??= error;
+            // Its live slots read as none here already; its vault too.
+            if (activeId != null) _signOutUnfinishedFor.add(activeId);
+          }
+          // The account signed out, if it is another one still saved: what is
+          // kept for it goes too.
+          if (accountId != null &&
+              accountId != activeId &&
+              configs.any((config) => config.id == accountId)) {
+            vaulted.add(accountId);
+          }
+        }
+        for (final id in vaulted) {
+          if (live && id == activeId) continue;
+          if (!await _clearVaultedAccountUnlocked(id, dropped)) {
+            firstError ??= StateError('A saved sign-in could not be deleted.');
+          }
+        }
+        _sessionRevocationRevision++;
+
+        // One marker for every sign-out: another's unfinished clear keeps it.
+        if (firstError == null && !_signOutUnfinishedHere) {
+          await attempt(() async {
+            if (!await retireMarker()) {
+              throw StateError('The incomplete sign-out marker was not cleared.');
+            }
+          });
+        }
+        if (firstError != null) _signOutUnfinishedHere = true;
+        return (
+          inUse: live,
+          token: found == null || found!.isEmpty ? null : found,
+          error: firstError,
+        );
+      });
+    } finally {
+      _notifyBrowserSessionsDropped(dropped);
+    }
+    DebugLogger.log(
+      result.error == null
+          ? 'Signed-out session cleared'
+          : 'Signed-out session partly cleared',
+      scope: 'storage/optimized',
+    );
+    return result;
+  }
+
+  /// Clears [accountId]'s saved sign-in out of the vault, for a sign-out of
+  /// it while another account, or none, is in use: its vaulted token and
+  /// credentials, a live saved sign-in naming it, its browser sign-in
+  /// session and its captured cookies. Each step is attempted; returns
+  /// whether all succeeded. Until they have, its vault reads as empty here.
+  Future<bool> _clearVaultedAccountUnlocked(
+    String accountId,
+    List<StoredBrowserSignInSession> dropped,
+  ) async {
+    _signOutUnfinishedFor.add(accountId);
+    if (_sessionLeftInVaultFor == accountId) _sessionLeftInVaultFor = null;
+    var failed = false;
+    Future<void> attempt(Future<void> Function() step) async {
+      try {
+        await step();
+      } catch (_) {
+        failed = true;
+      }
+    }
+
+    await _serverConfigsLock.synchronized(() async {
+      BrowserSignInSession? session;
+      try {
+        session = BrowserSignInSession.tryDecode(
+          await _secureCredentialStorage.getBrowserSignInSession(accountId),
+        );
+      } catch (_) {}
+      await attempt(() => _secureCredentialStorage.deleteServerToken(accountId));
+      await attempt(
+        () => _secureCredentialStorage.deleteServerCredentials(accountId),
+      );
+      await attempt(() async {
+        await _secureCredentialStorage.deleteBrowserSignInSession(accountId);
+        if (session != null) {
+          dropped.add((accountId: accountId, session: session));
+        }
+      });
+      await attempt(() async {
+        final live = await _secureCredentialStorage
+            .getSavedCredentialsPayloadStrict();
+        if (_savedCredentialsServerId(live) == accountId) {
+          await _deleteSavedCredentialsUnlocked();
+        }
+      });
+      await attempt(
+        () => _scrubServerConfigAuthArtifactsUnlocked(accountId: accountId),
+      );
+    });
+    if (!failed) _signOutUnfinishedFor.remove(accountId);
+    return !failed;
+  }
+
+  /// Clears every saved sign-in after a sign-out that a process did not live
+  /// to finish, once [stillMarked] confirms, under the lock, that the
+  /// incomplete-sign-out marker is still set. Not when a sign-out of this
+  /// process left the marker set: its leftovers already read as none here,
+  /// and the next start finishes it. Returns whether it cleared.
+  Future<bool> clearAuthDataAfterCrash({
+    required bool Function() stillMarked,
+  }) {
+    if (_signOutUnfinishedHere) return Future.value(false);
+    return clearAuthDataIf(
+      canClear: () => !_signOutUnfinishedHere && stillMarked(),
+    );
   }
 
   Future<void> _clearActiveAccountAuthDataUnlocked({

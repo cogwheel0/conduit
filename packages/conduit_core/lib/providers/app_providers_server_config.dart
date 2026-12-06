@@ -508,6 +508,18 @@ final socketTransportOptionsProvider = Provider<SocketTransportAvailability>((
 /// from a still-unsanitized ServerConfig, reattach its Cookie header, or let
 /// bootstrap restore a surviving bearer/credential. The marker remains set
 /// until cleanup or a durable session commit establishes a new owner.
+///
+/// A sign-out of one account sets it and clears it inside the single hold of
+/// storage's auth lock in which it clears that account's session, before the
+/// server is told (`OptimizedStorageService.signOutSession`). So it is left
+/// set only when a process died in that hold, or a step of the clear failed.
+/// Read set, it means a crash only once storage confirms it under that lock
+/// and no sign-out of this process failed: then every saved sign-in is
+/// cleared. After this process's own failed clear it stays set; the
+/// account's leftovers read as none here, nothing else is cleared, and the
+/// next start finishes the clear
+/// (`OptimizedStorageService.clearAuthDataAfterCrash`). Signing out of every
+/// account (Reset) sets it before asking the servers and wipes everything.
 @Riverpod(keepAlive: true)
 final class IncompleteLogoutFence extends _$IncompleteLogoutFence {
   Future<void> _writeTail = Future<void>.value();
