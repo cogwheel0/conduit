@@ -21,7 +21,7 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
-    show resendEditedUserMessage, undoLastHermesTurn;
+    show deleteChatMessageGroup, resendEditedUserMessage, undoLastHermesTurn;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_earlier_history.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
@@ -2120,6 +2120,49 @@ void main() {
       check(
         container.read(hermesEarlierHistoryProvider)?.status,
       ).equals(HermesEarlierHistoryStatus.failed);
+
+      // Its first question deleted, what is left is still only the page.
+      await deleteChatMessageGroup(container, ['u2']);
+      final left = container.read(chatMessagesProvider);
+      check(hermesEarlierHistoryPending(left)).isTrue();
+      await check(
+        hermesDesktopRewindTarget(
+          service: service,
+          conversation: _picnic,
+          messages: left,
+          replayedUserIndex: 0,
+        ),
+      ).throws<HermesHistoryIncomplete>();
+    });
+
+    test('a retry that fails once its earlier messages are in puts its '
+        'answer back', () async {
+      final gateway = _Gateway();
+      final rest = _Rest(_transcript);
+      final service = _service(gateway, rest);
+      final container = await _turnContainer(service, page);
+      // Hermes is reachable for the earlier messages, not for the read after.
+      rest.onRequest = (path) {
+        final pending = hermesEarlierHistoryPending(
+          container.read(chatMessagesProvider),
+        );
+        if (path.endsWith('/messages') && !pending) {
+          throw StateError('Synthetic outage.');
+        }
+      };
+
+      await check(
+        regenerateHistoricalMessageById(container, 'a2'),
+      ).throws<Object>();
+
+      final shown = container.read(chatMessagesProvider);
+      check(
+        shown.map((message) => message.content),
+      ).deepEquals(wholeChat().map((message) => message.content));
+      check(shown.skip(shown.length - 2).map((message) => message.id))
+          .deepEquals(['u2', 'a2']);
+      check(shown.last.metadata?['archivedVariant']).isNull();
+      check(gateway.calls('prompt.submit')).isEmpty();
     });
 
     test('once its earlier messages are in, a branch counts from the '

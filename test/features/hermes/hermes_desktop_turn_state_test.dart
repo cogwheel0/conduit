@@ -276,13 +276,18 @@ List<Map<String, dynamic>> _sessionRows(int turns) => [
 enum _Latest { paged, ignored, refused }
 
 /// Serves a session's [rows] as Hermes pages them: oldest first, or from
-/// the newest row when asked and [latest] allows it. `/api/status` as
-/// [_StubAdapter] does.
+/// the newest row when asked and [latest] allows it, calling [onNewestRead]
+/// while it does. `/api/status` as [_StubAdapter] does.
 final class _PagedHistoryAdapter extends _StubAdapter {
-  _PagedHistoryAdapter(this.rows, {this.latest = _Latest.paged});
+  _PagedHistoryAdapter(
+    this.rows, {
+    this.latest = _Latest.paged,
+    this.onNewestRead,
+  });
 
   final List<Map<String, dynamic>> rows;
   final _Latest latest;
+  final void Function()? onNewestRead;
 
   @override
   Future<ResponseBody> fetch(
@@ -300,6 +305,10 @@ final class _PagedHistoryAdapter extends _StubAdapter {
     final fromNewest = query['order'] == 'latest' && latest == _Latest.paged;
     if (query['order'] == 'latest' && latest == _Latest.refused) {
       return _json({'detail': 'Unknown order'}, 400);
+    }
+    if (fromNewest && onNewestRead != null) {
+      onNewestRead!();
+      await Future<void>.delayed(Duration.zero);
     }
     final page = fromNewest
         ? rows.sublist(
@@ -327,17 +336,20 @@ final class _PagedHistoryAdapter extends _StubAdapter {
   );
 }
 
-/// A Desktop service over [adapter] whose gateway refuses to resume, so
-/// every read goes over REST.
+/// A Desktop service over [adapter], and [harness] when given; otherwise a
+/// gateway that refuses to resume, so every read goes over REST.
 Future<HermesDesktopApiService> _pagedService(
-  _PagedHistoryAdapter adapter,
-) async {
+  _PagedHistoryAdapter adapter, {
+  _GatewayHarness? harness,
+}) async {
   SharedPreferences.setMockInitialValues({});
   PreferencesStore.debugOverride(await FlutterKeyValueStore.load());
-  final harness = _GatewayHarness()
-    ..errorResponder = (method) => method == 'session.resume'
-        ? {'code': 4130, 'message': 'Session too large to resume'}
-        : null;
+  final gateway =
+      harness ??
+      (_GatewayHarness()
+        ..errorResponder = (method) => method == 'session.resume'
+            ? {'code': 4130, 'message': 'Session too large to resume'}
+            : null);
   final service = HermesDesktopApiService(
     config: HermesConfig(
       enabled: true,
@@ -349,12 +361,12 @@ Future<HermesDesktopApiService> _pagedService(
     ),
     dio: _statusDio(adapter),
     rpc: HermesDesktopRpcClient(
-      channelFactory: (_, _, {httpClient}) => harness.channel,
+      channelFactory: (_, _, {httpClient}) => gateway.channel,
     ),
   );
   addTearDown(() async {
     service.close();
-    await harness.dispose();
+    await gateway.dispose();
   });
   return service;
 }
@@ -609,6 +621,34 @@ void main() {
         );
 
         check(await service.getNewestSessionMessages('s1')).isNull();
+      });
+    }
+
+    // Its earlier messages are only put before what the page shows, so a
+    // reply that moved on during the read would stay as the page had it.
+    for (final turns in [3, 40]) {
+      test('a session that moves while its page is read gives no page '
+          '($turns turns)', () async {
+        final harness = _GatewayHarness()
+          ..responder = (method) => switch (method) {
+            'session.resume' => {
+              'session_id': 'runtime-paged',
+              'stored_session_id': 's1',
+              'running': true,
+            },
+            _ => const {},
+          };
+        final adapter = _PagedHistoryAdapter(
+          _sessionRows(turns),
+          onNewestRead: () =>
+              harness.event('runtime-paged', 'message.delta', {'text': 'on'}),
+        );
+        final service = await _pagedService(adapter, harness: harness);
+
+        check(await service.getNewestSessionMessages('s1')).isNull();
+        check(
+          adapter.requested.where((uri) => uri.path.endsWith('/messages')),
+        ).length.equals(1);
       });
     }
   });

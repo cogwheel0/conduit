@@ -116,6 +116,11 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
     );
   }
   if (removedIds.isEmpty) return ChatMessageDeleteOutcome.nothingToDelete;
+  // A Hermes chat showing only its newest page is still only that once its
+  // first message goes.
+  if (hermesEarlierHistoryPending(latestMessages)) {
+    updatedMessages = markHermesEarlierHistoryPending(updatedMessages);
+  }
 
   final removedStreaming = [
     for (final candidate in latestMessages)

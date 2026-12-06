@@ -711,16 +711,15 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       final page = _object(data);
       final pagination = page['pagination'];
       if (pagination is! Map || pagination['order'] != 'latest') return null;
-      final rows = _objects(page, 'messages');
-      if (rows.length < pageSize) {
-        // The whole history, but the session moved while it was read: the
-        // whole read re-reads until it holds still.
-        final runtimeId = binding?.runtimeId;
-        if (runtimeId != null && _eventBuffer.hasPending(runtimeId)) {
-          return null;
-        }
-        return (rows: rows, complete: true);
+      // The session moved while it was read, and the earlier messages are
+      // only put before what this page shows: the whole read re-reads until
+      // it holds still.
+      final runtimeId = binding?.runtimeId;
+      if (runtimeId != null && _eventBuffer.hasPending(runtimeId)) {
+        return null;
       }
+      final rows = _objects(page, 'messages');
+      if (rows.length < pageSize) return (rows: rows, complete: true);
       final firstQuestion = rows.indexWhere(
         (row) => hermesTranscriptUserContent(row) != null,
       );

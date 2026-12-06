@@ -11,6 +11,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import '../providers/chat_providers.dart';
 
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_earlier_history.dart';
 import 'package:conduit_core/features/chat/services/chat_transport_dispatch.dart';
 
 import '../utils/message_targeting.dart';
@@ -243,6 +244,16 @@ Future<void> regenerateHistoricalMessageById(
           ref.read(isChatStreamingProvider) == true) {
         return;
       }
+    }
+  }
+
+  // A Hermes chat showing only its newest page reads the rest first: what
+  // this hides is put back only onto the chat as it is taken here.
+  if (hermesEarlierHistoryPending(ref.read(chatMessagesProvider))) {
+    await awaitHermesWholeHistory(ref);
+    if (!chatSendOwnerIsCurrent(ref, ownerBeforeCheck) ||
+        ref.read(isChatStreamingProvider) == true) {
+      return;
     }
   }
 

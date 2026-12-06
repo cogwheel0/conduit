@@ -1244,6 +1244,10 @@ void main() {
         ),
         l10n.hermesSessionNotFound,
       ),
+      'a REST 404 read with its detail': (
+        const HermesDesktopHttpException(404, detail: 'Session not found'),
+        l10n.hermesSessionNotFound,
+      ),
       'another gateway RPC error': (
         const HermesDesktopRpcException(
           'Session too large to resume',

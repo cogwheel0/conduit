@@ -338,6 +338,9 @@ String hermesSessionLoadFailureMessage(AppLocalizations l10n, Object error) {
   if (error is DioException && error.response?.statusCode == 404) {
     return l10n.hermesSessionNotFound;
   }
+  if (error is HermesDesktopHttpException && error.status == 404) {
+    return l10n.hermesSessionNotFound;
+  }
   if (error is HermesDesktopRpcException) {
     if (isHermesDesktopSessionNotFound(error)) {
       return l10n.hermesSessionNotFound;
