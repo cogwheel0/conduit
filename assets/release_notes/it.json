@@ -360,6 +360,41 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.3.3",
+      "title": "Novità",
+      "intro": "Ciao! Open WebUI 0.13.5 è supportato, l'elenco delle chat mostra le chat di ogni servizio mentre rispondono, e una chat che hai letto resta letta sugli altri tuoi dispositivi. Le risposte delle connessioni dirette con codice ora scorrono in modo fluido, e arrivano molte piccole correzioni per sincronizzazione, chat e Hermes.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.13.5: l'app funziona senza avviso di compatibilità, e terminali, agenti di programmazione, attività pianificate e la macchina predefinita di un modello continuano a funzionare. Una chat in una cartella legata a una macchina viene eseguita su quella macchina, e la scelta del Terminale lo indica. Le citazioni numerate su tutta la conversazione aprono la fonte giusta, anche una di uno scambio precedente, e un messaggio inviato mentre una risposta è ancora in corso la aspetta invece di avviarne una seconda.",
+          "icon": "direct"
+        },
+        {
+          "text": "Elenco delle chat: le chat a cui rispondono LibreChat, una connessione diretta, un modello Apple o Hermes dentro Open WebUI mostrano che stanno rispondendo, e una chat LibreChat in pausa mostra che aspetta la tua approvazione. La chat sullo schermo resta letta qui e sugli altri tuoi dispositivi, segnare una chat come letta o non letta non torna più indietro per un attimo, rinominare una chat LibreChat non la segna più come non letta, e il contatore dei non letti di un canale continua a salire con le notifiche disattivate.",
+          "icon": "direct"
+        },
+        {
+          "text": "Sincronizzazione: cambiare la password non cancella più le bozze, le note non sincronizzate e le modifiche non ancora inviate di questo dispositivo. Una modifica a una nota fatta proprio mentre la sessione scadeva viene inviata dopo il nuovo accesso, invece di fermare la sincronizzazione di quella nota. Rinominare una chat non viene più annullato da un salvataggio già in viaggio, e gli aggiornamenti in tempo reale tornano dopo un'interruzione di rete senza riavviare l'app. Un messaggio a un servizio disconnesso o non configurato dice cosa fare e conserva la bozza.",
+          "icon": "direct"
+        },
+        {
+          "text": "Chat: Nuova chat non ferma più una risposta che una connessione diretta, un modello Apple o Hermes sta ancora scrivendo, che si completa nella sua chat. Sotto una scheda di Confronta modelli, Rigenera rifà quella colonna con il suo modello. Le chat arrivate da importazioni o da altre app rispondono ai tuoi messaggi e li mostrano subito, una prima domanda eliminata resta eliminata, e annullare l'ultimo scambio di una chat non lascia più lo schermo vuoto. Un modello diretto o Hermes che hai scelto resta scelto quando cambi account Open WebUI.",
+          "icon": "polish"
+        },
+        {
+          "text": "Connessioni dirette: una risposta lunga con codice scorre in modo fluido invece di bloccarsi finché non raddoppia di lunghezza. I modelli che inviano ragionamento strutturato, come Mistral Large 4, non falliscono più, e un errore di validazione del provider dice quale campo ha rifiutato. Nelle chat dirette, Apple e Hermes, ciò che invii lascia subito il campo messaggio.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: le chat mostrano il titolo che dà loro il gateway e seguono una rinomina, e la notifica di una risposta finita usa quel titolo, o il nome del bot in una chat del bot. I file per un modello Hermes vanno solo nelle sue chat, quindi non finiscono mai su un server Open WebUI. Da Hermes 0.23, le chat dei bot attive tornano evidenziate, e se una non si apre, viene detto perché. Su un Desktop Gateway, un prompt con un file mantiene il testo e il chip del file, e annullare l'unico scambio di una chat la svuota.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Lingue e voce: le chiamate agli strumenti nelle risposte e le anteprime dei contenuti web incorporati sono nella tua lingua invece che in inglese. Il rilevamento della voce durante la dettatura e le chiamate vocali lavora molto meno per ogni frame audio, così le chiamate lunghe usano meno memoria.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }

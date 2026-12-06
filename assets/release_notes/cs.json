@@ -360,6 +360,41 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.3.3",
+      "title": "Novinky",
+      "intro": "Ahoj! Open WebUI 0.13.5 je podporované, seznam chatů ukazuje chaty všech služeb, zatímco odpovídají, a přečtený chat zůstane přečtený i na tvých dalších zařízeních. Odpovědi s kódem přes přímé připojení se teď vypisují plynule a přibyla spousta menších oprav v synchronizaci, chatech a Hermes.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.13.5: aplikace funguje bez upozornění na kompatibilitu a terminály, programovací agenti, naplánované úlohy i výchozí stroj modelu dál fungují. Chat ve složce svázané se strojem běží na tomto stroji a výběr terminálu to řekne. Citace číslované napříč celou konverzací otevřou správný zdroj, i ten z dřívější výměny, a zpráva odeslaná, zatímco odpověď ještě běží, na ni počká, místo aby spustila druhou.",
+          "icon": "direct"
+        },
+        {
+          "text": "Seznam chatů: chaty, na které odpovídá LibreChat, přímé připojení, model Apple nebo Hermes v Open WebUI, ukazují, že odpovídají, a pozastavený chat LibreChat ukazuje, že čeká na tvé schválení. Chat na obrazovce zůstane přečtený tady i na tvých dalších zařízeních, označení chatu jako přečteného nebo nepřečteného už na okamžik neskočí zpátky, přejmenování chatu LibreChat ho už neoznačí jako nepřečtený a počet nepřečtených v kanálu roste i s vypnutými oznámeními.",
+          "icon": "direct"
+        },
+        {
+          "text": "Synchronizace: změna hesla už nesmaže koncepty, nesynchronizované poznámky a neodeslané změny na tomto zařízení. Úprava poznámky provedená právě ve chvíli, kdy skončila tvoje relace, se odešle po dalším přihlášení, místo aby zastavila synchronizaci té poznámky. Přejmenování chatu už nevrátí uložení, které bylo na cestě, a živé aktualizace se po výpadku sítě vrátí bez restartu aplikace. Zpráva službě, ke které není aktivní přihlášení nebo která není nastavená, řekne, co udělat, a koncept zůstane.",
+          "icon": "direct"
+        },
+        {
+          "text": "Chaty: Nový chat už nezastaví odpověď, kterou přímé připojení, model Apple nebo Hermes ještě píše; dokončí se ve svém chatu. Na kartě Porovnat modely vytvoří Znovu vygenerovat znovu právě ten sloupec s jeho vlastním modelem. Chaty z importů nebo jiných aplikací odpovídají na tvoje zprávy a hned je ukážou, smazaná první otázka zůstane smazaná a vrácení poslední výměny v chatu už nenechá prázdnou obrazovku. Vybraný přímý model nebo model Hermes zůstane vybraný i po přepnutí účtu Open WebUI.",
+          "icon": "polish"
+        },
+        {
+          "text": "Přímá připojení: dlouhá odpověď s kódem se vypisuje plynule, místo aby zamrzla, dokud nezdvojnásobí délku. Modely, které posílají strukturované uvažování, například Mistral Large 4, už neselhávají a chyba ověření od poskytovatele řekne, které pole odmítl. V přímých chatech, chatech Apple a Hermes zmizí odeslaný obsah z pole zprávy hned.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: chaty ukazují název, který jim dá brána, a sledují přejmenování, a oznámení o hotové odpovědi použije tento název, v chatu s botem jméno bota. Soubory pro model Hermes jdou jen do jeho vlastních chatů, takže nikdy neskončí na serveru Open WebUI. Od Hermes 0.23 jsou aktivní chaty s boty zase zvýrazněné, a když se chat s botem nepodaří otevřít, dozvíš se proč. Na Desktop Gateway si prompt se souborem ponechá svůj text i štítek souboru a vrácení jediné výměny v chatu ho vyprázdní.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Jazyky a hlas: volání nástrojů v odpovědích a náhledy vloženého webového obsahu jsou v tvém jazyce místo angličtiny. Detekce řeči při diktování a hlasových hovorech dělá na každý zvukový snímek mnohem méně práce, takže dlouhé hovory spotřebují méně paměti.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }
