@@ -58,11 +58,15 @@ class _RecordingShareApiService extends ApiService {
   /// How many reads of the chat fail before one is answered, as offline.
   int unansweredReads = 0;
 
+  /// While set, reads of the chat wait for it.
+  Completer<void>? heldReads;
+
   @override
   Future<Map<String, dynamic>?> getChatRaw(
     String id, {
     ApiAuthSnapshot? authSnapshot,
   }) async {
+    await heldReads?.future;
     if (unansweredReads > 0) {
       unansweredReads -= 1;
       throw StateError('offline');
@@ -351,6 +355,34 @@ void main() {
         await _settleToasts(tester);
       },
     );
+
+    testWidgets('a link cannot be deleted until the server has answered', (
+      tester,
+    ) async {
+      final held = Completer<void>();
+      final api = _RecordingShareApiService(serverShareId: 'existing-share')
+        ..heldReads = held;
+      await _pumpSignedInSheet(
+        tester,
+        api: api,
+        conversation: _chat(shareId: 'existing-share'),
+      );
+
+      final delete = find.byKey(const Key('chat-share-delete'));
+      check(tester.widget<UtilityRow>(delete).enabled).isFalse();
+      await tester.tap(delete);
+      await tester.pump();
+      check(api.deleteCalls).equals(0);
+
+      held.complete();
+      await tester.pump();
+      check(tester.widget<UtilityRow>(delete).enabled).isTrue();
+      await tester.tap(delete);
+      await tester.pump();
+      check(api.deleteCalls).equals(1);
+      expect(find.byKey(const Key('chat-share-delete')), findsNothing);
+      await _settleToasts(tester);
+    });
 
     testWidgets('offline, shows the link the stored chat holds', (
       tester,

@@ -480,7 +480,7 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
   }
 
   Future<void> _deleteLink() async {
-    if (_isDeleting || _isSharing) return;
+    if (_isDeleting || _isSharing || _isLookingUp) return;
     final l10n = AppLocalizations.of(context)!;
     setState(() => _isDeleting = true);
     try {
@@ -647,14 +647,16 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
                       size: IconSize.medium,
                     ),
                     destructive: true,
-                    enabled: !_isSharing,
+                    enabled: !_isSharing && !_isLookingUp,
                     trailing: _isDeleting
                         ? const ConduitLoadingIndicator(
                             size: IconSize.small,
                             isCompact: true,
                           )
                         : null,
-                    onTap: _isDeleting || _isSharing ? null : _deleteLink,
+                    onTap: _isDeleting || _isSharing || _isLookingUp
+                        ? null
+                        : _deleteLink,
                   ),
                 ],
               ),
