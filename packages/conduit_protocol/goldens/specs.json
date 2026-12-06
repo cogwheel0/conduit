@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.110.0",
+  "protocolVersion": "1.111.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -530,6 +530,11 @@
       "name": "chats.get",
       "params": "ChatRef",
       "result": "ChatResult"
+    },
+    {
+      "name": "chats.loadOlder",
+      "params": "ChatRef",
+      "result": "ChatOlderResult"
     },
     {
       "name": "chats.search",

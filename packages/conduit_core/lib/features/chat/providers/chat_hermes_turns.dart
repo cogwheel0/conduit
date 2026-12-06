@@ -1039,10 +1039,15 @@ Future<void> _rememberCommittedHermesLocalDocumentPrompt({
   required CancelToken cancelToken,
 }) async {
   try {
-    final rawMessages = await service.getSessionMessages(
-      sessionId,
-      cancelToken: cancelToken,
-    );
+    final rawMessages = service is HermesDesktopApiService
+        ? (await service.getSessionMessagesPage(
+            sessionId,
+            cancelToken: cancelToken,
+          )).messages
+        : await service.getSessionMessages(
+            sessionId,
+            cancelToken: cancelToken,
+          );
     if (cancelToken.isCancelled) return;
     for (final raw in rawMessages.reversed) {
       final roleValue = raw['role'] ?? raw['author'];
@@ -2252,11 +2257,16 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       final baselineSessionId = sessionId;
       if (baselineSessionId != null) {
         try {
-          baselineServerMessageIds =
-              (await service.getSessionMessages(
-                    baselineSessionId,
-                    cancelToken: cancelToken,
-                  ))
+          final baselineRaw = service is HermesDesktopApiService
+              ? (await service.getSessionMessagesPage(
+                  baselineSessionId,
+                  cancelToken: cancelToken,
+                )).messages
+              : await service.getSessionMessages(
+                  baselineSessionId,
+                  cancelToken: cancelToken,
+                );
+          baselineServerMessageIds = baselineRaw
                   .map(
                     (raw) =>
                         _validatedHermesHistoryMessageId(raw['id'], service),

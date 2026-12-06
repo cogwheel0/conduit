@@ -10000,5 +10000,10 @@
   "labsTitle": "Laboratorium",
   "labsArchivedChats": "Natywne zarchiwizowane czaty",
   "labsFooter": "Wypróbuj natywne wersje niektórych ekranów. Mogą się zmienić lub zniknąć. Sesje Hermes mają własną listę Archiwum.",
-  "archivedChatsEmpty": "Brak zarchiwizowanych czatów"
+  "archivedChatsEmpty": "Brak zarchiwizowanych czatów",
+  "chatShowEarlier": "Pokaż starsze",
+  "chatShowEarlierFailed": "Nie udało się wczytać wcześniejszych wiadomości. Spróbuj ponownie.",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  }
 }

@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.110.0";
+pub const PROTOCOL_VERSION: &str = "1.111.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -5002,6 +5002,10 @@ pub struct ChatDetail {
     /// read-only: its link, and whether Clone Chat is offered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_link: Option<SharedLinkChatDto>,
+    /// Whether older messages remain on the server before `messages` and can
+    /// be fetched on demand with `chats.loadOlder`.
+    #[serde(default)]
+    pub has_older: bool,
 }
 
 /// What one open chat offers right now, from the core's own rules (the
@@ -5910,6 +5914,22 @@ pub struct ChatResult {
     /// Null when there is no such chat. Always on the wire, as `null`.
     #[serde(default)]
     pub chat: Option<ChatDetail>,
+}
+
+/// Reply to `chats.loadOlder`: an older page of messages in chronological
+/// order and whether even older messages remain on the server.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatOlderResult {
+    #[serde(default)]
+    pub messages: Vec<ChatMessageDto>,
+    #[serde(default)]
+    pub has_older: bool,
+    /// True when the server reset its paging cursor (for example after a
+    /// compaction rotation) and `messages` replaces the transcript instead
+    /// of prepending to it.
+    #[serde(default)]
+    pub reset: bool,
 }
 
 /// Params for `chats.fork`: a new chat from the start of `chatId` to
@@ -18894,6 +18914,18 @@ pub mod methods {
         type Result = super::ChatResult;
     }
 
+    /// Fetches the next older page of messages for a remotely paged chat.
+    ///
+    /// `chats.loadOlder`: ChatRef -> ChatOlderResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ChatsLoadOlder;
+
+    impl RpcMethod for ChatsLoadOlder {
+        const NAME: &'static str = "chats.loadOlder";
+        type Params = super::ChatRef;
+        type Result = super::ChatOlderResult;
+    }
+
     /// Full-text search over titles and message bodies.
     ///
     /// `chats.search`: ChatSearchQuery -> ChatSearchResults.
@@ -23824,6 +23856,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("ChatResult"),
     },
     MethodSpec {
+        name: "chats.loadOlder",
+        params: Some("ChatRef"),
+        result: Some("ChatOlderResult"),
+    },
+    MethodSpec {
         name: "chats.search",
         params: Some("ChatSearchQuery"),
         result: Some("ChatSearchResults"),
@@ -26728,6 +26765,7 @@ pub mod conformance {
         "ChatMenuAbilities",
         "ChatMessageDto",
         "ChatMessageVersionDto",
+        "ChatOlderResult",
         "ChatPromptAnswer",
         "ChatPromptAnswerItem",
         "ChatPromptDecision",
@@ -27484,6 +27522,7 @@ pub mod conformance {
             "ChatMenuAbilities" => roundtrip::<super::ChatMenuAbilities>(json),
             "ChatMessageDto" => roundtrip::<super::ChatMessageDto>(json),
             "ChatMessageVersionDto" => roundtrip::<super::ChatMessageVersionDto>(json),
+            "ChatOlderResult" => roundtrip::<super::ChatOlderResult>(json),
             "ChatPromptAnswer" => roundtrip::<super::ChatPromptAnswer>(json),
             "ChatPromptAnswerItem" => roundtrip::<super::ChatPromptAnswerItem>(json),
             "ChatPromptDecision" => roundtrip::<super::ChatPromptDecision>(json),

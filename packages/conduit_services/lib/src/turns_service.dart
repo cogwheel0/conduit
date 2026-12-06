@@ -45,6 +45,8 @@ import 'package:conduit_core/features/hermes/services/hermes_backend_service.dar
     show HermesSteerUncertain;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
     show HermesDesktopRpcException;
+import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
+    show mergeHermesTranscriptResetPage;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesApprovalMeta, kHermesTransport;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -593,6 +595,37 @@ final class TurnsService implements ChatTurns, AddressReplies {
           .setMessages(read);
     }
     session.staleHermes = null;
+  }
+
+  @override
+  void prependOpenMessages(
+    String chatId,
+    List<ChatMessage> messages, {
+    bool reset = false,
+  }) {
+    final session = _sessionOf(chatId);
+    if (session == null || session.scope.isDisposed) return;
+    if (reset) {
+      // The reset page is the server's rows; what only this window has (the
+      // turn still running here, a prompt never sent, a decision it waits
+      // on) is not the server's to drop.
+      final current = session.scope.messages;
+      session.scope.container
+          .read(chatMessagesProvider.notifier)
+          .setMessages(mergeHermesTranscriptResetPage(messages, current));
+      return;
+    }
+    if (messages.isEmpty) return;
+    final current = session.scope.messages;
+    final existingIds = <String>{for (final m in current) m.id};
+    final added = <ChatMessage>[
+      for (final m in messages)
+        if (!existingIds.contains(m.id)) m,
+    ];
+    if (added.isEmpty) return;
+    session.scope.container
+        .read(chatMessagesProvider.notifier)
+        .setMessages(<ChatMessage>[...added, ...current]);
   }
 
   /// Lets go of [chatId]'s scope when nothing runs in it: its transcript was

@@ -848,6 +848,10 @@ pub struct ChatStore {
     /// (`messages[i]`, hidden): its reply's.
     carried: Vec<(Row, usize)>,
     hidden: usize,
+    /// Whether older pages remain on the server beyond `detail.messages`.
+    remote_has_older: bool,
+    /// True while a `chats.loadOlder` RPC is in flight.
+    loading_older: bool,
     generation: u64,
     /// The read (its [`Self::generation`]) whose stored copy is shown.
     shown_read: u64,
@@ -934,6 +938,7 @@ pub struct ChatStore {
     /// would leave the card busy).
     _prompt: Option<Task<()>>,
     _fetch: Option<Task<()>>,
+    _older_fetch: Option<Task<()>>,
     _refetch: Option<Task<()>>,
     _queue: Option<Task<()>>,
     _hermes: Subscription,
@@ -984,6 +989,8 @@ impl ChatStore {
             rows: vec![],
             carried: vec![],
             hidden: 0,
+            remote_has_older: false,
+            loading_older: false,
             generation: 0,
             shown_read: 0,
             ended_at: HashMap::new(),
@@ -1019,6 +1026,7 @@ impl ChatStore {
             held_answers: Default::default(),
             _prompt: None,
             _fetch: None,
+            _older_fetch: None,
             _refetch: None,
             _queue: None,
             _hermes: hermes_seen,
@@ -1474,6 +1482,8 @@ impl ChatStore {
         let call = self.rpc.call::<methods::ChatsGet>(&ChatRef {
             id: self.chat_id.clone(),
         });
+        self.loading_older = false;
+        self._older_fetch = None;
         self.loading = self.detail.is_none();
         self._fetch = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -1503,6 +1513,7 @@ impl ChatStore {
                     if detail.abilities.hermes_work && !self.hermes.read(cx).watching() {
                         self.hermes.update(cx, |h, cx| h.watch(cx));
                     }
+                    self.remote_has_older = detail.has_older;
                     self.detail = Some(detail);
                     self.shown_read = generation;
                     self.missing = false;
@@ -2464,16 +2475,91 @@ impl ChatStore {
         self.hidden
     }
 
-    /// Shows another page of older messages. Returns how many rows came in
-    /// at the top.
+    /// Whether older messages remain either locally hidden or on the server.
+    pub fn has_older(&self) -> bool {
+        self.hidden > 0 || self.remote_has_older
+    }
+
+    /// Whether a remote `chats.loadOlder` page request is currently in flight.
+    pub fn loading_older(&self) -> bool {
+        self.loading_older
+    }
+
+    /// Shows another page of older messages. Reveals locally hidden messages
+    /// immediately; once exhausted, requests the next older page remotely via
+    /// `chats.loadOlder`. Returns how many rows came in synchronously.
     pub fn load_older(&mut self, cx: &mut Context<Self>) -> usize {
-        if self.hidden == 0 {
+        if self.hidden > 0 {
+            let before = self.rows.len();
+            self.window += PAGE;
+            self.rebuild(cx);
+            return self.rows.len() - before;
+        }
+        if !self.remote_has_older || self.loading_older {
             return 0;
         }
-        let before = self.rows.len();
-        self.window += PAGE;
-        self.rebuild(cx);
-        self.rows.len() - before
+        self.loading_older = true;
+        let generation = self.generation;
+        let call = self.rpc.call::<methods::ChatsLoadOlder>(&ChatRef {
+            id: self.chat_id.clone(),
+        });
+        cx.notify();
+        self._older_fetch = Some(cx.spawn(
+            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let result = call.await;
+                let _ = this.update(cx, |s, cx| s.loaded_older(generation, result, cx));
+            },
+        ));
+        0
+    }
+
+    fn loaded_older(
+        &mut self,
+        generation: u64,
+        result: Result<conduit_protocol::ChatOlderResult, RpcError>,
+        cx: &mut Context<Self>,
+    ) {
+        self.loading_older = false;
+        if generation != self.generation {
+            cx.notify();
+            return;
+        }
+        match result {
+            Ok(page) => {
+                self.remote_has_older = page.has_older;
+                if let Some(detail) = &mut self.detail {
+                    detail.has_older = page.has_older;
+                    if page.reset {
+                        detail.messages = page.messages;
+                        self.window = detail.messages.len().max(PAGE);
+                    } else if !page.messages.is_empty() {
+                        let existing: std::collections::HashSet<&str> =
+                            detail.messages.iter().map(|m| m.id.as_str()).collect();
+                        let mut prepended: Vec<ChatMessageDto> = page
+                            .messages
+                            .into_iter()
+                            .filter(|m| !existing.contains(m.id.as_str()))
+                            .collect();
+                        let added = prepended.len();
+                        if added > 0 {
+                            prepended.append(&mut detail.messages);
+                            detail.messages = prepended;
+                            self.window += added;
+                        }
+                    }
+                }
+                self.rebuild(cx);
+            }
+            Err(e) => {
+                log::warn!("chats.loadOlder: {e}");
+                cx.emit(ChatStoreEvent::Failed {
+                    action: ChatAction::Load,
+                    error: e.to_string(),
+                    reason: None,
+                });
+                cx.notify();
+            }
+        }
     }
 
     /// The row showing `key` (its row key or its message's id), if one
@@ -4498,6 +4584,7 @@ mod tests {
         ChatResult {
             chat: Some(ChatDetail {
                 shared_link: None,
+                has_older: false,
                 hermes: None,
                 abilities: Default::default(),
                 temporary: false,
@@ -8266,6 +8353,72 @@ mod tests {
         assert_eq!(store.update(cx, |s, cx| s.load_older(cx)), 50);
         assert_eq!(store.update(cx, |s, cx| s.load_older(cx)), 0);
         store.read_with(cx, |s, _| assert_eq!(s.row_key(s.rows()[0]), "m0"));
+    }
+
+    #[gpui_kit::test]
+    fn remote_load_older_fetches_and_prepends_hermes_pages(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let mut initial = chat(
+            "local:hermes_s1",
+            vec![
+                message("m3", "user", "Latest question"),
+                message("m4", "assistant", "Latest answer"),
+            ],
+        );
+        initial.chat.as_mut().unwrap().has_older = true;
+        daemon.returns::<methods::ChatsGet>(initial);
+        daemon.once::<methods::ChatsLoadOlder>(Ok(conduit_protocol::ChatOlderResult {
+            messages: vec![
+                message("m1", "user", "Earlier question"),
+                message("m2", "assistant", "Earlier answer"),
+                // Duplicate id from shifted offset is ignored cleanly.
+                message("m3", "user", "Latest question"),
+            ],
+            has_older: true,
+            reset: false,
+        }));
+        daemon.once::<methods::ChatsLoadOlder>(Ok(conduit_protocol::ChatOlderResult {
+            messages: vec![message("m0", "user", "Oldest question")],
+            has_older: false,
+            reset: false,
+        }));
+
+        let (store, _) = open(&daemon, "local:hermes_s1", cx);
+        store.read_with(cx, |s, _| {
+            assert!(s.has_older());
+            assert_eq!(s.hidden(), 0);
+            assert_eq!(s.rows().len(), 2);
+            assert_eq!(s.row_key(s.rows()[0]), "m3");
+        });
+
+        store.update(cx, |s, cx| {
+            s.load_older(cx);
+        });
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(s.has_older());
+            assert!(!s.loading_older());
+            assert_eq!(s.rows().len(), 4);
+            assert_eq!(s.row_key(s.rows()[0]), "m1");
+            assert_eq!(s.row_key(s.rows()[2]), "m3");
+        });
+
+        store.update(cx, |s, cx| {
+            s.load_older(cx);
+        });
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(!s.has_older());
+            assert_eq!(s.rows().len(), 5);
+            assert_eq!(s.row_key(s.rows()[0]), "m0");
+        });
+        assert_eq!(
+            daemon.calls::<methods::ChatsLoadOlder>(),
+            vec![
+                json!({"id": "local:hermes_s1"}),
+                json!({"id": "local:hermes_s1"}),
+            ]
+        );
     }
 
     #[gpui_kit::test]

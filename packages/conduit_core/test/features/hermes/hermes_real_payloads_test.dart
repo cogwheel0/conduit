@@ -678,6 +678,47 @@ void main() {
       }
     });
 
+    // A message that already carries the row's id is matched by it, and
+    // still keeps what it was sent with: the record names no file.
+    test('a question with a row id keeps what it was sent with', () {
+      const sentFile = {
+        'type': 'file',
+        'source': 'hermes_desktop_file',
+        'name': 'ferries.txt',
+        'content_type': 'text/plain',
+      };
+      final earlier = ChatMessage(
+        id: 'sent-q',
+        role: 'user',
+        content: 'Ferry times?',
+        files: const [sentFile],
+        metadata: const {'hermesRowId': 7},
+        timestamp: DateTime(2026),
+      );
+      final read = hermesMessagesToChatMessages([
+        {
+          'id': 7,
+          'role': 'user',
+          'content': 'Ferry times?\n@file:/home/owl/.hermes/attachments/ferries.txt',
+        },
+        {'id': 8, 'role': 'assistant', 'content': 'At 09:00.'},
+      ]);
+
+      final kept = keepShownHermesMessageIds(read, [
+        earlier,
+        ChatMessage(
+          id: 'sent-a',
+          role: 'assistant',
+          content: 'At 09:00.',
+          timestamp: DateTime(2026),
+        ),
+      ]);
+
+      check(kept.first.id).equals('sent-q');
+      check(kept.first.content).equals('Ferry times?');
+      check(kept.first.files).isNotNull().deepEquals(const [sentFile]);
+    });
+
     // The files a question was sent with are kept over a read only while
     // the read shows the same files: another device may have replaced the
     // turn with the same words and other files, or none.
@@ -997,6 +1038,170 @@ void main() {
       check(
         keepShownHermesMessageIds(read, shown).map((m) => m.id),
       ).deepEquals(['sent-q', 'sent-a']);
+    });
+
+    // Two turns of the same words in rows with their own durable ids are
+    // different turns: a read never gives one the other's name.
+    test('a turn of the same words keeps no id from another row', () {
+      final read = hermesMessagesToChatMessages([
+        {'id': 40, 'role': 'user', 'content': 'Again'},
+        {'id': 41, 'role': 'assistant', 'content': 'Done again.'},
+      ]);
+      final shown = <ChatMessage>[
+        message('sent-q', 'user', 'Again').copyWith(
+          metadata: const {kHermesRowIdMeta: 10},
+        ),
+        message('sent-a', 'assistant', 'Done before.').copyWith(
+          metadata: const {kHermesRowIdMeta: 11},
+        ),
+      ];
+
+      check(
+        keepShownHermesMessageIds(read, shown).map((m) => m.content),
+      ).deepEquals(['Again', 'Done again.']);
+      check(
+        keepShownHermesMessageIds(read, shown).map((m) => m.id),
+      ).not((ids) => ids.deepEquals(['sent-q', 'sent-a']));
+    });
+
+    // A reset page replaces the window with what the server holds, so a
+    // finished answer is the page's own even where the page words it
+    // differently. What only this device has — a prompt kept off a declined
+    // model switch, with its note — stays where the chat shows it.
+    test('a reset page shows a finished answer once and keeps a kept prompt', () {
+      final read = <ChatMessage>[
+        message('r2', 'user', 'And splicing two lines?').copyWith(
+          metadata: const {kHermesRowIdMeta: 40},
+        ),
+        message('r3', 'assistant', 'A double fisherman, tied twice.'),
+      ];
+      final shown = <ChatMessage>[
+        message('q1', 'user', 'Which knot ties a kite line?').copyWith(
+          metadata: const {kHermesRowIdMeta: 10},
+        ),
+        message('a1', 'assistant', 'A bowline holds well.'),
+        message('kept-q', 'user', 'Try the other model'),
+        message('kept-note', 'assistant', '').copyWith(
+          metadata: const {kHermesModelSwitchKeptKey: true},
+        ),
+        message('q2', 'user', 'And joining two lines?').copyWith(
+          metadata: const {kHermesRowIdMeta: 40},
+        ),
+        message('a2', 'assistant', 'A double fisherman.'),
+      ];
+
+      final merged = mergeHermesTranscriptResetPage(read, shown);
+
+      check(merged.map((m) => m.content)).deepEquals([
+        'Try the other model',
+        '',
+        'And splicing two lines?',
+        'A double fisherman, tied twice.',
+      ]);
+      check(merged.map((m) => m.id)).deepEquals([
+        'kept-q',
+        'kept-note',
+        'q2',
+        'r3',
+      ]);
+    });
+
+    // The turn this device is still waiting on is nobody else's: its prompt
+    // reached no server, or its answer has not been written yet.
+    test('a reset page keeps the turn still in flight', () {
+      final read = <ChatMessage>[
+        message('r1', 'user', 'Which knot ties a kite line?'),
+        message('r2', 'assistant', 'A bowline holds well.'),
+      ];
+      final shown = <ChatMessage>[
+        message('q1', 'user', 'Which knot ties a kite line?'),
+        message('a1', 'assistant', 'A bowline holds well.'),
+        message('q2', 'user', 'And joining two lines?'),
+        message('a2', 'assistant', 'A double').copyWith(isStreaming: true),
+      ];
+
+      check(
+        mergeHermesTranscriptResetPage(read, shown).map((m) => m.id),
+      ).deepEquals(['q1', 'a1', 'q2', 'a2']);
+    });
+
+    // A page read mid-turn holds at most the steps written so far, and the
+    // stream keeps writing to this device's copy: while the turn streams
+    // here, it is this device's, and the page's rows for it are dropped.
+    test('a reset page keeps the live answer of a streaming turn', () {
+      final read = <ChatMessage>[
+        message('r_q2', 'user', 'And joining two lines?').copyWith(
+          metadata: const {kHermesRowIdMeta: 40},
+        ),
+        message('r_a2', 'assistant', 'A double fisherman.'),
+      ];
+      final shown = <ChatMessage>[
+        message('q1', 'user', 'Which knot ties a kite line?').copyWith(
+          metadata: const {kHermesRowIdMeta: 10},
+        ),
+        message('a1', 'assistant', 'A bowline holds well.'),
+        message('q2', 'user', 'And joining two lines?').copyWith(
+          metadata: const {kHermesRowIdMeta: 40},
+        ),
+        message('a2', 'assistant', 'A double').copyWith(isStreaming: true),
+      ];
+
+      check(
+        mergeHermesTranscriptResetPage(read, shown).map((m) => m.id),
+      ).deepEquals(['q2', 'a2']);
+    });
+
+    // A tool-using turn writes a step row before its answer: the step is not
+    // the answer, so the streaming reply stays.
+    test('a reset page keeps a streaming answer over a step row', () {
+      final read = <ChatMessage>[
+        message('r_q2', 'user', 'And joining two lines?').copyWith(
+          metadata: const {kHermesRowIdMeta: 40},
+        ),
+        message('r_step', 'assistant', 'Reading notes.txt'),
+      ];
+      final shown = <ChatMessage>[
+        message('q1', 'user', 'Which knot ties a kite line?').copyWith(
+          metadata: const {kHermesRowIdMeta: 10},
+        ),
+        message('a1', 'assistant', 'A bowline holds well.'),
+        message('q2', 'user', 'And joining two lines?').copyWith(
+          metadata: const {kHermesRowIdMeta: 40},
+        ),
+        message('a2', 'assistant', 'A double').copyWith(isStreaming: true),
+      ];
+
+      check(
+        mergeHermesTranscriptResetPage(read, shown).map((m) => m.id),
+      ).deepEquals(['q2', 'a2']);
+    });
+
+    // A page that starts past the prompt holds only this turn's rows, and
+    // row ids still say they came after it: the live answer replaces them.
+    test('a reset page drops a page of the streaming turn past its prompt', () {
+      final read = <ChatMessage>[
+        for (var step = 0; step < 5; step++)
+          message('r_step$step', 'assistant', 'Reading notes.txt').copyWith(
+            metadata: {kHermesRowIdMeta: 41 + step},
+          ),
+        message('r_a2', 'assistant', 'A double fisherman.').copyWith(
+          metadata: const {kHermesRowIdMeta: 90},
+        ),
+      ];
+      final shown = <ChatMessage>[
+        message('q1', 'user', 'Which knot ties a kite line?').copyWith(
+          metadata: const {kHermesRowIdMeta: 10},
+        ),
+        message('a1', 'assistant', 'A bowline holds well.'),
+        message('q2', 'user', 'And joining two lines?').copyWith(
+          metadata: const {kHermesRowIdMeta: 40},
+        ),
+        message('a2', 'assistant', 'A double').copyWith(isStreaming: true),
+      ];
+
+      check(
+        mergeHermesTranscriptResetPage(read, shown).map((m) => m.id),
+      ).deepEquals(['q2', 'a2']);
     });
 
     // Words or files alone say nothing about another device's turn in that

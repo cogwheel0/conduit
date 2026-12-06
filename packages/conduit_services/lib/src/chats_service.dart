@@ -210,6 +210,13 @@ abstract interface class ChatTurns {
     required String connection,
     required int revision,
   });
+
+  /// Updates [chatId]'s open scope when older pages are fetched remotely.
+  void prependOpenMessages(
+    String chatId,
+    List<core.ChatMessage> messages, {
+    bool reset = false,
+  });
 }
 
 /// [folder] as the sidebar shows it, with whose it is when it is another
@@ -605,6 +612,21 @@ final class ChatsService {
     return _listed();
   }
 
+  /// Fetches the next older page of messages for a remotely paged chat.
+  Future<ChatOlderResult> loadOlder(String id) async {
+    if (_moved(id) case final moved?) id = await moved;
+    if (hermesSessionOf(id) case final sessionId? when _hermes != null) {
+      final page = await _hermes.loadOlder(sessionId);
+      turns?.prependOpenMessages(id, page.messages, reset: page.reset);
+      return ChatOlderResult(
+        messages: _messages(page.messages),
+        hasOlder: page.hasOlder,
+        reset: page.reset,
+      );
+    }
+    return const ChatOlderResult();
+  }
+
   /// The account in charge now, for a request that checks it again after
   /// its wait.
   AccountScope captureAccount() => AccountScope.capture(_container);
@@ -702,6 +724,7 @@ final class ChatsService {
         // window and usage.
         abilities: hermes.abilities(sessionId),
         hermes: hermes.chatState(sessionId),
+        hasOlder: hermes.hasOlder(sessionId),
       );
     }
     // Never in the database, so never in the list. The transcript lives

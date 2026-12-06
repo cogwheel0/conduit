@@ -1062,7 +1062,8 @@ impl Transcript {
             self.at_top = at_top;
             cx.notify();
         }
-        if at_top && self.store.read(cx).hidden() > 0 {
+        let store = self.store.read(cx);
+        if at_top && store.has_older() && !store.loading_older() {
             self.load_older(cx);
         }
     }
@@ -1878,9 +1879,11 @@ impl Render for Transcript {
         let t = cx.conduit().clone();
         let l10n = cx.l10n().clone();
         let r = t.roles;
-        let hidden = self.store.read(cx).hidden();
+        let store = self.store.read(cx);
+        let has_older = store.has_older();
+        let loading_older = store.loading_older();
         let content = r.content;
-        let older = (hidden > 0 && self.at_top).then(|| {
+        let older = ((has_older || loading_older) && self.at_top).then(|| {
             div()
                 .absolute()
                 .top(px(8.))
@@ -1893,6 +1896,7 @@ impl Render for Transcript {
                         "load-older",
                         l10n.desktop_load_older_messages(),
                     )
+                    .disabled(loading_older)
                     .on_click(std::rc::Rc::new({
                         let weak = cx.entity().downgrade();
                         move |_, _, cx| {
@@ -2134,6 +2138,7 @@ mod tests {
         ChatResult {
             chat: Some(ChatDetail {
                 shared_link: None,
+                has_older: false,
                 hermes: None,
                 abilities: Default::default(),
                 temporary: false,

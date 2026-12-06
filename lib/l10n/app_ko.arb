@@ -5166,5 +5166,10 @@
   "labsTitle": "실험실",
   "labsArchivedChats": "네이티브 보관된 채팅",
   "labsFooter": "일부 화면의 네이티브 버전을 사용해 보세요. 변경되거나 없어질 수 있습니다. Hermes 세션에는 자체 보관됨 목록이 있습니다.",
-  "archivedChatsEmpty": "보관된 채팅이 없습니다"
+  "archivedChatsEmpty": "보관된 채팅이 없습니다",
+  "chatShowEarlier": "이전 메시지 보기",
+  "chatShowEarlierFailed": "이전 메시지를 불러오지 못했습니다. 다시 시도하세요.",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  }
 }

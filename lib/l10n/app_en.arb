@@ -12209,5 +12209,13 @@
   "archivedChatsEmpty": "No archived chats",
   "@archivedChatsEmpty": {
     "description": "Shown on the native Archived chats screen when no chat is archived, for example after the last one was unarchived."
+  },
+  "chatShowEarlier": "Show earlier",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  },
+  "chatShowEarlierFailed": "Could not load earlier messages. Try again.",
+  "@chatShowEarlierFailed": {
+    "description": "Notice when loading an older page of a chat's messages failed, shown in place of the loaded page."
   }
 }

@@ -1,5 +1,5 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
-import 'package:dio/dio.dart' show DioException;
+import 'package:dio/dio.dart' show CancelToken, DioException, DioExceptionType;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart'
@@ -63,6 +63,7 @@ class HermesSessionTile extends ConsumerWidget {
     final isGenerating =
         ref.watch(hermesActiveSessionProvider) == session.id &&
         ref.watch(isChatStreamingProvider);
+    final isOpening = ref.watch(hermesOpeningSessionIdProvider) == session.id;
 
     return ConduitContextMenu(
       actions: _contextMenuActions(context, ref),
@@ -71,7 +72,7 @@ class HermesSessionTile extends ConsumerWidget {
         title: _displayTitle(context),
         pinned: session.pinned,
         selected: selected,
-        isLoading: false,
+        isLoading: isOpening,
         isGenerating: isGenerating,
         onTap: () => openHermesSession(context, ref, session),
       ),
@@ -385,181 +386,231 @@ Future<void> openHermesSessionReading(
   String? botAvatar,
   List<Map<String, dynamic>>? transcript,
 }) async {
-  final openEpoch = read(hermesSessionNavigationEpochProvider.notifier).bump();
+  // Held rather than read again: the tile that started this can leave the
+  // tree while the read is pending, and its `ref` cannot be used after.
+  final navigation = read(hermesSessionNavigationEpochProvider.notifier);
+  final opening = read(hermesOpeningSessionIdProvider.notifier);
+  final open = navigation.beginOpen();
+  final openEpoch = open.epoch;
+  final cancelToken = open.cancelToken;
   final configController = read(hermesConfigProvider.notifier);
   final admission = configController.captureSessionActionAdmission();
-  if (admission == null) return;
+  if (admission == null) {
+    navigation.finishOpen(cancelToken);
+    return;
+  }
   final service = read(hermesApiServiceProvider);
-  if (service == null) return;
-  final trustPrincipalId = configController.documentTrustPrincipalId();
-  final connectionIdentity = hermesSessionConnectionIdentity(
-    service,
-    trustPrincipalId,
-  ).connectionIdentity;
-  final reader = _ProviderReader(read);
-  final copiedHistory = hermesCopiedHistoryFor(
-    reader,
-    service,
-    connectionIdentity,
-  );
-
-  List<Map<String, dynamic>> raw;
-  var pendingDecisions = const <HermesPendingDesktopDecision>[];
+  if (service == null) {
+    navigation.finishOpen(cancelToken);
+    return;
+  }
+  opening.set(session.id);
   try {
-    raw =
-        transcript ??
-        await withHermesCopiedHistory(
+    final trustPrincipalId = configController.documentTrustPrincipalId();
+    final connectionIdentity = hermesSessionConnectionIdentity(
+      service,
+      trustPrincipalId,
+    ).connectionIdentity;
+    final reader = _ProviderReader(read);
+    final copiedHistory = hermesCopiedHistoryFor(
+      reader,
+      service,
+      connectionIdentity,
+    );
+
+    List<Map<String, dynamic>> raw;
+    HermesTranscriptPage? tailPage;
+    var pendingDecisions = const <HermesPendingDesktopDecision>[];
+    try {
+      if (transcript != null) {
+        raw = transcript;
+      } else if (service is HermesDesktopApiService) {
+        tailPage = await service.getSessionMessagesPage(
+          session.id,
+          cancelToken: cancelToken,
+        );
+        raw = tailPage.messages;
+      } else {
+        raw = await withHermesCopiedHistory(
           copiedHistory,
           connectionIdentity,
           session.id,
-          await service.getSessionMessages(session.id),
+          await service.getSessionMessages(
+            session.id,
+            cancelToken: cancelToken,
+          ),
         );
-  } catch (error) {
-    // Don't silently open an existing session with an empty transcript — that
-    // reads as data loss. Surface the failure and abort the open.
-    DebugLogger.error(
-      'open-session-failed',
-      scope: 'hermes/sessions',
-      data: {
-        'errorType': error.runtimeType.toString(),
-        if (error is HermesDesktopRpcException) 'rpcCode': error.code,
-        if (error is DioException) 'httpStatus': error.response?.statusCode,
-      },
-    );
-    if (context.mounted) {
-      UiUtils.showMessage(
-        context,
-        hermesSessionLoadFailureMessage(AppLocalizations.of(context)!, error),
-        isError: true,
+      }
+    } catch (error) {
+      if (error is DioException &&
+          (CancelToken.isCancel(error) ||
+              error.type == DioExceptionType.cancel)) {
+        return;
+      }
+      // Don't silently open an existing session with an empty transcript — that
+      // reads as data loss. Surface the failure and abort the open.
+      DebugLogger.error(
+        'open-session-failed',
+        scope: 'hermes/sessions',
+        data: {
+          'errorType': error.runtimeType.toString(),
+          if (error is HermesDesktopRpcException) 'rpcCode': error.code,
+          if (error is DioException) 'httpStatus': error.response?.statusCode,
+        },
       );
-    }
-    return;
-  }
-  if (transcript != null && copiedHistory != null) {
-    // Saved even if this open is superseded: the session exists either way.
-    try {
-      raw = await saveHermesCopyHistory(
-        store: copiedHistory,
-        connectionIdentity: connectionIdentity!,
-        service: service,
-        sessionId: session.id,
-        transcript: transcript,
-      );
-    } on HermesCopyHistoryException {
-      // The copy is removed: unsaved, its earlier messages would vanish
-      // from it on its next open and from what its turns replay.
       if (context.mounted) {
-        invalidate(hermesSessionsProvider);
         UiUtils.showMessage(
           context,
-          AppLocalizations.of(context)!.hermesContinueInCopyFailed,
+          hermesSessionLoadFailureMessage(AppLocalizations.of(context)!, error),
           isError: true,
         );
       }
       return;
     }
-  }
-  if (service is HermesDesktopApiService) {
-    try {
-      pendingDecisions = await service.pendingDecisionsForSession(session.id);
-    } catch (_) {
-      // Pending presentation is recoverable; the transcript is still useful.
-    }
-  }
-  // Hermes v0.22.1+ refuses REST turns into sessions another Hermes surface
-  // owns. Open those read-only so the chat offers a copy instead of failing.
-  final readOnly = await hermesSessionOpensReadOnly(reader, service, session);
-
-  var hermesModel = hermesSyntheticModel(name: service.config.name);
-  try {
-    final models = await read(modelsProvider.future);
-    for (final model in models) {
-      if (isHermesModel(model)) {
-        hermesModel = model;
-        break;
+    if (transcript != null && copiedHistory != null) {
+      // Saved even if this open is superseded: the session exists either way.
+      try {
+        raw = await saveHermesCopyHistory(
+          store: copiedHistory,
+          connectionIdentity: connectionIdentity!,
+          service: service,
+          sessionId: session.id,
+          transcript: transcript,
+        );
+      } on HermesCopyHistoryException {
+        // The copy is removed: unsaved, its earlier messages would vanish
+        // from it on its next open and from what its turns replay.
+        if (context.mounted) {
+          invalidate(hermesSessionsProvider);
+          UiUtils.showMessage(
+            context,
+            AppLocalizations.of(context)!.hermesContinueInCopyFailed,
+            isError: true,
+          );
+        }
+        return;
       }
     }
-  } catch (_) {
-    // The model list may not be ready in Hermes-only or degraded startup.
-    // Keep the locally minted fallback so transport routing stays Hermes-safe.
-  }
+    if (service is HermesDesktopApiService) {
+      try {
+        pendingDecisions = await service.pendingDecisionsForSession(session.id);
+      } catch (_) {
+        // Pending presentation is recoverable; the transcript is still useful.
+      }
+    }
+    // Hermes v0.22.1+ refuses REST turns into sessions another Hermes surface
+    // owns. Open those read-only so the chat offers a copy instead of failing.
+    final readOnly = await hermesSessionOpensReadOnly(reader, service, session);
 
-  // Connection edits rebuild the service. Never bind a transcript fetched
-  // with an old endpoint or principal into the newly configured account.
-  if (!context.mounted ||
-      openEpoch != read(hermesSessionNavigationEpochProvider) ||
-      !configController.sessionActionAdmissionIsCurrent(admission) ||
-      !identical(read(hermesApiServiceProvider), service) ||
-      configController.documentTrustPrincipalId() != trustPrincipalId) {
-    return;
-  }
+    var hermesModel = hermesSyntheticModel(name: service.config.name);
+    try {
+      final models = await read(modelsProvider.future);
+      for (final model in models) {
+        if (isHermesModel(model)) {
+          hermesModel = model;
+          break;
+        }
+      }
+    } catch (_) {
+      // The model list may not be ready in Hermes-only or degraded startup.
+      // Keep the locally minted fallback so transport routing stays Hermes-safe.
+    }
 
-  final trustedDocuments = connectionIdentity == null
-      ? const <String>{}
-      : HermesLocalDocumentTrustStore.trustedDocumentKeys(
-          connectionIdentity: connectionIdentity,
-          sessionId: session.id,
-        );
-  var messages =
-      hermesMessagesToChatMessages(
-        raw,
-        modelId: hermesModel.id,
-        trustedLocalDocumentKeys: trustedDocuments,
-        sensitiveValues: service.config.sensitiveValues,
-      )..addAll(
-        hermesPendingDesktopDecisionMessages(
-          pendingDecisions,
+    // Connection edits rebuild the service. Never bind a transcript fetched
+    // with an old endpoint or principal into the newly configured account.
+    if (!context.mounted ||
+        cancelToken.isCancelled ||
+        openEpoch != read(hermesSessionNavigationEpochProvider) ||
+        !configController.sessionActionAdmissionIsCurrent(admission) ||
+        !identical(read(hermesApiServiceProvider), service) ||
+        configController.documentTrustPrincipalId() != trustPrincipalId) {
+      return;
+    }
+
+    final trustedDocuments = connectionIdentity == null
+        ? const <String>{}
+        : HermesLocalDocumentTrustStore.trustedDocumentKeys(
+            connectionIdentity: connectionIdentity,
+            sessionId: session.id,
+          );
+    var messages =
+        hermesMessagesToChatMessages(
+          raw,
           modelId: hermesModel.id,
+          trustedLocalDocumentKeys: trustedDocuments,
+          sensitiveValues: service.config.sensitiveValues,
+        )..addAll(
+          hermesPendingDesktopDecisionMessages(
+            pendingDecisions,
+            modelId: hermesModel.id,
+          ),
+        );
+    if (service is HermesDesktopApiService) {
+      messages = restoreHermesDesktopRunningMessage(
+        messages,
+        sessionId: session.id,
+        modelId: hermesModel.id,
+        isRunning:
+            service.turnStateFor(session.id) == HermesDesktopTurnState.running,
+      );
+    }
+
+    if (readOnly) {
+      read(hermesReadOnlySessionsProvider.notifier)
+          .mark(session.id, source: session.source);
+    }
+    if (tailPage != null) {
+      read(hermesTranscriptPagingProvider.notifier).set(
+        HermesTranscriptPagingState(
+          sessionId: session.id,
+          loadedRaw: tailPage.messages,
+          hasOlder: tailPage.hasOlder,
+          nextOffset: tailPage.nextOffset,
+          nextCursor: tailPage.nextCursor,
+          honoredLatest: tailPage.honoredLatest,
         ),
       );
-  if (service is HermesDesktopApiService) {
-    messages = restoreHermesDesktopRunningMessage(
-      messages,
-      sessionId: session.id,
-      modelId: hermesModel.id,
-      isRunning:
-          service.turnStateFor(session.id) == HermesDesktopTurnState.running,
+    } else {
+      read(hermesTranscriptPagingProvider.notifier).clear();
+    }
+    read(hermesActiveSessionProvider.notifier).set(session.id);
+    // Mark as a manual selection (same as startNewHermesChat) so the default-
+    // model restoration that fires on conversation-open can't race past this
+    // and overwrite the Hermes model with the user's OWUI default.
+    read(isManualModelSelectionProvider.notifier).set(true);
+    read(selectedModelProvider.notifier).set(hermesModel);
+
+    final now = DateTime.now();
+    // `local:` prefix keeps the OpenWebUI socket/Drift machinery out of this chat
+    // (isTemporaryChat == true); the real session id lives in metadata + the
+    // hermesActiveSessionProvider binding.
+    final conversation = markNativeHermesConversation(
+      Conversation(
+        id: 'local:hermes_${session.id}',
+        title: session.title,
+        createdAt: now,
+        updatedAt: session.updatedAt ?? now,
+        model: hermesModel.id,
+        messages: messages,
+        metadata: {
+          'backend': 'hermes',
+          'hermesSessionId': session.id,
+          ...hermesBotChatMetadata(bot: bot, avatar: botAvatar),
+          kHermesConnectionIdentityMetadataKey: ?connectionIdentity,
+        },
+      ),
     );
-  }
+    read(chatBackOpensListProvider.notifier)
+        .switchTo(conversation, chatOnScreen: chatPageOnScreen());
+    read(activeConversationProvider.notifier).set(conversation);
 
-  if (readOnly) {
-    read(hermesReadOnlySessionsProvider.notifier)
-        .mark(session.id, source: session.source);
-  }
-  read(hermesActiveSessionProvider.notifier).set(session.id);
-  // Mark as a manual selection (same as startNewHermesChat) so the default-
-  // model restoration that fires on conversation-open can't race past this
-  // and overwrite the Hermes model with the user's OWUI default.
-  read(isManualModelSelectionProvider.notifier).set(true);
-  read(selectedModelProvider.notifier).set(hermesModel);
-
-  final now = DateTime.now();
-  // `local:` prefix keeps the OpenWebUI socket/Drift machinery out of this chat
-  // (isTemporaryChat == true); the real session id lives in metadata + the
-  // hermesActiveSessionProvider binding.
-  final conversation = markNativeHermesConversation(
-    Conversation(
-      id: 'local:hermes_${session.id}',
-      title: session.title,
-      createdAt: now,
-      updatedAt: session.updatedAt ?? now,
-      model: hermesModel.id,
-      messages: messages,
-      metadata: {
-        'backend': 'hermes',
-        'hermesSessionId': session.id,
-        ...hermesBotChatMetadata(bot: bot, avatar: botAvatar),
-        kHermesConnectionIdentityMetadataKey: ?connectionIdentity,
-      },
-    ),
-  );
-  read(chatBackOpensListProvider.notifier)
-      .switchTo(conversation, chatOnScreen: chatPageOnScreen());
-  read(activeConversationProvider.notifier).set(conversation);
-
-  if (context.mounted) {
-    NavigationService.router.go(Routes.chat);
-    closeSidebarDrawerIfOverlay(context);
+    if (context.mounted) {
+      NavigationService.router.go(Routes.chat);
+      closeSidebarDrawerIfOverlay(context);
+    }
+  } finally {
+    navigation.finishOpen(cancelToken);
+    if (!navigation.openInFlight) opening.set(null);
   }
 }
 

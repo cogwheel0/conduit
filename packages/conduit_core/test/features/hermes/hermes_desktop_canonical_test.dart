@@ -3111,4 +3111,340 @@ void main() {
       check(gateway.calls('prompt.cancel')).length.equals(2);
     });
   });
+
+  group('tail-first transcript paging', () {
+    test('pages ordinary sessions with order=latest and supports older pages', () async {
+      final queries = <Map<String, String>>[];
+      final gateway = _Authority();
+      final totalRows = [
+        for (var i = 1; i <= 120; i++)
+          {'id': i, 'role': i.isOdd ? 'user' : 'assistant', 'content': 'row-$i'},
+      ];
+      final service = _service(
+        gateway,
+        rest: _Rest({
+          'GET /api/sessions/local-1/messages': (request) {
+            queries.add(Map<String, String>.from(request.uri.queryParameters));
+            final limit = int.parse(request.uri.queryParameters['limit'] ?? '50');
+            final offset = int.parse(request.uri.queryParameters['offset'] ?? '0');
+            final order = request.uri.queryParameters['order'];
+            final end = (totalRows.length - offset).clamp(0, totalRows.length);
+            final start = (end - limit).clamp(0, end);
+            final slice = totalRows.sublist(start, end);
+            return (
+              200,
+              {
+                'session_id': 'local-1',
+                'messages': slice,
+                'pagination': {
+                  'limit': limit,
+                  'offset': offset,
+                  'order': order,
+                  'returned': slice.length,
+                },
+              },
+            );
+          },
+        }),
+      );
+
+      final first = await service.getSessionMessagesPage('local-1');
+      check(first.honoredLatest).isTrue();
+      check(first.hasOlder).isTrue();
+      check(first.nextOffset).equals(50);
+      check(first.messages.first['id']).equals(71);
+      check(first.messages.last['id']).equals(120);
+      check(queries.single['order']).equals('latest');
+      check(queries.single['limit']).equals('50');
+      check(queries.single['offset']).equals('0');
+
+      final second = await service.getSessionMessagesPage(
+        'local-1',
+        offset: first.nextOffset!,
+      );
+      check(second.hasOlder).isTrue();
+      check(second.nextOffset).equals(100);
+      check(second.messages.first['id']).equals(21);
+      check(second.messages.last['id']).equals(70);
+
+      final third = await service.getSessionMessagesPage(
+        'local-1',
+        offset: second.nextOffset!,
+      );
+      check(third.hasOlder).isFalse();
+      check(third.nextOffset).isNull();
+      check(third.messages.first['id']).equals(1);
+      check(third.messages.last['id']).equals(20);
+    });
+
+    test('falls back to full chronological read when legacy server omits pagination.order', () async {
+      final queries = <Map<String, String>>[];
+      final gateway = _Authority();
+      final totalRows = [
+        for (var i = 1; i <= 75; i++)
+          {'id': i, 'role': i.isOdd ? 'user' : 'assistant', 'content': 'row-$i'},
+      ];
+      final service = _service(
+        gateway,
+        rest: _Rest({
+          'GET /api/sessions/local-1/messages': (request) {
+            queries.add(Map<String, String>.from(request.uri.queryParameters));
+            final limit = int.parse(request.uri.queryParameters['limit'] ?? '50');
+            final offset = int.parse(request.uri.queryParameters['offset'] ?? '0');
+            final end = (offset + limit).clamp(0, totalRows.length);
+            final slice = offset >= totalRows.length
+                ? const <Map<String, Object?>>[]
+                : totalRows.sublist(offset, end);
+            return (
+              200,
+              {
+                'session_id': 'local-1',
+                'messages': slice,
+                // Legacy server omits 'order' and pages oldest-first.
+                'pagination': {
+                  'limit': limit,
+                  'offset': offset,
+                  'returned': slice.length,
+                },
+              },
+            );
+          },
+        }),
+      );
+
+      final page = await service.getSessionMessagesPage('local-1');
+      check(page.honoredLatest).isFalse();
+      check(page.hasOlder).isFalse();
+      check(page.nextOffset).isNull();
+      check(page.messages.length).equals(75);
+      check(page.messages.first['id']).equals(1);
+      check(page.messages.last['id']).equals(75);
+      // First request tried latest(limit=50), second continued chronologically at offset=50.
+      check(queries.length).equals(2);
+      check(queries[1]['order']).equals('oldest');
+      check(queries[1]['offset']).equals('50');
+    });
+
+    test('canonical Bot Chat pages via session.transcript and falls back to session.history on legacy', () async {
+      final gateway = _Authority();
+      gateway.handler = (method, params) {
+        if (method == 'session.transcript') {
+          if (params['order'] == 'latest') {
+            if (params['cursor'] == null) {
+              return {
+                'session_id': params['session_id'],
+                'rows': [
+                  {'row_kind': 'message', 'row_id': 11, 'role': 'user', 'text': 'Latest Q'},
+                  {'row_kind': 'message', 'row_id': 12, 'role': 'assistant', 'text': 'Latest A'},
+                ],
+                'next_cursor': 'cur-1',
+                'reset': false,
+              };
+            }
+            return {
+              'session_id': params['session_id'],
+              'rows': [
+                {'row_kind': 'message', 'row_id': 1, 'role': 'user', 'text': 'Earlier Q'},
+                {'row_kind': 'message', 'row_id': 2, 'role': 'assistant', 'text': 'Earlier A'},
+              ],
+              'next_cursor': null,
+              'reset': false,
+            };
+          }
+          // order == 'oldest' for getCurrentSessionMessages
+          if (params['cursor'] == null) {
+            return {
+              'session_id': params['session_id'],
+              'rows': [
+                {'row_kind': 'message', 'row_id': 1, 'role': 'user', 'text': 'Earlier Q'},
+                {'row_kind': 'message', 'row_id': 2, 'role': 'assistant', 'text': 'Earlier A'},
+                {'row_kind': 'message', 'row_id': 11, 'role': 'user', 'text': 'Latest Q'},
+                {'row_kind': 'message', 'row_id': 12, 'role': 'assistant', 'text': 'Latest A'},
+              ],
+              'next_cursor': 'oldest-end',
+              'reset': false,
+            };
+          }
+          return {
+            'session_id': params['session_id'],
+            'rows': const <Object?>[],
+            'next_cursor': 'oldest-end',
+            'reset': false,
+          };
+        }
+        return gateway.defaults(method, params);
+      };
+      final service = _service(gateway);
+      final stored = await service.openBotChat(
+        const HermesBot(name: 'default', title: 'Synthetic bot'),
+      );
+
+      final tail = await service.getSessionMessagesPage(stored);
+      check(tail.honoredLatest).isTrue();
+      check(tail.hasOlder).isTrue();
+      check(tail.nextCursor).equals('cur-1');
+      check(tail.messages.map((r) => r['row_id'])).deepEquals([11, 12]);
+      check(gateway.calls('session.history')).isEmpty();
+
+      final older = await service.getSessionMessagesPage(
+        stored,
+        cursor: tail.nextCursor,
+      );
+      check(older.hasOlder).isFalse();
+      check(older.nextCursor).isNull();
+      check(older.messages.map((r) => r['row_id'])).deepEquals([1, 2]);
+
+      final full = await service.getCurrentSessionMessages(stored);
+      check(full.map((r) => r['row_id'])).deepEquals([1, 2, 11, 12]);
+
+      // Canonical gateway that predates session.transcript (-32601) falls back cleanly.
+      final olderCanonical = _Authority();
+      olderCanonical.handler = (method, params) {
+        if (method == 'session.transcript') {
+          throw const _Refusal(-32601, 'Method not found');
+        }
+        if (method == 'session.history') {
+          return {
+            'messages': [
+              {'row_id': 1, 'role': 'user', 'text': 'Fallback Q'},
+            ],
+          };
+        }
+        return olderCanonical.defaults(method, params);
+      };
+      final olderService = _service(olderCanonical);
+      final olderStored = await olderService.openBotChat(
+        const HermesBot(name: 'default', title: 'Older canonical bot'),
+      );
+      final fallbackPage = await olderService.getSessionMessagesPage(
+        olderStored,
+      );
+      check(fallbackPage.honoredLatest).isFalse();
+      check(fallbackPage.hasOlder).isFalse();
+      check(fallbackPage.messages.length).equals(1);
+      check(olderCanonical.calls('session.transcript')).length.equals(1);
+      check(olderCanonical.calls('session.history')).length.equals(1);
+
+      // Legacy socket (no session_authority) uses session.history directly.
+      final legacy = _Authority()..readyPayload = const {};
+      legacy.handler = (method, params) {
+        if (method == 'session.resume') {
+          return legacy.snapshot('legacy-bot');
+        }
+        if (method == 'session.history') {
+          return {
+            'messages': [
+              {'row_id': 1, 'role': 'user', 'text': 'Legacy Q'},
+            ],
+          };
+        }
+        return legacy.defaults(method, params);
+      };
+      final legacyService = _service(legacy);
+      final legacyStored = await legacyService.openBotChat(
+        const HermesBot(name: 'default', title: 'Legacy bot'),
+      );
+      final legacyPage = await legacyService.getSessionMessagesPage(legacyStored);
+      check(legacyPage.honoredLatest).isFalse();
+      check(legacyPage.hasOlder).isFalse();
+      check(legacyPage.messages.length).equals(1);
+      check(legacy.calls('session.transcript')).isEmpty();
+      check(legacy.calls('session.history')).length.equals(1);
+    });
+
+    // A page that holds no row but says more follows is gone on, not taken
+    // for the end: a whole read must not stop at a prefix.
+    test('canonical Bot Chat reads past an empty page that holds a cursor', () async {
+      final gateway = _Authority();
+      var empties = 0;
+      gateway.handler = (method, params) {
+        if (method == 'session.transcript') {
+          switch (params['cursor']) {
+            case null:
+              return {
+                'rows': [
+                  {'row_kind': 'message', 'row_id': 1, 'role': 'user', 'text': 'Q'},
+                ],
+                'next_cursor': 'c1',
+                'reset': false,
+              };
+            case 'c1':
+              empties++;
+              return {
+                'rows': const <Object?>[],
+                'next_cursor': 'c2',
+                'reset': false,
+              };
+            case 'c2':
+              return {
+                'rows': [
+                  {
+                    'row_kind': 'message',
+                    'row_id': 2,
+                    'role': 'assistant',
+                    'text': 'A',
+                  },
+                ],
+                'next_cursor': null,
+                'reset': false,
+              };
+          }
+        }
+        return gateway.defaults(method, params);
+      };
+      final service = _service(gateway);
+      final stored = await service.openBotChat(
+        const HermesBot(name: 'default', title: 'Synthetic bot'),
+      );
+
+      final whole = await service.getCurrentSessionMessages(stored);
+      check(whole.map((r) => r['row_id'])).deepEquals([1, 2]);
+      check(empties).equals(1);
+    });
+
+    // A row this build cannot read is a row the chat would lose: the whole
+    // read falls back to the session's own history instead of a prefix.
+    test('canonical Bot Chat reads the history when a page holds a row it cannot read', () async {
+      final gateway = _Authority();
+      gateway.handler = (method, params) {
+        if (method == 'session.transcript') {
+          return {
+            'rows': [
+              {'row_kind': 'message', 'row_id': 1, 'role': 'user', 'text': 'Q'},
+              null,
+            ],
+            'next_cursor': null,
+            'reset': false,
+          };
+        }
+        if (method == 'session.history') {
+          return {
+            'messages': [
+              {'row_id': 1, 'role': 'user', 'text': 'Q'},
+              {'row_id': 2, 'role': 'assistant', 'text': 'A'},
+            ],
+          };
+        }
+        return gateway.defaults(method, params);
+      };
+      final service = _service(gateway);
+      final stored = await service.openBotChat(
+        const HermesBot(name: 'default', title: 'Synthetic bot'),
+      );
+
+      final whole = await service.getCurrentSessionMessages(stored);
+      check(whole.map((r) => r['row_id'])).deepEquals([1, 2]);
+      check(gateway.calls('session.history')).length.equals(1);
+    });
+
+    test('honors CancelToken immediately on getSessionMessagesPage', () async {
+      final gateway = _Authority();
+      final service = _service(gateway);
+      final token = CancelToken()..cancel('user switched chat');
+
+      await check(
+        service.getSessionMessagesPage('local-1', cancelToken: token),
+      ).throws<DioException>();
+    });
+  });
 }

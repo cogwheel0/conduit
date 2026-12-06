@@ -664,6 +664,11 @@ abstract final class ConduitMethodSpecs {
     params: ChatRef.fromJson,
     result: ChatResult.fromJson,
   );
+  static const chatsLoadOlder = ConduitMethodSpec<ChatRef, ChatOlderResult>(
+    ConduitMethods.chatsLoadOlder,
+    params: ChatRef.fromJson,
+    result: ChatOlderResult.fromJson,
+  );
   static const chatsSearch =
       ConduitMethodSpec<ChatSearchQuery, ChatSearchResults>(
         ConduitMethods.chatsSearch,
@@ -2847,6 +2852,7 @@ abstract final class ConduitMethodSpecs {
         chatsLoadMoreArchived,
         chatsRefresh,
         chatsGet,
+        chatsLoadOlder,
         chatsSearch,
         chatsMove,
         chatsFolder,

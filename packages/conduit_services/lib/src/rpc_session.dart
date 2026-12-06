@@ -854,6 +854,10 @@ class RpcSession {
       (ref) async => ChatResult(chat: await _requireChats().get(ref.id)),
     );
     _on(
+      ConduitMethodSpecs.chatsLoadOlder,
+      (ref) => _requireChats().loadOlder(ref.id),
+    );
+    _on(
       ConduitMethodSpecs.chatsRename,
       (r) => _requireChats().rename(r.id, r.title),
     );
