@@ -367,6 +367,39 @@ void main() {
     check(device.markerSet).isFalse();
     await thenRefreshAndSwitchToB(process);
   });
+
+  test('a hold of renewals that fails still lets the clear run', () async {
+    await device.twoAccounts();
+    device.renewalHoldFails = true;
+    final process = await device.start();
+
+    final signingOut = process.auth.logout();
+    await device.server.asked.future;
+    device.server.answer.complete();
+    await signingOut;
+
+    await device.checkSignedOut('a', _tokenA);
+    await device.checkKept('b', _tokenB);
+    await thenRefreshAndSwitchToB(process);
+  });
+
+  test('a storage call that gives way fails safe: the marker is kept, and a '
+      'refresh does not sign A back in', () async {
+    await device.twoAccounts();
+    device.signOutThrows = true;
+    final process = await device.start();
+
+    final signingOut = process.auth.logout();
+    await device.server.asked.future;
+    device.server.answer.complete();
+    await signingOut;
+
+    check(device.markerSet).isTrue();
+    await process.auth.refresh();
+    final after = await process.settled();
+    check(after.status).not((it) => it.equals(AuthStatus.authenticated));
+    await device.checkSignedOut('a', _tokenA);
+  });
 }
 
 // Shaped like JWTs so the stored-token fast path accepts them.
@@ -439,7 +472,14 @@ final class _Device {
     );
   }
 
-  OptimizedStorageService _newStorage() => OptimizedStorageService(
+  /// When set, the next sign-out's storage call throws before it clears.
+  var signOutThrows = false;
+
+  /// When set, the next hold of browser renewals fails.
+  var renewalHoldFails = false;
+
+  OptimizedStorageService _newStorage() => _Storage(
+    this,
     database: () => _database,
     secureStorage: secure,
     boxes: _boxes,
@@ -684,6 +724,40 @@ final class _Api extends ApiService {
       _server.signOut(authToken);
 }
 
+/// The real storage, whose sign-out call can be made to throw.
+final class _Storage extends OptimizedStorageService {
+  _Storage(
+    this._device, {
+    required super.database,
+    required super.secureStorage,
+    required super.boxes,
+    required super.workerManager,
+  });
+
+  final _Device _device;
+
+  @override
+  Future<SignOutSessionResult> signOutSession({
+    required String? accountId,
+    required String? token,
+    required bool Function() newerSessionCommitted,
+    required Future<bool> Function() markIncomplete,
+    required Future<bool> Function() retireMarker,
+  }) {
+    if (_device.signOutThrows) {
+      _device.signOutThrows = false;
+      return Future.error(StateError('storage gave way'));
+    }
+    return super.signOutSession(
+      accountId: accountId,
+      token: token,
+      newerSessionCommitted: newerSessionCommitted,
+      markIncomplete: markIncomplete,
+      retireMarker: retireMarker,
+    );
+  }
+}
+
 /// Browser sign-in, with its first renewal hold held by the device's gate.
 final class _Renewals extends BrowserSignInService {
   _Renewals(BrowserAuthPort port, this._device) : super(port: port);
@@ -692,6 +766,10 @@ final class _Renewals extends BrowserSignInService {
 
   @override
   Future<void Function()> holdRenewalsOf(Iterable<String> accountIds) async {
+    if (_device.renewalHoldFails) {
+      _device.renewalHoldFails = false;
+      throw StateError('renewals could not be held');
+    }
     final gate = _device._renewalGate;
     _device._renewalGate = null;
     if (gate != null) {

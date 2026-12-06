@@ -5373,10 +5373,12 @@ class OptimizedStorageService {
           }
         });
         var configs = const <ServerConfig>[];
+        var configsRead = false;
         await attempt(() async {
           configs = await _serverConfigsLock.synchronized(
             _getServerConfigsStrictUnlockedBypassingSuppression,
           );
+          configsRead = true;
         });
         final activeId = _effectiveActiveServerId(
           configs: configs,
@@ -5418,6 +5420,13 @@ class OptimizedStorageService {
             live = true;
           } else {
             vaulted.add(accountId);
+            // Whose the live slots are could not be read: they may be this
+            // account's, so they read as none here until the next start
+            // finishes the clear (the failed read keeps the marker).
+            if (!configsRead) {
+              _authTokenReadSuppressed = true;
+              _savedCredentialsReadSuppressed = true;
+            }
           }
         }
         if (live && newerSessionCommitted()) live = false;

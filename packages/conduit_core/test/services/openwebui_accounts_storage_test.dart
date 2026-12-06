@@ -1708,6 +1708,20 @@ void main() {
       check(await storage.getAuthTokenStrict()).equals('token-b');
     });
 
+    test('the account in use unreadable, found by id: the live slots read '
+        'as none here too, and the marker stays', () async {
+      await twoAccounts();
+      secure.unreadableKey = 'openwebui_registry_v1';
+
+      final result = await signOut(accountId: 'a', token: null);
+
+      secure.unreadableKey = null;
+      check(result.error).isNotNull();
+      check(marker).deepEquals(['set']);
+      check(await storage.getAuthTokenStrict()).isNull();
+      check(await storage.getSavedCredentialsStrict()).isNull();
+    });
+
     test('a newer sign-in given the same token keeps the live session', () async {
       await twoAccounts();
 
