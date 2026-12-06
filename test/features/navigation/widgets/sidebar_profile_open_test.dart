@@ -15,6 +15,7 @@ Future<void> _pumpSidebar(
   WidgetTester tester, {
   required bool sliding,
   SidebarNativeProfilePresenter? present,
+  bool appOpener = false,
 }) async {
   await tester.pumpWidget(
     sidebarTestBuildHarness(
@@ -23,6 +24,7 @@ Future<void> _pumpSidebar(
       directPreferred: true,
       hasApiService: false,
       profilePresenter: present,
+      appSettingsOpener: appOpener,
       profilePage: const Scaffold(
         key: _settingsPage,
         body: Text('Settings destination'),
@@ -107,21 +109,22 @@ void main() {
       },
     ),
   ]) {
-    testWidgets('the profile button opens Settings again after $left', (
-      tester,
-    ) async {
-      await _pumpSidebar(tester, sliding: false);
-      await tester.tap(find.byKey(_profileButton));
-      await tester.pumpAndSettle();
-      expect(find.byKey(_settingsPage), findsOneWidget);
+    for (final appOpener in [false, true]) {
+      testWidgets('the profile button opens Settings again after $left '
+          '(app opener: $appOpener)', (tester) async {
+        await _pumpSidebar(tester, sliding: false, appOpener: appOpener);
+        await tester.tap(find.byKey(_profileButton));
+        await tester.pumpAndSettle();
+        expect(find.byKey(_settingsPage), findsOneWidget);
 
-      await leave(tester);
-      expect(find.byKey(_settingsPage), findsNothing);
+        await leave(tester);
+        expect(find.byKey(_settingsPage), findsNothing);
 
-      await tester.tap(find.byKey(_profileButton));
-      await tester.pumpAndSettle();
-      expect(find.byKey(_settingsPage), findsOneWidget);
-    });
+        await tester.tap(find.byKey(_profileButton));
+        await tester.pumpAndSettle();
+        expect(find.byKey(_settingsPage), findsOneWidget);
+      });
+    }
   }
 
   testWidgets('Settings pushed over a page counts as showing', (tester) async {
