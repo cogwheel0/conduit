@@ -343,6 +343,9 @@ impl ChatListStore {
         self.load_error = None;
         self.more = Paging::default();
         self.more_archived = Paging::default();
+        // A count of its own: a change still out from the account before
+        // holds none of this one's pages back.
+        self.changes_out = Rc::default();
         self.expanded = None;
         self.folder_contents.clear();
         self.folder_fetches.clear();
@@ -2501,6 +2504,26 @@ mod tests {
         cx.run_until_parked();
         let unanswered = daemon.hold::<methods::ChatsSetArchivedVisible>();
         drop(store.update(cx, |s, cx| s.set_archived_visible(true, cx)));
+        cx.run_until_parked();
+        let before = calls();
+        daemon.once::<methods::ChatsLoadMoreArchived>(Ok(shown(
+            vec![archived("a1"), archived("a2")],
+            true,
+        )));
+        store.update(cx, |s, cx| s.load_more_archived(cx));
+        cx.run_until_parked();
+        assert_eq!(calls(), before + 1);
+
+        // Nor does one still out from the account before hold back the
+        // next account's pages.
+        store
+            .update(cx, |s, cx| s.set_archived_visible(true, cx))
+            .detach();
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            s.reset(cx);
+            s.refresh(cx);
+        });
         cx.run_until_parked();
         let before = calls();
         daemon.once::<methods::ChatsLoadMoreArchived>(Ok(shown(
