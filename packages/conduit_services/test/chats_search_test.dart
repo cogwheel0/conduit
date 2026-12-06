@@ -28,6 +28,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/conversation_parsing.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
+import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -110,6 +111,14 @@ final class _MarkersUnreadable extends QueryInterceptor {
 final class _Engine extends SyncEngine {
   @override
   SyncStatus build() => const SyncStatus();
+
+  /// Where a test's remapper reports a chat given its server id, as the
+  /// engine forwards its own.
+  final StreamController<RemapEvent> remaps =
+      StreamController<RemapEvent>.broadcast(sync: true);
+
+  @override
+  Stream<RemapEvent> get remapEvents => remaps.stream;
 
   void report(SyncStatus status) => state = status;
 
@@ -469,6 +478,61 @@ void main() {
         throwsA(isA<RpcError>()),
       );
     });
+
+    test(
+      'asks the server again once a chat made here is stored there',
+      () async {
+        final server = FakeOpenWebUiServer();
+        api = _SearchApi(server);
+        final accountDb = AppDatabase(NativeDatabase.memory());
+        addTearDown(accountDb.close);
+        await accountDb.buildFtsIfNeeded();
+        final container = host(accountDb: accountDb);
+        var now = DateTime.utc(2026, 12, 7, 12);
+        final chats = ChatsService(
+          container,
+          events: EventBus(),
+          now: () => now,
+        );
+        final repository = container.read(chatDatabaseRepositoryProvider);
+        await repository.persistNewDirectChat(
+          repository.openWebUiLocation!,
+          _rows('local:sketch', 'a harbour sketch'),
+          openWebUiContentHash: 'hash',
+        );
+        const query = ChatSearchQuery(query: 'harbour');
+
+        // Not on the server yet: found as made here.
+        expect((await chats.search(query)).hits.map((hit) => hit.chatId), [
+          'local:sketch',
+        ]);
+        expect(api.asked, 2);
+
+        // The upload succeeds: the server holds it under its own id, and this
+        // device's rows move to that id.
+        server.seedChat(
+          id: 'chat-sketch',
+          blob: _blob('chat-sketch', 'a harbour sketch'),
+          createdAt: 120,
+          updatedAt: 120,
+        );
+        final engine = container.read(syncEngineProvider.notifier) as _Engine;
+        final remapper = IdRemapper(accountDb);
+        final forwarding = remapper.remapEvents.listen(engine.remaps.add);
+        addTearDown(forwarding.cancel);
+        await remapper.remapChat(
+          localId: 'local:sketch',
+          serverId: 'chat-sketch',
+          serverCreatedAt: 120,
+          serverUpdatedAt: 120,
+        );
+
+        now = now.add(const Duration(seconds: 1));
+        final found = await chats.search(query);
+        expect(api.asked, 4);
+        expect(found.hits.map((hit) => hit.chatId), ['chat-sketch']);
+      },
+    );
 
     test('tag: with no Open WebUI account is refused as signed out', () async {
       final container = ProviderContainer(

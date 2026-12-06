@@ -365,6 +365,9 @@ final class ChatsService {
         .remapEvents
         .where((event) => event.entityKind == 'chat')
         .listen((event) {
+          // Stored there now, it no longer counts as made here: the server's
+          // last search answer, from before, does not have it.
+          _recentSearch.forget();
           _events?.emit(
             ConduitEventSpecs.routeRemap,
             RouteRemap(fromId: event.fromId, toId: event.toId),
