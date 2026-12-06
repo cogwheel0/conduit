@@ -321,6 +321,7 @@ mixin _HealthApi on _ApiServiceBase {
       }
 
       _setChatRequestMetadataFormatFromVersion(data['version']);
+      _setMemoryDefaultFromConfig(data);
       return await _enrichBackendConfigWithAudioConfig(
         BackendConfig.fromJson(data),
       );
@@ -332,7 +333,24 @@ mixin _HealthApi on _ApiServiceBase {
   /// Reads `/api/config`. With [authSnapshot], every request here (the audio
   /// enrichment included) is refused if the session changed since it was
   /// captured, rather than being read under a later account's token.
-  Future<BackendConfig?> getBackendConfig({
+  ///
+  /// A send that needs the server's memory default while this read is under
+  /// way waits for it rather than reading the config again.
+  Future<BackendConfig?> getBackendConfig({ApiAuthSnapshot? authSnapshot}) {
+    final read = _getBackendConfig(authSnapshot: authSnapshot);
+    final settled = _backendConfigRead = read.then<void>(
+      (_) {},
+      onError: (Object _) {},
+    );
+    unawaited(
+      settled.whenComplete(() {
+        if (identical(_backendConfigRead, settled)) _backendConfigRead = null;
+      }),
+    );
+    return read;
+  }
+
+  Future<BackendConfig?> _getBackendConfig({
     ApiAuthSnapshot? authSnapshot,
   }) async {
     try {
@@ -354,6 +372,7 @@ mixin _HealthApi on _ApiServiceBase {
         return null;
       }
       _setChatRequestMetadataFormatFromVersion(jsonMap['version']);
+      _setMemoryDefaultFromConfig(jsonMap);
       return await _enrichBackendConfigWithAudioConfig(
         BackendConfig.fromJson(jsonMap),
         authSnapshot: authSnapshot,
