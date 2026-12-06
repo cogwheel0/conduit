@@ -5300,6 +5300,8 @@
   "hermesConversationsTitle": "Konverzácie",
   "hermesBotsTitle": "Boti",
   "hermesConversationsLoadError": "Konverzácie Hermes sa nepodarilo načítať.\nSkontrolujte pripojenie v časti Nastavenia → Hermes Agent.",
+  "hermesSearchTitlesOnlyNoServerSearch": "Toto pripojenie Hermes nevie prehľadávať obsah četov, preto sa hľadá len v názvoch četov.",
+  "hermesSearchTitlesOnlyUnreachable": "Vyhľadávanie Hermes teraz nie je dostupné, preto sa hľadá len v názvoch už načítaných četov.",
   "hermesSchedulesLoading": "Načítavajú sa plány…",
   "hermesSchedulesUnavailable": "Plány nie sú k dispozícii",
   "hermesNoSchedulesYet": "Žiadne plány",

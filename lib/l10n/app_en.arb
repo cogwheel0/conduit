@@ -6523,6 +6523,14 @@
   "@hermesConversationsLoadError": {
     "description": "Error shown when Hermes conversations cannot be loaded."
   },
+  "hermesSearchTitlesOnlyNoServerSearch": "This Hermes connection can't search inside chats, so only chat titles are searched.",
+  "@hermesSearchTitlesOnlyNoServerSearch": {
+    "description": "Note above Hermes search results when the connection has no full-text chat search, so the search matched chat titles only."
+  },
+  "hermesSearchTitlesOnlyUnreachable": "Hermes search can't be reached right now, so only the titles of chats already listed are searched.",
+  "@hermesSearchTitlesOnlyUnreachable": {
+    "description": "Note above Hermes search results when the server search could not be reached (offline or failed), so the titles of already loaded chats were matched instead."
+  },
   "hermesSchedulesLoading": "Loading schedules…",
   "@hermesSchedulesLoading": {
     "description": "Status shown while Hermes schedules are loading."

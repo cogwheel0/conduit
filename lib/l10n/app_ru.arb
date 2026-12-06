@@ -3191,6 +3191,8 @@
   "hermesConversationsTitle": "Диалоги",
   "hermesBotsTitle": "Боты",
   "hermesConversationsLoadError": "Не удалось загрузить диалоги Hermes.\nПроверьте подключение в Настройки → Агент Hermes.",
+  "hermesSearchTitlesOnlyNoServerSearch": "Это подключение Hermes не умеет искать по содержимому чатов, поэтому поиск идёт только по названиям.",
+  "hermesSearchTitlesOnlyUnreachable": "Поиск Hermes сейчас недоступен, поэтому поиск идёт только по названиям уже загруженных чатов.",
   "hermesSchedulesLoading": "Загрузка расписаний…",
   "hermesSchedulesUnavailable": "Расписания недоступны",
   "hermesNoSchedulesYet": "Пока нет расписаний",
