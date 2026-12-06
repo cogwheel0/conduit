@@ -435,7 +435,12 @@ void main() {
           check(newer).equals(TwoStepStage.verify);
         }
         held.release();
-        await refused(making, ConduitErrorCodes.sessionExpired);
+        // Told that codes may have been made, never which.
+        await refused(
+          making,
+          ConduitErrorCodes.sessionExpired,
+          'codesNotShown',
+        );
         check(
           because: 'lose $lose back $back sign-in $signIn',
           manager.logouts,
@@ -450,21 +455,115 @@ void main() {
       }
     });
 
-    test('a sign-in begun while the session ends keeps its own step; the '
-        'codes never replace it', () async {
-      owui.answer('POST', path, 200, {'recovery_codes': made});
-      manager.holdLogout = Completer<void>();
-      final making = profile.regenerateTwoStep(asked());
-      await manager.loggingOut.future;
+    test('a second Generate asked while the first is still at the server '
+        '(its window timed out) waits for it, and once that one has ended '
+        'the session is refused with nothing sent: one request, one sign-out, '
+        "the first's codes shown", () async {
+      // Signing out moves the session on, as the core's epoch does.
+      manager.onLogout = () {
+        epoch = Object();
+        container.invalidate(openWebUiAuthSessionEpochProvider);
+      };
+      final held = owui.hold('POST', path, 200, {'recovery_codes': made});
+      final first = profile.regenerateTwoStep(asked());
+      await held.arrived;
+      final second = profile.regenerateTwoStep(asked('535353'));
+      held.release();
+      check((await first).ok).isTrue();
+      await refused(second, ConduitErrorCodes.sessionExpired);
+      check(owui.asked.where((r) => r == 'POST $path')).length.equals(1);
+      check(manager.logouts).equals(1);
+      check((await auth.status()).twoStep?.recoveryCodes)
+          .isNotNull()
+          .deepEquals(made);
+    });
+
+    test('while the session ends, a sign-in begun, or another account and '
+        'back, takes over: the codes never replace its step, and the call '
+        'says they may have been made', () async {
+      Future<void> backToRobin() async {
+        active = _server;
+        container.invalidate(activeServerProvider);
+        await container.read(activeServerProvider.future);
+      }
+
+      for (final signIn in [true, false]) {
+        owui.answer('POST', path, 200, {'recovery_codes': made});
+        manager
+          ..signBackIn()
+          ..loggingOut = Completer<void>()
+          ..holdLogout = Completer<void>();
+        final making = profile.regenerateTwoStep(asked());
+        await manager.loggingOut.future;
+        if (signIn) {
+          final signingIn = await auth.loginWithPassword(
+            const PasswordLogin(username: 'robin', password: 'tide-tables'),
+          );
+          check(signingIn.twoStep?.stage).equals(TwoStepStage.verify);
+        } else {
+          switchAccount();
+          await container.read(activeServerProvider.future);
+          await backToRobin();
+        }
+        manager.holdLogout!.complete();
+        manager.holdLogout = null;
+        await refused(
+          making,
+          ConduitErrorCodes.sessionExpired,
+          'codesNotShown',
+        );
+        final shown = await auth.status();
+        check(
+          because: 'sign-in $signIn',
+          shown.twoStep?.stage,
+        ).equals(signIn ? TwoStepStage.verify : null);
+        check(shown.twoStep?.recoveryCodes ?? const <String>[]).isEmpty();
+        check(shown.notice).isNull();
+        await auth.twoStepCancel();
+      }
+    });
+
+    test('codes stay with their account until dealt with: a trip to another '
+        'account and back keeps them, whether a snapshot was read there or '
+        'not, and shows them nowhere else; Continue, or a sign-in to the '
+        'account beginning, ends them', () async {
+      Future<void> backToRobin() async {
+        active = _server;
+        container.invalidate(activeServerProvider);
+        await container.read(activeServerProvider.future);
+      }
+
+      Future<void> generate() async {
+        manager.signBackIn();
+        owui.answer('POST', path, 200, {'recovery_codes': made});
+        check((await profile.regenerateTwoStep(asked())).ok).isTrue();
+      }
+
+      await generate();
+      for (final readThere in [true, false]) {
+        switchAccount();
+        await container.read(activeServerProvider.future);
+        if (readThere) {
+          final there = await auth.status();
+          check(there.twoStep).isNull();
+          check(there.notice).isNull();
+        }
+        await backToRobin();
+        check(
+          because: 'read there: $readThere',
+          (await auth.status()).twoStep?.recoveryCodes,
+        ).isNotNull().deepEquals(made);
+      }
+      check((await auth.twoStepFinish()).twoStep).isNull();
+      check((await auth.status()).twoStep).isNull();
+
+      await generate();
       final signingIn = await auth.loginWithPassword(
         const PasswordLogin(username: 'robin', password: 'tide-tables'),
       );
       check(signingIn.twoStep?.stage).equals(TwoStepStage.verify);
-      manager.holdLogout!.complete();
-      await making;
-      final shown = await auth.status();
-      check(shown.twoStep?.stage).equals(TwoStepStage.verify);
-      check(shown.twoStep?.recoveryCodes).isNotNull().isEmpty();
+      await auth.twoStepCancel();
+      check((await auth.status()).twoStep).isNull();
     });
 
     test('Sign In Again ends the session as signing out does, only for the '
@@ -938,10 +1037,14 @@ final class _Manager extends AuthStateManager {
   void signedOutElsewhere() =>
       state = const AsyncData(AuthState(status: AuthStatus.unauthenticated));
 
+  /// What else signing out moves, as the real one does.
+  void Function()? onLogout;
+
   @override
   Future<void> logout() async {
     logouts++;
     state = const AsyncData(AuthState(status: AuthStatus.unauthenticated));
+    onLogout?.call();
     if (!loggingOut.isCompleted) loggingOut.complete();
     final hold = holdLogout;
     if (hold != null) await hold.future;

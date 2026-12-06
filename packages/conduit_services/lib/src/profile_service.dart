@@ -744,8 +744,11 @@ final class ProfileService {
       owner: owner,
       accountId: accountId,
     )) {
+      // The server made (or may have made) the codes: told, so a pane that
+      // is still this account's can say they may have been replaced.
       throw const RpcError(
         code: ConduitErrorCodes.sessionExpired,
+        args: <String, String>{'reason': 'codesNotShown'},
         debugMessage: 'another account or a newer sign-in took over',
       );
     }
@@ -757,8 +760,10 @@ final class ProfileService {
   Future<void> _stillAccount(String accountId) async {
     final active = await readSettled(_container, activeServerProvider.future);
     if (active?.id != accountId) {
+      // After the server answered: the codes may have been made.
       throw const RpcError(
         code: ConduitErrorCodes.sessionExpired,
+        args: <String, String>{'reason': 'codesNotShown'},
         debugMessage: 'another account is in use',
       );
     }

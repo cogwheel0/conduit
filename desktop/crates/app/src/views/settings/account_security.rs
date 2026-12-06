@@ -95,6 +95,10 @@ pub struct AccountSecurityPane {
     pub regen_note: Option<RegenNote>,
     /// The server wants a recent sign-in first: the line with Sign In Again.
     pub sign_in_first: bool,
+    /// A Generate the server made (or may have made) whose codes went to no
+    /// sign-in, as another account or a newer sign-in took over meanwhile:
+    /// the codes may have been replaced. Shown only on this account's pane.
+    pub codes_lost: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -106,7 +110,10 @@ type PaneAction = fn(&mut AccountSecurityPane, &mut Window, &mut Context<Account
 pub enum RegenNote {
     InvalidCode,
     TooManyAttempts,
+    /// The answer proves nothing was made.
     Failed,
+    /// It isn't known whether it was made: never "try again".
+    NotKnown,
 }
 
 /// The account an answer was asked for, and the pane's generation then.
@@ -227,6 +234,7 @@ impl AccountSecurityPane {
             sign_in_busy: false,
             regen_note: None,
             sign_in_first: false,
+            codes_lost: false,
             _subscriptions: subscriptions,
         };
         this.refresh(cx);
@@ -274,6 +282,7 @@ impl AccountSecurityPane {
         self.sign_in_busy = false;
         self.regen_note = None;
         self.sign_in_first = false;
+        self.codes_lost = false;
         cx.notify();
     }
 
@@ -327,6 +336,7 @@ impl AccountSecurityPane {
         if code.is_empty() {
             return;
         }
+        let account = account_id.clone();
         let call = self
             .rpc(cx)
             .call::<methods::ProfileTwoStepRegenerate>(&AccountTwoStepCode {
@@ -343,11 +353,22 @@ impl AccountSecurityPane {
             async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
+                    let codes_lost = matches!(&result, Err(e)
+                        if e.code.as_str() == "auth.sessionExpired"
+                            && e.args.get("reason").map(String::as_str) == Some("codesNotShown"));
                     if !s.key_current(&asked, cx) {
+                        // The pane moved on meanwhile: the codes' fate is
+                        // told only if it is this account's pane again.
+                        if codes_lost && s.account_id(cx).as_deref() == Some(account.as_str()) {
+                            s.codes_lost = true;
+                            cx.notify();
+                        }
                         return;
                     }
                     s.regen_busy = false;
-                    if let Err(e) = result {
+                    if codes_lost {
+                        s.codes_lost = true;
+                    } else if let Err(e) = result {
                         match e.code.as_str() {
                             "auth.twoStepInvalidCode" => {
                                 s.regen_note = Some(RegenNote::InvalidCode);
@@ -356,12 +377,19 @@ impl AccountSecurityPane {
                                 s.regen_note = Some(RegenNote::TooManyAttempts);
                             }
                             "auth.twoStepSignInFirst" => s.sign_in_first = true,
-                            // The session ended: the sign-in takes over, and
-                            // says what it knows.
+                            // Refused before anything was sent: the session
+                            // ended, and the sign-in takes over.
                             "auth.sessionExpired" => {}
-                            // Not known, and the session did not end (had it
-                            // ended, this pane would have gone): nothing was
-                            // made, so it says so, and nothing is sent again.
+                            // The request may have reached the server (a
+                            // timeout, a lost connection): it isn't known
+                            // whether new codes were made. Said so, never
+                            // "try again"; the row is read again, so it
+                            // shows what the server has now.
+                            _ if Self::outcome_unknown(&e) => {
+                                s.regen_note = Some(RegenNote::NotKnown);
+                                s.read(Part::TwoStep, cx);
+                            }
+                            // An answer that proves nothing was made.
                             _ => {
                                 log::warn!("profile.twoStep.regenerate: {}", e.code.as_str());
                                 s.regen_note = Some(RegenNote::Failed);
@@ -789,7 +817,19 @@ impl AccountSecurityPane {
             )
             .into_any_element()
         });
+        let codes_lost = self.codes_lost.then(|| {
+            div()
+                .px(px(12.))
+                .py(px(10.))
+                .child(forms::form_note(
+                    l10n.desktop_two_step_codes_not_shown(),
+                    false,
+                    cx,
+                ))
+                .into_any_element()
+        });
         let rows = std::iter::once(row.into_any_element())
+            .chain(codes_lost)
             .chain(manage)
             .chain(sign_in_first)
             .collect();
@@ -820,6 +860,7 @@ impl AccountSecurityPane {
                 RegenNote::InvalidCode => l10n.two_step_invalid_code(),
                 RegenNote::TooManyAttempts => l10n.two_step_too_many_attempts(),
                 RegenNote::Failed => l10n.desktop_action_failed(),
+                RegenNote::NotKnown => l10n.desktop_account_change_outcome_unknown(),
             })
         });
         let typed = !forms::text(&self.code, cx).is_empty();
@@ -1256,7 +1297,8 @@ mod tests {
                 (Some(RegenNote::TooManyAttempts), false),
             ),
             ("net.serverError", (Some(RegenNote::Failed), false)),
-            ("rpc.timeout", (Some(RegenNote::Failed), false)),
+            ("rpc.timeout", (Some(RegenNote::NotKnown), false)),
+            ("transport.disconnected", (Some(RegenNote::NotKnown), false)),
             ("auth.twoStepSignInFirst", (None, true)),
         ] {
             daemon.once::<methods::ProfileTwoStepRegenerate>(Err(conduit_daemon::protocol::error(
@@ -1269,7 +1311,7 @@ mod tests {
         }
         assert_eq!(
             daemon.calls::<methods::ProfileTwoStepRegenerate>(),
-            vec![serde_json::json!({"accountId": "a", "code": "424242", "recovery": false}); 5]
+            vec![serde_json::json!({"accountId": "a", "code": "424242", "recovery": false}); 6]
         );
 
         view.update_in(vcx, |v, window, cx| v.toggle_recovery(window, cx));
@@ -1367,6 +1409,74 @@ mod tests {
             cx.add_window_view(move |window, cx| AccountSecurityPane::new(s, window, cx));
         vcx.run_until_parked();
         (stores, view, vcx)
+    }
+
+    /// Codes the server made (or may have made) that went to no sign-in, as
+    /// the session was no longer the one Generate was asked from: told on
+    /// that account's pane, whether it never left or came back to it, and
+    /// never on another account's.
+    #[gpui_kit::test]
+    fn lost_codes_are_told_only_on_their_accounts_pane(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ProfileSecurity>(with_two_step(false, required(true)));
+        let (stores, view, vcx) = pane(&daemon, "two-step-codes-lost", cx);
+        let lost = || {
+            let mut e = conduit_daemon::protocol::error("auth.sessionExpired", "taken over");
+            e.args.insert("reason".into(), "codesNotShown".into());
+            Err(e)
+        };
+        let generate = |view: &Entity<AccountSecurityPane>, vcx: &mut VisualTestContext| {
+            view.update_in(vcx, |v, window, cx| {
+                if !v.manage_open {
+                    v.toggle_manage(window, cx);
+                }
+            });
+            type_code(view, vcx, "424242");
+            view.update_in(vcx, |v, window, cx| v.regenerate(window, cx));
+        };
+        let told = |view: &Entity<AccountSecurityPane>, vcx: &mut VisualTestContext| {
+            view.read_with(vcx, |v, _| v.codes_lost)
+        };
+
+        daemon.once::<methods::ProfileTwoStepRegenerate>(lost());
+        generate(&view, vcx);
+        vcx.run_until_parked();
+        assert!(told(&view, vcx), "not told on its own pane");
+
+        // A → B: B's pane is told nothing.
+        daemon.once::<methods::ProfileTwoStepRegenerate>(lost());
+        let held = daemon.hold::<methods::ProfileTwoStepRegenerate>();
+        generate(&view, vcx);
+        vcx.run_until_parked();
+        blake_takes_charge(&stores, vcx);
+        held.release();
+        vcx.run_until_parked();
+        assert!(!told(&view, vcx), "A's codes told on B's pane");
+
+        // B → A → B → A, with Generate asked on A and answered back on A.
+        avery_takes_charge(&stores, vcx);
+        daemon.once::<methods::ProfileTwoStepRegenerate>(lost());
+        let held = daemon.hold::<methods::ProfileTwoStepRegenerate>();
+        generate(&view, vcx);
+        vcx.run_until_parked();
+        blake_takes_charge(&stores, vcx);
+        avery_takes_charge(&stores, vcx);
+        held.release();
+        vcx.run_until_parked();
+        assert!(told(&view, vcx), "not told on A's pane after A came back");
+    }
+
+    fn avery_takes_charge(stores: &Stores, vcx: &mut VisualTestContext) {
+        stores.accounts.update(vcx, |a, cx| {
+            a.adopt(
+                list(vec![
+                    account("a", "Avery", true, false),
+                    account("b", "Blake", false, false),
+                ]),
+                cx,
+            )
+        });
+        vcx.run_until_parked();
     }
 
     fn blake_takes_charge(stores: &Stores, vcx: &mut VisualTestContext) {

@@ -80,10 +80,6 @@ final class AuthService {
   /// the phone's sign-in page holds it: the challenge token never leaves.
   _PendingTwoStep? _twoStep;
 
-  /// Moves on with every sign-in begun here: what a Settings change hands
-  /// to the sign-in after its session ends never replaces a newer one.
-  int _signIns = 0;
-
   /// Moves on with every sign-in begun here and every change of the account
   /// in use: a two-step change asked under one owner ends no session and
   /// hands nothing to the sign-in under another ([owner]).
@@ -94,9 +90,14 @@ final class AuthService {
   /// lands.
   int get owner => _owner;
 
-  /// Why the last session ended, for the sign-in page (`notice`), and the
-  /// server it ended on. Cleared by the next sign-in.
-  ({String code, String? serverId})? _notice;
+  /// New recovery codes made from Settings, by the account they belong to;
+  /// empty when they may have been made but could not be shown (the notice
+  /// instead). Held in this process's memory only, never logged or put in an
+  /// error, until they are dealt with: Continue, a sign-in to that account
+  /// beginning, or the process ending. Returned only in a snapshot for that
+  /// account while it is signed out; another account in use neither sees
+  /// them nor drops them, so a trip to it and back keeps them.
+  final _held = <String, List<String>>{};
 
   AuthStateManager get _manager =>
       _container.read(authStateManagerProvider.notifier);
@@ -157,10 +158,8 @@ final class AuthService {
     Future<bool> Function() run, {
     String account = '',
   }) async {
-    _signIns++;
     _owner++;
     _twoStep = null;
-    _notice = null;
     // The server a second step belongs to, once it has settled: during
     // startup it is still being read, and a step filed under none would be
     // dropped the moment it is.
@@ -168,6 +167,8 @@ final class AuthService {
       _container,
       activeServerProvider.future,
     ))?.id;
+    // A sign-in to the account deals with its codes: they were shown.
+    _held.remove(serverId);
     try {
       await run();
     } on OpenWebUiTwoStepRequired catch (required) {
@@ -268,12 +269,13 @@ final class AuthService {
     final pending = _currentTwoStep();
     final issued = pending?.issued;
     if (pending == null || issued == null) {
+      final active = _container.read(activeServerProvider).value?.id;
+      if (_held[active]?.isNotEmpty ?? false) {
+        _held.remove(active);
+        _announce();
+        return _snapshot();
+      }
       throw const RpcError(code: ConduitErrorCodes.twoStepExpired);
-    }
-    if (pending.signInAfter) {
-      _twoStep = null;
-      _announce();
-      return _snapshot();
     }
     return _finishTwoStep(pending, issued);
   }
@@ -286,14 +288,14 @@ final class AuthService {
   /// before its form; with none (made with an answer that could not be read,
   /// or not known) it says the codes may have been replaced instead.
   ///
-  /// The codes stay in this process's memory only, until Continue, the next
-  /// sign-in, another server, or the process ending. A sign-in begun while
-  /// the session ended is the newer one: nothing replaces it.
+  /// The codes are held for [accountId] (see [_held] for when they go).
   ///
   /// Nothing at all when [owner] (read before the change was sent) is no
   /// longer the owner: another account, or a sign-in the user began, came
-  /// since, and its session and step are not this change's to end. Returns
-  /// whether the session was ended here.
+  /// since, and its session and step are not this change's to end. The
+  /// owner is checked again after the sign-out's one wait: if it moved
+  /// meanwhile, nothing is held. Returns whether the codes (or the notice)
+  /// were handed over.
   Future<bool> endSessionShowingRecoveryCodes(
     List<String> codes, {
     required int owner,
@@ -302,29 +304,9 @@ final class AuthService {
     // Checked in the same step as the sign-out begins: nothing between.
     final serverId = _container.read(activeServerProvider).value?.id;
     if (owner != _owner || serverId != accountId) return false;
-    final signIns = _signIns;
     await _manager.logout();
-    if (signIns != _signIns) return true;
-    _twoStep = null;
-    if (codes.isEmpty) {
-      _notice = (code: 'twoStepCodesNotShown', serverId: serverId);
-    } else {
-      _twoStep =
-          _PendingTwoStep(
-              serverId: serverId,
-              account: '',
-              challenge: const OpenWebUiTwoStepChallenge(
-                kind: OpenWebUiTwoStepKind.verify,
-                challengeToken: '',
-                expiresIn: Duration.zero,
-              ),
-              signInAfter: true,
-            )
-            ..issued = OpenWebUiTwoStepSession(
-              token: '',
-              recoveryCodes: List.unmodifiable(codes),
-            );
-    }
+    if (owner != _owner) return false;
+    _held[accountId] = List.unmodifiable(codes);
     _announce();
     return true;
   }
@@ -376,17 +358,15 @@ final class AuthService {
 
   /// The pending step, if it is still for the active server. A server still
   /// being read (no answer yet) is not another one: the step stays.
-  /// The notice for the sign-in page, while the server it was left for is
-  /// still the one in use.
-  String? _currentNotice() {
-    final notice = _notice;
-    if (notice == null) return null;
-    final active = _container.read(activeServerProvider);
-    if (active.hasValue && active.value?.id != notice.serverId) {
-      _notice = null;
-      return null;
-    }
-    return notice.code;
+  /// The codes held for [accountId] as the sign-in's recovery-codes step,
+  /// if there are any to show.
+  TwoStepChallenge? _heldStep(String? accountId) {
+    final codes = _held[accountId];
+    if (codes == null || codes.isEmpty) return null;
+    return TwoStepChallenge(
+      stage: TwoStepStage.recoveryCodes,
+      recoveryCodes: codes,
+    );
   }
 
   _PendingTwoStep? _currentTwoStep() {
@@ -810,10 +790,8 @@ final class AuthService {
       return const AuthSnapshot(phase: AuthPhase.loading, isLoading: true);
     }
     final signedIn = state.isAuthenticated;
-    if (signedIn) {
-      _twoStep = null;
-      _notice = null;
-    }
+    if (signedIn) _twoStep = null;
+    final held = _held[active?.id];
     return AuthSnapshot(
       phase: _mapPhase(state.status),
       isAuthenticated: signedIn,
@@ -824,9 +802,13 @@ final class AuthService {
       user: state.user == null ? null : _mapUser(state.user!),
       errorCode: _errorCodeFor(state),
       isReviewerMode: _container.read(reviewerModeProvider),
-      twoStep: signedIn ? null : _currentTwoStep()?.dto,
+      twoStep: signedIn
+          ? null
+          : _currentTwoStep()?.dto ?? _heldStep(active?.id),
       canRenewProxy: serverConfigHasProxyCookie(active),
-      notice: signedIn ? null : _currentNotice(),
+      notice: !signedIn && held != null && held.isEmpty
+          ? 'twoStepCodesNotShown'
+          : null,
     );
   }
 
@@ -871,15 +853,11 @@ final class _PendingTwoStep {
     required this.serverId,
     required this.account,
     required this.challenge,
-    this.signInAfter = false,
   });
 
   final String? serverId;
   final String account;
 
-  /// Codes from a change made in Settings, shown after its sign-out: no
-  /// session waits on them, and Continue goes to the sign-in form.
-  final bool signInAfter;
   OpenWebUiTwoStepChallenge challenge;
   OpenWebUiTwoStepSession? issued;
 
