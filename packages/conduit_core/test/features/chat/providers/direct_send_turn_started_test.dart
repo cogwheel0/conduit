@@ -340,7 +340,6 @@ void main() {
       final adapter = _WaitingAdapter();
       final container = _directContainer(adapter);
       final model = container.read(selectedModelProvider);
-      var sent = false;
       final send = durableSend(
         container,
         'Describe the invented lagoon',
@@ -348,10 +347,9 @@ void main() {
         onAssistantPlaceholderCreated: (_) => scheduleMicrotask(
           () => startNewChat(container, modelForNewConversation: model),
         ),
-      ).whenComplete(() => sent = true);
-      for (var turn = 0; turn < 100 && !sent && adapter.runs == 0; turn++) {
-        await pumpEventQueue();
-      }
+      );
+      // The send ending, or the adapter being asked: whichever comes first.
+      await Future.any<void>([send, adapter.asked.future]);
 
       check(adapter.runs).equals(0);
       await send;

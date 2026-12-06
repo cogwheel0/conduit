@@ -72,6 +72,9 @@ final class _WaitingHermesApi extends HermesApiService {
   final Stream<HermesRunEvent> events;
   var runs = 0;
 
+  /// Completes when the first run is asked for.
+  final started = Completer<void>();
+
   @override
   Future<String> createSession({
     String? title,
@@ -86,7 +89,10 @@ final class _WaitingHermesApi extends HermesApiService {
     String? previousResponseId,
     List<Map<String, dynamic>>? conversationHistory,
     CancelToken? cancelToken,
-  }) async => 'run-${++runs}';
+  }) async {
+    if (!started.isCompleted) started.complete();
+    return 'run-${++runs}';
+  }
 
   @override
   Stream<HermesRunEvent> runEvents(
@@ -363,9 +369,7 @@ void main() {
       addTearDown(listening.cancel);
 
       final send = durableSend(container, 'List the invented moons', null);
-      for (var turn = 0; turn < 100 && service.runs == 0; turn++) {
-        await pumpEventQueue();
-      }
+      await service.started.future;
       check(service.runs).equals(1);
 
       startNewChat(container, modelForNewConversation: hermesSyntheticModel());
