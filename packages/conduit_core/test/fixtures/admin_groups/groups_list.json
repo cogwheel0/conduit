@@ -1,0 +1,96 @@
+[
+  {
+    "parent_group_id": null,
+    "id": "00f21d88-c941-4376-ae8a-26eb4d43ea44",
+    "user_id": "a73f260b-2b65-4993-8c4b-2bbadbf505ca",
+    "name": "Harbour Crew",
+    "description": "Invented group: day-to-day users with notes and channels.",
+    "data": {
+      "config": {
+        "share": "members"
+      }
+    },
+    "meta": null,
+    "permissions": {
+      "features": {
+        "notes": true,
+        "channels": true,
+        "api_keys": true
+      },
+      "workspace": {
+        "prompts": true
+      }
+    },
+    "created_at": 1796452828,
+    "updated_at": 1796452828,
+    "member_count": 2
+  },
+  {
+    "parent_group_id": null,
+    "id": "be3ca5e3-2dee-4263-a00f-631de1def578",
+    "user_id": "a73f260b-2b65-4993-8c4b-2bbadbf505ca",
+    "name": "Model Builders",
+    "description": "Invented group: may build and share models and tools.",
+    "data": {
+      "config": {
+        "share": "members"
+      }
+    },
+    "meta": null,
+    "permissions": {
+      "workspace": {
+        "models": true,
+        "tools": true,
+        "knowledge": true
+      },
+      "sharing": {
+        "models": true,
+        "public_models": true
+      }
+    },
+    "created_at": 1796452828,
+    "updated_at": 1796452828,
+    "member_count": 2
+  },
+  {
+    "parent_group_id": "00f21d88-c941-4376-ae8a-26eb4d43ea44",
+    "id": "9140f171-c506-40f6-802e-a23c289950fc",
+    "user_id": "a73f260b-2b65-4993-8c4b-2bbadbf505ca",
+    "name": "Night Shift",
+    "description": "Invented subgroup of Harbour Crew.",
+    "data": {
+      "config": {
+        "share": "members"
+      }
+    },
+    "meta": null,
+    "permissions": {
+      "chat": {
+        "temporary_enforced": true
+      },
+      "features": {
+        "web_search": false
+      }
+    },
+    "created_at": 1796452828,
+    "updated_at": 1796452828,
+    "member_count": 1
+  },
+  {
+    "parent_group_id": null,
+    "id": "32d6932e-b116-468b-8e6c-bfd0f136853d",
+    "user_id": "a73f260b-2b65-4993-8c4b-2bbadbf505ca",
+    "name": "Trail crew",
+    "description": "Hikers who share trip folders.",
+    "data": {
+      "config": {
+        "share": "members"
+      }
+    },
+    "meta": null,
+    "permissions": null,
+    "created_at": 1796452725,
+    "updated_at": 1796452725,
+    "member_count": 1
+  }
+]

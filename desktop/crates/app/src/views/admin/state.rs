@@ -195,6 +195,10 @@ pub struct Shown {
     pub detail: Option<AdminUserDetail>,
     /// What the change before this read left to say.
     pub notice: Option<Notice>,
+    /// A refresh after this read failed for a reason Try Again may get
+    /// past: the person stays shown as last read (a refresh that fails
+    /// doesn't un-read them), with no change offered until read again.
+    pub refresh_failed: bool,
 }
 
 // No Debug on these: they hold other people's names and emails.
@@ -209,6 +213,9 @@ pub struct UsersState {
     pub shown: Option<Shown>,
     /// The change out, until its call ends.
     pub changing: Option<Change>,
+    /// The Groups pane's change is out: one change at a time in the window,
+    /// so none here meanwhile (set by the window).
+    pub busy_elsewhere: bool,
     /// The account is no longer an admin: nothing more is asked.
     pub not_admin: bool,
     pub editing: Option<EditDraft>,
@@ -242,6 +249,7 @@ impl UsersState {
             selected: None,
             shown: None,
             changing: None,
+            busy_elsewhere: false,
             not_admin: false,
             editing: None,
             adding: None,
@@ -371,6 +379,7 @@ impl UsersState {
                 user_id: id,
                 detail: None,
                 notice: None,
+                refresh_failed: false,
             });
         }
         self.detail_request()
@@ -428,10 +437,22 @@ impl UsersState {
                 Notice::Unverified
             }
         });
+        // A refresh of a person already read that failed for a reason Try
+        // Again may get past keeps them, their forms and what was typed.
+        if detail.failure == Some(AdminReadFailure::Unreachable)
+            && let Some(shown) = self.shown.as_mut()
+            && shown.user_id == detail.user_id
+            && shown.detail.as_ref().is_some_and(|d| d.user.is_some())
+        {
+            shown.refresh_failed = true;
+            shown.notice = notice.or(shown.notice);
+            return true;
+        }
         self.shown = Some(Shown {
             user_id: detail.user_id.clone(),
             detail: Some(detail),
             notice,
+            refresh_failed: false,
         });
         true
     }
@@ -472,7 +493,11 @@ impl UsersState {
     /// the account still an admin. This decides whether a control is
     /// enabled.
     pub fn can_change(&self, action: Action) -> bool {
-        self.changing.is_none() && !self.not_admin && self.offered(action)
+        self.changing.is_none()
+            && !self.busy_elsewhere
+            && !self.not_admin
+            && !self.shown.as_ref().is_some_and(|s| s.refresh_failed)
+            && self.offered(action)
     }
 
     /// Whether `action`'s control is drawn for the person shown: offered, or
@@ -801,6 +826,7 @@ impl UsersState {
             user_id: id,
             detail: None,
             notice: Some(Notice::Unverified),
+            refresh_failed: false,
         });
         if self.not_admin {
             self.drop_detail_reads();
@@ -879,6 +905,7 @@ impl UsersState {
             user_id: id,
             detail: Some(detail),
             notice,
+            refresh_failed: false,
         });
         true
     }
@@ -1889,16 +1916,14 @@ mod tests {
             ..detail("a", "user")
         };
         type Way = fn(&mut UsersState, &AdminUserDetail);
-        let ways: [(&str, Way); 9] = [
+        let ways: [(&str, Way); 8] = [
             ("another change's read-back failed", |s, unreachable| {
                 let asked = s.ask(Action::SignOut).unwrap();
                 s.asked_request(&asked, String::new()).unwrap();
                 s.adopt_change(change(AdminChangeOutcome::Made, unreachable.clone()));
             }),
-            ("a read failed", |s, unreachable| {
-                let (g, _) = s.detail_request().unwrap();
-                s.adopt_detail(g, unreachable.clone());
-            }),
+            // (A refresh that failed for a reason Try Again may get past
+            // keeps them: a_refresh_that_fails_keeps_the_person_and_drafts.)
             ("the admin role lost (a page says so)", |s, _| {
                 let (g, _) = s.list_request();
                 let mut refused = page(vec![], 1, 0);
@@ -2104,5 +2129,60 @@ mod tests {
         // An answer for another account, or with nothing out, is dropped.
         assert!(s.adopt_add(added(AdminChangeOutcome::Made, None)).is_none());
         assert_eq!(s.selected.as_deref(), Some("new"));
+    }
+
+    #[test]
+    fn a_refresh_that_fails_keeps_the_person_and_drafts() {
+        // (how the refresh failed) → the person still shown with their
+        // forms; no change offered meanwhile
+        let rows = [
+            (AdminReadFailure::Unreachable, true),
+            (AdminReadFailure::NotFound, false),
+            (AdminReadFailure::NotAdmin, false),
+        ];
+        for (failure, kept) in rows {
+            let mut s = showing(vec![person("a", "user")], "a", "user");
+            assert!(s.begin_password());
+            s.begin_edit().unwrap();
+            s.settle_drafts();
+            let (g, _) = s.detail_request().unwrap();
+            s.adopt_detail(
+                g,
+                AdminUserDetail {
+                    user: None,
+                    failure: Some(failure),
+                    ..detail("a", "user")
+                },
+            );
+            s.take_gone();
+            s.settle_drafts();
+            assert_eq!(s.edit_shown(), kept, "{failure:?}: edit");
+            assert_eq!(s.password_shown(), kept, "{failure:?}: password");
+            assert_eq!(
+                s.shown.as_ref().is_some_and(|p| p.refresh_failed),
+                kept,
+                "{failure:?}: said"
+            );
+            assert!(
+                !s.can_change(Action::Edit),
+                "{failure:?}: nothing meanwhile"
+            );
+        }
+        // Try Again reads them: the drafts stay and changes come back.
+        let mut s = showing(vec![person("a", "user")], "a", "user");
+        s.begin_edit().unwrap();
+        let (g, _) = s.detail_request().unwrap();
+        s.adopt_detail(
+            g,
+            AdminUserDetail {
+                user: None,
+                failure: Some(AdminReadFailure::Unreachable),
+                ..detail("a", "user")
+            },
+        );
+        let (g, _) = s.detail_request().unwrap();
+        s.adopt_detail(g, detail("a", "user"));
+        s.settle_drafts();
+        assert!(s.edit_shown() && s.can_change(Action::Edit));
     }
 }

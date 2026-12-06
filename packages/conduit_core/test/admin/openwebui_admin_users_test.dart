@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/admin/openwebui_admin_access.dart';
+import 'package:conduit_core/admin/openwebui_admin_groups.dart';
 import 'package:conduit_core/admin/openwebui_admin_users.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -29,6 +30,34 @@ void main() {
     }
     check(OpenWebUiUserRole.parse('superuser')).isNull();
     check(OpenWebUiUserRole.parse('pending')).equals(OpenWebUiUserRole.pending);
+  });
+
+  test('groups are offered to an admin unless the server is known to be '
+      'older than 0.12', () {
+    // (admin, the active server, whose config, its version) → offered
+    final rows = <(bool, String?, String?, String?, bool)>[
+      (true, 's1', 's1', '0.12.0', true),
+      (true, 's1', 's1', '0.13.5', true),
+      (true, 's1', 's1', '0.11.4', false),
+      // Not read yet, or read for another server: not known to be older.
+      (true, 's1', null, null, true),
+      (true, 's1', 's2', '0.11.4', true),
+      (true, null, 's1', '0.11.4', true),
+      // A version this app can't read: not known to be older.
+      (true, 's1', 's1', 'nightly', true),
+      (false, 's1', 's1', '0.13.5', false),
+    ];
+    for (final (admin, active, configFor, version, offered) in rows) {
+      check(
+        because: '$admin $active $configFor $version',
+        openWebUiAdminGroupsOffered(
+          panel: admin,
+          activeServerId: active,
+          configServerId: configFor,
+          version: version,
+        ),
+      ).equals(offered);
+    }
   });
 
   test('a search without a column is sorted by name, as the server orders '
@@ -478,6 +507,260 @@ void main() {
       }
     });
 
+    test(
+      'groups are read with only what the panel shows: no permissions '
+      'carried, a share setting this app does not know left as unknown',
+      () async {
+        server.answer(
+          'GET',
+          '/api/v1/groups/',
+          200,
+          _groupFixture('groups_list'),
+        );
+        final groups = await api.getAdminGroups(
+          authSnapshot: api.captureAuthSnapshot(),
+        );
+        check(groups.length).equals(4);
+        check(groups.first.name).equals('Harbour Crew');
+        check(groups.first.share).equals(OpenWebUiGroupShare.members);
+        check(groups.first.customPermissions).isTrue();
+        final child =
+            Map<String, dynamic>.from(_groupFixture('group_child') as Map)
+              ..['data'] = {
+                'config': {'share': 'friends-of-friends'},
+              };
+        server.answer('GET', '/api/v1/groups/id/g-night', 200, child);
+        final night = await api.getAdminGroup(
+          'g-night',
+          authSnapshot: api.captureAuthSnapshot(),
+        );
+        check(night.parentGroupId)
+            .equals('00f21d88-c941-4376-ae8a-26eb4d43ea44');
+        check(night.share).isNull();
+        check(night.memberCount).equals(1);
+        check(night.data).deepEquals({
+          'config': {'share': 'friends-of-friends'},
+        });
+        server.answer('GET', '/api/v1/groups/id/gone', 404, {
+          'detail': "We could not find what you're looking for :/",
+        });
+        final missing = await api
+            .getAdminGroup('gone', authSnapshot: api.captureAuthSnapshot())
+            .then<OpenWebUiAdminException?>(
+              (_) => null,
+              onError: (Object e) => e as OpenWebUiAdminException,
+            );
+        check(missing?.failure).equals(OpenWebUiAdminFailure.notFound);
+      },
+    );
+
+    test(
+      'a group edit sends the name and description, the parent only when '
+      'moved, the sharing only when changed, and never permissions',
+      () async {
+        final snapshot = api.captureAuthSnapshot();
+        const path = '/api/v1/groups/id/g1/update';
+        for (final (label, call, body)
+            in <(String, Future<void> Function(), Map<String, Object?>)>[
+              (
+                'rename',
+                () => api.updateAdminGroup(
+                  'g1',
+                  name: 'Night Shift',
+                  description: 'Overnight crew',
+                  authSnapshot: snapshot,
+                ),
+                {'name': 'Night Shift', 'description': 'Overnight crew'},
+              ),
+              (
+                'move under a parent',
+                () => api.updateAdminGroup(
+                  'g1',
+                  name: 'Night Shift',
+                  description: '',
+                  move: true,
+                  moveTo: 'g-parent',
+                  authSnapshot: snapshot,
+                ),
+                {
+                  'name': 'Night Shift',
+                  'description': '',
+                  'parent_group_id': 'g-parent',
+                },
+              ),
+              (
+                'move to the top',
+                () => api.updateAdminGroup(
+                  'g1',
+                  name: 'Night Shift',
+                  description: '',
+                  move: true,
+                  authSnapshot: snapshot,
+                ),
+                {
+                  'name': 'Night Shift',
+                  'description': '',
+                  'parent_group_id': null,
+                },
+              ),
+              (
+                'sharing',
+                () => api.updateAdminGroup(
+                  'g1',
+                  name: 'Night Shift',
+                  description: '',
+                  share: OpenWebUiGroupShare.noOne,
+                  authSnapshot: snapshot,
+                ),
+                {
+                  'name': 'Night Shift',
+                  'description': '',
+                  'data': {
+                    'config': {'share': false},
+                  },
+                },
+              ),
+              (
+                // Open WebUI 0.11 writes `data` whole: what else the group
+                // stores goes back as read, only the sharing changed.
+                'sharing, keeping the rest of data',
+                () => api.updateAdminGroup(
+                  'g1',
+                  name: 'Night Shift',
+                  description: '',
+                  share: OpenWebUiGroupShare.anyone,
+                  data: const {
+                    'config': {
+                      'share': 'members',
+                      'default_models': ['model-lark'],
+                    },
+                    'badge': 'harbour',
+                  },
+                  authSnapshot: snapshot,
+                ),
+                {
+                  'name': 'Night Shift',
+                  'description': '',
+                  'data': {
+                    'config': {
+                      'share': true,
+                      'default_models': ['model-lark'],
+                    },
+                    'badge': 'harbour',
+                  },
+                },
+              ),
+            ]) {
+          server.bodies.clear();
+          server.answer('POST', path, 200, _groupFixture('group_child'));
+          await call();
+          final sent = server.bodies.single! as Map<String, Object?>;
+          check(because: label, sent).deepEquals(body);
+          check(because: label, sent.containsKey('permissions')).isFalse();
+        }
+      },
+    );
+
+    test('creating, deleting and changing members: what each sends, and '
+        'a group refusal named from the server\'s fixed words', () async {
+      final snapshot = api.captureAuthSnapshot();
+      server.answer('POST', '/api/v1/groups/create', 200, {
+        ...(_groupFixture('group_child') as Map<String, dynamic>),
+        'id': 'g-new',
+      });
+      final id = await api.createAdminGroup(
+        name: 'Harbour Crew',
+        description: '',
+        share: OpenWebUiGroupShare.members,
+        authSnapshot: snapshot,
+      );
+      check(id).equals('g-new');
+      check(server.bodies.last! as Map<String, Object?>).deepEquals({
+        'name': 'Harbour Crew',
+        'description': '',
+        'data': {
+          'config': {'share': 'members'},
+        },
+      });
+      server.answer('POST', '/api/v1/groups/id/g1/users/add', 200, {});
+      await api.addAdminGroupMembers('g1', [
+        'u-wren',
+        'u-nell',
+      ], authSnapshot: snapshot);
+      check(server.bodies.last! as Map<String, Object?>).deepEquals({
+        'user_ids': ['u-wren', 'u-nell'],
+      });
+      server.answer('POST', '/api/v1/groups/id/g1/users/remove', 200, {});
+      await api.removeAdminGroupMembers('g1', [
+        'u-wren',
+      ], authSnapshot: snapshot);
+      check(server.bodies.last! as Map<String, Object?>).deepEquals({
+        'user_ids': ['u-wren'],
+      });
+      server.answer('DELETE', '/api/v1/groups/id/g1/delete', 200, true);
+      await api.deleteAdminGroup('g1', authSnapshot: snapshot);
+      for (final (fixture, refusal) in [
+        ('update_cycle', OpenWebUiAdminRefusal.parentCycle),
+        ('create_unknown_parent', OpenWebUiAdminRefusal.parentNotFound),
+        ('delete_again', OpenWebUiAdminRefusal.notFound),
+      ]) {
+        final reply = _groupFixture(fixture) as Map<String, dynamic>;
+        server.answer(
+          'POST',
+          '/api/v1/groups/id/g1/update',
+          reply['status'] as int,
+          reply['body'] as Object,
+        );
+        final refused = await api
+            .updateAdminGroup(
+              'g1',
+              name: 'Night Shift',
+              description: '',
+              move: true,
+              moveTo: 'g-child',
+              authSnapshot: snapshot,
+            )
+            .then<OpenWebUiAdminException?>(
+              (_) => null,
+              onError: (Object e) => e as OpenWebUiAdminException,
+            );
+        check(because: fixture, refused?.refusal).equals(refusal);
+      }
+    });
+
+    test('a group\'s members are read a page at a time, and its direct '
+        'member ids from its export', () async {
+      server.answer(
+        'GET',
+        '/api/v1/groups/id/g1/members',
+        200,
+        _groupFixture('members_effective'),
+      );
+      final page = await api.getAdminGroupMembers(
+        'g1',
+        membership: OpenWebUiGroupMembership.inherited,
+        query: ' wren ',
+        page: 2,
+        authSnapshot: api.captureAuthSnapshot(),
+      );
+      check(
+        server.queries.last,
+      ).deepEquals({'membership': 'inherited', 'query': 'wren', 'page': '2'});
+      check(page.members).isNotEmpty();
+      check(page.members.first.direct).isTrue();
+      check(page.page).equals(2);
+      server.answer('GET', '/api/v1/groups/id/g1/export', 200, {
+        'id': 'g1',
+        'user_ids': ['u-wren', 'u-nell'],
+      });
+      check(
+        await api.getAdminGroupMemberIds(
+          'g1',
+          authSnapshot: api.captureAuthSnapshot(),
+        ),
+      ).deepEquals({'u-wren', 'u-nell'});
+    });
+
     test('nothing about a person reaches a log', () async {
       server.answer('GET', '/api/v1/users/', 200, _fixture('users_page2'));
       await api.getAdminUsers(
@@ -583,6 +866,10 @@ void main() {
   });
 }
 
+Object _groupFixture(String name) => jsonDecode(
+  File('test/fixtures/admin_groups/$name.json').readAsStringSync(),
+);
+
 Map<String, dynamic> _fixture(String name) =>
     jsonDecode(File('test/fixtures/admin_users/$name.json').readAsStringSync())
         as Map<String, dynamic>;
@@ -635,7 +922,8 @@ final class _Server implements HttpClientAdapter {
   ) async {
     final key = '${options.method} ${options.uri.path}';
     asked.add(key);
-    if (options.uri.path == '/api/v1/users/') {
+    if (options.uri.path == '/api/v1/users/' ||
+        options.uri.path.endsWith('/members')) {
       queries.add(options.uri.queryParameters);
     }
     if (options.method == 'POST') bodies.add(options.data);
