@@ -1403,6 +1403,7 @@ final class _Storage extends Mock implements OptimizedStorageService {
     required Future<bool> Function() markIncomplete,
     required Future<bool> Function() retireMarker,
     bool Function()? markerFound,
+    bool Function(String? accountId)? signedInSince,
     String? serverId,
     Future<bool>? webViewPurge,
     bool byIdIfNotFound = true,

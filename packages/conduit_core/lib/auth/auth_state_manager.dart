@@ -5262,6 +5262,27 @@ class AuthStateManager extends _$AuthStateManager {
   /// Returns false when the account was not signed out here: a sign-in of
   /// its own since owns the session in use, which stays.
   Future<bool> _signOutSession(String? accountId) async {
+    // Registered before anything is awaited, and dropped with this call.
+    final committedSince = <String?>{};
+    _signInsCommittedDuringSignOuts.add(committedSince);
+    try {
+      return await _signOutSessionCounting(accountId, committedSince);
+    } finally {
+      _signInsCommittedDuringSignOuts.remove(committedSince);
+    }
+  }
+
+  /// The accounts whose sign-ins have committed since each running sign-out
+  /// began, one set per sign-out: added to as each sign-in commits, and only
+  /// ever added to, so a park or a switch that moves a sign-in afterwards
+  /// does not make it uncommitted. Each set lives as long as its sign-out's
+  /// call.
+  final List<Set<String?>> _signInsCommittedDuringSignOuts = [];
+
+  Future<bool> _signOutSessionCounting(
+    String? accountId,
+    Set<String?> committedSince,
+  ) async {
     final logoutApi = ref.read(apiServiceProvider);
     final logoutAuthSnapshot = logoutApi?.captureAuthSnapshot();
     final serverConfig = logoutApi?.serverConfig;
@@ -5334,10 +5355,8 @@ class AuthStateManager extends _$AuthStateManager {
         accountId: accountId,
         serverId: serverId,
         token: token,
-        newerSessionCommitted: () => _newerCommittedSessionOwnsAuthData(
-          attemptRevision,
-          remotelyRevokedToken: token,
-        ),
+        newerSessionCommitted: () => committedSince.isNotEmpty,
+        signedInSince: committedSince.contains,
         markIncomplete: () => fence.persist(true, publishState: false),
         retireMarker: () => fence.persist(false, publishState: false),
         markerFound: _incompleteSignOutMarkerStored,
@@ -5438,9 +5457,14 @@ class AuthStateManager extends _$AuthStateManager {
     } else if (newerOwns) {
       // A sign-in since owns auth: its state and its client are its own.
       // What this sign-out left undone, the marker holds.
-    } else if (!complete) {
+    } else if (!complete &&
+        (!_authAttemptSuperseded(attemptRevision) ||
+            _incompleteSignOutMarkerStored())) {
       // As a sign-out that could not finish always has ended: signed out,
-      // the marker kept for the crash recovery, and told so.
+      // the marker kept for the crash recovery, and told so. One a later
+      // attempt has superseded whose marker is gone (a later sign-out or
+      // refresh finished what it left) shows nothing over that; the live
+      // client is still dealt with below.
       _publishTokenlessLogout(
         durableAuthDataCleared: false,
         error: 'Sign out did not finish. Please try again.',
@@ -6069,6 +6093,13 @@ class AuthStateManager extends _$AuthStateManager {
         throw StateError(
           'Authentication attempt was superseded by a publication listener.',
         );
+      }
+      // Storage has made the committed account the one in use.
+      final committedAccount = PreferencesStore.getString(
+        PreferenceKeys.activeServerId,
+      );
+      for (final since in _signInsCommittedDuringSignOuts) {
+        since.add(committedAccount);
       }
     } catch (commitError, commitStackTrace) {
       // The callback may have partially updated Riverpod state. If publication

@@ -525,6 +525,119 @@ void main() {
     check(device.hostToldSignedOut).deepEquals(['a']);
   });
 
+  test('A signs in again during the renewal wait, then Open WebUI is parked: '
+      'the sign-out still yields, and A\'s new sign-in stays', () async {
+    await device.twoAccounts();
+    final process = await device.start();
+    final renewal = device.holdNextRenewalHold();
+
+    final signingOut = process.auth.logout();
+    await renewal.reached.future;
+    check(
+      await process.auth.commitPrevalidatedProxySession(
+        serverConfig: _serverA,
+        token: _tokenNew,
+        user: _users[_tokenNew]!,
+      ),
+    ).isTrue();
+    await process.auth.parkActiveAccount();
+    renewal.release.complete();
+    await device.server.asked.future;
+    device.server.answer.complete();
+    await signingOut;
+
+    check(device.server.endedTokens).deepEquals([_tokenA]);
+    check(device.markerSet).isFalse();
+    check(await device.secure.read(key: 'auth_token_server_v1:a'))
+        .equals(_tokenNew);
+    await device.checkKept('b', _tokenB);
+  });
+
+  test('a switch already under way when the sign-out begins, then A signs in '
+      'again and Open WebUI is parked: A\'s new sign-in stays', () async {
+    await device.twoAccounts();
+    final process = await device.start();
+    final renewal = device.holdNextRenewalHold();
+    // The switch holds storage's lock, taking up B's vault: the sign-out
+    // begins with no token on the client.
+    final inLock = device.secure.gate('auth_token_server_v1:b');
+
+    final switching = process.auth.switchToAccount('b');
+    await inLock.reached.future;
+    final signingOut = process.auth.logout();
+    inLock.release.complete();
+    await switching;
+    await renewal.reached.future;
+    check(
+      await process.auth.commitPrevalidatedProxySession(
+        serverConfig: _serverA,
+        token: _tokenNew,
+        user: _users[_tokenNew]!,
+      ),
+    ).isTrue();
+    await process.auth.parkActiveAccount();
+    renewal.release.complete();
+    await signingOut;
+
+    check(await device.secure.read(key: 'auth_token_server_v1:a'))
+        .equals(_tokenNew);
+    check(device.markerSet).isFalse();
+  });
+
+  test('B signs in during the renewal wait, then the user switches back to A: '
+      'A\'s session, the one the sign-out began with, goes', () async {
+    await device.twoAccounts();
+    final process = await device.start();
+    final renewal = device.holdNextRenewalHold();
+
+    final signingOut = process.auth.logout();
+    await renewal.reached.future;
+    check(
+      await process.auth.commitPrevalidatedProxySession(
+        serverConfig: _serverB,
+        token: _tokenB,
+        user: _users[_tokenB]!,
+      ),
+    ).isTrue();
+    await process.auth.switchToAccount('a');
+    renewal.release.complete();
+    await device.server.asked.future;
+    device.server.answer.complete();
+    await signingOut;
+
+    await device.checkSignedOut('a', _tokenA);
+    // B's proxy sign-in carries no password; its token is kept.
+    final stored = await device.secure.readAll();
+    check(
+      stored['auth_token_v2'] == _tokenB ||
+          stored['auth_token_server_v1:b'] == _tokenB,
+    ).isTrue();
+    check(device.server.endedTokens).deepEquals([_tokenA]);
+  });
+
+  test('a sign-out that could not finish, settled by a later one before its '
+      'server answers: it shows no error over the one that finished', () async {
+    await device.twoAccounts();
+    device.webView.purgeSucceeds = false;
+    final process = await device.start();
+
+    final first = process.auth.logout();
+    await device.server.asked.future;
+    check(device.markerSet).isTrue();
+    device.webView.purgeSucceeds = true;
+    final secondAsked = device.server.nextCall();
+    final second = process.auth.logout();
+    (await secondAsked).complete();
+    await second;
+    check(device.markerSet).isFalse();
+    device.server.answer.complete();
+    await first;
+
+    check(process.current.error).isNull();
+    check(process.current.status).equals(AuthStatus.unauthenticated);
+    check(device.markerSet).isFalse();
+  });
+
   test('a host without a WebView has nothing to purge: A goes, and B stays',
       () async {
     await device.twoAccounts();
@@ -1016,6 +1129,7 @@ final class _Storage extends OptimizedStorageService {
     required Future<bool> Function() markIncomplete,
     required Future<bool> Function() retireMarker,
     bool Function()? markerFound,
+    bool Function(String? accountId)? signedInSince,
     String? serverId,
     Future<bool>? webViewPurge,
     bool byIdIfNotFound = true,
@@ -1031,6 +1145,7 @@ final class _Storage extends OptimizedStorageService {
       markIncomplete: markIncomplete,
       retireMarker: retireMarker,
       markerFound: markerFound,
+      signedInSince: signedInSince,
       serverId: serverId,
       webViewPurge: webViewPurge,
       byIdIfNotFound: byIdIfNotFound,
