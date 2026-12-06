@@ -40,6 +40,15 @@ final class RedactedTests: XCTestCase {
         )
       ),
       ("AdminAddResult", AdminAddResult(accountId: "a", outcome: .made, userId: "u-nell")),
+      ("AdminGroup", AdminGroup(id: "g-harbour", name: "Harbour Crew")),
+      (
+        "AdminGroupMember",
+        AdminGroupMember(id: "u-nell", name: "Nell Brightwater", email: "nell.brightwater@example.test")
+      ),
+      (
+        "AdminGroupMemberChange",
+        AdminGroupMemberChange(accountId: "a", groupId: "g-harbour", userIds: ["u-nell"])
+      ),
     ]
     for (name, value) in all {
       for text in [String(describing: value), String(reflecting: value)] {

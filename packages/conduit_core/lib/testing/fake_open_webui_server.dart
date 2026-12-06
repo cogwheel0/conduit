@@ -746,25 +746,33 @@ class FakeOpenWebUiServer {
   }
 
   /// Mirrors `DELETE /api/v1/folders/{id}?delete_contents=<flag>`
-  /// (`delete_folder_by_id`): removes the folder. When [deleteContents] is
-  /// true, contained chats are deleted; when false, they are re-parented to
-  /// root (`folder_id = null`). Returns false on a missing id.
+  /// (`delete_folder_by_id`): removes the folder and every subfolder under
+  /// it. When [deleteContents] is true, their chats are deleted; when false,
+  /// they are re-parented to root (`folder_id = null`). Returns false on a
+  /// missing id.
   bool deleteFolder(String id, {bool deleteContents = true}) {
     if (!_folders.containsKey(id)) return false;
-    for (final record in _chats.values) {
-      if (record.folderId == id) {
-        if (deleteContents) {
-          // Tombstone-by-removal happens after iteration to avoid mutating
-          // during traversal.
-        } else {
-          record.folderId = null;
+    final subtree = <String>{id};
+    var grew = true;
+    while (grew) {
+      grew = false;
+      for (final folder in _folders.values) {
+        final parent = folder['parent_id'];
+        if (parent is String &&
+            subtree.contains(parent) &&
+            subtree.add(folder['id'] as String)) {
+          grew = true;
         }
       }
     }
     if (deleteContents) {
-      _chats.removeWhere((_, record) => record.folderId == id);
+      _chats.removeWhere((_, record) => subtree.contains(record.folderId));
+    } else {
+      for (final record in _chats.values) {
+        if (subtree.contains(record.folderId)) record.folderId = null;
+      }
     }
-    _folders.remove(id);
+    _folders.removeWhere((folderId, _) => subtree.contains(folderId));
     return true;
   }
 

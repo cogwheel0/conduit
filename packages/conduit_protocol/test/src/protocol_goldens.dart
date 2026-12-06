@@ -30,6 +30,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "automations": false,
     "scheduledTasks": false,
     "adminPanel": false,
+    "adminGroups": false,
     "hermesOnly": false,
     "workspaceModels": false,
     "workspaceKnowledge": false,
@@ -79,6 +80,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "automations": false,
   "scheduledTasks": false,
   "adminPanel": false,
+  "adminGroups": false,
   "hermesOnly": false,
   "workspaceModels": false,
   "workspaceKnowledge": false,
@@ -118,6 +120,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "automations": true,
   "scheduledTasks": true,
   "adminPanel": true,
+  "adminGroups": false,
   "hermesOnly": false,
   "workspaceModels": false,
   "workspaceKnowledge": true,
@@ -157,6 +160,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "automations": false,
   "scheduledTasks": false,
   "adminPanel": false,
+  "adminGroups": false,
   "hermesOnly": true,
   "workspaceModels": false,
   "workspaceKnowledge": false,
@@ -196,6 +200,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "automations": false,
   "scheduledTasks": false,
   "adminPanel": false,
+  "adminGroups": false,
   "hermesOnly": false,
   "workspaceModels": false,
   "workspaceKnowledge": false,
@@ -6045,6 +6050,23 @@ const Map<String, String> protocolGoldens = <String, String>{
   "name": "Side project"
 }''',
 
+  'moveFolder': r'''
+{
+  "id": "folder-2",
+  "parentId": "folder-1"
+}''',
+
+  'moveFolderTop': r'''
+{
+  "id": "folder-2"
+}''',
+
+  'setFolderExpanded': r'''
+{
+  "id": "folder-1",
+  "expanded": true
+}''',
+
   'chatListFoldersOff': r'''
 {
   "chats": [],
@@ -6566,6 +6588,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "automations": false,
     "scheduledTasks": false,
     "adminPanel": false,
+    "adminGroups": false,
     "hermesOnly": false,
     "workspaceModels": false,
     "workspaceKnowledge": false,
@@ -6611,6 +6634,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "automations": false,
     "scheduledTasks": false,
     "adminPanel": false,
+    "adminGroups": false,
     "hermesOnly": false,
     "workspaceModels": false,
     "workspaceKnowledge": false,
@@ -6657,6 +6681,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "automations": false,
     "scheduledTasks": false,
     "adminPanel": false,
+    "adminGroups": false,
     "hermesOnly": false,
     "workspaceModels": false,
     "workspaceKnowledge": false,
@@ -6703,6 +6728,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "automations": false,
     "scheduledTasks": false,
     "adminPanel": false,
+    "adminGroups": false,
     "hermesOnly": false,
     "workspaceModels": false,
     "workspaceKnowledge": false,
@@ -10982,6 +11008,162 @@ const Map<String, String> protocolGoldens = <String, String>{
   "outcome": "made",
   "userId": "user-2",
   "notAdmin": false
+}''',
+
+  'adminGroup': r'''
+{
+  "id": "group-1",
+  "name": "Harbour Crew",
+  "groupDescription": "",
+  "share": "members",
+  "memberCount": 3,
+  "updatedAt": 1796452828,
+  "customPermissions": true
+}''',
+
+  'adminGroupListQuery': r'''
+{
+  "accountId": "account-1"
+}''',
+
+  'adminGroupList': r'''
+{
+  "accountId": "account-1",
+  "groups": [
+    {
+      "id": "group-1",
+      "name": "Harbour Crew",
+      "groupDescription": "",
+      "memberCount": 0,
+      "updatedAt": 0,
+      "customPermissions": false
+    },
+    {
+      "id": "group-2",
+      "name": "Night Shift",
+      "groupDescription": "",
+      "parentGroupId": "group-1",
+      "share": "noOne",
+      "memberCount": 0,
+      "updatedAt": 0,
+      "customPermissions": false
+    }
+  ]
+}''',
+
+  'adminGroupKey': r'''
+{
+  "accountId": "account-1",
+  "groupId": "group-1"
+}''',
+
+  'adminGroupDetail': r'''
+{
+  "accountId": "account-1",
+  "groupId": "group-1",
+  "group": {
+    "id": "group-1",
+    "name": "Harbour Crew",
+    "groupDescription": "",
+    "memberCount": 0,
+    "updatedAt": 0,
+    "customPermissions": false
+  }
+}''',
+
+  'adminGroupNew': r'''
+{
+  "accountId": "account-1",
+  "name": "Night Shift",
+  "groupDescription": "",
+  "parentGroupId": "group-1",
+  "share": "members"
+}''',
+
+  'adminGroupEdit': r'''
+{
+  "accountId": "account-1",
+  "groupId": "group-2",
+  "seenUpdatedAt": 1796452828,
+  "name": "Night Crew",
+  "move": true
+}''',
+
+  'adminGroupChangeResult': r'''
+{
+  "accountId": "account-1",
+  "outcome": "made",
+  "groupId": "group-1",
+  "notAdmin": false,
+  "detail": {
+    "accountId": "account-1",
+    "groupId": "group-1",
+    "group": {
+      "id": "group-1",
+      "name": "Harbour Crew",
+      "groupDescription": "",
+      "memberCount": 0,
+      "updatedAt": 0,
+      "customPermissions": false
+    }
+  },
+  "droppedUserIds": [
+    "user-9"
+  ],
+  "membersUnchecked": false
+}''',
+
+  'adminGroupMembersQuery': r'''
+{
+  "accountId": "account-1",
+  "groupId": "group-1",
+  "membership": "inherited",
+  "query": "wren",
+  "page": 2
+}''',
+
+  'adminGroupMembersPage': r'''
+{
+  "accountId": "account-1",
+  "groupId": "group-1",
+  "membership": "direct",
+  "query": "",
+  "page": 1,
+  "pageSize": 30,
+  "total": 1,
+  "direct": 2,
+  "inherited": 1,
+  "items": [
+    {
+      "id": "user-1",
+      "name": "Wren Abernathy",
+      "email": "",
+      "role": "",
+      "direct": false,
+      "viaGroupIds": [
+        "group-2"
+      ]
+    }
+  ]
+}''',
+
+  'adminGroupMember': r'''
+{
+  "id": "user-1",
+  "name": "Wren Abernathy",
+  "email": "",
+  "role": "",
+  "direct": true,
+  "viaGroupIds": []
+}''',
+
+  'adminGroupMemberChange': r'''
+{
+  "accountId": "account-1",
+  "groupId": "group-1",
+  "userIds": [
+    "user-1"
+  ]
 }''',
 
   'automationList': r'''
