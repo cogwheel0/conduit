@@ -80,6 +80,9 @@ final class _Server implements HttpClientAdapter {
   /// Rows the server keeps of what it receives, to model filtering.
   List<Map<String, dynamic>> Function(List<Map<String, dynamic>> given)? filter;
 
+  /// The share link the server holds for a chat it is asked for.
+  String? chatShareId;
+
   Map<String, dynamic> _detail(String id) => {
     'id': id,
     'user_id': 'creator',
@@ -87,6 +90,7 @@ final class _Server implements HttpClientAdapter {
     'title': 'Resource',
     'write_access': writeAccess,
     'access_grants': grants,
+    'share_id': ?chatShareId,
   };
 
   @override
@@ -991,6 +995,9 @@ void main() {
     );
 
     Future<void> openChatShare(WidgetTester tester) async {
+      // The sheet asks the server for the chat's link before it offers
+      // anything.
+      server.chatShareId = conversation.shareId;
       await pumpOpener(
         tester,
         onOpen: (context, ref) => showModalBottomSheet<void>(
@@ -1014,7 +1021,11 @@ void main() {
         await tester.tap(find.byKey(const Key('chat-share-audience')));
         await tester.pumpAndSettle();
 
-        expect(server.reads, ['/api/v1/chats/shared/chat-original/access']);
+        // The sheet's own lookup of the chat's link, then its access.
+        expect(server.reads, [
+          '/api/v1/chats/chat-original',
+          '/api/v1/chats/shared/chat-original/access',
+        ]);
         expect(
           server.requests.any((r) => r.path.contains('share-link-9')),
           isFalse,

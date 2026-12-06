@@ -376,15 +376,34 @@ typedef ChatShareLink = ({String shareId, String url});
 ///
 /// Open WebUI chats share at `/s/{id}` on their server; LibreChat chats at
 /// `/share/{id}` under the base their web app is served from.
+///
+/// [unconfirmedShareId] is, for an Open WebUI chat whose link the caller
+/// could not confirm with its server, the share id the caller showed (empty
+/// for none). The server is asked first, and a link other than that one is
+/// handed out as it is: Open WebUI snapshots any link the chat has again,
+/// which would show its recipients newer messages unasked.
 Future<ChatShareLink> shareConversationLink(
   dynamic ref,
-  String conversationId,
-) async {
+  String conversationId, {
+  String? unconfirmedShareId,
+}) async {
   if (_libreChatSelection(ref, conversationId)) {
     return _shareLibreChatConversation(ref, conversationId);
   }
   final api = _readProvider(ref, apiServiceProvider);
   if (api == null) throw StateError('API service not available');
+  if (unconfirmedShareId != null) {
+    final now = await lookUpOpenWebUiShareLink(ref, conversationId);
+    if (!now.confirmed) {
+      throw StateError('The server could not say whether the chat has a link');
+    }
+    if (now.shareId.isNotEmpty && now.shareId != unconfirmedShareId) {
+      return (
+        shareId: now.shareId,
+        url: buildChatShareUrl(serverUrl: api.baseUrl, shareId: now.shareId),
+      );
+    }
+  }
   final shareId = await shareConversation(ref, conversationId);
   if (shareId == null || shareId.isEmpty) {
     throw StateError('Server did not return a share ID');
@@ -471,6 +490,70 @@ Future<String?> lookUpLibreChatShareLink(
     }
     return (await db.chatsDao.getChat(rawId))?.shareId;
   });
+}
+
+/// What a share sheet knows of an Open WebUI chat's link before it offers
+/// anything: [shareId] is empty when the chat has none. [confirmed] is false
+/// when the server could not say, and [shareId] is then the one the chat's
+/// stored copy holds.
+typedef OpenWebUiShareLinkLookup = ({String shareId, bool confirmed});
+
+/// Asks Open WebUI whether chat [conversationId] has a share link, without
+/// publishing or storing anything. The chat list's summary never carries the
+/// link, and the stored copy can lag: making or deleting one leaves the
+/// chat's `updated_at` as it was, so no pull reads the chat again for it.
+/// Open WebUI answers only with the whole chat.
+///
+/// With [timeout], it gives up on a server that has not answered by then.
+/// Throws when another account is in use by the time it has an answer.
+Future<OpenWebUiShareLinkLookup> lookUpOpenWebUiShareLink(
+  dynamic ref,
+  String conversationId, {
+  Duration? timeout,
+}) async {
+  final owner = captureOpenWebUiConversationRead(ref);
+  if (owner == null) return (shareId: '', confirmed: false);
+  final rawId = ChatStorageIdentity.parse(conversationId).rawId;
+  final api = owner.api;
+  String? shareId;
+  var confirmed = false;
+  if (api != null) {
+    try {
+      final request = api.getChatRaw(
+        rawId,
+        authSnapshot: api.captureAuthSnapshot(),
+      );
+      final chat = await (timeout == null ? request : request.timeout(timeout));
+      if (chat != null) {
+        final found = chat['share_id'];
+        shareId = found is String ? found : null;
+        confirmed = true;
+      }
+    } catch (error) {
+      DebugLogger.log(
+        'share-lookup-unanswered',
+        scope: 'chat/share',
+        data: {'error': error.runtimeType.toString()},
+      );
+    }
+  }
+  if (!confirmed) {
+    try {
+      shareId = (await owner.database?.chatsDao.getChat(rawId))?.shareId;
+    } catch (error) {
+      DebugLogger.log(
+        'share-lookup-unstored',
+        scope: 'chat/share',
+        data: {'error': error.runtimeType.toString()},
+      );
+    }
+  }
+  if (!openWebUiConversationReadIsCurrent(ref, owner)) {
+    throw OpenWebUiConversationOwnershipException(
+      OpenWebUiConversationOwnershipFailureReason.changedWhileFetching,
+    );
+  }
+  return (shareId: shareId ?? '', confirmed: confirmed);
 }
 
 /// Deletes [conversationId]'s share link, from Open WebUI or LibreChat.

@@ -5,8 +5,14 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart'
+    show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
@@ -18,6 +24,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -77,6 +84,24 @@ class _DetailApi extends ApiService {
     return answer;
   }
 
+  /// While set, a folder delete waits for it before the server answers.
+  Completer<void>? deleteGate;
+  final deletedFolders = <String>[];
+
+  @override
+  Future<bool> deleteFolderRaw(String id, {bool deleteContents = false}) async {
+    deletedFolders.add('$id, contents $deleteContents');
+    await deleteGate?.future;
+    return true;
+  }
+
+  @override
+  Future<void> deleteConversationMessage(
+    String conversationId,
+    String messageId, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {}
+
   @override
   Future<Map<String, dynamic>> getFileInfo(
     String fileId, {
@@ -92,6 +117,45 @@ class _DetailApi extends ApiService {
       response: Response<Object?>(requestOptions: request, statusCode: status),
     );
   }
+}
+
+/// Chat locks that say when a chat's lock has been asked for.
+final class _ObservedLocks extends ConversationLocks {
+  final _asks = <String, int>{};
+  final _waiters = <(String, int), Completer<void>>{};
+
+  /// Completes once [chatId]'s lock has been asked for [times] times.
+  Future<void> askedFor(String chatId, int times) {
+    if ((_asks[chatId] ?? 0) >= times) return Future<void>.value();
+    return (_waiters[(chatId, times)] ??= Completer<void>()).future;
+  }
+
+  @override
+  Future<T> runExclusive<T>(String chatId, Future<T> Function() action) {
+    final times = _asks[chatId] = (_asks[chatId] ?? 0) + 1;
+    _waiters.remove((chatId, times))?.complete();
+    return super.runExclusive(chatId, action);
+  }
+}
+
+final class _LoadedConversations extends Conversations {
+  _LoadedConversations(this.loaded);
+
+  final List<Conversation> loaded;
+
+  @override
+  Future<List<Conversation>> build() async => loaded;
+}
+
+final class _Transcript extends ChatMessagesNotifier {
+  @override
+  List<ChatMessage> build() => const [];
+
+  @override
+  void setMessages(List<ChatMessage> messages) => state = messages;
+
+  @override
+  void cancelActiveMessageStream() {}
 }
 
 /// Marks a folder answer that has no `data` key at all.
@@ -614,6 +678,199 @@ void main() {
 
       check(folder!.projectModelIds).deepEquals(['m-a']);
       check(folder.isExpanded).isTrue();
+    });
+  });
+
+  // Open WebUI moves a deleted folder's chats out without touching their
+  // `updated_at`, so no pull rewrites them; a chat left naming the folder
+  // would be moved back into it by its next push.
+  test('a folder deleted with its contents kept leaves this device with its '
+      'subfolders, and every chat in them leaves the folder', () async {
+    await db.foldersDao.upsertServerFolder({
+      'id': 'child',
+      'name': 'Child',
+      'parent_id': 'p',
+      'created_at': 1,
+      'updated_at': 2,
+    });
+    for (final (id, folderId) in [
+      ('in-p', 'p'),
+      ('in-child', 'child'),
+      ('in-shared', 'shared'),
+    ]) {
+      await db.chatsDao.upsertEnvelopeStub(
+        id: id,
+        title: id,
+        createdAt: 1,
+        updatedAt: 2,
+        folderId: Value(folderId),
+      );
+    }
+    final folders = container.read(foldersProvider.notifier);
+    await container.read(foldersProvider.future);
+
+    await folders.deleteFolderKeepingContents('p');
+
+    check((await container.read(foldersProvider.future)).map((f) => f.id))
+        .deepEquals(['shared']);
+    check(await db.foldersDao.getFolder('p')).isNull();
+    check(await db.foldersDao.getFolder('child')).isNull();
+    final folderOf = {
+      for (final id in ['in-p', 'in-child', 'in-shared'])
+        id: (await db.chatsDao.getChat(id))!.folderId,
+    };
+    check(folderOf)
+        .deepEquals({'in-p': null, 'in-child': null, 'in-shared': 'shared'});
+  });
+
+  // A message action in the chat on screen writes its copy of the chat back
+  // to the list and the database: a copy still naming the deleted folder
+  // would file the chat there again, and its next push would move it back.
+  test('a chat open in a deleted folder is out of it for the message actions '
+      'that follow', () async {
+    await db.chatsDao.upsertEnvelopeStub(
+      id: 'open',
+      title: 'Open',
+      createdAt: 1,
+      updatedAt: 2,
+      folderId: const Value('p'),
+    );
+    final messages = <ChatMessage>[
+      ChatMessage(
+        id: 'u1',
+        role: 'user',
+        content: 'A question',
+        timestamp: DateTime.utc(2026, 12, 1),
+        metadata: const {
+          'childrenIds': ['a1'],
+        },
+      ),
+      ChatMessage(
+        id: 'a1',
+        role: 'assistant',
+        content: 'An answer',
+        timestamp: DateTime.utc(2026, 12, 1),
+        metadata: const {'parentId': 'u1', 'childrenIds': <String>[]},
+      ),
+    ];
+    final open = withChatStorageProvenance(
+      Conversation(
+        id: 'open',
+        title: 'Open',
+        createdAt: DateTime.utc(2026, 12, 1),
+        updatedAt: DateTime.utc(2026, 12, 1),
+        folderId: 'p',
+        messages: messages,
+      ),
+      ChatStorageKind.openWebUi,
+    );
+    final chat = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWith((ref) => db),
+        apiServiceProvider.overrideWithValue(api),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        syncEngineProvider.overrideWith(() => engine),
+        conversationsProvider.overrideWith(() => _LoadedConversations([open])),
+        chatMessagesProvider.overrideWith(_Transcript.new),
+      ],
+    );
+    addTearDown(chat.dispose);
+    await chat.read(conversationsProvider.future);
+    await chat.read(foldersProvider.future);
+    chat.read(activeConversationProvider.notifier).set(open);
+    chat.read(chatMessagesProvider.notifier).setMessages(messages);
+
+    await chat.read(foldersProvider.notifier).deleteFolderKeepingContents('p');
+    await deleteChatMessageGroup(chat, ['a1']);
+    // The list writes its envelope under the chat's lock; once the lock is
+    // free again, that write has landed.
+    await chat.read(chatLocksProvider).runExclusive('open', () async {});
+
+    check((await db.chatsDao.getChat('open'))!.folderId).isNull();
+    check(await db.outboxDao.activeForChat('open')).isEmpty();
+    check(chat.read(activeConversationProvider)?.folderId).isNull();
+  });
+
+  group('a folder deleted with its contents kept', () {
+    Future<void> seedTree() async {
+      await db.foldersDao.upsertServerFolder({
+        'id': 'child',
+        'name': 'Child',
+        'parent_id': 'p',
+        'created_at': 1,
+        'updated_at': 2,
+      });
+      for (final (id, folderId) in [
+        ('x', 'p'),
+        ('y', 'p'),
+        ('in-child', 'child'),
+      ]) {
+        await db.chatsDao.upsertEnvelopeStub(
+          id: id,
+          title: id,
+          createdAt: 1,
+          updatedAt: 2,
+          folderId: Value(folderId),
+        );
+      }
+    }
+
+    Future<void> deleteP(Folders folders) =>
+        folders.deleteFolderKeepingContents('p');
+
+    Future<String?> folderOf(String chatId) async =>
+        (await db.chatsDao.getChat(chatId))!.folderId;
+
+    test('a pull that drops the subfolders while the delete is out leaves '
+        'their chats out of the folder too', () async {
+      await seedTree();
+      final folders = container.read(foldersProvider.notifier);
+      await container.read(foldersProvider.future);
+      final gate = api.deleteGate = Completer<void>();
+
+      final deleting = deleteP(folders);
+      // A pull lands while the request is out: the server lists neither.
+      folders
+        ..removeFolderFromRemote('child')
+        ..removeFolderFromRemote('p');
+      gate.complete();
+      await deleting;
+
+      check(await folderOf('in-child')).isNull();
+      check(await folderOf('x')).isNull();
+    });
+
+    test('a chat moved elsewhere while the cleanup waits for it stays where '
+        'it was moved', () async {
+      await seedTree();
+      final locks = _ObservedLocks();
+      final chat = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWith((ref) => db),
+          apiServiceProvider.overrideWithValue(api),
+          isAuthenticatedProvider2.overrideWithValue(true),
+          syncEngineProvider.overrideWith(() => engine),
+          chatLocksProvider.overrideWithValue(locks),
+        ],
+      );
+      addTearDown(chat.dispose);
+      await chat.read(foldersProvider.future);
+      final moved = Completer<void>();
+      // The person moves y into another folder; its write waits for y's
+      // lock, which the cleanup asks for meanwhile.
+      final moving = locks.runExclusive('y', () async {
+        await moved.future;
+        await db.chatsDao.updateEnvelope('y', folderId: const Value('shared'));
+      });
+
+      final deleting = deleteP(chat.read(foldersProvider.notifier));
+      await locks.askedFor('y', 2);
+      moved.complete();
+      await moving;
+      await deleting;
+
+      check(await folderOf('y')).equals('shared');
+      check(await folderOf('x')).isNull();
     });
   });
 }
