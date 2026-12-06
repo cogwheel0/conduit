@@ -174,18 +174,18 @@ impl Drop for ChangeOut {
 }
 
 /// The chats of `list` a page of its section adds to (`archived`: the
-/// archived ones its count counts).
-fn listed(list: &ChatList, archived: bool) -> usize {
+/// archived ones its count counts), by id, in the list's order.
+fn listed(list: &ChatList, archived: bool) -> impl Iterator<Item = &str> {
     list.chats
         .iter()
-        .filter(|c| {
+        .filter(move |c| {
             if archived {
                 c.archived && !c.pinned
             } else {
                 !c.archived
             }
         })
-        .count()
+        .map(|c| c.id.as_str())
 }
 
 pub struct ChatListStore {
@@ -374,7 +374,10 @@ impl ChatListStore {
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
                 this.update(cx, |s, cx| {
+                    // Shown or not, its end is told: a row this held back
+                    // gets to ask.
                     drop(out);
+                    cx.notify();
                     if s.generation != generation {
                         return;
                     }
@@ -439,8 +442,11 @@ impl ChatListStore {
         // A row's wait ends only when its own chats change: the list coming
         // back the same (the other row's page, a refresh) leaves it waiting.
         for archived in [false, true] {
-            let before = self.list.as_ref().map(|l| listed(l, archived));
-            if before != Some(listed(&list, archived)) {
+            let same = self
+                .list
+                .as_ref()
+                .is_some_and(|old| listed(old, archived).eq(listed(&list, archived)));
+            if !same {
                 self.paging(archived).stalled = false;
             }
         }
@@ -526,12 +532,13 @@ impl ChatListStore {
                     }
                     match result {
                         Ok(list) => {
-                            let before = s.list.as_ref().map(|l| listed(l, archived));
-                            let after = listed(&list, archived);
+                            let before: std::collections::HashSet<&str> =
+                                s.list.iter().flat_map(|l| listed(l, archived)).collect();
+                            let added = listed(&list, archived).any(|id| !before.contains(id));
                             s.adopt(list, cx);
                             // A page that added nothing waits for the user,
                             // as a failed one does, rather than asking again.
-                            s.paging(archived).stalled = before.is_some_and(|b| after <= b);
+                            s.paging(archived).stalled = !added;
                         }
                         Err(error) => {
                             s.paging(archived).failed = true;
@@ -862,6 +869,7 @@ impl ChatListStore {
             let result = call.await;
             this.update(cx, |s, cx| {
                 drop(out);
+                cx.notify();
                 match &result {
                     // Another account since: nothing of this one's to show.
                     _ if s.account != account => {}
@@ -1007,6 +1015,7 @@ impl ChatListStore {
             let result = call.await;
             this.update(cx, |s, cx| {
                 drop(out);
+                cx.notify();
                 match &result {
                     // Another account since: nothing of this one's to show.
                     _ if s.account != account => {}
@@ -1075,6 +1084,7 @@ impl ChatListStore {
             let result = call.await;
             this.update(cx, |s, cx| {
                 drop(out);
+                cx.notify();
                 match &result {
                     // Another account since: nothing of this one's to show.
                     _ if s.account != account => {}
@@ -2496,6 +2506,24 @@ mod tests {
         store.update(cx, |s, cx| s.load_more(cx));
         cx.run_until_parked();
         assert_eq!(pages(), (list_pages + 2, archived_pages + 1));
+
+        // A refresh that ends after a newer list came (its own answer is
+        // dropped) still tells the sidebar: a row it held back asks then.
+        let told = Rc::new(Cell::new(0));
+        let _watch = cx.update(|cx| {
+            let told = told.clone();
+            cx.observe(&store, move |_, _| told.set(told.get() + 1))
+        });
+        let reading = daemon.hold::<methods::ChatsList>();
+        store.update(cx, |s, cx| s.refresh(cx));
+        store
+            .update(cx, |s, cx| s.set_archived_visible(true, cx))
+            .detach();
+        cx.run_until_parked();
+        let before = told.get();
+        reading.release();
+        cx.run_until_parked();
+        assert!(told.get() > before);
     }
 
     /// A page that adds nothing is not asked for again by reaching the row
@@ -2543,10 +2571,17 @@ mod tests {
             !s.more.loads_on_reach() && !s.more_archived.loads_on_reach()
         }));
         // Nor does the list read again and found the same. One whose
-        // archived chats changed lets reaching their row ask again.
+        // archived chats changed (another chat in place of one, as many as
+        // before) lets reaching their row ask again.
         store.update(cx, |s, cx| s.refresh(cx));
         cx.run_until_parked();
         assert!(store.read_with(cx, |s, _| !s.more_archived.loads_on_reach()));
+        daemon.returns::<methods::ChatsList>(shown(vec![archived("a2")], true));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        assert!(store.read_with(cx, |s, _| {
+            s.more_archived.loads_on_reach() && !s.more.loads_on_reach()
+        }));
         daemon.returns::<methods::ChatsList>(shown(vec![archived("a1"), archived("a2")], true));
         store.update(cx, |s, cx| s.refresh(cx));
         cx.run_until_parked();
