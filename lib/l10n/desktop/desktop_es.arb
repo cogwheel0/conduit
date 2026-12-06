@@ -2337,7 +2337,7 @@
   "desktopAdminDeleteGroupEllipsis": "Eliminar grupo…",
   "desktopAdminDeleteGroupTitle": "¿Eliminar {group}?",
   "desktopAdminDeleteGroupMessage": "Sus miembros salen de él y lo que se compartía con él deja de compartirse. Sus subgrupos pasan a {parent}. No se puede deshacer.",
-  "desktopAdminDeleteGroupMessageParent": "Sus miembros salen de él y lo que se compartía con él deja de compartirse. Sus subgrupos pasan a el grupo en el que está. No se puede deshacer.",
+  "desktopAdminDeleteGroupMessageParent": "Sus miembros salen de él y lo que se compartía con él deja de compartirse. Sus subgrupos pasan al grupo en el que está. No se puede deshacer.",
   "desktopAdminDeleteGroupMessageTop": "Sus miembros salen de él y lo que se compartía con él deja de compartirse. Sus subgrupos pasan a ser grupos de primer nivel. No se puede deshacer.",
   "desktopAdminGroupDirect": "Directos",
   "desktopAdminGroupInherited": "Heredados",

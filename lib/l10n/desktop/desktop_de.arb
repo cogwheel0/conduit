@@ -2337,7 +2337,7 @@
   "desktopAdminDeleteGroupEllipsis": "Gruppe löschen …",
   "desktopAdminDeleteGroupTitle": "{group} löschen?",
   "desktopAdminDeleteGroupMessage": "Ihre Mitglieder verlassen sie, und was mit ihr geteilt war, ist nicht mehr mit ihr geteilt. Ihre Untergruppen wandern nach {parent}. Das lässt sich nicht widerrufen.",
-  "desktopAdminDeleteGroupMessageParent": "Ihre Mitglieder verlassen sie, und was mit ihr geteilt war, ist nicht mehr mit ihr geteilt. Ihre Untergruppen wandern nach die Gruppe, in der sie liegt. Das lässt sich nicht widerrufen.",
+  "desktopAdminDeleteGroupMessageParent": "Ihre Mitglieder verlassen sie, und was mit ihr geteilt war, ist nicht mehr mit ihr geteilt. Ihre Untergruppen wandern in die Gruppe, in der sie liegt. Das lässt sich nicht widerrufen.",
   "desktopAdminDeleteGroupMessageTop": "Ihre Mitglieder verlassen sie, und was mit ihr geteilt war, ist nicht mehr mit ihr geteilt. Ihre Untergruppen werden zu Gruppen der obersten Ebene. Das lässt sich nicht widerrufen.",
   "desktopAdminGroupDirect": "Direkt",
   "desktopAdminGroupInherited": "Geerbt",

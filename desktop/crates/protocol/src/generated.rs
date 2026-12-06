@@ -3452,6 +3452,11 @@ pub struct Capabilities {
     /// Panel (`admin.*`) is offered.
     #[serde(default)]
     pub admin_panel: bool,
+    /// The Admin Panel offers groups (`admin.groups.*`): not on a server
+    /// known to be older than Open WebUI 0.12, which has no group hierarchy
+    /// and no members route.
+    #[serde(default)]
+    pub admin_groups: bool,
     /// Hermes is the only backend: its sessions take the chats' place, and
     /// Open WebUI's own sections are hidden.
     #[serde(default)]

@@ -24,6 +24,9 @@ use crate::views::forms;
 use crate::views::settings::controls::{Choice, popup};
 
 const NO_PARENT: &str = "";
+/// The members list and Add Members' people scroll inside this height
+/// (about a dozen rows), so the keyboard's row can be scrolled to.
+const LIST_HEIGHT: f32 = 360.;
 
 impl AdminWindow {
     pub(super) fn read_groups(&mut self, cx: &mut Context<Self>) {
@@ -151,11 +154,20 @@ impl AdminWindow {
     /// The people Add Members offers: the server's list, searched, a page
     /// at a time (`step` moves the page; a new search starts at 1).
     fn read_people(&mut self, step: isize, cx: &mut Context<Self>) {
+        let text = forms::text(&self.picker_search, cx);
+        let request = self.groups.people_request(&text, step);
+        self.read_people_for(request, cx);
+    }
+
+    pub(super) fn read_people_for(
+        &mut self,
+        request: Option<(u64, conduit_protocol::AdminUserQuery)>,
+        cx: &mut Context<Self>,
+    ) {
         if self.groups.not_admin {
             return;
         }
-        let text = forms::text(&self.picker_search, cx);
-        let Some((generation, query)) = self.groups.people_request(&text, step) else {
+        let Some((generation, query)) = request else {
             return;
         };
         let call = cx.background_spawn(self.rpc(cx).call::<methods::AdminUsersList>(&query));
@@ -216,6 +228,7 @@ impl AdminWindow {
         match conduit_components::views::table::row_step(key, at, ids.len()) {
             Some(i) => {
                 self.select_group(ids[i].clone(), window, cx);
+                self.groups_scroll.scroll_to_item(i);
                 true
             }
             None => matches!(key, "up" | "down" | "home" | "end"),
@@ -249,6 +262,15 @@ impl AdminWindow {
             .and_then(|s| ids.iter().position(|i| i == s));
         match conduit_components::views::table::row_step(key, at, ids.len()) {
             Some(i) => {
+                // Scrolled to by its place among all the rows drawn.
+                let row = self
+                    .groups
+                    .members
+                    .as_ref()
+                    .and_then(|p| p.items.iter().position(|m| m.id == ids[i]));
+                if let Some(row) = row {
+                    self.members_scroll.scroll_to_item(row);
+                }
                 self.groups.member = Some(ids[i].clone());
                 cx.notify();
                 true
@@ -285,7 +307,10 @@ impl AdminWindow {
         self._change = Some(cx.spawn_in(window, async move |this, cx| {
             let result = call.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.fresh.change_ended(Section::Groups);
+                if this.fresh.change_ended(Section::Groups, this.section) {
+                    let shown = this.section;
+                    this.refresh_section(shown, cx);
+                }
                 match result {
                     Ok(result) => {
                         this.groups.adopt_change(result);
@@ -601,6 +626,7 @@ impl AdminWindow {
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
+                .track_scroll(&self.groups_scroll)
                 .flex()
                 .flex_col()
                 .gap(px(2.))
@@ -811,6 +837,22 @@ impl AdminWindow {
             .child(tab)
             .child(body)
             .when_some(notice, |d, n| d.child(note("admin-group-notice", n, &t)))
+            // A refresh that failed: the group as last read, and why it
+            // couldn't be read again.
+            .when(shown.refresh_failed, |d| {
+                d.child(failed_pane(
+                    ReadFailed::Unreachable,
+                    server,
+                    Rc::new(move |_, _, cx| {
+                        let _ = view.update(cx, |v, cx| {
+                            let request = v.groups.detail_request();
+                            v.read_group(request, cx);
+                        });
+                    }),
+                    &l,
+                    &t,
+                ))
+            })
             .into_any_element()
     }
 
@@ -953,11 +995,24 @@ impl AdminWindow {
                 .as_ref()
                 .and_then(|p| p.failure)
                 .map(|f| ReadFailed::of(GroupRead::People, f));
-            let rows: Vec<AnyElement> = people
+            let shown: Vec<_> = people
                 .as_ref()
                 .filter(|p| p.failure.is_none())
                 .map(|p| p.items.clone())
-                .unwrap_or_default()
+                .unwrap_or_default();
+            // The person Tab reached is scrolled to, once.
+            let focused = shown.iter().position(|u| {
+                let id = gpui_kit::ElementId::Name(format!("admin-pick-{}", u.id).into());
+                conduit_components::views::focus::control_focus_handle(&id, window, cx)
+                    .is_focused(window)
+            });
+            if let Some(i) = focused
+                && self.picker_revealed.as_deref() != Some(shown[i].id.as_str())
+            {
+                self.picker_scroll.scroll_to_item(i);
+                self.picker_revealed = Some(shown[i].id.clone());
+            }
+            let rows: Vec<AnyElement> = shown
                 .into_iter()
                 .map(|u| {
                     let on = picker.chosen.contains(&u.id);
@@ -1010,7 +1065,16 @@ impl AdminWindow {
                         &t,
                     ))
                 })
-                .children(rows)
+                .child(
+                    div()
+                        .id("admin-pick-rows")
+                        .max_h(px(LIST_HEIGHT))
+                        .overflow_y_scroll()
+                        .track_scroll(&self.picker_scroll)
+                        .flex()
+                        .flex_col()
+                        .children(rows),
+                )
                 .when_some(range, |d, range| {
                     let (back, next) = (view.clone(), view.clone());
                     d.child(page_bar(
@@ -1194,6 +1258,9 @@ impl AdminWindow {
                         }
                     },
                 )
+                .max_h(px(LIST_HEIGHT))
+                .overflow_y_scroll()
+                .track_scroll(&self.members_scroll)
                 .flex()
                 .flex_col()
                 .gap(px(2.))

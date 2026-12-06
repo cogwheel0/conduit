@@ -2337,7 +2337,7 @@
   "desktopAdminDeleteGroupEllipsis": "그룹 삭제…",
   "desktopAdminDeleteGroupTitle": "{group}을(를) 삭제하시겠습니까?",
   "desktopAdminDeleteGroupMessage": "멤버는 그룹에서 빠지고, 이 그룹에 공유된 항목은 더 이상 공유되지 않습니다. 하위 그룹은 {parent}(으)로 옮겨집니다. 실행 취소할 수 없습니다.",
-  "desktopAdminDeleteGroupMessageParent": "멤버는 그룹에서 빠지고, 이 그룹에 공유된 항목은 더 이상 공유되지 않습니다. 하위 그룹은 이 그룹이 속한 그룹(으)로 옮겨집니다. 실행 취소할 수 없습니다.",
+  "desktopAdminDeleteGroupMessageParent": "멤버는 그룹에서 빠지고, 이 그룹에 공유된 항목은 더 이상 공유되지 않습니다. 하위 그룹은 이 그룹이 속한 그룹으로 옮겨집니다. 실행 취소할 수 없습니다.",
   "desktopAdminDeleteGroupMessageTop": "멤버는 그룹에서 빠지고, 이 그룹에 공유된 항목은 더 이상 공유되지 않습니다. 하위 그룹은 최상위 그룹이 됩니다. 실행 취소할 수 없습니다.",
   "desktopAdminGroupDirect": "직접",
   "desktopAdminGroupInherited": "상속됨",

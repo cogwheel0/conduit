@@ -7669,6 +7669,10 @@ public struct Capabilities: Codable, Equatable, Sendable {
   /// The account in use is an admin on its Open WebUI server: the Admin
   /// Panel (`admin.*`) is offered.
   public var adminPanel: Bool
+  /// The Admin Panel offers groups (`admin.groups.*`): not on a server
+  /// known to be older than Open WebUI 0.12, which has no group hierarchy
+  /// and no members route.
+  public var adminGroups: Bool
   /// Hermes is the only backend: its sessions take the chats' place, and
   /// Open WebUI's own sections are hidden.
   public var hermesOnly: Bool
@@ -7719,6 +7723,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     automations: Bool = false,
     scheduledTasks: Bool = false,
     adminPanel: Bool = false,
+    adminGroups: Bool = false,
     hermesOnly: Bool = false,
     workspaceModels: Bool = false,
     workspaceKnowledge: Bool = false,
@@ -7756,6 +7761,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     self.automations = automations
     self.scheduledTasks = scheduledTasks
     self.adminPanel = adminPanel
+    self.adminGroups = adminGroups
     self.hermesOnly = hermesOnly
     self.workspaceModels = workspaceModels
     self.workspaceKnowledge = workspaceKnowledge
@@ -7795,6 +7801,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     case automations
     case scheduledTasks
     case adminPanel
+    case adminGroups
     case hermesOnly
     case workspaceModels
     case workspaceKnowledge
@@ -7835,6 +7842,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     self.automations = try container.decodeIfPresent(Bool.self, forKey: .automations) ?? false
     self.scheduledTasks = try container.decodeIfPresent(Bool.self, forKey: .scheduledTasks) ?? false
     self.adminPanel = try container.decodeIfPresent(Bool.self, forKey: .adminPanel) ?? false
+    self.adminGroups = try container.decodeIfPresent(Bool.self, forKey: .adminGroups) ?? false
     self.hermesOnly = try container.decodeIfPresent(Bool.self, forKey: .hermesOnly) ?? false
     self.workspaceModels = try container.decodeIfPresent(Bool.self, forKey: .workspaceModels) ?? false
     self.workspaceKnowledge = try container.decodeIfPresent(Bool.self, forKey: .workspaceKnowledge) ?? false
@@ -7875,6 +7883,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     try container.encode(self.automations, forKey: .automations)
     try container.encode(self.scheduledTasks, forKey: .scheduledTasks)
     try container.encode(self.adminPanel, forKey: .adminPanel)
+    try container.encode(self.adminGroups, forKey: .adminGroups)
     try container.encode(self.hermesOnly, forKey: .hermesOnly)
     try container.encode(self.workspaceModels, forKey: .workspaceModels)
     try container.encode(self.workspaceKnowledge, forKey: .workspaceKnowledge)

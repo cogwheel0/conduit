@@ -39,6 +39,7 @@ final accountFeaturesProvider = Provider<AccountFeatures>((ref) {
     imageGeneration: ref.watch(openWebUiImageGenerationAllowedProvider),
     webSearch: ref.watch(openWebUiWebSearchAllowedProvider),
     adminPanel: ref.watch(openWebUiAdminPanelOfferedProvider),
+    adminGroups: ref.watch(openWebUiAdminGroupsOfferedProvider),
     workspaceSections: openWebUi && workspace != null
         ? permittedWorkspaceSections(workspace)
         : const <WorkspaceSection>[],

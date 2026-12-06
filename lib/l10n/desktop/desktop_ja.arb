@@ -2337,7 +2337,7 @@
   "desktopAdminDeleteGroupEllipsis": "グループを削除…",
   "desktopAdminDeleteGroupTitle": "{group}を削除しますか？",
   "desktopAdminDeleteGroupMessage": "メンバーはこのグループから外れ、このグループと共有されていたものは共有されなくなります。サブグループは {parent} に移ります。元に戻すことはできません。",
-  "desktopAdminDeleteGroupMessageParent": "メンバーはこのグループから外れ、このグループと共有されていたものは共有されなくなります。サブグループは このグループが属するグループ に移ります。元に戻すことはできません。",
+  "desktopAdminDeleteGroupMessageParent": "メンバーはこのグループから外れ、このグループと共有されていたものは共有されなくなります。サブグループはこのグループが属するグループに移ります。元に戻すことはできません。",
   "desktopAdminDeleteGroupMessageTop": "メンバーはこのグループから外れ、このグループと共有されていたものは共有されなくなります。サブグループは最上位のグループになります。元に戻すことはできません。",
   "desktopAdminGroupDirect": "直接",
   "desktopAdminGroupInherited": "継承",

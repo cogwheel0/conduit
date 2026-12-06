@@ -2337,7 +2337,7 @@
   "desktopAdminDeleteGroupEllipsis": "刪除群組…",
   "desktopAdminDeleteGroupTitle": "刪除 {group}？",
   "desktopAdminDeleteGroupMessage": "其成員將離開該群組，分享給它的內容也不再分享。其子群組將移到 {parent}。此動作無法還原。",
-  "desktopAdminDeleteGroupMessageParent": "其成員將離開該群組，分享給它的內容也不再分享。其子群組將移到 其所屬的群組。此動作無法還原。",
+  "desktopAdminDeleteGroupMessageParent": "其成員將離開該群組，分享給它的內容也不再分享。其子群組將移到其所屬的群組。此動作無法還原。",
   "desktopAdminDeleteGroupMessageTop": "其成員將離開該群組，分享給它的內容也不再分享。其子群組將成為頂層群組。此動作無法還原。",
   "desktopAdminGroupDirect": "直接",
   "desktopAdminGroupInherited": "繼承",

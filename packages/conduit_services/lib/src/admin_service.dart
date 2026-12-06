@@ -293,6 +293,7 @@ final class AdminService {
   /// Every group on the server.
   Future<AdminGroupList> listGroups(AdminGroupListQuery q) => _guard(() async {
     final (session, api, snapshot) = _begin(q.accountId);
+    _groupsHere();
     await _afterChanges(q.accountId, session, api, snapshot);
     if (!_offered()) {
       return AdminGroupList(
@@ -319,6 +320,7 @@ final class AdminService {
   /// One group.
   Future<AdminGroupDetail> getGroup(AdminGroupKey key) => _guard(() async {
     final (session, api, snapshot) = _begin(key.accountId);
+    _groupsHere();
     await _afterChanges(key.accountId, session, api, snapshot);
     if (!_offered()) {
       return AdminGroupDetail(
@@ -334,6 +336,7 @@ final class AdminService {
   Future<AdminGroupMembersPage> groupMembers(AdminGroupMembersQuery q) =>
       _guard(() async {
         final (session, api, snapshot) = _begin(q.accountId);
+        _groupsHere();
         await _afterChanges(q.accountId, session, api, snapshot);
         AdminGroupMembersPage failed(AdminReadFailure f) =>
             AdminGroupMembersPage(
@@ -495,6 +498,7 @@ final class AdminService {
     final (Object, ApiService, ApiAuthSnapshot) begun;
     try {
       begun = _begin(accountId);
+      _groupsHere();
     } on RpcError catch (e) {
       return Future<AdminGroupChangeResult>.error(e);
     }
@@ -721,6 +725,19 @@ final class AdminService {
   }
 
   bool _offered() => _container.read(openWebUiAdminPanelOfferedProvider);
+
+  /// Groups on a server known to be older than 0.12 (no group hierarchy,
+  /// no members route) are refused with nothing sent; a non-admin is told
+  /// that first, by the call itself.
+  void _groupsHere() {
+    if (_offered() &&
+        !_container.read(openWebUiAdminGroupsOfferedProvider)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.unsupported,
+        debugMessage: 'groups need Open WebUI 0.12',
+      );
+    }
+  }
 
   AdminReadFailure _readFailure(OpenWebUiAdminException e, Object session) {
     _learn(e, session);

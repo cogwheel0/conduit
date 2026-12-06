@@ -2337,7 +2337,7 @@
   "desktopAdminDeleteGroupEllipsis": "删除群组…",
   "desktopAdminDeleteGroupTitle": "删除 {group}？",
   "desktopAdminDeleteGroupMessage": "其成员将离开该群组，共享给它的内容也不再共享。其子群组将移到 {parent}。此操作无法撤销。",
-  "desktopAdminDeleteGroupMessageParent": "其成员将离开该群组，共享给它的内容也不再共享。其子群组将移到 其所属的群组。此操作无法撤销。",
+  "desktopAdminDeleteGroupMessageParent": "其成员将离开该群组，共享给它的内容也不再共享。其子群组将移到其所属的群组。此操作无法撤销。",
   "desktopAdminDeleteGroupMessageTop": "其成员将离开该群组，共享给它的内容也不再共享。其子群组将成为顶级群组。此操作无法撤销。",
   "desktopAdminGroupDirect": "直接",
   "desktopAdminGroupInherited": "继承",

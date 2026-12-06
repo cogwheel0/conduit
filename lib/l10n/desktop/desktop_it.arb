@@ -2337,7 +2337,7 @@
   "desktopAdminDeleteGroupEllipsis": "Elimina gruppo…",
   "desktopAdminDeleteGroupTitle": "Eliminare {group}?",
   "desktopAdminDeleteGroupMessage": "I suoi membri lo lasciano e ciò che era condiviso con esso non lo è più. I suoi sottogruppi passano in {parent}. L’operazione non si può annullare.",
-  "desktopAdminDeleteGroupMessageParent": "I suoi membri lo lasciano e ciò che era condiviso con esso non lo è più. I suoi sottogruppi passano in il gruppo che lo contiene. L’operazione non si può annullare.",
+  "desktopAdminDeleteGroupMessageParent": "I suoi membri lo lasciano e ciò che era condiviso con esso non lo è più. I suoi sottogruppi passano nel gruppo che lo contiene. L’operazione non si può annullare.",
   "desktopAdminDeleteGroupMessageTop": "I suoi membri lo lasciano e ciò che era condiviso con esso non lo è più. I suoi sottogruppi diventano gruppi di primo livello. L’operazione non si può annullare.",
   "desktopAdminGroupDirect": "Diretti",
   "desktopAdminGroupInherited": "Ereditati",

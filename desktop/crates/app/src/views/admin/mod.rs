@@ -68,19 +68,54 @@ enum Section {
 
 /// One rule for the window: a change that ended, in either section, makes
 /// every read older than it stale, so the other section reads again when
-/// it is next shown (the section making it reads again at once). A person's
-/// groups change with a group change, a group's members with a person's.
+/// it is next shown, or at once if it is the one on screen (the section
+/// making it reads again at once). A person's groups change with a group
+/// change, a group's members with a person's.
 #[derive(Clone, Copy, Default)]
 struct Freshness {
     users_behind: bool,
     groups_behind: bool,
 }
 
+/// The sections the sidebar offers, in order.
+fn sections(groups: bool) -> &'static [Section] {
+    if groups {
+        &[Section::Users, Section::Groups]
+    } else {
+        &[Section::Users]
+    }
+}
+
+/// The section shown when `wanted` is asked for: Groups only while offered.
+fn shown_section(wanted: Section, groups: bool) -> Section {
+    if sections(groups).contains(&wanted) {
+        wanted
+    } else {
+        Section::Users
+    }
+}
+
 impl Freshness {
-    fn change_ended(&mut self, made_in: Section) {
+    /// A change made in `made_in` ended while `shown` is on screen: whether
+    /// `shown` must read again now (the change was made while the other
+    /// section was shown); otherwise the other section is behind.
+    fn change_ended(&mut self, made_in: Section, shown: Section) -> bool {
+        if shown != made_in {
+            return true;
+        }
         match made_in {
             Section::Users => self.groups_behind = true,
             Section::Groups => self.users_behind = true,
+        }
+        false
+    }
+
+    /// `section`'s reads were dropped while it was hidden: it reads again
+    /// when next shown.
+    fn mark_behind(&mut self, section: Section) {
+        match section {
+            Section::Users => self.users_behind = true,
+            Section::Groups => self.groups_behind = true,
         }
     }
 
@@ -140,6 +175,9 @@ pub struct AdminWindow {
     members_focus: FocusHandle,
     /// The capability as last seen.
     offered: bool,
+    /// Groups is offered: not on a server known to be older than 0.12
+    /// (the capability's `admin_groups`, decided in the core).
+    groups_offered: bool,
     _subscriptions: Vec<Subscription>,
     _list: Option<Task<()>>,
     _detail: Option<Task<()>>,
@@ -147,6 +185,13 @@ pub struct AdminWindow {
     fresh: Freshness,
     /// The rows' scroll, so a row the keys select is brought into view.
     rows_scroll: gpui_kit::ScrollHandle,
+    /// The group list, the members list and Add Members' people: each
+    /// scrolls to the row the keyboard moves to, as the Users table does.
+    groups_scroll: gpui_kit::ScrollHandle,
+    members_scroll: gpui_kit::ScrollHandle,
+    picker_scroll: gpui_kit::ScrollHandle,
+    /// The person in Add Members last scrolled to as Tab reached them.
+    picker_revealed: Option<String>,
 }
 
 impl AdminWindow {
@@ -194,18 +239,31 @@ impl AdminWindow {
                 // fresh read decides (a capability read during a reconnect
                 // says nothing about the role).
                 let offered = s.capabilities().admin_panel;
+                let groups = s.capabilities().admin_groups;
                 if offered != this.offered {
                     this.offered = offered;
                     let request = this.users.admin_back();
                     this.read_list(cx);
                     this.read_detail(request, cx);
                     this.groups.admin_back();
+                    // Every Groups read out was dropped: read again now if
+                    // shown, else when next shown.
                     if this.section == Section::Groups {
-                        this.read_groups(cx);
-                        let request = this.groups.detail_request();
-                        this.read_group(request, cx);
-                        this.read_members(cx);
+                        this.refresh_section(Section::Groups, cx);
+                    } else {
+                        this.fresh.mark_behind(Section::Groups);
                     }
+                }
+                // The server's version, read later or changed, shows or
+                // hides Groups; hidden while shown, the window shows Users.
+                if groups != this.groups_offered {
+                    this.groups_offered = groups;
+                    let shown = shown_section(this.section, groups);
+                    if shown != this.section {
+                        this.section = shown;
+                        this.refresh_section(shown, cx);
+                    }
+                    cx.notify();
                 }
             },
         ));
@@ -296,6 +354,7 @@ impl AdminWindow {
             ));
         }
         let offered = stores.session.read(cx).capabilities().admin_panel;
+        let groups_offered = stores.session.read(cx).capabilities().admin_groups;
         let focus = cx.focus_handle();
         let table_focus = cx.focus_handle().tab_stop(true);
         let sections_focus = cx.focus_handle().tab_stop(true);
@@ -333,12 +392,17 @@ impl AdminWindow {
             groups_focus,
             members_focus,
             offered,
+            groups_offered,
             _subscriptions: subscriptions,
             _list: None,
             _detail: None,
             _change: None,
             fresh: Freshness::default(),
             rows_scroll: gpui_kit::ScrollHandle::new(),
+            groups_scroll: gpui_kit::ScrollHandle::new(),
+            members_scroll: gpui_kit::ScrollHandle::new(),
+            picker_scroll: gpui_kit::ScrollHandle::new(),
+            picker_revealed: None,
         };
         this.read_list(cx);
         this
@@ -466,7 +530,22 @@ impl AdminWindow {
         self._change = Some(cx.spawn(async move |this, cx| {
             let result = call.await;
             let _ = this.update(cx, |this, cx| {
-                this.fresh.change_ended(Section::Users);
+                let deleting = this
+                    .users
+                    .changing
+                    .as_ref()
+                    .filter(|c| c.action == Action::Delete)
+                    .and_then(|c| c.target.clone());
+                if let (Ok(r), Some(id)) = (&result, &deleting)
+                    && r.outcome == conduit_protocol::AdminChangeOutcome::Made
+                {
+                    // Deleted: no longer chosen in Add Members.
+                    this.groups.forget_person(id);
+                }
+                if this.fresh.change_ended(Section::Users, this.section) {
+                    let shown = this.section;
+                    this.refresh_section(shown, cx);
+                }
                 match result {
                     Ok(result) => {
                         if this.users.adopt_change(result) {
@@ -698,7 +777,10 @@ impl AdminWindow {
         self._change = Some(cx.spawn_in(window, async move |this, cx| {
             let result: Result<AdminAddResult, RpcError> = call.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.fresh.change_ended(Section::Users);
+                if this.fresh.change_ended(Section::Users, this.section) {
+                    let shown = this.section;
+                    this.refresh_section(shown, cx);
+                }
                 match result {
                     Ok(result) => {
                         let request = this.users.adopt_add(result);
@@ -1002,7 +1084,7 @@ impl AdminWindow {
             .aria_label(SharedString::from(label.clone()))
             .aria_selected(on)
             .aria_position_in_set(position)
-            .aria_size_of_set(2)
+            .aria_size_of_set(sections(self.groups_offered).len())
             // VoiceOver follows the selection as the arrows move it.
             .when(lit, |d| d.aria_active_descendant())
             .h(px(m.row_height + 2.))
@@ -1050,7 +1132,7 @@ impl AdminWindow {
         if ev.keystroke.modifiers.modified() {
             return false;
         }
-        let order = [Section::Users, Section::Groups];
+        let order = sections(self.groups_offered);
         let at = order.iter().position(|s| *s == self.section);
         match row_step(ev.keystroke.key.as_str(), at, order.len()) {
             Some(i) => {
@@ -1062,27 +1144,37 @@ impl AdminWindow {
     }
 
     fn show_section(&mut self, section: Section, cx: &mut Context<Self>) {
+        let section = shown_section(section, self.groups_offered);
         if self.section == section {
             return;
         }
         self.section = section;
-        let behind = self.fresh.take_behind(section);
+        if self.fresh.take_behind(section) {
+            self.refresh_section(section, cx);
+        } else if section == Section::Groups && self.groups.groups().is_empty() {
+            self.read_groups(cx);
+        }
+        cx.notify();
+    }
+
+    /// Everything `section` shows, read again.
+    fn refresh_section(&mut self, section: Section, cx: &mut Context<Self>) {
         match section {
-            Section::Groups if behind => {
+            Section::Groups => {
                 self.read_groups(cx);
                 let request = self.groups.detail_request();
                 self.read_group(request, cx);
                 self.read_members(cx);
+                // Add Members' people too: one may have been deleted.
+                let request = self.groups.people_again();
+                self.read_people_for(request, cx);
             }
-            Section::Groups if self.groups.groups().is_empty() => self.read_groups(cx),
-            Section::Users if behind => {
+            Section::Users => {
                 self.read_list(cx);
                 let request = self.users.detail_request();
                 self.read_detail(request, cx);
             }
-            _ => {}
         }
-        cx.notify();
     }
 
     fn sidebar(
@@ -1137,16 +1229,18 @@ impl AdminWindow {
                     view.clone(),
                     t,
                 ))
-                .child(self.section_tab(
-                    "admin-section-groups",
-                    l.desktop_admin_groups(),
-                    conduit_components::assets::IconName::Network,
-                    Section::Groups,
-                    2,
-                    key,
-                    view,
-                    t,
-                )),
+                .when(self.groups_offered, |d| {
+                    d.child(self.section_tab(
+                        "admin-section-groups",
+                        l.desktop_admin_groups(),
+                        conduit_components::assets::IconName::Network,
+                        Section::Groups,
+                        2,
+                        key,
+                        view,
+                        t,
+                    ))
+                }),
             )
             // Whose server this is, always in view.
             .child(
@@ -1961,23 +2055,52 @@ mod tests {
     }
 
     #[test]
-    fn a_change_that_ended_in_one_section_makes_the_other_read_again_when_shown() {
+    fn a_change_that_ended_makes_every_older_read_stale_in_both_sections() {
         use Section::{Groups, Users};
-        // (changes ended, in order; section shown) → reads again
-        let rows: [(&[Section], Section, bool); 5] = [
-            (&[], Users, false),
-            (&[Groups], Users, true),
-            (&[Groups], Groups, false),
-            (&[Users], Groups, true),
-            (&[Users, Groups], Users, true),
+        // (changes ended, each with where it was made and what was on
+        // screen then; section shown next) → read now at the end, read
+        // again when shown
+        type Ended = (Section, Section);
+        let rows: [(&[Ended], Section, bool, bool); 6] = [
+            (&[], Users, false, false),
+            (&[(Groups, Groups)], Users, false, true),
+            (&[(Groups, Groups)], Groups, false, false),
+            (&[(Users, Users)], Groups, false, true),
+            // Made in Groups, ended with Users on screen: Users reads at
+            // once, and isn't behind afterwards.
+            (&[(Groups, Users)], Users, true, false),
+            (&[(Users, Groups)], Groups, true, false),
         ];
-        for (ended, shown, again) in rows {
+        for (ended, shown, now, again) in rows {
             let mut f = Freshness::default();
-            for s in ended {
-                f.change_ended(*s);
+            let mut read_now = false;
+            for (made_in, on_screen) in ended {
+                read_now |= f.change_ended(*made_in, *on_screen);
             }
+            assert_eq!(read_now, now, "{ended:?} then {shown:?}: now");
             assert_eq!(f.take_behind(shown), again, "{ended:?} then {shown:?}");
             assert!(!f.take_behind(shown), "read once: {ended:?} {shown:?}");
+        }
+        // Reads dropped while hidden (the admin role came back): read again
+        // when shown.
+        let mut f = Freshness::default();
+        f.mark_behind(Groups);
+        assert!(f.take_behind(Groups) && !f.take_behind(Users));
+    }
+
+    #[test]
+    fn groups_is_offered_only_while_the_server_is_not_known_to_be_too_old() {
+        use Section::{Groups, Users};
+        // (groups offered, asked for) → shown, the tabs
+        let rows = [
+            (true, Groups, Groups, 2),
+            (true, Users, Users, 2),
+            (false, Groups, Users, 1),
+            (false, Users, Users, 1),
+        ];
+        for (offered, asked, shown, tabs) in rows {
+            assert_eq!(shown_section(asked, offered), shown, "{offered} {asked:?}");
+            assert_eq!(sections(offered).len(), tabs, "{offered}");
         }
     }
 

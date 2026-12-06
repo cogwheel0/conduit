@@ -60,8 +60,10 @@ void main() {
   late ProviderContainer container;
   late AdminService admin;
   late _Records records;
+  var groupsOffered = true;
 
   setUp(() {
+    groupsOffered = true;
     records = _Records();
     DebugLogger.sink = records;
     addTearDown(() => DebugLogger.sink = const NullLogSink());
@@ -83,6 +85,9 @@ void main() {
         openWebUiAccountAvailableProvider.overrideWith((ref) => true),
         openWebUiAuthSessionEpochProvider.overrideWith((ref) => epoch),
         currentUserProvider2.overrideWith((ref) => user),
+        openWebUiAdminGroupsOfferedProvider.overrideWith(
+          (ref) => groupsOffered,
+        ),
       ],
     );
     addTearDown(container.dispose);
@@ -676,6 +681,67 @@ void main() {
     );
     check(page.page).equals(1);
     check(page.items).length.equals(30);
+  });
+
+  test('on a server known to be older than 0.12 every group call is refused '
+      'as unsupported with nothing sent; a non-admin is still told so', () async {
+    groupsOffered = false;
+    container.invalidate(openWebUiAdminGroupsOfferedProvider);
+    owui.asked.clear();
+    for (final call in <Future<Object?> Function()>[
+      () => admin.listGroups(const AdminGroupListQuery(accountId: _account)),
+      () => admin.getGroup(
+        const AdminGroupKey(accountId: _account, groupId: 'g-night'),
+      ),
+      () => admin.groupMembers(
+        const AdminGroupMembersQuery(accountId: _account, groupId: 'g-night'),
+      ),
+      () => admin.createGroup(
+        const AdminGroupNew(accountId: _account, name: 'Night Shift'),
+      ),
+      () => admin.updateGroup(
+        const AdminGroupEdit(
+          accountId: _account,
+          groupId: 'g-night',
+          seenUpdatedAt: 100,
+          name: 'Night Crew',
+        ),
+      ),
+      () => admin.deleteGroup(
+        const AdminGroupKey(accountId: _account, groupId: 'g-night'),
+      ),
+      () => admin.addGroupMembers(
+        const AdminGroupMemberChange(
+          accountId: _account,
+          groupId: 'g-night',
+          userIds: ['u-wren'],
+        ),
+      ),
+      () => admin.removeGroupMembers(
+        const AdminGroupMemberChange(
+          accountId: _account,
+          groupId: 'g-night',
+          userIds: ['u-wren'],
+        ),
+      ),
+    ]) {
+      await check(call()).throws<RpcError>(
+        (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.unsupported),
+      );
+    }
+    check(owui.asked).isEmpty();
+    // Not an admin: told that, not that the server is too old.
+    user = const User(
+      id: 'u-avery',
+      username: 'avery',
+      email: 'avery@example.test',
+      role: 'user',
+    );
+    container.invalidate(currentUserProvider2);
+    final list = await admin.listGroups(
+      const AdminGroupListQuery(accountId: _account),
+    );
+    check(list.failure).equals(AdminReadFailure.notAdmin);
   });
 
   test('a group made, deleted, and given members: each read back, and an '

@@ -32,6 +32,34 @@ void main() {
     check(OpenWebUiUserRole.parse('pending')).equals(OpenWebUiUserRole.pending);
   });
 
+  test('groups are offered to an admin unless the server is known to be '
+      'older than 0.12', () {
+    // (admin, the active server, whose config, its version) → offered
+    final rows = <(bool, String?, String?, String?, bool)>[
+      (true, 's1', 's1', '0.12.0', true),
+      (true, 's1', 's1', '0.13.5', true),
+      (true, 's1', 's1', '0.11.4', false),
+      // Not read yet, or read for another server: not known to be older.
+      (true, 's1', null, null, true),
+      (true, 's1', 's2', '0.11.4', true),
+      (true, null, 's1', '0.11.4', true),
+      // A version this app can't read: not known to be older.
+      (true, 's1', 's1', 'nightly', true),
+      (false, 's1', 's1', '0.13.5', false),
+    ];
+    for (final (admin, active, configFor, version, offered) in rows) {
+      check(
+        because: '$admin $active $configFor $version',
+        openWebUiAdminGroupsOffered(
+          panel: admin,
+          activeServerId: active,
+          configServerId: configFor,
+          version: version,
+        ),
+      ).equals(offered);
+    }
+  });
+
   test('a search without a column is sorted by name, as the server orders '
       'nothing then; without a search, oldest first', () {
     Map<String, Object> q(String query, [OpenWebUiUserSort? sort, int p = 1]) =>
