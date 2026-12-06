@@ -249,7 +249,7 @@ final class ProtocolServices {
     _dictation = DictationService(container, voice: voice);
     _recordings = RecordingsService(drafts: drafts, dictation: dictation);
     _coreSettings = CoreSettingsService(container, events: events);
-    _profile = ProfileService(container, accounts: accounts);
+    _profile = ProfileService(container, accounts: accounts, auth: _auth);
     _admin = AdminService(container);
     _memories = MemoriesService(container);
     _notifications = NotificationsService(

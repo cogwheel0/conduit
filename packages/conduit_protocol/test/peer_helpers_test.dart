@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
@@ -49,6 +50,60 @@ void main() {
   });
 
   group('registerSpecMethod', () {
+    /// A refused call's answer never sends its params back: json_rpc_2 would
+    /// copy the request into the error's data, a code or a password with it.
+    test('a refused call never echoes its params on the wire', () async {
+      const secret = 'demo-secret-424242';
+      for (final (name, handler, params)
+          in <(String, Object? Function(Object?), Map<String, Object?>)>[
+            (
+              'refused',
+              (_) => throw const RpcError(
+                code: ConduitErrorCodes.twoStepInvalidCode,
+              ),
+              {'accountId': 'a', 'code': secret},
+            ),
+            (
+              'unexpected',
+              (_) => throw StateError('Synthetic failure'),
+              {'accountId': 'a', 'code': secret},
+            ),
+            // Params that do not decode: refused before the handler runs.
+            (
+              'invalid',
+              (_) => null,
+              {'accountId': 'a', 'code': secret, 'recovery': 'x'},
+            ),
+          ]) {
+        final pipe = StreamChannelController<String>(sync: true);
+        final server = json_rpc.Peer(pipe.local);
+        registerSpecMethod(
+          server,
+          ConduitMethodSpecs.profileTwoStepRegenerate,
+          (p) => handler(p) as OkResult,
+        );
+        unawaited(server.listen());
+        addTearDown(server.close);
+        final answer = pipe.foreign.stream.first;
+        pipe.foreign.sink.add(
+          jsonEncode(<String, Object?>{
+            'jsonrpc': '2.0',
+            'id': 1,
+            'method': ConduitMethodSpecs.profileTwoStepRegenerate.name,
+            'params': params,
+          }),
+        );
+        final raw = await answer;
+        expect(raw, isNot(contains(secret)), reason: name);
+        final data = (jsonDecode(raw) as Map)['error']['data'] as Map;
+        expect(
+          RpcError.fromJson(Map<String, dynamic>.from(data)).code,
+          isNotEmpty,
+          reason: name,
+        );
+      }
+    });
+
     /// A window may show an error's message: one a handler threw that is no
     /// RpcError crosses as its text alone, and its stack trace goes to the
     /// host's log.

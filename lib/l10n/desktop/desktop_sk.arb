@@ -2286,5 +2286,10 @@
   "desktopHermesRedactOffTitle": "Zobrazovať tajné údaje vo výstupe?",
   "desktopHermesRedactOffMessage": "Kľúče a tokeny vo výstupe nástrojov sa zobrazia tak, ako sú.",
   "desktopHermesTurnOff": "Vypnúť",
-  "desktopHermesApprovalModeHelp": "Platí hneď, aj pre chaty, ktoré práve bežia."
+  "desktopHermesApprovalModeHelp": "Platí hneď, aj pre chaty, ktoré práve bežia.",
+  "desktopTwoStepManageNote": "Overte novým kódom. Zmeny odhlásia všetky zariadenia.",
+  "desktopTwoStepRegenerate": "Vygenerovať záchranné kódy",
+  "desktopTwoStepSignInFirst": "Pred zmenou nastavení overovacej aplikácie sa znova prihláste.",
+  "desktopTwoStepSignInAgain": "Znova sa prihlásiť",
+  "desktopTwoStepCodesNotShown": "Vaše záchranné kódy mohli byť nahradené, ale nové sa nepodarilo zobraziť. Prihláste sa a v Nastaveniach vygenerujte nové."
 }
