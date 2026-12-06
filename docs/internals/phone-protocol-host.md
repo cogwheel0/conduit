@@ -253,9 +253,12 @@ page, a folder's, or another user's in a shared folder, is named as the
 sidebar would hold it: from the row stored here, else as its account's chat.
 Nothing is read in full until the open, which reads it once as it reads any
 chat (this device's copy, else the account's server), so a shared folder's
-chat is fetched once, as from the sidebar. A chat deleted, or left with
-another account, while the screen was up fails to open and says so, as any
-failed open does; so does one not stored here while offline. An on-device chat
+chat is fetched once, as from the sidebar. A chat that is neither stored
+here nor on the account's server any more (deleted, or left with another
+account, while the screen was up) fails to open and says so, as any failed
+open does; so does one not stored here while offline. One deleted only on
+the server still opens from the copy stored here, as it does from the
+sidebar, until a sync removes that copy. An on-device chat
 not stored here does not open. Sharing reads nothing after, so a chat not
 stored here is read in full before its sheet shows. If another chat is picked
 or the router moves while a lookup waits, it is dropped without a word
