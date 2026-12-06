@@ -8788,6 +8788,128 @@ pub struct HermesMcpTestResultDto {
     pub tool_names: Vec<String>,
 }
 
+/// How a change to a gateway setting ended (`hermes.gatewaySettings.set`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum HermesSettingOutcome {
+    /// The read after it shows the value asked for.
+    #[serde(rename = "made")]
+    Made,
+    /// Not made: `HermesSettingChange.reason` says why.
+    #[serde(rename = "refused")]
+    Refused,
+    /// It isn't known whether it was made; `HermesSettingChange.setting` is
+    /// what the gateway holds now, or null when it couldn't be read again.
+    ///
+    /// Also what a value this build does not know decodes as.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Why a gateway setting's change was refused, or, for an unknown one,
+/// `unverified` when the gateway couldn't be read again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum HermesSettingReason {
+    /// The gateway held another value than the one shown: nothing was sent.
+    #[serde(rename = "changedElsewhere")]
+    ChangedElsewhere,
+    /// The gateway answered but kept the old value (its settings may be
+    /// managed by the system it is installed with).
+    #[serde(rename = "notStored")]
+    NotStored,
+    /// The value can't be sent: a time zone the gateway doesn't list, a
+    /// number out of bounds, a command list with an empty, multi-line or
+    /// repeated command, or a value the setting doesn't take.
+    #[serde(rename = "timeZoneUnknown")]
+    TimeZoneUnknown,
+    #[serde(rename = "outOfRange")]
+    OutOfRange,
+    #[serde(rename = "commandInvalid")]
+    CommandInvalid,
+    #[serde(rename = "notAllowed")]
+    NotAllowed,
+    /// The gateway refused the request, or couldn't be read before it.
+    #[serde(rename = "failed")]
+    Failed,
+    #[serde(rename = "unverified")]
+    Unverified,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// A gateway setting's value: one of `flag`, `number`, `text` or `items`,
+/// or `unreadable` when what the gateway holds is not of the setting's kind.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesSettingValueDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flag: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<Vec<String>>,
+    #[serde(default)]
+    pub unreadable: bool,
+    /// For an unreadable value: an opaque hash of what the gateway holds,
+    /// so a change made where it was shown is refused if the gateway now
+    /// holds another. Never the value itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
+}
+
+/// One of the gateway's settings Conduit edits (its key in the gateway's
+/// config, such as `approvals.mode`), with the names a choice can take.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesSettingDto {
+    pub key: String,
+    pub value: HermesSettingValueDto,
+    #[serde(default)]
+    pub choices: Vec<String>,
+}
+
+/// Reply to `hermes.gatewaySettings.get`: the connection in use's gateway
+/// settings, in the order they are shown. Unavailable on an API server.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesSettingsDto {
+    #[serde(default)]
+    pub available: bool,
+    #[serde(default)]
+    pub settings: Vec<HermesSettingDto>,
+}
+
+/// Params for `hermes.gatewaySettings.set`: set `key` to `value` if the
+/// gateway still holds `seen`, the value shown when it was changed. A list
+/// is sent whole.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesSettingSet {
+    pub key: String,
+    pub value: HermesSettingValueDto,
+    pub seen: HermesSettingValueDto,
+    /// The Hermes connection the request was made under
+    /// (`HermesChanged.connection`): refused when none, or once another is
+    /// in use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+}
+
+/// Reply to `hermes.gatewaySettings.set`: the outcome, decided from a read
+/// of the gateway made after the change, and that read's setting.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesSettingChange {
+    pub outcome: HermesSettingOutcome,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<HermesSettingReason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setting: Option<HermesSettingDto>,
+}
+
 /// A Bot Mode bot: a Hermes profile the gateway marks as a bot, with its
 /// face. Opened with `hermes.bots.open`, as its permanent Bot Chat.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -21785,6 +21907,29 @@ pub mod methods {
         type Result = super::HermesApprovalModeDto;
     }
 
+    /// The gateway's own Chat, Safety and Archiving settings (a Desktop
+    /// Gateway's `config.yaml`), read and changed one at a time.
+    ///
+    /// `hermes.gatewaySettings.get`: no params -> HermesSettingsDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesGatewaySettingsGet;
+
+    impl RpcMethod for HermesGatewaySettingsGet {
+        const NAME: &'static str = "hermes.gatewaySettings.get";
+        type Params = NoParams;
+        type Result = super::HermesSettingsDto;
+    }
+
+    /// `hermes.gatewaySettings.set`: HermesSettingSet -> HermesSettingChange.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesGatewaySettingsSet;
+
+    impl RpcMethod for HermesGatewaySettingsSet {
+        const NAME: &'static str = "hermes.gatewaySettings.set";
+        type Params = super::HermesSettingSet;
+        type Result = super::HermesSettingChange;
+    }
+
     /// The sessions a scheduled agent's runs wrote, newest first (a Desktop
     /// Gateway's).
     ///
@@ -24758,6 +24903,16 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("HermesApprovalModeDto"),
     },
     MethodSpec {
+        name: "hermes.gatewaySettings.get",
+        params: None,
+        result: Some("HermesSettingsDto"),
+    },
+    MethodSpec {
+        name: "hermes.gatewaySettings.set",
+        params: Some("HermesSettingSet"),
+        result: Some("HermesSettingChange"),
+    },
+    MethodSpec {
         name: "hermes.jobs.runs",
         params: Some("HermesJobRef"),
         result: Some("HermesSessions"),
@@ -26522,7 +26677,12 @@ pub mod conformance {
         "HermesSessionSearchResults",
         "HermesSessionUpdate",
         "HermesSessions",
+        "HermesSettingChange",
+        "HermesSettingDto",
+        "HermesSettingSet",
+        "HermesSettingValueDto",
         "HermesSettings",
+        "HermesSettingsDto",
         "HermesSettingsEdit",
         "HermesSideTaskDto",
         "HermesSideTaskRef",
@@ -27270,7 +27430,12 @@ pub mod conformance {
             "HermesSessionSearchResults" => roundtrip::<super::HermesSessionSearchResults>(json),
             "HermesSessionUpdate" => roundtrip::<super::HermesSessionUpdate>(json),
             "HermesSessions" => roundtrip::<super::HermesSessions>(json),
+            "HermesSettingChange" => roundtrip::<super::HermesSettingChange>(json),
+            "HermesSettingDto" => roundtrip::<super::HermesSettingDto>(json),
+            "HermesSettingSet" => roundtrip::<super::HermesSettingSet>(json),
+            "HermesSettingValueDto" => roundtrip::<super::HermesSettingValueDto>(json),
             "HermesSettings" => roundtrip::<super::HermesSettings>(json),
+            "HermesSettingsDto" => roundtrip::<super::HermesSettingsDto>(json),
             "HermesSettingsEdit" => roundtrip::<super::HermesSettingsEdit>(json),
             "HermesSideTaskDto" => roundtrip::<super::HermesSideTaskDto>(json),
             "HermesSideTaskRef" => roundtrip::<super::HermesSideTaskRef>(json),

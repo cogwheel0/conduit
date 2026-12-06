@@ -1847,6 +1847,16 @@
       "result": "HermesApprovalModeDto"
     },
     {
+      "name": "hermes.gatewaySettings.get",
+      "params": null,
+      "result": "HermesSettingsDto"
+    },
+    {
+      "name": "hermes.gatewaySettings.set",
+      "params": "HermesSettingSet",
+      "result": "HermesSettingChange"
+    },
+    {
       "name": "hermes.jobs.runs",
       "params": "HermesJobRef",
       "result": "HermesSessions"

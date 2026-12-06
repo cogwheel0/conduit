@@ -3936,6 +3936,104 @@ const Map<String, String> protocolGoldens = <String, String>{
   "connection": "0a1b2c3d:2"
 }''',
 
+  'hermesSettingsDto': r'''
+{
+  "available": true,
+  "settings": [
+    {
+      "key": "timezone",
+      "value": {
+        "text": "Europe/Lisbon",
+        "unreadable": false
+      },
+      "choices": [
+        "",
+        "Asia/Tokyo",
+        "Europe/Lisbon"
+      ]
+    },
+    {
+      "key": "approvals.timeout",
+      "value": {
+        "unreadable": true,
+        "fingerprint": "3f1c9a0b7d2e4f65"
+      },
+      "choices": []
+    },
+    {
+      "key": "command_allowlist",
+      "value": {
+        "items": [
+          "ls",
+          "git status"
+        ],
+        "unreadable": false
+      },
+      "choices": []
+    }
+  ]
+}''',
+
+  'hermesSettingsUnavailable': r'''
+{
+  "available": false,
+  "settings": []
+}''',
+
+  'hermesSettingDto': r'''
+{
+  "key": "checkpoints.enabled",
+  "value": {
+    "flag": true,
+    "unreadable": false
+  },
+  "choices": []
+}''',
+
+  'hermesSettingValueDto': r'''
+{
+  "number": 300,
+  "unreadable": false
+}''',
+
+  'hermesSettingSet': r'''
+{
+  "key": "approvals.mode",
+  "value": {
+    "text": "off",
+    "unreadable": false
+  },
+  "seen": {
+    "text": "smart",
+    "unreadable": false
+  },
+  "connection": "0a1b2c3d:2"
+}''',
+
+  'hermesSettingChange': r'''
+{
+  "outcome": "refused",
+  "reason": "notStored",
+  "setting": {
+    "key": "approvals.mode",
+    "value": {
+      "text": "smart",
+      "unreadable": false
+    },
+    "choices": [
+      "manual",
+      "smart",
+      "off"
+    ]
+  }
+}''',
+
+  'hermesSettingChangeUnverified': r'''
+{
+  "outcome": "unknown",
+  "reason": "unverified"
+}''',
+
   'hermesJobDtoScheduled': r'''
 {
   "id": "j3",

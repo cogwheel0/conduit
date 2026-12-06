@@ -3,6 +3,15 @@ part of 'hermes_desktop_api_service.dart';
 /// A dashboard REST request Hermes answered with a non-2xx [status]: always
 /// from the signed-in web view, and from direct requests that asked for the
 /// error's [detail].
+/// A dashboard sign-in the gateway refused (401 or 403) after it was
+/// reloaded. A [StateError] still, as callers caught it before.
+final class HermesDashboardSignInExpired extends StateError {
+  HermesDashboardSignInExpired(this.status)
+    : super('Hermes dashboard sign-in expired.');
+
+  final int status;
+}
+
 final class HermesDesktopHttpException implements Exception {
   const HermesDesktopHttpException(this.status, {this.detail});
 
@@ -476,6 +485,8 @@ extension _HermesDesktopAuthRest on HermesDesktopApiService {
     bool readErrorDetail = false,
     bool dashboardUrgent = false,
     bool Function()? dashboardBeforeSend,
+    bool Function()? beforeNativeSend,
+    bool resend = true,
   }) async {
     final requestQuery = <String, dynamic>{...?query};
     if (authenticated && _isProfileScopedRestPath(path)) {
@@ -489,19 +500,27 @@ extension _HermesDesktopAuthRest on HermesDesktopApiService {
         body: body,
         query: requestQuery,
         cancelToken: cancelToken,
-        retry: dashboardRetry,
+        // Without resend, a 401 or 403 is the answer: the sign-in is not
+        // reloaded to send the request again.
+        retry: resend ? dashboardRetry : 2,
         urgent: dashboardUrgent,
         beforeSend: dashboardBeforeSend,
       );
     }
     try {
+      final headers = await _headers(authenticated: authenticated);
+      // Asked after the headers' own waits (a status probe, a token
+      // renewal), right before the request leaves: false withdraws it.
+      if (beforeNativeSend?.call() == false) {
+        throw const HermesDashboardRequestWithdrawn();
+      }
       final response = await _dio.request<List<int>>(
         _uri(path, requestQuery.isEmpty ? null : requestQuery).toString(),
         data: body,
         cancelToken: cancelToken,
         options: Options(
           method: method,
-          headers: await _headers(authenticated: authenticated),
+          headers: headers,
           responseType: ResponseType.bytes,
           sendTimeout: sendTimeout,
           receiveDataWhenStatusError: readErrorDetail,
@@ -533,6 +552,8 @@ extension _HermesDesktopAuthRest on HermesDesktopApiService {
           }
           if (nativeRetry == 0 &&
               hermesNativeRefreshAllowsRetry(previous, refreshed)) {
+            // Renewed for the next request; this one is not sent again.
+            if (!resend) Error.throwWithStackTrace(error, stackTrace);
             return _requestJson(
               method,
               path,
@@ -613,7 +634,7 @@ extension _HermesDesktopAuthRest on HermesDesktopApiService {
           beforeSend: beforeSend,
         );
       }
-      throw StateError('Hermes dashboard sign-in expired.');
+      throw HermesDashboardSignInExpired(response.status);
     }
     if (response.status < 200 || response.status >= 300) {
       throw HermesDesktopHttpException(
