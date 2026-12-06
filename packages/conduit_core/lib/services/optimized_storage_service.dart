@@ -428,10 +428,26 @@ class OptimizedStorageService {
   /// the clear. A new session filed for the account lifts it.
   final Set<String> _signOutUnfinishedFor = {};
 
-  /// Whether a sign-out of this process left its clear unfinished, keeping
-  /// the incomplete-sign-out marker set. The marker is then this process's,
-  /// and not a crash's: see [clearAuthDataAfterCrash].
+  /// Whether the incomplete-sign-out marker is set by a sign-out of this
+  /// process that left something unfinished: the marker is then this
+  /// process's, not a crash's (see [clearAuthDataAfterCrash]). It ends only
+  /// after the marker is cleared, never before, so no read ever finds the
+  /// marker set and taken by nobody.
   bool _signOutUnfinishedHere = false;
+
+  /// A sign-out of this process failed in a way no account's retry can
+  /// finish (the saved servers or the live token unread, the marker itself):
+  /// only a full wipe or the next start does.
+  bool _signOutFailedUnaccounted = false;
+
+  /// How a sign-out of this process clears the marker, for a pending purge
+  /// that succeeds later to clear it under the lock.
+  Future<bool> Function()? _markerRetirer;
+
+  bool get _clearsRemain =>
+      _signOutUnfinishedFor.isNotEmpty ||
+      _webViewPurgeUnfinished ||
+      _signOutFailedUnaccounted;
 
   /// Whether a sign-out of this process could not purge the shared WebView's
   /// cookies: the marker stays until a purge succeeds, so the next start
@@ -5381,6 +5397,7 @@ class OptimizedStorageService {
     final SignOutSessionResult result;
     try {
       result = await _authStateLock.synchronized(() async {
+        _markerRetirer = retireMarker;
         Object? firstError;
         Future<void> attempt(Future<void> Function() step) async {
           try {
@@ -5525,15 +5542,20 @@ class OptimizedStorageService {
         }
         _sessionRevocationRevision++;
 
-        // One marker for every sign-out: another's unfinished clear keeps it.
-        if (firstError == null && !_signOutUnfinishedHere) {
+        // One marker for every sign-out: anything another left unfinished
+        // keeps it. The record of it ends with the marker, not before.
+        if (firstError == null && !_clearsRemain) {
           await attempt(() async {
             if (!await retireMarker()) {
               throw StateError('The incomplete sign-out marker was not cleared.');
             }
           });
+          if (firstError == null) _signOutUnfinishedHere = false;
         }
-        if (firstError != null) _signOutUnfinishedHere = true;
+        if (firstError != null) {
+          _signOutUnfinishedHere = true;
+          if (_signOutUnfinishedFor.isEmpty) _signOutFailedUnaccounted = true;
+        }
         return (
           inUse: live,
           token: found == null || found!.isEmpty ? null : found,
@@ -5632,34 +5654,43 @@ class OptimizedStorageService {
     return !failed;
   }
 
-  /// Whether a sign-out of this process left its clear unfinished: the
-  /// incomplete-sign-out marker is then the only durable record of it, and
-  /// nothing may clear the marker until the clear is finished.
-  bool get signOutUnfinishedHere => _signOutUnfinishedHere;
+  /// Whether something a sign-out of this process left is still unfinished
+  /// (a clear, or a WebView purge): the incomplete-sign-out marker is then
+  /// the only durable record of it, and nothing may clear the marker.
+  bool get signOutUnfinishedHere => _clearsRemain;
+
+  /// The caller has just cleared the marker, with nothing left unfinished:
+  /// the record of it ends with it.
+  void signOutMarkerRetired() {
+    if (!_clearsRemain) _signOutUnfinishedHere = false;
+  }
 
   /// In a sign-in's commit, before it publishes, with both locks held: tries
   /// again to finish what this process's sign-outs left, for every account
   /// but [committing], whose own new session supersedes what was left of it.
   /// All finished, the marker may go with the commit, as it always did;
   /// otherwise it stays, and the next start clears every saved sign-in.
+  ///
+  /// The account signing in has its new session in the live slots: what was
+  /// left of the old one in its vault is a stale copy, and goes as one.
   Future<void> _finishUnfinishedSignOutsUnlocked(String committing) async {
-    if (!_signOutUnfinishedHere) return;
-    _signOutUnfinishedFor.remove(committing);
+    if (_signOutUnfinishedFor.isEmpty) return;
     final dropped = <StoredBrowserSignInSession>[];
     for (final id in _signOutUnfinishedFor.toList()) {
-      await _clearVaultedAccountUnlocked(id, dropped, configsLockHeld: true);
+      if (id == committing) {
+        await _clearStaleVaultCopyUnlocked(id);
+      } else {
+        await _clearVaultedAccountUnlocked(id, dropped, configsLockHeld: true);
+      }
     }
     _notifyBrowserSessionsDropped(dropped);
-    if (_signOutUnfinishedFor.isEmpty && !_webViewPurgeUnfinished) {
-      _signOutUnfinishedHere = false;
-    }
   }
 
   /// Every saved sign-in has gone: nothing a sign-out left of them is left.
   /// A WebView purge still pending keeps the marker.
   void _forgetUnfinishedSignOuts() {
     _signOutUnfinishedFor.clear();
-    _signOutUnfinishedHere = _webViewPurgeUnfinished;
+    _signOutFailedUnaccounted = false;
   }
 
   /// A sign-out's purge of the shared WebView's cookies did not succeed: the
@@ -5674,7 +5705,20 @@ class OptimizedStorageService {
   void webViewPurgeFinished() {
     if (!_webViewPurgeUnfinished) return;
     _webViewPurgeUnfinished = false;
-    if (_signOutUnfinishedFor.isEmpty) _signOutUnfinishedHere = false;
+    final retire = _markerRetirer;
+    if (retire == null) return;
+    // Nothing else left: the marker is cleared under the lock, and only
+    // then does the record of it end.
+    unawaited(
+      _authStateLock.synchronized(() async {
+        if (!_signOutUnfinishedHere || _clearsRemain) return;
+        try {
+          if (await retire()) _signOutUnfinishedHere = false;
+        } catch (_) {
+          // Kept: the next start finishes it.
+        }
+      }),
+    );
   }
 
   /// Clears every saved sign-in after a sign-out that a process did not live
