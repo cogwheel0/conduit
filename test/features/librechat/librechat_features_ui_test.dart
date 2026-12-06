@@ -249,6 +249,13 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      if (answering) {
+        // Refused before anything is asked of the server: nothing to wait
+        // for outside the test's clock.
+        unawaited(action.onSelected());
+        await tester.pumpAndSettle();
+        return rig;
+      }
       // The copy is made on the (fake) server and stored for real, outside
       // the test's fake clock. The error dialog holds the action open until
       // it is dismissed.

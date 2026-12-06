@@ -352,15 +352,14 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
     // listed.
     final startedSelection = ref.read(conversationSelectionProvider).generation;
     final startedFor = ref.read(primaryAccountProvider);
-    final answering = conversationIsAmong(
-      conversation,
-      ref.read(answeringChatIdsProvider),
-    );
+    bool answering() =>
+        context.mounted &&
+        conversationIsAmong(conversation, ref.read(answeringChatIdsProvider));
     try {
       final Conversation copy;
       if (isLibreChat) {
         // Refused while it answers, as the desktop's Duplicate refuses it.
-        if (answering) {
+        if (answering()) {
           throw const ChatBranchException(ChatBranchFailure.responseRunning);
         }
         copy = await chat.copyLibreChatConversation(ref, selectionId);

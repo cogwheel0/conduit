@@ -1106,7 +1106,7 @@ void main() {
       final copyId = await cloneChatOnServer(
         c,
         conversation: source,
-        answering: false,
+        answering: () => false,
       );
 
       check(copyId).equals('clone-1');
@@ -1125,7 +1125,7 @@ void main() {
         cloneChatOnServer(
           c,
           conversation: await _loaded(db, 'c1'),
-          answering: true,
+          answering: () => true,
         ),
       ).throws<ChatBranchException>(
         (e) => e
@@ -1134,6 +1134,37 @@ void main() {
       );
       check(api.wholeClones).isEmpty();
       check(engine.drained).isEmpty();
+    });
+
+    test('is refused when the chat starts answering while waiting edits are '
+        'sent, and no clone is asked for', () async {
+      await seed();
+      final c = container(permissions: allowed);
+      final source = await _loaded(db, 'c1');
+      await editChatAnswer(
+        c,
+        conversation: source,
+        messageId: 'a3',
+        text: 'Not on the server yet.',
+      );
+      engine.sends = true;
+      api.cloneEnvelope = _envelope(_branchedBlob(), id: 'clone-1');
+
+      var asked = 0;
+      await check(
+        cloneChatOnServer(
+          c,
+          conversation: source,
+          // Quiet when Duplicate is chosen; answering once the edits went.
+          answering: () => asked++ > 0,
+        ),
+      ).throws<ChatBranchException>(
+        (e) => e
+            .has((it) => it.reason, 'reason')
+            .equals(ChatBranchFailure.responseRunning),
+      );
+      check(engine.sent).deepEquals(['c1']);
+      check(api.wholeClones).isEmpty();
     });
   });
 }

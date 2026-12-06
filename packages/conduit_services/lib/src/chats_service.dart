@@ -1796,7 +1796,7 @@ final class ChatsService {
       copyId = await cloneChatOnServer(
         _container,
         conversation: conversation,
-        answering: turns?.isRunning(chatId) ?? false,
+        answering: () => turns?.isRunning(chatId) ?? false,
       );
     } on ChatBranchException catch (error) {
       throw branchError(error);

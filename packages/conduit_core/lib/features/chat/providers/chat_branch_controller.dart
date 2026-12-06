@@ -374,7 +374,8 @@ Future<({String chatId, bool opened})> forkChatAtMessage(
 /// Duplicate Chat, on every host.
 ///
 /// Refused ([ChatBranchFailure.responseRunning]) while [answering], which
-/// the host knows: the server would copy a half-written answer. What this
+/// the host knows and is asked again once the queued edits have gone: the
+/// server would copy a half-written answer. What this
 /// device queued for the account goes first, for a few seconds at most, so
 /// the server copies its own copy with it. Uses the exact upstream request,
 /// sent once with the credentials captured with [owner] (or captured now);
@@ -384,10 +385,10 @@ Future<({String chatId, bool opened})> forkChatAtMessage(
 Future<String> cloneChatOnServer(
   dynamic ref, {
   required Conversation conversation,
-  required bool answering,
+  required bool Function() answering,
   ChatMutationOwnerToken? owner,
 }) async {
-  if (answering) {
+  if (answering()) {
     throw const ChatBranchException(ChatBranchFailure.responseRunning);
   }
   final token = owner ?? captureChatMutationOwner(ref, conversation);
@@ -412,6 +413,10 @@ Future<String> cloneChatOnServer(
   }
   if (!_branchMutationContextIsCurrent(ref, token)) {
     throw const ChatBranchException(ChatBranchFailure.ownerChanged);
+  }
+  // An answer may have started while the edits went.
+  if (answering()) {
+    throw const ChatBranchException(ChatBranchFailure.responseRunning);
   }
   final outcome = await _chatBranchServiceFor(ref, token, database).cloneWhole(
     chatId: conversation.id,
