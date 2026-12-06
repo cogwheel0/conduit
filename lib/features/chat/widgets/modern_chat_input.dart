@@ -3722,7 +3722,11 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       if (target.chatId.isNotEmpty || current.chatId.isNotEmpty) return false;
       if (target.owner.backend == current.owner.backend) return false;
       if (!isNewScope(target.scope) || !isNewScope(current.scope)) return false;
-      return ref.read(pendingFolderIdProvider) == targetFolderId &&
+      // Only the app settling the new chat's default model moves the prompt
+      // to another backend. A model the person picks, a handoff's included,
+      // leaves it behind as it does typed text.
+      return !ref.read(isManualModelSelectionProvider) &&
+          ref.read(pendingFolderIdProvider) == targetFolderId &&
           ref.read(activeServerProvider).value?.id == targetServerId &&
           ref.read(currentUserProvider2)?.id == targetUserId &&
           identical(

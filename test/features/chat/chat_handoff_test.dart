@@ -241,6 +241,69 @@ void main() {
     },
   );
 
+  for (final picked in [false, true]) {
+    testWidgets(
+      picked
+          ? 'a model the person picks after a prefill leaves it behind'
+          : 'a prefill follows a default model that lands after it is applied',
+      (tester) async {
+        final database = AppDatabase(NativeDatabase.memory());
+        try {
+          final container = await _pumpChat(
+            tester,
+            onSend: (_) {},
+            database: database,
+          );
+          container
+              .read(selectedModelProvider.notifier)
+              .set(hermesSyntheticModel());
+          container.read(activeConversationProvider.notifier).clear();
+          await tester.pumpAndSettle();
+
+          container
+              .read(prefilledInputTextProvider.notifier)
+              .set('Shared prompt');
+          await tester.pump();
+          await tester.pumpAndSettle();
+          expect(_composerText(tester), 'Shared prompt');
+
+          container.read(isManualModelSelectionProvider.notifier).set(picked);
+          container.read(selectedModelProvider.notifier).set(_general);
+          await tester.pump();
+          await tester.pumpAndSettle();
+
+          if (picked) {
+            expect(_composerText(tester), isEmpty);
+            return;
+          }
+          expect(_composerText(tester), 'Shared prompt');
+          final draft = await tester.runAsync(
+            () => database.composerDraftsDao.readDraft('new:', ''),
+          );
+          expect(
+            (jsonDecode(draft!.content) as Map<String, dynamic>)['text'],
+            'Shared prompt',
+          );
+
+          // Edited, the prompt stays here; the Hermes new chat it left is
+          // empty rather than holding a stale copy.
+          await tester.enterText(find.byType(TextField), 'Edited prompt');
+          await tester.pumpAndSettle();
+          container
+              .read(selectedModelProvider.notifier)
+              .set(hermesSyntheticModel());
+          await tester.pump();
+          await tester.pumpAndSettle();
+          expect(_composerText(tester), isEmpty);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+          await tester.runAsync(database.close);
+        }
+      },
+    );
+  }
+
   testWidgets('declining leaves the chat and composer as they were', (
     tester,
   ) async {

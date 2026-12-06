@@ -542,6 +542,88 @@ void main() {
     },
   );
 
+  group('a prefill when one new chat replaces another', () {
+    late _Store hermesStore;
+
+    ComposerDraftContext newChat(
+      String backend,
+      String scope,
+      _Store storage,
+    ) => (
+      owner: (
+        backend: backend,
+        account: 'example',
+        principal: 'reader',
+        session: null,
+      ),
+      scope: scope,
+      chatId: '',
+      store: storage,
+      temporary: false,
+    );
+
+    bool anyNewChat(ComposerDraftContext current) => current.chatId.isEmpty;
+
+    setUp(() => hermesStore = _Store(database));
+
+    test('moves an untouched prefill and empties the old draft', () async {
+      final hermesNew = newChat('hermes', 'new:hermes:agent:', hermesStore);
+      final accountNew = newChat('account', 'new:', store);
+      store.values[''] = snapshot('Older unsent new-chat draft');
+      await binding.bind(hermesNew);
+      await binding.applyPrefill(
+        hermesNew,
+        'Shared prompt',
+        matchesTarget: anyNewChat,
+      );
+
+      await binding.bind(accountNew);
+      await tick();
+
+      expect(controller.text, 'Shared prompt');
+      expect(store.values[''], snapshot('Shared prompt'));
+      expect(hermesStore.values[''], '');
+
+      controller.text = 'Shared prompt, then edited';
+      await binding.bind(hermesNew);
+      expect(controller.text, '');
+    });
+
+    test('leaves an edited prefill where it was edited', () async {
+      final hermesNew = newChat('hermes', 'new:hermes:agent:', hermesStore);
+      final accountNew = newChat('account', 'new:', store);
+      await binding.bind(hermesNew);
+      await binding.applyPrefill(
+        hermesNew,
+        'Shared prompt',
+        matchesTarget: anyNewChat,
+      );
+      controller.text = 'Shared prompt, edited';
+      await binding.flush();
+
+      await binding.bind(accountNew);
+
+      expect(controller.text, '');
+      expect(hermesStore.values[''], snapshot('Shared prompt, edited'));
+    });
+
+    test('never moves it into an existing chat', () async {
+      final hermesNew = newChat('hermes', 'new:hermes:agent:', hermesStore);
+      store.values['chat-2'] = snapshot('Chat two draft');
+      await binding.bind(hermesNew);
+      await binding.applyPrefill(
+        hermesNew,
+        'Shared prompt',
+        matchesTarget: (_) => true,
+      );
+
+      await binding.bind(context('chat-2'));
+
+      expect(controller.text, 'Chat two draft');
+      expect(hermesStore.values[''], snapshot('Shared prompt'));
+    });
+  });
+
   test(
     'prefill is dropped if the composer switches away before it applies',
     () async {
