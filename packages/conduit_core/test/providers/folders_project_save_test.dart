@@ -18,6 +18,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -615,5 +616,47 @@ void main() {
       check(folder!.projectModelIds).deepEquals(['m-a']);
       check(folder.isExpanded).isTrue();
     });
+  });
+
+  // Open WebUI moves a deleted folder's chats out without touching their
+  // `updated_at`, so no pull rewrites them; a chat left naming the folder
+  // would be moved back into it by its next push.
+  test('a folder deleted with its contents kept leaves this device with its '
+      'subfolders, and every chat in them leaves the folder', () async {
+    await db.foldersDao.upsertServerFolder({
+      'id': 'child',
+      'name': 'Child',
+      'parent_id': 'p',
+      'created_at': 1,
+      'updated_at': 2,
+    });
+    for (final (id, folderId) in [
+      ('in-p', 'p'),
+      ('in-child', 'child'),
+      ('in-shared', 'shared'),
+    ]) {
+      await db.chatsDao.upsertEnvelopeStub(
+        id: id,
+        title: id,
+        createdAt: 1,
+        updatedAt: 2,
+        folderId: Value(folderId),
+      );
+    }
+    final folders = container.read(foldersProvider.notifier);
+    await container.read(foldersProvider.future);
+
+    await folders.removeFolderTreeFromRemote('p');
+
+    check((await container.read(foldersProvider.future)).map((f) => f.id))
+        .deepEquals(['shared']);
+    check(await db.foldersDao.getFolder('p')).isNull();
+    check(await db.foldersDao.getFolder('child')).isNull();
+    final folderOf = {
+      for (final id in ['in-p', 'in-child', 'in-shared'])
+        id: (await db.chatsDao.getChat(id))!.folderId,
+    };
+    check(folderOf)
+        .deepEquals({'in-p': null, 'in-child': null, 'in-shared': 'shared'});
   });
 }

@@ -384,6 +384,47 @@ class Folders extends _$Folders {
   /// Applies a server-confirmed folder deletion.
   void removeFolderFromRemote(String id) => removeFolder(id);
 
+  /// Applies a server-confirmed delete of [id] that kept its contents
+  /// (`delete_contents=false`): the folder and its subfolders leave this
+  /// device, and every chat in them leaves the folder, loaded or not.
+  ///
+  /// Open WebUI moves those chats without touching their `updated_at`, so
+  /// no pull rewrites them, and a chat still naming the folder would be
+  /// moved back into it by its next push.
+  Future<void> removeFolderTreeFromRemote(String id) async {
+    final subtree = <String>{id};
+    final folders = state.asData?.value ?? const <Folder>[];
+    var grew = true;
+    while (grew) {
+      grew = false;
+      for (final folder in folders) {
+        final parent = folder.parentId;
+        if (parent != null &&
+            subtree.contains(parent) &&
+            subtree.add(folder.id)) {
+          grew = true;
+        }
+      }
+    }
+    final kept = folders.where((f) => !subtree.contains(f.id)).toList();
+    if (kept.length != folders.length) _replaceState(kept);
+    final db = ref.read(appDatabaseProvider);
+    if (db == null) return;
+    final locks = ref.read(chatLocksProvider);
+    for (final folderId in subtree) {
+      await db.foldersDao.hardDelete(folderId);
+      for (final chat in await db.chatsDao.getChatsInFolder(folderId)) {
+        await locks.runExclusive(
+          chat.id,
+          () => db.chatsDao.updateEnvelope(
+            chat.id,
+            folderId: const Value<String?>(null),
+          ),
+        );
+      }
+    }
+  }
+
   void _persistFolder(Folder folder) {
     final db = ref.read(appDatabaseProvider);
     if (db == null) return;

@@ -1623,12 +1623,16 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     try {
       final api = ref.read(apiServiceProvider);
       if (api == null) throw Exception('No API service');
-      await api.deleteFolder(folder.id);
+      // Its chats and notes stay, out of any folder.
+      await api.deleteFolderRaw(folder.id, deleteContents: false);
       // Back no longer returns to the deleted folder.
       NavigationService.forgetPath('/folder/${folder.id}');
       ConduitHaptics.mediumImpact();
-      ref.read(foldersProvider.notifier).removeFolderFromRemote(folder.id);
+      final removed = ref
+          .read(foldersProvider.notifier)
+          .removeFolderTreeFromRemote(folder.id);
       refreshConversationsCache(ref, includeFolders: true);
+      await removed;
     } catch (e, stackTrace) {
       if (!mounted) return;
       DebugLogger.error(
