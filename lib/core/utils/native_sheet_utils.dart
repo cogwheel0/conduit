@@ -1503,6 +1503,9 @@ NativeAudioSheetParts buildNativeAudioSheetParts(
     value: l10n.ttsPreviewText,
   );
 
+  final bargeInUnavailable =
+      appSettings.sttPreference == SttPreference.serverOnly;
+
   final sttItems = <NativeSheetItemConfig>[
     sttSegment,
     // Android's recognizer takes a locale of its own; iOS's follows the
@@ -1525,10 +1528,13 @@ NativeAudioSheetParts buildNativeAudioSheetParts(
     NativeSheetItemConfig(
       id: 'voice-barge-in',
       title: l10n.voiceBargeIn,
-      subtitle: l10n.voiceBargeInDescription,
+      subtitle: bargeInUnavailable
+          ? l10n.voiceBargeInDeviceOnlyDescription
+          : l10n.voiceBargeInDescription,
       sfSymbol: 'waveform',
       kind: NativeSheetItemKind.toggle,
-      value: appSettings.voiceBargeInEnabled,
+      value: bargeInUnavailable ? false : appSettings.voiceBargeInEnabled,
+      disabled: bargeInUnavailable,
     ),
   ];
 

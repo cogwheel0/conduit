@@ -201,6 +201,124 @@ void main() {
   });
 
   testWidgets(
+    'shows Stop Speaking only while speaking and invokes cancelSpeaking',
+    (tester) async {
+      final container = ProviderContainer(
+        overrides: [
+          chatVoiceModeControllerProvider.overrideWith(
+            () => _TestVoiceModeController(
+              const ChatVoiceModeSnapshot(phase: ChatVoiceModePhase.listening),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(_buildActiveHarness(container));
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(ChatVoiceModeOverlay)),
+      )!;
+      final controller = container.read(
+        chatVoiceModeControllerProvider.notifier,
+      ) as _TestVoiceModeController;
+
+      Finder stopSpeakingButton() => find.descendant(
+        of: find.byWidgetPredicate(
+          (widget) =>
+              widget is AdaptiveTooltip &&
+              widget.message == l10n.voiceCallStopSpeaking,
+        ),
+        matching: find.byType(AdaptiveButton),
+      );
+
+      for (final phase in const [
+        ChatVoiceModePhase.listening,
+        ChatVoiceModePhase.sending,
+        ChatVoiceModePhase.paused,
+        ChatVoiceModePhase.muted,
+      ]) {
+        controller.update(
+          ChatVoiceModeSnapshot(
+            phase: phase,
+            isMuted: phase == ChatVoiceModePhase.muted,
+          ),
+        );
+        await tester.pump();
+        expect(stopSpeakingButton(), findsNothing);
+      }
+
+      controller.update(
+        const ChatVoiceModeSnapshot(
+          phase: ChatVoiceModePhase.speaking,
+          spokenResponse: 'Reading the answer aloud.',
+        ),
+      );
+      await tester.pump();
+
+      expect(stopSpeakingButton(), findsOneWidget);
+      await tester.tap(stopSpeakingButton());
+      await tester.pump();
+
+      expect(controller.cancelSpeakingCalls, 1);
+
+      controller.update(
+        const ChatVoiceModeSnapshot(
+          phase: ChatVoiceModePhase.muted,
+          isMuted: true,
+          isSpeaking: true,
+          spokenResponse: 'Still speaking while muted.',
+        ),
+      );
+      await tester.pump();
+
+      expect(stopSpeakingButton(), findsOneWidget);
+      await tester.tap(stopSpeakingButton());
+      await tester.pump();
+
+      expect(controller.cancelSpeakingCalls, 2);
+    },
+  );
+
+  testWidgets('speaking controls fit a 320px viewport without overflow', (
+    tester,
+  ) async {
+    final container = ProviderContainer(
+      overrides: [
+        chatVoiceModeControllerProvider.overrideWith(
+          () => _TestVoiceModeController(
+            const ChatVoiceModeSnapshot(
+              phase: ChatVoiceModePhase.speaking,
+              spokenResponse: 'Reading the answer aloud.',
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(_buildActiveHarness(container, width: 320));
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(ChatVoiceModeOverlay)),
+    )!;
+    final panelRect = tester.getRect(
+      find.byKey(const ValueKey('voice-overlay-expanded')),
+    );
+    final endRect = tester.getRect(
+      find.descendant(
+        of: find.byWidgetPredicate(
+          (widget) =>
+              widget is AdaptiveTooltip && widget.message == l10n.voiceCallEnd,
+        ),
+        matching: find.byType(AdaptiveButton),
+      ),
+    );
+    expect(endRect.right, lessThanOrEqualTo(panelRect.right));
+  });
+
+  testWidgets(
     'iOS 26 toggles animate their native symbols in place as the call changes',
     (tester) async {
       stubNativePlatformViews();
@@ -453,6 +571,7 @@ Widget _buildActiveHarness(
   ProviderContainer container, {
   bool disableAnimations = false,
   TextScaler textScaler = TextScaler.noScaling,
+  double width = 402,
 }) {
   return UncontrolledProviderScope(
     container: container,
@@ -467,10 +586,10 @@ Widget _buildActiveHarness(
             disableAnimations: disableAnimations,
             textScaler: textScaler,
           ),
-          child: const SizedBox(
-            width: 402,
+          child: SizedBox(
+            width: width,
             height: 874,
-            child: Stack(
+            child: const Stack(
               children: [
                 Positioned.fill(child: SizedBox.shrink()),
                 ChatVoiceModeOverlay(bottomOffset: 0),
@@ -487,9 +606,15 @@ class _TestVoiceModeController extends ChatVoiceModeController {
   _TestVoiceModeController(this.initialState);
 
   final ChatVoiceModeSnapshot initialState;
+  int cancelSpeakingCalls = 0;
 
   @override
   ChatVoiceModeSnapshot build() => initialState;
 
   void update(ChatVoiceModeSnapshot next) => state = next;
+
+  @override
+  Future<void> cancelSpeaking() async {
+    cancelSpeakingCalls += 1;
+  }
 }
