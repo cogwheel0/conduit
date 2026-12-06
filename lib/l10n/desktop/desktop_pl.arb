@@ -2286,5 +2286,10 @@
   "desktopHermesRedactOffTitle": "Pokazywać sekrety w danych wyjściowych?",
   "desktopHermesRedactOffMessage": "Klucze i tokeny w danych wyjściowych narzędzi będą pokazywane bez zmian.",
   "desktopHermesTurnOff": "Wyłącz",
-  "desktopHermesApprovalModeHelp": "Działa od razu, także w trwających czatach."
+  "desktopHermesApprovalModeHelp": "Działa od razu, także w trwających czatach.",
+  "desktopTwoStepManageNote": "Potwierdź nowym kodem. Zmiany wylogują wszystkie urządzenia.",
+  "desktopTwoStepRegenerate": "Wygeneruj kody odzyskiwania",
+  "desktopTwoStepSignInFirst": "Zaloguj się ponownie, zanim zmienisz ustawienia uwierzytelniacza.",
+  "desktopTwoStepSignInAgain": "Zaloguj się ponownie",
+  "desktopTwoStepCodesNotShown": "Twoje kody odzyskiwania mogły zostać zastąpione, ale nie udało się wyświetlić nowych. Zaloguj się, a następnie wygeneruj nowe w Ustawieniach."
 }

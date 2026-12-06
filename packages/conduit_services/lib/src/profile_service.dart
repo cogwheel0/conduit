@@ -20,6 +20,7 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'accounts_service.dart';
+import 'auth_service.dart';
 import 'settled.dart';
 
 /// `profile.*`: the signed-in Open WebUI account's profile, as the phone's
@@ -29,11 +30,16 @@ import 'settled.dart';
 /// `profile_image_url` (an upload scaled to fit 250 px, or a picture of the
 /// initials), and the server's stock `/user.png` when it is removed.
 final class ProfileService {
-  ProfileService(this._container, {AccountsService? accounts})
-    : _accounts = accounts;
+  ProfileService(
+    this._container, {
+    AccountsService? accounts,
+    AuthService? auth,
+  }) : _accounts = accounts,
+       _auth = auth;
 
   final ProviderContainer _container;
   final AccountsService? _accounts;
+  final AuthService? _auth;
 
   /// The largest image file `profile.setImage` reads.
   static const int maxImageBytes = 32 * 1024 * 1024;
@@ -643,6 +649,146 @@ final class ProfileService {
       }
       return const OkResult(ok: true);
     });
+  }
+
+  // ---------------------------------------------------------------------
+  // Two-step verification (Open WebUI's Settings › Account): new recovery
+  // codes, and signing in again first. A code typed, and the codes made, are
+  // never logged, kept here or put in an error: the codes go to the
+  // sign-in's own step ([AuthService.endSessionShowingRecoveryCodes]).
+  // ---------------------------------------------------------------------
+
+  /// `profile.twoStep.regenerate`: new recovery codes in place of the old
+  /// ones, checked with a current code, as the web's Generate. Made, the
+  /// server has signed out every session of the account, so this one ends
+  /// too, and the sign-in shows the codes once. Not known, it ends all the
+  /// same (whichever it was, the session may be gone), and the sign-in says
+  /// the codes may have been replaced; nothing is sent again by itself.
+  /// An answer that lands after another account took charge shows nothing
+  /// and ends nothing here: the change was that account's.
+  Future<OkResult> regenerateTwoStep(AccountTwoStepCode request) {
+    final session = _session();
+    return _oneAtATime(() async {
+      final auth =
+          _auth ??
+          (throw const RpcError(
+            code: ConduitErrorCodes.daemonUnavailable,
+            debugMessage: 'the core is not up yet',
+          ));
+      final api = _apiFor(request.accountId);
+      _stillIn(session, api);
+      final code = request.code.trim();
+      if (code.isEmpty) {
+        throw const RpcError(code: ConduitErrorCodes.twoStepInvalidCode);
+      }
+      // Read before sending: an answer that lands once another account or
+      // a newer sign-in owns the session ends nothing and hands nothing on.
+      final owner = auth.owner;
+      List<String> codes;
+      try {
+        codes = await api.regenerateTwoStepRecoveryCodes(
+          code,
+          recovery: request.recovery,
+        );
+      } on OpenWebUiTwoStepChangeException catch (error) {
+        if (error.failure == OpenWebUiTwoStepChangeFailure.outcomeUnknown) {
+          await _stillAccount(request.accountId);
+        } else {
+          _stillIn(session, api);
+        }
+        switch (error.failure) {
+          case OpenWebUiTwoStepChangeFailure.outcomeUnknown:
+            await _endSession(auth, const <String>[], owner, request.accountId);
+            throw const RpcError(
+              code: ConduitErrorCodes.connectionFailed,
+              args: <String, String>{'reason': 'outcomeUnknown'},
+            );
+          case OpenWebUiTwoStepChangeFailure.invalidCode:
+            throw const RpcError(code: ConduitErrorCodes.twoStepInvalidCode);
+          case OpenWebUiTwoStepChangeFailure.tooManyAttempts:
+            throw const RpcError(
+              code: ConduitErrorCodes.twoStepTooManyAttempts,
+            );
+          case OpenWebUiTwoStepChangeFailure.signInFirst:
+            throw const RpcError(code: ConduitErrorCodes.twoStepSignInFirst);
+          case OpenWebUiTwoStepChangeFailure.refused:
+            throw const RpcError(
+              code: ConduitErrorCodes.unsupported,
+              debugMessage: 'the server refused the request',
+            );
+          case OpenWebUiTwoStepChangeFailure.sessionExpired:
+            throw await _accountError(
+              OpenWebUiAccountSecurityFailure.sessionExpired,
+              api,
+            );
+        }
+      }
+      await _stillAccount(request.accountId);
+      await _endSession(auth, codes, owner, request.accountId);
+      return const OkResult(ok: true);
+    });
+  }
+
+  /// The session ends and the sign-in shows [codes] (or the notice), unless
+  /// another owner took over since [owner] was read: then the codes, made
+  /// on the server, are lost, and the call is refused as the session's
+  /// (`auth.sessionExpired`), as a change for an account no longer in use.
+  Future<void> _endSession(
+    AuthService auth,
+    List<String> codes,
+    int owner,
+    String accountId,
+  ) async {
+    if (!await auth.endSessionShowingRecoveryCodes(
+      codes,
+      owner: owner,
+      accountId: accountId,
+    )) {
+      // The server made (or may have made) the codes: told, so a pane that
+      // is still this account's can say they may have been replaced.
+      throw const RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        args: <String, String>{'reason': 'codesNotShown'},
+        debugMessage: 'another account or a newer sign-in took over',
+      );
+    }
+  }
+
+  /// After a change the server made (or may have made): the account is still
+  /// the one in use. Its session may already be ending, as the server cut
+  /// its sockets before it answered, so only the account is checked.
+  Future<void> _stillAccount(String accountId) async {
+    final active = await readSettled(_container, activeServerProvider.future);
+    if (active?.id != accountId) {
+      // After the server answered: the codes may have been made.
+      throw const RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        args: <String, String>{'reason': 'codesNotShown'},
+        debugMessage: 'another account is in use',
+      );
+    }
+  }
+
+  /// `profile.signInAgain`: ends the account's session so it can sign in
+  /// again, as a two-step change needs a sign-in less than five minutes old.
+  /// Signs out as the account menu does, keeping what is stored for it.
+  Future<OkResult> signInAgain(AccountChangeRef ref) async {
+    final auth =
+        _auth ??
+        (throw const RpcError(
+          code: ConduitErrorCodes.daemonUnavailable,
+          debugMessage: 'the core is not up yet',
+        ));
+    final session = _session();
+    final api = _apiFor(ref.accountId);
+    _stillIn(session, api);
+    if (!await auth.endSessionToSignInAgain(ref.accountId)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        debugMessage: 'another account is in use',
+      );
+    }
+    return const OkResult(ok: true);
   }
 
   // ---------------------------------------------------------------------

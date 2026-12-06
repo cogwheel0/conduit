@@ -2286,5 +2286,10 @@
   "desktopHermesRedactOffTitle": "Geheimnisse in der Ausgabe anzeigen?",
   "desktopHermesRedactOffMessage": "Schlüssel und Tokens in der Ausgabe von Werkzeugen werden unverändert angezeigt.",
   "desktopHermesTurnOff": "Ausschalten",
-  "desktopHermesApprovalModeHelp": "Gilt sofort, auch für laufende Chats."
+  "desktopHermesApprovalModeHelp": "Gilt sofort, auch für laufende Chats.",
+  "desktopTwoStepManageNote": "Mit einem neuen Code bestätigen. Änderungen melden alle Geräte ab.",
+  "desktopTwoStepRegenerate": "Wiederherstellungscodes erzeugen",
+  "desktopTwoStepSignInFirst": "Melde dich erneut an, bevor du die Authenticator-Einstellungen änderst.",
+  "desktopTwoStepSignInAgain": "Erneut anmelden",
+  "desktopTwoStepCodesNotShown": "Deine Wiederherstellungscodes wurden möglicherweise ersetzt, aber die neuen konnten nicht angezeigt werden. Melde dich an und erzeuge dann in den Einstellungen neue."
 }
