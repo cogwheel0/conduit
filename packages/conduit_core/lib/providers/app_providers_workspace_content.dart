@@ -411,12 +411,22 @@ class Folders extends _$Folders {
         }
       }
     }
+    // The store the folder is in: another account in charge by the time the
+    // server has answered has its own, which is not this folder's.
+    final db = ref.read(appDatabaseProvider);
+    bool sameAccount() =>
+        ref.mounted && identical(ref.read(appDatabaseProvider), db);
     await api.deleteFolderRaw(id, deleteContents: false);
-    await _removeFolderTree(subtree);
+    if (!sameAccount()) return;
+    await _removeFolderTree(subtree, sameAccount);
+    if (!sameAccount()) return;
     refreshConversationsCache(ref, includeFolders: true);
   }
 
-  Future<void> _removeFolderTree(Set<String> subtree) async {
+  Future<void> _removeFolderTree(
+    Set<String> subtree,
+    bool Function() sameAccount,
+  ) async {
     final folders = state.asData?.value ?? const <Folder>[];
     final kept = folders.where((f) => !subtree.contains(f.id)).toList();
     if (kept.length != folders.length) _replaceState(kept);
@@ -447,9 +457,11 @@ class Folders extends _$Folders {
     if (db == null) return;
     final locks = ref.read(chatLocksProvider);
     for (final folderId in subtree) {
+      if (!sameAccount()) return;
       await db.foldersDao.hardDelete(folderId);
       for (final chat in await db.chatsDao.getChatsInFolder(folderId)) {
         await locks.runExclusive(chat.id, () async {
+          if (!sameAccount()) return;
           // Read again under the lock: the chat may have been moved to a
           // folder that stays while this waited for it.
           final row = await db.chatsDao.getChat(chat.id);
