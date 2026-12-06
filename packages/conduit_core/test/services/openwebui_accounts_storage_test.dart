@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/models/browser_sign_in_session.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
@@ -1516,6 +1517,237 @@ void main() {
     check(stored.account('a')?.userId).equals('user-1');
   });
 
+  group('signing out a session', () {
+    BrowserSignInSession browserSession(String id) => BrowserSignInSession(
+      serverId: 'server-$id',
+      provider: 'oidc',
+      clientId: 'conduit',
+      issuer: 'https://id.example.com',
+      tokenEndpoint: 'https://id.example.com/token',
+      refreshToken: 'refresh-$id',
+      owuiUserId: 'user-$id',
+    );
+    Future<void> saveBrowserSession(String id) => secure.write(
+      key: 'browser_sign_in_session_v1:$id',
+      value: browserSession(id).encode(),
+    );
+    Future<String?> storedBrowserSession(String id) =>
+        secure.read(key: 'browser_sign_in_session_v1:$id');
+
+    // The marker's two steps, as the sign-out hands them in.
+    late List<String> marker;
+    setUp(() => marker = []);
+    Future<SignOutSessionResult> signOut({
+      String? accountId,
+      String? token,
+      bool newer = false,
+    }) => storage.signOutSession(
+      accountId: accountId,
+      token: token,
+      newerSessionCommitted: () => newer,
+      markIncomplete: () async {
+        marker.add('set');
+        return true;
+      },
+      retireMarker: () async {
+        marker.add('retired');
+        return true;
+      },
+    );
+
+    /// A and B, each with a password and a browser session; A in use.
+    Future<void> twoAccounts() async {
+      await storage.saveServerConfigs([account('a'), account('b')]);
+      await signIn('b', password: 'pw-b');
+      await saveBrowserSession('b');
+      await storage.switchActiveServer(fromServerId: 'b', toServerId: 'a');
+      await storage.saveAuthToken('token-a');
+      await storage.saveCredentials(
+        serverId: 'a',
+        username: 'user-a',
+        password: 'pw-a',
+      );
+      await saveBrowserSession('a');
+    }
+
+    Future<void> checkBKept() async {
+      check(await vaultedToken('b')).equals('token-b');
+      check(await vaultedCredentials('b')).isNotNull().containsKey('password');
+      check(await storedBrowserSession('b')).isNotNull();
+    }
+
+    test('found live: the account in use goes, and nothing else', () async {
+      await twoAccounts();
+
+      final result = await signOut(accountId: 'a', token: 'token-a');
+
+      check(result.error).isNull();
+      check(result.inUse).isTrue();
+      check(await storage.getAuthTokenStrict()).isNull();
+      check(await storage.getSavedCredentialsStrict()).isNull();
+      check(await storedBrowserSession('a')).isNull();
+      await checkBKept();
+      check(marker).deepEquals(['set', 'retired']);
+    });
+
+    test('found in its vault after a switch: it goes from there, and the '
+        'account switched to stays signed in', () async {
+      await twoAccounts();
+      check(
+        await storage.switchActiveServer(fromServerId: 'a', toServerId: 'b'),
+      ).isTrue();
+
+      final result = await signOut(accountId: 'a', token: 'token-a');
+
+      check(result.error).isNull();
+      check(result.inUse).isFalse();
+      check(await vaultedToken('a')).isNull();
+      check(await vaultedCredentials('a')).isNull();
+      check(await storedBrowserSession('a')).isNull();
+      check(await storage.getAuthTokenStrict()).equals('token-b');
+      check((await storage.getSavedCredentialsStrict())?['password'])
+          .equals('pw-b');
+      check(await storedBrowserSession('b')).isNotNull();
+    });
+
+    test('found in two places (a move cut short): both go', () async {
+      await twoAccounts();
+      await secure.write(key: 'auth_token_server_v1:a', value: 'token-a');
+
+      await signOut(accountId: 'a', token: 'token-a');
+
+      check(await storage.getAuthTokenStrict()).isNull();
+      check(await vaultedToken('a')).isNull();
+      await checkBKept();
+    });
+
+    test('moved by a merge: it goes from the account merged into', () async {
+      await storage.saveServerConfigs([account('existing'), account('new')]);
+      await signIn('existing', password: 'pw-existing');
+      await storage.switchActiveServer(
+        fromServerId: 'existing',
+        toServerId: 'new',
+      );
+      await storage.saveAuthToken('token-new');
+      await storage.saveCredentials(
+        serverId: 'new',
+        username: 'user',
+        password: 'pw-new',
+      );
+      check(
+        await storage.mergeActiveAccountInto(
+          'existing',
+          expectedSourceAccountId: 'new',
+          expectedToken: 'token-new',
+        ),
+      ).isTrue();
+
+      final result = await signOut(accountId: 'new', token: 'token-new');
+
+      check(result.inUse).isTrue();
+      check(await storage.getAuthTokenStrict()).isNull();
+      check(await storage.getSavedCredentialsStrict()).isNull();
+    });
+
+    test('a merge after it finds no session to move, and moves none', () async {
+      await storage.saveServerConfigs([account('existing'), account('new')]);
+      await signIn('existing', password: 'pw-existing');
+      await storage.switchActiveServer(
+        fromServerId: 'existing',
+        toServerId: 'new',
+      );
+      await storage.saveAuthToken('token-new');
+
+      await signOut(accountId: 'new', token: 'token-new');
+      check(
+        await storage.mergeActiveAccountInto(
+          'existing',
+          expectedSourceAccountId: 'new',
+          expectedToken: 'token-new',
+        ),
+      ).isFalse();
+
+      check(await vaultedToken('existing')).equals('token-existing');
+      check(await vaultedCredentials('existing'))
+          .isNotNull()
+          .containsKey('password');
+    });
+
+    test('a live saved sign-in naming it, under another account in use, '
+        'goes; that account keeps its token', () async {
+      await storage.saveServerConfigs([account('a'), account('b')]);
+      await signIn('a', password: 'pw-a');
+      await storage.setActiveServerId('b');
+      await storage.saveAuthToken('token-b');
+
+      await signOut(accountId: 'a', token: 'token-a');
+
+      check(await storage.getSavedCredentialsStrict()).isNull();
+      check(await storage.getAuthTokenStrict()).equals('token-b');
+    });
+
+    test('found nowhere, with no account known: nothing goes', () async {
+      await twoAccounts();
+
+      final result = await signOut(token: 'token-elsewhere');
+
+      check(result.error).isNull();
+      check(result.inUse).isFalse();
+      check(await storage.getAuthTokenStrict()).equals('token-a');
+      await checkBKept();
+      check(marker).deepEquals(['set', 'retired']);
+    });
+
+    test('found nowhere: looked for by the account, in its vault', () async {
+      await twoAccounts();
+      await storage.switchActiveServer(fromServerId: 'a', toServerId: 'b');
+
+      await signOut(accountId: 'a', token: null);
+
+      check(await vaultedToken('a')).isNull();
+      check(await storage.getAuthTokenStrict()).equals('token-b');
+    });
+
+    test('a newer sign-in given the same token keeps the live session', () async {
+      await twoAccounts();
+
+      final result = await signOut(
+        accountId: 'a',
+        token: 'token-a',
+        newer: true,
+      );
+
+      check(result.inUse).isFalse();
+      check(await storage.getAuthTokenStrict()).equals('token-a');
+      check(await storage.getSavedCredentialsStrict()).isNotNull();
+    });
+
+    test('one delete failing: every other step still runs, the marker '
+        'stays, and what is left reads as none here', () async {
+      await twoAccounts();
+      await storage.switchActiveServer(fromServerId: 'a', toServerId: 'b');
+      secure.refusedDeleteKey = 'auth_token_server_v1:a';
+
+      final result = await signOut(accountId: 'a', token: 'token-a');
+
+      check(result.error).isNotNull();
+      check(marker).deepEquals(['set']);
+      check(await vaultedToken('a')).equals('token-a');
+      check(await vaultedCredentials('a')).isNull();
+      check(await storedBrowserSession('a')).isNull();
+      check(await storage.getAuthTokenStrict()).equals('token-b');
+      // Switching back takes nothing up, and no crash recovery runs here.
+      check(
+        await storage.switchActiveServer(fromServerId: 'b', toServerId: 'a'),
+      ).isFalse();
+      check(await storage.getAuthTokenStrict()).isNull();
+      check(
+        await storage.clearAuthDataAfterCrash(stillMarked: () => true),
+      ).isFalse();
+      check(await vaultedToken('b')).equals('token-b');
+    });
+  });
+
   group('routes to a server', () {
     /// Keeps [cookie] for [accountId] on [server]'s `proxy` route.
     Future<bool> keepCookie(
@@ -2283,6 +2515,7 @@ final class _RefusingSecureStore extends InMemorySecureKeyValueStore {
   String? refusedKey;
   String? refusedOnceKey;
   String? unreadableKey;
+  String? refusedDeleteKey;
   var failNextRegistryWrite = false;
   bool refusesDeleteAll = false;
 
@@ -2308,6 +2541,12 @@ final class _RefusingSecureStore extends InMemorySecureKeyValueStore {
       throw StateError('Keychain unavailable');
     }
     return super.write(key: key, value: value);
+  }
+
+  @override
+  Future<void> delete({required String key}) {
+    if (key == refusedDeleteKey) throw StateError('keychain refused $key');
+    return super.delete(key: key);
   }
 
   @override

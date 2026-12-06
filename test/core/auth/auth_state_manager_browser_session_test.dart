@@ -1878,6 +1878,40 @@ final class _Rig {
 }
 
 final class _Storage extends Mock implements OptimizedStorageService {
+  /// The sign-out's clear, as storage's live path makes it: the marker set,
+  /// the account in use cleared unless a newer session owns it (through
+  /// [clearActiveAccountAuthDataIf], which each test stubs), and the marker
+  /// cleared unless that threw.
+  @override
+  Future<SignOutSessionResult> signOutSession({
+    required String? accountId,
+    required String? token,
+    required bool Function() newerSessionCommitted,
+    required Future<bool> Function() markIncomplete,
+    required Future<bool> Function() retireMarker,
+  }) async {
+    await markIncomplete();
+    try {
+      final cleared = await clearActiveAccountAuthDataIf(
+        canClear: () => !newerSessionCommitted(),
+      );
+      await retireMarker();
+      return (inUse: cleared, token: token, error: null);
+    } catch (error) {
+      return (inUse: true, token: token, error: error);
+    }
+  }
+
+  /// After a crash, as storage makes it: every saved sign-in cleared
+  /// ([clearAuthData], which each test stubs) while the marker is still set.
+  @override
+  Future<bool> clearAuthDataAfterCrash({
+    required bool Function() stillMarked,
+  }) {
+    if (!stillMarked()) return Future.value(false);
+    return clearAuthData().then((_) => true);
+  }
+
   late OpenWebUiRegistry registry;
 
   /// The browser sign-in sessions still stored, which revocation spares a
