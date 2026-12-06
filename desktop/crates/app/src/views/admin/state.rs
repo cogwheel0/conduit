@@ -533,7 +533,7 @@ impl UsersState {
             return None;
         }
         if asked.action == Action::Password
-            && (password.is_empty() || self.password_for.as_ref() != Some(&asked.user_id))
+            && (password.trim().is_empty() || self.password_for.as_ref() != Some(&asked.user_id))
         {
             return None;
         }
@@ -639,7 +639,7 @@ impl UsersState {
         let draft = self.adding.clone()?;
         if name.is_empty()
             || email.is_empty()
-            || password.is_empty()
+            || password.trim().is_empty()
             || !self.can_change(Action::Add)
         {
             return None;
@@ -1531,13 +1531,18 @@ mod tests {
         let mut s = showing(vec![person("a", "user"), person("b", "user")], "a", "user");
         assert!(s.begin_password());
         let asked = s.ask(Action::Password).unwrap();
-        // Nothing typed: nothing sent.
+        // Nothing typed, or only spaces: nothing sent.
         assert!(s.asked_request(&asked, String::new()).is_none());
-        let Some(AskedChange::Password(p)) = s.asked_request(&asked, "harbour-lantern-42".into())
+        assert!(s.asked_request(&asked, "   ".into()).is_none());
+        assert!(s.changing.is_none());
+        // Spaces around a password are part of it: sent as typed.
+        let Some(AskedChange::Password(p)) =
+            s.asked_request(&asked, "  harbour lantern 42 ".into())
         else {
             panic!("not sent");
         };
         assert_eq!(p.user_id, "a");
+        assert_eq!(p.password, "  harbour lantern 42 ");
         // Refused by the server's rule: the field stays for another try.
         assert!(s.adopt_change(refused(AdminRefusal::Password, detail("a", "user"))));
         assert_eq!(s.password_for.as_deref(), Some("a"));
@@ -1594,10 +1599,12 @@ mod tests {
         assert!(s.begin_add());
         assert!(s.selected.is_none() && s.shown.is_none());
         assert!(s.add_request("Wren", "", "harbour-lantern-42").is_none());
+        assert!(s.add_request("Wren", "wren@example.test", "  ").is_none());
         let new = s
-            .add_request(" Wren ", "wren@example.test", "harbour-lantern-42")
+            .add_request(" Wren ", "wren@example.test", " harbour-lantern-42")
             .unwrap();
         assert_eq!((new.name.as_str(), new.role), ("Wren", AdminRole::User));
+        assert_eq!(new.password, " harbour-lantern-42");
         assert_eq!(new.account_id, ME);
         // While it is out, nothing else is offered.
         assert!(!s.can_change(Action::Add));

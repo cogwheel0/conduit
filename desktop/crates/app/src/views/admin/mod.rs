@@ -1291,7 +1291,7 @@ impl AdminWindow {
                     .primary()
                     .disabled(
                         !self.users.can_change(Action::Password)
-                            || forms::raw(&self.password, cx).is_empty(),
+                            || forms::raw(&self.password, cx).trim().is_empty(),
                     )
                     .into_any_element(),
                 ])
@@ -1359,7 +1359,7 @@ impl AdminWindow {
             .map(|r| Choice::new(state::role_name(*r), role_label(state::role_name(*r), &l)))
             .collect();
         let filled = forms::filled(&[&self.add_name, &self.add_email], cx)
-            && !forms::raw(&self.add_password, cx).is_empty();
+            && !forms::raw(&self.add_password, cx).trim().is_empty();
         let view = cx.entity().downgrade();
         let cancel = view.clone();
         frame

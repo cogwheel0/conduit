@@ -54,10 +54,21 @@ void main() {
     /// copy the request into the error's data, a code or a password with it.
     test('a refused call never echoes its params on the wire', () async {
       const secret = 'demo-secret-424242';
-      for (final (name, handler, params)
-          in <(String, Object? Function(Object?), Map<String, Object?>)>[
+      const regenerate = ConduitMethodSpecs.profileTwoStepRegenerate;
+      // A password an admin typed for someone else.
+      const setPassword = ConduitMethodSpecs.adminUsersSetPassword;
+      for (final (name, spec, handler, params)
+          in <
+            (
+              String,
+              ConduitMethodSpec<Object?, Object?>,
+              Object? Function(Object?),
+              Map<String, Object?>,
+            )
+          >[
             (
               'refused',
+              regenerate,
               (_) => throw const RpcError(
                 code: ConduitErrorCodes.twoStepInvalidCode,
               ),
@@ -65,23 +76,34 @@ void main() {
             ),
             (
               'unexpected',
+              regenerate,
               (_) => throw StateError('Synthetic failure'),
               {'accountId': 'a', 'code': secret},
             ),
             // Params that do not decode: refused before the handler runs.
             (
               'invalid',
+              regenerate,
               (_) => null,
               {'accountId': 'a', 'code': secret, 'recovery': 'x'},
+            ),
+            (
+              'password refused',
+              setPassword,
+              (_) =>
+                  throw const RpcError(code: ConduitErrorCodes.sessionExpired),
+              {'accountId': 'a', 'userId': 'u-nell', 'password': secret},
+            ),
+            (
+              'password invalid',
+              setPassword,
+              (_) => null,
+              {'password': secret},
             ),
           ]) {
         final pipe = StreamChannelController<String>(sync: true);
         final server = json_rpc.Peer(pipe.local);
-        registerSpecMethod(
-          server,
-          ConduitMethodSpecs.profileTwoStepRegenerate,
-          (p) => handler(p) as OkResult,
-        );
+        registerSpecMethod(server, spec, handler);
         unawaited(server.listen());
         addTearDown(server.close);
         final answer = pipe.foreign.stream.first;
@@ -89,7 +111,7 @@ void main() {
           jsonEncode(<String, Object?>{
             'jsonrpc': '2.0',
             'id': 1,
-            'method': ConduitMethodSpecs.profileTwoStepRegenerate.name,
+            'method': spec.name,
             'params': params,
           }),
         );
