@@ -988,6 +988,11 @@ class RpcSession {
       ConduitMethodSpecs.foldersDelete,
       (r) => _requireChats().deleteFolder(r.folderId),
     );
+    _on(ConduitMethodSpecs.foldersMove, (r) => _requireChats().moveFolder(r));
+    _on(
+      ConduitMethodSpecs.foldersSetExpanded,
+      (r) => _requireChats().setFolderExpanded(r),
+    );
     _on(
       ConduitMethodSpecs.foldersGet,
       (r) => _need(_folderSettings).get(r.folderId),
