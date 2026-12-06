@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.111.0";
+pub const PROTOCOL_VERSION: &str = "1.112.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -4971,7 +4971,8 @@ pub struct FolderSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_id: Option<String>,
     /// Whether the account last left it open, which is where a new window
-    /// should start.
+    /// should start. `folders.setExpanded` changes it; on a phone it is what
+    /// the phone's sidebar shows now.
     #[serde(default)]
     pub expanded: bool,
     /// Owned by another user and shared with this account (issue #710). Its
@@ -5848,6 +5849,24 @@ pub struct FolderCreated {
 pub struct RenameFolder {
     pub id: String,
     pub name: String,
+}
+
+/// Params for `folders.move`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveFolder {
+    pub id: String,
+    /// Another of the account's own folders, or null for the top level.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
+}
+
+/// Params for `folders.setExpanded`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetFolderExpanded {
+    pub id: String,
+    pub expanded: bool,
 }
 
 /// Params for `chats.setSystemPrompt`.
@@ -19415,6 +19434,33 @@ pub mod methods {
         type Result = super::ChatList;
     }
 
+    /// Moves a folder the account owns into another of its own folders, or to
+    /// the top level. Never into the folder itself or one of its subfolders.
+    ///
+    /// `folders.move`: MoveFolder -> ChatList.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct FoldersMove;
+
+    impl RpcMethod for FoldersMove {
+        const NAME: &'static str = "folders.move";
+        type Params = super::MoveFolder;
+        type Result = super::ChatList;
+    }
+
+    /// Opens or closes a folder in the sidebar, and keeps that on the server
+    /// for the account's next launch and its other clients. A folder shared
+    /// with the account keeps it on this device only.
+    ///
+    /// `folders.setExpanded`: SetFolderExpanded -> ChatList.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct FoldersSetExpanded;
+
+    impl RpcMethod for FoldersSetExpanded {
+        const NAME: &'static str = "folders.setExpanded";
+        type Params = super::SetFolderExpanded;
+        type Result = super::ChatList;
+    }
+
     /// A folder's settings: name, icon, system prompt, default models and
     /// project knowledge, read from the server as its page shows them.
     ///
@@ -24332,6 +24378,16 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("ChatList"),
     },
     MethodSpec {
+        name: "folders.move",
+        params: Some("MoveFolder"),
+        result: Some("ChatList"),
+    },
+    MethodSpec {
+        name: "folders.setExpanded",
+        params: Some("SetFolderExpanded"),
+        result: Some("ChatList"),
+    },
+    MethodSpec {
         name: "folders.get",
         params: Some("FolderRef"),
         result: Some("FolderSettings"),
@@ -27541,6 +27597,7 @@ pub mod conformance {
         "ModelSection",
         "ModelSummary",
         "MoveChat",
+        "MoveFolder",
         "NetworkReport",
         "NoteAi",
         "NoteAttach",
@@ -27650,6 +27707,7 @@ pub mod conformance {
         "ServersChanged",
         "SetChatFlag",
         "SetFastTier",
+        "SetFolderExpanded",
         "SetModelControl",
         "SetModelPinned",
         "SetReasoningEffort",
@@ -28311,6 +28369,7 @@ pub mod conformance {
             "ModelSection" => roundtrip::<super::ModelSection>(json),
             "ModelSummary" => roundtrip::<super::ModelSummary>(json),
             "MoveChat" => roundtrip::<super::MoveChat>(json),
+            "MoveFolder" => roundtrip::<super::MoveFolder>(json),
             "NetworkReport" => roundtrip::<super::NetworkReport>(json),
             "NoteAi" => roundtrip::<super::NoteAi>(json),
             "NoteAttach" => roundtrip::<super::NoteAttach>(json),
@@ -28422,6 +28481,7 @@ pub mod conformance {
             "ServersChanged" => roundtrip::<super::ServersChanged>(json),
             "SetChatFlag" => roundtrip::<super::SetChatFlag>(json),
             "SetFastTier" => roundtrip::<super::SetFastTier>(json),
+            "SetFolderExpanded" => roundtrip::<super::SetFolderExpanded>(json),
             "SetModelControl" => roundtrip::<super::SetModelControl>(json),
             "SetModelPinned" => roundtrip::<super::SetModelPinned>(json),
             "SetReasoningEffort" => roundtrip::<super::SetReasoningEffort>(json),

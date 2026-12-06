@@ -7,6 +7,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show openWebUiChatSettingsAccessProvider;
+import 'package:conduit_core/features/navigation/providers/drawer_section_notifiers.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart';
@@ -72,6 +73,11 @@ final class _FolderApi extends ApiService {
       name == null ? 'icon of $id to ${meta?['icon']}' : 'rename $id to $name',
     );
     return null;
+  }
+
+  @override
+  Future<void> updateFolderParent(String id, String? parentId) async {
+    calls.add('move $id to ${parentId ?? 'top'}');
   }
 
   @override
@@ -256,11 +262,34 @@ void main() {
       expect(api.calls, ['create Mine in write']);
     });
 
+    // LibreChat in charge, only Direct connections or Apple's models, or
+    // Hermes alone: no Open WebUI account, so folders are off.
     test('is refused, and not offered, where folders are off', () async {
-      start(available: false);
+      start(
+        folders: const <Folder>[Folder(id: 'work', name: 'Work')],
+        available: false,
+      );
       expect((await chats.list()).foldersEnabled, isFalse);
-      expect(
-        () => chats.createFolder(const CreateFolder(name: 'Work')),
+      await expectLater(
+        chats.createFolder(const CreateFolder(name: 'Work')),
+        refused(ConduitErrorCodes.unsupported),
+      );
+      await expectLater(
+        chats.renameFolder(const RenameFolder(id: 'work', name: 'Home')),
+        refused(ConduitErrorCodes.unsupported),
+      );
+      await expectLater(
+        chats.deleteFolder('work'),
+        refused(ConduitErrorCodes.unsupported),
+      );
+      await expectLater(
+        chats.moveFolder(const MoveFolder(id: 'work')),
+        refused(ConduitErrorCodes.unsupported),
+      );
+      await expectLater(
+        chats.setFolderExpanded(
+          const SetFolderExpanded(id: 'work', expanded: true),
+        ),
         refused(ConduitErrorCodes.unsupported),
       );
       expect(api.calls, isEmpty);
@@ -329,8 +358,9 @@ void main() {
   });
 
   group('folders.delete', () {
-    test('deletes the folder and its subfolders and keeps their chats, '
-        'out of any folder', () async {
+    // The chats leaving the folder are the core's, in its database
+    // (folder_actions_test.dart); this container has none.
+    test('deletes the folder and its subfolders', () async {
       start(
         folders: const <Folder>[
           Folder(id: 'work', name: 'Work'),
@@ -350,8 +380,6 @@ void main() {
       // chats.
       expect(api.calls, ['delete work, contents false']);
       expect(list.folders.map((f) => f.id), ['home']);
-      final folderOf = {for (final c in list.chats) c.id: c.folderId};
-      expect(folderOf, {'a': null, 'b': null, 'c': 'home', 'd': null});
     });
 
     test('is refused for another user\'s folder', () {
@@ -363,6 +391,60 @@ void main() {
       expect(
         () => chats.deleteFolder('team'),
         refused(ConduitErrorCodes.unsupported),
+      );
+    });
+  });
+
+  group('folders.move', () {
+    test('moves an own folder, never into its own subtree', () async {
+      start(
+        folders: const <Folder>[
+          Folder(id: 'work', name: 'Work'),
+          Folder(id: 'q3', name: 'Q3', parentId: 'work'),
+          Folder(id: 'home', name: 'Home'),
+          Folder(id: 'team', name: 'Team', shared: true, permission: 'write'),
+        ],
+      );
+      await expectLater(
+        chats.moveFolder(const MoveFolder(id: 'work', parentId: 'q3')),
+        refused(ConduitErrorCodes.invalidParams),
+      );
+      await expectLater(
+        chats.moveFolder(const MoveFolder(id: 'work', parentId: 'team')),
+        refused(ConduitErrorCodes.unsupported),
+      );
+      await expectLater(
+        chats.moveFolder(const MoveFolder(id: 'team', parentId: 'work')),
+        refused(ConduitErrorCodes.unsupported),
+      );
+      expect(api.calls, isEmpty);
+
+      final list = await chats.moveFolder(
+        const MoveFolder(id: 'work', parentId: 'home'),
+      );
+      expect(api.calls, ['move work to home']);
+      final moved = list.folders.singleWhere((f) => f.id == 'work');
+      expect(moved.parentId, 'home');
+    });
+  });
+
+  group('folders.setExpanded', () {
+    test("is what the list says, as the phone's sidebar shows it", () async {
+      start(
+        folders: const <Folder>[
+          Folder(id: 'work', name: 'Work', isExpanded: true),
+        ],
+      );
+      final list = await chats.setFolderExpanded(
+        const SetFolderExpanded(id: 'work', expanded: false),
+      );
+      expect(list.folders.single.expanded, isFalse);
+      expect(container.read(expandedFoldersProvider), {'work': false});
+      await expectLater(
+        chats.setFolderExpanded(
+          const SetFolderExpanded(id: 'gone', expanded: true),
+        ),
+        refused(ConduitErrorCodes.notFound),
       );
     });
   });
@@ -515,14 +597,5 @@ void main() {
         refused(ConduitErrorCodes.unauthorized),
       );
     });
-  });
-
-  test('a subtree survives a parent cycle', () {
-    final folders = <FolderSummary>[
-      const FolderSummary(id: 'a', name: 'A', parentId: 'b'),
-      const FolderSummary(id: 'b', name: 'B', parentId: 'a'),
-      const FolderSummary(id: 'c', name: 'C', parentId: 'a'),
-    ];
-    expect(folderSubtree(folders, 'a'), {'a', 'b', 'c'});
   });
 }

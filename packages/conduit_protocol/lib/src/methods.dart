@@ -260,6 +260,15 @@ abstract final class ConduitMethods {
   /// engine's own folder delete leaves them.
   static const String foldersDelete = 'folders.delete';
 
+  /// Moves a folder the account owns into another of its own folders, or to
+  /// the top level. Never into the folder itself or one of its subfolders.
+  static const String foldersMove = 'folders.move';
+
+  /// Opens or closes a folder in the sidebar, and keeps that on the server
+  /// for the account's next launch and its other clients. A folder shared
+  /// with the account keeps it on this device only.
+  static const String foldersSetExpanded = 'folders.setExpanded';
+
   /// A folder's settings: name, icon, system prompt, default models and
   /// project knowledge, read from the server as its page shows them.
   static const String foldersGet = 'folders.get';
