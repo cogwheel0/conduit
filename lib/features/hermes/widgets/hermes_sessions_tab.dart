@@ -77,6 +77,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
         SliverToBoxAdapter(
           child: SizedBox(height: sidebarTabContentTopPadding(context)),
         ),
+        ...sidebarHistoryHeaderSlivers(context),
         ..._botSlivers(context, ref.watch(hermesBotsProvider).asData?.value),
         const HermesRoomsSection(),
         if (showJobs) const SliverToBoxAdapter(child: _ScheduledAgentsTile()),

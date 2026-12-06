@@ -187,6 +187,9 @@ Future<bool> dispatchHermesTurn({
   /// Hermes took the turn: its prompt is the session's from now on, even if
   /// the turn is stopped.
   void Function()? onTurnAccepted,
+
+  /// Hermes named the row it stored the turn's prompt in.
+  void Function(int rowId)? onPromptStored,
   required void Function(String content) appendContent,
   void Function(String content)? replaceContent,
   required void Function(ChatStatusUpdate update) appendStatus,
@@ -370,6 +373,8 @@ Future<bool> dispatchHermesTurn({
           finalOutput = text;
         case HermesComposerPrefill(:final text):
           prefillComposer?.call(text);
+        case HermesPromptStored(:final rowId):
+          onPromptStored?.call(rowId);
         case HermesResponseCreated(:final responseId):
           final announcedId = _validatedHermesOpaqueIdentifier(
             responseId,
@@ -2172,6 +2177,9 @@ void _handleEvent(
       break;
 
     case HermesComposerPrefill():
+      break;
+
+    case HermesPromptStored():
       break;
 
     case HermesLifecycle():

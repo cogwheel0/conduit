@@ -1,5 +1,6 @@
 import Flutter
 import Foundation
+import UIKit
 
 private let platformEnvironmentChannelName = "app.cogwheel.conduit/platform_environment"
 
@@ -22,6 +23,17 @@ final class PlatformEnvironmentBridge: ConduitBridge {
         result(ProcessInfo.processInfo.isiOSAppOnMac)
       case "displayCornerRadius":
         result(Self.displayCornerRadii[Self.modelIdentifier])
+      #if CONDUIT_NATIVE_SCREENS
+        // Native screens are offered on an iPhone only
+        // (lib/platform/native_screens.dart).
+        case "userInterfaceIdiom":
+          switch UIDevice.current.userInterfaceIdiom {
+          case .phone: result("phone")
+          case .pad: result("pad")
+          case .mac: result("mac")
+          default: result("other")
+          }
+      #endif
       default:
         result(FlutterMethodNotImplemented)
       }

@@ -296,7 +296,20 @@ Future<void> durableSend(
 
   /// The caller has run [prepareChatTurnBackend] for this turn already.
   bool backendPrepared = false,
+
+  /// The Hermes connection [attachmentStates] were held for, by a host that
+  /// holds files itself ([hermesConnectionIdentity]): the turn is refused on
+  /// any other.
+  String? filesHermesConnection,
+
+  /// A new message, which Open WebUI 0.13.5 may hold under a reply still
+  /// running when asked. False for an edit sent again.
+  bool mayBeHeld = true,
 }) async {
+  // The files' states the Hermes check reads are the ones the send takes.
+  final sentStates =
+      attachmentStates ??
+      ref.read(attachedFilesProvider) as List<FileUploadState>;
   Future<void> inlineSend() {
     if (onAdmissionCommitted != null) {
       throw const ChatAdmissionNotDurableException();
@@ -311,19 +324,26 @@ Future<void> durableSend(
       onAssistantPlaceholderCreated,
       voice,
       onTurnStarted,
-      attachmentStates,
+      sentStates,
       true,
+      filesHermesConnection,
     );
   }
 
   final voiceReply = voice?.reply;
 
   final activeAtSendStart = ref.read(activeConversationProvider);
+  _refuseHermesFilesOutsideHermesChats(
+    ref,
+    chat: activeAtSendStart as Conversation?,
+    attachments: attachments,
+    states: sentStates,
+  );
   final sendMutationOwner = captureChatMutationOwner(ref, activeAtSendStart);
   // Named with the owner, before the first await: the account whose defaults
   // this turn may recall is the one that sent it, not whoever is signed in once
   // attachment preparation returns.
-  final settingsOwnerKey = _openWebUiSettingsOwnerKey(
+  final settingsOwnerKey = openWebUiSettingsOwnerKey(
     ref,
     sendMutationOwner.openWebUiApi,
   );
@@ -507,7 +527,7 @@ Future<void> durableSend(
       attachmentList,
       sourceApi: sendMutationOwner.openWebUiApi,
       sourceAuthSnapshot: sendMutationOwner.openWebUiAuthSnapshot,
-      attachmentStates: attachmentStates,
+      attachmentStates: sentStates,
       requireSourceContext: () =>
           _requireChatMutationOpenWebUiAuthSession(ref, sendMutationOwner),
     );
@@ -546,6 +566,7 @@ Future<void> durableSend(
     RequestCompletionPayload completionFor(
       Map<String, dynamic> chatParams, {
       required String? legacyChatSystem,
+      bool queue = false,
     }) => RequestCompletionPayload(
       assistantMessageId: assistantMessageId,
       model: selectedModel.id,
@@ -563,6 +584,7 @@ Future<void> durableSend(
         legacyChatSystem: legacyChatSystem,
       ),
       stopped: admissionApi?.sendStopped(assistantMessageId) ?? false,
+      queue: queue,
     );
 
     var activeConversation = activeAtSendStart;
@@ -703,6 +725,12 @@ Future<void> durableSend(
               : completionFor(
                   storedChatParams,
                   legacyChatSystem: activeConversation!.systemPrompt,
+                  // A reply may be running here, which Open WebUI 0.13.5
+                  // holds a message under only when asked.
+                  queue:
+                      mayBeHeld &&
+                      parentId != null &&
+                      (admissionApi?.queuesHeldMessages ?? false),
                 ),
         );
       });
@@ -1151,4 +1179,24 @@ String _deriveHermesSessionTitle(String input, Iterable<ChatMessage> messages) {
   final trimmed = source.trim().replaceAll(RegExp(r'\s+'), ' ');
   if (trimmed.isEmpty) return 'New Hermes chat';
   return trimmed.length <= 60 ? trimmed : '${trimmed.substring(0, 60)}…';
+}
+
+/// Refuses a send whose files would go from a Hermes model into a chat its
+/// server keeps ([ensureHermesFilesStayInHermesChats]), before anything of
+/// them is read, stored or sent. [states] are the files the send takes,
+/// whichever store held them.
+void _refuseHermesFilesOutsideHermesChats(
+  dynamic ref, {
+  required Conversation? chat,
+  required List<String>? attachments,
+  required List<FileUploadState> states,
+  bool comparison = false,
+}) {
+  final model = ref.read(selectedModelProvider) as Model?;
+  ensureHermesFilesStayInHermesChats(
+    toHermes: !comparison && model != null && isHermesModel(model),
+    chatId: chat?.id,
+    attachmentIds: attachments,
+    states: states,
+  );
 }

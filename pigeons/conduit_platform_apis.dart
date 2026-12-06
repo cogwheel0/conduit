@@ -1314,6 +1314,79 @@ abstract class NativeImageViewerHostApi {
   void present(PlatformImageViewerRequest request);
 }
 
+/// A native screen Flutter can open: one value per screen moved to native.
+enum PlatformNativeScreen {
+  /// Debug builds only: proves the way in and out.
+  placeholder,
+
+  /// The sidebar's archived chats, as a screen of their own.
+  archivedChats,
+}
+
+/// How a native screen ended.
+enum PlatformNativeScreenExit {
+  /// Not shown: this build or platform has no such screen, or another native
+  /// screen is up.
+  unavailable,
+
+  /// The person went back.
+  closed,
+
+  /// The person picked a chat for Flutter to open, named by `chatId`.
+  openChat,
+
+  /// The person asked to share the chat named by `chatId`: Flutter shows its
+  /// share sheet for it.
+  shareChat,
+}
+
+class PlatformNativeScreenRequest {
+  PlatformNativeScreenRequest({required this.screen});
+
+  PlatformNativeScreen screen;
+}
+
+class PlatformNativeScreenResult {
+  PlatformNativeScreenResult({required this.exit, this.chatId});
+
+  PlatformNativeScreenExit exit;
+
+  /// The chat to open, for [PlatformNativeScreenExit.openChat], or to share,
+  /// for [PlatformNativeScreenExit.shareChat]: an id as the protocol's
+  /// `chats.list` gives it.
+  String? chatId;
+}
+
+/// Native screens over the Flutter view. iOS debug builds show them; release
+/// builds and Android answer [PlatformNativeScreenExit.unavailable].
+@HostApi()
+abstract class NativeScreenHostApi {
+  /// Completes once the screen has gone, saying how, so Flutter acts after
+  /// it is off screen.
+  @async
+  PlatformNativeScreenResult present(PlatformNativeScreenRequest request);
+
+  /// Takes the screen shown away at once, if there is one: Flutter has gone
+  /// somewhere else underneath. Its `present` then completes as closed.
+  void dismiss();
+}
+
+/// The activation of the window a native screen covers, as iOS reports it.
+enum PlatformSceneActivation {
+  foregroundActive,
+  foregroundInactive,
+  background,
+}
+
+/// What iOS says while a native screen covers Flutter's view. Flutter's own
+/// lifecycle then follows its view, which is out of the window, so it neither
+/// says the app is in front nor hears it leave.
+@FlutterApi()
+abstract class NativeScreenFlutterApi {
+  /// The window's activation changed while a native screen covers it.
+  void sceneActivationChanged(PlatformSceneActivation activation);
+}
+
 /// Android only. Writes images to the shared Pictures collection.
 @HostApi()
 abstract class ImageGalleryHostApi {

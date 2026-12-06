@@ -1,10 +1,11 @@
 //! The rebindable shortcuts: the table, its matching rules, the stored form
 //! of a chord, and conflict detection, plus the bridge to GPUI key bindings.
 //!
-//! The table has 15 bindings; a 16th, `toggleSidePane`, waits for the
-//! right-hand pane, which is post-v1. Only [`ShortcutAction::is_live`] ones
-//! are bound to GPUI actions today; the rest keep their chords (rebindable
-//! and conflict-checked) until a view binds them.
+//! The table has 16 bindings. Only [`ShortcutAction::is_live`] ones are
+//! bound to GPUI actions; the rest keep their chords (rebindable and
+//! conflict-checked) until a view binds them. `toggleSidePane` (⌥⌘0, the
+//! Mac's inspector key) is the Mac's alone: the side pane is not offered on
+//! Windows or Linux yet, so their tables leave it out.
 //!
 //! Off the Mac ([`KeyOs`]) the primary modifier is Ctrl, no chord uses the
 //! Windows or Super key, and none uses Ctrl+Alt, which Windows (and X
@@ -76,10 +77,12 @@ pub enum ShortcutAction {
     ReadAloud,
     /// Chat › Start Voice Call in the open chat, or End Voice Call.
     VoiceCall,
+    /// View › Show or Hide Side Pane (the Mac only).
+    ToggleSidePane,
 }
 
 impl ShortcutAction {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::NewChat,
         Self::OpenPalette,
         Self::FocusComposer,
@@ -95,6 +98,7 @@ impl ShortcutAction {
         Self::ToggleSidebar,
         Self::ReadAloud,
         Self::VoiceCall,
+        Self::ToggleSidePane,
     ];
 
     /// The stored name (`ShortcutAction.name` in Dart).
@@ -115,7 +119,13 @@ impl ShortcutAction {
             Self::ToggleSidebar => "toggleSidebar",
             Self::ReadAloud => "readAloud",
             Self::VoiceCall => "voiceCall",
+            Self::ToggleSidePane => "toggleSidePane",
         }
+    }
+
+    /// Whether `os`'s table has it: the side pane is the Mac's only.
+    pub fn offered_on(self, os: KeyOs) -> bool {
+        self != Self::ToggleSidePane || os.is_mac()
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -127,6 +137,9 @@ impl ShortcutAction {
     ///
     /// Every one is now (dictation came with voice input).
     pub fn is_live(self) -> bool {
+        if self == Self::ToggleSidePane {
+            return self.offered_on(KeyOs::CURRENT);
+        }
         matches!(
             self,
             Self::NewChat
@@ -231,6 +244,7 @@ pub fn default_shortcuts() -> Vec<Shortcut> {
 pub fn default_shortcuts_on(os: KeyOs) -> Vec<Shortcut> {
     use ShortcutAction as A;
     let mut table = mac_default_shortcuts();
+    table.retain(|s| s.action.offered_on(os));
     if !os.is_mac() {
         let k = KeyStroke::new;
         for s in &mut table {
@@ -275,6 +289,8 @@ fn mac_default_shortcuts() -> Vec<Shortcut> {
         s(A::ReadAloud, KeyStroke::new("r").primary().alt()),
         // ⌥ as Read Aloud has: the voice's commands.
         s(A::VoiceCall, KeyStroke::new("v").primary().alt()),
+        // ⌥⌘0: the Mac's Show or Hide Inspector (Xcode, Keynote).
+        s(A::ToggleSidePane, KeyStroke::new("0").primary().alt()),
     ]
 }
 
@@ -316,6 +332,12 @@ pub fn describe(stroke: &KeyStroke, mac: bool) -> String {
     }
     parts.push(describe_key(&stroke.key, mac));
     parts.join("+")
+}
+
+/// `stroke` as this OS writes it beside a control (`⌘S` on the Mac,
+/// `Ctrl+S` elsewhere).
+pub fn shown(stroke: &KeyStroke) -> String {
+    describe(stroke, KeyOs::CURRENT.is_mac())
 }
 
 fn describe_key(key: &str, mac: bool) -> String {
@@ -459,6 +481,25 @@ pub fn apply_overrides_on(overrides: &BTreeMap<String, String>, os: KeyOs) -> Ve
                 }
             } else {
                 defaults[i].clone()
+            };
+        }
+    }
+    // A chord the user gave a command stays theirs: a command still on its
+    // default with that same chord (a newer default, such as the side
+    // pane's ⌥⌘0, in a profile that already used it) gets none.
+    let chosen: Vec<bool> = table
+        .iter()
+        .zip(&defaults)
+        .map(|(s, d)| s.stroke != d.stroke)
+        .collect();
+    for i in 0..table.len() {
+        let taken =
+            (0..table.len()).any(|j| j != i && chosen[j] && table[j].stroke == table[i].stroke);
+        if !chosen[i] && taken {
+            table[i] = Shortcut {
+                stroke: KeyStroke::new(""),
+                while_typing: false,
+                ..defaults[i].clone()
             };
         }
     }
@@ -861,6 +902,15 @@ pub enum KeyGroup {
 /// Every shortcut the app has, grouped: the rebindable ones the app can
 /// carry out, the fixed ones it lists, and Quick Ask's.
 pub fn keyboard_groups() -> Vec<(KeyGroup, Vec<KeyRow>)> {
+    let mut groups = all_keyboard_groups();
+    // What this OS's table leaves out (the side pane off the Mac).
+    for (_, rows) in &mut groups {
+        rows.retain(|r| !matches!(r, KeyRow::Rebindable(a) if !a.offered_on(KeyOs::CURRENT)));
+    }
+    groups
+}
+
+fn all_keyboard_groups() -> Vec<(KeyGroup, Vec<KeyRow>)> {
     use FixedCommand as F;
     use KeyRow::{Fixed, QuickAsk, Rebindable as R};
     use ShortcutAction as A;
@@ -904,6 +954,7 @@ pub fn keyboard_groups() -> Vec<(KeyGroup, Vec<KeyRow>)> {
                 Fixed(F::FindNext),
                 Fixed(F::FindPrevious),
                 R(A::ToggleSidebar),
+                R(A::ToggleSidePane),
                 Fixed(F::ActualSize),
                 Fixed(F::ZoomIn),
                 Fixed(F::ZoomOut),
@@ -1119,6 +1170,17 @@ impl Held {
     }
 }
 
+/// Generate Message Pair in the message box: ⇧⌘↩ on the Mac, as Open
+/// WebUI's. None off it, where Ctrl+Shift+Enter is Allow; the + menu offers
+/// it there.
+pub fn message_pair_held(h: Held) -> bool {
+    message_pair_held_on(h, KeyOs::CURRENT)
+}
+
+fn message_pair_held_on(h: Held, os: KeyOs) -> bool {
+    os.is_mac() && h.primary && h.shift && !h.ctrl && !h.alt
+}
+
 /// What `m` holds, on this build's platform.
 pub fn held(m: &gpui_kit::Modifiers) -> Held {
     held_on(m, KeyOs::CURRENT)
@@ -1296,6 +1358,21 @@ mod tests {
     use ShortcutAction as A;
 
     #[test]
+    fn message_pair_is_shift_cmd_return_on_the_mac_only() {
+        let held = |primary, shift| Held {
+            primary,
+            ctrl: false,
+            alt: false,
+            shift,
+        };
+        assert!(message_pair_held_on(held(true, true), KeyOs::Mac));
+        assert!(!message_pair_held_on(held(true, false), KeyOs::Mac));
+        // Ctrl+Shift+Enter is Allow there.
+        assert!(!message_pair_held_on(held(true, true), KeyOs::Windows));
+        assert!(!message_pair_held_on(held(true, true), KeyOs::Linux));
+    }
+
+    #[test]
     fn matches_a_chord_exactly() {
         let t = default_shortcuts();
         assert_eq!(
@@ -1335,10 +1412,29 @@ mod tests {
         assert_eq!(resolve(&bare, &KeyStroke::new("n"), true), None);
     }
 
+    /// A Mac profile that gave ⌥⌘0 to a command before the side pane
+    /// had it keeps it there; the side pane gets no chord, never a second
+    /// command on that key.
+    #[test]
+    fn a_saved_chord_wins_over_a_newer_default() {
+        let overrides = BTreeMap::from([("newChat".to_string(), "mod+alt+0".to_string())]);
+        let t = apply_overrides_on(&overrides, KeyOs::Mac);
+        let on = |stroke: &KeyStroke| t.iter().filter(|s| &s.stroke == stroke).count();
+        let chord = KeyStroke::new("0").primary().alt();
+        assert_eq!(on(&chord), 1);
+        assert_eq!(resolve(&t, &chord, true), Some(A::NewChat));
+        let pane = t.iter().find(|s| s.action == A::ToggleSidePane).unwrap();
+        assert!(!pane.while_typing, "left bound: {pane:?}");
+        // Without that, the side pane has its default.
+        let t = apply_overrides_on(&BTreeMap::new(), KeyOs::Mac);
+        assert_eq!(resolve(&t, &chord, true), Some(A::ToggleSidePane));
+    }
+
     #[test]
     fn every_default_is_reachable_and_unique() {
         let t = default_shortcuts();
-        assert_eq!(t.len(), 15);
+        // The side pane's is the Mac's alone.
+        assert_eq!(t.len(), if KeyOs::CURRENT.is_mac() { 16 } else { 15 });
         let mut seen = std::collections::HashSet::new();
         for s in &t {
             assert!(
@@ -1350,7 +1446,11 @@ mod tests {
         }
         // Every action has exactly one row.
         let actions: std::collections::HashSet<_> = t.iter().map(|s| s.action).collect();
-        assert_eq!(actions.len(), ShortcutAction::ALL.len());
+        let offered = ShortcutAction::ALL
+            .into_iter()
+            .filter(|a| a.offered_on(KeyOs::CURRENT))
+            .count();
+        assert_eq!(actions.len(), offered);
     }
 
     #[test]
@@ -1560,8 +1660,12 @@ mod tests {
                 A::Dictate,
                 A::ToggleSidebar,
                 A::ReadAloud,
-                A::VoiceCall
+                A::VoiceCall,
+                A::ToggleSidePane,
             ]
+            .into_iter()
+            .filter(|a| a.offered_on(KeyOs::CURRENT))
+            .collect::<Vec<_>>()
         );
         for a in ShortcutAction::ALL {
             assert_eq!(ShortcutAction::from_name(a.name()), Some(a));
@@ -1594,11 +1698,11 @@ mod tests {
             let n = rows.iter().filter(|r| **r == KeyRow::Area(key)).count();
             assert_eq!(n, 1, "{key:?}");
         }
-        // 15 rebindable, 20 fixed (⌘1…⌘8 as one row), Quick Ask, 16 in
-        // Notes, Workspace's Save, 6 in the terminal (its PDF window's Save
-        // among them), 5 in Calendar, 2 in Scheduled Tasks, a room's Send
-        // and a scheduled agent's Save.
-        assert_eq!(rows.len(), 69);
+        // 15 rebindable (16 on the Mac, with the side pane's), 20 fixed
+        // (⌘1…⌘8 as one row), Quick Ask, 16 in Notes, Workspace's Save, 6
+        // in the terminal (its PDF window's Save among them), 5 in Calendar,
+        // 2 in Scheduled Tasks, a room's Send and a scheduled agent's Save.
+        assert_eq!(rows.len(), if KeyOs::CURRENT.is_mac() { 70 } else { 69 });
         // One area's keys share no chord among themselves (areas may: only
         // the one in front takes its keys); where one is a fixed command's
         // too (⌘I Chat Settings), Notes takes it only in its own contexts.

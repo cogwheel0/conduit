@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -18,6 +19,7 @@ import '../../features/chat/services/file_attachment_service.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
@@ -1305,8 +1307,12 @@ class MediaUploadController {
       throw const NativeShareDurableOwnershipUnavailable();
     }
     if (selectedModel != null && isHermesModel(selectedModel)) {
+      // An Open WebUI (or any other server's) chat is pushed with its
+      // messages' files: refused before anything of the file is read.
+      _throwIfHermesFilesRefusedHere();
       await _localAttachmentPreparationLock.synchronized(() async {
         _throwIfOperationNotActive(filePath, inflight);
+        _throwIfHermesFilesRefusedHere();
         // A local attachment must never fall through to a different backend
         // after a model switch: it may contain private bytes intended only for
         // the selected Hermes connection.
@@ -2224,13 +2230,14 @@ class MediaUploadController {
         ...record,
         'file_id': serverId,
       });
-      _updatePreparedHermesState(
+      _updatePreparedState(
         filePath: filePath,
         fileName: uploadName,
         fileSize: bytes.length,
         fileId: serverId,
         isImage: isImage,
         inflight: inflight,
+        forHermes: false,
       );
     } finally {
       if (convertedPath != null) {
@@ -2273,27 +2280,36 @@ class MediaUploadController {
           if (attachment.isImage != true) attachment.file.path,
         filePath,
       };
-      if (documentPaths.length > kHermesMaxLocalDocuments) {
-        throw const HermesChatInputException(
-          'Hermes supports up to 4 local documents per message.',
+      if (documentPaths.length >
+          (desktop ? kHermesMaxLocalDocuments : kHermesApiServerMaxDocuments)) {
+        throw HermesChatInputException(
+          desktop
+              ? kHermesTooManyFilesMessage
+              : kHermesApiServerTooManyFilesMessage,
         );
       }
       final file = File(filePath);
       final stat = await file.stat();
       _throwIfOperationNotActive(filePath, inflight);
-      if (stat.size > kHermesMaxLocalDocumentBytes) {
-        throw const HermesChatInputException(
-          'This document exceeds the Hermes local-document size limit.',
+      if (stat.size >
+          (desktop
+              ? kHermesMaxLocalDocumentBytes
+              : kHermesApiServerMaxDocumentBytes)) {
+        throw HermesChatInputException(
+          desktop
+              ? kHermesFilesTooLargeMessage
+              : 'This document exceeds the Hermes local-document size limit.',
         );
       }
       final opaqueId = _localDocumentOpaqueId(file, stat);
-      _updatePreparedHermesState(
+      _updatePreparedState(
         filePath: filePath,
         fileName: fileName,
         fileSize: stat.size,
         fileId: '$kHermesLocalDocumentIdPrefix$opaqueId',
         isImage: false,
         inflight: inflight,
+        forHermes: true,
       );
       return;
     }
@@ -2305,15 +2321,32 @@ class MediaUploadController {
       );
     }
 
+    // A Desktop Gateway takes Hermes Desktop's limits, each image on its
+    // own; the API server a budget its request body can carry.
+    final desktop =
+        _ref.read(hermesConfigProvider).mode ==
+        HermesBackendMode.desktopGateway;
+    final maxImages = desktop
+        ? kHermesMaxInlineImages
+        : kHermesApiServerMaxImages;
+    final maxTotal = desktop
+        ? kHermesMaxDecodedImageBytes
+        : kHermesApiServerMaxImageBytes;
+    final maxEach = desktop ? kHermesMaxAttachmentBytes : maxTotal;
+    final tooManyImages = desktop
+        ? kHermesTooManyImagesMessage
+        : kHermesApiServerTooManyImagesMessage;
+    final tooLarge = desktop
+        ? kHermesImageTooLargeMessage
+        : kHermesApiServerImagesTooLargeMessage;
+
     final imagesByPath = <String, FileUploadState>{
       for (final attachment in activeAttachments)
         if (attachment.isImage == true) attachment.file.path: attachment,
     };
     final imagePaths = <String>{...imagesByPath.keys, filePath};
-    if (imagePaths.length > kHermesMaxInlineImages) {
-      throw const HermesChatInputException(
-        'Hermes supports up to 4 images per message.',
-      );
+    if (imagePaths.length > maxImages) {
+      throw HermesChatInputException(tooManyImages);
     }
 
     var settledImageBytes = 0;
@@ -2331,8 +2364,7 @@ class MediaUploadController {
         bytes = preparedDataUrl != null
             ? decodedImageByteLength(
                 preparedDataUrl,
-                maxDecodedBytes:
-                    kHermesMaxDecodedImageBytes - settledImageBytes,
+                maxDecodedBytes: maxTotal - settledImageBytes,
               )
             : await File(path).length();
       } on DirectChatInputException catch (error) {
@@ -2346,24 +2378,21 @@ class MediaUploadController {
         continue;
       }
       settledImageBytes += bytes;
-      if (settledImageBytes > kHermesMaxDecodedImageBytes) {
-        throw const HermesChatInputException(
-          'Hermes images must be 6 MB or less in total.',
-        );
+      if (settledImageBytes > maxTotal) {
+        throw HermesChatInputException(tooLarge);
       }
     }
     final inline = await _inlineImageSource(
       filePath,
       fileName: fileName,
-      limit: kHermesMaxDecodedImageBytes,
+      limit: maxTotal,
+      perImage: maxEach,
       settledBytes: settledImageBytes,
       shrinkable: shrinkable,
       inflight: inflight,
     );
     if (inline == null) {
-      throw const HermesChatInputException(
-        'Hermes images must be 6 MB or less in total.',
-      );
+      throw HermesChatInputException(tooLarge);
     }
     final (path: source, otherBytes: otherImageBytes) = inline;
 
@@ -2385,17 +2414,16 @@ class MediaUploadController {
     try {
       decodedBytes = decodedImageByteLength(
         dataUrl,
-        maxDecodedBytes: kHermesMaxDecodedImageBytes - otherImageBytes,
+        maxDecodedBytes: math.min(maxEach, maxTotal - otherImageBytes),
+        tooLargeMessage: tooLarge,
       );
     } on DirectChatInputException catch (error) {
       throw HermesChatInputException(error.message);
     }
-    if (otherImageBytes + decodedBytes > kHermesMaxDecodedImageBytes) {
-      throw const HermesChatInputException(
-        'Hermes images must be 6 MB or less in total.',
-      );
+    if (otherImageBytes + decodedBytes > maxTotal) {
+      throw HermesChatInputException(tooLarge);
     }
-    _updatePreparedHermesState(
+    _updatePreparedState(
       filePath: filePath,
       fileName: fileName,
       fileSize: decodedBytes,
@@ -2403,35 +2431,47 @@ class MediaUploadController {
       isImage: true,
       base64DataUrl: dataUrl,
       inflight: inflight,
+      forHermes: true,
     );
     // Composer removal owns cleanup; a cancelled encoder must never delete a
     // newly re-staged image that happens to reuse the same pathname.
   }
 
-  void _updatePreparedHermesState({
+  void _throwIfHermesFilesRefusedHere() {
+    if (!hermesFilesAllowedInChat(_ref.read(activeConversationProvider)?.id)) {
+      throw const HermesFilesRefusedException(HermesFilesRefusal.notItsOwnChat);
+    }
+  }
+
+  /// A Hermes or LibreChat file made ready for the next message. Only one
+  /// prepared [forHermes] is marked as Hermes's: it goes to Hermes or
+  /// nowhere.
+  void _updatePreparedState({
     required String filePath,
     required String fileName,
     required int fileSize,
     required String fileId,
     required bool isImage,
     required _InflightUpload inflight,
+    required bool forHermes,
     String? base64DataUrl,
   }) {
     final existing = _ownedAttachment(filePath, inflight);
     if (existing == null) return;
+    final prepared = FileUploadState(
+      file: existing.file,
+      fileName: fileName,
+      fileSize: fileSize,
+      progress: 1,
+      status: FileUploadStatus.completed,
+      fileId: fileId,
+      isImage: isImage,
+      base64DataUrl: base64DataUrl,
+    );
     _updateAttachmentIfOwned(
       filePath,
       inflight,
-      FileUploadState(
-        file: existing.file,
-        fileName: fileName,
-        fileSize: fileSize,
-        progress: 1,
-        status: FileUploadStatus.completed,
-        fileId: fileId,
-        isImage: isImage,
-        base64DataUrl: base64DataUrl,
-      ),
+      forHermes ? markHermesFile(prepared) : prepared,
     );
   }
 
@@ -2478,14 +2518,16 @@ class MediaUploadController {
     required int settledBytes,
     required List<({String path, int bytes})> shrinkable,
     required _InflightUpload inflight,
+    int? perImage,
   }) async {
+    int room(int otherBytes) => math.min(limit - otherBytes, perImage ?? limit);
     final sourceBytes = await File(filePath).length();
     _throwIfOperationNotActive(filePath, inflight);
     var otherBytes = settledBytes;
     for (final other in shrinkable) {
       otherBytes += other.bytes;
     }
-    if (sourceBytes <= limit - otherBytes) {
+    if (sourceBytes <= room(otherBytes)) {
       return (path: filePath, otherBytes: otherBytes);
     }
     String? converted;
@@ -2496,7 +2538,7 @@ class MediaUploadController {
       if (converted != null) convertedBytes = await _fileBytes(converted);
     }
     if (shrinkable.isNotEmpty &&
-        (convertedBytes == null || convertedBytes > limit - otherBytes) &&
+        (convertedBytes == null || convertedBytes > room(otherBytes)) &&
         _isOperationActive(filePath, inflight)) {
       otherBytes = settledBytes;
       for (final other in shrinkable) {
@@ -2506,7 +2548,7 @@ class MediaUploadController {
     final useConversion =
         convertedBytes != null && convertedBytes < sourceBytes;
     final bytes = useConversion ? convertedBytes : sourceBytes;
-    if (bytes > limit - otherBytes || !_isOperationActive(filePath, inflight)) {
+    if (bytes > room(otherBytes) || !_isOperationActive(filePath, inflight)) {
       if (converted != null) await cleanupTerminalAttachmentFile(converted);
       _throwIfOperationNotActive(filePath, inflight);
       return null;

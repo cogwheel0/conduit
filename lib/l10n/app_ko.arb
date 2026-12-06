@@ -1059,6 +1059,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "folderMachineOnly": "이 폴더에서는 {machine}만 사용할 수 있습니다",
+  "@folderMachineOnly": {
+    "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "terminalConnectAction": "연결",
   "@terminalConnectAction": {
     "description": "Button label used to connect to a terminal session."
@@ -1223,7 +1233,7 @@
   "@sharedChatCopied": {
     "description": "Snackbar shown after copying a shared chat URL."
   },
-  "shareSystemSheet": "공유...",
+  "shareSystemSheet": "공유…",
   "@shareSystemSheet": {
     "description": "Button label to open the platform share sheet."
   },
@@ -5150,5 +5160,11 @@
   "loadSvgPreview": "SVG 미리보기 불러오기",
   "@loadSvgPreview": {
     "description": "Button that loads the preview of an SVG code block."
-  }
+  },
+  "hermesFilesOnlyInHermesChats": "Hermes는 자체 채팅에서만 파일을 받습니다.",
+  "hermesFilesOnlyForHermesModels": "Hermes용으로 추가한 파일은 Hermes에만 전송됩니다. Hermes 모델을 선택하거나 파일을 제거하세요.",
+  "labsTitle": "실험실",
+  "labsArchivedChats": "네이티브 보관된 채팅",
+  "labsFooter": "일부 화면의 네이티브 버전을 사용해 보세요. 변경되거나 없어질 수 있습니다. Hermes 세션에는 자체 보관됨 목록이 있습니다.",
+  "archivedChatsEmpty": "보관된 채팅이 없습니다"
 }

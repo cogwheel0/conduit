@@ -14,6 +14,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/utils/conversation_citations.dart';
 import 'package:conduit/features/chat/providers/assistant_response_builder_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show ChatModelPick, ChatModelPickNotifier, chatModelPickProvider;
@@ -47,7 +48,8 @@ import 'package:conduit/shared/widgets/markdown/streaming_markdown_widget.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart'
     show CNPopupMenuSubmenu;
-import 'package:flutter/foundation.dart' show SynchronousFuture;
+import 'package:flutter/foundation.dart'
+    show SynchronousFuture, ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -167,7 +169,25 @@ Widget _buildAssistantHarness(
   List<Override> overrides = const [],
   bool deletable = true,
   bool allowsRegenerate = true,
+  ConversationCitations? citations,
+  ValueListenable<ChatMessage>? updates,
 }) {
+  Widget assistant(ChatMessage message) => AssistantMessageWidget(
+    message: message,
+    isStreaming: isStreaming,
+    showFollowUps: showFollowUps,
+    showActionBar: showActionBar,
+    readOnly: readOnly,
+    resolveGroupedResponseText: resolveGroupedResponseText,
+    animateOnMount: false,
+    modelName: message.model,
+    onCopy: onCopy ?? () {},
+    onRegenerate: onRegenerate ?? () {},
+    allowsRegenerate: allowsRegenerate,
+    onDelete: deletable ? () {} : null,
+    onFollowUpSelected: onFollowUpSelected,
+    citations: citations,
+  );
   return ProviderScope(
     overrides: [
       ...overrides,
@@ -190,21 +210,12 @@ Widget _buildAssistantHarness(
         child: child!,
       ),
       home: Scaffold(
-        body: AssistantMessageWidget(
-          message: message,
-          isStreaming: isStreaming,
-          showFollowUps: showFollowUps,
-          showActionBar: showActionBar,
-          readOnly: readOnly,
-          resolveGroupedResponseText: resolveGroupedResponseText,
-          animateOnMount: false,
-          modelName: message.model,
-          onCopy: onCopy ?? () {},
-          onRegenerate: onRegenerate ?? () {},
-          allowsRegenerate: allowsRegenerate,
-          onDelete: deletable ? () {} : null,
-          onFollowUpSelected: onFollowUpSelected,
-        ),
+        body: updates == null
+            ? assistant(message)
+            : ValueListenableBuilder<ChatMessage>(
+                valueListenable: updates,
+                builder: (context, message, _) => assistant(message),
+              ),
       ),
     ),
   );
@@ -326,7 +337,7 @@ void main() {
         find.byKey(const ValueKey('assistant-response-overflow-button')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Share...'));
+      await tester.tap(find.text('Share…'));
       await tester.pumpAndSettle();
     }
 
@@ -439,7 +450,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         check(find.text('Delete').evaluate()).isNotEmpty();
-        check(find.text('Share...').evaluate()).isEmpty();
+        check(find.text('Share…').evaluate()).isEmpty();
       });
     }
 
@@ -707,6 +718,66 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets("a citation of an earlier answer's source shows it, and the "
+      "chip counts it after the answer's own once the text cites it", (
+    tester,
+  ) async {
+    ChatSourceReference source(String title, int number) =>
+        ChatSourceReference(id: title, title: title, citationNumber: number);
+    ChatMessage turn(
+      String id,
+      String role, {
+      String? parent,
+      String content = 'And neap tides?',
+      List<ChatSourceReference> sources = const <ChatSourceReference>[],
+    }) => ChatMessage(
+      id: id,
+      role: role,
+      content: content,
+      timestamp: DateTime.utc(2026, 1, 1),
+      metadata: <String, dynamic>{'parentId': ?parent},
+      sources: sources,
+    );
+    final answer = turn(
+      'tides-a2',
+      'assistant',
+      parent: 'tides-q2',
+      content: 'Neap tides [3] are weaker than spring tides.',
+      sources: [source('Neap notes', 3)],
+    );
+    final citations = ConversationCitations([
+      turn('tides-q1', 'user'),
+      turn(
+        'tides-a1',
+        'assistant',
+        parent: 'tides-q1',
+        sources: [source('Tide table', 1), source('Moon chart', 2)],
+      ),
+      turn('tides-q2', 'user', parent: 'tides-a1'),
+      answer,
+    ]);
+
+    final shown = ValueNotifier(answer);
+    addTearDown(shown.dispose);
+    await tester.pumpWidget(
+      _buildAssistantHarness(answer, citations: citations, updates: shown),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Tide table'), findsNothing);
+    expect(find.text('1 Source'), findsOneWidget);
+
+    // The stored text gains the citation in place, as a sync can bring it.
+    shown.value = answer.copyWith(
+      content: 'Neap tides [3] are weaker than spring tides [1].',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Neap notes'), findsOneWidget);
+    expect(find.text('Tide table'), findsOneWidget);
+    expect(find.text('Moon chart'), findsNothing);
+    expect(find.text('2 Sources'), findsOneWidget);
   });
 
   testWidgets('source chip opens a details bottom sheet', (tester) async {
@@ -1373,7 +1444,7 @@ void main() {
         name: 'puts the everyday actions in a row of icons',
         inline: ['copy'],
         sections: [
-          'palette: Listen, Regenerate, Share...',
+          'palette: Listen, Regenerate, Share…',
           'inline: Info',
           'inline: Delete',
         ],
@@ -1381,7 +1452,7 @@ void main() {
       (
         name: 'lists a lone everyday action with its group',
         inline: null,
-        sections: ['inline: Info, Share...', 'inline: Delete'],
+        sections: ['inline: Info, Share…', 'inline: Delete'],
       ),
       (
         name: 'puts what makes another answer before what reads this one',

@@ -58,6 +58,7 @@ Conversation _chat(String id, ChatStorageKind storage) =>
 _Reads _account({
   bool sharedLinks = false,
   AsyncValue<bool> export = const AsyncData<bool>(true),
+  AsyncValue<bool> import = const AsyncData<bool>(true),
   bool online = true,
 }) => _Reads(<Object, Object?>{
   currentUserProvider2: _quinn,
@@ -67,12 +68,13 @@ _Reads _account({
   ),
   chatMarkUnreadSupportedProvider: true,
   openWebUiChatActionAllowedProvider('export'): export,
+  openWebUiChatImportAllowedProvider: import,
   isOnlineProvider: online,
   foldersAvailableProvider: true,
 });
 
 void main() {
-  test('an Open WebUI chat offers its server actions, not Duplicate', () {
+  test('an Open WebUI chat offers its server actions', () {
     final menu = chatMenuAvailability(
       _account(),
       _chat('c1', ChatStorageKind.openWebUi),
@@ -82,7 +84,27 @@ void main() {
     check(menu.markUnread).isTrue();
     check(menu.generateTitle).isTrue();
     check(menu.export).isTrue();
-    check(menu.duplicate).isFalse();
+    check(menu.tags).isTrue();
+    check(menu.duplicate).isTrue();
+  });
+
+  test('an Open WebUI chat is duplicated (cloned) only online, by an account '
+      'that may import chats', () {
+    final chat = _chat('c5', ChatStorageKind.openWebUi);
+    check(chatMenuAvailability(_account(online: false), chat).duplicate)
+        .isFalse();
+    check(
+      chatMenuAvailability(
+        _account(import: const AsyncData<bool>(false)),
+        chat,
+      ).duplicate,
+    ).isFalse();
+    check(
+      chatMenuAvailability(
+        _account(import: const AsyncLoading<bool>()),
+        chat,
+      ).duplicate,
+    ).isFalse();
   });
 
   test('a LibreChat chat duplicates and shares only where links are on', () {
@@ -94,6 +116,7 @@ void main() {
     check(closed.markUnread).isFalse();
     check(closed.generateTitle).isFalse();
     check(closed.export).isFalse();
+    check(closed.tags).isFalse();
     check(chatMenuAvailability(_account(sharedLinks: true), chat).share)
         .isTrue();
     // Offline, nothing to copy it with.
@@ -111,6 +134,7 @@ void main() {
     check(menu.markUnread).isFalse();
     check(menu.generateTitle).isFalse();
     check(menu.export).isFalse();
+    check(menu.tags).isFalse();
     check(menu.duplicate).isFalse();
   });
 

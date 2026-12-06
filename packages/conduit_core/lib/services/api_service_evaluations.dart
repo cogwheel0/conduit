@@ -23,10 +23,7 @@ mixin _EvaluationsApi on _ApiServiceBase {
     Map<String, dynamic> feedback,
   ) async {
     try {
-      final response = await _dio.post(
-        '/api/v1/evaluations/feedback/$id',
-        data: feedback,
-      );
+      final response = await _dio.post(_feedbackPath(id), data: feedback);
       return _coerceResponseMap(response.data);
     } on DioException catch (e) {
       final code = e.response?.statusCode;
@@ -35,14 +32,37 @@ mixin _EvaluationsApi on _ApiServiceBase {
     }
   }
 
-  /// DELETE `/api/v1/evaluations/feedback/{id}`. False when already gone.
-  Future<bool> deleteFeedback(String id) async {
+  /// GET `/api/v1/evaluations/feedback/{id}`: whether the record is still
+  /// there (the account's own).
+  Future<bool> feedbackExists(String id) async {
     try {
-      await _dio.delete('/api/v1/evaluations/feedback/$id');
+      await _dio.get(_feedbackPath(id));
       return true;
     } on DioException catch (e) {
       if (e.response?.statusCode == 404) return false;
       rethrow;
     }
+  }
+
+  /// DELETE `/api/v1/evaluations/feedback/{id}`. False when already gone.
+  Future<bool> deleteFeedback(String id) async {
+    try {
+      await _dio.delete(_feedbackPath(id));
+      return true;
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 404) return false;
+      rethrow;
+    }
+  }
+
+  /// One record's path. The id comes from the server's chat, so it stays
+  /// one path segment: its slashes are encoded, and an id a URL would read
+  /// as a step up or no step (`..`, `.`, nothing) is refused.
+  String _feedbackPath(String id) {
+    final trimmed = id.trim();
+    if (trimmed.isEmpty || trimmed == '.' || trimmed == '..') {
+      throw ArgumentError.value(id, 'id', 'not an evaluation id');
+    }
+    return '/api/v1/evaluations/feedback/${Uri.encodeComponent(id)}';
   }
 }

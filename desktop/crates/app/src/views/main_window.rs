@@ -99,6 +99,9 @@ pub struct MainWindow {
     pub sidebar: Entity<SidebarView>,
     pub palette: Entity<PaletteView>,
     pub approvals: Entity<ApprovalsView>,
+    /// Right of the chat: the open chat's artifacts.
+    #[cfg(target_os = "macos")]
+    pub side_pane: Entity<crate::views::side_pane::SidePane>,
     focus: FocusHandle,
     /// The page drawn last.
     page: Option<Page>,
@@ -149,9 +152,12 @@ impl MaterialHold {
 impl MainWindow {
     /// The window leaves the screen, hidden to the menu bar or closed,
     /// however that was asked for ([`crate::desktop::main_window_leaving`]):
-    /// the chat it shows is left.
+    /// the chat it shows is left, and the side pane's page stops (a hidden
+    /// window draws nothing, so the drawing never lets it go; it is made
+    /// again when the pane draws).
     pub fn leaving_screen(&mut self, cx: &mut Context<Self>) {
         self.chat_pane.update(cx, |p, cx| p.window_closing(cx));
+        self.release_side_pane(cx);
     }
 
     pub fn new(
@@ -221,12 +227,40 @@ impl MainWindow {
         let focus = cx.focus_handle();
         let main_menu = ChromeStyle::native().map(|style| {
             let items: conduit_components::chrome::MenuItems =
-                std::rc::Rc::new(move |_, cx| crate::menus::chrome_menu_items(style, cx));
+                std::rc::Rc::new(move |window, cx| {
+                    crate::menus::chrome_menu_items(style, window, cx)
+                });
             let name = cx.l10n().desktop_main_menu();
             let home = focus.clone();
             cx.new(|cx| MainMenu::new(style, name, items, window, cx).home(home))
         });
         let mut subscriptions = subscriptions;
+        #[cfg(target_os = "macos")]
+        let side_pane = {
+            let pane = {
+                let (stores, settings, layout) = (stores.clone(), settings.clone(), layout.clone());
+                let shown_chat = chat_pane.downgrade();
+                let on_screen: crate::views::side_pane::OnScreen = std::rc::Rc::new(move |cx| {
+                    shown_chat
+                        .upgrade()
+                        .is_some_and(|p| p.read(cx).chat_on_screen())
+                });
+                cx.new(|cx| {
+                    crate::views::side_pane::SidePane::new(stores, settings, layout, on_screen, cx)
+                })
+            };
+            subscriptions.push(cx.observe(&pane, |_, _, cx| cx.notify()));
+            // The pane follows the chat the chat pane shows, at once: the one
+            // it opened as it was made (the chat restored at launch), then
+            // each it opens.
+            let store = chat_pane.read(cx).chat.as_ref().map(|c| c.store.clone());
+            pane.update(cx, |p, cx| p.bind(store, cx));
+            subscriptions.push(cx.observe(&chat_pane, |this, chat_pane, cx| {
+                let store = chat_pane.read(cx).chat.as_ref().map(|c| c.store.clone());
+                this.side_pane.update(cx, |p, cx| p.bind(store, cx));
+            }));
+            pane
+        };
         if main_menu.is_some() {
             // The desktop's button-layout, and the frame's shadow and window
             // controls, which follow the window's focus and size.
@@ -244,6 +278,8 @@ impl MainWindow {
             sidebar,
             palette,
             approvals,
+            #[cfg(target_os = "macos")]
+            side_pane,
             focus,
             page: None,
             main_menu,
@@ -315,6 +351,20 @@ impl MainWindow {
         }
     }
 
+    /// The window has just taken over from the setup window (Try the Demo,
+    /// a sign-in): the composer has the keyboard, so typing goes into it.
+    /// Over another area (a sign-in back to the note that was open), or a
+    /// chat that draws a notice in its place (another user's), there is no
+    /// composer on screen, so the window keeps its own focus.
+    pub fn take_over(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.shows_chat(cx) && self.chat_pane.read(cx).has_composer(cx) {
+            self.chat_pane
+                .update(cx, |p, cx| p.focus_composer(window, cx));
+        } else {
+            window.focus(&self.focus, cx);
+        }
+    }
+
     pub fn new_chat(&mut self, temporary: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !self.shows_main(cx) {
             return;
@@ -324,6 +374,31 @@ impl MainWindow {
             .update(cx, |n, cx| n.new_chat(temporary, cx));
         self.chat_pane
             .update(cx, |p, cx| p.focus_composer(window, cx));
+    }
+
+    /// A pinned model in the sidebar: a new chat, with that model picked
+    /// once the composer shows the new chat.
+    pub fn new_chat_with_model(
+        &mut self,
+        model_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.shows_main(cx) {
+            return;
+        }
+        self.new_chat(false, window, cx);
+        let store = self.chat_pane.read(cx).composer.read(cx).composer.clone();
+        let id = model_id.to_string();
+        // The pin is the model the message goes to: a one-message `@` model
+        // and a comparison chosen before go.
+        cx.defer(move |cx| {
+            store.update(cx, |c, cx| {
+                c.set_mention(None, cx);
+                c.clear_compare(cx);
+                c.select_model(&id, cx)
+            })
+        });
     }
 
     /// The open chat's id, when the Chat menu can act on it (not another
@@ -384,6 +459,9 @@ impl MainWindow {
                 shared: false,
                 read_only: false,
                 unread: false,
+                on_device: false,
+                answering: false,
+                awaiting_approval: false,
                 menu: Default::default(),
             };
             let hermes = match command(&probe) {
@@ -461,6 +539,19 @@ impl MainWindow {
         self.sidebar.update(cx, |s, cx| s.focus_search(window, cx));
     }
 
+    /// The sidebar's search for `query` (Tags…'s Show conversations
+    /// tagged), the sidebar shown first.
+    pub fn search_chats(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.shows_main(cx) {
+            return;
+        }
+        if !self.layout.read(cx).state.sidebar_visible {
+            self.layout.update(cx, |l, cx| l.toggle_sidebar(cx));
+        }
+        self.sidebar
+            .update(cx, |s, cx| s.search_for(query, window, cx));
+    }
+
     /// File › New Folder: the sidebar shown first, then a new folder named
     /// in place at the top of its Folders.
     pub fn new_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -522,10 +613,25 @@ impl MainWindow {
             .update(cx, |s, cx| s.go_to_area(area, window, cx));
     }
 
-    fn main_frame(&self, reveal: f32, cx: &App) -> AnyElement {
+    fn main_frame(
+        &mut self,
+        reveal: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let content: AnyElement = if self.shows_chat(cx) {
-            self.chat_pane.clone().into_any_element()
+            let chat = self.chat_pane.clone().into_any_element();
+            match self.side_pane(reveal, window, cx) {
+                Some(pane) => div()
+                    .size_full()
+                    .flex()
+                    .child(div().flex_1().min_w_0().h_full().child(chat))
+                    .child(pane)
+                    .into_any_element(),
+                None => chat,
+            }
         } else {
+            self.release_side_pane(cx);
             self.area_pane.clone().into_any_element()
         };
         let mut frame = MainWindowFrame::new(content).sidebar_reveal(reveal);
@@ -536,6 +642,67 @@ impl MainWindow {
         // once gone).
         frame = frame.overlay(self.palette.clone());
         frame.into_any_element()
+    }
+}
+
+impl MainWindow {
+    /// The side pane beside the chat, when it is open and the window has
+    /// room for it beside a chat column ([`crate::views::side_pane::fitted_width`]);
+    /// otherwise its page is let go.
+    #[cfg(target_os = "macos")]
+    fn side_pane(
+        &mut self,
+        reveal: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let open = self.layout.read(cx).state.side_pane_open;
+        let width = open
+            .then(|| self.side_pane_width(reveal, window, cx))
+            .flatten();
+        match width {
+            Some(width) => Some(
+                self.side_pane
+                    .update(cx, |p, cx| p.element(width, window, cx)),
+            ),
+            None => {
+                self.release_side_pane(cx);
+                None
+            }
+        }
+    }
+
+    /// The width the side pane takes in this window, open or not, with the
+    /// sidebar showing `reveal` of itself; `None` when the window has no
+    /// room for it beside a chat column.
+    #[cfg(target_os = "macos")]
+    fn side_pane_width(&self, reveal: f32, window: &Window, cx: &App) -> Option<f32> {
+        let wanted = self.layout.read(cx).state.side_pane_width;
+        let sidebar = cx.conduit().metrics.sidebar_width * reveal;
+        let available = f32::from(window.viewport_size().width) - sidebar;
+        crate::views::side_pane::fitted_width(available, wanted)
+    }
+
+    /// Whether the side pane has room in this window now: Preview on a block
+    /// opens it there, else in a Preview window.
+    #[cfg(target_os = "macos")]
+    pub fn side_pane_fits(&self, window: &Window, cx: &App) -> bool {
+        let visible = self.layout.read(cx).state.sidebar_visible;
+        let reveal = SidebarReveal::of(visible, cx);
+        self.side_pane_width(reveal, window, cx).is_some()
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn side_pane(&mut self, _: f32, _: &mut Window, _: &mut Context<Self>) -> Option<AnyElement> {
+        None
+    }
+
+    /// The side pane is not drawn: its page stops.
+    fn release_side_pane(&mut self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        self.side_pane.update(cx, |p, _| p.release());
+        #[cfg(not(target_os = "macos"))]
+        let _ = cx;
     }
 }
 
@@ -608,9 +775,10 @@ impl Render for MainWindow {
         let (page, content): (Page, AnyElement) = if shows_main {
             (
                 Page::Main,
-                self.main_frame(if shows_sidebar { reveal } else { 0. }, cx),
+                self.main_frame(if shows_sidebar { reveal } else { 0. }, window, cx),
             )
         } else {
+            self.release_side_pane(cx);
             // Blocked, not routed yet, or a session that just ended (the
             // setup window is taking over). Off the Mac the window keeps its
             // own controls and a header to drag it by.
@@ -763,6 +931,11 @@ impl Render for MainWindow {
                 cx.listener(|this, _: &NewChat, window, cx| this.new_chat(false, window, cx)),
             )
             .on_action(
+                cx.listener(|this, a: &crate::actions::NewChatWithModel, window, cx| {
+                    this.new_chat_with_model(&a.model_id, window, cx)
+                }),
+            )
+            .on_action(
                 cx.listener(|this, _: &NewTemporaryChat, window, cx| {
                     this.new_chat(true, window, cx)
                 }),
@@ -905,6 +1078,19 @@ impl Render for MainWindow {
                         |this, _: &crate::actions::ShowContextUsage, window, cx| {
                             this.chat_pane.update(cx, |p, cx| {
                                 p.show_context_usage(window, cx);
+                            });
+                        },
+                    ))
+                    .on_action(
+                        cx.listener(|this, _: &crate::actions::CompactChat, window, cx| {
+                            this.chat_pane
+                                .update(cx, |p, cx| p.compact_chat(window, cx));
+                        }),
+                    )
+                    .on_action(cx.listener(
+                        |this, _: &crate::actions::ShowCheckpoints, window, cx| {
+                            this.chat_pane.update(cx, |p, cx| {
+                                p.show_checkpoints(window, cx);
                             });
                         },
                     ))
@@ -1549,6 +1735,120 @@ mod chat_menu_tests {
             .update(|cx| crate::desktop::handle_urls(vec![link], cx));
         vcx.run_until_parked();
         assert!(has_files(vcx), "left alone, they land");
+    }
+
+    /// After Try the Demo or a sign-in, the main window takes over from
+    /// the setup window with the composer focused, so typing goes into the
+    /// chat (A1b: focus stayed on the window, and keys went nowhere).
+    #[gpui_kit::test]
+    fn taking_over_from_the_setup_window_focuses_the_composer(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (_, main, vcx) = bench(&daemon, cx);
+        main.update_in(vcx, |m, window, cx| m.take_over(window, cx));
+        vcx.run_until_parked();
+        assert!(
+            composer_focused(&main, vcx),
+            "focus stayed on the window, not in the composer"
+        );
+    }
+
+    /// A sign-in that comes back to another area (a note open as the
+    /// session expired) leaves the composer alone: it isn't drawn, and keys
+    /// sent to it would miss the area shown.
+    #[gpui_kit::test]
+    fn taking_over_on_another_area_leaves_the_hidden_composer_alone(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (stores, main, vcx) = bench(&daemon, cx);
+        stores.navigation.update(vcx, |n, cx| {
+            n.open_item(crate::stores::navigation::AreaItem::AllNotes, cx)
+        });
+        vcx.run_until_parked();
+        main.update_in(vcx, |m, window, cx| m.take_over(window, cx));
+        vcx.run_until_parked();
+        assert!(
+            !composer_focused(&main, vcx),
+            "the hidden composer took focus"
+        );
+        assert!(
+            main.update_in(vcx, |m, window, _| m.focus.is_focused(window)),
+            "the window lost its own focus"
+        );
+    }
+
+    /// Another user's chat draws a notice in place of the composer: taking
+    /// over there leaves the composer alone too.
+    #[gpui_kit::test]
+    fn taking_over_on_a_read_only_chat_leaves_the_hidden_composer_alone(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (stores, main, vcx) = bench(&daemon, cx);
+        stores.navigation.update(vcx, |n, cx| n.open("chat-e", cx));
+        vcx.run_until_parked();
+        main.update_in(vcx, |m, window, cx| m.take_over(window, cx));
+        vcx.run_until_parked();
+        assert!(
+            !composer_focused(&main, vcx),
+            "the hidden composer took focus"
+        );
+        assert!(
+            main.update_in(vcx, |m, window, _| m.focus.is_focused(window)),
+            "the window lost its own focus"
+        );
+    }
+
+    /// A pinned model in the sidebar starts a new chat, and picks the model
+    /// for that new chat (never for the chat that was open).
+    #[gpui_kit::test]
+    fn a_pinned_model_starts_a_new_chat_with_it(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = chats();
+        let (stores, main, vcx) = bench(&daemon, cx);
+        stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+        vcx.run_until_parked();
+        let composer = main.read_with(vcx, |m, cx| {
+            m.chat_pane.read(cx).composer.read(cx).composer.clone()
+        });
+        // A one-message model and a comparison, chosen before.
+        let other: conduit_protocol::ModelSummary =
+            serde_json::from_value(serde_json::json!({"id": "wren", "name": "Wren"})).unwrap();
+        composer.update(vcx, |c, cx| {
+            c.set_mention(Some(other.clone()), cx);
+            c.toggle_compare_with(other, cx);
+        });
+        main.update_in(vcx, |m, window, cx| {
+            window.dispatch_action(
+                Box::new(crate::actions::NewChatWithModel {
+                    model_id: "kestrel".into(),
+                }),
+                cx,
+            );
+            let _ = m;
+        });
+        vcx.run_until_parked();
+        stores.navigation.read_with(vcx, |n, _| {
+            assert!(
+                matches!(
+                    n.selection(),
+                    crate::stores::navigation::Selection::New { temporary: false }
+                ),
+                "{:?}",
+                n.selection()
+            )
+        });
+        let picks = daemon.calls::<methods::ModelsSelect>();
+        let pick = picks.last().expect("the model was picked");
+        assert_eq!(pick["id"], "kestrel");
+        assert!(pick.get("chatId").is_none_or(|c| c.is_null()), "{pick}");
+        composer.read_with(vcx, |c, _| {
+            assert!(c.mention.is_none(), "the @ model would answer instead");
+            assert!(c.compare_with.is_empty(), "a comparison would answer too");
+        });
+    }
+
+    fn composer_focused(main: &Entity<MainWindow>, vcx: &mut VisualTestContext) -> bool {
+        main.update_in(vcx, |m, window, cx| {
+            let input = m.chat_pane.read(cx).composer.read(cx).input.clone();
+            gpui_kit::Focusable::focus_handle(input.read(cx), cx).is_focused(window)
+        })
     }
 
     fn bench<'a>(

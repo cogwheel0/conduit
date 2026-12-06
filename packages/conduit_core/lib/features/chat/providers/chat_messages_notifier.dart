@@ -78,6 +78,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   int _remoteTaskConsecutiveFailures = 0;
   int _remoteTaskCompletionMisses = 0;
   bool _isAppForeground = true;
+
+  /// Whether the host's view draws, so a flush may wait for its next frame.
+  /// Not the same as [_isAppForeground] while a native screen covers the
+  /// view: the app is in front, and no frame comes.
+  bool _isViewDrawing = true;
   Timer? _passiveConversationRefreshTimer;
   bool _taskStatusCheckInFlight = false;
   int _taskStatusGeneration = 0;
@@ -160,6 +165,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       // indistinguishable from foreground and is treated as such.
       _isAppForeground = lifecycle.current?.isForeground ?? true;
       _subscriptions.add(lifecycle.changes.listen(_onLifecycleChanged));
+      final view = ref.read(viewLifecycleProvider);
+      _isViewDrawing = view.current?.isForeground ?? true;
+      _subscriptions.add(view.changes.listen(_onViewLifecycleChanged));
       _captureActiveOpenWebUiContext();
       ref.listen(appDatabaseProvider, (_, _) => _onOpenWebUiContextChanged());
       ref.listen(apiServiceProvider, (_, _) => _onOpenWebUiContextChanged());
@@ -600,6 +608,26 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
             );
           },
         );
+  }
+
+  /// The answer Continue Response is marking to go on, until its stream
+  /// attaches ([holdContinuation]).
+  String? _continuationPending;
+
+  /// Keeps [messageId], marked to go on, from saved-copy updates until its
+  /// stream attaches.
+  void holdContinuation(String messageId) => _continuationPending = messageId;
+
+  /// Ends [holdContinuation]'s hold on [messageId]. [reread]: the answer was
+  /// put back as it was, so the stored copy is read again (an update it
+  /// skipped meanwhile lands now).
+  void releaseContinuation(String messageId, {bool reread = false}) {
+    if (_continuationPending != messageId) return;
+    _continuationPending = null;
+    if (reread && !_disposed) {
+      _cancelDbMessagesWatch();
+      _configureDbMessagesWatch(ref.read(activeConversationProvider));
+    }
   }
 
   void _cancelDbMessagesWatch() {
@@ -1103,6 +1131,21 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     // tags changed -- has the question and not the placeholder: adopting it
     // dropped the placeholder, and the stream that attached a moment later
     // had no answer to write into.
+    // Continue Response, until its stream attaches: the stored copy still
+    // has the answer finished, and adopting it would end the continuation
+    // before it starts.
+    final continuing = _continuationPending;
+    if (continuing != null &&
+        state.lastOrNull?.id == continuing &&
+        state.last.isStreaming) {
+      DebugLogger.log(
+        'Skipping server state adoption while an answer is being continued '
+        '(source: $source)',
+        scope: 'chat/providers',
+      );
+      return;
+    }
+
     if (_awaitsUnstoredPlaceholder(storedMessages)) {
       DebugLogger.log(
         'Skipping server state adoption while an answer is only local '
@@ -1650,6 +1693,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     List<ChatMessage> messages,
     Conversation? conversation, {
     bool settleOrphanedDirect = false,
+    Set<String> removedIds = const <String>{},
   }) => _restoreLiveLibreChatRunState(
     ref,
     _restoreLiveHermesRunState(
@@ -1659,14 +1703,19 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         settleOrphaned: settleOrphanedDirect,
       ),
       conversation,
+      removedIds: removedIds,
     ),
     conversation,
   );
 
+  /// [removedIds] are messages this chat showed that its new messages leave
+  /// out: a finished reply among them was taken off (an undo, a delete, an
+  /// edit's cut), and its run's snapshot is dropped rather than added back.
   List<ChatMessage> _restoreLiveHermesRunState(
     List<ChatMessage> messages,
-    Conversation? conversation,
-  ) {
+    Conversation? conversation, {
+    Set<String> removedIds = const <String>{},
+  }) {
     if (conversation == null) return messages;
     _HermesRunProjectionStore store;
     HermesRunBackendIdentity? backendIdentity;
@@ -1735,6 +1784,13 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     // answers such as "OK" are common across independent turns.
     for (final projection in projections) {
       if (matched.contains(projection)) continue;
+      if (removedIds.contains(projection.message.id) &&
+          projection.finalized &&
+          projection.dispatchSettled &&
+          projection.durablePersistenceComplete) {
+        store.discard(projection);
+        continue;
+      }
       restored.add(projection.message);
       if (projection.finalized && projection.dispatchSettled) {
         store.markRecoveryDelivered(projection);
@@ -4442,6 +4498,16 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     if (!wasForeground) _wakeRemoteTaskMonitor();
   }
 
+  void _onViewLifecycleChanged(AppLifecyclePhase phase) {
+    _isViewDrawing = phase.isForeground;
+    // A flush waiting for a frame or for the cadence goes now: no frame
+    // comes until the view draws again.
+    if (!_isViewDrawing &&
+        (_streamingContentFrameScheduled || _streamingContentTimer != null)) {
+      _scheduleStreamingContentFrame(reason: _pendingStreamingFlushReason);
+    }
+  }
+
   // Enhanced streaming recovery method similar to OpenWebUI's approach
   void recoverStreamingIfNeeded() {
     if (state.isEmpty) return;
@@ -5204,7 +5270,15 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           };
           // The text is read from the output when there is one: an older
           // output of the stored row's would replace the answer's text.
-          if (!settled.containsKey('output')) payload.remove('output');
+          if (!settled.containsKey('output')) {
+            payload.remove('output');
+            // One that shows less text is cleared by name: Open WebUI
+            // 0.13.5 keeps a stored field an update leaves out.
+            if (storedOutput != null &&
+                showsMoreTextThan(shownNow, storedNow)) {
+              payload['output'] = null;
+            }
+          }
           rows.add(
             MessageRowData(
               id: stored.id,
@@ -5413,9 +5487,14 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   }
 
   void setMessages(List<ChatMessage> messages) {
+    final kept = {for (final message in messages) message.id};
     state = _restoreLiveTransportRunState(
       messages,
       ref.read(activeConversationProvider),
+      removedIds: {
+        for (final message in state)
+          if (!kept.contains(message.id)) message.id,
+      },
     );
     _syncStreamingProfileWithState();
   }
@@ -5954,7 +6033,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     if (_disposed) {
       return;
     }
-    if (!_isAppForeground) {
+    if (!_isAppForeground || !_isViewDrawing) {
       _streamingContentFrameScheduled = false;
       final flushReason = _pendingStreamingFlushReason;
       _pendingStreamingFlushReason = _StreamingContentFlushReason.cadence;
@@ -6885,6 +6964,7 @@ MessageRowData localEchoRowForMessage(String chatId, ChatMessage message) {
       if (message.followUps.isNotEmpty)
         'followUps': List<String>.from(message.followUps),
       if (message.error != null) 'error': message.error!.toJson(),
+      'contextSummary': ?message.contextSummary,
     },
   );
 }

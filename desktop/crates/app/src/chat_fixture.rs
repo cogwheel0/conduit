@@ -145,6 +145,7 @@ fn chat_value() -> Value {
                 format!("Question {i}: how long is a day on moon {i}?")
             };
             ChatMessageDto {
+                context_summary: None,
                 sibling_ids: vec![],
                 parent_id: None,
                 slot: None,
@@ -165,6 +166,7 @@ fn chat_value() -> Value {
                 usage: None,
                 rating: None,
                 files: vec![],
+                artifacts: vec![],
                 blocks: if assistant {
                     vec![text_block(content)]
                 } else {
@@ -172,18 +174,23 @@ fn chat_value() -> Value {
                 },
                 queued: None,
                 held: false,
+                server_rows: vec![],
             }
         })
         .collect();
     serde_json::to_value(ChatResult {
         chat: Some(ChatDetail {
             hermes: None,
+            shared_link: None,
             abilities: Default::default(),
             temporary: false,
             share_id: None,
             read_only: false,
             summary: ChatSummary {
                 unread: false,
+                on_device: false,
+                answering: false,
+                awaiting_approval: false,
                 read_only: false,
                 id: "fixture".into(),
                 title: "A long synthetic chat".into(),
@@ -405,6 +412,7 @@ fn ticker(store: Entity<ChatStore>, cx: &mut App) {
             let event = Event::TurnBlocks(TurnBlocks {
                 chat_id: "fixture".into(),
                 message_id: "live".into(),
+                artifacts: vec![],
                 blocks: vec![text_block(markdown)],
                 tasks: None,
             });
@@ -524,6 +532,7 @@ pub fn run(
         let event = Event::TurnBlocks(TurnBlocks {
             chat_id: "fixture".into(),
             message_id: "live".into(),
+            artifacts: vec![],
             blocks: vec![text_block("The answer, *finished*.".into())],
             tasks: None,
         });
@@ -705,6 +714,7 @@ fn shots_run(
                 let event = Event::TurnBlocks(TurnBlocks {
                     chat_id: "fixture".into(),
                     message_id: "live".into(),
+                    artifacts: vec![],
                     blocks: vec![text_block(answer[..revealed].to_string())],
                     tasks: None,
                 });

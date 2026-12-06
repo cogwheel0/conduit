@@ -335,6 +335,45 @@ void main() {
     },
   );
 
+  test('a message is refused only when it has neither words nor files',
+      () async {
+    await expectLater(
+      turns.send(SendTurn(model: model, text: '  ')),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.invalidParams,
+        ),
+      ),
+    );
+    // Only files (a long paste attached as one, a picture): taken, as
+    // Open WebUI's own composer sends it, and the file reaches the model.
+    const picture =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAA'
+        'C0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+    final asked = provider.asked('');
+    final accepted = await turns.send(
+      SendTurn(model: model, text: '', fileIds: const <String>[picture]),
+    );
+    open('files-only');
+    subscribeWindow(events, turns, 'files-only', <String>[accepted.chatId]);
+    final end = await heard(
+      'files-only',
+      (e) =>
+          (e.event == ConduitEvents.turnCompleted ||
+              e.event == ConduitEvents.turnFailed) &&
+          e.payload['messageId'] == accepted.assistantMessageId,
+    );
+    expect(end.event, ConduitEvents.turnCompleted, reason: '${end.payload}');
+    final question = ((await asked)['messages'] as List).last as Map;
+    expect(question['role'], 'user');
+    expect(
+      question['content'],
+      contains(containsPair('image_url', containsPair('url', picture))),
+    );
+  });
+
   test('a second turn in a busy chat is refused', () async {
     final accepted = await turns.send(
       SendTurn(model: model, text: 'hold:busy still going'),
@@ -630,6 +669,44 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('a score that does not fit the thumb, and a temporary chat\'s '
+      'rating, are refused before any server is asked', () async {
+    Matcher refused(String code) =>
+        throwsA(isA<RpcError>().having((e) => e.code, 'code', code));
+    await expectLater(
+      turns.rate(
+        const RateTurn(
+          chatId: 'chat',
+          messageId: 'm',
+          rating: 1,
+          details: RatingDetailsDto(score: 4),
+        ),
+      ),
+      refused(ConduitErrorCodes.invalidParams),
+    );
+    await expectLater(
+      turns.feedback(const AnswerRef(chatId: 'local:anything', messageId: 'm')),
+      refused(ConduitErrorCodes.invalidParams),
+    );
+    await expectLater(
+      turns.unrate(const AnswerRef(chatId: 'local:anything', messageId: 'm')),
+      refused(ConduitErrorCodes.invalidParams),
+    );
+    // A direct-only daemon has no account to read or remove one on.
+    await expectLater(
+      turns.feedback(const AnswerRef(chatId: 'chat', messageId: 'm')),
+      refused(ConduitErrorCodes.unauthenticated),
+    );
+    await expectLater(
+      turns.unrate(const AnswerRef(chatId: 'chat', messageId: 'm')),
+      refused(ConduitErrorCodes.unauthenticated),
+    );
+  });
+
+  test('Stop This Response with nothing running stops nothing', () async {
+    expect(await turns.stopAnswer('chat', 'm'), isFalse);
   });
 
   test('a prompt or file raised in a chat reaches its windows', () async {

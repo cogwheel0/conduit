@@ -97,7 +97,11 @@ else's task.
    protocol's goldens, the Mac app's Rust types and the Swift types in
    `ios/ConduitProtocol`: when a DTO in `packages/conduit_protocol` changes,
    run its `tool/dump_goldens.dart`, `tool/generate_rust.dart` and
-   `tool/generate_swift.dart` and commit what they write.
+   `tool/generate_swift.dart` and commit what they write. When a palette in
+   `packages/conduit_theme` changes, run its `bin/export_theme_json.dart` and
+   `bin/export_theme_swift.dart` and commit the Mac app's `palettes.json` and
+   `ios/ConduitTheme`'s `Generated.swift` with it. The phone's computed
+   colours (`lib/src/color_tokens.dart` there) are in `Generated.swift` too.
 
 ## Hit every surface
 

@@ -9,6 +9,8 @@ import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/features/chat/services/quick_pill_catalog.dart';
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
+    show nativeScreensOfferedProvider;
 import 'package:conduit_core/utils/model_system_prompt.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 
@@ -173,6 +175,8 @@ NativeProfileRootVisibility readNativeProfileRootVisibility(
   showNotificationsWithoutAccount: read(notificationsWithoutAccountProvider),
   showLibreChatPersonalization:
       read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat,
+  // Asked of iOS as Settings opens; false until it has answered.
+  showLabs: read(nativeScreensOfferedProvider).value ?? false,
 );
 
 /// Whom the account card atop the native Settings root is for, and what it

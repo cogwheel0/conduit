@@ -299,7 +299,13 @@ final modelTerminalAutoSelectionProvider = Provider<void>((ref) {
       return null;
     }
 
-    final terminalId = infoMeta['terminalId']?.toString().trim();
+    // Open WebUI 0.13.5 names it `machineId`, and reads it first.
+    final terminalId =
+        (infoMeta.containsKey('machineId')
+                ? infoMeta['machineId']
+                : infoMeta['terminalId'])
+            ?.toString()
+            .trim();
     if (terminalId == null || terminalId.isEmpty) {
       return null;
     }
@@ -315,7 +321,9 @@ final modelTerminalAutoSelectionProvider = Provider<void>((ref) {
   String? choice;
 
   void applyTerminalSelection(Model? model) {
-    final terminalId = extractModelTerminalId(model);
+    final folder = ref.read(chatFolderMachineProvider);
+    // A folder's own machine stands in for the model's default.
+    final terminalId = folder?.selectionId ?? extractModelTerminalId(model);
     final current = ref.read(selectedTerminalIdProvider);
     if (current != lastApplied) {
       chosen = true;
@@ -330,6 +338,16 @@ final modelTerminalAutoSelectionProvider = Provider<void>((ref) {
       lastApplied = agentTerminal;
       if (current != agentTerminal) {
         ref.read(selectedTerminalIdProvider.notifier).set(agentTerminal);
+      }
+      return;
+    }
+    // A folder that fixes its machine leaves no choice.
+    if (folder != null && folder.fixed) {
+      chosen = false;
+      choice = null;
+      lastApplied = folder.selectionId;
+      if (current != folder.selectionId) {
+        ref.read(selectedTerminalIdProvider.notifier).set(folder.selectionId);
       }
       return;
     }
@@ -371,6 +389,14 @@ final modelTerminalAutoSelectionProvider = Provider<void>((ref) {
     chosen = false;
     choice = null;
     lastApplied = ref.read(selectedTerminalIdProvider);
+    Future.microtask(() {
+      if (ref.mounted) applyTerminalSelection(ref.read(selectedModelProvider));
+    });
+  });
+
+  // The folder's machine is known once its settings have been read.
+  ref.listen<FolderMachine?>(chatFolderMachineProvider, (previous, next) {
+    if (previous == next) return;
     Future.microtask(() {
       if (ref.mounted) applyTerminalSelection(ref.read(selectedModelProvider));
     });

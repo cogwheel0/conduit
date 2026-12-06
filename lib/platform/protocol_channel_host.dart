@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
 import 'package:conduit_core/ports/paths_port.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart'
@@ -14,23 +15,20 @@ import 'package:riverpod/riverpod.dart';
 
 import 'phone_paths_port.dart';
 
-/// Whether this build hosts the protocol services for screens in the app's
-/// own process (`--dart-define=CONDUIT_PROTOCOL_HOST=true`). Off by default.
-/// Const, so with it off the host is never reached and not compiled in.
-const bool kProtocolHost = bool.fromEnvironment('CONDUIT_PROTOCOL_HOST');
-
-/// Whether the host runs: with the define, on iOS. Android has no client for
-/// it yet, so the define does nothing there.
+/// Whether the host runs: in a build with native screens
+/// ([kNativeScreensBuilt]), on iOS. Android has no client for it yet, so the
+/// define does nothing there.
 bool protocolHostRuns({
   required bool defined,
   required TargetPlatform platform,
 }) => defined && platform == TargetPlatform.iOS;
 
 /// Listens for the client in this engine, when the build hosts it. Nothing
-/// is built until the client opens a session or a byte stream.
+/// is built until the client opens a session or a byte stream, which it does
+/// when the first native screen opens.
 void startProtocolChannelHost(ProviderContainer container) {
   if (!protocolHostRuns(
-    defined: kProtocolHost,
+    defined: kNativeScreensBuilt,
     platform: defaultTargetPlatform,
   )) {
     return;

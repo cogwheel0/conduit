@@ -18,6 +18,8 @@
   "notes": false,
   "mentions": false,
   "steer": false,
+  "redirect": false,
+  "hermesPaths": false,
   "imageConversions": [],
   "compareModels": false,
   "quickPills": [],

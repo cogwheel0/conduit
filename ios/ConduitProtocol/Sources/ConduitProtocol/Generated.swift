@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.81.0"
+public let protocolVersion = "1.110.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -992,6 +992,829 @@ public struct AccountsChanged: Codable, Equatable, Sendable {
   }
 }
 
+/// The column the user list is sorted by.
+public enum AdminUserSort: Codable, Hashable, Sendable {
+  case name
+  case role
+  case email
+  case lastActive
+  case created
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "name": self = .name
+    case "role": self = .role
+    case "email": self = .email
+    case "lastActive": self = .lastActive
+    case "created": self = .created
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .name: return "name"
+    case .role: return "role"
+    case .email: return "email"
+    case .lastActive: return "lastActive"
+    case .created: return "created"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// A role this app sends. A role the server stores but this app does not
+/// know comes as written in [AdminUserRow.role] and is never sent back.
+public enum AdminRole: Codable, Hashable, Sendable {
+  case admin
+  case user
+  case pending
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "admin": self = .admin
+    case "user": self = .user
+    case "pending": self = .pending
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .admin: return "admin"
+    case .user: return "user"
+    case .pending: return "pending"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Why a read answered nothing.
+public enum AdminReadFailure: Codable, Hashable, Sendable {
+  /// The account is no longer an admin on its server.
+  case notAdmin
+  /// The person is not on the server (any more).
+  case notFound
+  /// The server could not be reached, or answered nothing usable.
+  case unreachable
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "notAdmin": self = .notAdmin
+    case "notFound": self = .notFound
+    case "unreachable": self = .unreachable
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .notAdmin: return "notAdmin"
+    case .notFound: return "notFound"
+    case .unreachable: return "unreachable"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// What came of a change: made (2xx), refused (4xx) or not known (no
+/// answer, or a 5xx). Never retried by itself.
+public enum AdminChangeOutcome: Codable, Hashable, Sendable {
+  case made
+  case refused
+  /// Also what a value this build does not know decodes as, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "made": self = .made
+    case "refused": self = .refused
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .made: return "made"
+    case .refused: return "refused"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Why the server refused a change, as far as its answer tells.
+public enum AdminRefusal: Codable, Hashable, Sendable {
+  /// The server forbids it: the primary admin changed or deleted by another
+  /// admin, the primary admin leaving the admin role, deleting yourself.
+  case prohibited
+  /// The person is not on the server (any more).
+  case notFound
+  /// Another account already has the email.
+  case emailTaken
+  /// The server does not read the email as an address.
+  case invalidEmail
+  /// The password breaks the server's rule.
+  case password
+  /// Any other refusal.
+  case other
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "prohibited": self = .prohibited
+    case "notFound": self = .notFound
+    case "emailTaken": self = .emailTaken
+    case "invalidEmail": self = .invalidEmail
+    case "password": self = .password
+    case "other": self = .other
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .prohibited: return "prohibited"
+    case .notFound: return "notFound"
+    case .emailTaken: return "emailTaken"
+    case .invalidEmail: return "invalidEmail"
+    case .password: return "password"
+    case .other: return "other"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Params for `admin.users.list`.
+public struct AdminUserQuery: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminUserQuery(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var query: String
+  public var sort: AdminUserSort
+  public var descending: Bool
+  /// From 1. One past the last page answers the last page.
+  public var page: Int
+
+  public init(
+    accountId: String,
+    query: String = "",
+    sort: AdminUserSort = .created,
+    descending: Bool = false,
+    page: Int = 1
+  ) {
+    self.accountId = accountId
+    self.query = query
+    self.sort = sort
+    self.descending = descending
+    self.page = page
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case query
+    case sort
+    case descending
+    case page
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.query = try container.decodeIfPresent(String.self, forKey: .query) ?? ""
+    self.sort = try container.decodeIfPresent(AdminUserSort.self, forKey: .sort) ?? .created
+    self.descending = try container.decodeIfPresent(Bool.self, forKey: .descending) ?? false
+    self.page = try container.decodeIfPresent(Int.self, forKey: .page) ?? 1
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.query, forKey: .query)
+    try container.encode(self.sort, forKey: .sort)
+    try container.encode(self.descending, forKey: .descending)
+    try container.encode(self.page, forKey: .page)
+  }
+}
+
+/// One person, as the user list and its detail show them.
+public struct AdminUserRow: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminUserRow(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var id: String
+  public var name: String
+  public var email: String
+  /// As the server stores it: `admin`, `user`, `pending`, or a role this
+  /// app does not know, which is shown as written and offers no change.
+  public var role: String
+  /// Milliseconds since the epoch.
+  public var lastActiveAt: Int
+  public var createdAt: Int
+
+  public init(
+    id: String,
+    name: String = "",
+    email: String = "",
+    role: String = "",
+    lastActiveAt: Int = 0,
+    createdAt: Int = 0
+  ) {
+    self.id = id
+    self.name = name
+    self.email = email
+    self.role = role
+    self.lastActiveAt = lastActiveAt
+    self.createdAt = createdAt
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case name
+    case email
+    case role
+    case lastActiveAt
+    case createdAt
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+    self.email = try container.decodeIfPresent(String.self, forKey: .email) ?? ""
+    self.role = try container.decodeIfPresent(String.self, forKey: .role) ?? ""
+    self.lastActiveAt = try container.decodeIfPresent(Int.self, forKey: .lastActiveAt) ?? 0
+    self.createdAt = try container.decodeIfPresent(Int.self, forKey: .createdAt) ?? 0
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.email, forKey: .email)
+    try container.encode(self.role, forKey: .role)
+    try container.encode(self.lastActiveAt, forKey: .lastActiveAt)
+    try container.encode(self.createdAt, forKey: .createdAt)
+  }
+}
+
+/// Reply to `admin.users.list`: one page, with the total and the page the
+/// server answered for (the last one when the one asked for is past the
+/// end).
+public struct AdminUserPage: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminUserPage(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var query: String
+  public var sort: AdminUserSort
+  public var descending: Bool
+  public var page: Int
+  public var pageSize: Int
+  public var total: Int
+  public var items: [AdminUserRow]
+  /// Set when nothing could be read; [items] is then empty.
+  public var failure: AdminReadFailure?
+
+  public init(
+    accountId: String,
+    query: String = "",
+    sort: AdminUserSort = .created,
+    descending: Bool = false,
+    page: Int = 1,
+    pageSize: Int = 30,
+    total: Int = 0,
+    items: [AdminUserRow] = [],
+    failure: AdminReadFailure? = nil
+  ) {
+    self.accountId = accountId
+    self.query = query
+    self.sort = sort
+    self.descending = descending
+    self.page = page
+    self.pageSize = pageSize
+    self.total = total
+    self.items = items
+    self.failure = failure
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case query
+    case sort
+    case descending
+    case page
+    case pageSize
+    case total
+    case items
+    case failure
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.query = try container.decodeIfPresent(String.self, forKey: .query) ?? ""
+    self.sort = try container.decodeIfPresent(AdminUserSort.self, forKey: .sort) ?? .created
+    self.descending = try container.decodeIfPresent(Bool.self, forKey: .descending) ?? false
+    self.page = try container.decodeIfPresent(Int.self, forKey: .page) ?? 1
+    self.pageSize = try container.decodeIfPresent(Int.self, forKey: .pageSize) ?? 30
+    self.total = try container.decodeIfPresent(Int.self, forKey: .total) ?? 0
+    self.items = try container.decodeIfPresent([AdminUserRow].self, forKey: .items) ?? []
+    self.failure = try container.decodeIfPresent(AdminReadFailure.self, forKey: .failure)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.query, forKey: .query)
+    try container.encode(self.sort, forKey: .sort)
+    try container.encode(self.descending, forKey: .descending)
+    try container.encode(self.page, forKey: .page)
+    try container.encode(self.pageSize, forKey: .pageSize)
+    try container.encode(self.total, forKey: .total)
+    try container.encode(self.items, forKey: .items)
+    try container.encodeIfPresent(self.failure, forKey: .failure)
+  }
+}
+
+/// Params for `admin.users.get`.
+public struct AdminUserRef: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminUserRef(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var userId: String
+
+  public init(
+    accountId: String,
+    userId: String
+  ) {
+    self.accountId = accountId
+    self.userId = userId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case userId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.userId = try container.decode(String.self, forKey: .userId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.userId, forKey: .userId)
+  }
+}
+
+/// A group a person is in.
+public struct AdminGroupRef: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminGroupRef(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var id: String
+  public var name: String
+
+  public init(
+    id: String,
+    name: String = ""
+  ) {
+    self.id = id
+    self.name = name
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case name
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.name, forKey: .name)
+  }
+}
+
+/// Reply to `admin.users.get`: the person as the server has them now.
+public struct AdminUserDetail: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminUserDetail(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var userId: String
+  /// Null with a [failure].
+  public var user: AdminUserRow?
+  public var groups: [AdminGroupRef]
+  /// Active within the last few minutes, as the server says.
+  public var isActive: Bool
+  /// The person is the account asking: the web offers no change of your
+  /// own role, and neither does the panel.
+  public var isSelf: Bool
+  public var failure: AdminReadFailure?
+
+  public init(
+    accountId: String,
+    userId: String,
+    user: AdminUserRow? = nil,
+    groups: [AdminGroupRef] = [],
+    isActive: Bool = false,
+    isSelf: Bool = false,
+    failure: AdminReadFailure? = nil
+  ) {
+    self.accountId = accountId
+    self.userId = userId
+    self.user = user
+    self.groups = groups
+    self.isActive = isActive
+    self.isSelf = isSelf
+    self.failure = failure
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case userId
+    case user
+    case groups
+    case isActive
+    case isSelf
+    case failure
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.userId = try container.decode(String.self, forKey: .userId)
+    self.user = try container.decodeIfPresent(AdminUserRow.self, forKey: .user)
+    self.groups = try container.decodeIfPresent([AdminGroupRef].self, forKey: .groups) ?? []
+    self.isActive = try container.decodeIfPresent(Bool.self, forKey: .isActive) ?? false
+    self.isSelf = try container.decodeIfPresent(Bool.self, forKey: .isSelf) ?? false
+    self.failure = try container.decodeIfPresent(AdminReadFailure.self, forKey: .failure)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.userId, forKey: .userId)
+    try container.encodeIfPresent(self.user, forKey: .user)
+    try container.encode(self.groups, forKey: .groups)
+    try container.encode(self.isActive, forKey: .isActive)
+    try container.encode(self.isSelf, forKey: .isSelf)
+    try container.encodeIfPresent(self.failure, forKey: .failure)
+  }
+}
+
+/// Params for `admin.users.setRole`.
+public struct AdminRoleChange: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminRoleChange(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var userId: String
+  public var role: AdminRole
+
+  public init(
+    accountId: String,
+    userId: String,
+    role: AdminRole
+  ) {
+    self.accountId = accountId
+    self.userId = userId
+    self.role = role
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case userId
+    case role
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.userId = try container.decode(String.self, forKey: .userId)
+    self.role = try container.decode(AdminRole.self, forKey: .role)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.userId, forKey: .userId)
+    try container.encode(self.role, forKey: .role)
+  }
+}
+
+/// Params for `admin.users.update`: only the fields given are changed.
+public struct AdminUserEdit: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminUserEdit(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var userId: String
+  public var name: String?
+  public var email: String?
+
+  public init(
+    accountId: String,
+    userId: String,
+    name: String? = nil,
+    email: String? = nil
+  ) {
+    self.accountId = accountId
+    self.userId = userId
+    self.name = name
+    self.email = email
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case userId
+    case name
+    case email
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.userId = try container.decode(String.self, forKey: .userId)
+    self.name = try container.decodeIfPresent(String.self, forKey: .name)
+    self.email = try container.decodeIfPresent(String.self, forKey: .email)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.userId, forKey: .userId)
+    try container.encodeIfPresent(self.name, forKey: .name)
+    try container.encodeIfPresent(self.email, forKey: .email)
+  }
+}
+
+/// Params for `admin.users.setPassword`. The password signs the person out
+/// on every device once set.
+public struct AdminPasswordChange: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminPasswordChange(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var userId: String
+  public var password: String
+
+  public init(
+    accountId: String,
+    userId: String,
+    password: String
+  ) {
+    self.accountId = accountId
+    self.userId = userId
+    self.password = password
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case userId
+    case password
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.userId = try container.decode(String.self, forKey: .userId)
+    self.password = try container.decode(String.self, forKey: .password)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.userId, forKey: .userId)
+    try container.encode(self.password, forKey: .password)
+  }
+}
+
+/// Params for `admin.users.add`.
+public struct AdminUserNew: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminUserNew(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var name: String
+  public var email: String
+  public var password: String
+  public var role: AdminRole
+
+  public init(
+    accountId: String,
+    name: String,
+    email: String,
+    password: String,
+    role: AdminRole
+  ) {
+    self.accountId = accountId
+    self.name = name
+    self.email = email
+    self.password = password
+    self.role = role
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case name
+    case email
+    case password
+    case role
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.name = try container.decode(String.self, forKey: .name)
+    self.email = try container.decode(String.self, forKey: .email)
+    self.password = try container.decode(String.self, forKey: .password)
+    self.role = try container.decode(AdminRole.self, forKey: .role)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.email, forKey: .email)
+    try container.encode(self.password, forKey: .password)
+    try container.encode(self.role, forKey: .role)
+  }
+}
+
+/// Reply to `admin.users.add`: the new person's id when made (and the
+/// server named it). Nothing else of the server's answer comes through.
+public struct AdminAddResult: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminAddResult(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var outcome: AdminChangeOutcome
+  public var userId: String?
+  public var refusal: AdminRefusal?
+  /// Refused because the account is no longer an admin.
+  public var notAdmin: Bool
+
+  public init(
+    accountId: String,
+    outcome: AdminChangeOutcome,
+    userId: String? = nil,
+    refusal: AdminRefusal? = nil,
+    notAdmin: Bool = false
+  ) {
+    self.accountId = accountId
+    self.outcome = outcome
+    self.userId = userId
+    self.refusal = refusal
+    self.notAdmin = notAdmin
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case outcome
+    case userId
+    case refusal
+    case notAdmin
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.outcome = try container.decode(AdminChangeOutcome.self, forKey: .outcome)
+    self.userId = try container.decodeIfPresent(String.self, forKey: .userId)
+    self.refusal = try container.decodeIfPresent(AdminRefusal.self, forKey: .refusal)
+    self.notAdmin = try container.decodeIfPresent(Bool.self, forKey: .notAdmin) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.outcome, forKey: .outcome)
+    try container.encodeIfPresent(self.userId, forKey: .userId)
+    try container.encodeIfPresent(self.refusal, forKey: .refusal)
+    try container.encode(self.notAdmin, forKey: .notAdmin)
+  }
+}
+
+/// Reply to `admin.users.setRole`, `update`, `setPassword`,
+/// `revokeSessions` and `delete`. After [AdminChangeOutcome.made] or
+/// [AdminChangeOutcome.unknown] the person is read again: [detail] is that
+/// read (with its own failure when it got nothing). After a refusal too, so
+/// a person deleted meanwhile shows as gone.
+public struct AdminChangeResult: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AdminChangeResult(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var outcome: AdminChangeOutcome
+  public var detail: AdminUserDetail
+  /// Why, after [AdminChangeOutcome.refused].
+  public var refusal: AdminRefusal?
+  /// Refused because the account is no longer an admin.
+  public var notAdmin: Bool
+
+  public init(
+    outcome: AdminChangeOutcome,
+    detail: AdminUserDetail,
+    refusal: AdminRefusal? = nil,
+    notAdmin: Bool = false
+  ) {
+    self.outcome = outcome
+    self.detail = detail
+    self.refusal = refusal
+    self.notAdmin = notAdmin
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case outcome
+    case detail
+    case refusal
+    case notAdmin
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.outcome = try container.decode(AdminChangeOutcome.self, forKey: .outcome)
+    self.detail = try container.decode(AdminUserDetail.self, forKey: .detail)
+    self.refusal = try container.decodeIfPresent(AdminRefusal.self, forKey: .refusal)
+    self.notAdmin = try container.decodeIfPresent(Bool.self, forKey: .notAdmin) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.outcome, forKey: .outcome)
+    try container.encode(self.detail, forKey: .detail)
+    try container.encodeIfPresent(self.refusal, forKey: .refusal)
+    try container.encode(self.notAdmin, forKey: .notAdmin)
+  }
+}
+
 /// Apple's Foundation Models: the one on this Mac (`onDevice`), or the one
 /// on Apple's servers (`privateCloudCompute`), which a build without its
 /// entitlement never offers (FoundationModels traps on its first request).
@@ -1914,6 +2737,11 @@ public struct AuthSnapshot: Codable, Equatable, Sendable {
   /// cookie the account keeps, so an expired proxy session can be signed
   /// in to again in place (`auth.renewProxy`) rather than signed out of.
   public var canRenewProxy: Bool
+  /// Shown on the sign-in page until the next sign-in begins: why the
+  /// session ended, as a code the UI words (`twoStepCodesNotShown`: new
+  /// recovery codes may have been made, but could not be shown). Unknown
+  /// to an older reader, which shows the sign-in page without it.
+  public var notice: String?
 
   public init(
     phase: AuthPhase,
@@ -1925,7 +2753,8 @@ public struct AuthSnapshot: Codable, Equatable, Sendable {
     errorArgs: [String: String] = [:],
     isReviewerMode: Bool = false,
     twoStep: TwoStepChallenge? = nil,
-    canRenewProxy: Bool = false
+    canRenewProxy: Bool = false,
+    notice: String? = nil
   ) {
     self.phase = phase
     self.isAuthenticated = isAuthenticated
@@ -1937,6 +2766,7 @@ public struct AuthSnapshot: Codable, Equatable, Sendable {
     self.isReviewerMode = isReviewerMode
     self.twoStep = twoStep
     self.canRenewProxy = canRenewProxy
+    self.notice = notice
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -1950,6 +2780,7 @@ public struct AuthSnapshot: Codable, Equatable, Sendable {
     case isReviewerMode
     case twoStep
     case canRenewProxy
+    case notice
   }
 
   public init(from decoder: Decoder) throws {
@@ -1964,6 +2795,7 @@ public struct AuthSnapshot: Codable, Equatable, Sendable {
     self.isReviewerMode = try container.decodeIfPresent(Bool.self, forKey: .isReviewerMode) ?? false
     self.twoStep = try container.decodeIfPresent(TwoStepChallenge.self, forKey: .twoStep)
     self.canRenewProxy = try container.decodeIfPresent(Bool.self, forKey: .canRenewProxy) ?? false
+    self.notice = try container.decodeIfPresent(String.self, forKey: .notice)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -1978,6 +2810,7 @@ public struct AuthSnapshot: Codable, Equatable, Sendable {
     try container.encode(self.isReviewerMode, forKey: .isReviewerMode)
     try container.encodeIfPresent(self.twoStep, forKey: .twoStep)
     try container.encode(self.canRenewProxy, forKey: .canRenewProxy)
+    try container.encodeIfPresent(self.notice, forKey: .notice)
   }
 }
 
@@ -2250,8 +3083,12 @@ public enum TwoStepStage: Codable, Hashable, Sendable {
 }
 
 /// A sign-in waiting on its second step. Carries no challenge token: that
-/// stays in the daemon, as every token does.
-public struct TwoStepChallenge: Codable, Equatable, Sendable {
+/// stays in the daemon, as every token does. Its recovery codes are secret:
+/// no description of it prints them.
+public struct TwoStepChallenge: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "TwoStepChallenge(<redacted>)" }
+  public var debugDescription: String { description }
+
   public var stage: TwoStepStage
   /// The username or email the sign-in began with, which labels the entry
   /// in the authenticator app.
@@ -3426,10 +4263,12 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
   /// Tool calls that sit next to each other, shown as one group:
   /// [MessageBlockDto.calls].
   case toolCalls
-  /// A code-interpreter run written into the content:
-  /// [MessageBlockDto.code], [MessageBlockDto.language],
+  /// A code-interpreter run written into the content, or Open WebUI's own
+  /// `execute_code` tool: [MessageBlockDto.code], [MessageBlockDto.language],
   /// [MessageBlockDto.output], [MessageBlockDto.done] and
-  /// [MessageBlockDto.pending].
+  /// [MessageBlockDto.pending]; when the server's run was read,
+  /// [MessageBlockDto.isError] with [MessageBlockDto.error] and
+  /// [MessageBlockDto.files] too.
   case codeInterpreter
   /// Any other `<details>` section, as a plain disclosure:
   /// [MessageBlockDto.type], [MessageBlockDto.summary],
@@ -3476,6 +4315,13 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
   /// lines ([MessageBlockDto.changedFiles]): a card that opens each file's
   /// coloured diff.
   case changedFiles
+  /// A compaction Open WebUI's server ran while it wrote the answer, in its
+  /// place among the content (its older messages replaced by a summary for
+  /// the model): running ([MessageBlockDto.pending]), failed
+  /// ([MessageBlockDto.isError]), or done, with the summary it made in
+  /// [MessageBlockDto.summary] (plain text, the model's own words; absent
+  /// without one). Hosts word each state themselves.
+  case compaction
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -3495,6 +4341,7 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
     case "alert": self = .alert
     case "embeds": self = .embeds
     case "changedFiles": self = .changedFiles
+    case "compaction": self = .compaction
     default: self = .unknown(rawValue)
     }
   }
@@ -3516,6 +4363,7 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
     case .alert: return "alert"
     case .embeds: return "embeds"
     case .changedFiles: return "changedFiles"
+    case .compaction: return "compaction"
     case .unknown(let raw): return raw
     }
   }
@@ -3617,6 +4465,76 @@ public struct EmbedDto: Codable, Equatable, Sendable {
   }
 }
 
+/// What an [ArtifactDto] is.
+public enum ArtifactKindDto: Codable, Hashable, Sendable {
+  /// A page made from the answer's HTML, CSS and JavaScript.
+  case html
+  /// An SVG picture.
+  case svg
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "html": self = .html
+    case "svg": self = .svg
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .html: return "html"
+    case .svg: return "svg"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// One of an answer's artifacts: a page the side pane shows, made by Open
+/// WebUI's rule (`answerArtifacts` in `conduit_markdown`), in the order the
+/// web's Artifacts panel lists them.
+public struct ArtifactDto: Codable, Equatable, Sendable {
+  public var kind: ArtifactKindDto
+  /// [ArtifactKindDto.html]: the whole document. [ArtifactKindDto.svg]: the SVG.
+  public var content: String
+
+  public init(
+    kind: ArtifactKindDto,
+    content: String
+  ) {
+    self.kind = kind
+    self.content = content
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+    case content
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try container.decode(ArtifactKindDto.self, forKey: .kind)
+    self.content = try container.decode(String.self, forKey: .content)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encode(self.content, forKey: .content)
+  }
+}
+
 /// What a reasoning block's header reads.
 public enum ReasoningTitle: Codable, Hashable, Sendable {
   /// "Thinking…": not done yet.
@@ -3668,13 +4586,16 @@ public enum ReasoningTitle: Codable, Hashable, Sendable {
 /// and [output] of a code-interpreter run) are written for a plain markdown
 /// renderer (CommonMark + GFM + `$` math): prose dollars are escaped, math
 /// is `$…$` or a `$$` block, raw HTML is escaped, and a citation `[n]` is a
-/// link to `conduit-cite:n`. Code, tool arguments and results are as
+/// link to `conduit-cite:m`, where `m` is the place of the source it cites
+/// in the answer's `sources` block (Open WebUI numbers sources across a
+/// chat, so `m` need not be `n`). Code, tool arguments and results are as
 /// written.
 public struct MessageBlockDto: Codable, Equatable, Sendable {
   public var kind: MessageBlockKind
   /// `text`: the markdown. `alert`: its body, as markdown.
   public var markdown: String?
   /// `reasoning`, `details`: the `<summary>` text (may be empty).
+  /// `compaction`: the summary it made, as plain text.
   /// `status`: what a run of Hermes tools did (`terminal (2), search`),
   /// for the row's own "Exploring …" or "Explored …".
   public var summary: String?
@@ -3698,7 +4619,8 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
   /// `codeInterpreter`, `codeExecution`: its language (`python`, …); may
   /// be empty.
   public var language: String?
-  /// `codeInterpreter`: the run's output, as markdown.
+  /// `codeInterpreter`: the run's output, as markdown; as plain text
+  /// (what it printed, then its result) when [isError] is set.
   /// `codeExecution`: its output, as plain text.
   public var output: String?
   /// `codeExecution`: the execution's id.
@@ -3706,11 +4628,14 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
   /// `codeExecution`: its name, when it has one (hosts say "Execution"
   /// otherwise).
   public var name: String?
-  /// `codeExecution`: the error it ended with, as plain text.
+  /// `codeExecution`, `codeInterpreter`: the error it ended with, as plain
+  /// text.
   /// `error`: the server's or provider's words, as plain text; empty when
   /// it gave none.
   public var error: String?
-  /// `codeExecution`: it ended with [error].
+  /// `codeExecution`: it ended with [error]. `codeInterpreter`: set when
+  /// the server's run was read (its output is then plain text); true when
+  /// it failed.
   public var isError: Bool?
   /// `details`: the section's `type` attribute; empty when absent.
   /// `alert`: its kind (`note`, `tip`, `important`, `warning`,
@@ -3726,8 +4651,10 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
   /// `status`: the timeline, oldest first.
   public var statuses: [MessageStatusDto]?
   /// `files`: the answer's files. `codeExecution`: files it wrote.
+  /// `codeInterpreter`: the pictures the run made.
   public var files: [ChatFileDto]?
-  /// `sources`: what `[n]` cites, in order.
+  /// `sources`: what the answer cites, in the order `conduit-cite:`
+  /// links count them.
   public var sources: [ChatSourceDto]?
   /// `followUps`: the suggestions.
   public var followUps: [String]?
@@ -3883,8 +4810,9 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
   public var name: String
   /// The arguments as written, usually a JSON object; empty when none.
   public var arguments: String
-  /// The result as written: JSON, a JSON string or plain text; empty
-  /// until it has one.
+  /// The result as shown: JSON, a JSON string or plain text; an Open
+  /// WebUI 0.13 result of content parts as their text. Empty until it has
+  /// one.
   public var result: String
   /// Finished, or ended (failed, rejected, incomplete).
   public var done: Bool
@@ -3902,6 +4830,15 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
   /// [embeds], read: what to show under the call, in order (HTML with
   /// the call's arguments, a page, or an MCP App).
   public var shownEmbeds: [EmbedDto]
+  /// What heads the call in place of its name, as the server stored it
+  /// (Open WebUI's tool call labels): plain text, the server's or the
+  /// model's own words, shown as given. Null when the call goes by its
+  /// name: without labels, while it waits on the user, or once refused or
+  /// cut off.
+  public var label: String?
+  /// [name] is a title the model wrote (a sub-agent's task): shown as
+  /// written, where a tool's id is read as words.
+  public var nameIsTitle: Bool
 
   public init(
     id: String = "",
@@ -3914,7 +4851,9 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     isError: Bool = false,
     files: String? = nil,
     embeds: String? = nil,
-    shownEmbeds: [EmbedDto] = []
+    shownEmbeds: [EmbedDto] = [],
+    label: String? = nil,
+    nameIsTitle: Bool = false
   ) {
     self.id = id
     self.name = name
@@ -3927,6 +4866,8 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     self.files = files
     self.embeds = embeds
     self.shownEmbeds = shownEmbeds
+    self.label = label
+    self.nameIsTitle = nameIsTitle
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -3941,6 +4882,8 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     case files
     case embeds
     case shownEmbeds
+    case label
+    case nameIsTitle
   }
 
   public init(from decoder: Decoder) throws {
@@ -3956,6 +4899,8 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     self.files = try container.decodeIfPresent(String.self, forKey: .files)
     self.embeds = try container.decodeIfPresent(String.self, forKey: .embeds)
     self.shownEmbeds = try container.decodeIfPresent([EmbedDto].self, forKey: .shownEmbeds) ?? []
+    self.label = try container.decodeIfPresent(String.self, forKey: .label)
+    self.nameIsTitle = try container.decodeIfPresent(Bool.self, forKey: .nameIsTitle) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -3971,6 +4916,8 @@ public struct ToolCallDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.files, forKey: .files)
     try container.encodeIfPresent(self.embeds, forKey: .embeds)
     try container.encode(self.shownEmbeds, forKey: .shownEmbeds)
+    try container.encodeIfPresent(self.label, forKey: .label)
+    try container.encode(self.nameIsTitle, forKey: .nameIsTitle)
   }
 }
 
@@ -5977,6 +6924,9 @@ public struct Capabilities: Codable, Equatable, Sendable {
   /// Scheduled tasks are offered as a destination: [automations], and
   /// Settings' Advanced is on (as the phone shows them).
   public var scheduledTasks: Bool
+  /// The account in use is an admin on its Open WebUI server: the Admin
+  /// Panel (`admin.*`) is offered.
+  public var adminPanel: Bool
   /// Hermes is the only backend: its sessions take the chats' place, and
   /// Open WebUI's own sections are hidden.
   public var hermesOnly: Bool
@@ -5991,6 +6941,10 @@ public struct Capabilities: Codable, Equatable, Sendable {
   public var webhooks: Bool
   public var memories: Bool
   public var codeInterpreter: Bool
+  /// The server runs a code block when asked (Run on a Python block of an
+  /// Open WebUI chat, `chats.runCode`): code execution on, its engine
+  /// the server's own.
+  public var codeExecution: Bool
   public var imageGeneration: Bool
   public var webSearch: Bool
   public var directConnections: Bool
@@ -6022,6 +6976,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     calendar: Bool = false,
     automations: Bool = false,
     scheduledTasks: Bool = false,
+    adminPanel: Bool = false,
     hermesOnly: Bool = false,
     workspaceModels: Bool = false,
     workspaceKnowledge: Bool = false,
@@ -6032,6 +6987,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     webhooks: Bool = false,
     memories: Bool = false,
     codeInterpreter: Bool = false,
+    codeExecution: Bool = false,
     imageGeneration: Bool = false,
     webSearch: Bool = false,
     directConnections: Bool = false,
@@ -6057,6 +7013,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     self.calendar = calendar
     self.automations = automations
     self.scheduledTasks = scheduledTasks
+    self.adminPanel = adminPanel
     self.hermesOnly = hermesOnly
     self.workspaceModels = workspaceModels
     self.workspaceKnowledge = workspaceKnowledge
@@ -6067,6 +7024,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     self.webhooks = webhooks
     self.memories = memories
     self.codeInterpreter = codeInterpreter
+    self.codeExecution = codeExecution
     self.imageGeneration = imageGeneration
     self.webSearch = webSearch
     self.directConnections = directConnections
@@ -6094,6 +7052,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     case calendar
     case automations
     case scheduledTasks
+    case adminPanel
     case hermesOnly
     case workspaceModels
     case workspaceKnowledge
@@ -6104,6 +7063,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     case webhooks
     case memories
     case codeInterpreter
+    case codeExecution
     case imageGeneration
     case webSearch
     case directConnections
@@ -6132,6 +7092,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     self.calendar = try container.decodeIfPresent(Bool.self, forKey: .calendar) ?? false
     self.automations = try container.decodeIfPresent(Bool.self, forKey: .automations) ?? false
     self.scheduledTasks = try container.decodeIfPresent(Bool.self, forKey: .scheduledTasks) ?? false
+    self.adminPanel = try container.decodeIfPresent(Bool.self, forKey: .adminPanel) ?? false
     self.hermesOnly = try container.decodeIfPresent(Bool.self, forKey: .hermesOnly) ?? false
     self.workspaceModels = try container.decodeIfPresent(Bool.self, forKey: .workspaceModels) ?? false
     self.workspaceKnowledge = try container.decodeIfPresent(Bool.self, forKey: .workspaceKnowledge) ?? false
@@ -6142,6 +7103,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     self.webhooks = try container.decodeIfPresent(Bool.self, forKey: .webhooks) ?? false
     self.memories = try container.decodeIfPresent(Bool.self, forKey: .memories) ?? false
     self.codeInterpreter = try container.decodeIfPresent(Bool.self, forKey: .codeInterpreter) ?? false
+    self.codeExecution = try container.decodeIfPresent(Bool.self, forKey: .codeExecution) ?? false
     self.imageGeneration = try container.decodeIfPresent(Bool.self, forKey: .imageGeneration) ?? false
     self.webSearch = try container.decodeIfPresent(Bool.self, forKey: .webSearch) ?? false
     self.directConnections = try container.decodeIfPresent(Bool.self, forKey: .directConnections) ?? false
@@ -6170,6 +7132,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     try container.encode(self.calendar, forKey: .calendar)
     try container.encode(self.automations, forKey: .automations)
     try container.encode(self.scheduledTasks, forKey: .scheduledTasks)
+    try container.encode(self.adminPanel, forKey: .adminPanel)
     try container.encode(self.hermesOnly, forKey: .hermesOnly)
     try container.encode(self.workspaceModels, forKey: .workspaceModels)
     try container.encode(self.workspaceKnowledge, forKey: .workspaceKnowledge)
@@ -6180,6 +7143,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     try container.encode(self.webhooks, forKey: .webhooks)
     try container.encode(self.memories, forKey: .memories)
     try container.encode(self.codeInterpreter, forKey: .codeInterpreter)
+    try container.encode(self.codeExecution, forKey: .codeExecution)
     try container.encode(self.imageGeneration, forKey: .imageGeneration)
     try container.encode(self.webSearch, forKey: .webSearch)
     try container.encode(self.directConnections, forKey: .directConnections)
@@ -8309,6 +9273,10 @@ public enum ChatPromptKind: Codable, Hashable, Sendable {
   /// [ChatPromptDto.title] and [ChatPromptDto.message] are its words.
   /// Answered with `chatPrompts.decide`.
   case confirmation
+  /// An MCP server asks for input ([ChatPromptDto.elicitation]):
+  /// [ChatPromptDto.title] is the server's name and [ChatPromptDto.message]
+  /// its words. Answered with `chatPrompts.elicit`.
+  case elicitation
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -8317,6 +9285,7 @@ public enum ChatPromptKind: Codable, Hashable, Sendable {
     case "askUser": self = .askUser
     case "toolApproval": self = .toolApproval
     case "confirmation": self = .confirmation
+    case "elicitation": self = .elicitation
     default: self = .unknown(rawValue)
     }
   }
@@ -8327,6 +9296,7 @@ public enum ChatPromptKind: Codable, Hashable, Sendable {
     case .askUser: return "askUser"
     case .toolApproval: return "toolApproval"
     case .confirmation: return "confirmation"
+    case .elicitation: return "elicitation"
     case .unknown(let raw): return raw
     }
   }
@@ -8338,6 +9308,266 @@ public enum ChatPromptKind: Codable, Hashable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.singleValueContainer()
     try container.encode(rawValue)
+  }
+}
+
+/// What a field of an MCP server's form takes.
+public enum ChatElicitationFieldKind: Codable, Hashable, Sendable {
+  /// Words; [ChatElicitationFieldDto.format] may narrow them.
+  case text
+  /// A number ([ChatElicitationFieldDto.integer] for a whole one), typed.
+  case number
+  /// Yes or No.
+  case boolean
+  /// One of [ChatElicitationFieldDto.options].
+  case choice
+  /// Any number of [ChatElicitationFieldDto.options].
+  case choices
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "text": self = .text
+    case "number": self = .number
+    case "boolean": self = .boolean
+    case "choice": self = .choice
+    case "choices": self = .choices
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .text: return "text"
+    case .number: return "number"
+    case .boolean: return "boolean"
+    case .choice: return "choice"
+    case .choices: return "choices"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// The form a text field's words must take.
+public enum ChatElicitationFormat: Codable, Hashable, Sendable {
+  case none
+  case email
+  case uri
+  case date
+  case dateTime
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "none": self = .none
+    case "email": self = .email
+    case "uri": self = .uri
+    case "date": self = .date
+    case "dateTime": self = .dateTime
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .none: return "none"
+    case .email: return "email"
+    case .uri: return "uri"
+    case .date: return "date"
+    case .dateTime: return "dateTime"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// One field of an MCP server's form. Its words are the server's: drawn as
+/// plain text.
+public struct ChatElicitationFieldDto: Codable, Equatable, Sendable {
+  /// The key its value goes under.
+  public var name: String
+  /// The field's title (its [name] when the server gave none).
+  public var title: String
+  public var description: String
+  public var required: Bool
+  public var kind: ChatElicitationFieldKind
+  public var format: ChatElicitationFormat
+  public var integer: Bool
+  /// A choice field's options, in order; values are answered by index.
+  public var options: [String]
+  public var minLength: Int?
+  public var maxLength: Int?
+  public var minimum: Double?
+  public var maximum: Double?
+  public var minItems: Int?
+  public var maxItems: Int?
+  /// The server's default: typed for text and number fields.
+  public var defaultText: String?
+  public var defaultBoolean: Bool?
+  /// The default choices' indices.
+  public var defaultChoices: [Int]
+
+  public init(
+    name: String,
+    title: String,
+    description: String = "",
+    required: Bool = false,
+    kind: ChatElicitationFieldKind,
+    format: ChatElicitationFormat = .none,
+    integer: Bool = false,
+    options: [String] = [],
+    minLength: Int? = nil,
+    maxLength: Int? = nil,
+    minimum: Double? = nil,
+    maximum: Double? = nil,
+    minItems: Int? = nil,
+    maxItems: Int? = nil,
+    defaultText: String? = nil,
+    defaultBoolean: Bool? = nil,
+    defaultChoices: [Int] = []
+  ) {
+    self.name = name
+    self.title = title
+    self.description = description
+    self.required = required
+    self.kind = kind
+    self.format = format
+    self.integer = integer
+    self.options = options
+    self.minLength = minLength
+    self.maxLength = maxLength
+    self.minimum = minimum
+    self.maximum = maximum
+    self.minItems = minItems
+    self.maxItems = maxItems
+    self.defaultText = defaultText
+    self.defaultBoolean = defaultBoolean
+    self.defaultChoices = defaultChoices
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case name
+    case title
+    case description
+    case required
+    case kind
+    case format
+    case integer
+    case options
+    case minLength
+    case maxLength
+    case minimum
+    case maximum
+    case minItems
+    case maxItems
+    case defaultText
+    case defaultBoolean
+    case defaultChoices
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.name = try container.decode(String.self, forKey: .name)
+    self.title = try container.decode(String.self, forKey: .title)
+    self.description = try container.decodeIfPresent(String.self, forKey: .description) ?? ""
+    self.required = try container.decodeIfPresent(Bool.self, forKey: .required) ?? false
+    self.kind = try container.decode(ChatElicitationFieldKind.self, forKey: .kind)
+    self.format = try container.decodeIfPresent(ChatElicitationFormat.self, forKey: .format) ?? .none
+    self.integer = try container.decodeIfPresent(Bool.self, forKey: .integer) ?? false
+    self.options = try container.decodeIfPresent([String].self, forKey: .options) ?? []
+    self.minLength = try container.decodeIfPresent(Int.self, forKey: .minLength)
+    self.maxLength = try container.decodeIfPresent(Int.self, forKey: .maxLength)
+    self.minimum = try container.decodeIfPresent(Double.self, forKey: .minimum)
+    self.maximum = try container.decodeIfPresent(Double.self, forKey: .maximum)
+    self.minItems = try container.decodeIfPresent(Int.self, forKey: .minItems)
+    self.maxItems = try container.decodeIfPresent(Int.self, forKey: .maxItems)
+    self.defaultText = try container.decodeIfPresent(String.self, forKey: .defaultText)
+    self.defaultBoolean = try container.decodeIfPresent(Bool.self, forKey: .defaultBoolean)
+    self.defaultChoices = try container.decodeIfPresent([Int].self, forKey: .defaultChoices) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.description, forKey: .description)
+    try container.encode(self.required, forKey: .required)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encode(self.format, forKey: .format)
+    try container.encode(self.integer, forKey: .integer)
+    try container.encode(self.options, forKey: .options)
+    try container.encodeIfPresent(self.minLength, forKey: .minLength)
+    try container.encodeIfPresent(self.maxLength, forKey: .maxLength)
+    try container.encodeIfPresent(self.minimum, forKey: .minimum)
+    try container.encodeIfPresent(self.maximum, forKey: .maximum)
+    try container.encodeIfPresent(self.minItems, forKey: .minItems)
+    try container.encodeIfPresent(self.maxItems, forKey: .maxItems)
+    try container.encodeIfPresent(self.defaultText, forKey: .defaultText)
+    try container.encodeIfPresent(self.defaultBoolean, forKey: .defaultBoolean)
+    try container.encode(self.defaultChoices, forKey: .defaultChoices)
+  }
+}
+
+/// What an MCP server asks for: a form of [fields], or, in URL mode, a page
+/// to open ([url]).
+public struct ChatElicitationDto: Codable, Equatable, Sendable {
+  /// The page to open instead of a form (http or https); Accept says it
+  /// was opened.
+  public var url: String?
+  /// Whether the form can be drawn: otherwise it can only be declined or
+  /// cancelled.
+  public var supported: Bool
+  public var fields: [ChatElicitationFieldDto]
+
+  public init(
+    url: String? = nil,
+    supported: Bool = true,
+    fields: [ChatElicitationFieldDto] = []
+  ) {
+    self.url = url
+    self.supported = supported
+    self.fields = fields
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case url
+    case supported
+    case fields
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.url = try container.decodeIfPresent(String.self, forKey: .url)
+    self.supported = try container.decodeIfPresent(Bool.self, forKey: .supported) ?? true
+    self.fields = try container.decodeIfPresent([ChatElicitationFieldDto].self, forKey: .fields) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.url, forKey: .url)
+    try container.encode(self.supported, forKey: .supported)
+    try container.encode(self.fields, forKey: .fields)
   }
 }
 
@@ -8451,6 +9681,8 @@ public struct ChatPromptDto: Codable, Equatable, Sendable {
   /// prompt asked over the live connection; null for one saved in the
   /// chat, which waits until answered.
   public var expiresAtMs: Int?
+  /// [ChatPromptKind.elicitation]: the form.
+  public var elicitation: ChatElicitationDto?
 
   public init(
     id: String,
@@ -8459,7 +9691,8 @@ public struct ChatPromptDto: Codable, Equatable, Sendable {
     title: String = "",
     message: String = "",
     questions: [ChatPromptQuestionDto] = [],
-    expiresAtMs: Int? = nil
+    expiresAtMs: Int? = nil,
+    elicitation: ChatElicitationDto? = nil
   ) {
     self.id = id
     self.chatId = chatId
@@ -8468,6 +9701,7 @@ public struct ChatPromptDto: Codable, Equatable, Sendable {
     self.message = message
     self.questions = questions
     self.expiresAtMs = expiresAtMs
+    self.elicitation = elicitation
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -8478,6 +9712,7 @@ public struct ChatPromptDto: Codable, Equatable, Sendable {
     case message
     case questions
     case expiresAtMs
+    case elicitation
   }
 
   public init(from decoder: Decoder) throws {
@@ -8489,6 +9724,7 @@ public struct ChatPromptDto: Codable, Equatable, Sendable {
     self.message = try container.decodeIfPresent(String.self, forKey: .message) ?? ""
     self.questions = try container.decodeIfPresent([ChatPromptQuestionDto].self, forKey: .questions) ?? []
     self.expiresAtMs = try container.decodeIfPresent(Int.self, forKey: .expiresAtMs)
+    self.elicitation = try container.decodeIfPresent(ChatElicitationDto.self, forKey: .elicitation)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -8500,6 +9736,7 @@ public struct ChatPromptDto: Codable, Equatable, Sendable {
     try container.encode(self.message, forKey: .message)
     try container.encode(self.questions, forKey: .questions)
     try container.encodeIfPresent(self.expiresAtMs, forKey: .expiresAtMs)
+    try container.encodeIfPresent(self.elicitation, forKey: .elicitation)
   }
 }
 
@@ -8676,6 +9913,167 @@ public struct ChatPromptDecision: Codable, Equatable, Sendable {
     try container.encode(self.chatId, forKey: .chatId)
     try container.encode(self.promptId, forKey: .promptId)
     try container.encode(self.approved, forKey: .approved)
+  }
+}
+
+/// How the user answers an MCP server's request.
+public enum ChatElicitationAction: Codable, Hashable, Sendable {
+  case accept
+  case decline
+  case cancel
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "accept": self = .accept
+    case "decline": self = .decline
+    case "cancel": self = .cancel
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .accept: return "accept"
+    case .decline: return "decline"
+    case .cancel: return "cancel"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// One field's value as the user left it: typed [text] (text and number
+/// fields), a [boolean], or the picked [choices]. A field left empty is
+/// left out.
+public struct ChatElicitationValueDto: Codable, Equatable, Sendable {
+  public var name: String
+  public var text: String?
+  public var boolean: Bool?
+  public var choices: [Int]?
+
+  public init(
+    name: String,
+    text: String? = nil,
+    boolean: Bool? = nil,
+    choices: [Int]? = nil
+  ) {
+    self.name = name
+    self.text = text
+    self.boolean = boolean
+    self.choices = choices
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case name
+    case text
+    case boolean
+    case choices
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.name = try container.decode(String.self, forKey: .name)
+    self.text = try container.decodeIfPresent(String.self, forKey: .text)
+    self.boolean = try container.decodeIfPresent(Bool.self, forKey: .boolean)
+    self.choices = try container.decodeIfPresent([Int].self, forKey: .choices)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.name, forKey: .name)
+    try container.encodeIfPresent(self.text, forKey: .text)
+    try container.encodeIfPresent(self.boolean, forKey: .boolean)
+    try container.encodeIfPresent(self.choices, forKey: .choices)
+  }
+}
+
+/// Params for `chatPrompts.elicit`: an MCP server's request answered.
+/// [values] count only with [ChatElicitationAction.accept].
+public struct ChatPromptElicitation: Codable, Equatable, Sendable {
+  public var chatId: String
+  public var promptId: String
+  public var action: ChatElicitationAction
+  public var values: [ChatElicitationValueDto]
+
+  public init(
+    chatId: String,
+    promptId: String,
+    action: ChatElicitationAction,
+    values: [ChatElicitationValueDto] = []
+  ) {
+    self.chatId = chatId
+    self.promptId = promptId
+    self.action = action
+    self.values = values
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case promptId
+    case action
+    case values
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.promptId = try container.decode(String.self, forKey: .promptId)
+    self.action = try container.decode(ChatElicitationAction.self, forKey: .action)
+    self.values = try container.decodeIfPresent([ChatElicitationValueDto].self, forKey: .values) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.promptId, forKey: .promptId)
+    try container.encode(self.action, forKey: .action)
+    try container.encode(self.values, forKey: .values)
+  }
+}
+
+/// Reply to `chatPrompts.elicit`.
+public struct ChatPromptElicitResult: Codable, Equatable, Sendable {
+  /// The answer went; false when the request had already gone (answered
+  /// elsewhere, withdrawn, timed out).
+  public var accepted: Bool
+  /// An accept that did not go: the first field whose value does not
+  /// pass, by name.
+  public var invalidField: String?
+
+  public init(
+    accepted: Bool,
+    invalidField: String? = nil
+  ) {
+    self.accepted = accepted
+    self.invalidField = invalidField
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accepted
+    case invalidField
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accepted = try container.decode(Bool.self, forKey: .accepted)
+    self.invalidField = try container.decodeIfPresent(String.self, forKey: .invalidField)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accepted, forKey: .accepted)
+    try container.encodeIfPresent(self.invalidField, forKey: .invalidField)
   }
 }
 
@@ -8861,21 +10259,29 @@ public struct ChatSettingsQuery: Codable, Equatable, Sendable {
   public var modelId: String?
   /// A new chat's settings so far, as the last answer returned them.
   public var draft: [String: JSONValue]
+  /// The account's default parameters for every chat (Open WebUI's
+  /// `ui.params`, Settings › Chats › Default Parameters) instead of a
+  /// chat's: [chatId] and [draft] are ignored, there is no system prompt
+  /// field, and a field is either the default (inherit) or a value.
+  public var accountDefaults: Bool
 
   public init(
     chatId: String? = nil,
     modelId: String? = nil,
-    draft: [String: JSONValue] = [:]
+    draft: [String: JSONValue] = [:],
+    accountDefaults: Bool = false
   ) {
     self.chatId = chatId
     self.modelId = modelId
     self.draft = draft
+    self.accountDefaults = accountDefaults
   }
 
   private enum CodingKeys: String, CodingKey {
     case chatId
     case modelId
     case draft
+    case accountDefaults
   }
 
   public init(from decoder: Decoder) throws {
@@ -8883,6 +10289,7 @@ public struct ChatSettingsQuery: Codable, Equatable, Sendable {
     self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
     self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
     self.draft = try container.decodeIfPresent([String: JSONValue].self, forKey: .draft) ?? [:]
+    self.accountDefaults = try container.decodeIfPresent(Bool.self, forKey: .accountDefaults) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -8890,6 +10297,7 @@ public struct ChatSettingsQuery: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.chatId, forKey: .chatId)
     try container.encodeIfPresent(self.modelId, forKey: .modelId)
     try container.encode(self.draft, forKey: .draft)
+    try container.encode(self.accountDefaults, forKey: .accountDefaults)
   }
 }
 
@@ -9031,6 +10439,9 @@ public struct ChatSettingsState: Codable, Equatable, Sendable {
   public var hasErrors: Bool
   /// `chatSettings.save` wrote the edit.
   public var saved: Bool
+  /// The form edits the account's defaults ([ChatSettingsQuery
+  /// .accountDefaults]).
+  public var accountDefaults: Bool
 
   public init(
     chatId: String? = nil,
@@ -9045,7 +10456,8 @@ public struct ChatSettingsState: Codable, Equatable, Sendable {
     params: [String: JSONValue] = [:],
     dirty: Bool = false,
     hasErrors: Bool = false,
-    saved: Bool = false
+    saved: Bool = false,
+    accountDefaults: Bool = false
   ) {
     self.chatId = chatId
     self.entry = entry
@@ -9060,6 +10472,7 @@ public struct ChatSettingsState: Codable, Equatable, Sendable {
     self.dirty = dirty
     self.hasErrors = hasErrors
     self.saved = saved
+    self.accountDefaults = accountDefaults
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -9076,6 +10489,7 @@ public struct ChatSettingsState: Codable, Equatable, Sendable {
     case dirty
     case hasErrors
     case saved
+    case accountDefaults
   }
 
   public init(from decoder: Decoder) throws {
@@ -9093,6 +10507,7 @@ public struct ChatSettingsState: Codable, Equatable, Sendable {
     self.dirty = try container.decodeIfPresent(Bool.self, forKey: .dirty) ?? false
     self.hasErrors = try container.decodeIfPresent(Bool.self, forKey: .hasErrors) ?? false
     self.saved = try container.decodeIfPresent(Bool.self, forKey: .saved) ?? false
+    self.accountDefaults = try container.decodeIfPresent(Bool.self, forKey: .accountDefaults) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -9110,6 +10525,7 @@ public struct ChatSettingsState: Codable, Equatable, Sendable {
     try container.encode(self.dirty, forKey: .dirty)
     try container.encode(self.hasErrors, forKey: .hasErrors)
     try container.encode(self.saved, forKey: .saved)
+    try container.encode(self.accountDefaults, forKey: .accountDefaults)
   }
 }
 
@@ -9158,17 +10574,21 @@ public struct ChatSettingsEdit: Codable, Equatable, Sendable {
   public var modelId: String?
   public var draft: [String: JSONValue]
   public var fields: [ChatSettingFieldEdit]
+  /// As [ChatSettingsQuery.accountDefaults].
+  public var accountDefaults: Bool
 
   public init(
     chatId: String? = nil,
     modelId: String? = nil,
     draft: [String: JSONValue] = [:],
-    fields: [ChatSettingFieldEdit] = []
+    fields: [ChatSettingFieldEdit] = [],
+    accountDefaults: Bool = false
   ) {
     self.chatId = chatId
     self.modelId = modelId
     self.draft = draft
     self.fields = fields
+    self.accountDefaults = accountDefaults
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -9176,6 +10596,7 @@ public struct ChatSettingsEdit: Codable, Equatable, Sendable {
     case modelId
     case draft
     case fields
+    case accountDefaults
   }
 
   public init(from decoder: Decoder) throws {
@@ -9184,6 +10605,7 @@ public struct ChatSettingsEdit: Codable, Equatable, Sendable {
     self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
     self.draft = try container.decodeIfPresent([String: JSONValue].self, forKey: .draft) ?? [:]
     self.fields = try container.decodeIfPresent([ChatSettingFieldEdit].self, forKey: .fields) ?? []
+    self.accountDefaults = try container.decodeIfPresent(Bool.self, forKey: .accountDefaults) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -9192,6 +10614,7 @@ public struct ChatSettingsEdit: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.modelId, forKey: .modelId)
     try container.encode(self.draft, forKey: .draft)
     try container.encode(self.fields, forKey: .fields)
+    try container.encode(self.accountDefaults, forKey: .accountDefaults)
   }
 }
 
@@ -9220,6 +10643,24 @@ public struct ChatSummary: Codable, Equatable, Sendable {
   /// unread (the core's `isConversationUnread`). Never true while the chat
   /// is answering; a window draws no dot on the chat it shows.
   public var unread: Bool
+  /// Kept on this device only: a Direct or Apple chat with no account
+  /// behind it (the core's `isDirectLocalConversation`), which a list
+  /// marks "On device".
+  public var onDevice: Bool
+  /// An answer is being written in it: a turn this host's turns run, or a
+  /// chat the core lists as answering (`answeringChatIdsProvider`): an
+  /// Open WebUI chat as its server reports it or as the app marked it on
+  /// sending, a LibreChat reply the app runs or its server lists, and a
+  /// Direct, Apple or Hermes turn the app runs. A LibreChat chat its
+  /// server lists may be paused on an approval the app cannot see, and
+  /// shows as answering. `chats.changed` is announced again when it
+  /// starts or stops.
+  public var answering: Bool
+  /// It waits for the user to approve a tool call: an Open WebUI chat as
+  /// its server reports it, or a LibreChat reply the app runs that paused
+  /// on one. A Direct or Apple tool approval is not listed; its chat shows
+  /// as answering. `chats.changed` is announced again when that changes.
+  public var awaitingApproval: Bool
   /// What its menus offer (the sidebar's context menu, the Chat menu), by
   /// the core's rule for the chat's backend: an Open WebUI chat, a
   /// LibreChat one, an on-device Direct one.
@@ -9237,6 +10678,9 @@ public struct ChatSummary: Codable, Equatable, Sendable {
     shared: Bool = false,
     readOnly: Bool = false,
     unread: Bool = false,
+    onDevice: Bool = false,
+    answering: Bool = false,
+    awaitingApproval: Bool = false,
     menu: ChatMenuAbilities = ChatMenuAbilities()
   ) {
     self.id = id
@@ -9250,6 +10694,9 @@ public struct ChatSummary: Codable, Equatable, Sendable {
     self.shared = shared
     self.readOnly = readOnly
     self.unread = unread
+    self.onDevice = onDevice
+    self.answering = answering
+    self.awaitingApproval = awaitingApproval
     self.menu = menu
   }
 
@@ -9265,6 +10712,9 @@ public struct ChatSummary: Codable, Equatable, Sendable {
     case shared
     case readOnly
     case unread
+    case onDevice
+    case answering
+    case awaitingApproval
     case menu
   }
 
@@ -9281,6 +10731,9 @@ public struct ChatSummary: Codable, Equatable, Sendable {
     self.shared = try container.decodeIfPresent(Bool.self, forKey: .shared) ?? false
     self.readOnly = try container.decodeIfPresent(Bool.self, forKey: .readOnly) ?? false
     self.unread = try container.decodeIfPresent(Bool.self, forKey: .unread) ?? false
+    self.onDevice = try container.decodeIfPresent(Bool.self, forKey: .onDevice) ?? false
+    self.answering = try container.decodeIfPresent(Bool.self, forKey: .answering) ?? false
+    self.awaitingApproval = try container.decodeIfPresent(Bool.self, forKey: .awaitingApproval) ?? false
     self.menu = try container.decodeIfPresent(ChatMenuAbilities.self, forKey: .menu) ?? ChatMenuAbilities()
   }
 
@@ -9297,6 +10750,9 @@ public struct ChatSummary: Codable, Equatable, Sendable {
     try container.encode(self.shared, forKey: .shared)
     try container.encode(self.readOnly, forKey: .readOnly)
     try container.encode(self.unread, forKey: .unread)
+    try container.encode(self.onDevice, forKey: .onDevice)
+    try container.encode(self.answering, forKey: .answering)
+    try container.encode(self.awaitingApproval, forKey: .awaitingApproval)
     try container.encode(self.menu, forKey: .menu)
   }
 }
@@ -9318,6 +10774,8 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
   public var generateTitle: Bool
   /// Export as a JSON backup or a Markdown transcript.
   public var export: Bool
+  /// Tags… (an Open WebUI chat the server holds).
+  public var tags: Bool
 
   public init(
     share: Bool = false,
@@ -9325,7 +10783,8 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     move: Bool = false,
     markUnread: Bool = false,
     generateTitle: Bool = false,
-    export: Bool = false
+    export: Bool = false,
+    tags: Bool = false
   ) {
     self.share = share
     self.duplicate = duplicate
@@ -9333,6 +10792,7 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     self.markUnread = markUnread
     self.generateTitle = generateTitle
     self.export = export
+    self.tags = tags
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -9342,6 +10802,7 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     case markUnread
     case generateTitle
     case export
+    case tags
   }
 
   public init(from decoder: Decoder) throws {
@@ -9352,6 +10813,7 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     self.markUnread = try container.decodeIfPresent(Bool.self, forKey: .markUnread) ?? false
     self.generateTitle = try container.decodeIfPresent(Bool.self, forKey: .generateTitle) ?? false
     self.export = try container.decodeIfPresent(Bool.self, forKey: .export) ?? false
+    self.tags = try container.decodeIfPresent(Bool.self, forKey: .tags) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -9362,6 +10824,7 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     try container.encode(self.markUnread, forKey: .markUnread)
     try container.encode(self.generateTitle, forKey: .generateTitle)
     try container.encode(self.export, forKey: .export)
+    try container.encode(self.tags, forKey: .tags)
   }
 }
 
@@ -9539,7 +11002,9 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
   /// could not be reached from this app at all.
   public var versions: [ChatMessageVersionDto]
   /// What the answer drew on -- web results, files, a knowledge base --
-  /// in the order its `[1]`, `[2]` markers count.
+  /// then the sources of earlier answers it cites (Open WebUI numbers
+  /// sources across a chat), in the order its `conduit-cite:` links count
+  /// them.
   public var sources: [ChatSourceDto]
   /// Tokens and timing, when the provider reported them.
   public var usage: ChatUsageDto?
@@ -9551,6 +11016,9 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
   /// error, code executions, sources and follow-ups, in the order
   /// [MessageBlockKind] gives. Empty for the user's messages.
   public var blocks: [MessageBlockDto]
+  /// An assistant message's artifacts, in order; empty for the user's
+  /// messages and for answers without any.
+  public var artifacts: [ArtifactDto]
   /// The message this one answers or follows; null for the first.
   public var parentId: String?
   /// The model column (Open WebUI's `modelIdx`) of an answer whose
@@ -9585,6 +11053,17 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
   /// ends, and answers then (Open WebUI 0.13.4). False for any other
   /// message.
   public var held: Bool
+  /// Open WebUI's summary of the messages before this one: the chat was
+  /// compacted here, and requests send the summary in their place. Plain
+  /// text written by the model; null where the chat was not compacted.
+  public var contextSummary: String?
+  /// Set on a message Open WebUI's server wrote into the chat itself (a
+  /// background sub-agent's report, a timer that fired, a message another
+  /// chat sent): what hosts draw in place of the user's bubble, one row
+  /// each, at the top of the reply under it (the message whose [parentId]
+  /// is this one), or where the bubble was while it has none. Hosts offer
+  /// no action on such a message. Empty for every other message.
+  public var serverRows: [ServerWrittenRowDto]
 
   public init(
     id: String,
@@ -9601,6 +11080,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     rating: Int? = nil,
     files: [ChatFileDto] = [],
     blocks: [MessageBlockDto] = [],
+    artifacts: [ArtifactDto] = [],
     parentId: String? = nil,
     slot: Int? = nil,
     merged: String? = nil,
@@ -9609,7 +11089,9 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     mergeableIds: [String] = [],
     siblingIds: [String] = [],
     queued: QueuedCompletionDto? = nil,
-    held: Bool = false
+    held: Bool = false,
+    contextSummary: String? = nil,
+    serverRows: [ServerWrittenRowDto] = []
   ) {
     self.id = id
     self.role = role
@@ -9625,6 +11107,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.rating = rating
     self.files = files
     self.blocks = blocks
+    self.artifacts = artifacts
     self.parentId = parentId
     self.slot = slot
     self.merged = merged
@@ -9634,6 +11117,8 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.siblingIds = siblingIds
     self.queued = queued
     self.held = held
+    self.contextSummary = contextSummary
+    self.serverRows = serverRows
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -9651,6 +11136,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     case rating
     case files
     case blocks
+    case artifacts
     case parentId
     case slot
     case merged
@@ -9660,6 +11146,8 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     case siblingIds
     case queued
     case held
+    case contextSummary
+    case serverRows
   }
 
   public init(from decoder: Decoder) throws {
@@ -9678,6 +11166,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.rating = try container.decodeIfPresent(Int.self, forKey: .rating)
     self.files = try container.decodeIfPresent([ChatFileDto].self, forKey: .files) ?? []
     self.blocks = try container.decodeIfPresent([MessageBlockDto].self, forKey: .blocks) ?? []
+    self.artifacts = try container.decodeIfPresent([ArtifactDto].self, forKey: .artifacts) ?? []
     self.parentId = try container.decodeIfPresent(String.self, forKey: .parentId)
     self.slot = try container.decodeIfPresent(Int.self, forKey: .slot)
     self.merged = try container.decodeIfPresent(String.self, forKey: .merged)
@@ -9687,6 +11176,8 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.siblingIds = try container.decodeIfPresent([String].self, forKey: .siblingIds) ?? []
     self.queued = try container.decodeIfPresent(QueuedCompletionDto.self, forKey: .queued)
     self.held = try container.decodeIfPresent(Bool.self, forKey: .held) ?? false
+    self.contextSummary = try container.decodeIfPresent(String.self, forKey: .contextSummary)
+    self.serverRows = try container.decodeIfPresent([ServerWrittenRowDto].self, forKey: .serverRows) ?? []
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -9705,6 +11196,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.rating, forKey: .rating)
     try container.encode(self.files, forKey: .files)
     try container.encode(self.blocks, forKey: .blocks)
+    try container.encode(self.artifacts, forKey: .artifacts)
     try container.encodeIfPresent(self.parentId, forKey: .parentId)
     try container.encodeIfPresent(self.slot, forKey: .slot)
     try container.encodeIfPresent(self.merged, forKey: .merged)
@@ -9714,6 +11206,8 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     try container.encode(self.siblingIds, forKey: .siblingIds)
     try container.encodeIfPresent(self.queued, forKey: .queued)
     try container.encode(self.held, forKey: .held)
+    try container.encodeIfPresent(self.contextSummary, forKey: .contextSummary)
+    try container.encode(self.serverRows, forKey: .serverRows)
   }
 }
 
@@ -9989,12 +11483,15 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
   public var model: String?
   /// Its model's name when it answered, as [ChatMessageDto.modelName].
   public var modelName: String?
-  /// This version's own sources; a regenerated answer searches again.
+  /// This version's own sources (a regenerated answer searches again),
+  /// then those of earlier answers it cites, as [ChatMessageDto.sources].
   public var sources: [ChatSourceDto]
   public var usage: ChatUsageDto?
   /// This answer, ready to draw, as [ChatMessageDto.blocks]. A version
   /// keeps no status timeline.
   public var blocks: [MessageBlockDto]
+  /// This answer's artifacts, as [ChatMessageDto.artifacts].
+  public var artifacts: [ArtifactDto]
   /// Its model column, as [ChatMessageDto.slot].
   public var slot: Int?
   /// Its saved merged response, as [ChatMessageDto.merged].
@@ -10014,6 +11511,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     sources: [ChatSourceDto] = [],
     usage: ChatUsageDto? = nil,
     blocks: [MessageBlockDto] = [],
+    artifacts: [ArtifactDto] = [],
     slot: Int? = nil,
     merged: String? = nil,
     streaming: Bool = false,
@@ -10027,6 +11525,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     self.sources = sources
     self.usage = usage
     self.blocks = blocks
+    self.artifacts = artifacts
     self.slot = slot
     self.merged = merged
     self.streaming = streaming
@@ -10042,6 +11541,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     case sources
     case usage
     case blocks
+    case artifacts
     case slot
     case merged
     case streaming
@@ -10058,6 +11558,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     self.sources = try container.decodeIfPresent([ChatSourceDto].self, forKey: .sources) ?? []
     self.usage = try container.decodeIfPresent(ChatUsageDto.self, forKey: .usage)
     self.blocks = try container.decodeIfPresent([MessageBlockDto].self, forKey: .blocks) ?? []
+    self.artifacts = try container.decodeIfPresent([ArtifactDto].self, forKey: .artifacts) ?? []
     self.slot = try container.decodeIfPresent(Int.self, forKey: .slot)
     self.merged = try container.decodeIfPresent(String.self, forKey: .merged)
     self.streaming = try container.decodeIfPresent(Bool.self, forKey: .streaming) ?? false
@@ -10074,6 +11575,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     try container.encode(self.sources, forKey: .sources)
     try container.encodeIfPresent(self.usage, forKey: .usage)
     try container.encode(self.blocks, forKey: .blocks)
+    try container.encode(self.artifacts, forKey: .artifacts)
     try container.encodeIfPresent(self.slot, forKey: .slot)
     try container.encodeIfPresent(self.merged, forKey: .merged)
     try container.encode(self.streaming, forKey: .streaming)
@@ -10104,6 +11606,9 @@ public struct ChatDetail: Codable, Equatable, Sendable {
   /// A Hermes session's chat (`local:hermes_<session>`): its session, and
   /// whether this app may continue it.
   public var hermes: HermesChatDto?
+  /// A shared chat opened from its link (`chats.openShared`), shown
+  /// read-only: its link, and whether Clone Chat is offered.
+  public var sharedLink: SharedLinkChatDto?
 
   public init(
     summary: ChatSummary,
@@ -10114,7 +11619,8 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     temporary: Bool = false,
     shareId: String? = nil,
     tasks: [ChatTaskDto] = [],
-    hermes: HermesChatDto? = nil
+    hermes: HermesChatDto? = nil,
+    sharedLink: SharedLinkChatDto? = nil
   ) {
     self.summary = summary
     self.messages = messages
@@ -10125,6 +11631,7 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     self.shareId = shareId
     self.tasks = tasks
     self.hermes = hermes
+    self.sharedLink = sharedLink
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -10137,6 +11644,7 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     case shareId
     case tasks
     case hermes
+    case sharedLink
   }
 
   public init(from decoder: Decoder) throws {
@@ -10150,6 +11658,7 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     self.shareId = try container.decodeIfPresent(String.self, forKey: .shareId)
     self.tasks = try container.decodeIfPresent([ChatTaskDto].self, forKey: .tasks) ?? []
     self.hermes = try container.decodeIfPresent(HermesChatDto.self, forKey: .hermes)
+    self.sharedLink = try container.decodeIfPresent(SharedLinkChatDto.self, forKey: .sharedLink)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -10163,6 +11672,7 @@ public struct ChatDetail: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.shareId, forKey: .shareId)
     try container.encode(self.tasks, forKey: .tasks)
     try container.encodeIfPresent(self.hermes, forKey: .hermes)
+    try container.encodeIfPresent(self.sharedLink, forKey: .sharedLink)
   }
 }
 
@@ -10173,8 +11683,18 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
   /// Fork Chat: a new chat from a message (Open WebUI's fork, which needs
   /// the account's `chat.import`).
   public var fork: Bool
+  /// An Open WebUI account's chat (a temporary one too): the account's own
+  /// settings apply to it. Direct, Hermes and LibreChat chats keep what is
+  /// set on this device instead (Detect Artifacts Automatically).
+  public var openWebUi: Bool
   /// Export: a JSON backup or a Markdown transcript (`chat.export`).
   public var export: Bool
+  /// Export offers the JSON backup only (a Hermes chat's file, as Hermes
+  /// Desktop exports it).
+  public var exportJsonOnly: Bool
+  /// Checkpoints: a Hermes chat's working-directory checkpoints, to look
+  /// at and restore (`hermes.rollback.*`).
+  public var rollback: Bool
   /// Merge Responses on a Compare Models answer (Advanced is on).
   public var merge: Bool
   /// Switching versions and branches on the server, and Continue from
@@ -10191,9 +11711,13 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
   /// Save Chat: a temporary chat with messages, which can become a
   /// normal one.
   public var saveTemporary: Bool
-  /// Compare Models: one question to two models side by side (Advanced is
-  /// on, a stored Open WebUI chat).
+  /// Compare Models: one question to two or more models side by side
+  /// (Advanced is on, a stored Open WebUI chat).
   public var compare: Bool
+  /// Stop This Response: one answer of a Compare Models turn stopped
+  /// while the others run on (`turns.stop` with a message id). Open
+  /// WebUI stops one task for an admin only.
+  public var stopAnswer: Bool
   /// Branch from Here on a reply of a Hermes chat this app may continue:
   /// a new session with the chat up to that reply (`hermes.history.branch`).
   public var branchFromHere: Bool
@@ -10206,10 +11730,24 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
   /// Context & Usage: the chat is a Hermes session whose context window
   /// and usage can be read (`hermes.context.get`).
   public var hermesContext: Bool
+  /// Continue Response on the chat's last answer, once it has finished
+  /// (`turns.continue`): the account's own stored Open WebUI chat, with
+  /// `chat.continue_response`, never a coding agent's.
+  public var continueResponse: Bool
+  /// Run on its Python code blocks, when `capabilities.codeExecution`
+  /// says the server runs them: an Open WebUI chat (never a Direct,
+  /// LibreChat or Hermes session's chat).
+  public var runCode: Bool
+  /// Compact (`chats.compact`): the account's own stored Open WebUI chat,
+  /// on a server with context compaction on. Refused while it answers.
+  public var compact: Bool
 
   public init(
     fork: Bool = false,
+    openWebUi: Bool = false,
     export: Bool = false,
+    exportJsonOnly: Bool = false,
+    rollback: Bool = false,
     merge: Bool = false,
     branch: Bool = false,
     deleteMessages: Bool = false,
@@ -10218,13 +11756,20 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     share: Bool = false,
     saveTemporary: Bool = false,
     compare: Bool = false,
+    stopAnswer: Bool = false,
     branchFromHere: Bool = false,
     undoLastTurn: Bool = false,
     hermesWork: Bool = false,
-    hermesContext: Bool = false
+    hermesContext: Bool = false,
+    continueResponse: Bool = false,
+    runCode: Bool = false,
+    compact: Bool = false
   ) {
     self.fork = fork
+    self.openWebUi = openWebUi
     self.export = export
+    self.exportJsonOnly = exportJsonOnly
+    self.rollback = rollback
     self.merge = merge
     self.branch = branch
     self.deleteMessages = deleteMessages
@@ -10233,15 +11778,22 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     self.share = share
     self.saveTemporary = saveTemporary
     self.compare = compare
+    self.stopAnswer = stopAnswer
     self.branchFromHere = branchFromHere
     self.undoLastTurn = undoLastTurn
     self.hermesWork = hermesWork
     self.hermesContext = hermesContext
+    self.continueResponse = continueResponse
+    self.runCode = runCode
+    self.compact = compact
   }
 
   private enum CodingKeys: String, CodingKey {
     case fork
+    case openWebUi
     case export
+    case exportJsonOnly
+    case rollback
     case merge
     case branch
     case deleteMessages
@@ -10250,16 +11802,23 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     case share
     case saveTemporary
     case compare
+    case stopAnswer
     case branchFromHere
     case undoLastTurn
     case hermesWork
     case hermesContext
+    case continueResponse
+    case runCode
+    case compact
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.fork = try container.decodeIfPresent(Bool.self, forKey: .fork) ?? false
+    self.openWebUi = try container.decodeIfPresent(Bool.self, forKey: .openWebUi) ?? false
     self.export = try container.decodeIfPresent(Bool.self, forKey: .export) ?? false
+    self.exportJsonOnly = try container.decodeIfPresent(Bool.self, forKey: .exportJsonOnly) ?? false
+    self.rollback = try container.decodeIfPresent(Bool.self, forKey: .rollback) ?? false
     self.merge = try container.decodeIfPresent(Bool.self, forKey: .merge) ?? false
     self.branch = try container.decodeIfPresent(Bool.self, forKey: .branch) ?? false
     self.deleteMessages = try container.decodeIfPresent(Bool.self, forKey: .deleteMessages) ?? false
@@ -10268,16 +11827,23 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     self.share = try container.decodeIfPresent(Bool.self, forKey: .share) ?? false
     self.saveTemporary = try container.decodeIfPresent(Bool.self, forKey: .saveTemporary) ?? false
     self.compare = try container.decodeIfPresent(Bool.self, forKey: .compare) ?? false
+    self.stopAnswer = try container.decodeIfPresent(Bool.self, forKey: .stopAnswer) ?? false
     self.branchFromHere = try container.decodeIfPresent(Bool.self, forKey: .branchFromHere) ?? false
     self.undoLastTurn = try container.decodeIfPresent(Bool.self, forKey: .undoLastTurn) ?? false
     self.hermesWork = try container.decodeIfPresent(Bool.self, forKey: .hermesWork) ?? false
     self.hermesContext = try container.decodeIfPresent(Bool.self, forKey: .hermesContext) ?? false
+    self.continueResponse = try container.decodeIfPresent(Bool.self, forKey: .continueResponse) ?? false
+    self.runCode = try container.decodeIfPresent(Bool.self, forKey: .runCode) ?? false
+    self.compact = try container.decodeIfPresent(Bool.self, forKey: .compact) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.fork, forKey: .fork)
+    try container.encode(self.openWebUi, forKey: .openWebUi)
     try container.encode(self.export, forKey: .export)
+    try container.encode(self.exportJsonOnly, forKey: .exportJsonOnly)
+    try container.encode(self.rollback, forKey: .rollback)
     try container.encode(self.merge, forKey: .merge)
     try container.encode(self.branch, forKey: .branch)
     try container.encode(self.deleteMessages, forKey: .deleteMessages)
@@ -10286,10 +11852,103 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     try container.encode(self.share, forKey: .share)
     try container.encode(self.saveTemporary, forKey: .saveTemporary)
     try container.encode(self.compare, forKey: .compare)
+    try container.encode(self.stopAnswer, forKey: .stopAnswer)
     try container.encode(self.branchFromHere, forKey: .branchFromHere)
     try container.encode(self.undoLastTurn, forKey: .undoLastTurn)
     try container.encode(self.hermesWork, forKey: .hermesWork)
     try container.encode(self.hermesContext, forKey: .hermesContext)
+    try container.encode(self.continueResponse, forKey: .continueResponse)
+    try container.encode(self.runCode, forKey: .runCode)
+    try container.encode(self.compact, forKey: .compact)
+  }
+}
+
+/// Params for `chats.runCode`: a code block of [chatId] to run on the
+/// server, as it is shown.
+public struct RunCode: Codable, Equatable, Sendable {
+  public var chatId: String
+  public var code: String
+
+  public init(
+    chatId: String,
+    code: String
+  ) {
+    self.chatId = chatId
+    self.code = code
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case code
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.code = try container.decode(String.self, forKey: .code)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.code, forKey: .code)
+  }
+}
+
+/// Reply to `chats.runCode`: what the run printed and returned, as plain
+/// text (terminal colour codes taken out), and the pictures it drew.
+public struct CodeRunResult: Codable, Equatable, Sendable {
+  /// What the code printed.
+  public var stdout: String
+  /// Its errors: a traceback, or the server's own note (a run that went
+  /// past the server's time limit says so here).
+  public var stderr: String
+  /// The value of the last line, as text.
+  public var result: String
+  /// Each picture it drew, PNG bytes in base64.
+  public var images: [String]
+  /// Some of the output was left out (each text is kept to 100,000
+  /// characters, and at most 10 pictures of 16 MB together).
+  public var truncated: Bool
+
+  public init(
+    stdout: String = "",
+    stderr: String = "",
+    result: String = "",
+    images: [String] = [],
+    truncated: Bool = false
+  ) {
+    self.stdout = stdout
+    self.stderr = stderr
+    self.result = result
+    self.images = images
+    self.truncated = truncated
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case stdout
+    case stderr
+    case result
+    case images
+    case truncated
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.stdout = try container.decodeIfPresent(String.self, forKey: .stdout) ?? ""
+    self.stderr = try container.decodeIfPresent(String.self, forKey: .stderr) ?? ""
+    self.result = try container.decodeIfPresent(String.self, forKey: .result) ?? ""
+    self.images = try container.decodeIfPresent([String].self, forKey: .images) ?? []
+    self.truncated = try container.decodeIfPresent(Bool.self, forKey: .truncated) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.stdout, forKey: .stdout)
+    try container.encode(self.stderr, forKey: .stderr)
+    try container.encode(self.result, forKey: .result)
+    try container.encode(self.images, forKey: .images)
+    try container.encode(self.truncated, forKey: .truncated)
   }
 }
 
@@ -10305,17 +11964,23 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
   /// The provider refused the reasoning effort it was sent with: Retry
   /// Without Reasoning Effort is offered.
   public var reasoningEffortRejected: Bool
+  /// The server refused it because the message it follows is no longer in
+  /// the chat (deleted here or elsewhere): sent again it would be refused
+  /// again, so only Remove is offered.
+  public var parentGone: Bool
 
   public init(
     failed: Bool = false,
     offline: Bool = false,
     error: String? = nil,
-    reasoningEffortRejected: Bool = false
+    reasoningEffortRejected: Bool = false,
+    parentGone: Bool = false
   ) {
     self.failed = failed
     self.offline = offline
     self.error = error
     self.reasoningEffortRejected = reasoningEffortRejected
+    self.parentGone = parentGone
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -10323,6 +11988,7 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
     case offline
     case error
     case reasoningEffortRejected
+    case parentGone
   }
 
   public init(from decoder: Decoder) throws {
@@ -10331,6 +11997,7 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
     self.offline = try container.decodeIfPresent(Bool.self, forKey: .offline) ?? false
     self.error = try container.decodeIfPresent(String.self, forKey: .error)
     self.reasoningEffortRejected = try container.decodeIfPresent(Bool.self, forKey: .reasoningEffortRejected) ?? false
+    self.parentGone = try container.decodeIfPresent(Bool.self, forKey: .parentGone) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -10339,6 +12006,7 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
     try container.encode(self.offline, forKey: .offline)
     try container.encodeIfPresent(self.error, forKey: .error)
     try container.encode(self.reasoningEffortRejected, forKey: .reasoningEffortRejected)
+    try container.encode(self.parentGone, forKey: .parentGone)
   }
 }
 
@@ -10389,6 +12057,9 @@ public struct ChatTreeNode: Codable, Equatable, Sendable {
   public var preview: String
   public var timestampMs: Int
   public var model: String?
+  /// A message Open WebUI's server wrote ([ChatMessageDto.serverRows]):
+  /// hosts name it by its rows, not as the user's.
+  public var serverRows: [ServerWrittenRowDto]
 
   public init(
     id: String,
@@ -10396,7 +12067,8 @@ public struct ChatTreeNode: Codable, Equatable, Sendable {
     role: String,
     preview: String,
     timestampMs: Int,
-    model: String? = nil
+    model: String? = nil,
+    serverRows: [ServerWrittenRowDto] = []
   ) {
     self.id = id
     self.parentId = parentId
@@ -10404,6 +12076,7 @@ public struct ChatTreeNode: Codable, Equatable, Sendable {
     self.preview = preview
     self.timestampMs = timestampMs
     self.model = model
+    self.serverRows = serverRows
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -10413,6 +12086,7 @@ public struct ChatTreeNode: Codable, Equatable, Sendable {
     case preview
     case timestampMs
     case model
+    case serverRows
   }
 
   public init(from decoder: Decoder) throws {
@@ -10423,6 +12097,7 @@ public struct ChatTreeNode: Codable, Equatable, Sendable {
     self.preview = try container.decode(String.self, forKey: .preview)
     self.timestampMs = try container.decode(Int.self, forKey: .timestampMs)
     self.model = try container.decodeIfPresent(String.self, forKey: .model)
+    self.serverRows = try container.decodeIfPresent([ServerWrittenRowDto].self, forKey: .serverRows) ?? []
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -10433,6 +12108,142 @@ public struct ChatTreeNode: Codable, Equatable, Sendable {
     try container.encode(self.preview, forKey: .preview)
     try container.encode(self.timestampMs, forKey: .timestampMs)
     try container.encodeIfPresent(self.model, forKey: .model)
+    try container.encode(self.serverRows, forKey: .serverRows)
+  }
+}
+
+/// What kind of message Open WebUI's server wrote.
+public enum ServerWrittenKind: Codable, Hashable, Sendable {
+  /// A background sub-agent's report.
+  case subagent
+  /// A timer that fired: its prompt.
+  case timer
+  /// A message another chat sent.
+  case message
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "subagent": self = .subagent
+    case "timer": self = .timer
+    case "message": self = .message
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .subagent: return "subagent"
+    case .timer: return "timer"
+    case .message: return "message"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// How a sub-agent's run ended, by its report: hosts say "Sub-agent
+/// finished", "Sub-agent stopped" or "Sub-agent failed".
+public enum SubAgentOutcome: Codable, Hashable, Sendable {
+  case finished
+  case stopped
+  case failed
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "finished": self = .finished
+    case "stopped": self = .stopped
+    case "failed": self = .failed
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .finished: return "finished"
+    case .stopped: return "stopped"
+    case .failed: return "failed"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// One row of a message Open WebUI's server wrote: one report, timer or
+/// message (a message the server merged from several holds a row each).
+public struct ServerWrittenRowDto: Codable, Equatable, Sendable {
+  public var kind: ServerWrittenKind
+  /// `subagent`: how its run ended.
+  public var outcome: SubAgentOutcome?
+  /// `subagent`: its title, else its task. `message`: the title of the
+  /// chat it came from. Empty for a timer. Plain text.
+  public var title: String
+  /// `subagent`: how long it ran, as the report writes it (`12.3s`).
+  public var duration: String
+  /// What opens under the row: `subagent`, `message`: markdown, drawn as
+  /// the web client draws it (`allowHtml={false}`): raw HTML as text, its
+  /// images as any answer's; `timer`: its prompt, plain text.
+  public var body: String
+
+  public init(
+    kind: ServerWrittenKind,
+    outcome: SubAgentOutcome? = nil,
+    title: String = "",
+    duration: String = "",
+    body: String = ""
+  ) {
+    self.kind = kind
+    self.outcome = outcome
+    self.title = title
+    self.duration = duration
+    self.body = body
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+    case outcome
+    case title
+    case duration
+    case body
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try container.decode(ServerWrittenKind.self, forKey: .kind)
+    self.outcome = try container.decodeIfPresent(SubAgentOutcome.self, forKey: .outcome)
+    self.title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
+    self.duration = try container.decodeIfPresent(String.self, forKey: .duration) ?? ""
+    self.body = try container.decodeIfPresent(String.self, forKey: .body) ?? ""
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encodeIfPresent(self.outcome, forKey: .outcome)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.duration, forKey: .duration)
+    try container.encode(self.body, forKey: .body)
   }
 }
 
@@ -10539,6 +12350,224 @@ public struct FolderRef: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.folderId, forKey: .folderId)
+  }
+}
+
+/// An automation that files its chats in a folder (Open WebUI's folder
+/// page), whoever made it.
+public struct FolderAutomationDto: Codable, Equatable, Sendable {
+  public var id: String
+  public var name: String
+  /// Who made it.
+  public var userName: String
+  /// It runs on its schedule (not paused).
+  public var active: Bool
+  /// When it last ran, in epoch milliseconds, and how that run ended
+  /// (`success`, `error`, ...).
+  public var lastRunAt: Int?
+  public var lastRunStatus: String?
+  /// When it runs next, in epoch milliseconds.
+  public var nextRunAt: Int?
+  /// This account made it, so may edit it.
+  public var canEdit: Bool
+
+  public init(
+    id: String,
+    name: String,
+    userName: String = "",
+    active: Bool = true,
+    lastRunAt: Int? = nil,
+    lastRunStatus: String? = nil,
+    nextRunAt: Int? = nil,
+    canEdit: Bool = false
+  ) {
+    self.id = id
+    self.name = name
+    self.userName = userName
+    self.active = active
+    self.lastRunAt = lastRunAt
+    self.lastRunStatus = lastRunStatus
+    self.nextRunAt = nextRunAt
+    self.canEdit = canEdit
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case name
+    case userName
+    case active
+    case lastRunAt
+    case lastRunStatus
+    case nextRunAt
+    case canEdit
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.name = try container.decode(String.self, forKey: .name)
+    self.userName = try container.decodeIfPresent(String.self, forKey: .userName) ?? ""
+    self.active = try container.decodeIfPresent(Bool.self, forKey: .active) ?? true
+    self.lastRunAt = try container.decodeIfPresent(Int.self, forKey: .lastRunAt)
+    self.lastRunStatus = try container.decodeIfPresent(String.self, forKey: .lastRunStatus)
+    self.nextRunAt = try container.decodeIfPresent(Int.self, forKey: .nextRunAt)
+    self.canEdit = try container.decodeIfPresent(Bool.self, forKey: .canEdit) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.userName, forKey: .userName)
+    try container.encode(self.active, forKey: .active)
+    try container.encodeIfPresent(self.lastRunAt, forKey: .lastRunAt)
+    try container.encodeIfPresent(self.lastRunStatus, forKey: .lastRunStatus)
+    try container.encodeIfPresent(self.nextRunAt, forKey: .nextRunAt)
+    try container.encode(self.canEdit, forKey: .canEdit)
+  }
+}
+
+/// Someone who owns or wrote in a folder's chats, and in how many.
+public struct FolderParticipantDto: Codable, Equatable, Sendable {
+  public var id: String
+  public var name: String
+  public var count: Int
+  /// The signed-in account.
+  public var you: Bool
+
+  public init(
+    id: String,
+    name: String,
+    count: Int = 0,
+    you: Bool = false
+  ) {
+    self.id = id
+    self.name = name
+    self.count = count
+    self.you = you
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case name
+    case count
+    case you
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.name = try container.decode(String.self, forKey: .name)
+    self.count = try container.decodeIfPresent(Int.self, forKey: .count) ?? 0
+    self.you = try container.decodeIfPresent(Bool.self, forKey: .you) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.count, forKey: .count)
+    try container.encode(self.you, forKey: .you)
+  }
+}
+
+/// A tag on a folder's chats, and on how many.
+public struct FolderTagCountDto: Codable, Equatable, Sendable {
+  public var id: String
+  public var name: String
+  public var count: Int
+
+  public init(
+    id: String,
+    name: String,
+    count: Int = 0
+  ) {
+    self.id = id
+    self.name = name
+    self.count = count
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case name
+    case count
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.name = try container.decode(String.self, forKey: .name)
+    self.count = try container.decodeIfPresent(Int.self, forKey: .count) ?? 0
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.count, forKey: .count)
+  }
+}
+
+/// Reply to `folders.overview`: what a folder's page shows beside its
+/// settings. A list the server does not offer (an older server, automations
+/// turned off or not allowed) is empty and its flag false.
+public struct FolderOverview: Codable, Equatable, Sendable {
+  public var folderId: String
+  public var automationsAvailable: Bool
+  public var automations: [FolderAutomationDto]
+  public var participantsAvailable: Bool
+  public var participants: [FolderParticipantDto]
+  public var tagsAvailable: Bool
+  public var tags: [FolderTagCountDto]
+
+  public init(
+    folderId: String,
+    automationsAvailable: Bool = false,
+    automations: [FolderAutomationDto] = [],
+    participantsAvailable: Bool = false,
+    participants: [FolderParticipantDto] = [],
+    tagsAvailable: Bool = false,
+    tags: [FolderTagCountDto] = []
+  ) {
+    self.folderId = folderId
+    self.automationsAvailable = automationsAvailable
+    self.automations = automations
+    self.participantsAvailable = participantsAvailable
+    self.participants = participants
+    self.tagsAvailable = tagsAvailable
+    self.tags = tags
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case folderId
+    case automationsAvailable
+    case automations
+    case participantsAvailable
+    case participants
+    case tagsAvailable
+    case tags
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.folderId = try container.decode(String.self, forKey: .folderId)
+    self.automationsAvailable = try container.decodeIfPresent(Bool.self, forKey: .automationsAvailable) ?? false
+    self.automations = try container.decodeIfPresent([FolderAutomationDto].self, forKey: .automations) ?? []
+    self.participantsAvailable = try container.decodeIfPresent(Bool.self, forKey: .participantsAvailable) ?? false
+    self.participants = try container.decodeIfPresent([FolderParticipantDto].self, forKey: .participants) ?? []
+    self.tagsAvailable = try container.decodeIfPresent(Bool.self, forKey: .tagsAvailable) ?? false
+    self.tags = try container.decodeIfPresent([FolderTagCountDto].self, forKey: .tags) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.folderId, forKey: .folderId)
+    try container.encode(self.automationsAvailable, forKey: .automationsAvailable)
+    try container.encode(self.automations, forKey: .automations)
+    try container.encode(self.participantsAvailable, forKey: .participantsAvailable)
+    try container.encode(self.participants, forKey: .participants)
+    try container.encode(self.tagsAvailable, forKey: .tagsAvailable)
+    try container.encode(self.tags, forKey: .tags)
   }
 }
 
@@ -11292,6 +13321,158 @@ public struct ChatRef: Codable, Equatable, Sendable {
   }
 }
 
+/// Params for `chats.openShared`: a link as the user pasted or clicked it.
+public struct SharedLinkRef: Codable, Equatable, Sendable {
+  public var url: String
+
+  public init(
+    url: String
+  ) {
+    self.url = url
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case url
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.url = try container.decode(String.self, forKey: .url)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.url, forKey: .url)
+  }
+}
+
+/// What `chats.openShared` found for a link.
+public enum SharedLinkOutcome: Codable, Hashable, Sendable {
+  /// The shared chat, read-only, under [SharedLinkOpened.chatId].
+  case opened
+  /// The link is to a chat of the account's own that it may write in (its
+  /// share continues the chat): [SharedLinkOpened.chatId] opens as any chat.
+  case ownChat
+  /// The server is one another of the user's accounts is on
+  /// ([SharedLinkOpened.accountId]); nothing was fetched.
+  case otherAccount
+  /// No account of the user's is on that server; nothing was fetched. The
+  /// link opens in the browser if the user asks.
+  case noAccount
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "opened": self = .opened
+    case "ownChat": self = .ownChat
+    case "otherAccount": self = .otherAccount
+    case "noAccount": self = .noAccount
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .opened: return "opened"
+    case .ownChat: return "ownChat"
+    case .otherAccount: return "otherAccount"
+    case .noAccount: return "noAccount"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Reply to `chats.openShared`.
+public struct SharedLinkOpened: Codable, Equatable, Sendable {
+  public var outcome: SharedLinkOutcome
+  /// The chat to open: a `shared:` id, or the account's own chat.
+  public var chatId: String?
+  /// The account on the link's server ([SharedLinkOutcome.otherAccount]).
+  public var accountId: String?
+  /// That server's address as the user knows it (its host), for the
+  /// message.
+  public var server: String?
+
+  public init(
+    outcome: SharedLinkOutcome,
+    chatId: String? = nil,
+    accountId: String? = nil,
+    server: String? = nil
+  ) {
+    self.outcome = outcome
+    self.chatId = chatId
+    self.accountId = accountId
+    self.server = server
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case outcome
+    case chatId
+    case accountId
+    case server
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.outcome = try container.decode(SharedLinkOutcome.self, forKey: .outcome)
+    self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
+    self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
+    self.server = try container.decodeIfPresent(String.self, forKey: .server)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.outcome, forKey: .outcome)
+    try container.encodeIfPresent(self.chatId, forKey: .chatId)
+    try container.encodeIfPresent(self.accountId, forKey: .accountId)
+    try container.encodeIfPresent(self.server, forKey: .server)
+  }
+}
+
+/// A shared chat opened from its link ([ChatDetail.sharedLink]).
+public struct SharedLinkChatDto: Codable, Equatable, Sendable {
+  /// The link it was opened from.
+  public var url: String
+  /// Clone Chat is offered: the account may import chats.
+  public var canClone: Bool
+
+  public init(
+    url: String,
+    canClone: Bool = false
+  ) {
+    self.url = url
+    self.canClone = canClone
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case url
+    case canClone
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.url = try container.decode(String.self, forKey: .url)
+    self.canClone = try container.decodeIfPresent(Bool.self, forKey: .canClone) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.url, forKey: .url)
+    try container.encode(self.canClone, forKey: .canClone)
+  }
+}
+
 /// Params for `chats.search`.
 public struct ChatSearchQuery: Codable, Equatable, Sendable {
   public var query: String
@@ -11596,6 +13777,77 @@ public struct ChatShare: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.shareId, forKey: .shareId)
     try container.encodeIfPresent(self.url, forKey: .url)
     try container.encodeIfPresent(self.audience, forKey: .audience)
+  }
+}
+
+/// A chat the account has made a link for, in `chats.shared`.
+public struct SharedChatDto: Codable, Equatable, Sendable {
+  public var chatId: String
+  public var title: String
+  /// The link to copy, as [ChatShare.url] builds it; null when the server
+  /// sent no share id or its address is not one a link can be made from.
+  public var url: String?
+  /// When the link last took the chat as it was (made or updated).
+  public var updatedAtMs: Int
+
+  public init(
+    chatId: String,
+    title: String = "",
+    url: String? = nil,
+    updatedAtMs: Int = 0
+  ) {
+    self.chatId = chatId
+    self.title = title
+    self.url = url
+    self.updatedAtMs = updatedAtMs
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case title
+    case url
+    case updatedAtMs
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
+    self.url = try container.decodeIfPresent(String.self, forKey: .url)
+    self.updatedAtMs = try container.decodeIfPresent(Int.self, forKey: .updatedAtMs) ?? 0
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.title, forKey: .title)
+    try container.encodeIfPresent(self.url, forKey: .url)
+    try container.encode(self.updatedAtMs, forKey: .updatedAtMs)
+  }
+}
+
+/// Reply to `chats.shared`.
+public struct SharedChatList: Codable, Equatable, Sendable {
+  public var chats: [SharedChatDto]
+
+  public init(
+    chats: [SharedChatDto] = []
+  ) {
+    self.chats = chats
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chats
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chats = try container.decodeIfPresent([SharedChatDto].self, forKey: .chats) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chats, forKey: .chats)
   }
 }
 
@@ -11996,6 +14248,124 @@ public enum GenerateTitleOutcome: Codable, Hashable, Sendable {
   }
 }
 
+/// Params for `chats.compact`.
+public struct CompactChat: Codable, Equatable, Sendable {
+  public var chatId: String
+  /// The model to write the summary with (the one chosen for the chat);
+  /// the server takes the last answer's when none.
+  public var modelId: String?
+
+  public init(
+    chatId: String,
+    modelId: String? = nil
+  ) {
+    self.chatId = chatId
+    self.modelId = modelId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case modelId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encodeIfPresent(self.modelId, forKey: .modelId)
+  }
+}
+
+/// Why Compact left a chat as it was.
+public enum ChatCompactSkip: Codable, Hashable, Sendable {
+  /// One message: nothing before it to summarize.
+  case tooShort
+  /// No messages.
+  case empty
+  /// The server's context compaction is off.
+  case disabled
+  /// A reason this app does not know.
+  case other
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "tooShort": self = .tooShort
+    case "empty": self = .empty
+    case "disabled": self = .disabled
+    case "other": self = .other
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .tooShort: return "tooShort"
+    case .empty: return "empty"
+    case .disabled: return "disabled"
+    case .other: return "other"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Reply to `chats.compact`.
+public struct ChatCompacted: Codable, Equatable, Sendable {
+  /// The server stored a summary.
+  public var compacted: Bool
+  /// Why it did not, when it did not.
+  public var skipped: ChatCompactSkip?
+  /// The chat as stored afterwards, for the account that asked; null when
+  /// another account is in charge by then.
+  public var chat: ChatDetail?
+
+  public init(
+    compacted: Bool,
+    skipped: ChatCompactSkip? = nil,
+    chat: ChatDetail? = nil
+  ) {
+    self.compacted = compacted
+    self.skipped = skipped
+    self.chat = chat
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case compacted
+    case skipped
+    case chat
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.compacted = try container.decode(Bool.self, forKey: .compacted)
+    self.skipped = try container.decodeIfPresent(ChatCompactSkip.self, forKey: .skipped)
+    self.chat = try container.decodeIfPresent(ChatDetail.self, forKey: .chat)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.compacted, forKey: .compacted)
+    try container.encodeIfPresent(self.skipped, forKey: .skipped)
+    try container.encodeIfPresent(self.chat, forKey: .chat)
+  }
+}
+
 /// Reply to `chats.generateTitle`.
 public struct GeneratedTitle: Codable, Equatable, Sendable {
   public var outcome: GenerateTitleOutcome
@@ -12225,6 +14595,21 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// The selected model is Hermes on a Desktop Gateway: a message typed
   /// while it answers goes to the running turn (`turns.steer`).
   public var steer: Bool
+  /// The gateway can also redirect a running turn (`turns.steer` with
+  /// `redirect`): a Desktop Gateway of contract 4 or later.
+  public var redirect: Bool
+  /// `@` completes the gateway's paths and references
+  /// (`hermes.completePath`) instead of naming a model.
+  public var hermesPaths: Bool
+  /// The Hermes connection in use is a Desktop Gateway that takes files
+  /// (the core's `hermesGatewayTakesFiles`): a message to Hermes carries
+  /// its files and images to the gateway, through
+  /// [ConduitHttpRoutes.hermesFiles], never to Open WebUI. Whatever model
+  /// is selected: a Hermes agent named with `@` goes there too. False
+  /// for the API server and an older gateway, which take no files here;
+  /// null while the gateway has not said (not reached yet, or a model
+  /// whose options do not wait for it): ask again.
+  public var hermesFiles: Bool?
   /// Image extensions (with the dot, lower case) the composer turns into a
   /// JPEG before uploading, as mobile does: HEIC, RAW and BMP (the core's
   /// `alwaysConvertImageFormats`).
@@ -12254,6 +14639,10 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// coding agent's, or a `model_controls` entry: `models.controls`), which
   /// takes the place of the app's Reasoning Effort.
   public var ownEffortControl: Bool
+  /// The machine the chat's folder holds every chat in it to (Open WebUI
+  /// 0.13.5), which its turns run on whatever the account selects: the
+  /// Terminal section offers no other. Null when the folder fixes none.
+  public var folderTerminal: FolderTerminal?
 
   public init(
     webSearch: Bool = false,
@@ -12270,12 +14659,16 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     notes: Bool = false,
     mentions: Bool = false,
     steer: Bool = false,
+    redirect: Bool = false,
+    hermesPaths: Bool = false,
+    hermesFiles: Bool? = nil,
     imageConversions: [String] = [],
     compareModels: Bool = false,
     quickPills: [QuickPillOption] = [],
     voiceCall: Bool = false,
     agentChat: Bool = false,
-    ownEffortControl: Bool = false
+    ownEffortControl: Bool = false,
+    folderTerminal: FolderTerminal? = nil
   ) {
     self.webSearch = webSearch
     self.imageGeneration = imageGeneration
@@ -12291,12 +14684,16 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.notes = notes
     self.mentions = mentions
     self.steer = steer
+    self.redirect = redirect
+    self.hermesPaths = hermesPaths
+    self.hermesFiles = hermesFiles
     self.imageConversions = imageConversions
     self.compareModels = compareModels
     self.quickPills = quickPills
     self.voiceCall = voiceCall
     self.agentChat = agentChat
     self.ownEffortControl = ownEffortControl
+    self.folderTerminal = folderTerminal
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -12314,12 +14711,16 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     case notes
     case mentions
     case steer
+    case redirect
+    case hermesPaths
+    case hermesFiles
     case imageConversions
     case compareModels
     case quickPills
     case voiceCall
     case agentChat
     case ownEffortControl
+    case folderTerminal
   }
 
   public init(from decoder: Decoder) throws {
@@ -12338,12 +14739,16 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.notes = try container.decodeIfPresent(Bool.self, forKey: .notes) ?? false
     self.mentions = try container.decodeIfPresent(Bool.self, forKey: .mentions) ?? false
     self.steer = try container.decodeIfPresent(Bool.self, forKey: .steer) ?? false
+    self.redirect = try container.decodeIfPresent(Bool.self, forKey: .redirect) ?? false
+    self.hermesPaths = try container.decodeIfPresent(Bool.self, forKey: .hermesPaths) ?? false
+    self.hermesFiles = try container.decodeIfPresent(Bool.self, forKey: .hermesFiles)
     self.imageConversions = try container.decodeIfPresent([String].self, forKey: .imageConversions) ?? []
     self.compareModels = try container.decodeIfPresent(Bool.self, forKey: .compareModels) ?? false
     self.quickPills = try container.decodeIfPresent([QuickPillOption].self, forKey: .quickPills) ?? []
     self.voiceCall = try container.decodeIfPresent(Bool.self, forKey: .voiceCall) ?? false
     self.agentChat = try container.decodeIfPresent(Bool.self, forKey: .agentChat) ?? false
     self.ownEffortControl = try container.decodeIfPresent(Bool.self, forKey: .ownEffortControl) ?? false
+    self.folderTerminal = try container.decodeIfPresent(FolderTerminal.self, forKey: .folderTerminal)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -12362,12 +14767,16 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     try container.encode(self.notes, forKey: .notes)
     try container.encode(self.mentions, forKey: .mentions)
     try container.encode(self.steer, forKey: .steer)
+    try container.encode(self.redirect, forKey: .redirect)
+    try container.encode(self.hermesPaths, forKey: .hermesPaths)
+    try container.encodeIfPresent(self.hermesFiles, forKey: .hermesFiles)
     try container.encode(self.imageConversions, forKey: .imageConversions)
     try container.encode(self.compareModels, forKey: .compareModels)
     try container.encode(self.quickPills, forKey: .quickPills)
     try container.encode(self.voiceCall, forKey: .voiceCall)
     try container.encode(self.agentChat, forKey: .agentChat)
     try container.encode(self.ownEffortControl, forKey: .ownEffortControl)
+    try container.encodeIfPresent(self.folderTerminal, forKey: .folderTerminal)
   }
 }
 
@@ -12379,30 +14788,73 @@ public struct ComposerOptionsQuery: Codable, Equatable, Sendable {
   /// The model the composer shows, which the next turn goes to; null for
   /// the account's selection.
   public var modelId: String?
+  /// The folder a new chat is started in ("New Chat in Folder"); an open
+  /// chat's own folder is used instead.
+  public var folderId: String?
 
   public init(
     chatId: String? = nil,
-    modelId: String? = nil
+    modelId: String? = nil,
+    folderId: String? = nil
   ) {
     self.chatId = chatId
     self.modelId = modelId
+    self.folderId = folderId
   }
 
   private enum CodingKeys: String, CodingKey {
     case chatId
     case modelId
+    case folderId
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
     self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
+    self.folderId = try container.decodeIfPresent(String.self, forKey: .folderId)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.chatId, forKey: .chatId)
     try container.encodeIfPresent(self.modelId, forKey: .modelId)
+    try container.encodeIfPresent(self.folderId, forKey: .folderId)
+  }
+}
+
+/// A folder's machine, which every chat in the folder runs on.
+public struct FolderTerminal: Codable, Equatable, Sendable {
+  /// The terminal (as `terminal.select` names it) the chat runs on; null
+  /// when the account cannot use the folder's machine, so its turns run on
+  /// none.
+  public var id: String?
+  /// The machine's name, else its id.
+  public var name: String
+
+  public init(
+    id: String? = nil,
+    name: String
+  ) {
+    self.id = id
+    self.name = name
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case name
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decodeIfPresent(String.self, forKey: .id)
+    self.name = try container.decode(String.self, forKey: .name)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.id, forKey: .id)
+    try container.encode(self.name, forKey: .name)
   }
 }
 
@@ -15281,19 +17733,25 @@ public struct HandshakeRequest: Codable, Equatable, Sendable {
   /// forwards this to the server for `Accept-Language` and stores it so
   /// background notifications can be localized by the UI on click.
   public var locale: String
+  /// This computer's time zone as an IANA name (`Europe/Paris`), when the
+  /// window knows it. The daemon tells the signed-in Open WebUI account's
+  /// server, as Open WebUI's web app does.
+  public var timeZone: String?
 
   public init(
     protocolVersion: String,
     clientName: String,
     clientVersion: String,
     windowKind: WindowKind,
-    locale: String
+    locale: String,
+    timeZone: String? = nil
   ) {
     self.protocolVersion = protocolVersion
     self.clientName = clientName
     self.clientVersion = clientVersion
     self.windowKind = windowKind
     self.locale = locale
+    self.timeZone = timeZone
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -15302,6 +17760,7 @@ public struct HandshakeRequest: Codable, Equatable, Sendable {
     case clientVersion
     case windowKind
     case locale
+    case timeZone
   }
 
   public init(from decoder: Decoder) throws {
@@ -15311,6 +17770,7 @@ public struct HandshakeRequest: Codable, Equatable, Sendable {
     self.clientVersion = try container.decode(String.self, forKey: .clientVersion)
     self.windowKind = try container.decode(WindowKind.self, forKey: .windowKind)
     self.locale = try container.decode(String.self, forKey: .locale)
+    self.timeZone = try container.decodeIfPresent(String.self, forKey: .timeZone)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -15320,6 +17780,7 @@ public struct HandshakeRequest: Codable, Equatable, Sendable {
     try container.encode(self.clientVersion, forKey: .clientVersion)
     try container.encode(self.windowKind, forKey: .windowKind)
     try container.encode(self.locale, forKey: .locale)
+    try container.encodeIfPresent(self.timeZone, forKey: .timeZone)
   }
 }
 
@@ -15817,6 +18278,10 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
   public var source: String?
   /// A reply is being written in it now.
   public var running: Bool
+  /// Has news since it was last read, as the gateway keeps it for every
+  /// app. Null where the gateway keeps no read state: Mark as Read and
+  /// Mark as Unread are not offered.
+  public var unread: Bool?
 
   public init(
     id: String,
@@ -15828,7 +18293,8 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
     archived: Bool = false,
     hidden: Bool = false,
     source: String? = nil,
-    running: Bool = false
+    running: Bool = false,
+    unread: Bool? = nil
   ) {
     self.id = id
     self.chatId = chatId
@@ -15840,6 +18306,7 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
     self.hidden = hidden
     self.source = source
     self.running = running
+    self.unread = unread
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -15853,6 +18320,7 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
     case hidden
     case source
     case running
+    case unread
   }
 
   public init(from decoder: Decoder) throws {
@@ -15867,6 +18335,7 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
     self.hidden = try container.decodeIfPresent(Bool.self, forKey: .hidden) ?? false
     self.source = try container.decodeIfPresent(String.self, forKey: .source)
     self.running = try container.decodeIfPresent(Bool.self, forKey: .running) ?? false
+    self.unread = try container.decodeIfPresent(Bool.self, forKey: .unread)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -15881,6 +18350,7 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
     try container.encode(self.hidden, forKey: .hidden)
     try container.encodeIfPresent(self.source, forKey: .source)
     try container.encode(self.running, forKey: .running)
+    try container.encodeIfPresent(self.unread, forKey: .unread)
   }
 }
 
@@ -16063,17 +18533,21 @@ public struct HermesSessionUpdate: Codable, Equatable, Sendable {
   public var pinned: Bool?
   public var archived: Bool?
   public var hidden: Bool?
+  /// Mark as Unread (true) or Mark as Read (false), kept on the gateway.
+  public var unread: Bool?
 
   public init(
     id: String,
     pinned: Bool? = nil,
     archived: Bool? = nil,
-    hidden: Bool? = nil
+    hidden: Bool? = nil,
+    unread: Bool? = nil
   ) {
     self.id = id
     self.pinned = pinned
     self.archived = archived
     self.hidden = hidden
+    self.unread = unread
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -16081,6 +18555,7 @@ public struct HermesSessionUpdate: Codable, Equatable, Sendable {
     case pinned
     case archived
     case hidden
+    case unread
   }
 
   public init(from decoder: Decoder) throws {
@@ -16089,6 +18564,7 @@ public struct HermesSessionUpdate: Codable, Equatable, Sendable {
     self.pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned)
     self.archived = try container.decodeIfPresent(Bool.self, forKey: .archived)
     self.hidden = try container.decodeIfPresent(Bool.self, forKey: .hidden)
+    self.unread = try container.decodeIfPresent(Bool.self, forKey: .unread)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -16097,6 +18573,373 @@ public struct HermesSessionUpdate: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.pinned, forKey: .pinned)
     try container.encodeIfPresent(self.archived, forKey: .archived)
     try container.encodeIfPresent(self.hidden, forKey: .hidden)
+    try container.encodeIfPresent(self.unread, forKey: .unread)
+  }
+}
+
+/// Params for `hermes.sessions.search`: the gateway's full-text search of
+/// its sessions, by id first, then the messages' text.
+public struct HermesSessionSearch: Codable, Equatable, Sendable {
+  public var query: String
+  public var limit: Int
+
+  public init(
+    query: String,
+    limit: Int = 20
+  ) {
+    self.query = query
+    self.limit = limit
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case query
+    case limit
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.query = try container.decode(String.self, forKey: .query)
+    self.limit = try container.decodeIfPresent(Int.self, forKey: .limit) ?? 20
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.query, forKey: .query)
+    try container.encode(self.limit, forKey: .limit)
+  }
+}
+
+/// One conversation a Hermes session search found.
+public struct HermesSessionSearchHitDto: Codable, Equatable, Sendable {
+  /// The session to open: the conversation's latest, when Hermes carried
+  /// it on in another after compressing it.
+  public var sessionId: String
+  public var chatId: String
+  public var title: String
+  /// The words around the match, as the gateway's index produced them.
+  public var snippet: String?
+  public var updatedAtMs: Int?
+
+  public init(
+    sessionId: String,
+    chatId: String,
+    title: String = "",
+    snippet: String? = nil,
+    updatedAtMs: Int? = nil
+  ) {
+    self.sessionId = sessionId
+    self.chatId = chatId
+    self.title = title
+    self.snippet = snippet
+    self.updatedAtMs = updatedAtMs
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case sessionId
+    case chatId
+    case title
+    case snippet
+    case updatedAtMs
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.sessionId = try container.decode(String.self, forKey: .sessionId)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
+    self.snippet = try container.decodeIfPresent(String.self, forKey: .snippet)
+    self.updatedAtMs = try container.decodeIfPresent(Int.self, forKey: .updatedAtMs)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.sessionId, forKey: .sessionId)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.title, forKey: .title)
+    try container.encodeIfPresent(self.snippet, forKey: .snippet)
+    try container.encodeIfPresent(self.updatedAtMs, forKey: .updatedAtMs)
+  }
+}
+
+/// Reply to `hermes.sessions.search`.
+public struct HermesSessionSearchResults: Codable, Equatable, Sendable {
+  public var hits: [HermesSessionSearchHitDto]
+  /// False when no Hermes connection in use can search its sessions (none
+  /// is set up, or its gateway has no search): the hits say nothing.
+  public var offered: Bool
+
+  public init(
+    hits: [HermesSessionSearchHitDto] = [],
+    offered: Bool = false
+  ) {
+    self.hits = hits
+    self.offered = offered
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case hits
+    case offered
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.hits = try container.decodeIfPresent([HermesSessionSearchHitDto].self, forKey: .hits) ?? []
+    self.offered = try container.decodeIfPresent(Bool.self, forKey: .offered) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.hits, forKey: .hits)
+    try container.encode(self.offered, forKey: .offered)
+  }
+}
+
+/// One checkpoint of a Hermes chat's working directory, which the gateway
+/// takes before the agent changes files.
+public struct HermesCheckpointDto: Codable, Equatable, Sendable {
+  public var hash: String
+  public var takenAtMs: Int?
+  /// Why it was taken, as Hermes wrote it.
+  public var message: String
+
+  public init(
+    hash: String,
+    takenAtMs: Int? = nil,
+    message: String = ""
+  ) {
+    self.hash = hash
+    self.takenAtMs = takenAtMs
+    self.message = message
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case hash
+    case takenAtMs
+    case message
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.hash = try container.decode(String.self, forKey: .hash)
+    self.takenAtMs = try container.decodeIfPresent(Int.self, forKey: .takenAtMs)
+    self.message = try container.decodeIfPresent(String.self, forKey: .message) ?? ""
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.hash, forKey: .hash)
+    try container.encodeIfPresent(self.takenAtMs, forKey: .takenAtMs)
+    try container.encode(self.message, forKey: .message)
+  }
+}
+
+/// Reply to `hermes.rollback.list`: a Hermes chat's checkpoints, newest
+/// first.
+public struct HermesCheckpointList: Codable, Equatable, Sendable {
+  /// The gateway takes checkpoints (`checkpoints.enabled` in its config).
+  public var enabled: Bool
+  public var checkpoints: [HermesCheckpointDto]
+
+  public init(
+    enabled: Bool = false,
+    checkpoints: [HermesCheckpointDto] = []
+  ) {
+    self.enabled = enabled
+    self.checkpoints = checkpoints
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case enabled
+    case checkpoints
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+    self.checkpoints = try container.decodeIfPresent([HermesCheckpointDto].self, forKey: .checkpoints) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.enabled, forKey: .enabled)
+    try container.encode(self.checkpoints, forKey: .checkpoints)
+  }
+}
+
+/// Params for `hermes.rollback.list`: Hermes chat [chatId]'s checkpoints,
+/// on the connection the window shows them for.
+public struct HermesCheckpointsQuery: Codable, Equatable, Sendable {
+  public var chatId: String
+  /// The Hermes connection the window asks under
+  /// (`HermesChanged.connection`): refused once it is another.
+  public var connection: String?
+
+  public init(
+    chatId: String,
+    connection: String? = nil
+  ) {
+    self.chatId = chatId
+    self.connection = connection
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case connection
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
+  }
+}
+
+/// Params for `hermes.rollback.diff` and `hermes.rollback.restore`.
+public struct HermesCheckpointRef: Codable, Equatable, Sendable {
+  public var chatId: String
+  public var hash: String
+  /// The Hermes connection the checkpoint was shown for. A restore
+  /// changes files on that connection's machine: it is refused without
+  /// one, and once the connection in use is another.
+  public var connection: String?
+
+  public init(
+    chatId: String,
+    hash: String,
+    connection: String? = nil
+  ) {
+    self.chatId = chatId
+    self.hash = hash
+    self.connection = connection
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case hash
+    case connection
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.hash = try container.decode(String.self, forKey: .hash)
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.hash, forKey: .hash)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
+  }
+}
+
+/// Reply to `hermes.rollback.diff`: what a restore of the checkpoint would
+/// change in the working directory on the gateway's machine.
+public struct HermesCheckpointDiffDto: Codable, Equatable, Sendable {
+  /// The summary of changed files (`git diff --stat`).
+  public var stat: String
+  /// The diff, as much of it as Hermes sends (4,000 characters).
+  public var diff: String
+  /// The files the summary names: what a restore puts back.
+  public var files: [String]
+
+  public init(
+    stat: String = "",
+    diff: String = "",
+    files: [String] = []
+  ) {
+    self.stat = stat
+    self.diff = diff
+    self.files = files
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case stat
+    case diff
+    case files
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.stat = try container.decodeIfPresent(String.self, forKey: .stat) ?? ""
+    self.diff = try container.decodeIfPresent(String.self, forKey: .diff) ?? ""
+    self.files = try container.decodeIfPresent([String].self, forKey: .files) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.stat, forKey: .stat)
+    try container.encode(self.diff, forKey: .diff)
+    try container.encode(self.files, forKey: .files)
+  }
+}
+
+/// Reply to `hermes.rollback.restore`.
+public struct HermesCheckpointRestored: Codable, Equatable, Sendable {
+  public var success: Bool
+  /// Why it failed, as Hermes said.
+  public var error: String?
+  public var restoredFiles: [String]
+  /// Files edited by hand since the checkpoint, left as they are.
+  public var skippedUserEdits: [String]
+  /// Messages the restore also took off the chat (the turn that made the
+  /// changes).
+  public var historyRemoved: Int
+  /// The chat shows the transcript the restore left. False when the
+  /// gateway restored and took turns off, but the chat could not be read
+  /// again: its earlier copy is no longer shown as current.
+  public var refreshed: Bool
+
+  public init(
+    success: Bool = false,
+    error: String? = nil,
+    restoredFiles: [String] = [],
+    skippedUserEdits: [String] = [],
+    historyRemoved: Int = 0,
+    refreshed: Bool = true
+  ) {
+    self.success = success
+    self.error = error
+    self.restoredFiles = restoredFiles
+    self.skippedUserEdits = skippedUserEdits
+    self.historyRemoved = historyRemoved
+    self.refreshed = refreshed
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case success
+    case error
+    case restoredFiles
+    case skippedUserEdits
+    case historyRemoved
+    case refreshed
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.success = try container.decodeIfPresent(Bool.self, forKey: .success) ?? false
+    self.error = try container.decodeIfPresent(String.self, forKey: .error)
+    self.restoredFiles = try container.decodeIfPresent([String].self, forKey: .restoredFiles) ?? []
+    self.skippedUserEdits = try container.decodeIfPresent([String].self, forKey: .skippedUserEdits) ?? []
+    self.historyRemoved = try container.decodeIfPresent(Int.self, forKey: .historyRemoved) ?? 0
+    self.refreshed = try container.decodeIfPresent(Bool.self, forKey: .refreshed) ?? true
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.success, forKey: .success)
+    try container.encodeIfPresent(self.error, forKey: .error)
+    try container.encode(self.restoredFiles, forKey: .restoredFiles)
+    try container.encode(self.skippedUserEdits, forKey: .skippedUserEdits)
+    try container.encode(self.historyRemoved, forKey: .historyRemoved)
+    try container.encode(self.refreshed, forKey: .refreshed)
   }
 }
 
@@ -16743,20 +19586,86 @@ public struct HermesToolsetDto: Codable, Equatable, Sendable {
   }
 }
 
+/// One row of a Hermes chat's `/` menu: a gateway command or a skill.
+public struct HermesCommandDto: Codable, Equatable, Sendable {
+  /// Without its `/`.
+  public var name: String
+  public var description: String?
+  /// A skill (the menu's Skills group), not one of Hermes' commands.
+  public var skill: Bool
+  /// What the window does for it instead of sending it as a message, as
+  /// Hermes Desktop does (the core's `HermesSlashAction`, by name: `btw`,
+  /// `background`, `newChat`, `stop`, `undo`, `retry`, `steer`, `queue`,
+  /// `agents`, `compress`). Null: it is sent, and Hermes runs it.
+  public var action: String?
+  /// How the words after it are read: `options` (one of the gateway's
+  /// completions), `text` (free text) or `mixed`. Null when Hermes did
+  /// not say.
+  public var argumentMode: String?
+  /// Other names it answers to, without their `/`.
+  public var aliases: [String]
+
+  public init(
+    name: String,
+    description: String? = nil,
+    skill: Bool = false,
+    action: String? = nil,
+    argumentMode: String? = nil,
+    aliases: [String] = []
+  ) {
+    self.name = name
+    self.description = description
+    self.skill = skill
+    self.action = action
+    self.argumentMode = argumentMode
+    self.aliases = aliases
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case name
+    case description
+    case skill
+    case action
+    case argumentMode
+    case aliases
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.name = try container.decode(String.self, forKey: .name)
+    self.description = try container.decodeIfPresent(String.self, forKey: .description)
+    self.skill = try container.decodeIfPresent(Bool.self, forKey: .skill) ?? false
+    self.action = try container.decodeIfPresent(String.self, forKey: .action)
+    self.argumentMode = try container.decodeIfPresent(String.self, forKey: .argumentMode)
+    self.aliases = try container.decodeIfPresent([String].self, forKey: .aliases) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.name, forKey: .name)
+    try container.encodeIfPresent(self.description, forKey: .description)
+    try container.encode(self.skill, forKey: .skill)
+    try container.encodeIfPresent(self.action, forKey: .action)
+    try container.encodeIfPresent(self.argumentMode, forKey: .argumentMode)
+    try container.encode(self.aliases, forKey: .aliases)
+  }
+}
+
 /// Reply to `hermes.catalog`: the agent's skills and toolsets, and the
 /// `/` commands a Hermes chat's composer offers.
 public struct HermesCatalog: Codable, Equatable, Sendable {
   public var skills: [HermesSkillDto]
   public var toolsets: [HermesToolsetDto]
-  /// What `/` lists in a Hermes chat, as on a phone: each sent as
-  /// `/<name> ` (a Desktop Gateway's command catalog, an API server's
-  /// skills). Empty when the server offers none.
-  public var commands: [HermesSkillDto]
+  /// What `/` lists in a Hermes chat: a Desktop Gateway's commands that
+  /// it offers to remote clients and that the window can do, then its
+  /// skills (an API server's skills only). Empty when the server offers
+  /// none.
+  public var commands: [HermesCommandDto]
 
   public init(
     skills: [HermesSkillDto] = [],
     toolsets: [HermesToolsetDto] = [],
-    commands: [HermesSkillDto] = []
+    commands: [HermesCommandDto] = []
   ) {
     self.skills = skills
     self.toolsets = toolsets
@@ -16773,7 +19682,7 @@ public struct HermesCatalog: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.skills = try container.decodeIfPresent([HermesSkillDto].self, forKey: .skills) ?? []
     self.toolsets = try container.decodeIfPresent([HermesToolsetDto].self, forKey: .toolsets) ?? []
-    self.commands = try container.decodeIfPresent([HermesSkillDto].self, forKey: .commands) ?? []
+    self.commands = try container.decodeIfPresent([HermesCommandDto].self, forKey: .commands) ?? []
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -16781,6 +19690,184 @@ public struct HermesCatalog: Codable, Equatable, Sendable {
     try container.encode(self.skills, forKey: .skills)
     try container.encode(self.toolsets, forKey: .toolsets)
     try container.encode(self.commands, forKey: .commands)
+  }
+}
+
+/// Params for `hermes.completeSlash` and `hermes.completePath`: what is
+/// typed, in the chat it is typed in.
+public struct HermesCompleteRequest: Codable, Equatable, Sendable {
+  /// The open chat; null for a new one.
+  public var chatId: String?
+  /// `hermes.completeSlash`: the message so far (`/rollback di`).
+  /// `hermes.completePath`: the `@` word at the caret (`@file:src/ma`).
+  public var text: String
+
+  public init(
+    chatId: String? = nil,
+    text: String
+  ) {
+    self.chatId = chatId
+    self.text = text
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case text
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
+    self.text = try container.decode(String.self, forKey: .text)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.chatId, forKey: .chatId)
+    try container.encode(self.text, forKey: .text)
+  }
+}
+
+/// One completion a Desktop Gateway offers.
+public struct HermesCompletionDto: Codable, Equatable, Sendable {
+  /// What replaces the typed word.
+  public var text: String
+  /// What the menu shows.
+  public var display: String
+  /// A short note beside it (`dir`, `attach file`); empty for none.
+  public var meta: String
+
+  public init(
+    text: String,
+    display: String,
+    meta: String = ""
+  ) {
+    self.text = text
+    self.display = display
+    self.meta = meta
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case text
+    case display
+    case meta
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.text = try container.decode(String.self, forKey: .text)
+    self.display = try container.decode(String.self, forKey: .display)
+    self.meta = try container.decodeIfPresent(String.self, forKey: .meta) ?? ""
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.text, forKey: .text)
+    try container.encode(self.display, forKey: .display)
+    try container.encode(self.meta, forKey: .meta)
+  }
+}
+
+/// Reply to `hermes.completeSlash` and `hermes.completePath`.
+public struct HermesCompletions: Codable, Equatable, Sendable {
+  public var items: [HermesCompletionDto]
+  /// `hermes.completeSlash`: where in the text (a UTF-16 offset) an
+  /// item's [HermesCompletionDto.text] goes, replacing the rest. Null
+  /// replaces the whole command word.
+  public var replaceFrom: Int?
+
+  public init(
+    items: [HermesCompletionDto] = [],
+    replaceFrom: Int? = nil
+  ) {
+    self.items = items
+    self.replaceFrom = replaceFrom
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case items
+    case replaceFrom
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.items = try container.decodeIfPresent([HermesCompletionDto].self, forKey: .items) ?? []
+    self.replaceFrom = try container.decodeIfPresent(Int.self, forKey: .replaceFrom)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.items, forKey: .items)
+    try container.encodeIfPresent(self.replaceFrom, forKey: .replaceFrom)
+  }
+}
+
+/// Reply to `hermes.approvalMode.get` and `hermes.approvalMode.set`: when
+/// the agent asks before running something.
+public struct HermesApprovalModeDto: Codable, Equatable, Sendable {
+  /// The gateway lets the mode be read and set from here (a session
+  /// authority, and an API server, do not).
+  public var available: Bool
+  /// `manual`, `smart` or `off`; null while unavailable.
+  public var mode: String?
+
+  public init(
+    available: Bool = false,
+    mode: String? = nil
+  ) {
+    self.available = available
+    self.mode = mode
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case available
+    case mode
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.available = try container.decodeIfPresent(Bool.self, forKey: .available) ?? false
+    self.mode = try container.decodeIfPresent(String.self, forKey: .mode)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.available, forKey: .available)
+    try container.encodeIfPresent(self.mode, forKey: .mode)
+  }
+}
+
+/// Params for `hermes.approvalMode.set`.
+public struct HermesApprovalModeSet: Codable, Equatable, Sendable {
+  /// `manual`, `smart` or `off`.
+  public var mode: String
+  /// The Hermes connection the request was made under
+  /// (`HermesChanged.connection`): refused once another is in use.
+  public var connection: String?
+
+  public init(
+    mode: String,
+    connection: String? = nil
+  ) {
+    self.mode = mode
+    self.connection = connection
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case mode
+    case connection
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.mode = try container.decode(String.self, forKey: .mode)
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.mode, forKey: .mode)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
   }
 }
 
@@ -17831,6 +20918,14 @@ public struct HermesMcpCatalogEntryDto: Codable, Equatable, Sendable {
   public var fromDashboard: Bool
   /// Signs in with OAuth once added.
   public var oauth: Bool
+  /// Adding it runs something on the computer Hermes runs on: a command
+  /// it starts, or a setup it downloads and runs first ([hostSetup]). A
+  /// server at a web address runs nothing there.
+  public var runsOnHost: Bool
+  public var hostSetup: Bool
+  /// What runs, on one line in the catalog's own words (an argument with
+  /// a `${…}` reference shown as `…`); null when the catalog does not say.
+  public var hostCommand: String?
 
   public init(
     name: String,
@@ -17839,7 +20934,10 @@ public struct HermesMcpCatalogEntryDto: Codable, Equatable, Sendable {
     credentials: [HermesMcpCatalogCredentialDto] = [],
     canAdd: Bool = true,
     fromDashboard: Bool = false,
-    oauth: Bool = false
+    oauth: Bool = false,
+    runsOnHost: Bool = false,
+    hostSetup: Bool = false,
+    hostCommand: String? = nil
   ) {
     self.name = name
     self.description = description
@@ -17848,6 +20946,9 @@ public struct HermesMcpCatalogEntryDto: Codable, Equatable, Sendable {
     self.canAdd = canAdd
     self.fromDashboard = fromDashboard
     self.oauth = oauth
+    self.runsOnHost = runsOnHost
+    self.hostSetup = hostSetup
+    self.hostCommand = hostCommand
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -17858,6 +20959,9 @@ public struct HermesMcpCatalogEntryDto: Codable, Equatable, Sendable {
     case canAdd
     case fromDashboard
     case oauth
+    case runsOnHost
+    case hostSetup
+    case hostCommand
   }
 
   public init(from decoder: Decoder) throws {
@@ -17869,6 +20973,9 @@ public struct HermesMcpCatalogEntryDto: Codable, Equatable, Sendable {
     self.canAdd = try container.decodeIfPresent(Bool.self, forKey: .canAdd) ?? true
     self.fromDashboard = try container.decodeIfPresent(Bool.self, forKey: .fromDashboard) ?? false
     self.oauth = try container.decodeIfPresent(Bool.self, forKey: .oauth) ?? false
+    self.runsOnHost = try container.decodeIfPresent(Bool.self, forKey: .runsOnHost) ?? false
+    self.hostSetup = try container.decodeIfPresent(Bool.self, forKey: .hostSetup) ?? false
+    self.hostCommand = try container.decodeIfPresent(String.self, forKey: .hostCommand)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -17880,6 +20987,9 @@ public struct HermesMcpCatalogEntryDto: Codable, Equatable, Sendable {
     try container.encode(self.canAdd, forKey: .canAdd)
     try container.encode(self.fromDashboard, forKey: .fromDashboard)
     try container.encode(self.oauth, forKey: .oauth)
+    try container.encode(self.runsOnHost, forKey: .runsOnHost)
+    try container.encode(self.hostSetup, forKey: .hostSetup)
+    try container.encodeIfPresent(self.hostCommand, forKey: .hostCommand)
   }
 }
 
@@ -18221,6 +21331,320 @@ public struct HermesMcpTestResultDto: Codable, Equatable, Sendable {
     try container.encode(self.prompts, forKey: .prompts)
     try container.encodeIfPresent(self.error, forKey: .error)
     try container.encode(self.toolNames, forKey: .toolNames)
+  }
+}
+
+/// How a change to a gateway setting ended (`hermes.gatewaySettings.set`).
+public enum HermesSettingOutcome: Codable, Hashable, Sendable {
+  /// The read after it shows the value asked for.
+  case made
+  /// Not made: [HermesSettingChange.reason] says why.
+  case refused
+  /// It isn't known whether it was made; [HermesSettingChange.setting] is
+  /// what the gateway holds now, or null when it couldn't be read again.
+  ///
+  /// Also what a value this build does not know decodes as, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "made": self = .made
+    case "refused": self = .refused
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .made: return "made"
+    case .refused: return "refused"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Why a gateway setting's change was refused, or, for an unknown one,
+/// [unverified] when the gateway couldn't be read again.
+public enum HermesSettingReason: Codable, Hashable, Sendable {
+  /// The gateway held another value than the one shown: nothing was sent.
+  case changedElsewhere
+  /// The gateway answered but kept the old value (its settings may be
+  /// managed by the system it is installed with).
+  case notStored
+  /// The value can't be sent: a time zone the gateway doesn't list, a
+  /// number out of bounds, a command list with an empty, multi-line or
+  /// repeated command, or a value the setting doesn't take.
+  case timeZoneUnknown
+  case outOfRange
+  case commandInvalid
+  case notAllowed
+  /// The gateway refused the request, or couldn't be read before it.
+  case failed
+  case unverified
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "changedElsewhere": self = .changedElsewhere
+    case "notStored": self = .notStored
+    case "timeZoneUnknown": self = .timeZoneUnknown
+    case "outOfRange": self = .outOfRange
+    case "commandInvalid": self = .commandInvalid
+    case "notAllowed": self = .notAllowed
+    case "failed": self = .failed
+    case "unverified": self = .unverified
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .changedElsewhere: return "changedElsewhere"
+    case .notStored: return "notStored"
+    case .timeZoneUnknown: return "timeZoneUnknown"
+    case .outOfRange: return "outOfRange"
+    case .commandInvalid: return "commandInvalid"
+    case .notAllowed: return "notAllowed"
+    case .failed: return "failed"
+    case .unverified: return "unverified"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// A gateway setting's value: one of [flag], [number], [text] or [items],
+/// or [unreadable] when what the gateway holds is not of the setting's kind.
+public struct HermesSettingValueDto: Codable, Equatable, Sendable {
+  public var flag: Bool?
+  public var number: Int?
+  public var text: String?
+  public var items: [String]?
+  public var unreadable: Bool
+  /// For an unreadable value: an opaque hash of what the gateway holds,
+  /// so a change made where it was shown is refused if the gateway now
+  /// holds another. Never the value itself.
+  public var fingerprint: String?
+
+  public init(
+    flag: Bool? = nil,
+    number: Int? = nil,
+    text: String? = nil,
+    items: [String]? = nil,
+    unreadable: Bool = false,
+    fingerprint: String? = nil
+  ) {
+    self.flag = flag
+    self.number = number
+    self.text = text
+    self.items = items
+    self.unreadable = unreadable
+    self.fingerprint = fingerprint
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case flag
+    case number
+    case text
+    case items
+    case unreadable
+    case fingerprint
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.flag = try container.decodeIfPresent(Bool.self, forKey: .flag)
+    self.number = try container.decodeIfPresent(Int.self, forKey: .number)
+    self.text = try container.decodeIfPresent(String.self, forKey: .text)
+    self.items = try container.decodeIfPresent([String].self, forKey: .items)
+    self.unreadable = try container.decodeIfPresent(Bool.self, forKey: .unreadable) ?? false
+    self.fingerprint = try container.decodeIfPresent(String.self, forKey: .fingerprint)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.flag, forKey: .flag)
+    try container.encodeIfPresent(self.number, forKey: .number)
+    try container.encodeIfPresent(self.text, forKey: .text)
+    try container.encodeIfPresent(self.items, forKey: .items)
+    try container.encode(self.unreadable, forKey: .unreadable)
+    try container.encodeIfPresent(self.fingerprint, forKey: .fingerprint)
+  }
+}
+
+/// One of the gateway's settings Conduit edits (its key in the gateway's
+/// config, such as `approvals.mode`), with the names a choice can take.
+public struct HermesSettingDto: Codable, Equatable, Sendable {
+  public var key: String
+  public var value: HermesSettingValueDto
+  public var choices: [String]
+
+  public init(
+    key: String,
+    value: HermesSettingValueDto,
+    choices: [String] = []
+  ) {
+    self.key = key
+    self.value = value
+    self.choices = choices
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case key
+    case value
+    case choices
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.key = try container.decode(String.self, forKey: .key)
+    self.value = try container.decode(HermesSettingValueDto.self, forKey: .value)
+    self.choices = try container.decodeIfPresent([String].self, forKey: .choices) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.key, forKey: .key)
+    try container.encode(self.value, forKey: .value)
+    try container.encode(self.choices, forKey: .choices)
+  }
+}
+
+/// Reply to `hermes.gatewaySettings.get`: the connection in use's gateway
+/// settings, in the order they are shown. Unavailable on an API server.
+public struct HermesSettingsDto: Codable, Equatable, Sendable {
+  public var available: Bool
+  public var settings: [HermesSettingDto]
+
+  public init(
+    available: Bool = false,
+    settings: [HermesSettingDto] = []
+  ) {
+    self.available = available
+    self.settings = settings
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case available
+    case settings
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.available = try container.decodeIfPresent(Bool.self, forKey: .available) ?? false
+    self.settings = try container.decodeIfPresent([HermesSettingDto].self, forKey: .settings) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.available, forKey: .available)
+    try container.encode(self.settings, forKey: .settings)
+  }
+}
+
+/// Params for `hermes.gatewaySettings.set`: set [key] to [value] if the
+/// gateway still holds [seen], the value shown when it was changed. A list
+/// is sent whole.
+public struct HermesSettingSet: Codable, Equatable, Sendable {
+  public var key: String
+  public var value: HermesSettingValueDto
+  public var seen: HermesSettingValueDto
+  /// The Hermes connection the request was made under
+  /// (`HermesChanged.connection`): refused when none, or once another is
+  /// in use.
+  public var connection: String?
+
+  public init(
+    key: String,
+    value: HermesSettingValueDto,
+    seen: HermesSettingValueDto,
+    connection: String? = nil
+  ) {
+    self.key = key
+    self.value = value
+    self.seen = seen
+    self.connection = connection
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case key
+    case value
+    case seen
+    case connection
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.key = try container.decode(String.self, forKey: .key)
+    self.value = try container.decode(HermesSettingValueDto.self, forKey: .value)
+    self.seen = try container.decode(HermesSettingValueDto.self, forKey: .seen)
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.key, forKey: .key)
+    try container.encode(self.value, forKey: .value)
+    try container.encode(self.seen, forKey: .seen)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
+  }
+}
+
+/// Reply to `hermes.gatewaySettings.set`: the outcome, decided from a read
+/// of the gateway made after the change, and that read's setting.
+public struct HermesSettingChange: Codable, Equatable, Sendable {
+  public var outcome: HermesSettingOutcome
+  public var reason: HermesSettingReason?
+  public var setting: HermesSettingDto?
+
+  public init(
+    outcome: HermesSettingOutcome,
+    reason: HermesSettingReason? = nil,
+    setting: HermesSettingDto? = nil
+  ) {
+    self.outcome = outcome
+    self.reason = reason
+    self.setting = setting
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case outcome
+    case reason
+    case setting
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.outcome = try container.decode(HermesSettingOutcome.self, forKey: .outcome)
+    self.reason = try container.decodeIfPresent(HermesSettingReason.self, forKey: .reason)
+    self.setting = try container.decodeIfPresent(HermesSettingDto.self, forKey: .setting)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.outcome, forKey: .outcome)
+    try container.encodeIfPresent(self.reason, forKey: .reason)
+    try container.encodeIfPresent(self.setting, forKey: .setting)
   }
 }
 
@@ -19670,6 +23094,20 @@ public struct HermesWork: Codable, Equatable, Sendable {
   /// The directory the chat runs its tools in, when Hermes said: changed
   /// files inside it are listed by their path from there.
   public var workingDirectory: String?
+  /// Side questions (`/btw`) and background runs (`/bg`) asked from this
+  /// chat on this connection, oldest first, until dismissed.
+  public var sideTasks: [HermesSideTaskDto]
+  /// The gateway lists this chat's queue: a Desktop Gateway's session
+  /// authority does. False for an older gateway (Send Next and Steer
+  /// still work there; no queue is shown) and until the list is read.
+  public var queueListed: Bool
+  /// The turns waiting behind the running one, in the order the gateway
+  /// runs them, as the gateway lists them (other clients' too).
+  public var queue: [HermesQueuedTurnDto]
+  /// The Hermes connection [queue] was read on. `hermes.work.editQueued`
+  /// and `hermes.work.removeQueued` name it, and are refused once another
+  /// connection is in use.
+  public var connection: String?
 
   public init(
     chatId: String,
@@ -19678,7 +23116,11 @@ public struct HermesWork: Codable, Equatable, Sendable {
     processes: [HermesProcessDto] = [],
     plan: HermesPlanDto? = nil,
     output: HermesSubagentOutputDto? = nil,
-    workingDirectory: String? = nil
+    workingDirectory: String? = nil,
+    sideTasks: [HermesSideTaskDto] = [],
+    queueListed: Bool = false,
+    queue: [HermesQueuedTurnDto] = [],
+    connection: String? = nil
   ) {
     self.chatId = chatId
     self.loaded = loaded
@@ -19687,6 +23129,10 @@ public struct HermesWork: Codable, Equatable, Sendable {
     self.plan = plan
     self.output = output
     self.workingDirectory = workingDirectory
+    self.sideTasks = sideTasks
+    self.queueListed = queueListed
+    self.queue = queue
+    self.connection = connection
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -19697,6 +23143,10 @@ public struct HermesWork: Codable, Equatable, Sendable {
     case plan
     case output
     case workingDirectory
+    case sideTasks
+    case queueListed
+    case queue
+    case connection
   }
 
   public init(from decoder: Decoder) throws {
@@ -19708,6 +23158,10 @@ public struct HermesWork: Codable, Equatable, Sendable {
     self.plan = try container.decodeIfPresent(HermesPlanDto.self, forKey: .plan)
     self.output = try container.decodeIfPresent(HermesSubagentOutputDto.self, forKey: .output)
     self.workingDirectory = try container.decodeIfPresent(String.self, forKey: .workingDirectory)
+    self.sideTasks = try container.decodeIfPresent([HermesSideTaskDto].self, forKey: .sideTasks) ?? []
+    self.queueListed = try container.decodeIfPresent(Bool.self, forKey: .queueListed) ?? false
+    self.queue = try container.decodeIfPresent([HermesQueuedTurnDto].self, forKey: .queue) ?? []
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -19719,6 +23173,10 @@ public struct HermesWork: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.plan, forKey: .plan)
     try container.encodeIfPresent(self.output, forKey: .output)
     try container.encodeIfPresent(self.workingDirectory, forKey: .workingDirectory)
+    try container.encode(self.sideTasks, forKey: .sideTasks)
+    try container.encode(self.queueListed, forKey: .queueListed)
+    try container.encode(self.queue, forKey: .queue)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
   }
 }
 
@@ -20030,6 +23488,138 @@ public struct HermesSubagentOutputDto: Codable, Equatable, Sendable {
   }
 }
 
+/// A side question (`/btw`) or a background run (`/bg`): Hermes answers it
+/// apart from the chat's own turns, without adding to its history.
+public struct HermesSideTaskDto: Codable, Equatable, Sendable {
+  /// Hermes' task id.
+  public var id: String
+  /// `btw` or `background`.
+  public var kind: String
+  /// What was asked.
+  public var prompt: String
+  /// Not answered yet.
+  public var running: Bool
+  /// The answer, once there is one.
+  public var text: String?
+  /// Hermes answered with an error ([text] says which).
+  public var failed: Bool
+
+  public init(
+    id: String,
+    kind: String,
+    prompt: String,
+    running: Bool = true,
+    text: String? = nil,
+    failed: Bool = false
+  ) {
+    self.id = id
+    self.kind = kind
+    self.prompt = prompt
+    self.running = running
+    self.text = text
+    self.failed = failed
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case kind
+    case prompt
+    case running
+    case text
+    case failed
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.kind = try container.decode(String.self, forKey: .kind)
+    self.prompt = try container.decode(String.self, forKey: .prompt)
+    self.running = try container.decodeIfPresent(Bool.self, forKey: .running) ?? true
+    self.text = try container.decodeIfPresent(String.self, forKey: .text)
+    self.failed = try container.decodeIfPresent(Bool.self, forKey: .failed) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encode(self.prompt, forKey: .prompt)
+    try container.encode(self.running, forKey: .running)
+    try container.encodeIfPresent(self.text, forKey: .text)
+    try container.encode(self.failed, forKey: .failed)
+  }
+}
+
+/// Params for `hermes.work.ask`: a side question or a background run from
+/// [chatId].
+public struct HermesSideTaskStart: Codable, Equatable, Sendable {
+  public var chatId: String
+  /// `btw` or `background`.
+  public var kind: String
+  public var text: String
+
+  public init(
+    chatId: String,
+    kind: String,
+    text: String
+  ) {
+    self.chatId = chatId
+    self.kind = kind
+    self.text = text
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case kind
+    case text
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.kind = try container.decode(String.self, forKey: .kind)
+    self.text = try container.decode(String.self, forKey: .text)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encode(self.text, forKey: .text)
+  }
+}
+
+/// Params for `hermes.work.dismiss`: one of [chatId]'s side tasks.
+public struct HermesSideTaskRef: Codable, Equatable, Sendable {
+  public var chatId: String
+  public var taskId: String
+
+  public init(
+    chatId: String,
+    taskId: String
+  ) {
+    self.chatId = chatId
+    self.taskId = taskId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case taskId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.taskId = try container.decode(String.self, forKey: .taskId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.taskId, forKey: .taskId)
+  }
+}
+
 /// Params for `hermes.work.unwatch`.
 public struct HermesWorkChat: Codable, Equatable, Sendable {
   public var chatId: String
@@ -20052,6 +23642,221 @@ public struct HermesWorkChat: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.chatId, forKey: .chatId)
+  }
+}
+
+/// A turn queued behind a Hermes chat's running turn.
+public struct HermesQueuedTurnDto: Codable, Equatable, Sendable {
+  /// The gateway's id for it (its admission).
+  public var id: String
+  /// Its words.
+  public var text: String
+  /// The gateway takes new words for it (`prompt.replace_queued`): a
+  /// text-only turn typed in a chat app. Any queued turn can be removed.
+  public var editable: Bool
+
+  public init(
+    id: String,
+    text: String = "",
+    editable: Bool = false
+  ) {
+    self.id = id
+    self.text = text
+    self.editable = editable
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case text
+    case editable
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
+    self.editable = try container.decodeIfPresent(Bool.self, forKey: .editable) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.text, forKey: .text)
+    try container.encode(self.editable, forKey: .editable)
+  }
+}
+
+/// Params for `hermes.work.editQueued`: new words for a queued turn.
+///
+/// The gateway takes the old turn out and queues the new words last, under
+/// a new id. [editId] names the edit: an edit whose outcome was not known
+/// is sent again under the same one, and the gateway applies it once.
+public struct HermesQueuedTurnEdit: Codable, Equatable, Sendable {
+  public var chatId: String
+  public var turnId: String
+  public var text: String
+  /// The id an earlier try of this edit answered with; none for a first
+  /// try.
+  public var editId: String?
+  /// [HermesWork.connection] as the window read it.
+  public var connection: String?
+
+  public init(
+    chatId: String,
+    turnId: String,
+    text: String,
+    editId: String? = nil,
+    connection: String? = nil
+  ) {
+    self.chatId = chatId
+    self.turnId = turnId
+    self.text = text
+    self.editId = editId
+    self.connection = connection
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case turnId
+    case text
+    case editId
+    case connection
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.turnId = try container.decode(String.self, forKey: .turnId)
+    self.text = try container.decode(String.self, forKey: .text)
+    self.editId = try container.decodeIfPresent(String.self, forKey: .editId)
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.turnId, forKey: .turnId)
+    try container.encode(self.text, forKey: .text)
+    try container.encodeIfPresent(self.editId, forKey: .editId)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
+  }
+}
+
+/// Params for `hermes.work.removeQueued`: takes a queued turn out.
+public struct HermesQueuedTurnRef: Codable, Equatable, Sendable {
+  public var chatId: String
+  public var turnId: String
+  /// [HermesWork.connection] as the window read it.
+  public var connection: String?
+
+  public init(
+    chatId: String,
+    turnId: String,
+    connection: String? = nil
+  ) {
+    self.chatId = chatId
+    self.turnId = turnId
+    self.connection = connection
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case turnId
+    case connection
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.turnId = try container.decode(String.self, forKey: .turnId)
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.turnId, forKey: .turnId)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
+  }
+}
+
+/// What became of an edit or a removal of a queued turn.
+public enum HermesQueueOutcome: Codable, Hashable, Sendable {
+  /// Saved, or taken out of the queue.
+  case done
+  /// The turn had started before the gateway took the change: an edit was
+  /// not used; a removal stopped it.
+  case started
+  /// The turn was no longer queued: taken out, or edited, elsewhere.
+  case gone
+  /// The gateway does not take new words for this turn.
+  case unsupported
+  /// Hermes didn't answer, so the change may or may not have been made.
+  /// The queue was read again and shows what the gateway has.
+  ///
+  /// Also what a value this build does not know decodes as, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "done": self = .done
+    case "started": self = .started
+    case "gone": self = .gone
+    case "unsupported": self = .unsupported
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .done: return "done"
+    case .started: return "started"
+    case .gone: return "gone"
+    case .unsupported: return "unsupported"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Reply to `hermes.work.editQueued` and `hermes.work.removeQueued`.
+public struct HermesQueueResult: Codable, Equatable, Sendable {
+  public var outcome: HermesQueueOutcome
+  /// For an edit: the id to send it again under.
+  public var editId: String?
+
+  public init(
+    outcome: HermesQueueOutcome,
+    editId: String? = nil
+  ) {
+    self.outcome = outcome
+    self.editId = editId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case outcome
+    case editId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.outcome = try container.decode(HermesQueueOutcome.self, forKey: .outcome)
+    self.editId = try container.decodeIfPresent(String.self, forKey: .editId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.outcome, forKey: .outcome)
+    try container.encodeIfPresent(self.editId, forKey: .editId)
   }
 }
 
@@ -24639,6 +28444,208 @@ public struct MessagesDeleted: Codable, Equatable, Sendable {
   }
 }
 
+/// Params for `messages.editAnswer`: Save, or Save as Copy, on an answer
+/// edited in place, as Open WebUI's response editor saves it. Only the
+/// account's own stored Open WebUI chat ([ChatAbilities.branch]), and not
+/// while it answers.
+public struct EditAnswer: Codable, Equatable, Sendable {
+  public var chatId: String
+  /// The answer edited: the one the window shows (a version's id while
+  /// another version is shown).
+  public var messageId: String
+  /// Its new text, markdown. Reasoning it showed is kept.
+  public var text: String
+  /// Save as Copy: the text becomes another version of the answer, shown
+  /// now, and the answer stays as it was.
+  public var asCopy: Bool
+
+  public init(
+    chatId: String,
+    messageId: String,
+    text: String,
+    asCopy: Bool = false
+  ) {
+    self.chatId = chatId
+    self.messageId = messageId
+    self.text = text
+    self.asCopy = asCopy
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case messageId
+    case text
+    case asCopy
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.messageId = try container.decode(String.self, forKey: .messageId)
+    self.text = try container.decode(String.self, forKey: .text)
+    self.asCopy = try container.decodeIfPresent(Bool.self, forKey: .asCopy) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.messageId, forKey: .messageId)
+    try container.encode(self.text, forKey: .text)
+    try container.encode(self.asCopy, forKey: .asCopy)
+  }
+}
+
+/// One answer of a chat: params for `messages.answerText` (which answer an
+/// edit opens on), `turns.unrate` and `turns.feedback`.
+public struct AnswerRef: Codable, Equatable, Sendable {
+  public var chatId: String
+  /// The answer edited: the one the window shows (a version's id while
+  /// another version is shown).
+  public var messageId: String
+
+  public init(
+    chatId: String,
+    messageId: String
+  ) {
+    self.chatId = chatId
+    self.messageId = messageId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case messageId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.messageId = try container.decode(String.self, forKey: .messageId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.messageId, forKey: .messageId)
+  }
+}
+
+/// Reply to `messages.answerText`: the words an edit of the answer starts
+/// from, exactly as stored (not [MessageBlockDto.markdown], which is written
+/// for display). Saved unchanged, they change nothing.
+public struct AnswerText: Codable, Equatable, Sendable {
+  /// Null when the answer's words are split around tool calls, which are
+  /// edited on the web. Always on the wire.
+  public var text: String?
+
+  public init(
+    text: String? = nil
+  ) {
+    self.text = text
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case text
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.text = try container.decodeIfPresent(String.self, forKey: .text)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    if let value = self.text {
+      try container.encode(value, forKey: .text)
+    } else {
+      try container.encodeNil(forKey: .text)
+    }
+  }
+}
+
+/// Params for `messages.addPair`: Generate Message Pair, Open WebUI's
+/// ⌘⇧↩. [text] becomes a message after the one shown last, with an empty
+/// answer to it from [model], and no model is asked; the answer is then
+/// edited by hand. The account's own stored Open WebUI chat only.
+public struct AddMessagePair: Codable, Equatable, Sendable {
+  public var chatId: String
+  public var text: String
+  /// The model the answer is put down to: the composer's.
+  public var model: String
+
+  public init(
+    chatId: String,
+    text: String,
+    model: String
+  ) {
+    self.chatId = chatId
+    self.text = text
+    self.model = model
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case text
+    case model
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.text = try container.decode(String.self, forKey: .text)
+    self.model = try container.decode(String.self, forKey: .model)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.text, forKey: .text)
+    try container.encode(self.model, forKey: .model)
+  }
+}
+
+/// Reply to `messages.addPair`.
+public struct MessagePairAdded: Codable, Equatable, Sendable {
+  public var questionId: String
+  /// The empty answer, for the window to open for editing.
+  public var answerId: String
+  /// The chat afterwards. Always on the wire.
+  public var chat: ChatDetail?
+
+  public init(
+    questionId: String,
+    answerId: String,
+    chat: ChatDetail? = nil
+  ) {
+    self.questionId = questionId
+    self.answerId = answerId
+    self.chat = chat
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case questionId
+    case answerId
+    case chat
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.questionId = try container.decode(String.self, forKey: .questionId)
+    self.answerId = try container.decode(String.self, forKey: .answerId)
+    self.chat = try container.decodeIfPresent(ChatDetail.self, forKey: .chat)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.questionId, forKey: .questionId)
+    try container.encode(self.answerId, forKey: .answerId)
+    if let value = self.chat {
+      try container.encode(value, forKey: .chat)
+    } else {
+      try container.encodeNil(forKey: .chat)
+    }
+  }
+}
+
 /// Params for `turns.merge`: Merge Responses (mixture of agents) on a
 /// Compare Models answer.
 public struct MergeTurn: Codable, Equatable, Sendable {
@@ -26282,10 +30289,16 @@ public struct NoteDetach: Codable, Equatable, Sendable {
 /// -- a new note too -- is refused with `auth.sessionExpired`, `reason:
 /// account`, and nothing is written: the text stays with the editor for
 /// that account.
+///
+/// `markdown`: the text as Markdown, stored as written (Save as Note keeps
+/// an answer's words as the server stores them), in place of `ops`, which
+/// are not read when it is given. With `baseOps` too, the page also keeps
+/// the file links it gained since that snapshot, as for `ops`.
 public struct NoteSave: Codable, Equatable, Sendable {
   public var id: String?
   public var title: String
   public var ops: [[String: JSONValue]]?
+  public var markdown: String?
   public var pageId: String?
   public var baseOps: [[String: JSONValue]]?
   public var accountId: String?
@@ -26294,6 +30307,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     id: String? = nil,
     title: String,
     ops: [[String: JSONValue]]? = nil,
+    markdown: String? = nil,
     pageId: String? = nil,
     baseOps: [[String: JSONValue]]? = nil,
     accountId: String? = nil
@@ -26301,6 +30315,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     self.id = id
     self.title = title
     self.ops = ops
+    self.markdown = markdown
     self.pageId = pageId
     self.baseOps = baseOps
     self.accountId = accountId
@@ -26310,6 +30325,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     case id
     case title
     case ops
+    case markdown
     case pageId
     case baseOps
     case accountId
@@ -26320,6 +30336,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     self.id = try container.decodeIfPresent(String.self, forKey: .id)
     self.title = try container.decode(String.self, forKey: .title)
     self.ops = try container.decodeIfPresent([[String: JSONValue]].self, forKey: .ops)
+    self.markdown = try container.decodeIfPresent(String.self, forKey: .markdown)
     self.pageId = try container.decodeIfPresent(String.self, forKey: .pageId)
     self.baseOps = try container.decodeIfPresent([[String: JSONValue]].self, forKey: .baseOps)
     self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
@@ -26330,6 +30347,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.id, forKey: .id)
     try container.encode(self.title, forKey: .title)
     try container.encodeIfPresent(self.ops, forKey: .ops)
+    try container.encodeIfPresent(self.markdown, forKey: .markdown)
     try container.encodeIfPresent(self.pageId, forKey: .pageId)
     try container.encodeIfPresent(self.baseOps, forKey: .baseOps)
     try container.encodeIfPresent(self.accountId, forKey: .accountId)
@@ -26942,8 +30960,13 @@ public struct ProfileDto: Codable, Equatable, Sendable {
   public var gender: String?
   /// `yyyy-MM-dd`.
   public var dateOfBirth: String?
+  /// The status's emoji, as the system draws it (Open WebUI saves a
+  /// shortcode for it; one it does not know comes as saved).
   public var statusEmoji: String?
   public var statusMessage: String?
+  /// The server lets accounts set a status (`profile.setStatus`): Open
+  /// WebUI 0.13 with statuses turned on by its admin.
+  public var statusEditable: Bool
   public var isActive: Bool
   /// The server lets accounts change their password here (Open WebUI's
   /// `enable_password_change_form`).
@@ -26961,6 +30984,7 @@ public struct ProfileDto: Codable, Equatable, Sendable {
     dateOfBirth: String? = nil,
     statusEmoji: String? = nil,
     statusMessage: String? = nil,
+    statusEditable: Bool = false,
     isActive: Bool = true,
     passwordChangeAllowed: Bool = true
   ) {
@@ -26975,6 +30999,7 @@ public struct ProfileDto: Codable, Equatable, Sendable {
     self.dateOfBirth = dateOfBirth
     self.statusEmoji = statusEmoji
     self.statusMessage = statusMessage
+    self.statusEditable = statusEditable
     self.isActive = isActive
     self.passwordChangeAllowed = passwordChangeAllowed
   }
@@ -26991,6 +31016,7 @@ public struct ProfileDto: Codable, Equatable, Sendable {
     case dateOfBirth
     case statusEmoji
     case statusMessage
+    case statusEditable
     case isActive
     case passwordChangeAllowed
   }
@@ -27008,6 +31034,7 @@ public struct ProfileDto: Codable, Equatable, Sendable {
     self.dateOfBirth = try container.decodeIfPresent(String.self, forKey: .dateOfBirth)
     self.statusEmoji = try container.decodeIfPresent(String.self, forKey: .statusEmoji)
     self.statusMessage = try container.decodeIfPresent(String.self, forKey: .statusMessage)
+    self.statusEditable = try container.decodeIfPresent(Bool.self, forKey: .statusEditable) ?? false
     self.isActive = try container.decodeIfPresent(Bool.self, forKey: .isActive) ?? true
     self.passwordChangeAllowed = try container.decodeIfPresent(Bool.self, forKey: .passwordChangeAllowed) ?? true
   }
@@ -27025,6 +31052,7 @@ public struct ProfileDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.dateOfBirth, forKey: .dateOfBirth)
     try container.encodeIfPresent(self.statusEmoji, forKey: .statusEmoji)
     try container.encodeIfPresent(self.statusMessage, forKey: .statusMessage)
+    try container.encode(self.statusEditable, forKey: .statusEditable)
     try container.encode(self.isActive, forKey: .isActive)
     try container.encode(self.passwordChangeAllowed, forKey: .passwordChangeAllowed)
   }
@@ -27034,6 +31062,10 @@ public struct ProfileDto: Codable, Equatable, Sendable {
 /// the ones to empty (`bio`, `gender`, `dateOfBirth`). The name may not be
 /// empty.
 public struct ProfileEdit: Codable, Equatable, Sendable {
+  /// The account the edit was asked for: when given, refused
+  /// (`auth.sessionExpired`), with nothing saved, unless it is the one in
+  /// use.
+  public var accountId: String?
   public var name: String?
   public var bio: String?
   public var gender: String?
@@ -27041,12 +31073,14 @@ public struct ProfileEdit: Codable, Equatable, Sendable {
   public var clear: [String]
 
   public init(
+    accountId: String? = nil,
     name: String? = nil,
     bio: String? = nil,
     gender: String? = nil,
     dateOfBirth: String? = nil,
     clear: [String] = []
   ) {
+    self.accountId = accountId
     self.name = name
     self.bio = bio
     self.gender = gender
@@ -27055,6 +31089,7 @@ public struct ProfileEdit: Codable, Equatable, Sendable {
   }
 
   private enum CodingKeys: String, CodingKey {
+    case accountId
     case name
     case bio
     case gender
@@ -27064,6 +31099,7 @@ public struct ProfileEdit: Codable, Equatable, Sendable {
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
     self.name = try container.decodeIfPresent(String.self, forKey: .name)
     self.bio = try container.decodeIfPresent(String.self, forKey: .bio)
     self.gender = try container.decodeIfPresent(String.self, forKey: .gender)
@@ -27073,11 +31109,45 @@ public struct ProfileEdit: Codable, Equatable, Sendable {
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.accountId, forKey: .accountId)
     try container.encodeIfPresent(self.name, forKey: .name)
     try container.encodeIfPresent(self.bio, forKey: .bio)
     try container.encodeIfPresent(self.gender, forKey: .gender)
     try container.encodeIfPresent(self.dateOfBirth, forKey: .dateOfBirth)
     try container.encode(self.clear, forKey: .clear)
+  }
+}
+
+/// Params for `profile.setStatus`: both empty clears the status. The emoji
+/// is one emoji as typed or picked; it is saved as Open WebUI's shortcode
+/// for it when it has one.
+public struct ProfileStatusEdit: Codable, Equatable, Sendable {
+  public var emoji: String
+  public var message: String
+
+  public init(
+    emoji: String = "",
+    message: String = ""
+  ) {
+    self.emoji = emoji
+    self.message = message
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case emoji
+    case message
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.emoji = try container.decodeIfPresent(String.self, forKey: .emoji) ?? ""
+    self.message = try container.decodeIfPresent(String.self, forKey: .message) ?? ""
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.emoji, forKey: .emoji)
+    try container.encode(self.message, forKey: .message)
   }
 }
 
@@ -27200,6 +31270,303 @@ public struct SignOutAll: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.force, forKey: .force)
+  }
+}
+
+/// The Open WebUI account's API key and two-step verification status, as
+/// Settings › Profile shows them. Reply to `profile.security`. Carries no
+/// secret: the key's value comes only from `profile.apiKey.get`, when it is
+/// shown or copied.
+public struct AccountSecurityDto: Codable, Equatable, Sendable {
+  /// The server lets this account make an API key: API keys are on, and
+  /// the account is an admin or holds the API keys permission.
+  public var apiKeyOffered: Bool
+  /// The account has an API key.
+  public var hasApiKey: Bool
+  /// Two-step verification, or null when there is none to show: the
+  /// server could not say for this session (one signed in with an API
+  /// key), or [twoStepUnread].
+  public var twoStep: TwoStepStatusDto?
+  /// The two-step status could not be read: shown as a failed read with
+  /// Try Again, never as no two-step verification.
+  public var twoStepUnread: Bool
+
+  public init(
+    apiKeyOffered: Bool = false,
+    hasApiKey: Bool = false,
+    twoStep: TwoStepStatusDto? = nil,
+    twoStepUnread: Bool = false
+  ) {
+    self.apiKeyOffered = apiKeyOffered
+    self.hasApiKey = hasApiKey
+    self.twoStep = twoStep
+    self.twoStepUnread = twoStepUnread
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case apiKeyOffered
+    case hasApiKey
+    case twoStep
+    case twoStepUnread
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.apiKeyOffered = try container.decodeIfPresent(Bool.self, forKey: .apiKeyOffered) ?? false
+    self.hasApiKey = try container.decodeIfPresent(Bool.self, forKey: .hasApiKey) ?? false
+    self.twoStep = try container.decodeIfPresent(TwoStepStatusDto.self, forKey: .twoStep)
+    self.twoStepUnread = try container.decodeIfPresent(Bool.self, forKey: .twoStepUnread) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.apiKeyOffered, forKey: .apiKeyOffered)
+    try container.encode(self.hasApiKey, forKey: .hasApiKey)
+    try container.encodeIfPresent(self.twoStep, forKey: .twoStep)
+    try container.encode(self.twoStepUnread, forKey: .twoStepUnread)
+  }
+}
+
+/// The account's two-step verification, read only. Open WebUI shows it in
+/// Settings only while the server requires it.
+public struct TwoStepStatusDto: Codable, Equatable, Sendable {
+  /// An authenticator is set up.
+  public var enabled: Bool
+  /// The server requires two-step verification for this sign-in.
+  public var required: Bool
+  public var recoveryCodesRemaining: Int
+
+  public init(
+    enabled: Bool = false,
+    required: Bool = false,
+    recoveryCodesRemaining: Int = 0
+  ) {
+    self.enabled = enabled
+    self.required = required
+    self.recoveryCodesRemaining = recoveryCodesRemaining
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case enabled
+    case required
+    case recoveryCodesRemaining
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+    self.required = try container.decodeIfPresent(Bool.self, forKey: .required) ?? false
+    self.recoveryCodesRemaining = try container.decodeIfPresent(Int.self, forKey: .recoveryCodesRemaining) ?? 0
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.enabled, forKey: .enabled)
+    try container.encode(self.required, forKey: .required)
+    try container.encode(self.recoveryCodesRemaining, forKey: .recoveryCodesRemaining)
+  }
+}
+
+/// Params for a `profile.*` change made for one Open WebUI account
+/// (`profile.apiKey.create`, `profile.apiKey.delete`): refused
+/// (`auth.sessionExpired`), with nothing changed, unless that account is the
+/// one in use.
+public struct AccountChangeRef: Codable, Equatable, Sendable {
+  public var accountId: String
+
+  public init(
+    accountId: String
+  ) {
+    self.accountId = accountId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+  }
+}
+
+/// Params for `profile.twoStep.regenerate`: a current authenticator code,
+/// or one of the account's recovery codes, for the account it was typed for
+/// (refused, with nothing changed, unless that account is the one in use).
+public struct AccountTwoStepCode: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "AccountTwoStepCode(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var accountId: String
+  public var code: String
+  /// [code] is one of the account's recovery codes.
+  public var recovery: Bool
+
+  public init(
+    accountId: String,
+    code: String,
+    recovery: Bool = false
+  ) {
+    self.accountId = accountId
+    self.code = code
+    self.recovery = recovery
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case code
+    case recovery
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.code = try container.decode(String.self, forKey: .code)
+    self.recovery = try container.decodeIfPresent(Bool.self, forKey: .recovery) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.code, forKey: .code)
+    try container.encode(self.recovery, forKey: .recovery)
+  }
+}
+
+/// Reply to `profile.apiKey.get`: the key. The window keeps it only while
+/// it shows or copies it.
+public struct ApiKeyValue: Codable, Equatable, Sendable {
+  public var key: String
+
+  public init(
+    key: String
+  ) {
+    self.key = key
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case key
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.key = try container.decode(String.self, forKey: .key)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.key, forKey: .key)
+  }
+}
+
+/// One of the Open WebUI account's user variables: a name, and the value
+/// Open WebUI puts in a model's system prompt for
+/// `{{user.variables.<name>}}`. A value can be private, so [toString] leaves
+/// it out.
+public struct UserVariableDto: Codable, Equatable, Sendable {
+  public var name: String
+  public var value: String
+
+  public init(
+    name: String,
+    value: String = ""
+  ) {
+    self.name = name
+    self.value = value
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case name
+    case value
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.name = try container.decode(String.self, forKey: .name)
+    self.value = try container.decodeIfPresent(String.self, forKey: .value) ?? ""
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.value, forKey: .value)
+  }
+}
+
+/// Reply to `profile.variables`: the account's user variables, in the
+/// server's order.
+public struct UserVariablesDto: Codable, Equatable, Sendable {
+  public var variables: [UserVariableDto]
+
+  public init(
+    variables: [UserVariableDto] = []
+  ) {
+    self.variables = variables
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case variables
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.variables = try container.decodeIfPresent([UserVariableDto].self, forKey: .variables) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.variables, forKey: .variables)
+  }
+}
+
+/// Params for `profile.variables.update`: every row of the form, in order,
+/// for the account [accountId] (refused, `auth.sessionExpired`, with
+/// nothing sent, unless it is the one in use). Rows are checked as Open
+/// WebUI's web app checks them before anything is sent: a row with neither
+/// a name nor a value is left out; the first row at fault is refused with
+/// `invalidParams` and `args` `row` (its index) and `reason` (`name`,
+/// `duplicate` or `tooLong`), or `reason` `tooLarge` for the whole set.
+public struct UserVariablesEdit: Codable, Equatable, Sendable {
+  public var accountId: String
+  public var variables: [UserVariableDto]
+  /// The variables as the window last read them. When the rows save the
+  /// same set, nothing is sent: a save that changes nothing never puts
+  /// back an older set over a newer one.
+  public var saved: [UserVariableDto]?
+
+  public init(
+    accountId: String,
+    variables: [UserVariableDto] = [],
+    saved: [UserVariableDto]? = nil
+  ) {
+    self.accountId = accountId
+    self.variables = variables
+    self.saved = saved
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case variables
+    case saved
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.variables = try container.decodeIfPresent([UserVariableDto].self, forKey: .variables) ?? []
+    self.saved = try container.decodeIfPresent([UserVariableDto].self, forKey: .saved)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.variables, forKey: .variables)
+    try container.encodeIfPresent(self.saved, forKey: .saved)
   }
 }
 
@@ -29549,17 +33916,29 @@ public struct AppPreferences: Codable, Equatable, Sendable {
   /// BCP-47 code, or null to follow the OS. Null is a real value here, not
   /// an absent one: "follow the system" is a choice a user can return to.
   public var localeCode: String?
+  /// The phone sidebar's Pinned, Folders and Recent sections are open
+  /// (core's `drawerShowPinned` and its siblings). The desktop's sidebar
+  /// does not read them.
+  public var drawerShowPinned: Bool
+  public var drawerShowFolders: Bool
+  public var drawerShowRecent: Bool
 
   public init(
     themeMode: AppThemeMode = .system,
     themePaletteId: String = "conduit",
     uiFontSize: Int = 14,
-    localeCode: String? = nil
+    localeCode: String? = nil,
+    drawerShowPinned: Bool = true,
+    drawerShowFolders: Bool = true,
+    drawerShowRecent: Bool = true
   ) {
     self.themeMode = themeMode
     self.themePaletteId = themePaletteId
     self.uiFontSize = uiFontSize
     self.localeCode = localeCode
+    self.drawerShowPinned = drawerShowPinned
+    self.drawerShowFolders = drawerShowFolders
+    self.drawerShowRecent = drawerShowRecent
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -29567,6 +33946,9 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     case themePaletteId
     case uiFontSize
     case localeCode
+    case drawerShowPinned
+    case drawerShowFolders
+    case drawerShowRecent
   }
 
   public init(from decoder: Decoder) throws {
@@ -29575,6 +33957,9 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     self.themePaletteId = try container.decodeIfPresent(String.self, forKey: .themePaletteId) ?? "conduit"
     self.uiFontSize = try container.decodeIfPresent(Int.self, forKey: .uiFontSize) ?? 14
     self.localeCode = try container.decodeIfPresent(String.self, forKey: .localeCode)
+    self.drawerShowPinned = try container.decodeIfPresent(Bool.self, forKey: .drawerShowPinned) ?? true
+    self.drawerShowFolders = try container.decodeIfPresent(Bool.self, forKey: .drawerShowFolders) ?? true
+    self.drawerShowRecent = try container.decodeIfPresent(Bool.self, forKey: .drawerShowRecent) ?? true
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -29583,6 +33968,9 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     try container.encode(self.themePaletteId, forKey: .themePaletteId)
     try container.encode(self.uiFontSize, forKey: .uiFontSize)
     try container.encodeIfPresent(self.localeCode, forKey: .localeCode)
+    try container.encode(self.drawerShowPinned, forKey: .drawerShowPinned)
+    try container.encode(self.drawerShowFolders, forKey: .drawerShowFolders)
+    try container.encode(self.drawerShowRecent, forKey: .drawerShowRecent)
   }
 }
 
@@ -29597,19 +33985,28 @@ public struct AppPreferencesPatch: Codable, Equatable, Sendable {
   public var uiFontSize: Int?
   public var localeCode: String?
   public var clearLocaleCode: Bool
+  public var drawerShowPinned: Bool?
+  public var drawerShowFolders: Bool?
+  public var drawerShowRecent: Bool?
 
   public init(
     themeMode: AppThemeMode? = nil,
     themePaletteId: String? = nil,
     uiFontSize: Int? = nil,
     localeCode: String? = nil,
-    clearLocaleCode: Bool = false
+    clearLocaleCode: Bool = false,
+    drawerShowPinned: Bool? = nil,
+    drawerShowFolders: Bool? = nil,
+    drawerShowRecent: Bool? = nil
   ) {
     self.themeMode = themeMode
     self.themePaletteId = themePaletteId
     self.uiFontSize = uiFontSize
     self.localeCode = localeCode
     self.clearLocaleCode = clearLocaleCode
+    self.drawerShowPinned = drawerShowPinned
+    self.drawerShowFolders = drawerShowFolders
+    self.drawerShowRecent = drawerShowRecent
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -29618,6 +34015,9 @@ public struct AppPreferencesPatch: Codable, Equatable, Sendable {
     case uiFontSize
     case localeCode
     case clearLocaleCode
+    case drawerShowPinned
+    case drawerShowFolders
+    case drawerShowRecent
   }
 
   public init(from decoder: Decoder) throws {
@@ -29627,6 +34027,9 @@ public struct AppPreferencesPatch: Codable, Equatable, Sendable {
     self.uiFontSize = try container.decodeIfPresent(Int.self, forKey: .uiFontSize)
     self.localeCode = try container.decodeIfPresent(String.self, forKey: .localeCode)
     self.clearLocaleCode = try container.decodeIfPresent(Bool.self, forKey: .clearLocaleCode) ?? false
+    self.drawerShowPinned = try container.decodeIfPresent(Bool.self, forKey: .drawerShowPinned)
+    self.drawerShowFolders = try container.decodeIfPresent(Bool.self, forKey: .drawerShowFolders)
+    self.drawerShowRecent = try container.decodeIfPresent(Bool.self, forKey: .drawerShowRecent)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -29636,6 +34039,9 @@ public struct AppPreferencesPatch: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.uiFontSize, forKey: .uiFontSize)
     try container.encodeIfPresent(self.localeCode, forKey: .localeCode)
     try container.encode(self.clearLocaleCode, forKey: .clearLocaleCode)
+    try container.encodeIfPresent(self.drawerShowPinned, forKey: .drawerShowPinned)
+    try container.encodeIfPresent(self.drawerShowFolders, forKey: .drawerShowFolders)
+    try container.encodeIfPresent(self.drawerShowRecent, forKey: .drawerShowRecent)
   }
 }
 
@@ -30480,6 +34886,406 @@ public struct AboutInfo: Codable, Equatable, Sendable {
     try container.encode(self.repositoryUrl, forKey: .repositoryUrl)
     try container.encode(self.buyMeACoffeeUrl, forKey: .buyMeACoffeeUrl)
     try container.encode(self.githubSponsorsUrl, forKey: .githubSponsorsUrl)
+  }
+}
+
+/// Which way chat messages read (Open WebUI's `chatDirection`).
+public enum ChatTextDirectionDto: Codable, Hashable, Sendable {
+  /// Each message as its own text reads.
+  case auto
+  case leftToRight
+  case rightToLeft
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "auto": self = .auto
+    case "leftToRight": self = .leftToRight
+    case "rightToLeft": self = .rightToLeft
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .auto: return "auto"
+    case .leftToRight: return "leftToRight"
+    case .rightToLeft: return "rightToLeft"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// The signed-in Open WebUI account's Interface settings that Conduit acts
+/// on, kept in its settings on the server (`ui`), so they follow the account
+/// to the web and the phone. Each is the account's own value, else the
+/// server's default for every user, else Open WebUI's. Reply to
+/// `settings.interface` and `settings.setInterface`;
+/// `settings.interfaceChanged` follows a change from any window.
+public struct InterfaceSettingsDto: Codable, Equatable, Sendable {
+  /// An Open WebUI account is signed in, so these apply.
+  public var available: Bool
+  public var titleAutoGenerate: Bool
+  public var autoFollowUps: Bool
+  public var autoTags: Bool
+  /// The transcript follows an answer as it is written.
+  public var scrollOnResponseGeneration: Bool
+  /// Showing another version of a message goes to the chat's end.
+  public var scrollOnBranchChange: Bool
+  /// Your messages sit in bubbles; off, every message runs the column's
+  /// width under its author's name.
+  public var chatBubble: Bool
+  /// The transcript and composer use the window's width.
+  public var widescreenMode: Bool
+  /// Your messages are signed with your name rather than "You".
+  public var showUsername: Bool
+  /// A Compare Models answer shows one model's answer at a time, under
+  /// tabs named by model, rather than side by side.
+  public var multiModelTabs: Bool
+  public var chatDirection: ChatTextDirectionDto
+  public var renderMarkdownInUserMessages: Bool
+  public var collapseCodeBlocks: Bool
+  /// Collapsible sections (reasoning, tool calls, `<details>`) start
+  /// open.
+  public var expandDetails: Bool
+  /// The side pane opens by itself when an answer being written completes
+  /// an HTML or SVG block (`detectArtifacts`).
+  public var detectArtifacts: Bool
+  /// Copy puts the formatted answer on the clipboard (HTML beside the
+  /// text where the system keeps both); off, plain text.
+  public var copyFormatted: Bool
+  /// A finished answer is copied to the clipboard.
+  public var responseAutoCopy: Bool
+  /// Pasting more than [pastedTextCharacterLimit] characters attaches
+  /// them as a file.
+  public var largeTextAsFile: Bool
+  public var pastedTextCharacterLimit: Int
+  /// Attached pictures are scaled down to fit the size below before they
+  /// upload (the server may set a limit of its own as well).
+  public var imageCompression: Bool
+  public var imageCompressionWidth: Int?
+  public var imageCompressionHeight: Int?
+  public var imageCompressionInChannels: Bool
+  /// A finished answer is read aloud.
+  public var responseAutoPlayback: Bool
+  /// Dictation sends the message once it ends.
+  public var speechAutoSend: Bool
+
+  public init(
+    available: Bool = false,
+    titleAutoGenerate: Bool = true,
+    autoFollowUps: Bool = true,
+    autoTags: Bool = true,
+    scrollOnResponseGeneration: Bool = true,
+    scrollOnBranchChange: Bool = true,
+    chatBubble: Bool = true,
+    widescreenMode: Bool = false,
+    showUsername: Bool = false,
+    multiModelTabs: Bool = false,
+    chatDirection: ChatTextDirectionDto = .auto,
+    renderMarkdownInUserMessages: Bool = true,
+    collapseCodeBlocks: Bool = false,
+    expandDetails: Bool = false,
+    detectArtifacts: Bool = true,
+    copyFormatted: Bool = false,
+    responseAutoCopy: Bool = false,
+    largeTextAsFile: Bool = false,
+    pastedTextCharacterLimit: Int = 1000,
+    imageCompression: Bool = false,
+    imageCompressionWidth: Int? = nil,
+    imageCompressionHeight: Int? = nil,
+    imageCompressionInChannels: Bool = true,
+    responseAutoPlayback: Bool = false,
+    speechAutoSend: Bool = false
+  ) {
+    self.available = available
+    self.titleAutoGenerate = titleAutoGenerate
+    self.autoFollowUps = autoFollowUps
+    self.autoTags = autoTags
+    self.scrollOnResponseGeneration = scrollOnResponseGeneration
+    self.scrollOnBranchChange = scrollOnBranchChange
+    self.chatBubble = chatBubble
+    self.widescreenMode = widescreenMode
+    self.showUsername = showUsername
+    self.multiModelTabs = multiModelTabs
+    self.chatDirection = chatDirection
+    self.renderMarkdownInUserMessages = renderMarkdownInUserMessages
+    self.collapseCodeBlocks = collapseCodeBlocks
+    self.expandDetails = expandDetails
+    self.detectArtifacts = detectArtifacts
+    self.copyFormatted = copyFormatted
+    self.responseAutoCopy = responseAutoCopy
+    self.largeTextAsFile = largeTextAsFile
+    self.pastedTextCharacterLimit = pastedTextCharacterLimit
+    self.imageCompression = imageCompression
+    self.imageCompressionWidth = imageCompressionWidth
+    self.imageCompressionHeight = imageCompressionHeight
+    self.imageCompressionInChannels = imageCompressionInChannels
+    self.responseAutoPlayback = responseAutoPlayback
+    self.speechAutoSend = speechAutoSend
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case available
+    case titleAutoGenerate
+    case autoFollowUps
+    case autoTags
+    case scrollOnResponseGeneration
+    case scrollOnBranchChange
+    case chatBubble
+    case widescreenMode
+    case showUsername
+    case multiModelTabs
+    case chatDirection
+    case renderMarkdownInUserMessages
+    case collapseCodeBlocks
+    case expandDetails
+    case detectArtifacts
+    case copyFormatted
+    case responseAutoCopy
+    case largeTextAsFile
+    case pastedTextCharacterLimit
+    case imageCompression
+    case imageCompressionWidth
+    case imageCompressionHeight
+    case imageCompressionInChannels
+    case responseAutoPlayback
+    case speechAutoSend
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.available = try container.decodeIfPresent(Bool.self, forKey: .available) ?? false
+    self.titleAutoGenerate = try container.decodeIfPresent(Bool.self, forKey: .titleAutoGenerate) ?? true
+    self.autoFollowUps = try container.decodeIfPresent(Bool.self, forKey: .autoFollowUps) ?? true
+    self.autoTags = try container.decodeIfPresent(Bool.self, forKey: .autoTags) ?? true
+    self.scrollOnResponseGeneration = try container.decodeIfPresent(Bool.self, forKey: .scrollOnResponseGeneration) ?? true
+    self.scrollOnBranchChange = try container.decodeIfPresent(Bool.self, forKey: .scrollOnBranchChange) ?? true
+    self.chatBubble = try container.decodeIfPresent(Bool.self, forKey: .chatBubble) ?? true
+    self.widescreenMode = try container.decodeIfPresent(Bool.self, forKey: .widescreenMode) ?? false
+    self.showUsername = try container.decodeIfPresent(Bool.self, forKey: .showUsername) ?? false
+    self.multiModelTabs = try container.decodeIfPresent(Bool.self, forKey: .multiModelTabs) ?? false
+    self.chatDirection = try container.decodeIfPresent(ChatTextDirectionDto.self, forKey: .chatDirection) ?? .auto
+    self.renderMarkdownInUserMessages = try container.decodeIfPresent(Bool.self, forKey: .renderMarkdownInUserMessages) ?? true
+    self.collapseCodeBlocks = try container.decodeIfPresent(Bool.self, forKey: .collapseCodeBlocks) ?? false
+    self.expandDetails = try container.decodeIfPresent(Bool.self, forKey: .expandDetails) ?? false
+    self.detectArtifacts = try container.decodeIfPresent(Bool.self, forKey: .detectArtifacts) ?? true
+    self.copyFormatted = try container.decodeIfPresent(Bool.self, forKey: .copyFormatted) ?? false
+    self.responseAutoCopy = try container.decodeIfPresent(Bool.self, forKey: .responseAutoCopy) ?? false
+    self.largeTextAsFile = try container.decodeIfPresent(Bool.self, forKey: .largeTextAsFile) ?? false
+    self.pastedTextCharacterLimit = try container.decodeIfPresent(Int.self, forKey: .pastedTextCharacterLimit) ?? 1000
+    self.imageCompression = try container.decodeIfPresent(Bool.self, forKey: .imageCompression) ?? false
+    self.imageCompressionWidth = try container.decodeIfPresent(Int.self, forKey: .imageCompressionWidth)
+    self.imageCompressionHeight = try container.decodeIfPresent(Int.self, forKey: .imageCompressionHeight)
+    self.imageCompressionInChannels = try container.decodeIfPresent(Bool.self, forKey: .imageCompressionInChannels) ?? true
+    self.responseAutoPlayback = try container.decodeIfPresent(Bool.self, forKey: .responseAutoPlayback) ?? false
+    self.speechAutoSend = try container.decodeIfPresent(Bool.self, forKey: .speechAutoSend) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.available, forKey: .available)
+    try container.encode(self.titleAutoGenerate, forKey: .titleAutoGenerate)
+    try container.encode(self.autoFollowUps, forKey: .autoFollowUps)
+    try container.encode(self.autoTags, forKey: .autoTags)
+    try container.encode(self.scrollOnResponseGeneration, forKey: .scrollOnResponseGeneration)
+    try container.encode(self.scrollOnBranchChange, forKey: .scrollOnBranchChange)
+    try container.encode(self.chatBubble, forKey: .chatBubble)
+    try container.encode(self.widescreenMode, forKey: .widescreenMode)
+    try container.encode(self.showUsername, forKey: .showUsername)
+    try container.encode(self.multiModelTabs, forKey: .multiModelTabs)
+    try container.encode(self.chatDirection, forKey: .chatDirection)
+    try container.encode(self.renderMarkdownInUserMessages, forKey: .renderMarkdownInUserMessages)
+    try container.encode(self.collapseCodeBlocks, forKey: .collapseCodeBlocks)
+    try container.encode(self.expandDetails, forKey: .expandDetails)
+    try container.encode(self.detectArtifacts, forKey: .detectArtifacts)
+    try container.encode(self.copyFormatted, forKey: .copyFormatted)
+    try container.encode(self.responseAutoCopy, forKey: .responseAutoCopy)
+    try container.encode(self.largeTextAsFile, forKey: .largeTextAsFile)
+    try container.encode(self.pastedTextCharacterLimit, forKey: .pastedTextCharacterLimit)
+    try container.encode(self.imageCompression, forKey: .imageCompression)
+    try container.encodeIfPresent(self.imageCompressionWidth, forKey: .imageCompressionWidth)
+    try container.encodeIfPresent(self.imageCompressionHeight, forKey: .imageCompressionHeight)
+    try container.encode(self.imageCompressionInChannels, forKey: .imageCompressionInChannels)
+    try container.encode(self.responseAutoPlayback, forKey: .responseAutoPlayback)
+    try container.encode(self.speechAutoSend, forKey: .speechAutoSend)
+  }
+}
+
+/// Params for `settings.setInterface`: a null field is left alone. A size
+/// is written as a pair: [imageCompressionWidth] and
+/// [imageCompressionHeight] go together when [setImageCompressionSize], a
+/// null side being no limit.
+public struct InterfaceSettingsPatch: Codable, Equatable, Sendable {
+  public var titleAutoGenerate: Bool?
+  public var autoFollowUps: Bool?
+  public var autoTags: Bool?
+  public var scrollOnResponseGeneration: Bool?
+  public var scrollOnBranchChange: Bool?
+  public var chatBubble: Bool?
+  public var widescreenMode: Bool?
+  public var showUsername: Bool?
+  public var multiModelTabs: Bool?
+  public var chatDirection: ChatTextDirectionDto?
+  public var renderMarkdownInUserMessages: Bool?
+  public var collapseCodeBlocks: Bool?
+  public var expandDetails: Bool?
+  public var detectArtifacts: Bool?
+  public var copyFormatted: Bool?
+  public var responseAutoCopy: Bool?
+  public var largeTextAsFile: Bool?
+  public var imageCompression: Bool?
+  public var setImageCompressionSize: Bool
+  public var imageCompressionWidth: Int?
+  public var imageCompressionHeight: Int?
+  public var imageCompressionInChannels: Bool?
+  public var responseAutoPlayback: Bool?
+  public var speechAutoSend: Bool?
+
+  public init(
+    titleAutoGenerate: Bool? = nil,
+    autoFollowUps: Bool? = nil,
+    autoTags: Bool? = nil,
+    scrollOnResponseGeneration: Bool? = nil,
+    scrollOnBranchChange: Bool? = nil,
+    chatBubble: Bool? = nil,
+    widescreenMode: Bool? = nil,
+    showUsername: Bool? = nil,
+    multiModelTabs: Bool? = nil,
+    chatDirection: ChatTextDirectionDto? = nil,
+    renderMarkdownInUserMessages: Bool? = nil,
+    collapseCodeBlocks: Bool? = nil,
+    expandDetails: Bool? = nil,
+    detectArtifacts: Bool? = nil,
+    copyFormatted: Bool? = nil,
+    responseAutoCopy: Bool? = nil,
+    largeTextAsFile: Bool? = nil,
+    imageCompression: Bool? = nil,
+    setImageCompressionSize: Bool = false,
+    imageCompressionWidth: Int? = nil,
+    imageCompressionHeight: Int? = nil,
+    imageCompressionInChannels: Bool? = nil,
+    responseAutoPlayback: Bool? = nil,
+    speechAutoSend: Bool? = nil
+  ) {
+    self.titleAutoGenerate = titleAutoGenerate
+    self.autoFollowUps = autoFollowUps
+    self.autoTags = autoTags
+    self.scrollOnResponseGeneration = scrollOnResponseGeneration
+    self.scrollOnBranchChange = scrollOnBranchChange
+    self.chatBubble = chatBubble
+    self.widescreenMode = widescreenMode
+    self.showUsername = showUsername
+    self.multiModelTabs = multiModelTabs
+    self.chatDirection = chatDirection
+    self.renderMarkdownInUserMessages = renderMarkdownInUserMessages
+    self.collapseCodeBlocks = collapseCodeBlocks
+    self.expandDetails = expandDetails
+    self.detectArtifacts = detectArtifacts
+    self.copyFormatted = copyFormatted
+    self.responseAutoCopy = responseAutoCopy
+    self.largeTextAsFile = largeTextAsFile
+    self.imageCompression = imageCompression
+    self.setImageCompressionSize = setImageCompressionSize
+    self.imageCompressionWidth = imageCompressionWidth
+    self.imageCompressionHeight = imageCompressionHeight
+    self.imageCompressionInChannels = imageCompressionInChannels
+    self.responseAutoPlayback = responseAutoPlayback
+    self.speechAutoSend = speechAutoSend
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case titleAutoGenerate
+    case autoFollowUps
+    case autoTags
+    case scrollOnResponseGeneration
+    case scrollOnBranchChange
+    case chatBubble
+    case widescreenMode
+    case showUsername
+    case multiModelTabs
+    case chatDirection
+    case renderMarkdownInUserMessages
+    case collapseCodeBlocks
+    case expandDetails
+    case detectArtifacts
+    case copyFormatted
+    case responseAutoCopy
+    case largeTextAsFile
+    case imageCompression
+    case setImageCompressionSize
+    case imageCompressionWidth
+    case imageCompressionHeight
+    case imageCompressionInChannels
+    case responseAutoPlayback
+    case speechAutoSend
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.titleAutoGenerate = try container.decodeIfPresent(Bool.self, forKey: .titleAutoGenerate)
+    self.autoFollowUps = try container.decodeIfPresent(Bool.self, forKey: .autoFollowUps)
+    self.autoTags = try container.decodeIfPresent(Bool.self, forKey: .autoTags)
+    self.scrollOnResponseGeneration = try container.decodeIfPresent(Bool.self, forKey: .scrollOnResponseGeneration)
+    self.scrollOnBranchChange = try container.decodeIfPresent(Bool.self, forKey: .scrollOnBranchChange)
+    self.chatBubble = try container.decodeIfPresent(Bool.self, forKey: .chatBubble)
+    self.widescreenMode = try container.decodeIfPresent(Bool.self, forKey: .widescreenMode)
+    self.showUsername = try container.decodeIfPresent(Bool.self, forKey: .showUsername)
+    self.multiModelTabs = try container.decodeIfPresent(Bool.self, forKey: .multiModelTabs)
+    self.chatDirection = try container.decodeIfPresent(ChatTextDirectionDto.self, forKey: .chatDirection)
+    self.renderMarkdownInUserMessages = try container.decodeIfPresent(Bool.self, forKey: .renderMarkdownInUserMessages)
+    self.collapseCodeBlocks = try container.decodeIfPresent(Bool.self, forKey: .collapseCodeBlocks)
+    self.expandDetails = try container.decodeIfPresent(Bool.self, forKey: .expandDetails)
+    self.detectArtifacts = try container.decodeIfPresent(Bool.self, forKey: .detectArtifacts)
+    self.copyFormatted = try container.decodeIfPresent(Bool.self, forKey: .copyFormatted)
+    self.responseAutoCopy = try container.decodeIfPresent(Bool.self, forKey: .responseAutoCopy)
+    self.largeTextAsFile = try container.decodeIfPresent(Bool.self, forKey: .largeTextAsFile)
+    self.imageCompression = try container.decodeIfPresent(Bool.self, forKey: .imageCompression)
+    self.setImageCompressionSize = try container.decodeIfPresent(Bool.self, forKey: .setImageCompressionSize) ?? false
+    self.imageCompressionWidth = try container.decodeIfPresent(Int.self, forKey: .imageCompressionWidth)
+    self.imageCompressionHeight = try container.decodeIfPresent(Int.self, forKey: .imageCompressionHeight)
+    self.imageCompressionInChannels = try container.decodeIfPresent(Bool.self, forKey: .imageCompressionInChannels)
+    self.responseAutoPlayback = try container.decodeIfPresent(Bool.self, forKey: .responseAutoPlayback)
+    self.speechAutoSend = try container.decodeIfPresent(Bool.self, forKey: .speechAutoSend)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.titleAutoGenerate, forKey: .titleAutoGenerate)
+    try container.encodeIfPresent(self.autoFollowUps, forKey: .autoFollowUps)
+    try container.encodeIfPresent(self.autoTags, forKey: .autoTags)
+    try container.encodeIfPresent(self.scrollOnResponseGeneration, forKey: .scrollOnResponseGeneration)
+    try container.encodeIfPresent(self.scrollOnBranchChange, forKey: .scrollOnBranchChange)
+    try container.encodeIfPresent(self.chatBubble, forKey: .chatBubble)
+    try container.encodeIfPresent(self.widescreenMode, forKey: .widescreenMode)
+    try container.encodeIfPresent(self.showUsername, forKey: .showUsername)
+    try container.encodeIfPresent(self.multiModelTabs, forKey: .multiModelTabs)
+    try container.encodeIfPresent(self.chatDirection, forKey: .chatDirection)
+    try container.encodeIfPresent(self.renderMarkdownInUserMessages, forKey: .renderMarkdownInUserMessages)
+    try container.encodeIfPresent(self.collapseCodeBlocks, forKey: .collapseCodeBlocks)
+    try container.encodeIfPresent(self.expandDetails, forKey: .expandDetails)
+    try container.encodeIfPresent(self.detectArtifacts, forKey: .detectArtifacts)
+    try container.encodeIfPresent(self.copyFormatted, forKey: .copyFormatted)
+    try container.encodeIfPresent(self.responseAutoCopy, forKey: .responseAutoCopy)
+    try container.encodeIfPresent(self.largeTextAsFile, forKey: .largeTextAsFile)
+    try container.encodeIfPresent(self.imageCompression, forKey: .imageCompression)
+    try container.encode(self.setImageCompressionSize, forKey: .setImageCompressionSize)
+    try container.encodeIfPresent(self.imageCompressionWidth, forKey: .imageCompressionWidth)
+    try container.encodeIfPresent(self.imageCompressionHeight, forKey: .imageCompressionHeight)
+    try container.encodeIfPresent(self.imageCompressionInChannels, forKey: .imageCompressionInChannels)
+    try container.encodeIfPresent(self.responseAutoPlayback, forKey: .responseAutoPlayback)
+    try container.encodeIfPresent(self.speechAutoSend, forKey: .speechAutoSend)
   }
 }
 
@@ -32643,7 +37449,9 @@ public struct SendTurn: Codable, Equatable, Sendable {
   public var webSearch: Bool
   public var imageGeneration: Bool
   public var codeInterpreter: Bool
-  /// Ids of files already uploaded through `/upload`.
+  /// Ids of files already uploaded through `/upload`, or, for a turn to
+  /// a Hermes gateway, held through `/hermes-files`. A Hermes turn may be
+  /// files alone, with an empty [text].
   public var fileIds: [String]
   /// Web pages, YouTube transcripts, notes and knowledge files (`#`, the
   /// + menu's Web Page): the core's context attachments.
@@ -32810,6 +37618,38 @@ public struct SendTurnAccepted: Codable, Equatable, Sendable {
   }
 }
 
+/// Params for `turns.continue`: Continue Response, the model keeps writing
+/// [messageId], the chat's last answer, in that same message (Open WebUI's).
+public struct ContinueTurn: Codable, Equatable, Sendable {
+  public var chatId: String
+  public var messageId: String
+
+  public init(
+    chatId: String,
+    messageId: String
+  ) {
+    self.chatId = chatId
+    self.messageId = messageId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case messageId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.messageId = try container.decode(String.self, forKey: .messageId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.messageId, forKey: .messageId)
+  }
+}
+
 /// Params for `turns.regenerate`.
 ///
 /// Addresses the *assistant* message being replaced, not the user message
@@ -32895,24 +37735,30 @@ public struct RateTurn: Codable, Equatable, Sendable {
   public var chatId: String
   /// The assistant message being rated.
   public var messageId: String
-  /// 1 for up, -1 for down. Open WebUI has no "unrate"; a rating is
-  /// changed, not removed.
+  /// 1 for up, -1 for down. Taken off with `turns.unrate`.
   public var rating: Int
+  /// What the rating sheet says with the thumb, replacing what was said
+  /// before; null keeps it, or clears it when the thumb changed (as Open
+  /// WebUI's client does).
+  public var details: RatingDetailsDto?
 
   public init(
     chatId: String,
     messageId: String,
-    rating: Int
+    rating: Int,
+    details: RatingDetailsDto? = nil
   ) {
     self.chatId = chatId
     self.messageId = messageId
     self.rating = rating
+    self.details = details
   }
 
   private enum CodingKeys: String, CodingKey {
     case chatId
     case messageId
     case rating
+    case details
   }
 
   public init(from decoder: Decoder) throws {
@@ -32920,6 +37766,7 @@ public struct RateTurn: Codable, Equatable, Sendable {
     self.chatId = try container.decode(String.self, forKey: .chatId)
     self.messageId = try container.decode(String.self, forKey: .messageId)
     self.rating = try container.decode(Int.self, forKey: .rating)
+    self.details = try container.decodeIfPresent(RatingDetailsDto.self, forKey: .details)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -32927,6 +37774,83 @@ public struct RateTurn: Codable, Equatable, Sendable {
     try container.encode(self.chatId, forKey: .chatId)
     try container.encode(self.messageId, forKey: .messageId)
     try container.encode(self.rating, forKey: .rating)
+    try container.encodeIfPresent(self.details, forKey: .details)
+  }
+}
+
+/// What a rating says beyond the thumb (Open WebUI's rating panel).
+public struct RatingDetailsDto: Codable, Equatable, Sendable {
+  /// 1 to 10: 6 to 10 with a thumb up, 1 to 5 with a thumb down.
+  public var score: Int?
+  /// Open WebUI's reason key: `accurate_information`,
+  /// `followed_instructions_perfectly`, `showcased_creativity`,
+  /// `positive_attitude`, `attention_to_detail`, `thorough_explanation`
+  /// (up); `dont_like_the_style`, `too_verbose`, `not_helpful`,
+  /// `not_factually_correct`, `didnt_fully_follow_instructions`,
+  /// `refused_when_it_shouldnt_have`, `being_lazy` (down); `other`.
+  public var reason: String?
+  public var comment: String?
+
+  public init(
+    score: Int? = nil,
+    reason: String? = nil,
+    comment: String? = nil
+  ) {
+    self.score = score
+    self.reason = reason
+    self.comment = comment
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case score
+    case reason
+    case comment
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.score = try container.decodeIfPresent(Int.self, forKey: .score)
+    self.reason = try container.decodeIfPresent(String.self, forKey: .reason)
+    self.comment = try container.decodeIfPresent(String.self, forKey: .comment)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.score, forKey: .score)
+    try container.encodeIfPresent(self.reason, forKey: .reason)
+    try container.encodeIfPresent(self.comment, forKey: .comment)
+  }
+}
+
+/// Reply to `turns.feedback`: an answer's rating as the server holds it.
+public struct TurnFeedback: Codable, Equatable, Sendable {
+  /// 1 up, -1 down, null unrated.
+  public var rating: Int?
+  public var details: RatingDetailsDto
+
+  public init(
+    rating: Int? = nil,
+    details: RatingDetailsDto = RatingDetailsDto()
+  ) {
+    self.rating = rating
+    self.details = details
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case rating
+    case details
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.rating = try container.decodeIfPresent(Int.self, forKey: .rating)
+    self.details = try container.decodeIfPresent(RatingDetailsDto.self, forKey: .details) ?? RatingDetailsDto()
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.rating, forKey: .rating)
+    try container.encode(self.details, forKey: .details)
   }
 }
 
@@ -33114,6 +38038,9 @@ public struct TurnBlocks: Codable, Equatable, Sendable {
   public var messageId: String
   /// The answer's blocks, in order (see [MessageBlockKind]).
   public var blocks: [MessageBlockDto]
+  /// The answer's artifacts so far ([ChatMessageDto.artifacts]): a block
+  /// counts once its closing fence has come.
+  public var artifacts: [ArtifactDto]
   /// The chat's task checklist as the turn left it ([ChatDetail.tasks]);
   /// null when the turn has not touched it.
   public var tasks: [ChatTaskDto]?
@@ -33122,11 +38049,13 @@ public struct TurnBlocks: Codable, Equatable, Sendable {
     chatId: String,
     messageId: String,
     blocks: [MessageBlockDto] = [],
+    artifacts: [ArtifactDto] = [],
     tasks: [ChatTaskDto]? = nil
   ) {
     self.chatId = chatId
     self.messageId = messageId
     self.blocks = blocks
+    self.artifacts = artifacts
     self.tasks = tasks
   }
 
@@ -33134,6 +38063,7 @@ public struct TurnBlocks: Codable, Equatable, Sendable {
     case chatId
     case messageId
     case blocks
+    case artifacts
     case tasks
   }
 
@@ -33142,6 +38072,7 @@ public struct TurnBlocks: Codable, Equatable, Sendable {
     self.chatId = try container.decode(String.self, forKey: .chatId)
     self.messageId = try container.decode(String.self, forKey: .messageId)
     self.blocks = try container.decodeIfPresent([MessageBlockDto].self, forKey: .blocks) ?? []
+    self.artifacts = try container.decodeIfPresent([ArtifactDto].self, forKey: .artifacts) ?? []
     self.tasks = try container.decodeIfPresent([ChatTaskDto].self, forKey: .tasks)
   }
 
@@ -33150,6 +38081,7 @@ public struct TurnBlocks: Codable, Equatable, Sendable {
     try container.encode(self.chatId, forKey: .chatId)
     try container.encode(self.messageId, forKey: .messageId)
     try container.encode(self.blocks, forKey: .blocks)
+    try container.encode(self.artifacts, forKey: .artifacts)
     try container.encodeIfPresent(self.tasks, forKey: .tasks)
   }
 }
@@ -33330,25 +38262,34 @@ public struct TurnFailed: Codable, Equatable, Sendable {
 /// Params for `turns.stop`.
 public struct StopTurn: Codable, Equatable, Sendable {
   public var chatId: String
+  /// One answer of a Compare Models turn to stop, leaving the others
+  /// running (offered where [ChatAbilities.stopAnswer] says); null stops
+  /// everything the chat is generating.
+  public var messageId: String?
 
   public init(
-    chatId: String
+    chatId: String,
+    messageId: String? = nil
   ) {
     self.chatId = chatId
+    self.messageId = messageId
   }
 
   private enum CodingKeys: String, CodingKey {
     case chatId
+    case messageId
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.messageId = try container.decodeIfPresent(String.self, forKey: .messageId)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.chatId, forKey: .chatId)
+    try container.encodeIfPresent(self.messageId, forKey: .messageId)
   }
 }
 
@@ -33410,17 +38351,22 @@ public struct SteerTurn: Codable, Equatable, Sendable {
   /// True steers the running turn; false sends the text as the next
   /// message, after it (the core's `HermesBusyTurnAction`).
   public var steer: Bool
+  /// Redirects the running turn instead: it changes course to the text,
+  /// keeping the work done so far ([ComposerOptions.redirect]).
+  public var redirect: Bool
 
   public init(
     chatId: String,
     text: String,
     mentions: [ComposerMentionDto] = [],
-    steer: Bool = true
+    steer: Bool = true,
+    redirect: Bool = false
   ) {
     self.chatId = chatId
     self.text = text
     self.mentions = mentions
     self.steer = steer
+    self.redirect = redirect
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -33428,6 +38374,7 @@ public struct SteerTurn: Codable, Equatable, Sendable {
     case text
     case mentions
     case steer
+    case redirect
   }
 
   public init(from decoder: Decoder) throws {
@@ -33436,6 +38383,7 @@ public struct SteerTurn: Codable, Equatable, Sendable {
     self.text = try container.decode(String.self, forKey: .text)
     self.mentions = try container.decodeIfPresent([ComposerMentionDto].self, forKey: .mentions) ?? []
     self.steer = try container.decodeIfPresent(Bool.self, forKey: .steer) ?? true
+    self.redirect = try container.decodeIfPresent(Bool.self, forKey: .redirect) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -33444,6 +38392,7 @@ public struct SteerTurn: Codable, Equatable, Sendable {
     try container.encode(self.text, forKey: .text)
     try container.encode(self.mentions, forKey: .mentions)
     try container.encode(self.steer, forKey: .steer)
+    try container.encode(self.redirect, forKey: .redirect)
   }
 }
 
@@ -37399,6 +42348,11 @@ public enum ErrorCode: Codable, Hashable, Sendable, CustomStringConvertible {
   case twoStepTooManyAttempts
   /// `auth.twoStepFailed`
   case twoStepFailed
+  /// A two-step change from Settings needs a sign-in less than five minutes
+  /// old: sign in again first (`profile.signInAgain`).
+  ///
+  /// `auth.twoStepSignInFirst`
+  case twoStepSignInFirst
   /// `resource.notFound`
   case notFound
   /// `resource.conflict`
@@ -37440,6 +42394,7 @@ public enum ErrorCode: Codable, Hashable, Sendable, CustomStringConvertible {
     case "auth.twoStepExpired": self = .twoStepExpired
     case "auth.twoStepTooManyAttempts": self = .twoStepTooManyAttempts
     case "auth.twoStepFailed": self = .twoStepFailed
+    case "auth.twoStepSignInFirst": self = .twoStepSignInFirst
     case "resource.notFound": self = .notFound
     case "resource.conflict": self = .conflict
     case "capability.unsupported": self = .unsupported
@@ -37479,6 +42434,7 @@ public enum ErrorCode: Codable, Hashable, Sendable, CustomStringConvertible {
     case .twoStepExpired: return "auth.twoStepExpired"
     case .twoStepTooManyAttempts: return "auth.twoStepTooManyAttempts"
     case .twoStepFailed: return "auth.twoStepFailed"
+    case .twoStepSignInFirst: return "auth.twoStepSignInFirst"
     case .notFound: return "resource.notFound"
     case .conflict: return "resource.conflict"
     case .unsupported: return "capability.unsupported"
@@ -37932,6 +42888,24 @@ public enum Methods {
     public typealias Result = ConduitProtocol.AccountSettingsDto
   }
 
+  /// The Open WebUI account's Interface settings kept on its server (auto-
+  /// generation, display, rendering, copying, input and voice switches);
+  /// `settings.interfaceChanged` follows a change.
+  ///
+  /// `settings.interface`: no params -> InterfaceSettingsDto.
+  public enum SettingsInterface: ConduitMethod {
+    public static let name = "settings.interface"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.InterfaceSettingsDto
+  }
+
+  /// `settings.setInterface`: InterfaceSettingsPatch -> InterfaceSettingsDto.
+  public enum SettingsSetInterface: ConduitMethod {
+    public static let name = "settings.setInterface"
+    public typealias Params = ConduitProtocol.InterfaceSettingsPatch
+    public typealias Result = ConduitProtocol.InterfaceSettingsDto
+  }
+
   /// A model's own system prompt on the server (Prompt Overrides).
   ///
   /// `settings.modelPrompt`: ModelPromptRef -> ModelPrompt.
@@ -38009,6 +42983,16 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ProfileDto
   }
 
+  /// Sets or clears the account's status (an emoji and a message), where
+  /// the server lets accounts set one ([ProfileDto.statusEditable]).
+  ///
+  /// `profile.setStatus`: ProfileStatusEdit -> ProfileDto.
+  public enum ProfileSetStatus: ConduitMethod {
+    public static let name = "profile.setStatus"
+    public typealias Params = ConduitProtocol.ProfileStatusEdit
+    public typealias Result = ConduitProtocol.ProfileDto
+  }
+
   /// `profile.changePassword`: PasswordChange -> PasswordChangeResult.
   public enum ProfileChangePassword: ConduitMethod {
     public static let name = "profile.changePassword"
@@ -38023,6 +43007,88 @@ public enum Methods {
     public static let name = "profile.signOutAll"
     public typealias Params = ConduitProtocol.SignOutAll
     public typealias Result = ConduitProtocol.AccountChangeResult
+  }
+
+  /// Whether the account may make an API key and has one
+  /// ([AccountSecurityDto]): no secret.
+  ///
+  /// `profile.security`: no params -> AccountSecurityDto.
+  public enum ProfileSecurity: ConduitMethod {
+    public static let name = "profile.security"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.AccountSecurityDto
+  }
+
+  /// The account's API key, to show or copy it.
+  ///
+  /// `profile.apiKey.get`: no params -> ApiKeyValue.
+  public enum ProfileApiKeyGet: ConduitMethod {
+    public static let name = "profile.apiKey.get"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.ApiKeyValue
+  }
+
+  /// A new API key, in place of any the account had. Its value is never
+  /// in the reply: `profile.security` and `profile.apiKey.get` read it back.
+  ///
+  /// `profile.apiKey.create`: AccountChangeRef -> OkResult.
+  public enum ProfileApiKeyCreate: ConduitMethod {
+    public static let name = "profile.apiKey.create"
+    public typealias Params = ConduitProtocol.AccountChangeRef
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
+  /// Deletes the account's API key.
+  ///
+  /// `profile.apiKey.delete`: AccountChangeRef -> OkResult.
+  public enum ProfileApiKeyDelete: ConduitMethod {
+    public static let name = "profile.apiKey.delete"
+    public typealias Params = ConduitProtocol.AccountChangeRef
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
+  /// New recovery codes, checked with a current code
+  /// ([AccountTwoStepCode]). The server signs out every session of the
+  /// account: this one ends too (its data stays), and the sign-in shows the
+  /// codes once. Not known (`net.connectionFailed`, `reason:
+  /// outcomeUnknown`): the session ends all the same, and the sign-in says
+  /// the codes may have been replaced.
+  ///
+  /// `profile.twoStep.regenerate`: AccountTwoStepCode -> OkResult.
+  public enum ProfileTwoStepRegenerate: ConduitMethod {
+    public static let name = "profile.twoStep.regenerate"
+    public typealias Params = ConduitProtocol.AccountTwoStepCode
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
+  /// Ends the account's session so it can sign in again, as two-step
+  /// changes need a recent sign-in ([AccountChangeRef]). Nothing stored on
+  /// this computer for it is removed.
+  ///
+  /// `profile.signInAgain`: AccountChangeRef -> OkResult.
+  public enum ProfileSignInAgain: ConduitMethod {
+    public static let name = "profile.signInAgain"
+    public typealias Params = ConduitProtocol.AccountChangeRef
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
+  /// The account's user variables ([UserVariablesDto]).
+  ///
+  /// `profile.variables`: no params -> UserVariablesDto.
+  public enum ProfileVariables: ConduitMethod {
+    public static let name = "profile.variables"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.UserVariablesDto
+  }
+
+  /// Replaces the account's user variables with the rows given
+  /// ([UserVariablesEdit]). The window reads them back.
+  ///
+  /// `profile.variables.update`: UserVariablesEdit -> OkResult.
+  public enum ProfileVariablesUpdate: ConduitMethod {
+    public static let name = "profile.variables.update"
+    public typealias Params = ConduitProtocol.UserVariablesEdit
+    public typealias Result = ConduitProtocol.OkResult
   }
 
   /// `memories.list`: no params -> MemoryList.
@@ -38323,6 +43389,36 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ChatList
   }
 
+  /// Extends the archived chats in the list by the next page, as the
+  /// phone's Load More under Archived does. Does nothing until
+  /// `chats.setArchivedVisible` has included them, or while a page is still
+  /// loading. Returns the whole list again. More remain while
+  /// `ChatList.archivedCount` is above the number of listed chats that are
+  /// archived and not pinned: a pinned chat is listed with the pinned ones
+  /// and never counted as archived.
+  ///
+  /// `chats.loadMoreArchived`: no params -> ChatList.
+  public enum ChatsLoadMoreArchived: ConduitMethod {
+    public static let name = "chats.loadMoreArchived"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.ChatList
+  }
+
+  /// Pulls the chats now and removes those deleted elsewhere, as the phone's
+  /// pull to refresh does, then lists them. Unlike `chats.list` it is never
+  /// skipped for a pull that ran moments before. It pulls for the account in
+  /// charge, Open WebUI's or the LibreChat account's; Direct and Apple chats
+  /// are kept on this device and need none. With no account, or offline,
+  /// nothing is pulled or the pull fails: the list is answered as this
+  /// device has it, and a failed pull shows in `sync.status`.
+  ///
+  /// `chats.refresh`: no params -> ChatList.
+  public enum ChatsRefresh: ConduitMethod {
+    public static let name = "chats.refresh"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.ChatList
+  }
+
   /// One conversation with its transcript.
   ///
   /// `chats.get`: ChatRef -> ChatResult.
@@ -38404,6 +43500,15 @@ public enum Methods {
   public enum ChatsTagsAll: ConduitMethod {
     public static let name = "chats.tags.all"
     public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.TagList
+  }
+
+  /// A chat's tags, by name, as its server keeps them.
+  ///
+  /// `chats.tags.get`: ChatRef -> TagList.
+  public enum ChatsTagsGet: ConduitMethod {
+    public static let name = "chats.tags.get"
+    public typealias Params = ConduitProtocol.ChatRef
     public typealias Result = ConduitProtocol.TagList
   }
 
@@ -38492,6 +43597,16 @@ public enum Methods {
     public typealias Result = ConduitProtocol.FolderDraftModel
   }
 
+  /// What a folder's page shows beside its settings: its automations, the
+  /// people in its chats and its tags, each with counts.
+  ///
+  /// `folders.overview`: FolderRef -> FolderOverview.
+  public enum FoldersOverview: ConduitMethod {
+    public static let name = "folders.overview"
+    public typealias Params = ConduitProtocol.FolderRef
+    public typealias Result = ConduitProtocol.FolderOverview
+  }
+
   /// Pins or unpins it.
   ///
   /// `chats.setPinned`: SetChatFlag -> ChatList.
@@ -38555,6 +43670,16 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ChatShare
   }
 
+  /// The chats the account has made a link for, newest first, each with
+  /// its link (`chats.unshare` deletes one).
+  ///
+  /// `chats.shared`: no params -> SharedChatList.
+  public enum ChatsShared: ConduitMethod {
+    public static let name = "chats.shared"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.SharedChatList
+  }
+
   /// A new chat from the start of one to a message in it (Open WebUI's
   /// fork); answers with the new chat's id.
   ///
@@ -38562,6 +43687,40 @@ public enum Methods {
   public enum ChatsFork: ConduitMethod {
     public static let name = "chats.fork"
     public typealias Params = ConduitProtocol.ForkChat
+    public typealias Result = ConduitProtocol.ChatForked
+  }
+
+  /// Duplicate Chat: a copy of the whole chat on its server (Open WebUI's
+  /// clone, titled "Clone of …"; LibreChat's duplicate); answers with the
+  /// copy's id.
+  ///
+  /// `chats.clone`: ChatRef -> ChatForked.
+  public enum ChatsClone: ConduitMethod {
+    public static let name = "chats.clone"
+    public typealias Params = ConduitProtocol.ChatRef
+    public typealias Result = ConduitProtocol.ChatForked
+  }
+
+  /// A shared chat's link (`https://server/s/{id}`): for a server the
+  /// account in charge is on, the chat read-only under a `shared:` id
+  /// (`chats.get` reads it); otherwise what keeps it from opening here.
+  /// Nothing is fetched from a server no account is on.
+  ///
+  /// `chats.openShared`: SharedLinkRef -> SharedLinkOpened.
+  public enum ChatsOpenShared: ConduitMethod {
+    public static let name = "chats.openShared"
+    public typealias Params = ConduitProtocol.SharedLinkRef
+    public typealias Result = ConduitProtocol.SharedLinkOpened
+  }
+
+  /// Clone Chat on a shared chat opened with `chats.openShared`: a copy in
+  /// the account's own chats (Open WebUI's `clone/shared`); answers with the
+  /// copy's id.
+  ///
+  /// `chats.cloneShared`: ChatRef -> ChatForked.
+  public enum ChatsCloneShared: ConduitMethod {
+    public static let name = "chats.cloneShared"
+    public typealias Params = ConduitProtocol.ChatRef
     public typealias Result = ConduitProtocol.ChatForked
   }
 
@@ -38583,6 +43742,16 @@ public enum Methods {
     public static let name = "chats.generateTitle"
     public typealias Params = ConduitProtocol.ChatRef
     public typealias Result = ConduitProtocol.GeneratedTitle
+  }
+
+  /// Compact: the server summarizes the chat's older messages, so later
+  /// requests send the summary in their place. Refused while it answers.
+  ///
+  /// `chats.compact`: CompactChat -> ChatCompacted.
+  public enum ChatsCompact: ConduitMethod {
+    public static let name = "chats.compact"
+    public typealias Params = ConduitProtocol.CompactChat
+    public typealias Result = ConduitProtocol.ChatCompacted
   }
 
   /// Marks a chat unread, or read again.
@@ -38614,6 +43783,17 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ChatForked
   }
 
+  /// Run on a Python code block of an Open WebUI chat: the code runs once
+  /// on the server's own engine and its output comes back. Gated on
+  /// `capabilities.codeExecution` and the chat's `abilities.runCode`.
+  ///
+  /// `chats.runCode`: RunCode -> CodeRunResult.
+  public enum ChatsRunCode: ConduitMethod {
+    public static let name = "chats.runCode"
+    public typealias Params = ConduitProtocol.RunCode
+    public typealias Result = ConduitProtocol.CodeRunResult
+  }
+
   /// Deletes messages (with the answers to them), or counts what would go.
   ///
   /// `messages.delete`: DeleteMessages -> MessagesDeleted.
@@ -38621,6 +43801,33 @@ public enum Methods {
     public static let name = "messages.delete"
     public typealias Params = ConduitProtocol.DeleteMessages
     public typealias Result = ConduitProtocol.MessagesDeleted
+  }
+
+  /// The words an edit of an answer starts from, as stored.
+  ///
+  /// `messages.answerText`: AnswerRef -> AnswerText.
+  public enum MessagesAnswerText: ConduitMethod {
+    public static let name = "messages.answerText"
+    public typealias Params = ConduitProtocol.AnswerRef
+    public typealias Result = ConduitProtocol.AnswerText
+  }
+
+  /// Saves an edited answer in place, or as another version of it.
+  ///
+  /// `messages.editAnswer`: EditAnswer -> ChatResult.
+  public enum MessagesEditAnswer: ConduitMethod {
+    public static let name = "messages.editAnswer"
+    public typealias Params = ConduitProtocol.EditAnswer
+    public typealias Result = ConduitProtocol.ChatResult
+  }
+
+  /// Adds a message and an empty answer to it without asking a model.
+  ///
+  /// `messages.addPair`: AddMessagePair -> MessagePairAdded.
+  public enum MessagesAddPair: ConduitMethod {
+    public static let name = "messages.addPair"
+    public typealias Params = ConduitProtocol.AddMessagePair
+    public typealias Result = ConduitProtocol.MessagePairAdded
   }
 
   /// Every model the server offers, and which one is selected.
@@ -39227,7 +44434,8 @@ public enum Methods {
     public typealias Result = ConduitProtocol.SendTurnAccepted
   }
 
-  /// Stops generation for a chat, keeping whatever has arrived.
+  /// Stops generation for a chat, keeping whatever has arrived; or, with a
+  /// message id, one answer of a Compare Models turn.
   ///
   /// `turns.stop`: StopTurn -> StoppedResult.
   public enum TurnsStop: ConduitMethod {
@@ -39247,6 +44455,17 @@ public enum Methods {
   public enum TurnsRegenerate: ConduitMethod {
     public static let name = "turns.regenerate"
     public typealias Params = ConduitProtocol.RegenerateTurn
+    public typealias Result = ConduitProtocol.SendTurnAccepted
+  }
+
+  /// Continue Response: the model keeps writing the chat's last answer in
+  /// the same message, which streams again with `turn.*` events under its
+  /// own id (Open WebUI's `assistant_message_id`).
+  ///
+  /// `turns.continue`: ContinueTurn -> SendTurnAccepted.
+  public enum TurnsContinue: ConduitMethod {
+    public static let name = "turns.continue"
+    public typealias Params = ConduitProtocol.ContinueTurn
     public typealias Result = ConduitProtocol.SendTurnAccepted
   }
 
@@ -39279,6 +44498,26 @@ public enum Methods {
     public static let name = "turns.rate"
     public typealias Params = ConduitProtocol.RateTurn
     public typealias Result = ConduitProtocol.RatedResult
+  }
+
+  /// Takes an answer's rating off: its evaluation record and the thumb on
+  /// the message, with what was said with it.
+  ///
+  /// `turns.unrate`: AnswerRef -> RatedResult.
+  public enum TurnsUnrate: ConduitMethod {
+    public static let name = "turns.unrate"
+    public typealias Params = ConduitProtocol.AnswerRef
+    public typealias Result = ConduitProtocol.RatedResult
+  }
+
+  /// An answer's rating as the server holds it now: the thumb, score,
+  /// reason and comment (the rating sheet opens on it).
+  ///
+  /// `turns.feedback`: AnswerRef -> TurnFeedback.
+  public enum TurnsFeedback: ConduitMethod {
+    public static let name = "turns.feedback"
+    public typealias Params = ConduitProtocol.AnswerRef
+    public typealias Result = ConduitProtocol.TurnFeedback
   }
 
   /// Merge Responses: the answers of a Compare Models turn merged into one,
@@ -39349,6 +44588,16 @@ public enum Methods {
     public static let name = "chatPrompts.decide"
     public typealias Params = ConduitProtocol.ChatPromptDecision
     public typealias Result = ConduitProtocol.AcceptedResult
+  }
+
+  /// Answers an MCP server's request for input: accepted with the form's
+  /// values, declined, or cancelled.
+  ///
+  /// `chatPrompts.elicit`: ChatPromptElicitation -> ChatPromptElicitResult.
+  public enum ChatPromptsElicit: ConduitMethod {
+    public static let name = "chatPrompts.elicit"
+    public typealias Params = ConduitProtocol.ChatPromptElicitation
+    public typealias Result = ConduitProtocol.ChatPromptElicitResult
   }
 
   /// Loads an app's page through the server's app RPC and starts its host.
@@ -39623,6 +44872,81 @@ public enum Methods {
     public static let name = "calendar.save"
     public typealias Params = ConduitProtocol.CalendarDraftEdit
     public typealias Result = ConduitProtocol.CalendarDraftState
+  }
+
+  /// One page of the server's people, for a search and a sort.
+  ///
+  /// `admin.users.list`: AdminUserQuery -> AdminUserPage.
+  public enum AdminUsersList: ConduitMethod {
+    public static let name = "admin.users.list"
+    public typealias Params = ConduitProtocol.AdminUserQuery
+    public typealias Result = ConduitProtocol.AdminUserPage
+  }
+
+  /// One person, with the groups they are in.
+  ///
+  /// `admin.users.get`: AdminUserRef -> AdminUserDetail.
+  public enum AdminUsersGet: ConduitMethod {
+    public static let name = "admin.users.get"
+    public typealias Params = ConduitProtocol.AdminUserRef
+    public typealias Result = ConduitProtocol.AdminUserDetail
+  }
+
+  /// Sets a person's role (Approve sets a pending person's to user), then
+  /// reads them again.
+  ///
+  /// `admin.users.setRole`: AdminRoleChange -> AdminChangeResult.
+  public enum AdminUsersSetRole: ConduitMethod {
+    public static let name = "admin.users.setRole"
+    public typealias Params = ConduitProtocol.AdminRoleChange
+    public typealias Result = ConduitProtocol.AdminChangeResult
+  }
+
+  /// Changes a person's name or email (only the fields given), then reads
+  /// them again.
+  ///
+  /// `admin.users.update`: AdminUserEdit -> AdminChangeResult.
+  public enum AdminUsersUpdate: ConduitMethod {
+    public static let name = "admin.users.update"
+    public typealias Params = ConduitProtocol.AdminUserEdit
+    public typealias Result = ConduitProtocol.AdminChangeResult
+  }
+
+  /// Sets a person's password (they are signed out everywhere), then reads
+  /// them again.
+  ///
+  /// `admin.users.setPassword`: AdminPasswordChange -> AdminChangeResult.
+  public enum AdminUsersSetPassword: ConduitMethod {
+    public static let name = "admin.users.setPassword"
+    public typealias Params = ConduitProtocol.AdminPasswordChange
+    public typealias Result = ConduitProtocol.AdminChangeResult
+  }
+
+  /// Signs a person out on every device, then reads them again.
+  ///
+  /// `admin.users.revokeSessions`: AdminUserRef -> AdminChangeResult.
+  public enum AdminUsersRevokeSessions: ConduitMethod {
+    public static let name = "admin.users.revokeSessions"
+    public typealias Params = ConduitProtocol.AdminUserRef
+    public typealias Result = ConduitProtocol.AdminChangeResult
+  }
+
+  /// Deletes a person and what they own, then reads them again (gone).
+  ///
+  /// `admin.users.delete`: AdminUserRef -> AdminChangeResult.
+  public enum AdminUsersDelete: ConduitMethod {
+    public static let name = "admin.users.delete"
+    public typealias Params = ConduitProtocol.AdminUserRef
+    public typealias Result = ConduitProtocol.AdminChangeResult
+  }
+
+  /// Adds a person.
+  ///
+  /// `admin.users.add`: AdminUserNew -> AdminAddResult.
+  public enum AdminUsersAdd: ConduitMethod {
+    public static let name = "admin.users.add"
+    public typealias Params = ConduitProtocol.AdminUserNew
+    public typealias Result = ConduitProtocol.AdminAddResult
   }
 
   /// The tasks, newest first, for a search and a status.
@@ -40424,6 +45748,39 @@ public enum Methods {
     public typealias Result = ConduitProtocol.HermesSessionDto
   }
 
+  /// The gateway's full-text search of its sessions.
+  ///
+  /// `hermes.sessions.search`: HermesSessionSearch -> HermesSessionSearchResults.
+  public enum HermesSessionsSearch: ConduitMethod {
+    public static let name = "hermes.sessions.search"
+    public typealias Params = ConduitProtocol.HermesSessionSearch
+    public typealias Result = ConduitProtocol.HermesSessionSearchResults
+  }
+
+  /// A Hermes chat's checkpoints; what restoring one would change; the
+  /// restore, which changes files on the gateway's machine.
+  ///
+  /// `hermes.rollback.list`: HermesCheckpointsQuery -> HermesCheckpointList.
+  public enum HermesRollbackList: ConduitMethod {
+    public static let name = "hermes.rollback.list"
+    public typealias Params = ConduitProtocol.HermesCheckpointsQuery
+    public typealias Result = ConduitProtocol.HermesCheckpointList
+  }
+
+  /// `hermes.rollback.diff`: HermesCheckpointRef -> HermesCheckpointDiffDto.
+  public enum HermesRollbackDiff: ConduitMethod {
+    public static let name = "hermes.rollback.diff"
+    public typealias Params = ConduitProtocol.HermesCheckpointRef
+    public typealias Result = ConduitProtocol.HermesCheckpointDiffDto
+  }
+
+  /// `hermes.rollback.restore`: HermesCheckpointRef -> HermesCheckpointRestored.
+  public enum HermesRollbackRestore: ConduitMethod {
+    public static let name = "hermes.rollback.restore"
+    public typealias Params = ConduitProtocol.HermesCheckpointRef
+    public typealias Result = ConduitProtocol.HermesCheckpointRestored
+  }
+
   /// Undo Last Turn of a Desktop Gateway chat, there and in the chat.
   ///
   /// `hermes.history.undo`: ChatRef -> OkResult.
@@ -40479,6 +45836,58 @@ public enum Methods {
     public static let name = "hermes.catalog"
     public typealias Params = EmptyParams
     public typealias Result = ConduitProtocol.HermesCatalog
+  }
+
+  /// A Desktop Gateway's completions for a `/` command's words.
+  ///
+  /// `hermes.completeSlash`: HermesCompleteRequest -> HermesCompletions.
+  public enum HermesCompleteSlash: ConduitMethod {
+    public static let name = "hermes.completeSlash"
+    public typealias Params = ConduitProtocol.HermesCompleteRequest
+    public typealias Result = ConduitProtocol.HermesCompletions
+  }
+
+  /// A Desktop Gateway's completions for an `@` word: paths and references
+  /// on its machine.
+  ///
+  /// `hermes.completePath`: HermesCompleteRequest -> HermesCompletions.
+  public enum HermesCompletePath: ConduitMethod {
+    public static let name = "hermes.completePath"
+    public typealias Params = ConduitProtocol.HermesCompleteRequest
+    public typealias Result = ConduitProtocol.HermesCompletions
+  }
+
+  /// When the agent asks before running something (manual, smart, off).
+  ///
+  /// `hermes.approvalMode.get`: no params -> HermesApprovalModeDto.
+  public enum HermesApprovalModeGet: ConduitMethod {
+    public static let name = "hermes.approvalMode.get"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.HermesApprovalModeDto
+  }
+
+  /// `hermes.approvalMode.set`: HermesApprovalModeSet -> HermesApprovalModeDto.
+  public enum HermesApprovalModeSet: ConduitMethod {
+    public static let name = "hermes.approvalMode.set"
+    public typealias Params = ConduitProtocol.HermesApprovalModeSet
+    public typealias Result = ConduitProtocol.HermesApprovalModeDto
+  }
+
+  /// The gateway's own Chat, Safety and Archiving settings (a Desktop
+  /// Gateway's `config.yaml`), read and changed one at a time.
+  ///
+  /// `hermes.gatewaySettings.get`: no params -> HermesSettingsDto.
+  public enum HermesGatewaySettingsGet: ConduitMethod {
+    public static let name = "hermes.gatewaySettings.get"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.HermesSettingsDto
+  }
+
+  /// `hermes.gatewaySettings.set`: HermesSettingSet -> HermesSettingChange.
+  public enum HermesGatewaySettingsSet: ConduitMethod {
+    public static let name = "hermes.gatewaySettings.set"
+    public typealias Params = ConduitProtocol.HermesSettingSet
+    public typealias Result = ConduitProtocol.HermesSettingChange
   }
 
   /// The sessions a scheduled agent's runs wrote, newest first (a Desktop
@@ -40741,6 +46150,44 @@ public enum Methods {
     public static let name = "hermes.work.kill"
     public typealias Params = ConduitProtocol.HermesProcessRef
     public typealias Result = ConduitProtocol.HermesProcessKill
+  }
+
+  /// A side question (`/btw`) or a background run (`/bg`) from a chat; its
+  /// answer comes with the chat's work.
+  ///
+  /// `hermes.work.ask`: HermesSideTaskStart -> HermesSideTaskDto.
+  public enum HermesWorkAsk: ConduitMethod {
+    public static let name = "hermes.work.ask"
+    public typealias Params = ConduitProtocol.HermesSideTaskStart
+    public typealias Result = ConduitProtocol.HermesSideTaskDto
+  }
+
+  /// Puts away a side question's or background run's card.
+  ///
+  /// `hermes.work.dismiss`: HermesSideTaskRef -> OkResult.
+  public enum HermesWorkDismiss: ConduitMethod {
+    public static let name = "hermes.work.dismiss"
+    public typealias Params = ConduitProtocol.HermesSideTaskRef
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
+  /// New words for a turn queued behind a Hermes chat's running turn
+  /// (`prompt.replace_queued`); the queue comes with the chat's work.
+  ///
+  /// `hermes.work.editQueued`: HermesQueuedTurnEdit -> HermesQueueResult.
+  public enum HermesWorkEditQueued: ConduitMethod {
+    public static let name = "hermes.work.editQueued"
+    public typealias Params = ConduitProtocol.HermesQueuedTurnEdit
+    public typealias Result = ConduitProtocol.HermesQueueResult
+  }
+
+  /// Takes a queued turn out of a Hermes chat's queue (`prompt.cancel`).
+  ///
+  /// `hermes.work.removeQueued`: HermesQueuedTurnRef -> HermesQueueResult.
+  public enum HermesWorkRemoveQueued: ConduitMethod {
+    public static let name = "hermes.work.removeQueued"
+    public typealias Params = ConduitProtocol.HermesQueuedTurnRef
+    public typealias Result = ConduitProtocol.HermesQueueResult
   }
 
   /// A Hermes chat's context window, token totals and plan usage.
@@ -41345,6 +46792,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "settings.set", params: "AppSettingsPatch", result: "AppSettingsDto"),
   MethodSpec(name: "settings.getAccount", params: nil, result: "AccountSettingsDto"),
   MethodSpec(name: "settings.setAccount", params: "AccountSettingsPatch", result: "AccountSettingsDto"),
+  MethodSpec(name: "settings.interface", params: nil, result: "InterfaceSettingsDto"),
+  MethodSpec(name: "settings.setInterface", params: "InterfaceSettingsPatch", result: "InterfaceSettingsDto"),
   MethodSpec(name: "settings.modelPrompt", params: "ModelPromptRef", result: "ModelPrompt"),
   MethodSpec(name: "settings.setModelPrompt", params: "ModelPromptEdit", result: "ModelPrompt"),
   MethodSpec(name: "settings.quickPills", params: nil, result: "QuickPillOptions"),
@@ -41354,8 +46803,17 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "profile.update", params: "ProfileEdit", result: "ProfileDto"),
   MethodSpec(name: "profile.setImage", params: "ProfileImageEdit", result: "ProfileDto"),
   MethodSpec(name: "profile.removeImage", params: nil, result: "ProfileDto"),
+  MethodSpec(name: "profile.setStatus", params: "ProfileStatusEdit", result: "ProfileDto"),
   MethodSpec(name: "profile.changePassword", params: "PasswordChange", result: "PasswordChangeResult"),
   MethodSpec(name: "profile.signOutAll", params: "SignOutAll", result: "AccountChangeResult"),
+  MethodSpec(name: "profile.security", params: nil, result: "AccountSecurityDto"),
+  MethodSpec(name: "profile.apiKey.get", params: nil, result: "ApiKeyValue"),
+  MethodSpec(name: "profile.apiKey.create", params: "AccountChangeRef", result: "OkResult"),
+  MethodSpec(name: "profile.apiKey.delete", params: "AccountChangeRef", result: "OkResult"),
+  MethodSpec(name: "profile.twoStep.regenerate", params: "AccountTwoStepCode", result: "OkResult"),
+  MethodSpec(name: "profile.signInAgain", params: "AccountChangeRef", result: "OkResult"),
+  MethodSpec(name: "profile.variables", params: nil, result: "UserVariablesDto"),
+  MethodSpec(name: "profile.variables.update", params: "UserVariablesEdit", result: "OkResult"),
   MethodSpec(name: "memories.list", params: nil, result: "MemoryList"),
   MethodSpec(name: "memories.add", params: "MemoryEdit", result: "MemoryList"),
   MethodSpec(name: "memories.update", params: "MemoryEdit", result: "MemoryList"),
@@ -41391,6 +46849,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "data.reconnect", params: nil, result: "ConnectionHealth"),
   MethodSpec(name: "chats.list", params: nil, result: "ChatList"),
   MethodSpec(name: "chats.loadMore", params: nil, result: "ChatList"),
+  MethodSpec(name: "chats.loadMoreArchived", params: nil, result: "ChatList"),
+  MethodSpec(name: "chats.refresh", params: nil, result: "ChatList"),
   MethodSpec(name: "chats.get", params: "ChatRef", result: "ChatResult"),
   MethodSpec(name: "chats.search", params: "ChatSearchQuery", result: "ChatSearchResults"),
   MethodSpec(name: "chats.move", params: "MoveChat", result: "ChatList"),
@@ -41400,6 +46860,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "chats.setSystemPrompt", params: "ChatSystemPrompt", result: "ChatResult"),
   MethodSpec(name: "chats.bulk", params: "BulkChats", result: "BulkChatsResult"),
   MethodSpec(name: "chats.tags.all", params: nil, result: "TagList"),
+  MethodSpec(name: "chats.tags.get", params: "ChatRef", result: "TagList"),
   MethodSpec(name: "chats.tags.add", params: "ChatTagEdit", result: "TagList"),
   MethodSpec(name: "chats.tags.remove", params: "ChatTagEdit", result: "TagList"),
   MethodSpec(name: "chats.rename", params: "RenameChat", result: "ChatList"),
@@ -41409,6 +46870,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "folders.get", params: "FolderRef", result: "FolderSettings"),
   MethodSpec(name: "folders.update", params: "FolderUpdate", result: "FolderSettings"),
   MethodSpec(name: "folders.draftModel", params: "FolderRef", result: "FolderDraftModel"),
+  MethodSpec(name: "folders.overview", params: "FolderRef", result: "FolderOverview"),
   MethodSpec(name: "chats.setPinned", params: "SetChatFlag", result: "ChatList"),
   MethodSpec(name: "chats.setArchived", params: "SetChatFlag", result: "ChatList"),
   MethodSpec(name: "chats.delete", params: "ChatRef", result: "ChatList"),
@@ -41416,13 +46878,22 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "chats.setArchivedVisible", params: "ArchivedVisibility", result: "ChatList"),
   MethodSpec(name: "chats.share", params: "ShareChat", result: "ChatShare"),
   MethodSpec(name: "chats.unshare", params: "ChatRef", result: "ChatShare"),
+  MethodSpec(name: "chats.shared", params: nil, result: "SharedChatList"),
   MethodSpec(name: "chats.fork", params: "ForkChat", result: "ChatForked"),
+  MethodSpec(name: "chats.clone", params: "ChatRef", result: "ChatForked"),
+  MethodSpec(name: "chats.openShared", params: "SharedLinkRef", result: "SharedLinkOpened"),
+  MethodSpec(name: "chats.cloneShared", params: "ChatRef", result: "ChatForked"),
   MethodSpec(name: "chats.export", params: "ExportChat", result: "ChatExportFile"),
   MethodSpec(name: "chats.generateTitle", params: "ChatRef", result: "GeneratedTitle"),
+  MethodSpec(name: "chats.compact", params: "CompactChat", result: "ChatCompacted"),
   MethodSpec(name: "chats.markUnread", params: "MarkUnread", result: "ChatList"),
   MethodSpec(name: "chats.setShown", params: "ShownChat", result: "OkResult"),
   MethodSpec(name: "chats.saveTemporary", params: "ChatRef", result: "ChatForked"),
+  MethodSpec(name: "chats.runCode", params: "RunCode", result: "CodeRunResult"),
   MethodSpec(name: "messages.delete", params: "DeleteMessages", result: "MessagesDeleted"),
+  MethodSpec(name: "messages.answerText", params: "AnswerRef", result: "AnswerText"),
+  MethodSpec(name: "messages.editAnswer", params: "EditAnswer", result: "ChatResult"),
+  MethodSpec(name: "messages.addPair", params: "AddMessagePair", result: "MessagePairAdded"),
   MethodSpec(name: "models.list", params: "ModelListQuery", result: "ModelList"),
   MethodSpec(name: "models.select", params: "SelectModel", result: "ModelList"),
   MethodSpec(name: "models.setPinned", params: "SetModelPinned", result: "ModelList"),
@@ -41490,9 +46961,12 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "turns.send", params: "SendTurn", result: "SendTurnAccepted"),
   MethodSpec(name: "turns.stop", params: "StopTurn", result: "StoppedResult"),
   MethodSpec(name: "turns.regenerate", params: "RegenerateTurn", result: "SendTurnAccepted"),
+  MethodSpec(name: "turns.continue", params: "ContinueTurn", result: "SendTurnAccepted"),
   MethodSpec(name: "turns.edit", params: "EditTurn", result: "SendTurnAccepted"),
   MethodSpec(name: "turns.steer", params: "SteerTurn", result: "SteerResult"),
   MethodSpec(name: "turns.rate", params: "RateTurn", result: "RatedResult"),
+  MethodSpec(name: "turns.unrate", params: "AnswerRef", result: "RatedResult"),
+  MethodSpec(name: "turns.feedback", params: "AnswerRef", result: "TurnFeedback"),
   MethodSpec(name: "turns.merge", params: "MergeTurn", result: "MergeStarted"),
   MethodSpec(name: "handoff.answer", params: "HandoffAnswer", result: "HandoffAnswered"),
   MethodSpec(name: "turns.retryQueued", params: "QueuedTurnRef", result: "OkResult"),
@@ -41500,6 +46974,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "chatPrompts.get", params: "ChatPromptRef", result: "ChatPromptState"),
   MethodSpec(name: "chatPrompts.answer", params: "ChatPromptAnswer", result: "AcceptedResult"),
   MethodSpec(name: "chatPrompts.decide", params: "ChatPromptDecision", result: "AcceptedResult"),
+  MethodSpec(name: "chatPrompts.elicit", params: "ChatPromptElicitation", result: "ChatPromptElicitResult"),
   MethodSpec(name: "mcpApps.open", params: "McpAppOpen", result: "McpAppSession"),
   MethodSpec(name: "mcpApps.message", params: "McpAppMessage", result: "OkResult"),
   MethodSpec(name: "mcpApps.context", params: "McpAppContext", result: "OkResult"),
@@ -41531,6 +47006,14 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "calendar.editor", params: "CalendarEditorOpen", result: "CalendarEditor"),
   MethodSpec(name: "calendar.checkDraft", params: "CalendarDraftEdit", result: "CalendarDraftState"),
   MethodSpec(name: "calendar.save", params: "CalendarDraftEdit", result: "CalendarDraftState"),
+  MethodSpec(name: "admin.users.list", params: "AdminUserQuery", result: "AdminUserPage"),
+  MethodSpec(name: "admin.users.get", params: "AdminUserRef", result: "AdminUserDetail"),
+  MethodSpec(name: "admin.users.setRole", params: "AdminRoleChange", result: "AdminChangeResult"),
+  MethodSpec(name: "admin.users.update", params: "AdminUserEdit", result: "AdminChangeResult"),
+  MethodSpec(name: "admin.users.setPassword", params: "AdminPasswordChange", result: "AdminChangeResult"),
+  MethodSpec(name: "admin.users.revokeSessions", params: "AdminUserRef", result: "AdminChangeResult"),
+  MethodSpec(name: "admin.users.delete", params: "AdminUserRef", result: "AdminChangeResult"),
+  MethodSpec(name: "admin.users.add", params: "AdminUserNew", result: "AdminAddResult"),
   MethodSpec(name: "automations.list", params: "AutomationQuery", result: "AutomationList"),
   MethodSpec(name: "automations.loadMore", params: nil, result: "AutomationList"),
   MethodSpec(name: "automations.get", params: "AutomationRef", result: "AutomationDetail"),
@@ -41622,6 +47105,10 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "hermes.sessions.continue", params: "HermesContinue", result: "HermesSessionDto"),
   MethodSpec(name: "hermes.hidden.list", params: nil, result: "HermesSessions"),
   MethodSpec(name: "hermes.history.branch", params: "HermesBranch", result: "HermesSessionDto"),
+  MethodSpec(name: "hermes.sessions.search", params: "HermesSessionSearch", result: "HermesSessionSearchResults"),
+  MethodSpec(name: "hermes.rollback.list", params: "HermesCheckpointsQuery", result: "HermesCheckpointList"),
+  MethodSpec(name: "hermes.rollback.diff", params: "HermesCheckpointRef", result: "HermesCheckpointDiffDto"),
+  MethodSpec(name: "hermes.rollback.restore", params: "HermesCheckpointRef", result: "HermesCheckpointRestored"),
   MethodSpec(name: "hermes.history.undo", params: "ChatRef", result: "OkResult"),
   MethodSpec(name: "hermes.jobs", params: nil, result: "HermesJobs"),
   MethodSpec(name: "hermes.saveJob", params: "HermesJobEdit", result: "HermesJobs"),
@@ -41629,6 +47116,12 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "hermes.runJob", params: "HermesJobRef", result: "HermesJobs"),
   MethodSpec(name: "hermes.deleteJob", params: "HermesJobRef", result: "HermesJobs"),
   MethodSpec(name: "hermes.catalog", params: nil, result: "HermesCatalog"),
+  MethodSpec(name: "hermes.completeSlash", params: "HermesCompleteRequest", result: "HermesCompletions"),
+  MethodSpec(name: "hermes.completePath", params: "HermesCompleteRequest", result: "HermesCompletions"),
+  MethodSpec(name: "hermes.approvalMode.get", params: nil, result: "HermesApprovalModeDto"),
+  MethodSpec(name: "hermes.approvalMode.set", params: "HermesApprovalModeSet", result: "HermesApprovalModeDto"),
+  MethodSpec(name: "hermes.gatewaySettings.get", params: nil, result: "HermesSettingsDto"),
+  MethodSpec(name: "hermes.gatewaySettings.set", params: "HermesSettingSet", result: "HermesSettingChange"),
   MethodSpec(name: "hermes.jobs.runs", params: "HermesJobRef", result: "HermesSessions"),
   MethodSpec(name: "hermes.jobs.stop", params: "HermesJobRef", result: "HermesJobs"),
   MethodSpec(name: "hermes.jobs.delivery", params: nil, result: "HermesDeliveryOptions"),
@@ -41658,6 +47151,10 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "hermes.work.steer", params: "HermesSteerSubagent", result: "OkResult"),
   MethodSpec(name: "hermes.work.stop", params: "HermesSubagentRef", result: "OkResult"),
   MethodSpec(name: "hermes.work.kill", params: "HermesProcessRef", result: "HermesProcessKill"),
+  MethodSpec(name: "hermes.work.ask", params: "HermesSideTaskStart", result: "HermesSideTaskDto"),
+  MethodSpec(name: "hermes.work.dismiss", params: "HermesSideTaskRef", result: "OkResult"),
+  MethodSpec(name: "hermes.work.editQueued", params: "HermesQueuedTurnEdit", result: "HermesQueueResult"),
+  MethodSpec(name: "hermes.work.removeQueued", params: "HermesQueuedTurnRef", result: "HermesQueueResult"),
   MethodSpec(name: "hermes.context.get", params: "HermesContextRef", result: "HermesContextReportDto"),
   MethodSpec(name: "hermes.context.compact", params: "HermesCompact", result: "HermesCompactResultDto"),
   MethodSpec(name: "hermes.decisions.answer", params: "HermesDecisionAnswer", result: "HermesDecisionResult"),
@@ -41814,6 +47311,9 @@ public enum EventNames {
   /// Core's `AppSettings` changed, from any window or the daemon itself.
   /// No payload; `settings.get` says what they are now.
   public static let settingsChanged = "settings.changed"
+  /// The account's Interface settings changed from a window. No payload;
+  /// `settings.interface` says what they are now.
+  public static let settingsInterfaceChanged = "settings.interfaceChanged"
   /// The notification settings changed (`notifications.get` says how), from
   /// any window, the server's mirror or the daemon itself. No payload.
   public static let notificationsChanged = "notifications.changed"
@@ -41915,6 +47415,7 @@ public let eventSpecs: [EventSpec] = [
   EventSpec(name: "terminal.displayFile", payload: "TerminalDisplayFile", scoped: true),
   EventSpec(name: "terminal.changed", payload: "TerminalChanged", scoped: false),
   EventSpec(name: "settings.changed", payload: nil, scoped: false),
+  EventSpec(name: "settings.interfaceChanged", payload: nil, scoped: false),
   EventSpec(name: "notifications.changed", payload: nil, scoped: false),
   EventSpec(name: "notifications.answered", payload: "AnswerNotice", scoped: false),
   EventSpec(name: "queue.changed", payload: "QueueState", scoped: true),
@@ -42086,6 +47587,11 @@ public enum ConduitEvent: Equatable, Sendable {
   ///
   /// `settings.changed`.
   case settingsChanged
+  /// The account's Interface settings changed from a window. No payload;
+  /// `settings.interface` says what they are now.
+  ///
+  /// `settings.interfaceChanged`.
+  case settingsInterfaceChanged
   /// The notification settings changed (`notifications.get` says how), from
   /// any window, the server's mirror or the daemon itself. No payload.
   ///
@@ -42235,6 +47741,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case EventNames.terminalDisplayFile: return .terminalDisplayFile(try payload.decode(TerminalDisplayFile.self))
     case EventNames.terminalChanged: return .terminalChanged(try payload.decode(TerminalChanged.self))
     case EventNames.settingsChanged: return .settingsChanged
+    case EventNames.settingsInterfaceChanged: return .settingsInterfaceChanged
     case EventNames.notificationsChanged: return .notificationsChanged
     case EventNames.notificationsAnswered: return .notificationsAnswered(try payload.decode(AnswerNotice.self))
     case EventNames.queueChanged: return .queueChanged(try payload.decode(QueueState.self))
@@ -42294,6 +47801,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case .terminalDisplayFile: return EventNames.terminalDisplayFile
     case .terminalChanged: return EventNames.terminalChanged
     case .settingsChanged: return EventNames.settingsChanged
+    case .settingsInterfaceChanged: return EventNames.settingsInterfaceChanged
     case .notificationsChanged: return EventNames.notificationsChanged
     case .notificationsAnswered: return EventNames.notificationsAnswered
     case .queueChanged: return EventNames.queueChanged
@@ -42363,6 +47871,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case .terminalDisplayFile(let payload): return try JSONValue(encoding: payload)
     case .terminalChanged(let payload): return try JSONValue(encoding: payload)
     case .settingsChanged: return .object([:])
+    case .settingsInterfaceChanged: return .object([:])
     case .notificationsChanged: return .object([:])
     case .notificationsAnswered(let payload): return try JSONValue(encoding: payload)
     case .queueChanged(let payload): return try JSONValue(encoding: payload)
@@ -42402,18 +47911,37 @@ public enum Conformance {
     "AccessPrincipals",
     "AccessRef",
     "AccessState",
+    "AccountChangeRef",
     "AccountChangeResult",
     "AccountList",
     "AccountRef",
+    "AccountSecurityDto",
     "AccountSettingsDto",
     "AccountSettingsPatch",
     "AccountSignOut",
     "AccountSummary",
+    "AccountTwoStepCode",
     "AccountUser",
     "AccountsChanged",
     "AddAccount",
+    "AddMessagePair",
+    "AdminAddResult",
+    "AdminChangeResult",
+    "AdminGroupRef",
+    "AdminPasswordChange",
+    "AdminRoleChange",
+    "AdminUserDetail",
+    "AdminUserEdit",
+    "AdminUserNew",
+    "AdminUserPage",
+    "AdminUserQuery",
+    "AdminUserRef",
+    "AdminUserRow",
     "AnswerNotice",
+    "AnswerRef",
+    "AnswerText",
     "ApiKeyLogin",
+    "ApiKeyValue",
     "AppPreferences",
     "AppPreferencesPatch",
     "AppSettingsDto",
@@ -42427,6 +47955,7 @@ public enum Conformance {
     "AppleReport",
     "AppleToolDefinition",
     "ArchivedVisibility",
+    "ArtifactDto",
     "AttachmentAvailability",
     "AuthSnapshot",
     "AuthUser",
@@ -42516,9 +48045,13 @@ public enum Conformance {
     "ChannelTypingUsers",
     "ChannelUser",
     "ChatAbilities",
+    "ChatCompacted",
     "ChatCurrent",
     "ChatDataSummary",
     "ChatDetail",
+    "ChatElicitationDto",
+    "ChatElicitationFieldDto",
+    "ChatElicitationValueDto",
     "ChatExportFile",
     "ChatFileDto",
     "ChatForked",
@@ -42530,6 +48063,8 @@ public enum Conformance {
     "ChatPromptAnswerItem",
     "ChatPromptDecision",
     "ChatPromptDto",
+    "ChatPromptElicitResult",
+    "ChatPromptElicitation",
     "ChatPromptOptionDto",
     "ChatPromptQuestionDto",
     "ChatPromptRef",
@@ -42555,6 +48090,8 @@ public enum Conformance {
     "ChatTreeNode",
     "ChatUsageDto",
     "ChatsChanged",
+    "CodeRunResult",
+    "CompactChat",
     "ComparisonSlotDto",
     "ComposerInsertText",
     "ComposerMentionDto",
@@ -42574,6 +48111,7 @@ public enum Conformance {
     "ContextAttachmentDto",
     "ContextSuggestion",
     "ContextSuggestions",
+    "ContinueTurn",
     "CreateFolder",
     "DaemonPaths",
     "DataActionResult",
@@ -42602,6 +48140,7 @@ public enum Conformance {
     "Draft",
     "DraftRef",
     "DraftSave",
+    "EditAnswer",
     "EditTurn",
     "EmbedDto",
     "EventEnvelope",
@@ -42610,15 +48149,20 @@ public enum Conformance {
     "ExternalAuthCompletion",
     "FetchUrl",
     "FetchedUrl",
+    "FolderAutomationDto",
     "FolderContents",
     "FolderCreated",
     "FolderDraftModel",
     "FolderIconChoice",
     "FolderKnowledgeItem",
     "FolderModelChoice",
+    "FolderOverview",
+    "FolderParticipantDto",
     "FolderRef",
     "FolderSettings",
     "FolderSummary",
+    "FolderTagCountDto",
+    "FolderTerminal",
     "FolderUpdate",
     "ForkChat",
     "GeneratedTitle",
@@ -42629,6 +48173,8 @@ public enum Conformance {
     "HandshakeRequest",
     "HandshakeResponse",
     "HermesAccessHeaderEdit",
+    "HermesApprovalModeDto",
+    "HermesApprovalModeSet",
     "HermesBotAvatar",
     "HermesBotDto",
     "HermesBotRef",
@@ -42639,9 +48185,19 @@ public enum Conformance {
     "HermesCatalog",
     "HermesChanged",
     "HermesChatDto",
+    "HermesCheckpointDiffDto",
+    "HermesCheckpointDto",
+    "HermesCheckpointList",
+    "HermesCheckpointRef",
+    "HermesCheckpointRestored",
+    "HermesCheckpointsQuery",
     "HermesClarifyAnswer",
+    "HermesCommandDto",
     "HermesCompact",
     "HermesCompactResultDto",
+    "HermesCompleteRequest",
+    "HermesCompletionDto",
+    "HermesCompletions",
     "HermesConnectionDto",
     "HermesConnectionEdit",
     "HermesConnectionRef",
@@ -42689,6 +48245,10 @@ public enum Conformance {
     "HermesProcessRef",
     "HermesProfiles",
     "HermesProviderPlanDto",
+    "HermesQueueResult",
+    "HermesQueuedTurnDto",
+    "HermesQueuedTurnEdit",
+    "HermesQueuedTurnRef",
     "HermesRef",
     "HermesRename",
     "HermesRoomActionDto",
@@ -42709,10 +48269,21 @@ public enum Conformance {
     "HermesRoomView",
     "HermesRooms",
     "HermesSessionDto",
+    "HermesSessionSearch",
+    "HermesSessionSearchHitDto",
+    "HermesSessionSearchResults",
     "HermesSessionUpdate",
     "HermesSessions",
+    "HermesSettingChange",
+    "HermesSettingDto",
+    "HermesSettingSet",
+    "HermesSettingValueDto",
     "HermesSettings",
+    "HermesSettingsDto",
     "HermesSettingsEdit",
+    "HermesSideTaskDto",
+    "HermesSideTaskRef",
+    "HermesSideTaskStart",
     "HermesSignInRequest",
     "HermesSkillDto",
     "HermesStatus",
@@ -42737,6 +48308,8 @@ public enum Conformance {
     "IntentChatsQuery",
     "IntentLink",
     "IntentLinkResult",
+    "InterfaceSettingsDto",
+    "InterfaceSettingsPatch",
     "KnowledgeList",
     "KnowledgeQuery",
     "KnowledgeSummary",
@@ -42797,6 +48370,7 @@ public enum Conformance {
     "MergeStarted",
     "MergeTurn",
     "MessageBlockDto",
+    "MessagePairAdded",
     "MessageStatusDto",
     "MessagesDeleted",
     "ModelControlDto",
@@ -42858,6 +48432,7 @@ public enum Conformance {
     "ProfileDto",
     "ProfileEdit",
     "ProfileImageEdit",
+    "ProfileStatusEdit",
     "PromptInput",
     "PromptList",
     "PromptSummary",
@@ -42873,6 +48448,7 @@ public enum Conformance {
     "QuickPillOptions",
     "RateTurn",
     "RatedResult",
+    "RatingDetailsDto",
     "ReasoningOptions",
     "RecordingChunk",
     "RecordingDto",
@@ -42894,6 +48470,7 @@ public enum Conformance {
     "ReviewerMode",
     "RouteRemap",
     "RpcError",
+    "RunCode",
     "SavedCredentialsResult",
     "SelectModel",
     "SendTurn",
@@ -42915,6 +48492,7 @@ public enum Conformance {
     "ServerRef",
     "ServerStatus",
     "ServerSummary",
+    "ServerWrittenRowDto",
     "ServersChanged",
     "SetChatFlag",
     "SetFastTier",
@@ -42922,6 +48500,11 @@ public enum Conformance {
     "SetModelPinned",
     "SetReasoningEffort",
     "ShareChat",
+    "SharedChatDto",
+    "SharedChatList",
+    "SharedLinkChatDto",
+    "SharedLinkOpened",
+    "SharedLinkRef",
     "ShownChat",
     "ShutdownResult",
     "SignOutAll",
@@ -42969,17 +48552,22 @@ public enum Conformance {
     "TurnCompleted",
     "TurnDelta",
     "TurnFailed",
+    "TurnFeedback",
     "TurnFinished",
     "TurnStarted",
     "TwoStepChallenge",
     "TwoStepCode",
     "TwoStepResetToken",
     "TwoStepSetup",
+    "TwoStepStatusDto",
     "UiInputOption",
     "UiRequest",
     "UiResponse",
     "UiSettled",
     "UploadedFile",
+    "UserVariableDto",
+    "UserVariablesDto",
+    "UserVariablesEdit",
     "ValveEdit",
     "ValveField",
     "ValveTarget",
@@ -43069,18 +48657,37 @@ public enum Conformance {
     case "AccessPrincipals": return try json.roundTrip(AccessPrincipals.self)
     case "AccessRef": return try json.roundTrip(AccessRef.self)
     case "AccessState": return try json.roundTrip(AccessState.self)
+    case "AccountChangeRef": return try json.roundTrip(AccountChangeRef.self)
     case "AccountChangeResult": return try json.roundTrip(AccountChangeResult.self)
     case "AccountList": return try json.roundTrip(AccountList.self)
     case "AccountRef": return try json.roundTrip(AccountRef.self)
+    case "AccountSecurityDto": return try json.roundTrip(AccountSecurityDto.self)
     case "AccountSettingsDto": return try json.roundTrip(AccountSettingsDto.self)
     case "AccountSettingsPatch": return try json.roundTrip(AccountSettingsPatch.self)
     case "AccountSignOut": return try json.roundTrip(AccountSignOut.self)
     case "AccountSummary": return try json.roundTrip(AccountSummary.self)
+    case "AccountTwoStepCode": return try json.roundTrip(AccountTwoStepCode.self)
     case "AccountUser": return try json.roundTrip(AccountUser.self)
     case "AccountsChanged": return try json.roundTrip(AccountsChanged.self)
     case "AddAccount": return try json.roundTrip(AddAccount.self)
+    case "AddMessagePair": return try json.roundTrip(AddMessagePair.self)
+    case "AdminAddResult": return try json.roundTrip(AdminAddResult.self)
+    case "AdminChangeResult": return try json.roundTrip(AdminChangeResult.self)
+    case "AdminGroupRef": return try json.roundTrip(AdminGroupRef.self)
+    case "AdminPasswordChange": return try json.roundTrip(AdminPasswordChange.self)
+    case "AdminRoleChange": return try json.roundTrip(AdminRoleChange.self)
+    case "AdminUserDetail": return try json.roundTrip(AdminUserDetail.self)
+    case "AdminUserEdit": return try json.roundTrip(AdminUserEdit.self)
+    case "AdminUserNew": return try json.roundTrip(AdminUserNew.self)
+    case "AdminUserPage": return try json.roundTrip(AdminUserPage.self)
+    case "AdminUserQuery": return try json.roundTrip(AdminUserQuery.self)
+    case "AdminUserRef": return try json.roundTrip(AdminUserRef.self)
+    case "AdminUserRow": return try json.roundTrip(AdminUserRow.self)
     case "AnswerNotice": return try json.roundTrip(AnswerNotice.self)
+    case "AnswerRef": return try json.roundTrip(AnswerRef.self)
+    case "AnswerText": return try json.roundTrip(AnswerText.self)
     case "ApiKeyLogin": return try json.roundTrip(ApiKeyLogin.self)
+    case "ApiKeyValue": return try json.roundTrip(ApiKeyValue.self)
     case "AppPreferences": return try json.roundTrip(AppPreferences.self)
     case "AppPreferencesPatch": return try json.roundTrip(AppPreferencesPatch.self)
     case "AppSettingsDto": return try json.roundTrip(AppSettingsDto.self)
@@ -43094,6 +48701,7 @@ public enum Conformance {
     case "AppleReport": return try json.roundTrip(AppleReport.self)
     case "AppleToolDefinition": return try json.roundTrip(AppleToolDefinition.self)
     case "ArchivedVisibility": return try json.roundTrip(ArchivedVisibility.self)
+    case "ArtifactDto": return try json.roundTrip(ArtifactDto.self)
     case "AttachmentAvailability": return try json.roundTrip(AttachmentAvailability.self)
     case "AuthSnapshot": return try json.roundTrip(AuthSnapshot.self)
     case "AuthUser": return try json.roundTrip(AuthUser.self)
@@ -43183,9 +48791,13 @@ public enum Conformance {
     case "ChannelTypingUsers": return try json.roundTrip(ChannelTypingUsers.self)
     case "ChannelUser": return try json.roundTrip(ChannelUser.self)
     case "ChatAbilities": return try json.roundTrip(ChatAbilities.self)
+    case "ChatCompacted": return try json.roundTrip(ChatCompacted.self)
     case "ChatCurrent": return try json.roundTrip(ChatCurrent.self)
     case "ChatDataSummary": return try json.roundTrip(ChatDataSummary.self)
     case "ChatDetail": return try json.roundTrip(ChatDetail.self)
+    case "ChatElicitationDto": return try json.roundTrip(ChatElicitationDto.self)
+    case "ChatElicitationFieldDto": return try json.roundTrip(ChatElicitationFieldDto.self)
+    case "ChatElicitationValueDto": return try json.roundTrip(ChatElicitationValueDto.self)
     case "ChatExportFile": return try json.roundTrip(ChatExportFile.self)
     case "ChatFileDto": return try json.roundTrip(ChatFileDto.self)
     case "ChatForked": return try json.roundTrip(ChatForked.self)
@@ -43197,6 +48809,8 @@ public enum Conformance {
     case "ChatPromptAnswerItem": return try json.roundTrip(ChatPromptAnswerItem.self)
     case "ChatPromptDecision": return try json.roundTrip(ChatPromptDecision.self)
     case "ChatPromptDto": return try json.roundTrip(ChatPromptDto.self)
+    case "ChatPromptElicitResult": return try json.roundTrip(ChatPromptElicitResult.self)
+    case "ChatPromptElicitation": return try json.roundTrip(ChatPromptElicitation.self)
     case "ChatPromptOptionDto": return try json.roundTrip(ChatPromptOptionDto.self)
     case "ChatPromptQuestionDto": return try json.roundTrip(ChatPromptQuestionDto.self)
     case "ChatPromptRef": return try json.roundTrip(ChatPromptRef.self)
@@ -43222,6 +48836,8 @@ public enum Conformance {
     case "ChatTreeNode": return try json.roundTrip(ChatTreeNode.self)
     case "ChatUsageDto": return try json.roundTrip(ChatUsageDto.self)
     case "ChatsChanged": return try json.roundTrip(ChatsChanged.self)
+    case "CodeRunResult": return try json.roundTrip(CodeRunResult.self)
+    case "CompactChat": return try json.roundTrip(CompactChat.self)
     case "ComparisonSlotDto": return try json.roundTrip(ComparisonSlotDto.self)
     case "ComposerInsertText": return try json.roundTrip(ComposerInsertText.self)
     case "ComposerMentionDto": return try json.roundTrip(ComposerMentionDto.self)
@@ -43241,6 +48857,7 @@ public enum Conformance {
     case "ContextAttachmentDto": return try json.roundTrip(ContextAttachmentDto.self)
     case "ContextSuggestion": return try json.roundTrip(ContextSuggestion.self)
     case "ContextSuggestions": return try json.roundTrip(ContextSuggestions.self)
+    case "ContinueTurn": return try json.roundTrip(ContinueTurn.self)
     case "CreateFolder": return try json.roundTrip(CreateFolder.self)
     case "DaemonPaths": return try json.roundTrip(DaemonPaths.self)
     case "DataActionResult": return try json.roundTrip(DataActionResult.self)
@@ -43269,6 +48886,7 @@ public enum Conformance {
     case "Draft": return try json.roundTrip(Draft.self)
     case "DraftRef": return try json.roundTrip(DraftRef.self)
     case "DraftSave": return try json.roundTrip(DraftSave.self)
+    case "EditAnswer": return try json.roundTrip(EditAnswer.self)
     case "EditTurn": return try json.roundTrip(EditTurn.self)
     case "EmbedDto": return try json.roundTrip(EmbedDto.self)
     case "EventEnvelope": return try json.roundTrip(EventEnvelope.self)
@@ -43277,15 +48895,20 @@ public enum Conformance {
     case "ExternalAuthCompletion": return try json.roundTrip(ExternalAuthCompletion.self)
     case "FetchUrl": return try json.roundTrip(FetchUrl.self)
     case "FetchedUrl": return try json.roundTrip(FetchedUrl.self)
+    case "FolderAutomationDto": return try json.roundTrip(FolderAutomationDto.self)
     case "FolderContents": return try json.roundTrip(FolderContents.self)
     case "FolderCreated": return try json.roundTrip(FolderCreated.self)
     case "FolderDraftModel": return try json.roundTrip(FolderDraftModel.self)
     case "FolderIconChoice": return try json.roundTrip(FolderIconChoice.self)
     case "FolderKnowledgeItem": return try json.roundTrip(FolderKnowledgeItem.self)
     case "FolderModelChoice": return try json.roundTrip(FolderModelChoice.self)
+    case "FolderOverview": return try json.roundTrip(FolderOverview.self)
+    case "FolderParticipantDto": return try json.roundTrip(FolderParticipantDto.self)
     case "FolderRef": return try json.roundTrip(FolderRef.self)
     case "FolderSettings": return try json.roundTrip(FolderSettings.self)
     case "FolderSummary": return try json.roundTrip(FolderSummary.self)
+    case "FolderTagCountDto": return try json.roundTrip(FolderTagCountDto.self)
+    case "FolderTerminal": return try json.roundTrip(FolderTerminal.self)
     case "FolderUpdate": return try json.roundTrip(FolderUpdate.self)
     case "ForkChat": return try json.roundTrip(ForkChat.self)
     case "GeneratedTitle": return try json.roundTrip(GeneratedTitle.self)
@@ -43296,6 +48919,8 @@ public enum Conformance {
     case "HandshakeRequest": return try json.roundTrip(HandshakeRequest.self)
     case "HandshakeResponse": return try json.roundTrip(HandshakeResponse.self)
     case "HermesAccessHeaderEdit": return try json.roundTrip(HermesAccessHeaderEdit.self)
+    case "HermesApprovalModeDto": return try json.roundTrip(HermesApprovalModeDto.self)
+    case "HermesApprovalModeSet": return try json.roundTrip(HermesApprovalModeSet.self)
     case "HermesBotAvatar": return try json.roundTrip(HermesBotAvatar.self)
     case "HermesBotDto": return try json.roundTrip(HermesBotDto.self)
     case "HermesBotRef": return try json.roundTrip(HermesBotRef.self)
@@ -43306,9 +48931,19 @@ public enum Conformance {
     case "HermesCatalog": return try json.roundTrip(HermesCatalog.self)
     case "HermesChanged": return try json.roundTrip(HermesChanged.self)
     case "HermesChatDto": return try json.roundTrip(HermesChatDto.self)
+    case "HermesCheckpointDiffDto": return try json.roundTrip(HermesCheckpointDiffDto.self)
+    case "HermesCheckpointDto": return try json.roundTrip(HermesCheckpointDto.self)
+    case "HermesCheckpointList": return try json.roundTrip(HermesCheckpointList.self)
+    case "HermesCheckpointRef": return try json.roundTrip(HermesCheckpointRef.self)
+    case "HermesCheckpointRestored": return try json.roundTrip(HermesCheckpointRestored.self)
+    case "HermesCheckpointsQuery": return try json.roundTrip(HermesCheckpointsQuery.self)
     case "HermesClarifyAnswer": return try json.roundTrip(HermesClarifyAnswer.self)
+    case "HermesCommandDto": return try json.roundTrip(HermesCommandDto.self)
     case "HermesCompact": return try json.roundTrip(HermesCompact.self)
     case "HermesCompactResultDto": return try json.roundTrip(HermesCompactResultDto.self)
+    case "HermesCompleteRequest": return try json.roundTrip(HermesCompleteRequest.self)
+    case "HermesCompletionDto": return try json.roundTrip(HermesCompletionDto.self)
+    case "HermesCompletions": return try json.roundTrip(HermesCompletions.self)
     case "HermesConnectionDto": return try json.roundTrip(HermesConnectionDto.self)
     case "HermesConnectionEdit": return try json.roundTrip(HermesConnectionEdit.self)
     case "HermesConnectionRef": return try json.roundTrip(HermesConnectionRef.self)
@@ -43356,6 +48991,10 @@ public enum Conformance {
     case "HermesProcessRef": return try json.roundTrip(HermesProcessRef.self)
     case "HermesProfiles": return try json.roundTrip(HermesProfiles.self)
     case "HermesProviderPlanDto": return try json.roundTrip(HermesProviderPlanDto.self)
+    case "HermesQueueResult": return try json.roundTrip(HermesQueueResult.self)
+    case "HermesQueuedTurnDto": return try json.roundTrip(HermesQueuedTurnDto.self)
+    case "HermesQueuedTurnEdit": return try json.roundTrip(HermesQueuedTurnEdit.self)
+    case "HermesQueuedTurnRef": return try json.roundTrip(HermesQueuedTurnRef.self)
     case "HermesRef": return try json.roundTrip(HermesRef.self)
     case "HermesRename": return try json.roundTrip(HermesRename.self)
     case "HermesRoomActionDto": return try json.roundTrip(HermesRoomActionDto.self)
@@ -43376,10 +49015,21 @@ public enum Conformance {
     case "HermesRoomView": return try json.roundTrip(HermesRoomView.self)
     case "HermesRooms": return try json.roundTrip(HermesRooms.self)
     case "HermesSessionDto": return try json.roundTrip(HermesSessionDto.self)
+    case "HermesSessionSearch": return try json.roundTrip(HermesSessionSearch.self)
+    case "HermesSessionSearchHitDto": return try json.roundTrip(HermesSessionSearchHitDto.self)
+    case "HermesSessionSearchResults": return try json.roundTrip(HermesSessionSearchResults.self)
     case "HermesSessionUpdate": return try json.roundTrip(HermesSessionUpdate.self)
     case "HermesSessions": return try json.roundTrip(HermesSessions.self)
+    case "HermesSettingChange": return try json.roundTrip(HermesSettingChange.self)
+    case "HermesSettingDto": return try json.roundTrip(HermesSettingDto.self)
+    case "HermesSettingSet": return try json.roundTrip(HermesSettingSet.self)
+    case "HermesSettingValueDto": return try json.roundTrip(HermesSettingValueDto.self)
     case "HermesSettings": return try json.roundTrip(HermesSettings.self)
+    case "HermesSettingsDto": return try json.roundTrip(HermesSettingsDto.self)
     case "HermesSettingsEdit": return try json.roundTrip(HermesSettingsEdit.self)
+    case "HermesSideTaskDto": return try json.roundTrip(HermesSideTaskDto.self)
+    case "HermesSideTaskRef": return try json.roundTrip(HermesSideTaskRef.self)
+    case "HermesSideTaskStart": return try json.roundTrip(HermesSideTaskStart.self)
     case "HermesSignInRequest": return try json.roundTrip(HermesSignInRequest.self)
     case "HermesSkillDto": return try json.roundTrip(HermesSkillDto.self)
     case "HermesStatus": return try json.roundTrip(HermesStatus.self)
@@ -43404,6 +49054,8 @@ public enum Conformance {
     case "IntentChatsQuery": return try json.roundTrip(IntentChatsQuery.self)
     case "IntentLink": return try json.roundTrip(IntentLink.self)
     case "IntentLinkResult": return try json.roundTrip(IntentLinkResult.self)
+    case "InterfaceSettingsDto": return try json.roundTrip(InterfaceSettingsDto.self)
+    case "InterfaceSettingsPatch": return try json.roundTrip(InterfaceSettingsPatch.self)
     case "KnowledgeList": return try json.roundTrip(KnowledgeList.self)
     case "KnowledgeQuery": return try json.roundTrip(KnowledgeQuery.self)
     case "KnowledgeSummary": return try json.roundTrip(KnowledgeSummary.self)
@@ -43464,6 +49116,7 @@ public enum Conformance {
     case "MergeStarted": return try json.roundTrip(MergeStarted.self)
     case "MergeTurn": return try json.roundTrip(MergeTurn.self)
     case "MessageBlockDto": return try json.roundTrip(MessageBlockDto.self)
+    case "MessagePairAdded": return try json.roundTrip(MessagePairAdded.self)
     case "MessageStatusDto": return try json.roundTrip(MessageStatusDto.self)
     case "MessagesDeleted": return try json.roundTrip(MessagesDeleted.self)
     case "ModelControlDto": return try json.roundTrip(ModelControlDto.self)
@@ -43525,6 +49178,7 @@ public enum Conformance {
     case "ProfileDto": return try json.roundTrip(ProfileDto.self)
     case "ProfileEdit": return try json.roundTrip(ProfileEdit.self)
     case "ProfileImageEdit": return try json.roundTrip(ProfileImageEdit.self)
+    case "ProfileStatusEdit": return try json.roundTrip(ProfileStatusEdit.self)
     case "PromptInput": return try json.roundTrip(PromptInput.self)
     case "PromptList": return try json.roundTrip(PromptList.self)
     case "PromptSummary": return try json.roundTrip(PromptSummary.self)
@@ -43540,6 +49194,7 @@ public enum Conformance {
     case "QuickPillOptions": return try json.roundTrip(QuickPillOptions.self)
     case "RateTurn": return try json.roundTrip(RateTurn.self)
     case "RatedResult": return try json.roundTrip(RatedResult.self)
+    case "RatingDetailsDto": return try json.roundTrip(RatingDetailsDto.self)
     case "ReasoningOptions": return try json.roundTrip(ReasoningOptions.self)
     case "RecordingChunk": return try json.roundTrip(RecordingChunk.self)
     case "RecordingDto": return try json.roundTrip(RecordingDto.self)
@@ -43561,6 +49216,7 @@ public enum Conformance {
     case "ReviewerMode": return try json.roundTrip(ReviewerMode.self)
     case "RouteRemap": return try json.roundTrip(RouteRemap.self)
     case "RpcError": return try json.roundTrip(RpcError.self)
+    case "RunCode": return try json.roundTrip(RunCode.self)
     case "SavedCredentialsResult": return try json.roundTrip(SavedCredentialsResult.self)
     case "SelectModel": return try json.roundTrip(SelectModel.self)
     case "SendTurn": return try json.roundTrip(SendTurn.self)
@@ -43582,6 +49238,7 @@ public enum Conformance {
     case "ServerRef": return try json.roundTrip(ServerRef.self)
     case "ServerStatus": return try json.roundTrip(ServerStatus.self)
     case "ServerSummary": return try json.roundTrip(ServerSummary.self)
+    case "ServerWrittenRowDto": return try json.roundTrip(ServerWrittenRowDto.self)
     case "ServersChanged": return try json.roundTrip(ServersChanged.self)
     case "SetChatFlag": return try json.roundTrip(SetChatFlag.self)
     case "SetFastTier": return try json.roundTrip(SetFastTier.self)
@@ -43589,6 +49246,11 @@ public enum Conformance {
     case "SetModelPinned": return try json.roundTrip(SetModelPinned.self)
     case "SetReasoningEffort": return try json.roundTrip(SetReasoningEffort.self)
     case "ShareChat": return try json.roundTrip(ShareChat.self)
+    case "SharedChatDto": return try json.roundTrip(SharedChatDto.self)
+    case "SharedChatList": return try json.roundTrip(SharedChatList.self)
+    case "SharedLinkChatDto": return try json.roundTrip(SharedLinkChatDto.self)
+    case "SharedLinkOpened": return try json.roundTrip(SharedLinkOpened.self)
+    case "SharedLinkRef": return try json.roundTrip(SharedLinkRef.self)
     case "ShownChat": return try json.roundTrip(ShownChat.self)
     case "ShutdownResult": return try json.roundTrip(ShutdownResult.self)
     case "SignOutAll": return try json.roundTrip(SignOutAll.self)
@@ -43636,17 +49298,22 @@ public enum Conformance {
     case "TurnCompleted": return try json.roundTrip(TurnCompleted.self)
     case "TurnDelta": return try json.roundTrip(TurnDelta.self)
     case "TurnFailed": return try json.roundTrip(TurnFailed.self)
+    case "TurnFeedback": return try json.roundTrip(TurnFeedback.self)
     case "TurnFinished": return try json.roundTrip(TurnFinished.self)
     case "TurnStarted": return try json.roundTrip(TurnStarted.self)
     case "TwoStepChallenge": return try json.roundTrip(TwoStepChallenge.self)
     case "TwoStepCode": return try json.roundTrip(TwoStepCode.self)
     case "TwoStepResetToken": return try json.roundTrip(TwoStepResetToken.self)
     case "TwoStepSetup": return try json.roundTrip(TwoStepSetup.self)
+    case "TwoStepStatusDto": return try json.roundTrip(TwoStepStatusDto.self)
     case "UiInputOption": return try json.roundTrip(UiInputOption.self)
     case "UiRequest": return try json.roundTrip(UiRequest.self)
     case "UiResponse": return try json.roundTrip(UiResponse.self)
     case "UiSettled": return try json.roundTrip(UiSettled.self)
     case "UploadedFile": return try json.roundTrip(UploadedFile.self)
+    case "UserVariableDto": return try json.roundTrip(UserVariableDto.self)
+    case "UserVariablesDto": return try json.roundTrip(UserVariablesDto.self)
+    case "UserVariablesEdit": return try json.roundTrip(UserVariablesEdit.self)
     case "ValveEdit": return try json.roundTrip(ValveEdit.self)
     case "ValveField": return try json.roundTrip(ValveField.self)
     case "ValveTarget": return try json.roundTrip(ValveTarget.self)

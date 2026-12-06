@@ -234,6 +234,33 @@ void main() {
       }
     });
 
+    test('Labs stands alone just above About, only where native screens are '
+        'offered', () {
+      List<List<String>> ids({required bool offered}) => _ids(
+        _root(
+          visibility: NativeProfileRootVisibility(
+            showCalendar: true,
+            canManageWorkspace: true,
+            showScheduledTasks: true,
+            showPersonalConnections: true,
+            showChatDataControls: true,
+            showLabs: offered,
+          ),
+        ),
+      );
+
+      final offered = ids(offered: true);
+      final labs = offered.indexWhere(
+        (group) => group.length == 1 && group.single == NativeSheetRoutes.labs,
+      );
+      expect(labs, isNot(-1));
+      expect(offered[labs + 1].first, NativeSheetRoutes.helpAbout);
+      expect(
+        ids(offered: false).expand((group) => group),
+        isNot(contains(NativeSheetRoutes.labs)),
+      );
+    });
+
     test('the Advanced and places groups go with their last row', () {
       final sections = _root();
 

@@ -78,6 +78,15 @@ void main() {
       expect(of(advanced: true).scheduledTasks, isTrue);
     });
 
+    test("the Admin Panel follows the core's rule for the account", () {
+      Capabilities of({required bool admin}) =>
+          CapabilitiesService.capabilitiesOf(
+            AccountFeatures(sidebar: openWebUi, adminPanel: admin),
+          );
+      expect(of(admin: true).adminPanel, isTrue);
+      expect(of(admin: false).adminPanel, isFalse);
+    });
+
     test('with no server, the server-only flags stay off', () {
       final capabilities = CapabilitiesService.capabilitiesOf(
         const AccountFeatures(),

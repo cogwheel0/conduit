@@ -200,8 +200,9 @@ ChatMergeResult _threeWay({
   for (final localMsg in local.messages) {
     final id = localMsg.id;
     if (dirtyMessageIds.contains(id)) {
-      // Dirty local always wins (both-sides or local-only-new).
-      survivors.add(localMsg);
+      // Dirty local always wins (both-sides or local-only-new), keeping a
+      // compaction summary the server wrote on it since.
+      survivors.add(_withServerSummary(localMsg, serverById[id]));
       survivingDirtyIds.add(id);
     } else if (serverById[id] case final serverMsg?) {
       // Clean and present on server: server wins.
@@ -232,12 +233,19 @@ ChatMergeResult _threeWay({
     for (final m in local.messages) m.id: m.parentId,
     for (final m in server.messages) m.id: m.parentId,
   };
-  final survivorIds0 = {for (final m in survivors) m.id};
+  // A copy with no history holds its messages in its top-level list, the
+  // parents a turn sent there names until a push writes them a history. One
+  // whose parent left that list keeps the id: it is read, and pushed, under
+  // the list's last entry (ChatRows.withHistoryFromMessagesList), not as a
+  // first message.
+  final listIds = server.messagesListIds;
+  final survivorIds0 = {for (final m in survivors) m.id, ...listIds};
   final reattached = <MessageRowData>[
     for (final m in survivors)
       _withParent(
         m,
-        _nearestSurvivingAncestor(m.parentId, originalParentOf, survivorIds0),
+        _nearestSurvivingAncestor(m.parentId, originalParentOf, survivorIds0) ??
+            (listIds.isEmpty ? null : m.parentId),
       ),
   ];
 
@@ -525,4 +533,29 @@ String? _deepestLeaf(List<MessageRowData> messages) {
     if (next == null) return current.id;
     current = next;
   }
+}
+
+/// [local] with [server]'s `contextSummary` when [local] has none: Open
+/// WebUI writes a compaction's summary onto a message, and a push of a copy
+/// without it would drop it on the server.
+MessageRowData _withServerSummary(
+  MessageRowData local,
+  MessageRowData? server,
+) {
+  const key = 'contextSummary';
+  final summary = server?.payload[key];
+  if (summary is! String || summary.isEmpty || local.payload[key] is String) {
+    return local;
+  }
+  return MessageRowData(
+    id: local.id,
+    chatId: local.chatId,
+    parentId: local.parentId,
+    role: local.role,
+    content: local.content,
+    model: local.model,
+    createdAt: local.createdAt,
+    orderIndex: local.orderIndex,
+    payload: <String, dynamic>{...local.payload, key: summary},
+  );
 }

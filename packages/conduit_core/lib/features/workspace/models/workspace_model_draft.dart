@@ -20,6 +20,7 @@ const _managedMetaKeys = <String>{
   'defaultFeatureIds',
   'builtinTools',
   'terminalId',
+  'machineId',
   'tts',
   'hidden',
 };
@@ -271,7 +272,13 @@ class WorkspaceModelDraft {
       actionIds: _stringList(meta['actionIds']),
       defaultFeatureIds: _stringList(meta['defaultFeatureIds']),
       builtinTools: workspaceJsonMap(meta['builtinTools']),
-      terminalId: meta['terminalId']?.toString() ?? '',
+      // Open WebUI 0.13.5 names it `machineId`, and reads it first.
+      terminalId:
+          (meta.containsKey('machineId')
+                  ? meta['machineId']
+                  : meta['terminalId'])
+              ?.toString() ??
+          '',
       ttsVoice: tts['voice']?.toString() ?? '',
       isActive: summary.isActive,
       hidden: workspaceBool(meta['hidden']),
@@ -341,9 +348,13 @@ class WorkspaceModelDraft {
 
     final terminal = terminalId.trim();
     if (terminal.isNotEmpty) {
-      meta['terminalId'] = terminal;
+      meta
+        ..['terminalId'] = terminal
+        ..['machineId'] = terminal;
     } else {
-      meta.remove('terminalId');
+      meta
+        ..remove('terminalId')
+        ..remove('machineId');
     }
 
     final voice = ttsVoice.trim();

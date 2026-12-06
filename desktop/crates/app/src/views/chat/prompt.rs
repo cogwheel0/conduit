@@ -12,6 +12,10 @@
 //!   arguments; Deny or Approve.
 //! * **A confirmation:** the server's title and message; Cancel or
 //!   Confirm.
+//! * **An MCP server's request for input:** the server's name, its message
+//!   and its form ([`super::elicitation`]); Cancel, Decline or Submit (Open
+//!   in Browser for a link). A value that does not pass is named on the
+//!   card and nothing is sent.
 //!
 //! ⌥⌘↩ is the primary button (Submit, Approve, Confirm), ⌥⌘⌫ the other
 //! one, as on the approvals card (which answers first when both show).
@@ -27,7 +31,9 @@ use conduit_components::motion::{self, specs};
 use conduit_components::views::approval::{
     ALLOW_KEYS, ApprovalAction, ApprovalCard, ApprovalKind, DENY_KEYS, SelectOption,
 };
-use conduit_protocol::{ChatPromptAnswerItem, ChatPromptDto, ChatPromptKind};
+use conduit_protocol::{
+    ChatElicitationAction, ChatPromptAnswerItem, ChatPromptDto, ChatPromptKind,
+};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -37,6 +43,7 @@ use gpui_kit::{
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::chat::ChatStore;
 use crate::views::approvals::{ApprovalsView, tool_question};
+use crate::views::chat::elicitation::{self, ElicitDraft};
 use crate::views::forms;
 
 /// One question's answer so far.
@@ -106,6 +113,10 @@ pub struct PromptCard {
     last: Option<ChatPromptDto>,
     /// The prompt and question whose own words the Other field holds.
     other_for: Option<(String, usize)>,
+    /// What an MCP server's form holds so far.
+    elicit: Option<ElicitDraft>,
+    /// Marks the form's text fields the user types in.
+    _elicit_inputs: Vec<Subscription>,
     _store: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
@@ -150,6 +161,8 @@ impl PromptCard {
             other,
             last: None,
             other_for: None,
+            elicit: None,
+            _elicit_inputs: Vec::new(),
             _store: None,
             _subscriptions: subscriptions,
         }
@@ -200,7 +213,75 @@ impl PromptCard {
         self.index = 0;
         self.answers.clear();
         self.other_for = None;
-        let _ = (window, cx);
+        self.elicit = prompt
+            .elicitation
+            .as_ref()
+            .filter(|_| prompt.kind == ChatPromptKind::Elicitation)
+            .map(|form| ElicitDraft::new(&prompt.id, form, window, cx));
+        self._elicit_inputs = self
+            .elicit
+            .iter()
+            .flat_map(|d| d.inputs.iter())
+            .map(|(name, state)| {
+                let name = name.clone();
+                cx.subscribe(state, move |this: &mut Self, _, e: &InputEvent, _| {
+                    if matches!(e, InputEvent::Change)
+                        && let Some(draft) = this.elicit.as_mut()
+                    {
+                        draft.touched.insert(name.clone());
+                    }
+                })
+            })
+            .collect();
+    }
+
+    /// Picks an option of the MCP form's field `field`.
+    pub fn pick_field(&mut self, field: &str, index: usize, cx: &mut Context<Self>) {
+        let Some(prompt) = self.drawn(cx) else {
+            return;
+        };
+        if let (Some(form), Some(draft)) = (&prompt.elicitation, self.elicit.as_mut())
+            && draft.prompt_id == prompt.id
+        {
+            draft.pick(form, field, index);
+            cx.notify();
+        }
+    }
+
+    /// Answers the MCP server's request on screen.
+    fn elicit(&mut self, action: ChatElicitationAction, cx: &mut Context<Self>) -> bool {
+        let Some(prompt) = self.drawn(cx) else {
+            return false;
+        };
+        if self.busy(cx) {
+            return true;
+        }
+        let (Some(store), Some(form)) = (self.store.clone(), prompt.elicitation.as_ref()) else {
+            return false;
+        };
+        let values = match (&action, &form.url) {
+            (ChatElicitationAction::Accept, Some(url)) => {
+                cx.open_url(url);
+                vec![]
+            }
+            (ChatElicitationAction::Accept, None) => {
+                if !form.supported {
+                    return true;
+                }
+                match self.elicit.as_ref().filter(|d| d.prompt_id == prompt.id) {
+                    Some(draft) => draft.values(form, cx),
+                    None => return true,
+                }
+            }
+            _ => vec![],
+        };
+        store.update(cx, |s, cx| s.elicit_prompt(action, values, cx));
+        true
+    }
+
+    /// Decline: the MCP server's request is refused.
+    pub fn decline(&mut self, cx: &mut Context<Self>) -> bool {
+        self.elicit(ChatElicitationAction::Decline, cx)
     }
 
     /// The Other field shows the question on screen's own words.
@@ -274,6 +355,9 @@ impl PromptCard {
             ChatPromptKind::ToolApproval | ChatPromptKind::Confirmation => {
                 store.update(cx, |s, cx| s.decide_prompt(true, cx));
             }
+            ChatPromptKind::Elicitation => {
+                return self.elicit(ChatElicitationAction::Accept, cx);
+            }
             ChatPromptKind::Unknown => return false,
         }
         true
@@ -281,8 +365,11 @@ impl PromptCard {
 
     /// ⌥⌘⌫: Cancel or Deny. Whether the card acted.
     pub fn secondary(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.drawn(cx).is_none() {
+        let Some(prompt) = self.drawn(cx) else {
             return false;
+        };
+        if prompt.kind == ChatPromptKind::Elicitation {
+            return self.elicit(ChatElicitationAction::Cancel, cx);
         }
         if self.busy(cx) {
             return true;
@@ -297,6 +384,7 @@ impl PromptCard {
         &mut self,
         prompt: &ChatPromptDto,
         l10n: &L10n,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> ApprovalCard {
         let id = prompt.id.clone();
@@ -326,6 +414,62 @@ impl PromptCard {
                 }))
         };
         let source = l10n.desktop_prompt_question();
+        if prompt.kind == ChatPromptKind::Elicitation
+            && let Some(form) = &prompt.elicitation
+        {
+            let mut actions = vec![
+                secondary(l10n.cancel()),
+                ApprovalAction::new(
+                    SharedString::from(format!("prompt-decline-{id}")),
+                    l10n.desktop_elicitation_decline(),
+                )
+                .disabled(busy)
+                .on_click(act(|s, _, cx| {
+                    s.decline(cx);
+                })),
+            ];
+            if form.url.is_some() {
+                actions.push(primary(l10n.desktop_preview_open_in_browser()));
+            } else if form.supported {
+                actions.push(primary(l10n.open_web_ui_prompt_submit()));
+            }
+            let on_pick: elicitation::OnPick = {
+                let this = this.clone();
+                Rc::new(
+                    move |field: String, index: usize, _: &mut Window, cx: &mut App| {
+                        let _ = this.update(cx, |s, cx| s.pick_field(&field, index, cx));
+                    },
+                )
+            };
+            let body = match self.elicit.as_ref().filter(|d| d.prompt_id == prompt.id) {
+                Some(draft) => elicitation::body(
+                    &id,
+                    &prompt.message,
+                    form,
+                    draft,
+                    !busy,
+                    on_pick,
+                    l10n,
+                    window,
+                    cx,
+                ),
+                None => div().into_any_element(),
+            };
+            return ApprovalCard::new(
+                id.clone(),
+                if prompt.title.trim().is_empty() {
+                    source.clone()
+                } else {
+                    prompt.title.clone()
+                },
+                "",
+                source,
+                ApprovalKind::Message,
+            )
+            .tile(IconName::MessageSquare)
+            .body(body)
+            .actions(actions);
+        }
         match prompt.kind {
             ChatPromptKind::AskUser => {
                 let count = prompt.questions.len();
@@ -422,7 +566,9 @@ impl PromptCard {
                 secondary(l10n.hermes_approval_deny_action()),
                 primary(l10n.hermes_approval_approve_action()),
             ]),
-            ChatPromptKind::Confirmation | ChatPromptKind::Unknown => {
+            ChatPromptKind::Confirmation
+            | ChatPromptKind::Elicitation
+            | ChatPromptKind::Unknown => {
                 let mut actions = vec![secondary(l10n.cancel())];
                 if confirms(prompt.kind) {
                     actions.push(primary(l10n.confirm()));
@@ -475,7 +621,7 @@ impl Render for PromptCard {
                 && let Some(last) = self.last.clone()
             {
                 // Leaving: the last card, as it was, its buttons shielded.
-                let card = self.card(&last, &l10n, cx);
+                let card = self.card(&last, &l10n, window, cx);
                 let card = div()
                     .relative()
                     .w_full()
@@ -494,16 +640,23 @@ impl Render for PromptCard {
             self.load_other(&prompt, window, cx);
         }
         self.last = Some(prompt.clone());
-        let (busy, failed) = self
+        let (busy, failed, invalid) = self
             .store
             .as_ref()
-            .map(|s| (s.read(cx).prompt_busy, s.read(cx).prompt_failed))
+            .map(|s| {
+                let s = s.read(cx);
+                (s.prompt_busy, s.prompt_failed, s.prompt_invalid.clone())
+            })
             .unwrap_or_default();
-        let mut card = self.card(&prompt, &l10n, cx);
+        let mut card = self.card(&prompt, &l10n, window, cx);
         if busy {
             card = card.note(l10n.desktop_answering());
         } else if failed {
             card = card.note(l10n.desktop_approval_failed());
+        } else if let (Some(field), Some(form)) = (invalid, &prompt.elicitation) {
+            card = card.alert(
+                l10n.desktop_elicitation_invalid_value(&elicitation::field_title(form, &field)),
+            );
         }
         let card: AnyElement = div()
             .id("chat-prompt")
@@ -550,6 +703,7 @@ mod tests {
             message: String::new(),
             questions: vec![question("when", true), question("crew", false)],
             expires_at_ms: None,
+            elicitation: None,
         }
     }
 
@@ -690,6 +844,79 @@ mod tests {
             daemon.calls::<conduit_protocol::methods::ChatPromptsDecide>()[0]["promptId"],
             "p2"
         );
+    }
+
+    /// An MCP server's form: Submit sends what it holds (its defaults
+    /// included); a value the daemon refuses is named on the card and the
+    /// request stays; Decline and Cancel send no values.
+    #[gpui_kit::test]
+    fn an_mcp_form_sends_its_values_and_names_a_refused_one(cx: &mut gpui_kit::TestAppContext) {
+        use std::rc::Rc;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        use gpui_kit::AppContext as _;
+
+        use crate::stores::chat::{ChatStore, Subscribe};
+        use crate::stores::rpc::fake::FakeDaemon;
+
+        cx.update(crate::views::test_globals);
+        let daemon = FakeDaemon::new();
+        daemon.on::<conduit_protocol::methods::ChatPromptsGet>(|_| {
+            Ok(serde_json::json!({"chatId": "c1", "prompt": {
+                "id": "p1", "chatId": "c1", "kind": "elicitation",
+                "title": "Harbour Desk", "message": "Which berth?",
+                "elicitation": {"fields": [
+                    {"name": "berth", "title": "Berth", "kind": "choice",
+                     "options": ["North", "South"], "defaultChoices": [1]},
+                    {"name": "crew", "title": "Crew", "kind": "number", "defaultText": "40"},
+                ]},
+            }}))
+        });
+        let refuse = Arc::new(AtomicBool::new(true));
+        let r = refuse.clone();
+        daemon.on::<conduit_protocol::methods::ChatPromptsElicit>(move |_| {
+            Ok(if r.load(Ordering::SeqCst) {
+                serde_json::json!({"accepted": false, "invalidField": "crew"})
+            } else {
+                serde_json::json!({"accepted": true})
+            })
+        });
+        let subscribe: Subscribe = Rc::new(|_, _| {});
+        let rpc = daemon.rpc();
+        let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+        cx.run_until_parked();
+        let s = store.clone();
+        let (card, vcx) = cx.add_window_view(move |window, cx| {
+            let mut card = PromptCard::new(window, cx);
+            card.set_store(Some(s), cx);
+            card
+        });
+        vcx.run_until_parked();
+        card.update(vcx, |c, cx| assert!(c.primary(cx)));
+        vcx.run_until_parked();
+        store.read_with(vcx, |s, _| {
+            assert_eq!(s.prompt_invalid.as_deref(), Some("crew"));
+            assert!(!s.prompt_busy);
+        });
+        refuse.store(false, Ordering::SeqCst);
+        card.update(vcx, |c, cx| {
+            c.pick_field("berth", 0, cx);
+            assert!(c.decline(cx));
+        });
+        vcx.run_until_parked();
+        let calls = daemon.calls::<conduit_protocol::methods::ChatPromptsElicit>();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0]["action"], "accept");
+        assert_eq!(
+            calls[0]["values"],
+            serde_json::json!([
+                {"name": "berth", "choices": [1]},
+                {"name": "crew", "text": "40"},
+            ])
+        );
+        assert_eq!(calls[1]["action"], "decline");
+        assert_eq!(calls[1]["values"], serde_json::json!([]));
     }
 
     /// Two questions of one prompt worded alike: Next and Back are each

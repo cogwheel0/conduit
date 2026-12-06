@@ -49,6 +49,27 @@ pub fn chat_text_live(
     key: SharedString,
     streaming: bool,
 ) -> TextView {
+    chat_text_in(state, key, None, streaming)
+}
+
+/// [`chat_text_live`] for one stretch of an answer's text, whose Python
+/// blocks can be run when `part` says which chat store and which stretch
+/// (none while the text still grows).
+pub fn chat_answer_text(
+    state: &Entity<TextViewState>,
+    key: SharedString,
+    part: Option<super::code_runs::RunPart>,
+    streaming: bool,
+) -> TextView {
+    chat_text_in(state, key, part, streaming)
+}
+
+fn chat_text_in(
+    state: &Entity<TextViewState>,
+    key: SharedString,
+    part: Option<super::code_runs::RunPart>,
+    streaming: bool,
+) -> TextView {
     let link_key = key.clone();
     TextView::new(state)
         .motion(stream_motion())
@@ -56,6 +77,7 @@ pub fn chat_text_live(
         .plugin(BlockMath)
         .plugin(super::diagrams::ChatCodePlugin {
             key: key.clone(),
+            part,
             streaming,
         })
         .plugin(super::remote_image::MediaBlockPlugin)
@@ -79,7 +101,8 @@ pub fn stream_motion() -> TextViewMotion {
         .with_stream_fade_stagger(std::time::Duration::from_millis(24))
 }
 
-/// The source numbers a `conduit-cite:` target names: `1`, `1,2`.
+/// The sources a `conduit-cite:` target names, by their 1-based place in
+/// the answer's sources: `1`, `1,2`.
 pub fn cite_numbers(target: &str) -> Vec<usize> {
     target
         .split([',', ' '])
@@ -92,6 +115,9 @@ pub fn cite_numbers(target: &str) -> Vec<usize> {
 pub fn open_link(key: &str, url: &str, position: Point<Pixels>, window: &mut Window, cx: &mut App) {
     if let Some(target) = url.strip_prefix(CITE_SCHEME) {
         show_citation(key, cite_numbers(target), position, window, cx);
+    } else if crate::views::shared_link::is_shared_chat_link(url) {
+        // A shared chat's link opens here when it is on the user's server.
+        crate::views::shared_link::open(url.to_string(), true, cx);
     } else {
         open_web_link(url, cx);
     }

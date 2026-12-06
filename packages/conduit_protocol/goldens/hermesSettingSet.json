@@ -1,0 +1,12 @@
+{
+  "key": "approvals.mode",
+  "value": {
+    "text": "off",
+    "unreadable": false
+  },
+  "seen": {
+    "text": "smart",
+    "unreadable": false
+  },
+  "connection": "0a1b2c3d:2"
+}

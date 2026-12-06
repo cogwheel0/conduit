@@ -123,6 +123,13 @@ pub fn find_fills(t: &ConduitTheme) -> (Hsla, Hsla) {
 }
 
 impl Transcript {
+    /// Row `key` is measured again at the next layout.
+    fn remeasure_row(&mut self, key: &str) {
+        if let Some(ix) = self.keys.iter().position(|k| k == key) {
+            self.list.remeasure_items(ix..ix + 1);
+        }
+    }
+
     /// Opens find with `query`, searching at once, or closes it (`None`),
     /// clearing every highlight.
     pub fn set_find(&mut self, query: Option<String>, cx: &mut Context<Self>) {
@@ -133,8 +140,10 @@ impl Transcript {
                         state.update(cx, |s, cx| s.clear_range_highlights(cx));
                     }
                     for row in &finder.painted_rows {
-                        if let Some(RowView::User(view)) = self.rows.get(row) {
-                            view.update(cx, |r, cx| r.set_find_highlights(vec![], cx));
+                        if let Some(RowView::User(view)) = self.rows.get(row)
+                            && view.update(cx, |r, cx| r.set_find_highlights(vec![], cx))
+                        {
+                            self.remeasure_row(row);
                         }
                     }
                 }
@@ -359,18 +368,27 @@ impl Transcript {
         }
         finder.painted = painted;
         let mut painted_rows = HashSet::new();
+        // A question drawn another way (Markdown or plain text) may change
+        // height: measured again before a match is revealed in it.
+        let mut redrawn = vec![];
         for (row, ranges) in questions {
             if let Some(RowView::User(view)) = self.rows.get(&row) {
-                view.update(cx, |r, cx| r.set_find_highlights(ranges, cx));
+                if view.update(cx, |r, cx| r.set_find_highlights(ranges, cx)) {
+                    redrawn.push(row.clone());
+                }
                 painted_rows.insert(row);
             }
         }
         for row in &finder.painted_rows {
             if !painted_rows.contains(row)
                 && let Some(RowView::User(view)) = self.rows.get(row)
+                && view.update(cx, |r, cx| r.set_find_highlights(vec![], cx))
             {
-                view.update(cx, |r, cx| r.set_find_highlights(vec![], cx));
+                redrawn.push(row.clone());
             }
+        }
+        for row in &redrawn {
+            self.remeasure_row(row);
         }
         finder.painted_rows = painted_rows;
         self.find = Some(finder);
@@ -438,6 +456,8 @@ mod tests {
 
     fn message(id: &str, role: &str, content: &str) -> ChatMessageDto {
         ChatMessageDto {
+            context_summary: None,
+            artifacts: vec![],
             sibling_ids: vec![],
             parent_id: None,
             slot: None,
@@ -469,6 +489,7 @@ mod tests {
             },
             queued: None,
             held: false,
+            server_rows: vec![],
         }
     }
 
@@ -493,6 +514,7 @@ mod tests {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::ChatsGet>(ChatResult {
             chat: Some(ChatDetail {
+                shared_link: None,
                 hermes: None,
                 abilities: Default::default(),
                 temporary: false,
@@ -500,6 +522,9 @@ mod tests {
                 read_only: false,
                 summary: ChatSummary {
                     unread: false,
+                    on_device: false,
+                    answering: false,
+                    awaiting_approval: false,
                     read_only: false,
                     id: "c1".into(),
                     title: "A chat".into(),
@@ -686,6 +711,7 @@ mod tests {
             store.update(cx, |s, cx| {
                 s.on_event(
                     &Event::TurnBlocks(TurnBlocks {
+                        artifacts: vec![],
                         chat_id: "c1".into(),
                         message_id: "a1".into(),
                         blocks: vec![MessageBlockDto {

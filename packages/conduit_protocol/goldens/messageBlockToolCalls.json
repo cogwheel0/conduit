@@ -11,7 +11,8 @@
       "status": "completed",
       "isError": false,
       "files": "[]",
-      "shownEmbeds": []
+      "shownEmbeds": [],
+      "nameIsTitle": false
     },
     {
       "id": "call_a2",
@@ -22,7 +23,8 @@
       "pending": true,
       "status": "pending",
       "isError": false,
-      "shownEmbeds": []
+      "shownEmbeds": [],
+      "nameIsTitle": false
     }
   ]
 }

@@ -1,0 +1,21 @@
+{
+  "chatId": "chat-7c1f0b2a",
+  "promptId": "live:44",
+  "action": "accept",
+  "values": [
+    {
+      "name": "berth",
+      "choices": [
+        0
+      ]
+    },
+    {
+      "name": "crew",
+      "text": "6"
+    },
+    {
+      "name": "ready",
+      "boolean": true
+    }
+  ]
+}

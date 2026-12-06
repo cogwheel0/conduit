@@ -35,6 +35,7 @@ import 'platform/flutter_post_frame_scheduler.dart';
 import 'platform/ios_display_boost.dart';
 import 'platform/mobile_background_execution.dart';
 import 'platform/mobile_push_platform.dart';
+import 'platform/native_screens.dart';
 
 import 'package:conduit_core/services/share_staging_cleanup.dart'
     show shareStagingDirectoryName;
@@ -121,6 +122,8 @@ import 'features/notifications/services/local_notification_service.dart';
 import 'features/notifications/providers/notification_socket_listener.dart'
     show notificationRouterProvider;
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
+    show kNativeScreensBuilt, nativeScreensOfferedProvider;
 import 'shared/theme/theme_extensions.dart';
 import 'shared/theme/theme_providers.dart';
 import 'platform/frame_profiler.dart';
@@ -353,8 +356,18 @@ void main() {
       });
 
       // One WidgetsBindingObserver for the whole app; every engine that
-      // cares about foreground/background now shares it.
-      final appLifecycle = FlutterAppLifecycle();
+      // cares about foreground/background now shares it. Flutter's follows
+      // its view, which a native screen on iOS covers while the app stays in
+      // front: the app's lifecycle is kept in front under one.
+      final viewLifecycle = FlutterAppLifecycle();
+      final AppLifecyclePort appLifecycle;
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+        final coverable = CoverableAppLifecycle(viewLifecycle);
+        NativeScreens.instance.attach(coverable);
+        appLifecycle = coverable;
+      } else {
+        appLifecycle = viewLifecycle;
+      }
 
       final providerContainer = ProviderContainer(
         overrides: [
@@ -364,6 +377,10 @@ void main() {
             const FlutterDatabaseOpener(),
           ),
           appLifecycleProvider.overrideWithValue(appLifecycle),
+          nativeScreensOfferedProvider.overrideWith(
+            (ref) => NativeScreens.instance.offered(),
+          ),
+          viewLifecycleProvider.overrideWithValue(viewLifecycle),
           workerPortProvider.overrideWithValue(const FlutterWorkerPort()),
           connectivityPortProvider.overrideWithValue(FlutterConnectivityPort()),
           cookieJarProvider.overrideWithValue(const FlutterCookieJar()),
@@ -603,9 +620,9 @@ void main() {
       // install its method-channel handler before frame-scheduled startup work.
       providerContainer.read(carPlayCoordinatorProvider);
 
-      // Off by default; a const guard, so a build without the define carries
-      // none of the protocol host.
-      if (kProtocolHost) startProtocolChannelHost(providerContainer);
+      // Off by default; a const guard, so a build without native screens
+      // carries none of the protocol host.
+      if (kNativeScreensBuilt) startProtocolChannelHost(providerContainer);
 
       installConduitErrorWidgetBuilder();
 

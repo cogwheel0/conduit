@@ -11,6 +11,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         openWebUiChatSettingsAccessProvider,
         openWebUiChatSettingsMenuEntryFor,
         recordChatSettingsReasoningPick,
+        rememberSavedOpenWebUiParamsEdit,
+        rememberSavedOpenWebUiUserSettings,
         saveOpenWebUiChatSettings;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -50,12 +52,14 @@ final class ChatSettingsService {
   final ChatScopeLookup? _scopeOf;
 
   Future<ChatSettingsState> get(ChatSettingsQuery query) async {
+    if (query.accountDefaults) return _defaults(const []);
     final open = await _open(query.chatId, query.modelId, query.draft);
     return _state(open, open.form());
   }
 
   /// The form with [edit] applied, its errors marked. Writes nothing.
   Future<ChatSettingsState> check(ChatSettingsEdit edit) async {
+    if (edit.accountDefaults) return _defaults(edit.fields);
     final open = await _open(edit.chatId, edit.modelId, edit.draft);
     final form = open.form();
     _apply(form, edit.fields);
@@ -65,6 +69,7 @@ final class ChatSettingsService {
   /// Saves [edit]: only what changed is written, as the core's patch. A
   /// form with errors writes nothing and answers with them marked.
   Future<ChatSettingsState> save(ChatSettingsEdit edit) async {
+    if (edit.accountDefaults) return _defaults(edit.fields, save: true);
     final open = await _open(edit.chatId, edit.modelId, edit.draft);
     final form = open.form();
     _apply(form, edit.fields);
@@ -95,6 +100,144 @@ final class ChatSettingsService {
     );
     final fresh = open.withSaved(saved);
     return _state(fresh, fresh.form(), saved: true);
+  }
+
+  /// The account's default parameters for every chat (`ui.params`), in the
+  /// same form: no system prompt (Settings › Personalization keeps the
+  /// account's), and a field is the default (absent) or a value of its own.
+  /// With [save], what changed is written; the model controls and any key
+  /// the form does not offer stay as stored.
+  Future<ChatSettingsState> _defaults(
+    List<ChatSettingFieldEdit> edits, {
+    bool save = false,
+  }) async {
+    final api =
+        _container.read(apiServiceProvider) ??
+        (throw const RpcError(
+          code: ConduitErrorCodes.unauthenticated,
+          debugMessage: 'no Open WebUI account is in use',
+        ));
+    final session = _container.read(openWebUiAuthSessionEpochProvider);
+    void sameAccount() {
+      if (!identical(api, _container.read(apiServiceProvider)) ||
+          !identical(
+            session,
+            _container.read(openWebUiAuthSessionEpochProvider),
+          )) {
+        throw const RpcError(
+          code: ConduitErrorCodes.sessionExpired,
+          debugMessage: 'the account changed',
+        );
+      }
+    }
+
+    OpenWebUiChatSettingsAccess access;
+    try {
+      access = await readSettled(
+        _container,
+        openWebUiChatSettingsAccessProvider.future,
+      );
+    } on Object {
+      access = OpenWebUiChatSettingsAccess.denied;
+    }
+    final current = await api.getUserSettings();
+    final stored = Map<String, dynamic>.of(
+      openWebUiGlobalParamsFromSettings(current) ?? const <String, dynamic>{},
+    )..remove(kChatParamSystem);
+    sameAccount();
+    ChatSettingsForm formFor(Map<String, dynamic> saved) =>
+        ChatSettingsForm(saved: saved);
+    var saved = stored;
+    var form = formFor(saved);
+    // A default is a value or nothing: "the model's default" is nothing.
+    _apply(form, <ChatSettingFieldEdit>[
+      for (final e in edits)
+        if (e.key != kChatParamSystem)
+          e.mode == ChatSettingMode.modelDefault
+              ? e.copyWith(mode: ChatSettingMode.inherit)
+              : e,
+    ]);
+    var wrote = false;
+    if (save && !form.hasErrors) {
+      final patch = form.toPatch();
+      if (!patch.isEmpty) {
+        if (!access.canEditParameters) {
+          throw _failure(OpenWebUiChatSettingsFailure.permissionDenied);
+        }
+        final set = <String, dynamic>{
+          for (final MapEntry(:key, :value) in patch.set.entries) key: ?value,
+        };
+        final remove = <String>[
+          ...patch.remove,
+          for (final MapEntry(:key, :value) in patch.set.entries)
+            if (value == null) key,
+        ];
+        final document = await api.updateUserDefaultParams(
+          set: set,
+          remove: remove,
+        );
+        sameAccount();
+        if (document == null) {
+          // Saved but not read back: this edit over what was shown, and over
+          // the copy turns admitted offline carry.
+          saved = <String, dynamic>{...saved, ...set};
+          for (final key in remove) {
+            saved.remove(key);
+          }
+          rememberSavedOpenWebUiParamsEdit(
+            _container,
+            api,
+            from: current,
+            set: set,
+            remove: remove,
+          );
+        } else {
+          // Turns admitted offline carry the account's last-seen defaults:
+          // these, from now on.
+          rememberSavedOpenWebUiUserSettings(_container, api, document);
+          saved = Map<String, dynamic>.of(
+            openWebUiGlobalParamsFromSettings(document) ??
+                const <String, dynamic>{},
+          )..remove(kChatParamSystem);
+        }
+      }
+      form = formFor(saved);
+      wrote = true;
+    }
+    final keys = form.parameterKeys;
+    return ChatSettingsState(
+      entry: access.canEditParameters
+          ? ChatSettingsEntry.editor
+          : ChatSettingsEntry.applied,
+      advanced: true,
+      canEditSystemPrompt: false,
+      canEditParameters: access.canEditParameters,
+      systemPrompt: const ChatSettingField(
+        key: kChatParamSystem,
+        kind: ChatSettingKind.text,
+      ),
+      parameters: <ChatSettingField>[
+        for (final key in keys) _paramField(form, key),
+      ],
+      otherKept: saved.keys.any(
+        (key) => !keys.contains(key) && chatParamSpecFor(key) == null,
+      ),
+      applied: <ChatSettingApplied>[
+        for (final entry in saved.entries)
+          if (chatParamSpecFor(entry.key) case final spec?)
+            ChatSettingApplied(
+              key: entry.key,
+              value: entry.value == null
+                  ? null
+                  : chatParamToText(spec, entry.value),
+            ),
+      ],
+      params: saved,
+      dirty: form.isDirty,
+      hasErrors: form.hasErrors,
+      saved: wrote,
+      accountDefaults: true,
+    );
   }
 
   /// `chats.setSystemPrompt`: the chat's own prompt (`params.system`), or
@@ -376,6 +519,15 @@ final class ChatSettingsService {
         text: mode == ChatSettingMode.custom ? form.textOf(key) : '',
       );
     }
+    return _paramField(form, key);
+  }
+
+  static ChatSettingField _paramField(ChatSettingsForm form, String key) {
+    final mode = switch (form.modeOf(key)) {
+      ChatParamMode.inherit => ChatSettingMode.inherit,
+      ChatParamMode.modelDefault => ChatSettingMode.modelDefault,
+      ChatParamMode.custom => ChatSettingMode.custom,
+    };
     final spec = chatParamSpecFor(key)!;
     final reasoning = key == kChatParamReasoningEffort;
     return ChatSettingField(

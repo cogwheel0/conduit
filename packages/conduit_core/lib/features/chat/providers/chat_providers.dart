@@ -57,12 +57,14 @@ import 'package:conduit_core/database/account_storage_isolation.dart';
 // moving it to the core without this turns every one of those into an error.
 export 'package:conduit_core/database/account_storage_isolation.dart'
     show conversationUsesOpenWebUiStorage;
-import 'package:collection/collection.dart' show DeepCollectionEquality;
+import 'package:collection/collection.dart'
+    show DeepCollectionEquality, ListEquality;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_manager.dart';
 
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_answering_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart'
     show kLibreChatRootParentId;
@@ -85,11 +87,14 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 
 import 'package:conduit_core/database/local_conversation_loader.dart';
 
+import 'package:conduit_core/database/mappers/answer_edit.dart'
+    show editableAnswerText;
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 
 import 'package:conduit_core/providers/host_ports.dart';
 
+import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 
@@ -102,7 +107,7 @@ import 'package:conduit_core/sync/outbox_drainer.dart'
 import 'package:conduit_core/sync/pull_sync.dart' show parseChatRowsWorker;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/sync/sync_api_client.dart'
-    show SyncTerminalException;
+    show StaleParentRefusal, SyncTerminalException;
 
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart'
     show chatSessionScopedQueuedCompletionOverrides;
@@ -135,6 +140,7 @@ import 'package:conduit_core/services/performance_profiler.dart';
 import 'package:conduit_core/services/conversation_parsing.dart';
 
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/utils/conversation_citations.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/utils/json_normalization.dart';
@@ -153,6 +159,7 @@ import 'package:conduit_core/features/chat/utils/follow_ups_socket_event.dart';
 import 'package:conduit_core/features/chat/utils/chat_share_url.dart';
 
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
@@ -169,11 +176,15 @@ import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
+    show chatHermesBotPresentation;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
+import 'package:conduit_core/features/hermes/services/hermes_stored_prompt.dart'
+    show kHermesStoredPromptMeta;
 import 'package:conduit_core/features/hermes/services/hermes_queued_answer.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -235,6 +246,7 @@ part 'chat_capability_providers.dart';
 part 'chat_comparison_controller.dart';
 part 'chat_composer_providers.dart';
 part 'chat_context_readers.dart';
+part 'chat_continue_response.dart';
 part 'chat_conversation_mutations.dart';
 part 'chat_data_controls_controller.dart';
 part 'chat_direct_routing.dart';
@@ -259,6 +271,7 @@ part 'chat_regeneration.dart';
 part 'chat_send_message.dart';
 part 'chat_send_placeholder.dart';
 part 'chat_session_scope.dart';
+part 'chat_shared_links.dart';
 part 'chat_session_lifecycle.dart';
 part 'chat_terminal_agents.dart';
 part 'chat_streaming_content.dart';

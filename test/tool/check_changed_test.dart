@@ -83,6 +83,7 @@ void main() {
       'Package boundaries',
       'Analyze conduit_theme',
       'Analyze app',
+      'Theme Swift tokens',
     ]);
 
     // One lockfile resolves the whole workspace.
@@ -162,12 +163,20 @@ void main() {
 
   test('a translation change runs the ARB checks and the analyzer', () {
     final plan = _plan(['lib/l10n/app_de.arb']);
-    check(_names(plan))
-        .deepEquals(['ARB descriptions', 'ARB locales', 'Analyze app']);
+    check(_names(plan)).deepEquals([
+      'ARB descriptions',
+      'ARB locales',
+      'iOS strings',
+      'Analyze app',
+    ]);
     // The desktop app builds its strings from the same files.
     check(
       plan.leftToCi,
     ).contains('Desktop workflow (cargo tests, builds and the generated code)');
+
+    // The desktop's own strings are not the iPhone's.
+    check(_names(_plan(['lib/l10n/desktop/desktop_de.arb'])))
+        .not((it) => it.contains('iOS strings'));
   });
 
   test('changes outside Dart run only their own checks', () {
@@ -191,8 +200,36 @@ void main() {
     check(_names(swift)).deepEquals(['Protocol Swift types']);
     check(swift.leftToCi).deepEquals([
       'Protocol Swift (swift test)',
+      'Screens Swift (swift test)',
       'Desktop workflow (cargo tests, builds and the generated code)',
     ]);
+
+    final palette = _plan(['packages/conduit_theme/lib/src/registry.dart']);
+    check(_names(palette)).contains('Theme Swift tokens');
+    check(palette.leftToCi).contains('Theme Swift (swift test)');
+
+    final theme = _plan([
+      'ios/ConduitTheme/Sources/ConduitTheme/Generated.swift',
+    ]);
+    check(_names(theme)).deepEquals(['Theme Swift tokens']);
+    check(theme.steps.single.optional).isFalse();
+    check(
+      theme.leftToCi,
+    ).deepEquals(['Theme Swift (swift test)', 'Screens Swift (swift test)']);
+
+    final strings = _plan(['ios/ConduitStrings/keys.txt']);
+    check(_names(strings)).deepEquals(['iOS strings']);
+    check(strings.leftToCi).deepEquals([
+      'iOS strings Swift (swift test)',
+      'Screens Swift (swift test)',
+    ]);
+
+    // A screen's own code needs only its package's tests.
+    final screens = _plan([
+      'ios/ConduitScreens/Sources/ConduitScreens/ArchivedChatsModel.swift',
+    ]);
+    check(screens.steps).isEmpty();
+    check(screens.leftToCi).deepEquals(['Screens Swift (swift test)']);
 
     final docs = _plan(['README.md', 'docs/BUILDING.md']);
     check(docs.steps).isEmpty();

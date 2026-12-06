@@ -66,11 +66,14 @@ final class DtoField {
 }
 
 final class Dto {
-  Dto(this.name, this.docs, this.fields);
+  Dto(this.name, this.docs, this.fields, {this.redacted = false});
 
   final String name;
   final List<String> docs;
   final List<DtoField> fields;
+
+  /// Marked `@redactedOutsideDart`: the Rust and Swift types print no field.
+  final bool redacted;
 }
 
 final class EnumValue {
@@ -399,7 +402,12 @@ final class ProtocolSource {
         ),
       );
     }
-    final dto = Dto(name, _docs(node.documentationComment), fields);
+    final dto = Dto(
+      name,
+      _docs(node.documentationComment),
+      fields,
+      redacted: node.metadata.any((a) => a.name.name == 'redactedOutsideDart'),
+    );
     dtos.add(dto);
     declarations.add(dto);
   }

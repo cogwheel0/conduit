@@ -115,6 +115,20 @@ pub fn format(ms: i64, form: Form, locale: &str) -> String {
     formatted.unwrap_or_else(|| fallback(ms, form, locale))
 }
 
+/// `ms` as a moment that may be past or to come (a scheduled task's last
+/// or next run): the time alone when it falls today, else the day with
+/// the time, so a run tomorrow never reads as one today.
+pub fn moment(ms: i64, now: &DateTime<Local>, locale: &str) -> String {
+    let same_day = chrono::DateTime::from_timestamp_millis(ms)
+        .map(|t| t.with_timezone(&Local).date_naive() == now.date_naive())
+        .unwrap_or(false);
+    format(
+        ms,
+        if same_day { Form::Time } else { Form::DateTime },
+        locale,
+    )
+}
+
 /// The day a week starts on where `locale` (an app locale) is written, in
 /// the system's region as [`format_tag`] picks it (Sunday in the US and
 /// India, Saturday in Egypt). The Mac's pickers are NSDatePicker's, so it
@@ -448,6 +462,30 @@ mod icu_tests {
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_moment_on_another_day_says_the_day() {
+        // Fixed calendar days: a day with a clock change is not 24 hours,
+        // and a time read from the clock could fall in it.
+        let now = Local.with_ymd_and_hms(2026, 3, 10, 12, 0, 0).unwrap();
+        let today = Local
+            .with_ymd_and_hms(2026, 3, 10, 9, 30, 0)
+            .unwrap()
+            .timestamp_millis();
+        let tomorrow = Local
+            .with_ymd_and_hms(2026, 3, 11, 12, 0, 0)
+            .unwrap()
+            .timestamp_millis();
+        assert_eq!(moment(today, &now, "en"), format(today, Form::Time, "en"));
+        assert_eq!(
+            moment(tomorrow, &now, "en"),
+            format(tomorrow, Form::DateTime, "en")
+        );
+        assert_ne!(
+            moment(tomorrow, &now, "en"),
+            format(tomorrow, Form::Time, "en")
+        );
+    }
 
     #[test]
     fn forms_read_as_the_system_writes_them() {

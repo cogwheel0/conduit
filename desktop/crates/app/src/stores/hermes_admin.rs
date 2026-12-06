@@ -27,13 +27,15 @@ use conduit_daemon::RpcError;
 use conduit_protocol::{
     Event, HermesCatalog, HermesConnectionRef, HermesConnections, HermesJobNotice, HermesJobRef,
     HermesJobs, HermesMcpCatalogEntryDto, HermesMcpServers, HermesRef, HermesSessionDto,
-    HermesStatus, HermesToggle, HermesToolsetToggle, NoParams, NoticeLevel, events, methods,
+    HermesSettingSet, HermesSettingValueDto, HermesStatus, HermesToggle, HermesToolsetToggle,
+    NoParams, NoticeLevel, events, methods,
 };
 use gpui_kit::{App, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
+use crate::stores::hermes_agent_settings::AgentSettings;
 use crate::stores::navigation::{Area, AreaItem, NavigationEvent, NavigationStore, Selection};
 use crate::stores::rpc::Rpc;
 
@@ -54,6 +56,24 @@ pub struct Opened {
     active_id: Option<String>,
     /// The daemon's name for it, sent with the request.
     pub connection: Option<String>,
+    /// The gateway settings' epoch then: another profile of the same
+    /// connection moves it, and a gateway setting change asked before is
+    /// refused ([`HermesAdminStore::change_agent_setting`]).
+    agent_epoch: u64,
+}
+
+impl Opened {
+    /// The gateway settings' epoch it was taken under.
+    pub fn agent_epoch(&self) -> u64 {
+        self.agent_epoch
+    }
+
+    /// As taken now, but for a control drawn under `epoch`: a change from
+    /// it is refused once another profile is in use.
+    pub fn drawn_at(mut self, epoch: u64) -> Self {
+        self.agent_epoch = epoch;
+        self
+    }
 }
 
 /// Something read from the daemon: not yet, read, or refused.
@@ -113,6 +133,14 @@ pub struct HermesAdminStore {
     pub toolsets_busy: HashSet<String>,
     /// Reload Skills is in flight.
     pub skills_reloading: bool,
+    /// The gateway's own settings (Chat, Safety, Archiving), as
+    /// Settings › Hermes Agent shows them: read when shown.
+    pub agent: AgentSettings,
+    /// Moves on whenever [`Self::agent`] starts again (another connection,
+    /// another profile of the same one, a reset): an answer asked before is
+    /// dropped. Its own count, so another profile doesn't drop the answers
+    /// of the connection's other actions.
+    agent_epoch: u64,
     /// The Scheduled Agents pane is shown: the list is polled.
     watching_jobs: bool,
     poll: Option<Task<()>>,
@@ -282,6 +310,7 @@ impl HermesAdminStore {
         self.install_poll = None;
         self.toolsets_busy.clear();
         self.skills_reloading = false;
+        self.forget_agent();
         self.changed(cx);
     }
 
@@ -336,7 +365,15 @@ impl HermesAdminStore {
         Opened {
             active_id: self.connections.as_ref().and_then(|l| l.active_id.clone()),
             connection: self.connection(),
+            agent_epoch: self.agent_epoch,
         }
+    }
+
+    /// [`Self::still_in_use`], and the same profile of it: what acts on
+    /// the gateway's profile (an MCP server added or removed) is good only
+    /// for the profile it was asked under.
+    pub fn still_in_use_on_profile(&self, opened: &Opened) -> bool {
+        self.still_in_use(opened) && opened.agent_epoch == self.agent_epoch
     }
 
     /// Whether `opened` (the connection in use when a sheet opened) is
@@ -432,6 +469,9 @@ impl HermesAdminStore {
         if self.watching_jobs {
             self.refresh_jobs(cx);
         }
+        if self.agent.section.is_some() {
+            self.refresh_agent_settings(cx);
+        }
     }
 
     /// A connections-list read or action about to be asked.
@@ -502,6 +542,13 @@ impl HermesAdminStore {
             *owner = Some(now);
         }
         if reached_anew {
+            // Another profile is other settings: what was read, and any
+            // change out, belong to the way before.
+            let agent = self.agent.section.is_some();
+            self.forget_agent();
+            if agent {
+                self.refresh_agent_settings(cx);
+            }
             let (status, catalog, mcp) = (
                 self.status.is_some(),
                 self.catalog.is_some(),
@@ -542,7 +589,12 @@ impl HermesAdminStore {
             self.mcp_busy.clear();
             self.toolsets_busy.clear();
             self.skills_reloading = false;
+            let agent_shown = self.agent.section.is_some();
+            self.forget_agent();
             self.generation += 1;
+            if agent_shown {
+                self.refresh_agent_settings(cx);
+            }
             if mcp_shown {
                 self.refresh_mcp(cx);
             }
@@ -551,6 +603,122 @@ impl HermesAdminStore {
             }
         }
         self.changed(cx);
+    }
+
+    // ── The gateway's own settings ───────────────────────────────────
+
+    fn forget_agent(&mut self) {
+        self.agent = AgentSettings::default();
+        self.agent_epoch += 1;
+    }
+
+    /// Moves on whenever the gateway settings start again (another
+    /// connection, another profile, a reset).
+    pub fn agent_epoch(&self) -> u64 {
+        self.agent_epoch
+    }
+
+    /// What was typed for `key` can be sent, or went back: its problem goes.
+    pub fn clear_agent_typed(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.agent.clear_typed(key);
+        self.changed(cx);
+    }
+
+    fn agent_current(&self, asked: (u64, u64)) -> bool {
+        self.is_current(asked.0) && self.agent_epoch == asked.1
+    }
+
+    /// Reads the gateway's settings (Chat, Safety, Archiving). The answer
+    /// is taken only for the connection it was asked of, and only if no
+    /// newer read was taken ([`AgentSettings::answer_read`]).
+    pub fn refresh_agent_settings(&mut self, cx: &mut Context<Self>) {
+        let Some(rpc) = self.rpc() else { return };
+        let ticket = self.agent.ask_read();
+        let asked = (self.generation, self.agent_epoch);
+        let call = rpc.call::<methods::HermesGatewaySettingsGet>(&NoParams);
+        self.changed(cx);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                if !s.agent_current(asked) {
+                    return;
+                }
+                if let Err(e) = &result {
+                    log::info!("hermes.gatewaySettings.get: {e}");
+                }
+                if s.agent.answer_read(ticket, result) {
+                    s.changed(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Settings › Hermes Agent's Refresh: the status, and the gateway's
+    /// settings when shown (the one way to let them change again after a
+    /// change the gateway didn't keep, short of `hermes.changed`).
+    pub fn refresh_shown(&mut self, cx: &mut Context<Self>) {
+        self.refresh_status(cx);
+        if self.agent.section.is_some() {
+            self.refresh_agent_settings(cx);
+        }
+    }
+
+    /// A value typed in for `key` that can't be sent: said under it.
+    pub fn refuse_agent_typed(
+        &mut self,
+        key: &str,
+        notice: crate::stores::hermes_agent_settings::Notice,
+        cx: &mut Context<Self>,
+    ) {
+        self.agent.refuse_typed(key, notice);
+        self.changed(cx);
+    }
+
+    /// Changes one gateway setting to `value` where it showed `seen`, for
+    /// the connection `opened` names: nothing when another is in use now,
+    /// or the setting can't be changed. Its control waits while the call is
+    /// out, and only its own ending lets it go ([`AgentSettings::end_save`]).
+    pub fn change_agent_setting(
+        &mut self,
+        opened: &Opened,
+        key: &str,
+        value: HermesSettingValueDto,
+        seen: HermesSettingValueDto,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        // Asked under another connection, or another profile of this one.
+        if !self.still_in_use(opened) || opened.agent_epoch != self.agent_epoch {
+            return false;
+        }
+        let Some(rpc) = self.rpc() else { return false };
+        let Some(ticket) = self.agent.begin_save(key, value, seen) else {
+            return false;
+        };
+        let asked = (self.generation, self.agent_epoch);
+        let call = rpc.call::<methods::HermesGatewaySettingsSet>(&HermesSettingSet {
+            key: ticket.key.clone(),
+            value: ticket.value.clone(),
+            seen: ticket.seen.clone(),
+            connection: opened.connection.clone(),
+        });
+        self.changed(cx);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                if !s.agent_current(asked) {
+                    return;
+                }
+                if let Err(e) = &result {
+                    log::info!("hermes.gatewaySettings.set: {e}");
+                }
+                if s.agent.end_save(&ticket, result) {
+                    s.changed(cx);
+                }
+            });
+        })
+        .detach();
+        true
     }
 
     // ── Status, catalog ──────────────────────────────────────────────

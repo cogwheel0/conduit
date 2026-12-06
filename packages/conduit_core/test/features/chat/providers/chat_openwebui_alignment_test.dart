@@ -10,7 +10,6 @@ import 'package:conduit_core/features/direct_connections/direct_connections.dart
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
-import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
 import 'package:conduit_core/models/file_info.dart';
@@ -434,6 +433,34 @@ void main() {
       },
     );
 
+    // A prompt read from a session shows its words and its files as
+    // chips; the model was given what Hermes stored, the files' content
+    // included, and is given that again when the history is replayed.
+    test('a Hermes prompt read with files is replayed as it was stored', () {
+      const stored =
+          'Summarize this.\n@file:/home/owl/.hermes/attachments/tides.txt\n\n'
+          '--- Attached Context ---\n\n'
+          '📄 @file:/home/owl/.hermes/attachments/tides.txt (5 tokens)\n'
+          '```\nHigh tide at noon.\n```';
+      final read = hermesMessagesToChatMessages([
+        {'id': 1, 'role': 'user', 'content': stored},
+        {'id': 2, 'role': 'assistant', 'content': 'At noon.'},
+      ]);
+      check(read.first.content).equals('Summarize this.');
+
+      final history = buildHermesVisibleHistoryForTest([
+        ...read,
+        ChatMessage(
+          id: 'next-user',
+          role: 'user',
+          content: 'And tomorrow?',
+          timestamp: DateTime.utc(2026, 7, 14),
+        ),
+      ]);
+      check(jsonEncode(history.first['content'])).contains('High tide at noon.');
+      check(jsonEncode(history.last['content'])).contains('And tomorrow?');
+    });
+
     test('direct assistant history stays raw when switching to Hermes', () {
       const raw =
           '  literal <tag data="a&b"> & &lt;entity&gt; '
@@ -490,11 +517,11 @@ void main() {
 
     test('Hermes replay bounds aggregate images and keeps the newest', () {
       final images = <String>[
-        for (var index = 0; index < kHermesMaxInlineImages + 2; index++)
+        for (var index = 0; index < kHermesMaxReplayImages + 2; index++)
           'data:image/png;base64,${base64Encode(<int>[index])}',
       ];
       final messages = buildHermesVisibleHistoryForTest([
-        for (var index = 0; index < kHermesMaxInlineImages + 2; index++)
+        for (var index = 0; index < kHermesMaxReplayImages + 2; index++)
           ChatMessage(
             id: 'image-user-$index',
             role: 'user',
@@ -511,7 +538,7 @@ void main() {
           .map((part) => part['image_url'])
           .whereType<String>()
           .toList(growable: false);
-      check(imageUrls).length.equals(kHermesMaxInlineImages);
+      check(imageUrls).length.equals(kHermesMaxReplayImages);
       check(imageUrls).deepEquals(images.sublist(2));
     });
 
@@ -628,7 +655,7 @@ void main() {
 
     test('Hermes replay keeps at most four trusted local documents', () {
       final descriptors = <Map<String, dynamic>>[
-        for (var index = 0; index < kHermesMaxLocalDocuments + 2; index++)
+        for (var index = 0; index < kHermesMaxReplayDocuments + 2; index++)
           <String, dynamic>{
             'id': 'hdoc_${index.toRadixString(16).padLeft(24, '0')}',
             'name': 'document-$index.txt',
@@ -653,12 +680,12 @@ void main() {
       ]);
       final content = messages.single['content'].toString();
 
-      for (var index = 0; index < kHermesMaxLocalDocuments; index++) {
+      for (var index = 0; index < kHermesMaxReplayDocuments; index++) {
         check(content).contains('trusted-document-$index');
       }
       for (
-        var index = kHermesMaxLocalDocuments;
-        index < kHermesMaxLocalDocuments + 2;
+        var index = kHermesMaxReplayDocuments;
+        index < kHermesMaxReplayDocuments + 2;
         index++
       ) {
         check(content)

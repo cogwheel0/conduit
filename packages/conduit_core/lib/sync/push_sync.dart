@@ -17,7 +17,7 @@ import 'package:conduit_core/models/chat_comparison.dart'
 import 'package:conduit_core/models/openwebui_chat_prompt.dart'
     show openWebUiChatStopRejectsPrompt;
 import 'package:conduit_core/services/answer_copies.dart'
-    show storedAnswerHoldsMoreThan, storedAnswerShows;
+    show showsMoreTextThan, storedAnswerHoldsMoreThan, storedAnswerShows;
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -235,9 +235,12 @@ class PushSync {
       final capturedMessageIds = [for (final m in messages) m.id];
       // A held turn's empty answers never go back: Open WebUI answers a held
       // message only while nothing answers it. One whose delete landed may
-      // still be here, its settle unfinished.
+      // still be here, its settle unfinished. Nor does the answer of a turn
+      // that will ask to be held: the server would move its question below
+      // it. A pull keeps it while the turn is queued.
       final heldAnswers = {
         ...await _db.outboxDao.unsentMessageDeletes(chatId),
+        ...await _db.outboxDao.answersKeptForQueue(chatId),
         for (final m in messages)
           if (_isHeldAnswer(m)) m.id,
       };
@@ -252,7 +255,13 @@ class PushSync {
         for (final message in rows.messages)
           if (_isStoppedHere(message) || _isSettledHere(message)) message.id,
       };
-      rows = await _withSettledAnswers(client, chatId, rows, settled, stop);
+      rows = (await _withSettledAnswers(
+        client,
+        chatId,
+        rows,
+        settled,
+        stop,
+      )).withHistoryFromMessagesList();
 
       var resp = await client.updateChat(
         chatId,
@@ -920,7 +929,19 @@ class PushSync {
       ..._payloadWithout(local.payload, kStoppedHereMetadataKey),
       'done': true,
     };
-    if (!local.payload.containsKey('output')) payload.remove('output');
+    if (!local.payload.containsKey('output')) {
+      payload.remove('output');
+      // An output that shows less text is cleared by name: Open WebUI
+      // 0.13.5 keeps a stored field an update leaves out.
+      final stale = _outputOf(server);
+      if (stale != null &&
+          showsMoreTextThan(
+            local.content,
+            storedAnswerShows(server.content, stale),
+          )) {
+        payload['output'] = null;
+      }
+    }
     return _settledMarked(
       _rowWith(local, content: local.content, payload: payload),
     );

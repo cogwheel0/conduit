@@ -1281,7 +1281,7 @@
   "@deleteMessagesTitle": {
     "description": "Dialog title asking to confirm deletion of messages."
   },
-  "deleteMessagesMessage": "Delete {count} messages?",
+  "deleteMessagesMessage": "{count, plural, =1{Delete 1 message?} other{Delete {count} messages?}}",
   "@deleteMessagesMessage": {
     "description": "Confirmation prompt asking to delete a number of messages.",
     "placeholders": {
@@ -3531,6 +3531,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "folderMachineOnly": "Only {machine} can be used in this folder",
+  "@folderMachineOnly": {
+    "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "terminalConnectAction": "Connect",
   "@terminalConnectAction": {
     "description": "Button label used to connect to a terminal session."
@@ -3857,7 +3867,7 @@
   "@sharedChatCopied": {
     "description": "Snackbar shown after copying a shared chat URL."
   },
-  "shareSystemSheet": "Share...",
+  "shareSystemSheet": "Share…",
   "@shareSystemSheet": {
     "description": "Button label to open the platform share sheet."
   },
@@ -12175,5 +12185,29 @@
   "loadSvgPreview": "Load SVG preview",
   "@loadSvgPreview": {
     "description": "Button that loads the preview of an SVG code block."
+  },
+  "hermesFilesOnlyInHermesChats": "Hermes takes files only in its own chats.",
+  "@hermesFilesOnlyInHermesChats": {
+    "description": "Notice when files are attached (picker, camera, photos, paste, share, or a draft sent) for a Hermes model in a chat that is not a Hermes chat of its own, such as an Open WebUI chat: that chat is stored on its server with its files, so the files are refused. 'Hermes' is a product name; keep it."
+  },
+  "hermesFilesOnlyForHermesModels": "Files added for Hermes go only to Hermes. Choose a Hermes model, or remove them.",
+  "@hermesFilesOnlyForHermesModels": {
+    "description": "Notice when files that were added for a Hermes model are sent with another model (one chosen after the files were added, or a comparison): such files go only to Hermes, so the message is refused. 'Hermes' is a product name; keep it."
+  },
+  "labsTitle": "Labs",
+  "@labsTitle": {
+    "description": "Title of the Settings row and page for trying native versions of some screens, shown only in test builds on an iPhone. Short."
+  },
+  "labsArchivedChats": "Native Archived Chats",
+  "@labsArchivedChats": {
+    "description": "Switch on the Labs page in Settings that opens the archived chats as a native iPhone screen instead of expanding them in the sidebar. 'Native' means built with the iPhone's own controls."
+  },
+  "labsFooter": "Try native versions of some screens. They may change or go away. Hermes sessions keep their own Archived list.",
+  "@labsFooter": {
+    "description": "Footer under the Labs page's switches in Settings: what the page does, that its screens are not final, and that Hermes's archived sessions are not part of the native Archived screen. 'Hermes' is a product name; keep it. 'Archived' is the name of the list, as the sidebar labels it."
+  },
+  "archivedChatsEmpty": "No archived chats",
+  "@archivedChatsEmpty": {
+    "description": "Shown on the native Archived chats screen when no chat is archived, for example after the last one was unarchived."
   }
 }

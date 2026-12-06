@@ -142,6 +142,81 @@ mixin _ChatsRawApi on _ApiServiceBase {
     return map;
   }
 
+  /// POST `/api/v1/chats/{id}/clone` body `{}` -- the raw `ChatResponse` of
+  /// a copy of the whole chat ("Clone of …", every branch, in the same
+  /// folder), as Open WebUI's Clone makes it.
+  ///
+  /// Sent exactly once, with the [authSnapshot] the caller captured. Every HTTP
+  /// failure is rethrown for the caller to classify, as [forkChatRaw]'s are
+  /// (403 no `chat.import`, 401 not the account's chat).
+  Future<Map<String, dynamic>> cloneChatRaw(
+    String id, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    DebugLogger.log('clone-raw', scope: 'api/chat', data: {'id': id});
+    final response = await _dio.post(
+      '/api/v1/chats/$id/clone',
+      data: const <String, dynamic>{},
+      options: _withAuthSnapshot(
+        Options(responseType: ResponseType.bytes),
+        authSnapshot,
+      ),
+    );
+    final map = await _decodeChatEnvelopeResponse(
+      response.data,
+      'cloneChatRaw $id',
+    );
+    if (map['id'] is! String || (map['id'] as String).isEmpty) {
+      throw FormatException('cloneChatRaw $id: response without a chat id');
+    }
+    return map;
+  }
+
+  /// GET `/api/v1/chats/share/{shareId}` -- the raw shared chat a `/s/{id}`
+  /// link shows (Open WebUI's `ChatAccessResponse`): its snapshot, or the
+  /// live chat when its share continues it and the account may write there
+  /// (`write_access`). Failures are rethrown (401 for a share the account
+  /// may not read, or none).
+  Future<Map<String, dynamic>> getSharedChatRaw(
+    String shareId, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    final response = await _dio.get(
+      '/api/v1/chats/share/${Uri.encodeComponent(shareId)}',
+      options: _withAuthSnapshot(
+        Options(responseType: ResponseType.bytes),
+        authSnapshot,
+      ),
+    );
+    return _decodeChatEnvelopeResponse(response.data, 'getSharedChatRaw');
+  }
+
+  /// POST `/api/v1/chats/{shareId}/clone/shared` -- the raw `ChatResponse`
+  /// of a copy of a shared chat in the account's own chats ("Clone of …"),
+  /// as Open WebUI's Clone Chat makes it. Sent once; needs `chat.import`.
+  Future<Map<String, dynamic>> cloneSharedChatRaw(
+    String shareId, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    DebugLogger.log('clone-shared-raw', scope: 'api/chat');
+    final response = await _dio.post(
+      '/api/v1/chats/${Uri.encodeComponent(shareId)}/clone/shared',
+      data: const <String, dynamic>{},
+      options: _withAuthSnapshot(
+        Options(responseType: ResponseType.bytes),
+        authSnapshot,
+      ),
+    );
+    final map = await _decodeChatEnvelopeResponse(
+      response.data,
+      'cloneSharedChatRaw',
+    );
+    if (map['id'] is! String || (map['id'] as String).isEmpty) {
+      throw const FormatException('cloneSharedChatRaw: no chat id');
+    }
+    return map;
+  }
+
   /// Decodes a `ChatResponse` body, off the UI isolate when it is large. Throws
   /// [FormatException] unless the body is a JSON object.
   Future<Map<String, dynamic>> _decodeChatEnvelopeResponse(

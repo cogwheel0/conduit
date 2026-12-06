@@ -25,6 +25,7 @@ import 'direct_service.dart';
 import 'drafts_service.dart';
 import 'event_bus.dart';
 import 'files_service.dart';
+import 'hermes_files_service.dart';
 import 'folder_settings_service.dart';
 import 'handoff_service.dart';
 import 'hermes_admin_service.dart';
@@ -40,6 +41,7 @@ import 'memories_service.dart';
 import 'models_service.dart';
 import 'notes_service.dart';
 import 'notifications_service.dart';
+import 'admin_service.dart';
 import 'profile_service.dart';
 import 'prompts_service.dart';
 import 'queued_completions_service.dart';
@@ -50,6 +52,7 @@ import 'servers_service.dart';
 import 'settings_service.dart';
 import 'speech_service.dart';
 import 'system_service.dart';
+import 'time_zone_sync.dart';
 import 'temporary_chats.dart';
 import 'terminals_service.dart';
 import 'turns_service.dart';
@@ -168,6 +171,7 @@ final class ProtocolServices {
       queued: queuedCompletions,
     );
     _files = FilesService(container);
+    _hermesFiles = HermesFilesService(container);
     _uiRequests = UiRequestsService(events);
     // The core's own prompts, raised from any chat's turn, reach the windows
     // through the same broker.
@@ -180,6 +184,7 @@ final class ProtocolServices {
       uiRequests: uiRequests,
       hermes: hermes,
       files: files,
+      hermesFiles: hermesFiles,
       chatPrompts: chatPrompts,
       queued: queuedCompletions,
       scopeOverrides: ports.chatScopeOverrides,
@@ -198,6 +203,7 @@ final class ProtocolServices {
       hold: (chatId) => turns.holdScope(chatId),
       release: (chatId) => turns.releaseScope(chatId),
       uiRequests: uiRequests,
+      connection: hermes.connection,
     );
     turns.hermesCards = hermesCards;
     // A server's `chat:handoff` for a chat the user is in: one answering
@@ -243,7 +249,8 @@ final class ProtocolServices {
     _dictation = DictationService(container, voice: voice);
     _recordings = RecordingsService(drafts: drafts, dictation: dictation);
     _coreSettings = CoreSettingsService(container, events: events);
-    _profile = ProfileService(container, accounts: accounts);
+    _profile = ProfileService(container, accounts: accounts, auth: _auth);
+    _admin = AdminService(container);
     _memories = MemoriesService(container);
     _notifications = NotificationsService(
       container,
@@ -289,6 +296,7 @@ final class ProtocolServices {
       ports.window.apple.bind(events);
       // `{{USER_LOCATION}}`: the window asks the device's location services.
       ports.window.location.bind(events);
+      _timeZone = TimeZoneSync(container, system);
       _apple = AppleModelsService(container, bridge: ports.window.apple);
     }
     voice.speechOfChat = (chatId) async =>
@@ -334,6 +342,11 @@ final class ProtocolServices {
   ChatsService get chats => _chats!;
   FilesService? _files;
   FilesService get files => _files!;
+
+  /// A Hermes chat's files, held until their message goes to the gateway
+  /// (`POST /hermes-files`).
+  HermesFilesService? _hermesFiles;
+  HermesFilesService get hermesFiles => _hermesFiles!;
   UiRequestsService? _uiRequests;
   UiRequestsService get uiRequests => _uiRequests!;
   ChatPromptsService? _chatPrompts;
@@ -377,7 +390,10 @@ final class ProtocolServices {
   CoreSettingsService? _coreSettings;
   CoreSettingsService get coreSettings => _coreSettings!;
   ProfileService? _profile;
+  TimeZoneSync? _timeZone;
   ProfileService get profile => _profile!;
+  AdminService? _admin;
+  AdminService get admin => _admin!;
   MemoriesService? _memories;
   MemoriesService get memories => _memories!;
   NotificationsService? _notifications;
@@ -458,6 +474,7 @@ final class ProtocolServices {
     recordings: _recordings,
     coreSettings: _coreSettings,
     profile: _profile,
+    admin: _admin,
     memories: _memories,
     notifications: _notifications,
     webhooks: _webhooks,
@@ -545,6 +562,7 @@ final class ProtocolServices {
     _auth?.dispose();
     _notifications?.dispose();
     await _turns?.dispose();
+    await _hermesFiles?.dispose();
     _queuedCompletions?.dispose();
     _mcpApps?.dispose();
     _hermesCards?.dispose();
@@ -568,6 +586,7 @@ final class ProtocolServices {
     if (_attached) _ports.window.openUrl.detach();
     _calendar?.dispose();
     _automations?.dispose();
+    _timeZone?.dispose();
     _capabilities?.dispose();
     // What windows still open were recording is kept for the next launch,
     // as their closing would have kept it: they no longer reach the

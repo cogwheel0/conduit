@@ -945,7 +945,10 @@ impl Render for McpServerSheet {
                             .text_size(px(t.metrics.small + 0.5))
                             .line_height(relative(1.4))
                             .text_color(t.roles.text_subtle)
-                            .child(l10n.desktop_mcp_editor_subtitle()),
+                            .child(crate::l10n::mac_or_pc(
+                                l10n.desktop_mcp_editor_subtitle(),
+                                l10n.desktop_mcp_editor_subtitle_pc(),
+                            )),
                     ),
             )
             .child(grouped(

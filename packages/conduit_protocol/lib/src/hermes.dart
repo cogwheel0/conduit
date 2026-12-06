@@ -162,6 +162,11 @@ abstract class HermesSessionDto with _$HermesSessionDto {
 
     /// A reply is being written in it now.
     @Default(false) bool running,
+
+    /// Has news since it was last read, as the gateway keeps it for every
+    /// app. Null where the gateway keeps no read state: Mark as Read and
+    /// Mark as Unread are not offered.
+    bool? unread,
   }) = _HermesSessionDto;
 
   factory HermesSessionDto.fromJson(Map<String, dynamic> json) =>
@@ -254,10 +259,170 @@ abstract class HermesSessionUpdate with _$HermesSessionUpdate {
     bool? pinned,
     bool? archived,
     bool? hidden,
+
+    /// Mark as Unread (true) or Mark as Read (false), kept on the gateway.
+    bool? unread,
   }) = _HermesSessionUpdate;
 
   factory HermesSessionUpdate.fromJson(Map<String, dynamic> json) =>
       _$HermesSessionUpdateFromJson(json);
+}
+
+/// Params for `hermes.sessions.search`: the gateway's full-text search of
+/// its sessions, by id first, then the messages' text.
+@freezed
+abstract class HermesSessionSearch with _$HermesSessionSearch {
+  const factory HermesSessionSearch({
+    required String query,
+    @Default(20) int limit,
+  }) = _HermesSessionSearch;
+
+  factory HermesSessionSearch.fromJson(Map<String, dynamic> json) =>
+      _$HermesSessionSearchFromJson(json);
+}
+
+/// One conversation a Hermes session search found.
+@freezed
+abstract class HermesSessionSearchHitDto with _$HermesSessionSearchHitDto {
+  const factory HermesSessionSearchHitDto({
+    /// The session to open: the conversation's latest, when Hermes carried
+    /// it on in another after compressing it.
+    required String sessionId,
+    required String chatId,
+    @Default('') String title,
+
+    /// The words around the match, as the gateway's index produced them.
+    String? snippet,
+    int? updatedAtMs,
+  }) = _HermesSessionSearchHitDto;
+
+  factory HermesSessionSearchHitDto.fromJson(Map<String, dynamic> json) =>
+      _$HermesSessionSearchHitDtoFromJson(json);
+}
+
+/// Reply to `hermes.sessions.search`.
+@freezed
+abstract class HermesSessionSearchResults with _$HermesSessionSearchResults {
+  const factory HermesSessionSearchResults({
+    @Default(<HermesSessionSearchHitDto>[])
+    List<HermesSessionSearchHitDto> hits,
+
+    /// False when no Hermes connection in use can search its sessions (none
+    /// is set up, or its gateway has no search): the hits say nothing.
+    @Default(false) bool offered,
+  }) = _HermesSessionSearchResults;
+
+  factory HermesSessionSearchResults.fromJson(Map<String, dynamic> json) =>
+      _$HermesSessionSearchResultsFromJson(json);
+}
+
+/// One checkpoint of a Hermes chat's working directory, which the gateway
+/// takes before the agent changes files.
+@freezed
+abstract class HermesCheckpointDto with _$HermesCheckpointDto {
+  const factory HermesCheckpointDto({
+    required String hash,
+    int? takenAtMs,
+
+    /// Why it was taken, as Hermes wrote it.
+    @Default('') String message,
+  }) = _HermesCheckpointDto;
+
+  factory HermesCheckpointDto.fromJson(Map<String, dynamic> json) =>
+      _$HermesCheckpointDtoFromJson(json);
+}
+
+/// Reply to `hermes.rollback.list`: a Hermes chat's checkpoints, newest
+/// first.
+@freezed
+abstract class HermesCheckpointList with _$HermesCheckpointList {
+  const factory HermesCheckpointList({
+    /// The gateway takes checkpoints (`checkpoints.enabled` in its config).
+    @Default(false) bool enabled,
+    @Default(<HermesCheckpointDto>[]) List<HermesCheckpointDto> checkpoints,
+  }) = _HermesCheckpointList;
+
+  factory HermesCheckpointList.fromJson(Map<String, dynamic> json) =>
+      _$HermesCheckpointListFromJson(json);
+}
+
+/// Params for `hermes.rollback.list`: Hermes chat [chatId]'s checkpoints,
+/// on the connection the window shows them for.
+@freezed
+abstract class HermesCheckpointsQuery with _$HermesCheckpointsQuery {
+  const factory HermesCheckpointsQuery({
+    required String chatId,
+
+    /// The Hermes connection the window asks under
+    /// (`HermesChanged.connection`): refused once it is another.
+    String? connection,
+  }) = _HermesCheckpointsQuery;
+
+  factory HermesCheckpointsQuery.fromJson(Map<String, dynamic> json) =>
+      _$HermesCheckpointsQueryFromJson(json);
+}
+
+/// Params for `hermes.rollback.diff` and `hermes.rollback.restore`.
+@freezed
+abstract class HermesCheckpointRef with _$HermesCheckpointRef {
+  const factory HermesCheckpointRef({
+    required String chatId,
+    required String hash,
+
+    /// The Hermes connection the checkpoint was shown for. A restore
+    /// changes files on that connection's machine: it is refused without
+    /// one, and once the connection in use is another.
+    String? connection,
+  }) = _HermesCheckpointRef;
+
+  factory HermesCheckpointRef.fromJson(Map<String, dynamic> json) =>
+      _$HermesCheckpointRefFromJson(json);
+}
+
+/// Reply to `hermes.rollback.diff`: what a restore of the checkpoint would
+/// change in the working directory on the gateway's machine.
+@freezed
+abstract class HermesCheckpointDiffDto with _$HermesCheckpointDiffDto {
+  const factory HermesCheckpointDiffDto({
+    /// The summary of changed files (`git diff --stat`).
+    @Default('') String stat,
+
+    /// The diff, as much of it as Hermes sends (4,000 characters).
+    @Default('') String diff,
+
+    /// The files the summary names: what a restore puts back.
+    @Default(<String>[]) List<String> files,
+  }) = _HermesCheckpointDiffDto;
+
+  factory HermesCheckpointDiffDto.fromJson(Map<String, dynamic> json) =>
+      _$HermesCheckpointDiffDtoFromJson(json);
+}
+
+/// Reply to `hermes.rollback.restore`.
+@freezed
+abstract class HermesCheckpointRestored with _$HermesCheckpointRestored {
+  const factory HermesCheckpointRestored({
+    @Default(false) bool success,
+
+    /// Why it failed, as Hermes said.
+    String? error,
+    @Default(<String>[]) List<String> restoredFiles,
+
+    /// Files edited by hand since the checkpoint, left as they are.
+    @Default(<String>[]) List<String> skippedUserEdits,
+
+    /// Messages the restore also took off the chat (the turn that made the
+    /// changes).
+    @Default(0) int historyRemoved,
+
+    /// The chat shows the transcript the restore left. False when the
+    /// gateway restored and took turns off, but the chat could not be read
+    /// again: its earlier copy is no longer shown as current.
+    @Default(true) bool refreshed,
+  }) = _HermesCheckpointRestored;
+
+  factory HermesCheckpointRestored.fromJson(Map<String, dynamic> json) =>
+      _$HermesCheckpointRestoredFromJson(json);
 }
 
 /// Params for `hermes.sessions.continue`: a read-only session's chat
@@ -517,6 +682,36 @@ abstract class HermesToolsetDto with _$HermesToolsetDto {
       _$HermesToolsetDtoFromJson(json);
 }
 
+/// One row of a Hermes chat's `/` menu: a gateway command or a skill.
+@freezed
+abstract class HermesCommandDto with _$HermesCommandDto {
+  const factory HermesCommandDto({
+    /// Without its `/`.
+    required String name,
+    String? description,
+
+    /// A skill (the menu's Skills group), not one of Hermes' commands.
+    @Default(false) bool skill,
+
+    /// What the window does for it instead of sending it as a message, as
+    /// Hermes Desktop does (the core's `HermesSlashAction`, by name: `btw`,
+    /// `background`, `newChat`, `stop`, `undo`, `retry`, `steer`, `queue`,
+    /// `agents`, `compress`). Null: it is sent, and Hermes runs it.
+    String? action,
+
+    /// How the words after it are read: `options` (one of the gateway's
+    /// completions), `text` (free text) or `mixed`. Null when Hermes did
+    /// not say.
+    String? argumentMode,
+
+    /// Other names it answers to, without their `/`.
+    @Default(<String>[]) List<String> aliases,
+  }) = _HermesCommandDto;
+
+  factory HermesCommandDto.fromJson(Map<String, dynamic> json) =>
+      _$HermesCommandDtoFromJson(json);
+}
+
 /// Reply to `hermes.catalog`: the agent's skills and toolsets, and the
 /// `/` commands a Hermes chat's composer offers.
 @freezed
@@ -525,12 +720,97 @@ abstract class HermesCatalog with _$HermesCatalog {
     @Default(<HermesSkillDto>[]) List<HermesSkillDto> skills,
     @Default(<HermesToolsetDto>[]) List<HermesToolsetDto> toolsets,
 
-    /// What `/` lists in a Hermes chat, as on a phone: each sent as
-    /// `/<name> ` (a Desktop Gateway's command catalog, an API server's
-    /// skills). Empty when the server offers none.
-    @Default(<HermesSkillDto>[]) List<HermesSkillDto> commands,
+    /// What `/` lists in a Hermes chat: a Desktop Gateway's commands that
+    /// it offers to remote clients and that the window can do, then its
+    /// skills (an API server's skills only). Empty when the server offers
+    /// none.
+    @Default(<HermesCommandDto>[]) List<HermesCommandDto> commands,
   }) = _HermesCatalog;
 
   factory HermesCatalog.fromJson(Map<String, dynamic> json) =>
       _$HermesCatalogFromJson(json);
+}
+
+/// Params for `hermes.completeSlash` and `hermes.completePath`: what is
+/// typed, in the chat it is typed in.
+@freezed
+abstract class HermesCompleteRequest with _$HermesCompleteRequest {
+  const factory HermesCompleteRequest({
+    /// The open chat; null for a new one.
+    String? chatId,
+
+    /// `hermes.completeSlash`: the message so far (`/rollback di`).
+    /// `hermes.completePath`: the `@` word at the caret (`@file:src/ma`).
+    required String text,
+  }) = _HermesCompleteRequest;
+
+  factory HermesCompleteRequest.fromJson(Map<String, dynamic> json) =>
+      _$HermesCompleteRequestFromJson(json);
+}
+
+/// One completion a Desktop Gateway offers.
+@freezed
+abstract class HermesCompletionDto with _$HermesCompletionDto {
+  const factory HermesCompletionDto({
+    /// What replaces the typed word.
+    required String text,
+
+    /// What the menu shows.
+    required String display,
+
+    /// A short note beside it (`dir`, `attach file`); empty for none.
+    @Default('') String meta,
+  }) = _HermesCompletionDto;
+
+  factory HermesCompletionDto.fromJson(Map<String, dynamic> json) =>
+      _$HermesCompletionDtoFromJson(json);
+}
+
+/// Reply to `hermes.completeSlash` and `hermes.completePath`.
+@freezed
+abstract class HermesCompletions with _$HermesCompletions {
+  const factory HermesCompletions({
+    @Default(<HermesCompletionDto>[]) List<HermesCompletionDto> items,
+
+    /// `hermes.completeSlash`: where in the text (a UTF-16 offset) an
+    /// item's [HermesCompletionDto.text] goes, replacing the rest. Null
+    /// replaces the whole command word.
+    int? replaceFrom,
+  }) = _HermesCompletions;
+
+  factory HermesCompletions.fromJson(Map<String, dynamic> json) =>
+      _$HermesCompletionsFromJson(json);
+}
+
+/// Reply to `hermes.approvalMode.get` and `hermes.approvalMode.set`: when
+/// the agent asks before running something.
+@freezed
+abstract class HermesApprovalModeDto with _$HermesApprovalModeDto {
+  const factory HermesApprovalModeDto({
+    /// The gateway lets the mode be read and set from here (a session
+    /// authority, and an API server, do not).
+    @Default(false) bool available,
+
+    /// `manual`, `smart` or `off`; null while unavailable.
+    String? mode,
+  }) = _HermesApprovalModeDto;
+
+  factory HermesApprovalModeDto.fromJson(Map<String, dynamic> json) =>
+      _$HermesApprovalModeDtoFromJson(json);
+}
+
+/// Params for `hermes.approvalMode.set`.
+@freezed
+abstract class HermesApprovalModeSet with _$HermesApprovalModeSet {
+  const factory HermesApprovalModeSet({
+    /// `manual`, `smart` or `off`.
+    required String mode,
+
+    /// The Hermes connection the request was made under
+    /// (`HermesChanged.connection`): refused once another is in use.
+    String? connection,
+  }) = _HermesApprovalModeSet;
+
+  factory HermesApprovalModeSet.fromJson(Map<String, dynamic> json) =>
+      _$HermesApprovalModeSetFromJson(json);
 }

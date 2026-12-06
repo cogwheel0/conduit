@@ -29,7 +29,7 @@ import 'package:conduit_core/features/chat/models/model_selector_layout.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart'
-    show appLifecycleProvider;
+    show viewLifecycleProvider;
 import 'package:conduit_core/providers/primary_account_providers.dart';
 
 import 'package:conduit_core/services/interaction_activity.dart';
@@ -66,6 +66,7 @@ import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provi
 import 'package:conduit_core/features/chat/providers/openwebui_prompt_resolution.dart';
 import 'package:conduit_core/features/chat/providers/temporary_chat_save.dart';
 
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_background_work_providers.dart';
@@ -106,6 +107,7 @@ import 'package:conduit_markdown/conduit_markdown.dart';
 
 import '../../../platform/android_assistant_handler.dart';
 import '../widgets/chat_backend_not_ready_notice.dart';
+import '../widgets/hermes_files_refused_notice.dart';
 import '../widgets/chat_branch_actions.dart';
 import '../widgets/chat_export_sheet.dart';
 import '../widgets/chat_comparison_widgets.dart';
@@ -796,6 +798,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   void startNewChat() {
     clearHermesTrayForNewChat(ref);
     resetHermesForNewChat(ref);
+    resetDirectRunsForNewChat(ref);
     clearSelectedFiltersForConversationBoundary(ref);
 
     _saveCurrentScrollAnchor();
@@ -959,9 +962,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _livePromptNotifier = ref.read(openWebUiLivePromptProvider.notifier);
     _shownChats = ref.read(shownChatsProvider.notifier);
     _providers = ProviderScope.containerOf(context, listen: false);
-    final appLifecycle = ref.read(appLifecycleProvider);
-    _appResumed = _isResumed(appLifecycle.current);
-    _appLifecycleSub = appLifecycle.changes.listen((phase) {
+    // The view's: a native screen over this page hides the chat, although
+    // the app stays in front.
+    final viewLifecycle = ref.read(viewLifecycleProvider);
+    _appResumed = _isResumed(viewLifecycle.current);
+    _appLifecycleSub = viewLifecycle.changes.listen((phase) {
       _appResumed = _isResumed(phase);
       _reportShownChat();
     });
@@ -1274,11 +1279,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               sessionId: storedId,
             );
       var messages =
-          hermesMessagesToChatMessages(
-            raw,
-            modelId: model.id,
-            trustedLocalDocumentKeys: trustedKeys,
-            sensitiveValues: service.config.sensitiveValues,
+          keepShownHermesMessageIds(
+            hermesMessagesToChatMessages(
+              raw,
+              modelId: model.id,
+              trustedLocalDocumentKeys: trustedKeys,
+              sensitiveValues: service.config.sensitiveValues,
+            ),
+            shownBefore,
           )..addAll(
             hermesPendingDesktopDecisionMessages(pending, modelId: model.id),
           );
@@ -1736,6 +1744,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       // backend is signed in or set up.
       if (mounted) showChatBackendNotReady(context, error.reason);
       return false;
+    } on HermesFilesRefusedException catch (error) {
+      // Refused before anything was written; the draft and its files stay.
+      if (mounted) showHermesFilesRefused(context, error.reason);
+      return false;
     } on ComparisonAdmissionException catch (error) {
       // Refused before anything was written; the composer text is still there
       // for the user to adjust and try again.
@@ -1801,7 +1813,27 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   // Inline voice input now handled directly inside ModernChatInput.
 
+  /// Whether a Hermes model's files are refused in the open chat, which its
+  /// server keeps with its files ([hermesFilesAllowedInChat]): then says so,
+  /// before a picker opens or anything is read.
+  bool _refuseHermesFilesHere() {
+    final model = ref.read(selectedModelProvider);
+    if (model == null ||
+        !isHermesModel(model) ||
+        hermesFilesAllowedInChat(ref.read(activeConversationProvider)?.id)) {
+      return false;
+    }
+    _showHermesFilesOnlyInHermesChats();
+    return true;
+  }
+
+  void _showHermesFilesOnlyInHermesChats() {
+    if (!mounted) return;
+    showHermesFilesRefused(context, HermesFilesRefusal.notItsOwnChat);
+  }
+
   void _handleFileAttachment() async {
+    if (_refuseHermesFilesHere()) return;
     // Check if selected model supports file upload
     final fileUploadCapableModels = ref.read(fileUploadCapableModelsProvider);
     if (fileUploadCapableModels.isEmpty) {
@@ -1933,6 +1965,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       'Starting image attachment process - fromCamera: $fromCamera',
       scope: 'chat/page',
     );
+    if (_refuseHermesFilesHere()) return;
 
     // Check if selected model supports vision
     final visionCapableModels = ref.read(visionCapableModelsProvider);
@@ -2856,6 +2889,21 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     WidgetsBinding.instance.scheduleFrame();
   }
 
+  /// A pin outlives its turn's reply, keeping a viewport of room below the
+  /// prompt. Once the prompt leaves the chat (an undo, a delete, a shorter
+  /// branch) that room would be all the screen shows, so the chat rests on
+  /// its latest message instead, as when it is opened.
+  void _releasePinWhosePromptLeft(List<ChatMessage> messages) {
+    final pinnedId = _wantsPinToTop ? _pinnedUserMessageId : null;
+    if (pinnedId == null) return;
+    for (var index = messages.length - 1; index >= 0; index--) {
+      if (messages[index].id == pinnedId) return;
+    }
+    _bottomAnchorController.requestBottomAnchor();
+    _clearPinToTopAnchor();
+    _scheduleScrollToBottomVisibilitySync();
+  }
+
   void _releasePinForUserDrag() {
     _cancelExplicitLatestNavigation();
     final shouldReleasePin =
@@ -3089,6 +3137,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     // History is already in memory. Let the sliver lazily build the full list
     // so revealing earlier messages cannot change the scrollbar's range.
     final messages = watchRef.read(chatMessagesProvider);
+    _releasePinWhosePromptLeft(messages);
     final pinnedAssistantId = _pinnedStreamingMessageId;
     final pinnedAssistantPhase = pinnedAssistantId == null
         ? null
@@ -3778,6 +3827,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               groupIds.isEmpty ? <String>[messageId] : groupIds,
             )
           : null,
+      citations: rowRef.watch(chatConversationCitationsProvider),
     );
   }
 

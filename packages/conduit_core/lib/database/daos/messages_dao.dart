@@ -286,17 +286,21 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
   Future<bool> markAssistantCompletionRefused({
     required String chatId,
     required String messageId,
-    required ChatMessageError error,
+    required ChatMessageError? error,
   }) {
     return _updateAssistantPayload(
       chatId: chatId,
       messageId: messageId,
       mutate: (payload) {
         final metadata = _asJsonMap(payload['metadata']);
+        if (error == null) {
+          payload.remove('error');
+        } else {
+          payload['error'] = error.toJson();
+        }
         payload
           ..['isStreaming'] = false
           ..['done'] = true
-          ..['error'] = error.toJson()
           ..['metadata'] = <String, dynamic>{
             ...metadata,
             'completionRefused': true,
@@ -676,8 +680,11 @@ LIMIT ?
         createdAt: row.createdAt,
         orderIndex: orderIndex,
         payload: jsonEncode(
-          withStoredTetherRecord(
-            withStoredMessageMeta(row.payload, existing?.payload),
+          withStoredContextSummary(
+            withStoredTetherRecord(
+              withStoredMessageMeta(row.payload, existing?.payload),
+              existing?.payload,
+            ),
             existing?.payload,
           ),
         ),

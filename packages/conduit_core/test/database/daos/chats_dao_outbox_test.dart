@@ -48,6 +48,50 @@ void main() {
     await db.chatsDao.upsertServerChat(rows: rows);
   }
 
+  test('a pull of an undated compaction keeps the summary beside an edit '
+      'still to be saved', () async {
+    // Open WebUI writes a compaction's summary without moving the chat's
+    // `updated_at`.
+    await seedServerChat('c1');
+    await db.chatsDao.updateEnvelopeWithOutbox(
+      'c1',
+      title: const Value('Renamed offline'),
+      enqueue: true,
+    );
+    final compacted = ChatBlobMapper.blobToRows(
+      chatId: 'c1',
+      title: 'Title c1',
+      createdAt: 1,
+      updatedAt: 1,
+      blob: <String, dynamic>{
+        'title': 'Title c1',
+        'history': <String, dynamic>{
+          'currentId': 'm1',
+          'messages': <String, dynamic>{
+            'm1': <String, dynamic>{
+              'id': 'm1',
+              'parentId': null,
+              'childrenIds': <String>[],
+              'role': 'user',
+              'content': 'hello',
+              'timestamp': 1,
+              'contextSummary': 'Greetings were exchanged.',
+            },
+          },
+        },
+      },
+    );
+
+    final result = await db.chatsDao.mergeServerChat(server: compacted);
+
+    check(result.outcome).equals(MergeOutcome.noRemoteChange);
+    check((await db.chatsDao.getChat('c1'))!.title).equals('Renamed offline');
+    final stored = (await db.messagesDao.getForChat('c1')).single;
+    check(jsonDecode(stored.payload)['contextSummary'])
+        .equals('Greetings were exchanged.');
+    check(stored.dirty).isFalse();
+  });
+
   ChatRows newLocalRows(String localId) {
     return ChatBlobMapper.blobToRows(
       chatId: localId,
@@ -2010,6 +2054,61 @@ void main() {
       check((await db.chatsDao.getChat('c1'))!.currentMessageId).equals('b0');
       check(await db.outboxDao.pendingForChat('c1')).isEmpty();
     });
+
+    for (final (label, leftOut) in <(String, Future<void> Function())>[
+      (
+        'held',
+        () => db.chatsDao.recordHeldTurn(
+          'c1',
+          questionId: 'u1',
+          assistantMessageIds: ['a1'],
+        ),
+      ),
+      (
+        'whose delete waits',
+        () => db.outboxDao.enqueue(
+          kind: OutboxKind.deleteMessages,
+          chatId: 'c1',
+          payload: {
+            kDeleteMessagesIdsKey: ['a1'],
+          },
+        ),
+      ),
+    ]) {
+      test('a pull of a copy with no history while the request is out leaves '
+          'an answer $label out', () async {
+        await seedHeldTurn();
+        final seq = await db.outboxDao.enqueue(
+          kind: OutboxKind.requestCompletion,
+          chatId: 'c1',
+          payload: const RequestCompletionPayload(
+            assistantMessageId: 'a1',
+            model: 'model-1',
+          ).toJson(),
+        );
+        await (db.update(db.outboxOps)..where((t) => t.seq.equals(seq))).write(
+          const OutboxOpsCompanion(status: Value(OutboxStatus.inFlight)),
+        );
+        await leftOut();
+
+        await db.chatsDao.mergeServerChat(
+          server: ChatBlobMapper.blobToRows(
+            chatId: 'c1',
+            title: 'Pantry',
+            createdAt: 1,
+            updatedAt: 2,
+            blob: <String, dynamic>{
+              'title': 'Pantry',
+              'messages': <Map<String, dynamic>>[
+                {'id': 'u1', 'role': 'user', 'content': 'And the pantry?'},
+              ],
+            },
+          ),
+        );
+
+        check(await db.messagesDao.getMessage('c1', 'a1')).isNull();
+      });
+    }
 
     test('a pull while its delete waits does not bring the empty answer '
         'back', () async {

@@ -154,6 +154,31 @@ XCODE_XCCONFIG_FILE="$PWD/ios/Flutter/ArmOnly.xcconfig" flutter build ios --rele
 
 `scripts/release.sh` drives the tagged release flow used by the maintainer.
 
+### Native iPhone screens (TestFlight only)
+
+A build with the native iPhone screens takes both sides of one flag, the
+Dart define and the Xcode settings; the Runner's first build phase refuses a
+release build with only one of them. Add your other defines as usual:
+
+```bash
+XCODE_XCCONFIG_FILE="$PWD/ios/Flutter/NativeScreens.xcconfig" \
+  flutter build ipa --release --dart-define=CONDUIT_NATIVE_SCREENS=true
+```
+
+Such a build is for TestFlight only. Before any upload for review, check the
+build holds no native-screen code; from a fastlane lane, before the submit
+step:
+
+```ruby
+sh("cd \"$(git rev-parse --show-toplevel)\" && dart run tool/check_ios_build_has_no_native_screens.dart build/ios/ipa/conduit.ipa")
+```
+
+It takes an `.ipa`, a `Runner.app` or an `.xcarchive`, lists what it looked
+for, and exits 1 when it finds native-screen code. In debug builds the Swift
+side is always in; `flutter run --dart-define=CONDUIT_NATIVE_SCREENS=true`
+adds the Dart side and the debug placeholder in the sidebar
+([internals/phone-protocol-host.md](internals/phone-protocol-host.md)).
+
 ## Push notifications on Android
 
 Android comes in two push builds, chosen with the `conduitPushVariant` Gradle

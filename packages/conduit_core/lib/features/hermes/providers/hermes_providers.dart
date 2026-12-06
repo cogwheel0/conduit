@@ -11,6 +11,10 @@ import 'package:synchronized/synchronized.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show chatMessagesProvider;
+import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
+    show chatHermesBotPresentation;
 import 'package:conduit_core/database/database_provider.dart';
 
 import 'package:conduit_core/models/chat_message.dart';
@@ -46,6 +50,7 @@ import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
+import 'package:conduit_core/features/hermes/models/hermes_slash_command.dart';
 import 'package:conduit_core/features/hermes/models/hermes_toolset.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
@@ -2366,6 +2371,7 @@ final hermesApiServiceProvider = Provider<HermesBackendService?>((ref) {
       },
     );
     desktopService.startLifecycleObservation(ref.read(appLifecycleProvider));
+    followHermesSessionTitles(ref, desktopService);
     service = desktopService;
   } else {
     service = HermesApiService(config: config);
@@ -2414,6 +2420,15 @@ final hermesDesktopTranscriptChangesProvider =
       return service is HermesDesktopApiService
           ? service.transcriptChanges.map(HermesTranscriptChange.new)
           : const Stream<HermesTranscriptChange>.empty();
+    });
+
+/// Each new title a Desktop gateway gives a session, by its stored id.
+final hermesSessionTitleChangesProvider =
+    StreamProvider<({String sessionId, String title})>((ref) {
+      final service = ref.watch(hermesApiServiceProvider);
+      return service is HermesDesktopApiService
+          ? service.sessionTitleChanges
+          : const Stream<({String sessionId, String title})>.empty();
     });
 
 final hermesDesktopModelsProvider = FutureProvider<List<Model>>((ref) async {
@@ -2468,6 +2483,30 @@ final hermesSkillPromptsProvider = FutureProvider<List<Prompt>>((ref) async {
     );
   }
   return prompts;
+});
+
+/// The rows of a Hermes chat's `/` menu as a desktop window offers them: a
+/// Desktop Gateway's commands and skills ([hermesSlashCommandsFromCatalog]),
+/// an API server's skills. Empty when Hermes is off.
+final hermesSlashCommandsProvider = FutureProvider<List<HermesSlashCommand>>((
+  ref,
+) async {
+  final service = ref.watch(hermesApiServiceProvider);
+  if (service == null) return const [];
+  if (service is HermesDesktopApiService) return service.slashCommands();
+  final skills = await service.listSkills();
+  return <HermesSlashCommand>[
+    for (final skill in skills.take(kMaxHermesSlashCommands))
+      if (validateHermesOpaqueIdentifier(skill['name']) case final name?)
+        HermesSlashCommand(
+          name: name,
+          description: validateHermesBoundedString(
+            skill['description'],
+            maxCharacters: 4096,
+          ),
+          skill: true,
+        ),
+  ];
 });
 
 final hermesInstalledSkillsProvider =
@@ -2693,6 +2732,70 @@ bool hermesSetAsideScopeOfConnection(String scope, String connectionId) {
   }
 }
 
+/// The latest title known here for each session of the Hermes connection
+/// [service] serves: from the session lists read, renames made here, and the
+/// titles a Desktop gateway announces, whichever came last. A plain map in
+/// memory, so reading it never fetches. It goes with [service]: a connection
+/// switch or a sign-out gives a new service, which starts with none.
+Map<String, String> hermesKnownSessionTitles(HermesBackendService service) =>
+    _hermesKnownSessionTitles[service] ??= <String, String>{};
+
+final Expando<Map<String, String>> _hermesKnownSessionTitles = Expando(
+  'hermes-known-session-titles',
+);
+
+void _noteHermesSessionTitle(
+  HermesBackendService service,
+  String sessionId,
+  String title,
+) {
+  final noted = title.trim();
+  if (noted.isEmpty || noted == kHermesUntitledSessionTitle) return;
+  hermesKnownSessionTitles(service)[sessionId] = noted;
+}
+
+/// Keeps the session list and the open chat on each title [service] hears
+/// Hermes give a session, for as long as [ref] lives.
+void followHermesSessionTitles(Ref ref, HermesDesktopApiService service) {
+  final titles = service.sessionTitleChanges.listen((change) {
+    _noteHermesSessionTitle(service, change.sessionId, change.title);
+    ref.invalidate(hermesSessionsProvider);
+    adoptHermesSessionTitle(ref, change.sessionId, change.title);
+  });
+  ref.onDispose(titles.cancel);
+}
+
+/// Gives the open Hermes chat of session [sessionId] the title Hermes has
+/// for it: Hermes's title wins, as Hermes Desktop shows it, and a rename
+/// made here reaches Hermes first. A Bot Chat keeps its bot's name.
+void adoptHermesSessionTitle(Ref ref, String sessionId, String title) {
+  final adopted = title.trim();
+  if (adopted.isEmpty || adopted == kHermesUntitledSessionTitle) return;
+  final active = ref.read(activeConversationProvider);
+  if (active == null ||
+      !isNativeHermesConversation(active) ||
+      active.metadata['hermesSessionId'] != sessionId ||
+      chatHermesBotPresentation(active) != null ||
+      active.title == adopted) {
+    return;
+  }
+  // The shown messages, not the chat's last snapshot of them: a same-chat
+  // update takes its messages as the transcript, and a reply may be
+  // streaming.
+  final shown = ref.read(chatMessagesProvider);
+  ref
+      .read(activeConversationProvider.notifier)
+      .set(
+        inheritNativeHermesConversationProvenance(
+          active,
+          active.copyWith(
+            title: adopted,
+            messages: shown.isEmpty ? active.messages : shown,
+          ),
+        ),
+      );
+}
+
 /// [raw] session rows as summaries, newest first. Rows without an id go.
 List<HermesSessionSummary> _hermesSessionSummaries(
   Iterable<Map<String, dynamic>> raw,
@@ -2720,11 +2823,28 @@ class HermesSessionsController
     final showScheduled = ref.watch(
       appSettingsProvider.select((s) => s.hermesShowScheduledSessions),
     );
+    // A read that a newer one replaced (after a rename, or a title Hermes
+    // announced) may end last, with the title from before it.
+    var replaced = false;
+    ref.onDispose(() => replaced = true);
     final raw = await service.listSessions(
       excludeScheduledRuns: !showScheduled,
     );
+    final sessions = _hermesSessionSummaries(raw);
+    if (!replaced) {
+      for (final session in sessions) {
+        _noteHermesSessionTitle(service, session.id, session.title);
+      }
+      final openId = ref
+          .read(activeConversationProvider)
+          ?.metadata['hermesSessionId'];
+      final open = sessions
+          .where((session) => session.id == openId)
+          .firstOrNull;
+      if (open != null) adoptHermesSessionTitle(ref, open.id, open.title);
+    }
     return [
-      for (final session in _hermesSessionSummaries(raw))
+      for (final session in sessions)
         if (!session.archived && !session.hidden) session,
     ];
   }
@@ -2752,6 +2872,36 @@ class HermesSessionsController
         hidden: hidden,
         pinned: hidden && session.pinned ? false : null,
       );
+
+  /// Marks [session] read or [unread] on the gateway, which keeps read
+  /// state for every app that shows the session. Refused for a session whose
+  /// server keeps none ([HermesSessionSummary.unread] is null).
+  Future<void> setUnread(HermesSessionSummary session, bool unread) async {
+    if (session.unread == null) {
+      throw StateError('This Hermes server does not keep read state.');
+    }
+    final configController = ref.read(hermesConfigProvider.notifier);
+    final admission = configController.captureSessionActionAdmission();
+    if (admission == null) {
+      throw StateError('Hermes connection is changing. Try again.');
+    }
+    final service = _service;
+    if (service == null) return;
+    await service.setSessionFlags(session.id, unread: unread);
+    // Another connection since: its list is not this one's.
+    if (!configController.sessionActionAdmissionIsCurrent(admission) ||
+        !identical(ref.read(hermesApiServiceProvider), service)) {
+      return;
+    }
+    final current = state.asData?.value;
+    if (current == null) return;
+    state = AsyncData([
+      for (final candidate in current)
+        candidate.id == session.id
+            ? candidate.copyWith(unread: unread)
+            : candidate,
+    ]);
+  }
 
   Future<void> _setFlags(
     HermesSessionSummary session, {
@@ -3369,8 +3519,10 @@ class HermesSessionsController
     final service = _service;
     if (service == null) return;
     await service.renameSession(id, title);
+    _noteHermesSessionTitle(service, id, title);
     if (configController.sessionActionAdmissionIsCurrent(admission) &&
         identical(ref.read(hermesApiServiceProvider), service)) {
+      adoptHermesSessionTitle(ref, id, title);
       ref.invalidateSelf();
     }
   }
@@ -3660,6 +3812,13 @@ final hermesDesktopContractProvider = StreamProvider<int>((ref) {
       ? service.desktopContracts()
       : const Stream<int>.empty();
 });
+
+/// Whether the Hermes server said it reads images: what it said last, also
+/// while it is asked again (each Desktop Gateway session that reports its
+/// contract asks it again, and the capabilities are loading meanwhile).
+bool hermesInputImagesAdvertised(
+  AsyncValue<HermesCapabilities>? capabilities,
+) => capabilities?.value?.inputImages == true;
 
 /// Synchronous best-effort view of capabilities for gating UI (optimistic
 /// default while loading / on error).
@@ -4427,9 +4586,11 @@ class HermesRunRegistry {
     }
   }
 
-  List<Future<void>> cancelAll() {
+  List<Future<void>> cancelAll() => cancelWhere((_) => true);
+
+  List<Future<void>> cancelWhere(bool Function(HermesRunKey key) test) {
     final stops = <Future<void>>[];
-    for (final key in _runs.keys.toList(growable: false)) {
+    for (final key in _runs.keys.where(test).toList(growable: false)) {
       final stop = cancel(key);
       if (stop != null) stops.add(stop);
     }

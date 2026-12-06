@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:clock/clock.dart';
+import 'package:conduit_core/testing/fake_open_webui_server.dart';
 
 /// Just enough of an Open WebUI server on a loopback port to sign in to:
 /// health, config, password sign-in (with a second step for the users in
@@ -59,6 +60,11 @@ final class FakeOwuiAuthServer {
   Completer<void>? holdModels;
   Completer<void> modelsAsked = Completer<void>();
 
+  /// While set, a read of the user's permissions waits for it;
+  /// [permissionsAsked] completes as one reaches it.
+  Completer<void>? holdPermissions;
+  Completer<void> permissionsAsked = Completer<void>();
+
   /// While set, a sign-in proxy in front turns every request away with its
   /// own sign-in page (HTML), as an expired proxy session does -- but one
   /// carrying the renewed proxy cookie [proxyAccepts], when that is set.
@@ -71,11 +77,27 @@ final class FakeOwuiAuthServer {
   /// The email of every user whose session was ended through sign-out.
   final List<String> signedOut = <String>[];
 
+  /// Passwords changed through `update/password`, by email.
+  final Map<String, String> _changedPasswords = <String, String>{};
+
+  /// Each user's own notes, by email, as Open WebUI's notes routes keep
+  /// them.
+  final Map<String, FakeOpenWebUiServer> _notes =
+      <String, FakeOpenWebUiServer>{};
+
+  /// The notes the server keeps for [email]: only that user's own.
+  FakeOpenWebUiServer notesOf(String email) =>
+      _notes.putIfAbsent(email, FakeOpenWebUiServer.new);
+
   /// The method and path of every request, in order.
   final List<String> requests = <String>[];
 
   /// The models the server offers (`/api/models`).
   List<String> models = const <String>[];
+
+  /// What `/api/v1/users/permissions` answers for every user: none set
+  /// (each allowed, as Open WebUI's defaults are) unless a test sets one.
+  Map<String, dynamic> permissions = <String, dynamic>{};
 
   /// The chats and answers of [models]' sends.
   final FakeOwuiChats chats = FakeOwuiChats();
@@ -108,6 +130,40 @@ final class FakeOwuiAuthServer {
   /// While set, every request waits for it before it is answered.
   Future<void>? hold;
 
+  /// While set, a note update (`POST /api/v1/notes/{id}/update`) waits for
+  /// it before its session is checked; [noteUpdateHeld] completes as one
+  /// starts waiting.
+  Future<void>? holdNoteUpdates;
+  Completer<void> noteUpdateHeld = Completer<void>();
+
+  /// Code execution (Run on a code block): whether it is on, and the engine
+  /// `/api/config` reports (null: none reported).
+  bool codeExecution = true;
+  String? codeEngine;
+
+  /// Each `POST /api/v1/utils/code/execute`: who sent it, and its code.
+  final codeRuns = <({String email, String code})>[];
+
+  /// What a run answers, in `execute_code_jupyter`'s shape.
+  Map<String, dynamic> codeRunOutput = const <String, dynamic>{
+    'stdout': '',
+    'stderr': '',
+    'result': '',
+  };
+
+  /// While set, a run waits for it before it is answered; [codeRunHeld]
+  /// completes when one starts waiting.
+  Completer<void>? holdCodeRun;
+  final Completer<void> codeRunHeld = Completer<void>();
+
+  /// A run's connection drops once its code has arrived, unanswered (the
+  /// server went away mid-run).
+  bool dropCodeRun = false;
+
+  /// A run is answered with this status instead (a proxy in front of the
+  /// server giving up on it, say).
+  int? codeRunStatus;
+
   /// Completed, and cleared, when a request starts waiting on [hold].
   Completer<void>? onHeld;
 
@@ -135,12 +191,21 @@ final class FakeOwuiAuthServer {
   /// the legacy request shape, saving the pending turn first.
   String version = '0.13.1';
 
+  /// `features.enable_context_compaction` in `/api/config`.
+  bool contextCompaction = false;
+
   Future<void> close() {
     chats._close();
+    final run = holdCodeRun;
+    if (run != null && !run.isCompleted) run.complete();
     final settings = holdSettings;
     if (settings != null && !settings.isCompleted) settings.complete();
     final models = holdModels;
     if (models != null && !models.isCompleted) models.complete();
+    final permissionsHold = holdPermissions;
+    if (permissionsHold != null && !permissionsHold.isCompleted) {
+      permissionsHold.complete();
+    }
     return _server.close(force: true);
   }
 
@@ -200,6 +265,11 @@ final class FakeOwuiAuthServer {
       reached?.complete();
       await held;
     }
+    if (holdNoteUpdates case final noteHold?
+        when path.startsWith('/api/v1/notes/') && path.endsWith('/update')) {
+      if (!noteUpdateHeld.isCompleted) noteUpdateHeld.complete();
+      await noteHold;
+    }
     final proxy = proxyCookie;
     if (proxy != null &&
         !(request.headers.value(HttpHeaders.cookieHeader) ?? '').contains(
@@ -241,7 +311,10 @@ final class FakeOwuiAuthServer {
           'enable_signup': false,
           'enable_login_form': true,
           'enable_websocket': models.isNotEmpty && !chats.servesPolling,
+          'enable_code_execution': codeExecution,
+          'enable_context_compaction': contextCompaction,
         },
+        if (codeEngine != null) 'code': <String, dynamic>{'engine': codeEngine},
       });
     }
     if (path == '/api/v1/auths/signin' && request.method == 'POST') {
@@ -249,7 +322,9 @@ final class FakeOwuiAuthServer {
           jsonDecode(await utf8.decodeStream(request)) as Map<String, dynamic>;
       final email = body['email'] as String?;
       final user = _users[email];
-      if (email == null || user == null || user.password != body['password']) {
+      if (email == null ||
+          user == null ||
+          (_changedPasswords[email] ?? user.password) != body['password']) {
         return json(<String, dynamic>{
           'detail': 'The email or password provided is incorrect.',
         }, 400);
@@ -316,9 +391,102 @@ final class FakeOwuiAuthServer {
       await request.drain<void>();
       return json(<String, dynamic>{'detail': 'Not authenticated'}, 401);
     }
+    // Open WebUI's `routers/utils.py`: 403 while code execution is off,
+    // 400 for any engine but Jupyter.
+    if (path == '/api/v1/utils/code/execute' && request.method == 'POST') {
+      final body =
+          jsonDecode(await utf8.decodeStream(request)) as Map<String, dynamic>;
+      if (!codeExecution) {
+        return json(<String, dynamic>{
+          'detail': 'Code execution is disabled',
+        }, 403);
+      }
+      if (codeEngine != 'jupyter') {
+        return json(<String, dynamic>{
+          'detail': 'Code execution engine not supported',
+        }, 400);
+      }
+      codeRuns.add((email: email, code: body['code'] as String));
+      final held = holdCodeRun;
+      if (held != null) {
+        if (!codeRunHeld.isCompleted) codeRunHeld.complete();
+        await held.future;
+      }
+      if (codeRunStatus case final status?) {
+        return json(<String, dynamic>{'detail': 'Gateway Timeout'}, status);
+      }
+      if (dropCodeRun) {
+        final socket = await response.detachSocket(writeHeaders: false);
+        socket.destroy();
+        return;
+      }
+      return json(codeRunOutput);
+    }
     if (models.isNotEmpty &&
-        await chats._handle(request, path, _users[email]!)) {
+        await chats._handle(request, path, _users[email]!, version)) {
       return;
+    }
+    // Open WebUI's `update_password`: the current password is checked, the
+    // new one stored, and the account's session stamp moves on, which ends
+    // every session of the user, this one too.
+    if (path == '/api/v1/auths/update/password' && request.method == 'POST') {
+      final body =
+          jsonDecode(await utf8.decodeStream(request)) as Map<String, dynamic>;
+      final current = _changedPasswords[email] ?? _users[email]!.password;
+      if (body['password'] != current) {
+        return json(<String, dynamic>{'detail': 'Incorrect password'}, 400);
+      }
+      _changedPasswords[email] = body['new_password'] as String;
+      _tokens.removeWhere((_, owner) => owner == email);
+      return json(true);
+    }
+    // Open WebUI's notes routes: the list, one note, a new note and an
+    // update.
+    if (path.startsWith('/api/v1/notes/')) {
+      final post = request.method == 'POST';
+      final body = post
+          ? jsonDecode(await utf8.decodeStream(request)) as Map<String, dynamic>
+          : const <String, dynamic>{};
+      final rest = path.substring('/api/v1/notes/'.length);
+      final notes = notesOf(email);
+      Map<String, dynamic> own(Map<String, dynamic> note) => <String, dynamic>{
+        ...note,
+        'user_id': _users[email]!.id,
+      };
+      // Another user's note, which `get_note_by_id` and `update_note_by_id`
+      // refuse with 403; a note nobody has is a 404.
+      Future<void> missing(String id) =>
+          _notes.values.any((other) => other.getNoteById(id) != null)
+          ? json(<String, dynamic>{'detail': 'Forbidden'}, 403)
+          : json(<String, dynamic>{'detail': 'Not found'}, 404);
+      if (!post && rest.isEmpty) {
+        final page = int.tryParse(request.uri.queryParameters['page'] ?? '');
+        return json([for (final note in notes.getNotes(page: page)) own(note)]);
+      }
+      if (post && rest == 'create') {
+        return json(
+          own(
+            notes.createNote(
+              title: body['title'] as String,
+              data: (body['data'] as Map?)?.cast<String, dynamic>(),
+              meta: (body['meta'] as Map?)?.cast<String, dynamic>(),
+            ),
+          ),
+        );
+      }
+      if (post && rest.endsWith('/update')) {
+        final updated = notes.updateNote(
+          rest.substring(0, rest.length - '/update'.length),
+          body,
+        );
+        return updated == null
+            ? missing(rest.substring(0, rest.length - '/update'.length))
+            : json(own(updated));
+      }
+      if (!post && rest != 'search' && !rest.contains('/')) {
+        final note = notes.getNoteById(rest);
+        return note == null ? missing(rest) : json(own(note));
+      }
     }
     await request.drain<void>();
     if (path == '/api/v1/auths/' || path == '/api/v1/auths') {
@@ -361,6 +529,13 @@ final class FakeOwuiAuthServer {
           await hold.future;
         }
       }
+    }
+    if (path == '/api/v1/users/permissions') {
+      if (holdPermissions case final hold?) {
+        if (!permissionsAsked.isCompleted) permissionsAsked.complete();
+        await hold.future;
+      }
+      return json(permissions);
     }
     if (path.endsWith('/settings') || path.endsWith('/permissions')) {
       return json(<String, dynamic>{});
@@ -419,6 +594,22 @@ final class FakeOwuiChats {
   /// The body of every completion request, in order.
   final List<Map<String, dynamic>> completions = <Map<String, dynamic>>[];
 
+  /// A continuation's words are stored only once the chat has been read
+  /// after it ended, as Open WebUI saves the answer after it tells the
+  /// socket the answer is done: the first read after the end still has the
+  /// answer as it was.
+  bool saveContinuationLate = false;
+  void Function()? _lateSave;
+
+  /// Shared chats by share id, as `GET /api/v1/chats/share/{id}` answers
+  /// them (Open WebUI's `ChatAccessResponse`); a share not here is refused
+  /// with 401, as Open WebUI refuses one the user may not read.
+  final Map<String, Map<String, dynamic>> shares =
+      <String, Map<String, dynamic>>{};
+
+  /// The share ids read, in order.
+  final List<String> shareReads = <String>[];
+
   Completer<void>? holdAdmission;
   Completer<void> admissionAsked = Completer<void>();
 
@@ -434,6 +625,28 @@ final class FakeOwuiChats {
   Completer<void>? holdFirstWord;
 
   Map<String, dynamic>? refusal;
+
+  /// The summary a Compact (`POST /api/v1/chats/{id}/compact`) writes on
+  /// the chat's current message, as Open WebUI stores it.
+  String compactSummary = 'The kettle was put on.';
+
+  /// Each Compact asked, by chat id and the model it named.
+  final List<({String chatId, String? model})> compactions =
+      <({String chatId, String? model})>[];
+
+  /// While set, a Compact waits for it once it has been asked
+  /// ([compactAsked]), before anything is stored.
+  Completer<void>? holdCompaction;
+  Completer<void> compactAsked = Completer<void>();
+
+  /// While set, a Compact that stored its summary waits for it before it
+  /// answers ([compactStored] completes once the summary is stored).
+  Completer<void>? holdCompactionReply;
+  Completer<void> compactStored = Completer<void>();
+
+  /// A Compact that stored its summary never answers: its connection is
+  /// cut, as a reply lost on the way is.
+  bool dropCompactionReply = false;
 
   /// While set, a new chat (`POST /api/v1/chats/new`) waits for it before it
   /// is made; [newChatAsked] completes as one reaches it.
@@ -577,6 +790,14 @@ final class FakeOwuiChats {
       <String, dynamic>{'chat_id': chatId, 'message_id': messageId, 'data': data},
     ])}',
   );
+
+  /// Says on the socket whether [chatId] has a task running, as Open WebUI's
+  /// `chat:active` does when the chat's first task starts and its last ends.
+  void chatActive(String chatId, {required bool active}) =>
+      _event(chatId, '', <String, dynamic>{
+        'type': 'chat:active',
+        'data': <String, dynamic>{'active': active},
+      });
 
   var _refusing = false;
 
@@ -870,6 +1091,73 @@ final class FakeOwuiChats {
     return ends;
   }
 
+  /// Whether [version] holds a message only when its request asks with
+  /// `queue`, as Open WebUI 0.13.5 does.
+  static bool _queuesOnRequest(String version) {
+    final parts = [
+      for (final part in version.split('.').take(3)) int.tryParse(part) ?? 0,
+    ];
+    while (parts.length < 3) {
+      parts.add(0);
+    }
+    for (final (i, least) in const [0, 13, 5].indexed) {
+      if (parts[i] != least) return parts[i] > least;
+    }
+    return true;
+  }
+
+  /// The reply that Open WebUI 0.13.5 holds the question of request [asked]
+  /// under, or null when it answers it now (`queue_user_message`). Only a new
+  /// question that asks with `queue` is held. The server first walks from
+  /// `parent_id` to the newest message below it, past held questions, and a
+  /// reply it reaches becomes the question's parent; it holds the question
+  /// there while that reply runs, or while a question is held under it.
+  String? _queuedUnder(String chatId, Map<String, dynamic> asked) {
+    final question = asked['user_message'];
+    var parentId = asked['parent_id'];
+    if (asked['queue'] != true ||
+        question is! Map<String, dynamic> ||
+        question['id'] is! String ||
+        parentId is! String ||
+        asked['regeneration_message_id'] != null) {
+      return null;
+    }
+    final history = (stored[chatId]?['chat'] as Map?)?['history'] as Map?;
+    final messages = (history?['messages'] as Map?)?.cast<String, dynamic>();
+    if (messages == null) return null;
+    bool pending(Object? message) =>
+        message is Map &&
+        message['role'] == 'user' &&
+        (message['meta'] as Map?)?['status'] == 'pending' &&
+        (message['meta'] as Map?)?['internal'] != true;
+    // Open WebUI lists a message's children from the messages naming it.
+    List<String> childrenOf(String id) => <String>{
+      for (final child
+          in (messages[id] as Map?)?['childrenIds'] as List? ?? const [])
+        if (child is String && (messages[child] as Map?)?['parentId'] == id)
+          child,
+      for (final MapEntry(:key, :value) in messages.entries)
+        if ((value as Map)['parentId'] == id) key,
+    }.toList();
+    final seen = <String>{};
+    var last = parentId;
+    while (messages.containsKey(last) && seen.add(last)) {
+      final next = childrenOf(last).reversed
+          .where((child) => !seen.contains(child) && !pending(messages[child]));
+      if (next.isEmpty) break;
+      last = next.first;
+    }
+    if ((messages[last] as Map?)?['role'] == 'assistant') {
+      parentId = last;
+      question['parentId'] = last;
+    }
+    final reply = messages[parentId] as Map?;
+    if (reply == null) return null;
+    final queued = childrenOf(parentId).any((id) => pending(messages[id]));
+    final running = reply['done'] == false && _running.containsValue(chatId);
+    return queued || running ? parentId : null;
+  }
+
   /// Holds [question], sent under [replyId] while it runs elsewhere.
   void _hold(String chatId, String replyId, Map<String, dynamic> question) {
     final chat = stored[chatId]!['chat'] as Map<String, dynamic>;
@@ -968,6 +1256,7 @@ final class FakeOwuiChats {
     HttpRequest request,
     String path,
     ({String id, String name, String password}) user,
+    String version,
   ) async {
     final userId = user.id;
     final response = request.response;
@@ -1073,6 +1362,108 @@ final class FakeOwuiChats {
     if (!post && path == '/api/v1/chats/archived/count') {
       await request.drain<void>();
       return json(stored.values.where((row) => row['archived'] == true).length);
+    }
+    // A shared chat's link, read as Open WebUI's `/s/{id}` page reads it.
+    final share = RegExp(r'^/api/v1/chats/share/([^/]+)$').firstMatch(path);
+    if (!post && share != null) {
+      await request.drain<void>();
+      shareReads.add(share[1]!);
+      final shared = shares[share[1]];
+      if (shared == null) {
+        return json(<String, dynamic>{'detail': 'not found'}, 401);
+      }
+      return json(shared);
+    }
+    // Clone Chat on a shared chat: a copy in the user's own chats.
+    final sharedClone = RegExp(
+      r'^/api/v1/chats/([^/]+)/clone/shared$',
+    ).firstMatch(path);
+    if (post && sharedClone != null) {
+      await request.drain<void>();
+      final shared = shares[sharedClone[1]];
+      if (shared == null) {
+        return json(<String, dynamic>{'detail': 'not found'}, 401);
+      }
+      final id = 'chat-${++_made}';
+      final title = 'Clone of ${shared['title']}';
+      final copy = jsonDecode(jsonEncode(shared)) as Map<String, dynamic>;
+      copy
+        ..remove('write_access')
+        ..['id'] = id
+        ..['user_id'] = userId
+        ..['title'] = title
+        ..['share_id'] = null;
+      (copy['chat'] as Map<String, dynamic>)
+        ..['id'] = id
+        ..['title'] = title;
+      stored[id] = copy;
+      return json(copy);
+    }
+    // Compact, as Open WebUI's `/{id}/compact` runs it: refused while an
+    // answer runs in the chat; otherwise the summary goes on the current
+    // message, without moving the chat's `updated_at`.
+    final compact = RegExp(r'^/api/v1/chats/([^/]+)/compact$').firstMatch(path);
+    if (post && compact != null && stored.containsKey(compact[1])) {
+      final id = compact[1]!;
+      final form = await body();
+      compactions.add((chatId: id, model: form['model'] as String?));
+      // Refused while an answer runs, checked when asked, as Open WebUI's
+      // route does before it writes the summary.
+      if (_running.values.contains(id)) {
+        return json(<String, dynamic>{
+          'detail': 'Wait for the current response to finish before compacting.',
+        }, 409);
+      }
+      if (!compactAsked.isCompleted) compactAsked.complete();
+      if (holdCompaction case final held?) await held.future;
+      final history =
+          (stored[id]!['chat'] as Map<String, dynamic>)['history'] as Map?;
+      final messages = history?['messages'] as Map?;
+      final current = history?['currentId'];
+      if (messages == null || messages.length < 2 || current is! String) {
+        return json(<String, dynamic>{
+          'ok': true,
+          'compacted': false,
+          'reason': messages == null || messages.isEmpty ? 'empty' : 'too_short',
+        });
+      }
+      (messages[current] as Map)['contextSummary'] = compactSummary;
+      if (!compactStored.isCompleted) compactStored.complete();
+      if (holdCompactionReply case final held?) await held.future;
+      if (dropCompactionReply) {
+        final socket = await response.detachSocket(writeHeaders: false);
+        socket.destroy();
+        return true;
+      }
+      return json(<String, dynamic>{
+        'ok': true,
+        'compacted': true,
+        'dropped_messages': messages.length - 1,
+        'kept_messages': 1,
+      });
+    }
+    // A copy of the whole chat, as Open WebUI's `/{id}/clone` makes it:
+    // "Clone of …", its own id, the copy as stored.
+    final cloned = RegExp(r'^/api/v1/chats/([^/]+)/clone$').firstMatch(path);
+    if (post && cloned != null && stored.containsKey(cloned[1])) {
+      await request.drain<void>();
+      final source = stored[cloned[1]]!;
+      if (source['user_id'] != userId) {
+        return json(<String, dynamic>{'detail': 'not yours'}, 401);
+      }
+      final id = 'chat-${++_made}';
+      final title = 'Clone of ${source['title']}';
+      final copy = jsonDecode(jsonEncode(source)) as Map<String, dynamic>;
+      copy
+        ..['id'] = id
+        ..['title'] = title
+        ..['share_id'] = null;
+      (copy['chat'] as Map<String, dynamic>)
+        ..['id'] = id
+        ..['title'] = title
+        ..['originalChatId'] = cloned[1];
+      stored[id] = copy;
+      return json(copy);
     }
     // A chat's archive toggled, as Open WebUI's `/{id}/archive` does: the
     // chat as it is now.
@@ -1182,7 +1573,12 @@ final class FakeOwuiChats {
       } else {
         await request.drain<void>();
       }
-      return json(row);
+      final answered = json(row);
+      if (!post) {
+        _lateSave?.call();
+        _lateSave = null;
+      }
+      return answered;
     }
     if (post && path == '/api/chat/completions') {
       final asked = await body();
@@ -1192,14 +1588,47 @@ final class FakeOwuiChats {
       if (chat == null || id == null) {
         return json(<String, dynamic>{'detail': 'no chat'}, 400);
       }
+      // Continue Response: the stored answer goes on, as Open WebUI 0.13.4
+      // continues it, never a new turn.
+      if (asked['assistant_message_id'] case final String continued) {
+        final row = stored[chat];
+        final kept =
+            ((row?['chat'] as Map?)?['history'] as Map?)?['messages'] as Map?;
+        final message = kept?[continued];
+        if (message is! Map<String, dynamic> || continued != id) {
+          return json(<String, dynamic>{'detail': 'no such answer'}, 403);
+        }
+        if (refusal case final refused?) return json(refused, 400);
+        if (asked['session_id'] == null) {
+          return json(<String, dynamic>{'detail': 'socket only here'}, 400);
+        }
+        final held = holdAdmission;
+        if (!admissionAsked.isCompleted) admissionAsked.complete();
+        if (held != null) await held.future;
+        message['done'] = false;
+        final task = 'task-${++_tasks}';
+        _running[task] = chat;
+        if (!taskStarted.isCompleted) taskStarted.complete();
+        unawaited(_continue(task, chat, id, message));
+        return json(<String, dynamic>{
+          'status': true,
+          'task_ids': <String>[task],
+          'chat_id': chat,
+        });
+      }
       final parentId = asked['parent_id'] as String?;
       final question = asked['user_message'] as Map<String, dynamic>?;
-      if (parentId != null &&
-          question != null &&
-          _elsewhere.contains(parentId) &&
-          stored.containsKey(chat)) {
+      final holdUnder = _queuesOnRequest(version)
+          ? _queuedUnder(chat, asked)
+          : (parentId != null &&
+                    question != null &&
+                    _elsewhere.contains(parentId) &&
+                    stored.containsKey(chat)
+                ? parentId
+                : null);
+      if (holdUnder != null) {
         heldCompletions.add(asked);
-        _hold(chat, parentId, question);
+        _hold(chat, holdUnder, question!);
         return json(<String, dynamic>{
           'status': true,
           'queued': true,
@@ -1397,6 +1826,74 @@ final class FakeOwuiChats {
     _event(chatId, messageId, <String, dynamic>{
       'type': 'chat:completion',
       'data': <String, dynamic>{'done': true, 'content': answer},
+    });
+  }
+
+  /// Continues [task]'s stored answer [message] with [answer]'s words, as
+  /// Open WebUI 0.13.4 streams a continuation: every event a snapshot of the
+  /// whole output, its earlier words first; a stopped task ends where it was.
+  Future<void> _continue(
+    String task,
+    String chatId,
+    String messageId,
+    Map<String, dynamic> message,
+  ) async {
+    final before = message['content'] as String? ?? '';
+    final words = answer.split(' ');
+    final open = holdStream;
+    holdStream = null;
+    if (open != null) _holds[task] = open;
+    List<Map<String, dynamic>> output(String text, String status) => [
+      <String, dynamic>{
+        'type': 'message',
+        'id': 'msg-$messageId',
+        'role': 'assistant',
+        'status': status,
+        'content': <Map<String, dynamic>>[
+          <String, dynamic>{'type': 'output_text', 'text': text},
+        ],
+      },
+    ];
+    final late = saveContinuationLate;
+    var text = before;
+    for (var i = 0; i < words.length; i++) {
+      text = '$before ${words.take(i + 1).join(' ')}';
+      if (!late) {
+        message
+          ..['content'] = text
+          ..['output'] = output(text, 'in_progress');
+      }
+      _event(chatId, messageId, <String, dynamic>{
+        'type': 'chat:completion',
+        'data': <String, dynamic>{
+          'output': output(text, 'in_progress'),
+          'flush': true,
+        },
+      });
+      if (i == 0 && open != null) await open.future;
+      if (!_running.containsKey(task)) {
+        message['done'] = true;
+        return;
+      }
+    }
+    void save() => message
+      ..['done'] = true
+      ..['content'] = text
+      ..['output'] = output(text, 'completed');
+    if (late) {
+      message['done'] = true;
+      _lateSave = save;
+    } else {
+      save();
+    }
+    _running.remove(task);
+    _holds.remove(task);
+    _event(chatId, messageId, <String, dynamic>{
+      'type': 'chat:completion',
+      'data': <String, dynamic>{
+        'done': true,
+        'output': output(text, 'completed'),
+      },
     });
   }
 

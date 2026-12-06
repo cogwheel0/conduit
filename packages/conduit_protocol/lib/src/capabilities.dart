@@ -41,6 +41,10 @@ abstract class Capabilities with _$Capabilities {
     /// Settings' Advanced is on (as the phone shows them).
     @Default(false) bool scheduledTasks,
 
+    /// The account in use is an admin on its Open WebUI server: the Admin
+    /// Panel (`admin.*`) is offered.
+    @Default(false) bool adminPanel,
+
     /// Hermes is the only backend: its sessions take the chats' place, and
     /// Open WebUI's own sections are hidden.
     @Default(false) bool hermesOnly,
@@ -60,6 +64,11 @@ abstract class Capabilities with _$Capabilities {
     @Default(false) bool webhooks,
     @Default(false) bool memories,
     @Default(false) bool codeInterpreter,
+
+    /// The server runs a code block when asked (Run on a Python block of an
+    /// Open WebUI chat, `chats.runCode`): code execution on, its engine
+    /// the server's own.
+    @Default(false) bool codeExecution,
     @Default(false) bool imageGeneration,
     @Default(false) bool webSearch,
 

@@ -20,8 +20,8 @@ use gpui_kit::component::highlighter::{LanguageRegistry, SyntaxHighlighter};
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, ClipboardItem, ElementId, Entity, FontWeight, HighlightStyle, Hsla, RenderImage, Rgba,
-    Role, SharedString, StyledText, Window, div, img, px, relative,
+    AnyElement, App, ClipboardItem, ElementId, Entity, FontWeight, HighlightStyle, Hsla,
+    RenderImage, Rgba, Role, SharedString, StyledText, Window, div, img, px, relative,
 };
 
 use crate::assets::{IconName, icon};
@@ -406,6 +406,13 @@ fn shows_preview(lang: Option<&str>, has_handler: bool) -> bool {
     has_handler && lang.is_some_and(previewable)
 }
 
+/// A code block's Run, in its header: its label, and what a press does
+/// (none while it runs: shown, not pressable).
+pub struct RunButton {
+    pub label: SharedString,
+    pub on_click: Option<ClickHandler>,
+}
+
 /// A fenced code block: header with the language and Copy (plus Preview for
 /// previewable languages, when it has a handler), then the highlighted code.
 #[derive(IntoElement)]
@@ -413,6 +420,14 @@ pub struct CodeBlock {
     code: SharedString,
     lang: Option<String>,
     on_preview: Option<ClickHandler>,
+    run: Option<RunButton>,
+    /// Drawn under the code, inside the block (a run's output).
+    footer: Option<AnyElement>,
+    /// Starts folded to its header (Always Collapse Code Blocks).
+    collapsed: bool,
+    /// What the reader's fold choice is kept under: the block in its
+    /// message, which stays the same as streamed code grows.
+    fold_key: Option<SharedString>,
 }
 
 impl CodeBlock {
@@ -421,7 +436,33 @@ impl CodeBlock {
             code: code.into(),
             lang: None,
             on_preview: None,
+            run: None,
+            footer: None,
+            collapsed: false,
+            fold_key: None,
         }
+    }
+    /// Run in the header (a Python block whose chat's server runs code).
+    pub fn run(mut self, run: RunButton) -> Self {
+        self.run = Some(run);
+        self
+    }
+    /// Something drawn under the code, inside the block.
+    pub fn footer(mut self, footer: impl IntoElement) -> Self {
+        self.footer = Some(footer.into_any_element());
+        self
+    }
+    /// Keeps the fold choice under `key` (the block in its message) rather
+    /// than under the code, which a streamed block grows.
+    pub fn fold_key(mut self, key: impl Into<SharedString>) -> Self {
+        self.fold_key = Some(key.into());
+        self
+    }
+    /// Folded to its header until opened (its own chevron opens and folds
+    /// it); otherwise open until folded.
+    pub fn collapsed(mut self, collapsed: bool) -> Self {
+        self.collapsed = collapsed;
+        self
     }
     pub fn lang(mut self, lang: Option<String>) -> Self {
         self.lang = lang.filter(|l| !l.is_empty());
@@ -438,11 +479,6 @@ impl RenderOnce for CodeBlock {
         let t = cx.conduit().clone();
         let r = t.roles;
         let lang = self.lang.clone().unwrap_or_else(|| "text".into());
-        let styles = self
-            .lang
-            .as_deref()
-            .map(|l| highlights(l, &self.code, cx))
-            .unwrap_or_default();
         let code = self.code.clone();
         let header_fg = r.text_subtle;
         let preview = shows_preview(self.lang.as_deref(), self.on_preview.is_some());
@@ -473,6 +509,61 @@ impl RenderOnce for CodeBlock {
         };
         let on_preview = self.on_preview.clone();
         let strings = cx.strings().clone();
+        // What the reader chose for this block, if anything: it stays
+        // across redraws, and the default follows the setting until then.
+        let fold_id = match &self.fold_key {
+            Some(key) => format!("code-fold-{key}"),
+            None => format!("{id}-open"),
+        };
+        let chosen =
+            window.use_keyed_state(ElementId::Name(fold_id.into()), cx, |_, _| None::<bool>);
+        let open = chosen.read(cx).unwrap_or(!self.collapsed);
+        // A folded block shows no code: nothing to highlight.
+        let styles = if open {
+            self.lang
+                .as_deref()
+                .map(|l| highlights(l, &self.code, cx))
+                .unwrap_or_default()
+        } else {
+            Default::default()
+        };
+        let fold = {
+            let label = if open {
+                strings.collapse.clone()
+            } else {
+                strings.expand.clone()
+            };
+            div()
+                .id(ElementId::Name(format!("{id}-fold").into()))
+                .role(Role::Button)
+                .aria_label(label.clone())
+                .aria_expanded(open)
+                .size(px(22.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(5.))
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover))
+                .active(move |s| s.bg(pressed))
+                .tip(label, None)
+                .child(icon(
+                    if open {
+                        IconName::ChevronDown
+                    } else {
+                        IconName::ChevronRight
+                    },
+                    13.,
+                    header_fg,
+                ))
+                .on_click(move |_, _, cx| {
+                    chosen.update(cx, |c, cx| {
+                        *c = Some(!open);
+                        cx.notify();
+                    });
+                })
+                .keyboard_control(Ring::Outset(5.), window, cx)
+        };
         div()
             .id(ElementId::Name(id.clone().into()))
             .role(Role::Group)
@@ -497,8 +588,9 @@ impl RenderOnce for CodeBlock {
                     .flex()
                     .items_center()
                     .gap(px(4.))
-                    .border_b_1()
+                    .when(open, |d| d.border_b_1())
                     .border_color(with_alpha(r.border, 0.8))
+                    .child(fold)
                     // The language by its name, as the phone heads a block.
                     .child(
                         div()
@@ -507,6 +599,18 @@ impl RenderOnce for CodeBlock {
                             .text_color(header_fg)
                             .child(SharedString::from(language_name(&lang))),
                     )
+                    .when_some(self.run, |d, run| {
+                        let button =
+                            header_button(format!("{id}-run"), run.label, IconName::Play, true);
+                        d.child(match run.on_click {
+                            Some(h) => button
+                                .on_click(move |ev, w, cx| h(ev, w, cx))
+                                .keyboard_control(Ring::Outset(5.), window, cx)
+                                .into_any_element(),
+                            // Running: says so, and takes no press.
+                            None => button.cursor_default().opacity(0.6).into_any_element(),
+                        })
+                    })
                     .when(preview, |d| {
                         d.child(
                             header_button(
@@ -544,18 +648,30 @@ impl RenderOnce for CodeBlock {
                         .keyboard_control(Ring::Outset(5.), window, cx),
                     ),
             )
-            .child(
-                div()
-                    .px(px(14.))
-                    .py(px(11.))
-                    .font_family(mono_font())
-                    .text_size(px(t.metrics.code))
-                    .line_height(relative(1.55))
-                    .text_color(r.text)
-                    .flex()
-                    .flex_col()
-                    .children(code_lines(&self.code, &styles)),
-            )
+            .when(open, |d| {
+                d.child(
+                    div()
+                        .px(px(14.))
+                        .py(px(11.))
+                        .font_family(mono_font())
+                        .text_size(px(t.metrics.code))
+                        .line_height(relative(1.55))
+                        .text_color(r.text)
+                        .flex()
+                        .flex_col()
+                        .children(code_lines(&self.code, &styles)),
+                )
+            })
+            // Folded, the block is its header alone, its output too (as
+            // Open WebUI's hides it).
+            .when_some(self.footer.filter(|_| open), |d, footer| {
+                d.child(
+                    div()
+                        .border_t_1()
+                        .border_color(with_alpha(r.border, 0.8))
+                        .child(footer),
+                )
+            })
     }
 }
 

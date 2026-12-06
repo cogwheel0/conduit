@@ -29,6 +29,9 @@ import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -54,6 +57,8 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -84,6 +89,14 @@ void main() {
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(milliseconds: 400));
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    }
+  }
+
+  /// Frames for a change made to the page's own state, which waits on
+  /// nothing outside the test's clock.
+  Future<void> layOut(WidgetTester tester) async {
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 400));
     }
   }
 
@@ -478,6 +491,211 @@ void main() {
     ];
     expect(completions, hasLength(1));
     expect(completions.single['toolIds'], ['kettle-tools']);
+  });
+
+  // A sent prompt is pinned to the top with room below it. When its turn
+  // leaves the chat (an undo, a delete, a shorter branch), the turn before
+  // it comes back into view rather than leaving that room on screen.
+  testPage('removing the pinned turn shows the turn before it', (tester) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    await tester.runAsync(
+      () => db
+          .into(db.chats)
+          .insert(
+            ChatsCompanion.insert(
+              id: 'stored-chat',
+              title: 'A chat',
+              createdAt: 1,
+              updatedAt: 1,
+              bodySynced: const Value(true),
+            ),
+          ),
+    );
+    final firstTurn = [
+      ChatMessage(
+        id: 'user-1',
+        role: 'user',
+        content: 'Is the kettle on?',
+        timestamp: DateTime.utc(2026, 11, 3),
+      ),
+      ChatMessage(
+        id: 'assistant-1',
+        role: 'assistant',
+        content: 'It is.',
+        timestamp: DateTime.utc(2026, 11, 3),
+        model: 'alpha',
+      ),
+    ];
+    final container = await compareOnPage(
+      tester,
+      db: db,
+      ordinarySend: true,
+      transcript: firstTurn,
+    );
+    final messages = container.read(chatMessagesProvider.notifier);
+    expect(container.read(chatMessagesProvider), hasLength(4));
+    messages.finishStreaming();
+    await layOut(tester);
+    final answer = find.text('It is.', findRichText: true);
+    expect(tester.getRect(answer).bottom, lessThan(0));
+
+    messages.setMessages(firstTurn);
+    await layOut(tester);
+
+    final transcript = tester.getRect(
+      find.byKey(const ValueKey<String>('actual_messages')),
+    );
+    final composer = tester.getRect(find.byType(TextField));
+    final shown = tester.getRect(answer);
+    expect(shown.top, greaterThan(transcript.top + kToolbarHeight));
+    expect(shown.bottom, lessThan(composer.top));
+  });
+
+  /// A Hermes chat with one turn, a second sent here and answered with
+  /// [paragraphs] paragraphs, so its prompt is pinned at the top. Returns
+  /// the page and the gateway it then reads the chat's transcript from.
+  Future<(ProviderContainer, _ReloadingGateway, HermesDesktopApiService)>
+  pinnedHermesTurn(WidgetTester tester, {required int paragraphs}) async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    HermesLocalDocumentTrustStore.debugResetRuntimeState();
+    addTearDown(() {
+      HermesLocalDocumentTrustStore.debugResetRuntimeState();
+      PreferencesStore.debugReset();
+    });
+    final turn = _AnsweringDesktopHermesApi();
+    final model = hermesSyntheticModel();
+    final firstTurn = [
+      ChatMessage(
+        id: 'user-1',
+        role: 'user',
+        content: 'Is the kettle on?',
+        timestamp: DateTime.utc(2026, 11, 3),
+      ),
+      ChatMessage(
+        id: 'assistant-1',
+        role: 'assistant',
+        content: 'It is.',
+        timestamp: DateTime.utc(2026, 11, 3),
+        model: model.id,
+      ),
+    ];
+    final chat = markNativeHermesConversation(
+      Conversation(
+        id: 'local:hermes_desktop-session-1',
+        title: 'Kettle',
+        createdAt: DateTime.utc(2026, 11, 3),
+        updatedAt: DateTime.utc(2026, 11, 3),
+        messages: firstTurn,
+        metadata: const <String, dynamic>{
+          'backend': 'hermes',
+          'hermesSessionId': 'desktop-session-1',
+        },
+      ),
+    );
+    final container = await compareOnPage(
+      tester,
+      ordinarySend: true,
+      conversation: chat,
+      model: model,
+      transcript: firstTurn,
+      overrides: [
+        hermesConfigProvider.overrideWith(_DesktopHermesConfig.new),
+        _hermesService.overrideWith(() => _HermesService(turn)),
+        hermesApiServiceProvider.overrideWith(
+          (ref) => ref.watch(_hermesService),
+        ),
+      ],
+    );
+    final reply = List.filled(
+      paragraphs,
+      'Tea leaves steep for three minutes in water just off the boil.',
+    ).join('\n\n');
+    turn.events
+      ..add(HermesTokenDelta(reply))
+      ..add(const HermesRunDone());
+    await tester.runAsync(turn.events.close);
+    await layOut(tester);
+    final gateway = _ReloadingGateway();
+    var row = 40;
+    gateway.rows = [
+      for (final (role, text) in [
+        ('user', 'Is the kettle on?'),
+        ('assistant', 'It is.'),
+        ('user', 'compare this'),
+        ('assistant', reply),
+      ])
+        <String, dynamic>{'id': ++row, 'role': role, 'content': text},
+    ];
+    final service = gateway.service();
+    container.read(_hermesService.notifier).use(service);
+    await layOut(tester);
+    return (container, gateway, service);
+  }
+
+  /// Asks the page to read the chat's transcript again, and waits for the
+  /// read. Dio sends each request from `Future(...)`, a zero-delay timer
+  /// that only a pump with a duration runs.
+  Future<void> readAgain(
+    WidgetTester tester,
+    _ReloadingGateway gateway,
+    HermesDesktopApiService hermes,
+  ) async {
+    hermes.refreshTranscript('desktop-session-1');
+    await tester.pump(Duration.zero);
+    await gateway.read.future;
+  }
+
+  Finder pinnedPrompt() => find.text('compare this', findRichText: true);
+  Finder pinnedAnswer() =>
+      find.textContaining('Tea leaves steep', findRichText: true).first;
+
+  // Hermes's rows name each read's messages anew. Read again (the app
+  // came back to the front, or the socket reconnected), the same turns
+  // once took new ids: the pinned prompt read as gone, and the chat
+  // jumped to its end.
+  for (final paragraphs in [3, 30]) {
+    testPage('a Hermes chat read again stays where it was '
+        '($paragraphs paragraphs)', (tester) async {
+      final (container, gateway, hermes) = await pinnedHermesTurn(
+        tester,
+        paragraphs: paragraphs,
+      );
+      final ids = container.read(chatMessagesProvider).map((m) => m.id);
+      final prompt = tester.getRect(pinnedPrompt());
+      final answer = tester.getRect(pinnedAnswer());
+      final answerRow = tester.element(pinnedAnswer());
+
+      await readAgain(tester, gateway, hermes);
+      await layOut(tester);
+
+      expect(tester.getRect(pinnedPrompt()), prompt);
+      expect(tester.getRect(pinnedAnswer()), answer);
+      expect(tester.element(pinnedAnswer()), same(answerRow));
+      expect(container.read(chatMessagesProvider).map((m) => m.id), ids);
+    });
+  }
+
+  testPage('a Hermes chat read with a turn sent elsewhere keeps its own '
+      'turns where they were', (tester) async {
+    final (container, gateway, hermes) = await pinnedHermesTurn(
+      tester,
+      paragraphs: 3,
+    );
+    final ids = container.read(chatMessagesProvider).map((m) => m.id).toList();
+    final prompt = tester.getRect(pinnedPrompt());
+    gateway.rows = [
+      ...gateway.rows,
+      {'id': 50, 'role': 'user', 'content': 'And the teapot?'},
+      {'id': 51, 'role': 'assistant', 'content': 'Warmed and waiting.'},
+    ];
+
+    await readAgain(tester, gateway, hermes);
+    await layOut(tester);
+
+    expect(tester.getRect(pinnedPrompt()), prompt);
+    final after = container.read(chatMessagesProvider).map((m) => m.id);
+    expect(after.take(4), ids);
+    expect(after, hasLength(6));
   });
 
   // An Open WebUI Direct turn goes through the server, which never says
@@ -1034,6 +1252,169 @@ class _WaitingDesktopHermesApi extends HermesApiService
     return HermesResponseStream(events: events.stream);
   }
 }
+
+/// A Desktop Gateway whose turn streams [events].
+class _AnsweringDesktopHermesApi extends HermesApiService
+    implements HermesDesktopTurnService {
+  _AnsweringDesktopHermesApi()
+    : super(
+        config: const HermesConfig(
+          enabled: true,
+          baseUrl: 'https://hermes.example.test',
+          mode: HermesBackendMode.desktopGateway,
+        ),
+        dio: Dio(),
+      );
+
+  final events = StreamController<HermesRunEvent>();
+
+  @override
+  Future<List<Map<String, dynamic>>> getCurrentSessionMessages(
+    String id,
+  ) async => const [];
+
+  @override
+  Future<String> createDesktopSession({
+    String? title,
+    required HermesDesktopSessionOptions options,
+    CancelToken? cancelToken,
+  }) async => 'desktop-session-1';
+
+  @override
+  Future<HermesResponseStream> streamDesktopResponse(
+    HermesChatInput input, {
+    String? sessionId,
+    required HermesDesktopSessionOptions options,
+    CancelToken? cancelToken,
+    String? voiceContext,
+    int? truncateBeforeRowId,
+    int? truncateSeenThroughRowId,
+  }) async => HermesResponseStream(events: events.stream);
+}
+
+final class _MockWebSocketChannel extends Mock implements WebSocketChannel {}
+
+final class _MockWebSocketSink extends Mock implements WebSocketSink {}
+
+/// A legacy Desktop Gateway for `desktop-session-1` whose transcript is
+/// [rows], with integer ids as Hermes sends them.
+final class _ReloadingGateway implements HttpClientAdapter {
+  _ReloadingGateway() {
+    when(() => channel.ready).thenAnswer((_) async {});
+    when(() => channel.stream).thenAnswer((_) {
+      scheduleMicrotask(
+        () => incoming.add(
+          jsonEncode({
+            'jsonrpc': '2.0',
+            'method': 'event',
+            'params': {'type': 'gateway.ready', 'payload': {}},
+          }),
+        ),
+      );
+      return incoming.stream;
+    });
+    when(() => channel.sink).thenReturn(sink);
+    when(() => sink.close()).thenAnswer((_) async {});
+    when(() => sink.add(any())).thenAnswer((invocation) {
+      final frame = Map<String, dynamic>.from(
+        jsonDecode(invocation.positionalArguments.single as String) as Map,
+      );
+      final id = frame['id'];
+      if (id == null) return;
+      scheduleMicrotask(
+        () => incoming.add(
+          jsonEncode({
+            'jsonrpc': '2.0',
+            'id': id,
+            'result': frame['method'] == 'session.resume'
+                ? {
+                    'session_id': 'rt-1',
+                    'stored_session_id': 'desktop-session-1',
+                    'running': false,
+                  }
+                : const <String, Object?>{},
+          }),
+        ),
+      );
+    });
+  }
+
+  final channel = _MockWebSocketChannel();
+  final sink = _MockWebSocketSink();
+  final incoming = StreamController<dynamic>.broadcast();
+  List<Map<String, dynamic>> rows = const [];
+
+  /// Completes once the transcript was read.
+  final read = Completer<void>();
+
+  @override
+  void close({bool force = false}) {}
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final path = options.uri.path;
+    Object body = <String, Object?>{};
+    if (path == '/api/status') {
+      body = {'auth_required': false, 'gateway_running': true};
+    } else if (path == '/api/sessions/desktop-session-1/messages') {
+      final offset = int.parse(options.uri.queryParameters['offset'] ?? '0');
+      body = {'messages': rows.skip(offset).toList()};
+      if (!read.isCompleted) read.complete();
+    }
+    return ResponseBody.fromString(
+      jsonEncode(body),
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  HermesDesktopApiService service() {
+    final service = HermesDesktopApiService(
+      config: HermesConfig(
+        enabled: true,
+        baseUrl: 'https://hermes.example.test',
+        mode: HermesBackendMode.desktopGateway,
+        desktopAuthKind: HermesDesktopAuthKind.legacyToken,
+        desktopCredentials: HermesDesktopCredentials(
+          legacyToken: 'session-token',
+        ),
+      ),
+      dio: Dio()..httpClientAdapter = this,
+      rpc: HermesDesktopRpcClient(
+        channelFactory: (_, _, {httpClient}) => channel,
+      ),
+      gatewayStartRetryDelays: const [Duration.zero],
+    );
+    addTearDown(() async {
+      service.close();
+      await incoming.close();
+    });
+    return service;
+  }
+}
+
+/// The Hermes service in use, switched by a test.
+final class _HermesService extends Notifier<HermesBackendService?> {
+  _HermesService(this.initial);
+
+  final HermesBackendService initial;
+
+  @override
+  HermesBackendService? build() => initial;
+
+  void use(HermesBackendService service) => state = service;
+}
+
+final _hermesService =
+    NotifierProvider<_HermesService, HermesBackendService?>(
+      () => throw StateError('overridden by the test'),
+    );
 
 /// Answers the settings read an admission makes, without a network.
 class _QuietApi extends ApiService {

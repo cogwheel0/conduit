@@ -252,6 +252,17 @@ String conversationScopedId(Conversation conversation) {
   return ChatStorageIdentity(rawId: conversation.id, storage: storage).scopedId;
 }
 
+/// Whether [conversation] is among [chatIds], chats as the core keeps those
+/// answering ([activeChatIdsProvider]) or waiting for an approval
+/// ([pendingApprovalChatIdsProvider]): by its scoped id, or by the raw id the
+/// socket reports for a chat a server holds. An on-device chat sharing that
+/// raw id is never matched by it.
+bool conversationIsAmong(Conversation conversation, Set<String> chatIds) {
+  if (chatIds.contains(conversationScopedId(conversation))) return true;
+  return !isDirectLocalConversation(conversation) &&
+      chatIds.contains(conversation.id);
+}
+
 bool conversationMatchesScopedId(Conversation conversation, String scopedId) {
   final identity = ChatStorageIdentity.parse(scopedId);
   if (conversation.id != identity.rawId) return false;

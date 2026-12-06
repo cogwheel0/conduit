@@ -64,6 +64,7 @@ import '../../chat/services/file_attachment_service.dart';
 import '../../chat/widgets/chat_comparison_widgets.dart'
     show comparisonAdmissionMessage;
 import '../../chat/widgets/chat_backend_not_ready_notice.dart';
+import '../../chat/widgets/hermes_files_refused_notice.dart';
 import '../../chat/widgets/model_selector_sheet.dart';
 import '../../chat/widgets/context_attachment_widget.dart';
 import '../../chat/widgets/file_attachment_widget.dart';
@@ -76,6 +77,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
@@ -731,6 +733,15 @@ class _FolderPageState extends ConsumerState<FolderPage> {
           .map((file) => file.fileId!)
           .toList(growable: false);
       final toolIds = container.read(selectedToolIdsProvider);
+      // Asked too before the folder's draft gives way to a new chat, with
+      // the files the send takes: a refusal leaves the user on this page.
+      final sendingModel = container.read(selectedModelProvider);
+      ensureHermesFilesStayInHermesChats(
+        toHermes: sendingModel != null && isHermesModel(sendingModel),
+        chatId: null,
+        attachmentIds: uploadedFileIds,
+        states: files.attachments,
+      );
 
       ConduitHaptics.selectionClick();
       container.read(temporaryChatEnabledProvider.notifier).startNewChat();
@@ -796,6 +807,11 @@ class _FolderPageState extends ConsumerState<FolderPage> {
       return pendingSend;
     } on ChatBackendNotReadyException catch (error) {
       if (mounted) showChatBackendNotReady(context, error.reason);
+      return null;
+    } on HermesFilesRefusedException catch (error) {
+      // Refused before anything was written: files taken for Hermes go to
+      // Hermes or nowhere.
+      if (mounted) showHermesFilesRefused(context, error.reason);
       return null;
     } catch (e, stackTrace) {
       // durableSend adds an optimistic streaming placeholder before its
@@ -909,6 +925,11 @@ class _FolderPageState extends ConsumerState<FolderPage> {
           ),
         );
       }
+      return null;
+    } on HermesFilesRefusedException catch (error) {
+      // Refused before anything was written: a comparison never runs on
+      // Hermes, so files taken for Hermes stay out.
+      if (mounted) showHermesFilesRefused(context, error.reason);
       return null;
     } catch (e, stackTrace) {
       DebugLogger.error(

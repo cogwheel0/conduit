@@ -303,6 +303,18 @@ Future<void> _regenerateHermesMessage(
               : _hermesInputFromPersistedMessage(
                   replayedUser,
                   inputImagesSupported: inputImagesSupported,
+                  // The message keeps the limits its send had; the smaller
+                  // replay budget is for the history before it.
+                  replayImageBudget:
+                      serviceGeneration is HermesDesktopTurnService
+                      ? _HermesReplayImageBudget(
+                          maxImages: kHermesMaxInlineImages,
+                          maxDecodedBytes: kHermesMaxDecodedImageBytes,
+                        )
+                      : _HermesReplayImageBudget(
+                          maxImages: kHermesApiServerMaxImages,
+                          maxDecodedBytes: kHermesApiServerMaxImageBytes,
+                        ),
                 )
         : null,
     localDocumentPromptText: trustedReplayDocumentPrompt?.promptText,
@@ -749,11 +761,14 @@ Future<void> regenerateEditedHermesUserMessage(
   };
   final edited = original.copyWith(
     content: content,
+    // The text Hermes stored for the prompt as read is the old prompt's: a
+    // replayed history gives the model the edited words. The row it was
+    // read from stays, and is where the edit cuts.
     metadata: <String, dynamic>{
       ...?original.metadata,
       'childrenIds': const <String>[],
       if (!neverSent) kHermesStoredUserContentKey: storedContent,
-    },
+    }..remove(kHermesStoredPromptMeta),
   );
   final notifier =
       ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
@@ -853,7 +868,17 @@ Future<void> forgetReplacedHermesStoredContent(
       messages[index].metadata?[kHermesStoredUserContentKey] == null ||
       hermesTranscriptUserRowIndex(
             transcript: transcript,
-            messages: messages,
+            // What the message shows now decides, not the row it was read
+            // from, which may still hold the text before the edit.
+            messages: [
+              for (final (place, message) in messages.indexed)
+                place == index
+                    ? message.copyWith(
+                        metadata: {...?message.metadata}
+                          ..remove(kHermesRowIdMeta),
+                      )
+                    : message,
+            ],
             index: index,
             // The edited text is stored at the turn's own place. Out of
             // place, the same text is a turn another app sent.
@@ -1006,6 +1031,18 @@ Model? regenerationModelFor(
   ChatModelPick? picked,
 }) => _comparisonRegenerationTarget(messages, picked: picked);
 
+/// Whether [model] can write another answer in [conversation] (null: a new
+/// chat): a regenerate runs on the chat's own backend, so a Hermes model
+/// answers again only in a Hermes chat, and a LibreChat model only in a
+/// LibreChat chat. An Open WebUI chat would ask its server for either by an
+/// id it does not know.
+bool modelCanRegenerateIn(Conversation? conversation, Model model) {
+  if (conversation == null) return true;
+  if (isNativeHermesConversation(conversation)) return true;
+  if (isLibreChatConversation(conversation)) return isLibreChatModel(model);
+  return !isHermesModel(model) && !isLibreChatModel(model);
+}
+
 Future<void> regenerateMessage(
   dynamic ref,
   String userMessageContent,
@@ -1128,6 +1165,10 @@ Future<void> regenerateMessage(
         selectedModel,
       )) {
     throw StateError('A LibreChat model can only continue a LibreChat chat.');
+  }
+  if (!reviewerMode &&
+      !modelCanRegenerateIn(activeConversation, selectedModel)) {
+    throw StateError('That model cannot answer in this chat.');
   }
   if (!reviewerMode &&
       usesHermesTransportForRegeneration(

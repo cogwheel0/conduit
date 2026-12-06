@@ -1583,7 +1583,13 @@ impl Render for HermesConnectionSheet {
                     forms::field(
                         l.hermes_legacy_session_token(),
                         &self.token,
-                        Some(l.desktop_hermes_auth_token_help().into()),
+                        Some(
+                            crate::l10n::mac_or_pc(
+                                l.desktop_hermes_auth_token_help(),
+                                l.desktop_hermes_auth_token_help_pc(),
+                            )
+                            .into(),
+                        ),
                         None,
                         window,
                         cx,

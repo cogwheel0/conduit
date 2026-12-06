@@ -773,7 +773,8 @@ void main() {
   });
 
   step('a version choice waiting for its chat as the account changes is '
-      'refused, and tells the account now in charge nothing', () async {
+      'refused, and reads or tells the account now in charge nothing',
+      () async {
     await signIn('ada@example.com', 'pw-ada');
     final (old, held) = await createBehindHeldSave();
     final answer = (await chats.get(old))!.messages.last;
@@ -783,19 +784,25 @@ void main() {
     final choosing = chats.setCurrent(
       ChatCurrent(chatId: old, messageId: answer.id),
     );
+    // Refused as soon as the account changes, which can be before this test
+    // looks at it: reported there, not as an unhandled error.
+    unawaited(choosing.then<void>((_) {}, onError: (Object _) {}));
     await capped.future;
     await signIn('bob@example.com', 'pw-bob');
+    final from = owui.requests.length;
     clock.advance(const Duration(minutes: 1));
 
     await expectLater(
       choosing,
       throwsA(
-        isA<RpcError>().having(
-          (e) => e.args['reason'],
-          'reason',
-          'unavailable',
-        ),
+        isA<RpcError>()
+            .having((e) => e.code, 'code', ConduitErrorCodes.sessionExpired)
+            .having((e) => e.args['reason'], 'reason', 'account'),
       ),
+    );
+    expect(
+      owui.requests.skip(from),
+      isNot(contains('GET /api/v1/chats/$old')),
     );
     expect(told, isNot(contains(old)));
     held.complete();
@@ -975,6 +982,197 @@ void main() {
       owui.requests.skip(reads),
       isNot(contains('GET /api/v1/chats/$now')),
     );
+  });
+
+  group('a version choice whose account changes', () {
+    step('while it checks the server: the choice stands, and nothing is read '
+        'or told under the account now in charge', () async {
+      holdSyncCycles();
+      await signIn('ada@example.com', 'pw-ada');
+      final (_, now) = await movedChat();
+      await turns.settled(now);
+      final first = (await chats.get(now))!.messages
+          .firstWhere((m) => m.role == 'assistant');
+      var switched = false;
+      var from = 0;
+      beforeBranchCheck = () async {
+        if (switched) return;
+        switched = true;
+        await signIn('bob@example.com', 'pw-bob');
+        from = owui.requests.length;
+      };
+      final told = toldChanged();
+
+      final detail = await chats.setCurrent(
+        ChatCurrent(chatId: now, messageId: first.id),
+      );
+
+      expect(switched, isTrue);
+      expect(detail, isNull);
+      expect(
+        owui.requests.skip(from),
+        isNot(contains('GET /api/v1/chats/$now')),
+      );
+      expect(told, isNot(contains(now)));
+      final history =
+          (owui.chats.stored[now]!['chat'] as Map)['history'] as Map;
+      expect(history['currentId'], first.id);
+    });
+
+    step('while it looks up where its chat went, after the check: the choice '
+        'stands, and nothing is read or told under the account now in '
+        'charge', () async {
+      holdSyncCycles();
+      await signIn('ada@example.com', 'pw-ada');
+      // Made here and stored by the choice's own drain, so the id it was
+      // asked by is looked up again once the server has been checked.
+      final old = await localChat();
+      final answer = (await chats.get(old))!.messages.last;
+      final moved = remapOf(old);
+      reachServer();
+      // The check's read of the server is held until the lookup that
+      // follows it can be: that lookup is the one an account change meets.
+      final read = Completer<void>();
+      final readAsked = Completer<void>();
+      addTearDown(() {
+        if (!read.isCompleted) read.complete();
+      });
+      var checks = 0;
+      beforeBranchCheck = () async {
+        if (checks++ > 0) return;
+        owui.chats
+          ..holdChatReads = read
+          ..chatReadAsked = readAsked;
+      };
+      final told = toldChanged();
+
+      final choosing = chats.setCurrent(
+        ChatCurrent(chatId: old, messageId: answer.id),
+      );
+      final now = await moved;
+      await readAsked.future;
+      moves.asked = Completer<void>();
+      final lookup = moves.held = Completer<void>();
+      addTearDown(() {
+        if (!lookup.isCompleted) lookup.complete();
+      });
+      owui.chats.holdChatReads = null;
+      read.complete();
+      await moves.asked.future;
+      await signIn('bob@example.com', 'pw-bob');
+      final from = owui.requests.length;
+      final toldBefore = told.length;
+      moves.held = null;
+      lookup.complete();
+
+      expect(await choosing, isNull);
+      expect(
+        owui.requests.skip(from),
+        isNot(contains('GET /api/v1/chats/$now')),
+      );
+      expect(told.skip(toldBefore), isNot(contains(now)));
+    });
+
+    step('while it reads the chat back to make the choice again: the choice '
+        'stands, and it is not made again under the account now in '
+        'charge', () async {
+      holdSyncCycles();
+      await signIn('ada@example.com', 'pw-ada');
+      final (_, now) = await movedChat();
+      await turns.settled(now);
+      final transcript = (await chats.get(now))!.messages;
+      final answer = transcript.last;
+      Map<String, dynamic> history() =>
+          (owui.chats.stored[now]!['chat'] as Map<String, dynamic>)['history']
+              as Map<String, dynamic>;
+      // The server shows another message as current at the first check, so
+      // the chat is read back; that read is the one held.
+      final pull = Completer<void>();
+      final pullAsked = Completer<void>();
+      addTearDown(() {
+        if (!pull.isCompleted) pull.complete();
+      });
+      var checks = 0;
+      beforeBranchCheck = () async {
+        if (checks++ > 0) return;
+        history()['currentId'] = transcript.first.id;
+        owui.chats
+          ..holdChatReads = pull
+          ..chatReadsToPass = 1
+          ..chatReadAsked = pullAsked;
+      };
+
+      final choosing = chats.setCurrent(
+        ChatCurrent(chatId: now, messageId: answer.id),
+      );
+      // Reported here, not as an unhandled error, if it ends before it is
+      // looked at.
+      unawaited(choosing.then<void>((_) {}, onError: (Object _) {}));
+      await pullAsked.future;
+      await signIn('bob@example.com', 'pw-bob');
+      owui.chats.holdChatReads = null;
+      pull.complete();
+
+      expect(await choosing, isNull);
+    });
+
+    step('while it looks up its chat to make the choice again: the choice '
+        'stands, and its chat is not read under the account now in '
+        'charge', () async {
+      holdSyncCycles();
+      await signIn('ada@example.com', 'pw-ada');
+      // Made here and stored by the choice's own drain, so the id it was
+      // asked by is looked up again before the choice is made again.
+      final old = await localChat();
+      final messages = (await chats.get(old))!.messages;
+      final answer = messages.last;
+      final moved = remapOf(old);
+      reachServer();
+      // As above, the server shows another message as current; here the
+      // chat is read back, and the lookup that follows that read is held.
+      final pull = Completer<void>();
+      final pullAsked = Completer<void>();
+      addTearDown(() {
+        if (!pull.isCompleted) pull.complete();
+      });
+      var checks = 0;
+      beforeBranchCheck = () async {
+        if (checks++ > 0) return;
+        final stored = owui.chats.stored.values.single['chat'];
+        ((stored as Map<String, dynamic>)['history']
+                as Map<String, dynamic>)['currentId'] =
+            messages.first.id;
+        owui.chats
+          ..holdChatReads = pull
+          ..chatReadsToPass = 1
+          ..chatReadAsked = pullAsked;
+      };
+
+      final choosing = chats.setCurrent(
+        ChatCurrent(chatId: old, messageId: answer.id),
+      );
+      unawaited(choosing.then<void>((_) {}, onError: (Object _) {}));
+      final now = await moved;
+      await pullAsked.future;
+      moves.asked = Completer<void>();
+      final lookup = moves.held = Completer<void>();
+      addTearDown(() {
+        if (!lookup.isCompleted) lookup.complete();
+      });
+      owui.chats.holdChatReads = null;
+      pull.complete();
+      await moves.asked.future;
+      await signIn('bob@example.com', 'pw-bob');
+      final from = owui.requests.length;
+      moves.held = null;
+      lookup.complete();
+
+      expect(await choosing, isNull);
+      expect(
+        owui.requests.skip(from),
+        isNot(contains('GET /api/v1/chats/$now')),
+      );
+    });
   });
 
   step('an archive and a rename by a scoped old id reach the server under '

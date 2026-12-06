@@ -43,6 +43,15 @@ final appLifecycleProvider = Provider<AppLifecyclePort>(
   (ref) => const StaticAppLifecycle(),
 );
 
+/// The lifecycle of the host's own view, for a screen that asks whether it
+/// is seen rather than whether the app is in front.
+///
+/// The same as [appLifecycleProvider] except while a native screen covers
+/// the view ([CoverableAppLifecycle]): the app is in front, its view is not.
+final viewLifecycleProvider = Provider<AppLifecyclePort>(
+  (ref) => ref.watch(appLifecycleProvider),
+);
+
 /// Runs CPU-bound work off the calling isolate.
 ///
 /// Defaults to inline. Spawning an isolate is a host capability — Flutter's

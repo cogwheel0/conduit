@@ -244,7 +244,7 @@
   "slovak": "Slovenčina",
   "polish": "Pools",
   "deleteMessagesTitle": "Berichten verwijderen",
-  "deleteMessagesMessage": "{count} berichten verwijderen?",
+  "deleteMessagesMessage": "{count, plural, =1{1 bericht verwijderen?} other{{count} berichten verwijderen?}}",
   "@deleteMessagesMessage": {
     "placeholders": {
       "count": {
@@ -1280,6 +1280,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "folderMachineOnly": "In deze map kan alleen {machine} worden gebruikt",
+  "@folderMachineOnly": {
+    "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "terminalConnectAction": "Verbinden",
   "@terminalConnectAction": {
     "description": "Button label used to connect to a terminal session."
@@ -1444,7 +1454,7 @@
   "@sharedChatCopied": {
     "description": "Snackbar shown after copying a shared chat URL."
   },
-  "shareSystemSheet": "Delen...",
+  "shareSystemSheet": "Delen…",
   "@shareSystemSheet": {
     "description": "Button label to open the platform share sheet."
   },
@@ -5377,5 +5387,11 @@
   "loadSvgPreview": "SVG-voorvertoning laden",
   "@loadSvgPreview": {
     "description": "Button that loads the preview of an SVG code block."
-  }
+  },
+  "hermesFilesOnlyInHermesChats": "Hermes neemt alleen bestanden aan in zijn eigen chats.",
+  "hermesFilesOnlyForHermesModels": "Bestanden die voor Hermes zijn toegevoegd, gaan alleen naar Hermes. Kies een Hermes-model of verwijder ze.",
+  "labsTitle": "Lab",
+  "labsArchivedChats": "Native gearchiveerde chats",
+  "labsFooter": "Probeer native versies van sommige schermen. Ze kunnen veranderen of verdwijnen. Hermes-sessies houden hun eigen lijst Gearchiveerd.",
+  "archivedChatsEmpty": "Geen gearchiveerde chats"
 }

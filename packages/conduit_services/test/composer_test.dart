@@ -6,6 +6,15 @@ import 'dart:io';
 
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart'
+    show hermesSyntheticModel;
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show
+        HermesConfigController,
+        hermesCapabilitiesProvider,
+        hermesConfigProvider;
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -50,6 +59,95 @@ void main() {
       expect(video.attachment, isNull);
     },
   );
+
+  test(
+    'a Hermes model is offered no files or images where its connection '
+    "takes none from here: the composer's uploads go to Open WebUI",
+    () async {
+      final container = ProviderContainer(
+        overrides: [apiServiceProvider.overrideWithValue(null)],
+      );
+      addTearDown(container.dispose);
+      container
+          .read(selectedModelProvider.notifier)
+          .set(hermesSyntheticModel());
+      final options = await ComposerService(container).options();
+      expect(options.attachments.files, isFalse);
+      expect(options.attachments.images, isFalse);
+      expect(options.attachments.serverFiles, isFalse);
+      expect(options.hermesFiles, isFalse);
+    },
+  );
+
+  group('a Hermes chat on a Desktop Gateway', () {
+    Future<ComposerOptions> optionsWith(Map<String, dynamic> capabilities) {
+      final container = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWithValue(null),
+          hermesConfigProvider.overrideWith(_DesktopGateway.new),
+          hermesCapabilitiesProvider.overrideWith(
+            (ref) async => HermesCapabilities.fromJson(capabilities),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container
+          .read(selectedModelProvider.notifier)
+          .set(hermesSyntheticModel());
+      return ComposerService(container).options();
+    }
+
+    test('is offered files and images where the gateway takes them, and '
+        'says they go to it', () async {
+      final options = await optionsWith(const {
+        'desktop_gateway': true,
+        'desktop_uploads': true,
+      });
+      expect(options.attachments.files, isTrue);
+      expect(options.attachments.images, isTrue);
+      expect(options.attachments.serverFiles, isFalse);
+      expect(options.hermesFiles, isTrue);
+    });
+
+    test("another model's options do not wait for the gateway", () async {
+      final asked = Completer<HermesCapabilities>();
+      final container = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWithValue(null),
+          hermesConfigProvider.overrideWith(_DesktopGateway.new),
+          hermesCapabilitiesProvider.overrideWith((ref) => asked.future),
+        ],
+      );
+      addTearDown(container.dispose);
+      addTearDown(() {
+        if (!asked.isCompleted) {
+          asked.complete(HermesCapabilities.fromJson(const {}));
+        }
+      });
+      var answered = false;
+      unawaited(
+        ComposerService(container).options().then((_) => answered = true),
+      );
+      await pumpEventQueue();
+      expect(answered, isTrue);
+    });
+
+    test('is offered none on an older gateway', () async {
+      final options = await optionsWith(const {
+        'desktop_gateway': true,
+        'desktop_uploads': false,
+        'desktop_uploads_known': true,
+      });
+      expect(options.attachments.files, isFalse);
+      expect(options.attachments.images, isFalse);
+      expect(options.hermesFiles, isFalse);
+    });
+
+    test('a gateway that could not say is not known to take none', () async {
+      final options = await optionsWith(const {'desktop_gateway': true});
+      expect(options.hermesFiles, isNull);
+    });
+  });
 
   test("the composer's options never read a chat once another account took "
       'charge', () async {
@@ -444,4 +542,10 @@ final class _HeldKnowledgeApi extends ApiService {
       {'id': 'kb-ada', 'name': 'Tide tables'},
     ];
   }
+}
+
+final class _DesktopGateway extends HermesConfigController {
+  @override
+  HermesConfig build() =>
+      const HermesConfig(enabled: true, mode: HermesBackendMode.desktopGateway);
 }

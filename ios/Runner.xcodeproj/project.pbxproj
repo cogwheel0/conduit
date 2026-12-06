@@ -47,6 +47,9 @@
 		C07E03850D838F4CC4E73700 /* ShareImportBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C076D53F677D9AB9577FCB47 /* ShareImportBridge.swift */; };
 		C07FFD404BC56A760606B800 /* PlatformEnvironmentBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C07D6E81F9707D1BBEDB9BB5 /* PlatformEnvironmentBridge.swift */; };
 		C7E3A1F12F6B4D5E8A9B0C11 /* ProtocolProbeBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E3A1F02F6B4D5E8A9B0C11 /* ProtocolProbeBridge.swift */; };
+		C7E3A1F32F6B4D5E8A9B0C11 /* FlutterHostChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E3A1F22F6B4D5E8A9B0C11 /* FlutterHostChannel.swift */; };
+		C7E3A1F82F6B4D5E8A9B0C11 /* NativeScreenBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E3A1F72F6B4D5E8A9B0C11 /* NativeScreenBridge.swift */; };
+		C7E3A1FA2F6B4D5E8A9B0C11 /* NativePlaceholderScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E3A1F92F6B4D5E8A9B0C11 /* NativePlaceholderScreen.swift */; };
 		C862768ACA28888E71623A15 /* PushLedger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D57D5B0E1798A4A8E62B0CF /* PushLedger.swift */; };
 		CA4A256DAFB6E4374BC67B91 /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E952EFF81F1FEABA348FE2CC /* Pods_Runner.framework */; };
 		D2A0B1C42F5E4D6C7B8A9012 /* NativePasteBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A0B1C32F5E4D6C7B8A9012 /* NativePasteBridge.swift */; };
@@ -188,6 +191,9 @@
 		C07D6E81F9707D1BBEDB9BB5 /* PlatformEnvironmentBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatformEnvironmentBridge.swift; sourceTree = "<group>"; };
 		C07E41E507BC83CDF6A2F806 /* NativeIosTtsBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeIosTtsBridge.swift; sourceTree = "<group>"; };
 		C7E3A1F02F6B4D5E8A9B0C11 /* ProtocolProbeBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProtocolProbeBridge.swift; sourceTree = "<group>"; };
+		C7E3A1F22F6B4D5E8A9B0C11 /* FlutterHostChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlutterHostChannel.swift; sourceTree = "<group>"; };
+		C7E3A1F72F6B4D5E8A9B0C11 /* NativeScreenBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeScreenBridge.swift; sourceTree = "<group>"; };
+		C7E3A1F92F6B4D5E8A9B0C11 /* NativePlaceholderScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativePlaceholderScreen.swift; sourceTree = "<group>"; };
 		D2A0B1C32F5E4D6C7B8A9012 /* NativePasteBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativePasteBridge.swift; sourceTree = "<group>"; };
 		D2A0B1D32F5E4D6C7B8A9012 /* NativeKeyboardAttachmentBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeKeyboardAttachmentBridge.swift; sourceTree = "<group>"; };
 		D2A0B1E32F5E4D6C7B8A9012 /* NativeSheetBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSheetBridge.swift; sourceTree = "<group>"; };
@@ -507,6 +513,9 @@
 				D2A0B4032F5E4D6C7B8A9012 /* ConduitRecordingActivity.swift */,
 				D2A0B2402F5E4D6C7B8A9012 /* PccBridge.swift */,
 				C7E3A1F02F6B4D5E8A9B0C11 /* ProtocolProbeBridge.swift */,
+				C7E3A1F22F6B4D5E8A9B0C11 /* FlutterHostChannel.swift */,
+				C7E3A1F72F6B4D5E8A9B0C11 /* NativeScreenBridge.swift */,
+				C7E3A1F92F6B4D5E8A9B0C11 /* NativePlaceholderScreen.swift */,
 				D2A0B2502F5E4D6C7B8A9012 /* DisplayBoostBridge.swift */,
 				D2A0B2052F5E4D6C7B8A9012 /* ConduitSceneDelegate.swift */,
 				D2A0B2222F5E4D6C7B8A9012 /* ConduitCarPlayBridge.swift */,
@@ -546,6 +555,7 @@
 			buildConfigurationList = 97C147051CF9000F007C117D /* Build configuration list for PBXNativeTarget "Runner" */;
 			buildPhases = (
 				DE631DFCBC56A5A8B5E0A4FD /* [CP] Check Pods Manifest.lock */,
+				B4D1E6A02F8C4A1B9C0D6E01 /* Check Native Screens */,
 				97C146EA1CF9000F007C117D /* Sources */,
 				97C146EB1CF9000F007C117D /* Frameworks */,
 				97C146EC1CF9000F007C117D /* Resources */,
@@ -564,6 +574,10 @@
 			name = Runner;
 			packageProductDependencies = (
 				78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */,
+				C7E3A1F62F6B4D5E8A9B0C11 /* ConduitProtocol */,
+				C7E3A1FC2F6B4D5E8A9B0C11 /* ConduitTheme */,
+				C7E3A1FE2F6B4D5E8A9B0C11 /* ConduitStrings */,
+				C7E3A2002F6B4D5E8A9B0C11 /* ConduitScreens */,
 			);
 			productName = Runner;
 			productReference = 97C146EE1CF9000F007C117D /* Runner.app */;
@@ -683,6 +697,10 @@
 			mainGroup = 97C146E51CF9000F007C117D;
 			packageReferences = (
 				781AD8BC2B33823900A9FFBB /* XCLocalSwiftPackageReference "FlutterGeneratedPluginSwiftPackage" */,
+				C7E3A1F52F6B4D5E8A9B0C11 /* XCLocalSwiftPackageReference "ConduitProtocol" */,
+				C7E3A1FB2F6B4D5E8A9B0C11 /* XCLocalSwiftPackageReference "ConduitTheme" */,
+				C7E3A1FD2F6B4D5E8A9B0C11 /* XCLocalSwiftPackageReference "ConduitStrings" */,
+				C7E3A1FF2F6B4D5E8A9B0C11 /* XCLocalSwiftPackageReference "ConduitScreens" */,
 			);
 			productRefGroup = 97C146EF1CF9000F007C117D /* Products */;
 			projectDirPath = "";
@@ -794,6 +812,26 @@
 			shellPath = /bin/sh;
 			shellScript = "/bin/sh \"$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh\" build";
 		};
+		B4D1E6A02F8C4A1B9C0D6E01 /* Check Native Screens */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Check Native Screens";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/bin/sh \"$SRCROOT/../tool/check_native_screens_build.sh\"\n";
+			showEnvVarsInLog = 0;
+		};
 		DE631DFCBC56A5A8B5E0A4FD /* [CP] Check Pods Manifest.lock */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
@@ -861,6 +899,9 @@
 				D2A0B4042F5E4D6C7B8A9012 /* ConduitRecordingActivity.swift in Sources */,
 				D2A0B2412F5E4D6C7B8A9012 /* PccBridge.swift in Sources */,
 				C7E3A1F12F6B4D5E8A9B0C11 /* ProtocolProbeBridge.swift in Sources */,
+				C7E3A1F32F6B4D5E8A9B0C11 /* FlutterHostChannel.swift in Sources */,
+				C7E3A1F82F6B4D5E8A9B0C11 /* NativeScreenBridge.swift in Sources */,
+				C7E3A1FA2F6B4D5E8A9B0C11 /* NativePlaceholderScreen.swift in Sources */,
 				D2A0B2512F5E4D6C7B8A9012 /* DisplayBoostBridge.swift in Sources */,
 				D2A0B1D42F5E4D6C7B8A9012 /* NativeKeyboardAttachmentBridge.swift in Sources */,
 				D2A0B1C42F5E4D6C7B8A9012 /* NativePasteBridge.swift in Sources */,
@@ -1813,12 +1854,48 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage;
 		};
+		C7E3A1F52F6B4D5E8A9B0C11 /* XCLocalSwiftPackageReference "ConduitProtocol" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ConduitProtocol;
+		};
+		C7E3A1FB2F6B4D5E8A9B0C11 /* XCLocalSwiftPackageReference "ConduitTheme" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ConduitTheme;
+		};
+		C7E3A1FD2F6B4D5E8A9B0C11 /* XCLocalSwiftPackageReference "ConduitStrings" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ConduitStrings;
+		};
+		C7E3A1FF2F6B4D5E8A9B0C11 /* XCLocalSwiftPackageReference "ConduitScreens" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ConduitScreens;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = FlutterGeneratedPluginSwiftPackage;
+		};
+		C7E3A1F62F6B4D5E8A9B0C11 /* ConduitProtocol */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C7E3A1F52F6B4D5E8A9B0C11 /* XCLocalSwiftPackageReference "ConduitProtocol" */;
+			productName = ConduitProtocol;
+		};
+		C7E3A1FC2F6B4D5E8A9B0C11 /* ConduitTheme */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C7E3A1FB2F6B4D5E8A9B0C11 /* XCLocalSwiftPackageReference "ConduitTheme" */;
+			productName = ConduitTheme;
+		};
+		C7E3A1FE2F6B4D5E8A9B0C11 /* ConduitStrings */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C7E3A1FD2F6B4D5E8A9B0C11 /* XCLocalSwiftPackageReference "ConduitStrings" */;
+			productName = ConduitStrings;
+		};
+		C7E3A2002F6B4D5E8A9B0C11 /* ConduitScreens */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C7E3A1FF2F6B4D5E8A9B0C11 /* XCLocalSwiftPackageReference "ConduitScreens" */;
+			productName = ConduitScreens;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

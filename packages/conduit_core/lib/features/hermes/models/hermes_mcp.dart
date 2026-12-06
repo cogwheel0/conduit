@@ -232,6 +232,9 @@ final class HermesMcpCatalogEntry {
     this.credentials = const [],
     this.credentialsComplete = true,
     this.fromDashboard = false,
+    this.runsOnHost = false,
+    this.hostSetup = false,
+    this.hostCommand,
   });
 
   /// An entry of the dashboard's catalog (`auth_type`, and `required_env`:
@@ -242,6 +245,7 @@ final class HermesMcpCatalogEntry {
     bool fromDashboard = false,
   }) {
     final credentials = _catalogCredentials(json);
+    final host = hermesMcpCatalogHostAction(json);
     return HermesMcpCatalogEntry(
       name: json['name']?.toString() ?? '',
       description: json['description']?.toString() ?? '',
@@ -253,6 +257,9 @@ final class HermesMcpCatalogEntry {
       credentials: credentials ?? const [],
       credentialsComplete: credentials != null,
       fromDashboard: fromDashboard,
+      runsOnHost: host.runsOnHost,
+      hostSetup: host.setup,
+      hostCommand: host.command,
     );
   }
 
@@ -274,6 +281,18 @@ final class HermesMcpCatalogEntry {
   /// Read from Hermes' dashboard, whose install adds it: that install runs
   /// the entry's own setup and takes its [credentials].
   final bool fromDashboard;
+
+  /// Adding it runs something on the computer Hermes runs on: a command
+  /// it starts, or a setup it downloads and runs first. A server at a web
+  /// address runs nothing there.
+  final bool runsOnHost;
+
+  /// What runs is a setup: a download, then its commands.
+  final bool hostSetup;
+
+  /// What runs, on one line as the catalog gives it (an argument holding a
+  /// `${…}` reference shown as `…`); null when the catalog does not say.
+  final String? hostCommand;
 
   bool get usesOAuth => authType == 'oauth';
 
@@ -400,4 +419,87 @@ String _mcpServerDescription(Map<dynamic, dynamic> json) {
         maxCharacters: 256,
       ) ??
       '';
+}
+
+/// The longest [HermesMcpCatalogEntry.hostCommand] kept: the question
+/// shows it whole, wrapped (it is the one chance to read a setup's later
+/// steps), so this only bounds a manifest far longer than any real one.
+const int _kMaxHermesMcpHostCommandCharacters = 2000;
+
+/// What adding catalog entry [json] runs on Hermes's computer.
+///
+/// The dashboard's catalog says it, as JSON values: `transport`, `command`
+/// and `args` for a server it starts, and `needs_install`, `install_url`
+/// and `bootstrap` for one it downloads and sets up first. The gateway's
+/// (`mcp.catalog`) gives only a text description of the transport, of
+/// which only the type is read: what an entry there runs is never quoted. The line is the
+/// catalog's own words: an argument holding a `${…}` reference (where a
+/// secret is filled in when the server starts) is shown as `…`, and
+/// control characters become spaces.
+({bool runsOnHost, bool setup, String? command}) hermesMcpCatalogHostAction(
+  Map<dynamic, dynamic> json,
+) {
+  String? text(Object? value) {
+    final s = value?.toString().trim();
+    return s == null || s.isEmpty ? null : s;
+  }
+
+  List<String> words(Object? value) => value is List
+      ? [for (final w in value) ?text(w)]
+      : const <String>[];
+
+  final transport = text(json['transport'])?.toLowerCase() ?? '';
+  final installUrl = text(json['install_url']);
+  final bootstrap = words(json['bootstrap']);
+  final setup = json['needs_install'] == true || installUrl != null;
+  final command = text(json['command']);
+  if (setup) {
+    final steps = bootstrap.map(_hostLine).join(' && ');
+    final source = installUrl == null ? '' : _hostLine(installUrl);
+    final line = [
+      if (source.isNotEmpty) source,
+      if (steps.isNotEmpty) steps,
+    ].join(': ');
+    return (runsOnHost: true, setup: true, command: _bounded(line));
+  }
+  if (command != null) {
+    final line = [command, ...words(json['args'])].map(_hostLine).join(' ');
+    return (runsOnHost: true, setup: false, command: _bounded(line));
+  }
+  // Added without asking only when known to be at a web address: the
+  // dashboard's kind, or the gateway's transport description naming an
+  // `http` or `sse` type with a URL. Anything else asks.
+  if (transport == 'http' || transport == 'sse') {
+    return (runsOnHost: false, setup: false, command: null);
+  }
+  // The gateway's catalog describes the transport as Python's
+  // `TransportSpec(type='http', …)`. Only its type, anchored at the very
+  // start, is read: an `http` (or `sse`) entry is configured with its URL
+  // and starts no local process (`hermes_cli/mcp_catalog.py`
+  // `_build_server_config`: only a `stdio` entry gets a `command`). No
+  // command, argument or URL is ever read out of the description.
+  if (_webAddressSpec.hasMatch(text(json['transport']) ?? '')) {
+    return (runsOnHost: false, setup: false, command: null);
+  }
+  return (runsOnHost: true, setup: false, command: null);
+}
+
+final _webAddressSpec = RegExp(r"^TransportSpec\(type='(?:http|sse)'[,)]");
+
+String _hostLine(String words) => words
+    .replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ')
+    .split(RegExp(r'\s+'))
+    .where((w) => w.isNotEmpty)
+    .map((w) => w.contains(r'${') ? '…' : w)
+    .join(' ');
+
+/// [line], or, when longer than the bound, its first characters and `…`
+/// together exactly as long as the bound: cut between whole characters
+/// (runes), never inside one.
+String? _bounded(String line) {
+  if (line.isEmpty) return null;
+  final runes = line.runes;
+  if (runes.length <= _kMaxHermesMcpHostCommandCharacters) return line;
+  final kept = runes.take(_kMaxHermesMcpHostCommandCharacters - 1);
+  return '${String.fromCharCodes(kept)}…';
 }

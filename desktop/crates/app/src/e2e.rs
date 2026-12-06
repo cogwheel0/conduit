@@ -63,6 +63,8 @@
 //! * `settings`: Settings' phone pages (Profile, Personalization, Chat,
 //!   Connection, Audio, Data Controls behind Advanced, Accounts' Sign Out,
 //!   About) and the after-update release notes ([`settings`]).
+//! * `continue-shared`: Continue Response on an answer, and a shared chat's
+//!   link opened read-only and cloned ([`continue_shared`]).
 //! * `actions`: message and chat actions: Info, Regenerate With, versions
 //!   and branches kept on the server, Branch in New Chat, Delete, Compare
 //!   Models with Continue from Here and Merge Responses, Export, Share
@@ -111,6 +113,7 @@ mod channels;
 mod chat;
 mod chat_settings;
 mod composer;
+mod continue_shared;
 mod dictation;
 mod direct;
 mod hermes_admin;
@@ -217,7 +220,7 @@ pub(crate) fn is_local_url(url: &str) -> bool {
 const NO_SERVER: &str = "the local Open WebUI's env file is there (tool/local_owui/owui.sh up)";
 
 /// Why a pass skips connections kept in the Open WebUI account when the
-/// server says they moved (0.13.4, which `tool/local_owui` runs).
+/// server says they moved (0.13.4 and later; `tool/local_owui` runs 0.13.5).
 const MOVED_TO_TETHER: &str = "Open WebUI 0.13.4 moved Personal Connections and direct connections into Tether; back with the Tether device follow-up";
 
 /// Whether a pass may skip Personal Connections: the list loaded and says
@@ -910,6 +913,7 @@ pub async fn run(inputs: E2eInputs, dir: PathBuf, cx: &mut AsyncApp) -> bool {
         "settings" => settings::run(&inputs, &dir, cx).await,
         "servers" => servers::run(&inputs, &dir, cx).await,
         "actions" => actions::run(&inputs, &dir, cx).await,
+        "continue-shared" => continue_shared::run(&inputs, &dir, cx).await,
         "read-aloud" => read_aloud::run(&inputs, &dir, cx).await,
         "rendering" => rendering::run(&inputs, &dir, cx).await,
         "rendering-media" => rendering_media::run(&inputs, &dir, cx).await,

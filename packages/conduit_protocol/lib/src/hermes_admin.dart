@@ -487,6 +487,16 @@ abstract class HermesMcpCatalogEntryDto with _$HermesMcpCatalogEntryDto {
 
     /// Signs in with OAuth once added.
     @Default(false) bool oauth,
+
+    /// Adding it runs something on the computer Hermes runs on: a command
+    /// it starts, or a setup it downloads and runs first ([hostSetup]). A
+    /// server at a web address runs nothing there.
+    @Default(false) bool runsOnHost,
+    @Default(false) bool hostSetup,
+
+    /// What runs, on one line in the catalog's own words (an argument with
+    /// a `${…}` reference shown as `…`); null when the catalog does not say.
+    String? hostCommand,
   }) = _HermesMcpCatalogEntryDto;
 
   factory HermesMcpCatalogEntryDto.fromJson(Map<String, dynamic> json) =>
@@ -635,4 +645,122 @@ abstract class HermesMcpTestResultDto with _$HermesMcpTestResultDto {
 
   factory HermesMcpTestResultDto.fromJson(Map<String, dynamic> json) =>
       _$HermesMcpTestResultDtoFromJson(json);
+}
+
+/// How a change to a gateway setting ended (`hermes.gatewaySettings.set`).
+enum HermesSettingOutcome {
+  /// The read after it shows the value asked for.
+  made,
+
+  /// Not made: [HermesSettingChange.reason] says why.
+  refused,
+
+  /// It isn't known whether it was made; [HermesSettingChange.setting] is
+  /// what the gateway holds now, or null when it couldn't be read again.
+  unknown,
+}
+
+/// Why a gateway setting's change was refused, or, for an unknown one,
+/// [unverified] when the gateway couldn't be read again.
+enum HermesSettingReason {
+  /// The gateway held another value than the one shown: nothing was sent.
+  changedElsewhere,
+
+  /// The gateway answered but kept the old value (its settings may be
+  /// managed by the system it is installed with).
+  notStored,
+
+  /// The value can't be sent: a time zone the gateway doesn't list, a
+  /// number out of bounds, a command list with an empty, multi-line or
+  /// repeated command, or a value the setting doesn't take.
+  timeZoneUnknown,
+  outOfRange,
+  commandInvalid,
+  notAllowed,
+
+  /// The gateway refused the request, or couldn't be read before it.
+  failed,
+  unverified,
+}
+
+/// A gateway setting's value: one of [flag], [number], [text] or [items],
+/// or [unreadable] when what the gateway holds is not of the setting's kind.
+@freezed
+abstract class HermesSettingValueDto with _$HermesSettingValueDto {
+  const factory HermesSettingValueDto({
+    bool? flag,
+    int? number,
+    String? text,
+    List<String>? items,
+    @Default(false) bool unreadable,
+
+    /// For an unreadable value: an opaque hash of what the gateway holds,
+    /// so a change made where it was shown is refused if the gateway now
+    /// holds another. Never the value itself.
+    String? fingerprint,
+  }) = _HermesSettingValueDto;
+
+  factory HermesSettingValueDto.fromJson(Map<String, dynamic> json) =>
+      _$HermesSettingValueDtoFromJson(json);
+}
+
+/// One of the gateway's settings Conduit edits (its key in the gateway's
+/// config, such as `approvals.mode`), with the names a choice can take.
+@freezed
+abstract class HermesSettingDto with _$HermesSettingDto {
+  const factory HermesSettingDto({
+    required String key,
+    required HermesSettingValueDto value,
+    @Default(<String>[]) List<String> choices,
+  }) = _HermesSettingDto;
+
+  factory HermesSettingDto.fromJson(Map<String, dynamic> json) =>
+      _$HermesSettingDtoFromJson(json);
+}
+
+/// Reply to `hermes.gatewaySettings.get`: the connection in use's gateway
+/// settings, in the order they are shown. Unavailable on an API server.
+@freezed
+abstract class HermesSettingsDto with _$HermesSettingsDto {
+  const factory HermesSettingsDto({
+    @Default(false) bool available,
+    @Default(<HermesSettingDto>[]) List<HermesSettingDto> settings,
+  }) = _HermesSettingsDto;
+
+  factory HermesSettingsDto.fromJson(Map<String, dynamic> json) =>
+      _$HermesSettingsDtoFromJson(json);
+}
+
+/// Params for `hermes.gatewaySettings.set`: set [key] to [value] if the
+/// gateway still holds [seen], the value shown when it was changed. A list
+/// is sent whole.
+@freezed
+abstract class HermesSettingSet with _$HermesSettingSet {
+  const factory HermesSettingSet({
+    required String key,
+    required HermesSettingValueDto value,
+    required HermesSettingValueDto seen,
+
+    /// The Hermes connection the request was made under
+    /// (`HermesChanged.connection`): refused when none, or once another is
+    /// in use.
+    String? connection,
+  }) = _HermesSettingSet;
+
+  factory HermesSettingSet.fromJson(Map<String, dynamic> json) =>
+      _$HermesSettingSetFromJson(json);
+}
+
+/// Reply to `hermes.gatewaySettings.set`: the outcome, decided from a read
+/// of the gateway made after the change, and that read's setting.
+@freezed
+abstract class HermesSettingChange with _$HermesSettingChange {
+  const factory HermesSettingChange({
+    required HermesSettingOutcome outcome,
+    HermesSettingReason? reason,
+    HermesSettingDto? setting,
+  }) = _HermesSettingChange;
+
+  factory HermesSettingChange.fromJson(Map<String, dynamic> json) =>
+      _$HermesSettingChangeFromJson(json);
 }

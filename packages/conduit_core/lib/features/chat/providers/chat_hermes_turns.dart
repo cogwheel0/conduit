@@ -48,6 +48,8 @@ _listenForHermesOpenWebUiBackendChanges(
   throw StateError('Unsupported provider reader for Hermes streaming.');
 }
 
+const _hermesPendingRunOwnerPrefix = 'conduit-hermes-pending://';
+
 class _HermesConversationOwner {
   _HermesConversationOwner._({
     required String? conversationId,
@@ -86,7 +88,7 @@ class _HermesConversationOwner {
     }
     return _HermesConversationOwner._(
       conversationId: null,
-      scopedConversationId: 'conduit-hermes-pending://${const Uuid().v4()}',
+      scopedConversationId: '$_hermesPendingRunOwnerPrefix${const Uuid().v4()}',
       conversationSnapshot: null,
       mutationOwner: mutationOwner,
       backendIdentity: null,
@@ -129,6 +131,7 @@ class _HermesConversationOwner {
   void bindOpenWebUiRemap(String conversationId) {
     _conversationId = conversationId;
     _scopedConversationId = openWebUiChatMutationOwnerScope(conversationId);
+    _moveAnswering();
     final snapshot = _conversationSnapshot;
     if (snapshot != null) {
       _conversationSnapshot = snapshot.copyWith(id: conversationId);
@@ -160,6 +163,17 @@ class _HermesConversationOwner {
     _conversationId = conversation.id;
     _scopedConversationId = chatMutationOwnerScopeForConversation(conversation);
     _conversationSnapshot = conversation;
+    _moveAnswering();
+  }
+
+  /// The places among the chats answering here of the turns running for
+  /// this owner's chat.
+  final Set<AnsweringHereHold> _answering = <AnsweringHereHold>{};
+
+  void _moveAnswering() {
+    for (final hold in _answering) {
+      hold.moveTo(_scopedConversationId);
+    }
   }
 }
 
@@ -1231,6 +1245,8 @@ Future<void> _dispatchHermesRunFromChat(
   bool replaysStoredPrompt = false,
 }) async {
   final releaseGeneration = holdLocalChatGeneration(ref);
+  AnsweringHereHold? answering;
+  _HermesConversationOwner? answeringOwner;
   try {
     // Capture both ownership and session continuity before the first await. A
     // keychain write can rebuild providers while the user navigates; the turn
@@ -1241,6 +1257,12 @@ Future<void> _dispatchHermesRunFromChat(
     final owner =
         capturedOwner ??
         _HermesConversationOwner.capture(ref, originConversation);
+    // An Open WebUI chat's Hermes answer shows on its row; a Hermes
+    // session's own chat is listed in the Hermes tab, not here.
+    if (owner.usesOpenWebUiBackend) {
+      answering = holdAnsweringChat(ref, owner.scopedConversationId);
+      answeringOwner = owner.._answering.add(answering);
+    }
     var ownedDatabaseLease = databaseLease;
     var allowCapturedDatabasePersistence = false;
     if (owner.usesOpenWebUiBackend && ownedDatabaseLease == null) {
@@ -1290,6 +1312,10 @@ Future<void> _dispatchHermesRunFromChat(
       await ownedDatabaseLease?.release();
     }
   } finally {
+    if (answering != null) {
+      answeringOwner?._answering.remove(answering);
+      answering.release();
+    }
     releaseGeneration();
   }
 }
@@ -1675,6 +1701,30 @@ Future<void> _deleteLateHermesSessionWithinDeadline(
       );
 }
 
+/// What a finished turn's notification calls the chat of [sessionId]: a Bot
+/// Chat its bot, as its header does; otherwise the title Hermes has given the
+/// session by now, as the open chat has it, else the latest title known for
+/// the session ([remembered], from [hermesKnownSessionTitles]), else the
+/// title the chat had as the turn began ([began]). Only what is in memory:
+/// the session list is not read, as reading it fetches it again after an
+/// invalidation. A title Hermes gives a moment later does not reach this
+/// notification.
+String? _hermesChatTitleAtFinish(
+  dynamic ref,
+  Conversation? began,
+  String sessionId,
+  String? remembered,
+) {
+  final bot = chatHermesBotPresentation(began);
+  if (bot != null) return bot.title;
+  final active = ref.read(activeConversationProvider) as Conversation?;
+  if (isNativeHermesConversation(active) &&
+      active!.metadata['hermesSessionId'] == sessionId) {
+    return active.title;
+  }
+  return remembered ?? began?.title;
+}
+
 /// Tells the Hermes push plugin that Conduit started a reply in [sessionId],
 /// so it pushes when the reply finishes. Only an API server connection needs
 /// this: the plugin pushes Hermes dashboard (`mobile`) sessions on its own.
@@ -1895,9 +1945,15 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   var announcedFinish = false;
   // Its own id: a regeneration runs into the same assistant message.
   final turnRunId = const Uuid().v4();
+  // The titles known for this connection's sessions; set once the turn has
+  // its service.
+  Map<String, String>? knownTitles;
   void announceFinished() {
     if (announcedFinish || owner.usesOpenWebUiBackend) return;
     announcedFinish = true;
+    // Hermes titles a chat during its turn; a gateway that announces no
+    // title lists it by now.
+    ref.invalidate(hermesSessionsProvider);
     // A stop finishes the stream too; there is no reply to tell about.
     if (registry.wasStopped(cancelToken)) return;
     final connectionId = runConnectionId;
@@ -1913,7 +1969,12 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           sessionId: sessionId,
           message: message,
           runId: turnRunId,
-          title: owner._conversationSnapshot?.title,
+          title: _hermesChatTitleAtFinish(
+            ref,
+            owner._conversationSnapshot,
+            sessionId,
+            knownTitles?[sessionId],
+          ),
         ),
       );
     } catch (_) {
@@ -1994,6 +2055,8 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     completeStreamingUiOwned();
     return;
   }
+  knownTitles = hermesKnownSessionTitles(service);
+
   if (service is! HermesResponsesTurnService &&
       service is! HermesDesktopTurnService) {
     if (!registry.complete(currentRunKey(), cancelToken: cancelToken)) return;
@@ -2414,6 +2477,31 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
             .insert(targetId: chatComposerTextInsertionTargetId, text: text);
       },
       onTurnAccepted: markPromptAccepted,
+      onPromptStored: (rowId) {
+        if (!owner.isActive(ref) || !ownsRun()) return;
+        final shown = ref.read(chatMessagesProvider) as List<ChatMessage>;
+        final reply = shown.indexWhere(
+          (message) => message.id == assistantMessageId,
+        );
+        final prompt = reply < 0
+            ? -1
+            : shown.lastIndexWhere((message) => message.role == 'user', reply);
+        if (prompt < 0) return;
+        // Row ids only grow: one the chat already holds is not this turn's.
+        for (final message in shown) {
+          final known = message.metadata?[kHermesRowIdMeta];
+          if (known is int && known >= rowId) return;
+        }
+        notifier.updateMessageById(
+          shown[prompt].id,
+          (message) => message.copyWith(
+            // A text kept from an earlier read is that row's, which a
+            // regenerate replaced: the row is what finds the turn now.
+            metadata: {...?message.metadata, kHermesRowIdMeta: rowId}
+              ..remove(kHermesStoredPromptMeta),
+          ),
+        );
+      },
       // Kept on its model, the chat gets its message back to send there,
       // and its picker back to that model.
       onModelSwitchDeclined: (declined) {

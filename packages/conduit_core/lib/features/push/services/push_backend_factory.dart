@@ -154,13 +154,17 @@ final class AppPushBackendFactory implements PushBackendFactory {
         return;
       }
       final ui = settings['ui'];
-      await api.updateUserSettings({
-        ...settings,
-        'ui': {
-          if (ui is Map) ...ui.cast<String, dynamic>(),
-          'notificationEnabled': enabled,
+      await api.updateUserSettings(
+        {
+          ...settings,
+          'ui': {
+            if (ui is Map) ...ui.cast<String, dynamic>(),
+            'notificationEnabled': enabled,
+          },
         },
-      }, authSnapshot: snapshot);
+        edited: settings,
+        authSnapshot: snapshot,
+      );
     });
   }
 

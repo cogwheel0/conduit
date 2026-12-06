@@ -7,15 +7,23 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
+import 'package:conduit_core/features/hermes/models/hermes_session_tools.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/hermes/services/hermes_set_aside_session_store.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show ChatMessagesNotifier, chatMessagesProvider;
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show ActiveConversationNotifier, activeConversationProvider;
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
@@ -36,6 +44,10 @@ final class _Routes implements HttpClientAdapter {
 
   final Map<String, (int, Object?) Function(RequestOptions)> routes;
   final requests = <_Request>[];
+
+  /// Awaited once a request's answer is decided, before it is given: a
+  /// test's way to hold one answer back.
+  Future<void> Function(RequestOptions)? hold;
 
   @override
   void close({bool force = false}) {}
@@ -70,6 +82,7 @@ final class _Routes implements HttpClientAdapter {
         (options.uri.path == '/api/status'
             ? (200, {'auth_required': false, 'gateway_running': true})
             : (200, <String, Object?>{}));
+    await hold?.call(options);
     return ResponseBody.fromString(
       jsonEncode(response),
       status,
@@ -127,6 +140,33 @@ ProviderContainer _container(HermesBackendService service) {
   );
   addTearDown(container.dispose);
   return container;
+}
+
+/// The Hermes chat of session `api_1` open, under the title this app gave
+/// it from its first prompt.
+final class _OpenHermesChat extends ActiveConversationNotifier {
+  @override
+  Conversation? build() => markNativeHermesConversation(
+    Conversation(
+      id: 'local:hermes_api_1',
+      title: 'Is the tide out?',
+      createdAt: DateTime.utc(2030),
+      updatedAt: DateTime.utc(2030),
+      metadata: const {'hermesSessionId': 'api_1'},
+    ),
+  );
+}
+
+final class _ShownReply extends ChatMessagesNotifier {
+  @override
+  List<ChatMessage> build() => [
+    ChatMessage(
+      id: 'reply-1',
+      role: 'assistant',
+      content: 'Low tide is at noon.',
+      timestamp: DateTime.utc(2030),
+    ),
+  ];
 }
 
 /// Preferences whose writes fail while [refuseWrites] is set.
@@ -398,6 +438,99 @@ void main() {
         '"kind":"archived"}',
       );
       check(older).isNotNull().has((r) => r.source, 'source').isNull();
+    });
+
+    test('names the open chat as Hermes lists it, and as it is renamed '
+        'here', () async {
+      var listed = 'Tide pool survey';
+      final routes = _Routes({
+        'GET /api/sessions': (_) => (
+          200,
+          {
+            'data': [
+              {'id': 'api_2', 'title': 'Rock pools'},
+              {'id': 'api_1', 'title': listed},
+            ],
+          },
+        ),
+      });
+      final container = ProviderContainer(
+        overrides: [
+          hermesApiServiceProvider.overrideWithValue(_rest(routes)),
+          activeConversationProvider.overrideWith(_OpenHermesChat.new),
+          chatMessagesProvider.overrideWith(_ShownReply.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      String title() => container.read(activeConversationProvider)!.title;
+
+      await container.read(hermesSessionsProvider.future);
+      check(title()).equals('Tide pool survey');
+
+      listed = 'Sea anemones';
+      await container
+          .read(hermesSessionsProvider.notifier)
+          .rename('api_1', 'Sea anemones');
+      check(title()).equals('Sea anemones');
+      check(
+        routes.called('PATCH', '/api/sessions/api_1').single.body,
+      ).isA<Map>().deepEquals({'title': 'Sea anemones'});
+      check(
+        container.read(activeConversationProvider)!.messages.map((m) => m.id),
+      ).deepEquals(['reply-1']);
+    });
+
+    test('a list read that ends after a rename does not put the old title '
+        'back', () async {
+      var listed = 'Tide pool survey';
+      final routes = _Routes({
+        'GET /api/sessions': (_) => (
+          200,
+          {
+            'data': [
+              {'id': 'api_1', 'title': listed},
+            ],
+          },
+        ),
+      });
+      final service = _rest(routes);
+      final container = ProviderContainer(
+        overrides: [
+          hermesApiServiceProvider.overrideWithValue(service),
+          activeConversationProvider.overrideWith(_OpenHermesChat.new),
+          chatMessagesProvider.overrideWith(_ShownReply.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      String title() => container.read(activeConversationProvider)!.title;
+      await container.read(hermesSessionsProvider.future);
+
+      // A list read is answered with the old title, and that answer held.
+      final asked = Completer<void>();
+      final answer = Completer<void>();
+      routes.hold = (options) {
+        if (options.method != 'GET' || asked.isCompleted) return Future.value();
+        asked.complete();
+        return answer.future;
+      };
+      container.invalidate(hermesSessionsProvider);
+      final sub = container.listen(hermesSessionsProvider, (_, _) {});
+      addTearDown(sub.close);
+      await asked.future;
+
+      listed = 'Sea anemones';
+      await container
+          .read(hermesSessionsProvider.notifier)
+          .rename('api_1', 'Sea anemones');
+      // The read the rename asked for ends first, with the new title.
+      await container.read(hermesSessionsProvider.future);
+      check(title()).equals('Sea anemones');
+      answer.complete();
+      // A later request through the same client: by its answer the held one
+      // has been taken.
+      await service.listSessions();
+
+      check(title()).equals('Sea anemones');
     });
 
     test('leaves archived and hidden rows out of the list', () async {
@@ -1071,6 +1204,191 @@ void main() {
           hermesSetAsideScope(config(profile: 'research')),
         ),
       ).isEmpty();
+    });
+  });
+
+  group('read state', () {
+    test('a row says unread only where the gateway keeps read state', () {
+      bool? unread(Map<String, Object?> row) =>
+          HermesSessionSummary.fromJson({'id': 'local-1', ...row})!.unread;
+      check(unread({'unread': true})).equals(true);
+      check(unread({'unread': false})).equals(false);
+      check(unread({})).isNull();
+    });
+
+    test('Mark as Read is kept on the gateway, fenced like the other '
+        'flags, and the list follows', () async {
+      final routes = _Routes({
+        'GET /api/sessions': (_) => (
+          200,
+          {
+            'sessions': [
+              {'id': 'local-1', 'title': 'Ferry times', 'unread': true},
+            ],
+          },
+        ),
+        'GET /api/sessions/local-1/mutation-snapshot': (_) => (
+          200,
+          {'exists': true, 'runtime_revision': 4, 'runtime_generation': 2},
+        ),
+      });
+      final container = _container(_desktop(routes));
+      final session = (await container.read(
+        hermesSessionsProvider.future,
+      )).single;
+
+      await container
+          .read(hermesSessionsProvider.notifier)
+          .setUnread(session, false);
+
+      final body = routes.called('PATCH', '/api/sessions/local-1').single.body
+          as Map;
+      check(body['unread']).equals(false);
+      check(body['expected_revision']).equals(4);
+      check(body.containsKey('pinned')).isFalse();
+      check(
+        container.read(hermesSessionsProvider).value!.single.unread,
+      ).equals(false);
+    });
+
+    test('a server that keeps no read state is not asked', () async {
+      final routes = _Routes();
+      final container = _container(_desktop(routes));
+      await check(
+        container
+            .read(hermesSessionsProvider.notifier)
+            .setUnread(
+              const HermesSessionSummary(id: 'local-1', title: 'Ferry'),
+              false,
+            ),
+      ).throws<StateError>();
+      check(routes.called('PATCH', '/api/sessions/local-1')).isEmpty();
+    });
+  });
+
+  group('search', () {
+    test('asks the gateway, one hit per conversation', () async {
+      final routes = _Routes({
+        'GET /api/sessions/search': (_) => (
+          200,
+          {
+            'results': [
+              {
+                'session_id': 'tip-2',
+                'lineage_root': 'root-1',
+                'title': 'Ferry times',
+                'snippet': 'the >>>ferry<<< leaves at nine',
+                'last_active': 1764498000,
+              },
+              {'session_id': 'tip-2', 'snippet': 'again'},
+              {'snippet': 'no id'},
+            ],
+          },
+        ),
+      });
+
+      final hits = await _desktop(routes).searchSessions('  ferry ');
+
+      check(hits.map((h) => (h.sessionId, h.snippet))).deepEquals([
+        ('tip-2', 'the \u2068ferry\u2069 leaves at nine'),
+      ]);
+      final asked = routes.called('GET', '/api/sessions/search').single;
+      check(asked.query['q']).equals('ferry');
+      check(asked.query['limit']).equals('20');
+    });
+
+    test('a gateway without it says search is not there', () async {
+      final routes = _Routes({
+        'GET /api/sessions/search': (_) => (404, {'detail': 'Not Found'}),
+      });
+      await check(
+        _desktop(routes).searchSessions('ferry'),
+      ).throws<HermesSessionSearchUnavailable>();
+    });
+  });
+
+  group('export', () {
+    test('writes the session and every message, oldest first, as Hermes '
+        'Desktop exports them', () async {
+      final messages = [
+        for (var i = 0; i < 3; i++)
+          {
+            'id': i + 1,
+            'role': i.isEven ? 'user' : 'assistant',
+            'content': 'Synthetic line $i',
+          },
+      ];
+      final routes = _Routes({
+        'GET /api/sessions/local-1': (_) => (
+          200,
+          {'id': 'local-1', 'title': 'Ferry times', 'source': 'desktop'},
+        ),
+        'GET /api/sessions/local-1/messages': (options) {
+          final offset = int.parse(options.uri.queryParameters['offset']!);
+          final limit = int.parse(options.uri.queryParameters['limit']!);
+          return (
+            200,
+            {'messages': messages.skip(offset).take(limit).toList()},
+          );
+        },
+      });
+
+      final file = jsonDecode(
+        await _desktop(
+          routes,
+        ).exportSession('local-1', now: DateTime.utc(2026, 11, 30, 12)),
+      ) as Map;
+
+      check(file['exported_at']).equals('2026-11-30T12:00:00.000Z');
+      check(file['session_id']).equals('local-1');
+      check(file['title']).equals('Ferry times');
+      check((file['session'] as Map)['source']).equals('desktop');
+      check(file['message_count']).equals(3);
+      check(file['messages'] as List).deepEquals(messages);
+      final read = routes.called('GET', '/api/sessions/local-1/messages').first;
+      check(read.query['order']).equals('oldest');
+      check(read.query['include_compacted']).equals('true');
+    });
+
+    test('pages of large tool outputs shrink until each fits', () async {
+      // Three fit in the transport's limit; twenty-five do not.
+      final output = 'x' * 600000;
+      final messages = [
+        for (var i = 0; i < 5; i++)
+          {'id': i + 1, 'role': 'tool', 'content': output},
+      ];
+      final routes = _Routes({
+        'GET /api/sessions/local-1/messages': (options) {
+          final offset = int.parse(options.uri.queryParameters['offset']!);
+          final limit = int.parse(options.uri.queryParameters['limit']!);
+          return (
+            200,
+            {'messages': messages.skip(offset).take(limit).toList()},
+          );
+        },
+      });
+
+      final file =
+          jsonDecode(await _desktop(routes).exportSession('local-1')) as Map;
+
+      check(file['message_count']).equals(5);
+    });
+
+    /// A page answered 200 without a list of messages (null, or rows that
+    /// are not messages) fails the export, never read as the last page.
+    test('a page that is not a list of messages fails the export', () async {
+      for (final page in <Object?>[
+        {'messages': null},
+        {
+          'messages': ['Synthetic line'],
+        },
+      ]) {
+        final routes = _Routes({
+          'GET /api/sessions/local-1/messages': (_) => (200, page),
+        });
+        await check(_desktop(routes).exportSession('local-1'))
+            .throws<StateError>();
+      }
     });
   });
 }

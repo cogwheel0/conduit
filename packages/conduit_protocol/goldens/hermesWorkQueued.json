@@ -1,0 +1,21 @@
+{
+  "chatId": "local:hermes_s-4f2a",
+  "loaded": true,
+  "subagents": [],
+  "processes": [],
+  "sideTasks": [],
+  "queueListed": true,
+  "queue": [
+    {
+      "id": "adm-7c1d",
+      "text": "Then list the ferry times",
+      "editable": true
+    },
+    {
+      "id": "adm-8e2f",
+      "text": "And the parking",
+      "editable": false
+    }
+  ],
+  "connection": "9a3f02c1:2"
+}

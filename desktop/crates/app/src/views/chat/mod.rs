@@ -7,11 +7,14 @@ pub mod actions;
 pub mod blocks;
 pub mod branches;
 pub mod call;
+pub mod code_runs;
+pub mod compaction;
 pub mod composer;
 pub mod composer_panels;
 pub mod diagram;
 pub mod diagrams;
 pub mod dictation;
+pub mod elicitation;
 pub mod embed;
 pub mod export;
 pub mod hermes_blocks;
@@ -26,12 +29,15 @@ pub mod popovers;
 pub mod preview;
 pub mod prompt;
 pub mod queue;
+pub mod rating_sheet;
 pub mod remote_image;
 pub mod rows;
+pub mod server_rows;
 pub mod share_sheet;
 pub mod sheets;
 pub mod sources;
 pub mod speech_bar;
+pub mod tags_sheet;
 pub mod tasks;
 pub mod transcript;
 pub mod video;
@@ -45,6 +51,24 @@ use gpui_kit::{Global, WeakEntity};
 pub struct CitationTarget(pub WeakEntity<transcript::Transcript>);
 
 impl Global for CitationTarget {}
+
+/// How wide the chat column may grow: the reading width, or with
+/// Widescreen Mode (the Open WebUI account's Interface setting) the
+/// window's width.
+pub fn column_width(cx: &gpui_kit::App) -> f32 {
+    column_width_for(&crate::stores::interface::InterfaceStore::applied(cx))
+}
+
+pub fn column_width_for(settings: &conduit_protocol::InterfaceSettingsDto) -> f32 {
+    if settings.widescreen_mode {
+        WIDESCREEN_COLUMN
+    } else {
+        conduit_components::views::shell::CHAT_COLUMN
+    }
+}
+
+/// Widescreen Mode's column: wider than any window.
+pub const WIDESCREEN_COLUMN: f32 = 100_000.;
 
 /// The text of the last fenced code block in `markdown`, if any.
 pub fn last_code_block(markdown: &str) -> Option<String> {
@@ -100,6 +124,17 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn widescreen_lets_the_column_take_the_window() {
+        let mut settings = conduit_protocol::InterfaceSettingsDto::default();
+        assert_eq!(
+            column_width_for(&settings),
+            conduit_components::views::shell::CHAT_COLUMN
+        );
+        settings.widescreen_mode = true;
+        assert_eq!(column_width_for(&settings), WIDESCREEN_COLUMN);
+    }
 
     #[test]
     fn the_last_fenced_block_is_found() {

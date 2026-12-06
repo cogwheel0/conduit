@@ -182,6 +182,27 @@ final class OpenWebUiUserSettingsCache {
       systemPrompt: _extractSystemPromptFromSettings(settings),
     );
   }
+
+  /// Applies a saved edit of the default parameters to [ownerKey]'s copy:
+  /// [set] written, [remove] dropped, everything else as it was. With no
+  /// copy yet, the edit applies to [from], the settings it was made on.
+  void rememberParamsEdit(
+    String ownerKey, {
+    required Map<String, dynamic> from,
+    required Map<String, dynamic> set,
+    required Iterable<String> remove,
+  }) {
+    if (!_entries.containsKey(ownerKey)) remember(ownerKey, from);
+    final last = _entries[ownerKey];
+    final params = <String, dynamic>{...?last?.params, ...set};
+    for (final key in remove) {
+      params.remove(key);
+    }
+    _entries[ownerKey] = (
+      params: Map<String, dynamic>.unmodifiable(params),
+      systemPrompt: last?.systemPrompt,
+    );
+  }
 }
 
 final openWebUiUserSettingsCacheProvider = Provider<OpenWebUiUserSettingsCache>(
@@ -195,7 +216,7 @@ const Duration _kAdmissionSettingsTimeout = Duration(seconds: 3);
 
 /// The cache key for the signed-in account on [api]'s server, or null when
 /// either is unknown (an account that cannot be named is never cached).
-String? _openWebUiSettingsOwnerKey(dynamic ref, Object? api) {
+String? openWebUiSettingsOwnerKey(dynamic ref, Object? api) {
   if (api is! ApiService) return null;
   String? userId;
   try {
@@ -205,6 +226,42 @@ String? _openWebUiSettingsOwnerKey(dynamic ref, Object? api) {
   }
   if (userId == null || userId.isEmpty) return null;
   return '${api.serverConfig.id}\u0000$userId';
+}
+
+/// Keeps [settings], just saved by the account [api] is signed in as, as
+/// that account's last-seen settings: a turn admitted while the server
+/// cannot be reached then carries them rather than the ones from before
+/// the save.
+void rememberSavedOpenWebUiUserSettings(
+  dynamic ref,
+  ApiService api,
+  Map<String, dynamic> settings,
+) {
+  _rememberOpenWebUiUserSettings(
+    ref,
+    openWebUiSettingsOwnerKey(ref, api),
+    settings,
+  );
+}
+
+/// Applies an edit of the default parameters, made on [from] and saved by the
+/// account [api] is signed in as but not read back, to that account's
+/// last-seen settings.
+void rememberSavedOpenWebUiParamsEdit(
+  dynamic ref,
+  ApiService api, {
+  required Map<String, dynamic> from,
+  required Map<String, dynamic> set,
+  required Iterable<String> remove,
+}) {
+  final ownerKey = openWebUiSettingsOwnerKey(ref, api);
+  if (ownerKey == null) return;
+  try {
+    (ref.read(openWebUiUserSettingsCacheProvider) as OpenWebUiUserSettingsCache)
+        .rememberParamsEdit(ownerKey, from: from, set: set, remove: remove);
+  } catch (_) {
+    // The cache is an offline convenience; never fail a save over it.
+  }
 }
 
 void _rememberOpenWebUiUserSettings(

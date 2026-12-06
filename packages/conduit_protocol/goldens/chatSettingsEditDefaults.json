@@ -1,0 +1,11 @@
+{
+  "draft": {},
+  "fields": [
+    {
+      "key": "temperature",
+      "mode": "custom",
+      "text": "0.7"
+    }
+  ],
+  "accountDefaults": true
+}

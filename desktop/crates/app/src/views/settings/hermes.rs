@@ -8,9 +8,10 @@
 //! * for the connection in use: **Server Status** (reachable, what it can
 //!   do, what it reports), **Scheduled Agents** (Review Schedules opens
 //!   them in the main window), **Skills** and **Toolsets** (the catalog),
-//!   and on a Desktop Gateway **MCP Servers**: test, sign in, an API key,
-//!   tools on or off, remove (asked first), add one of the user's own or
-//!   from Hermes's catalog.
+//!   and on a Desktop Gateway the gateway's own **Chat**, **Safety** and
+//!   **Archiving** settings ([`super::hermes_agent`]) and **MCP Servers**:
+//!   test, sign in, an API key, tools on or off, remove (asked first), add
+//!   one of the user's own or from Hermes's catalog.
 //!
 //! The pane reads what it shows when it first draws, and again on
 //! `hermes.changed` ([`crate::stores::hermes_admin`]).
@@ -41,13 +42,56 @@ use super::controls::{buttons, value};
 
 /// The `SettingsChoice` menu an MCP server's row menu sends.
 pub const MCP_MENU: &str = "hermes-mcp";
+/// Adds catalog entry `name` (one that asks for nothing) to the connection
+/// the catalog was read for: the daemon refuses it once another is in use.
+fn add_from_catalog(
+    stores: &Stores,
+    name: &str,
+    oauth: bool,
+    read_for: Option<String>,
+    cx: &mut App,
+) {
+    let name = name.to_string();
+    let rpc = stores.connection.read(cx).rpc();
+    let call = rpc.call::<methods::HermesMcpAddFromCatalog>(&HermesMcpCatalogAdd {
+        name: name.clone(),
+        credentials: Default::default(),
+        connection: read_for,
+    });
+    // Its answer is taken in the order it was asked.
+    let ticket = stores.hermes_admin.update(cx, |a, _| a.ask_mcp());
+    let stores_done = stores.clone();
+    let admin = stores.hermes_admin.downgrade();
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let result = call.await;
+        cx.update(|cx| match result {
+            Ok(added) => catalog_added(&stores_done, &name, oauth, added, ticket, cx),
+            Err(e) => {
+                log::info!("hermes.mcp.addFromCatalog: {e}");
+                let text = cx.l10n().desktop_hermes_mcp_action_failed();
+                stores_done
+                    .toasts
+                    .update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+                // Listed again even when a step after the install failed.
+                let _ = admin.update(cx, |a, cx| a.refresh_mcp_after(ticket, cx));
+            }
+        });
+    })
+    .detach();
+}
+
 /// The `SettingsChoice` menu Add from Catalog sends.
 pub const CATALOG_MENU: &str = "hermes-mcp-catalog";
 /// How many skills the Skills row names before "and N more".
 const SKILLS_SHOWN: usize = 12;
 
 /// The pane's sections.
-pub fn sections(stores: &Stores, window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
+pub fn sections(
+    stores: &Stores,
+    agent_fields: &gpui_kit::Entity<super::hermes_agent::AgentFields>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Vec<AnyElement> {
     load(stores, cx);
     let l = cx.l10n().clone();
     let (connections, active, status, catalog, mcp) = {
@@ -108,6 +152,13 @@ pub fn sections(stores: &Stores, window: &mut Window, cx: &mut App) -> Vec<AnyEl
     out.push(status_section(stores, status.as_ref(), &l, window, cx));
     let gateway = active.is_some_and(|c| c.mode == "desktop");
     if gateway {
+        out.extend(super::hermes_agent::sections(
+            stores,
+            agent_fields,
+            &l,
+            window,
+            cx,
+        ));
         out.push(mcp_section(stores, mcp.as_ref(), &l, window, cx));
     }
     let jobs = status
@@ -352,7 +403,7 @@ fn status_section(
     let refresh = {
         let store = stores.hermes_admin.clone();
         Button::new("hermes-status-refresh", l.desktop_hermes_refresh()).on_click(Rc::new(
-            move |_, _, cx| store.update(cx, |a, cx| a.refresh_status(cx)),
+            move |_, _, cx| store.update(cx, |a, cx| a.refresh_shown(cx)),
         ))
     };
     let _ = window;
@@ -1066,30 +1117,28 @@ pub fn choose(stores: &Stores, menu: &str, value: &str, window: &mut Window, cx:
             return;
         }
         let name = value.to_string();
-        let oauth = entry.oauth;
-        // Added to the connection the catalog was read for: the daemon
-        // refuses it once another is in use.
-        let call = rpc.call::<methods::HermesMcpAddFromCatalog>(&HermesMcpCatalogAdd {
-            name: name.clone(),
-            credentials: Default::default(),
-            connection: read_for,
-        });
-        // Its answer is taken in the order it was asked.
-        let ticket = stores.hermes_admin.update(cx, |a, _| a.ask_mcp());
-        let stores_done = stores.clone();
-        let admin = stores.hermes_admin.downgrade();
+        if !entry.runs_on_host {
+            add_from_catalog(stores, &name, entry.oauth, read_for, cx);
+            return;
+        }
+        // One that runs something on Hermes's computer is asked first; a
+        // Yes holds only for the connection and profile it was asked under.
+        let spec = crate::views::hermes_mcp::runs_on_host_sheet(&entry, &l);
+        let ask = present_sheet(window, spec, cx);
+        let opened = stores.hermes_admin.read(cx).opened();
+        let stores = stores.clone();
         cx.spawn(async move |cx: &mut AsyncApp| {
-            let result = call.await;
-            cx.update(|cx| match result {
-                Ok(added) => catalog_added(&stores_done, &name, oauth, added, ticket, cx),
-                Err(e) => {
-                    log::info!("hermes.mcp.addFromCatalog: {e}");
-                    let text = cx.l10n().desktop_hermes_mcp_action_failed();
-                    stores_done
-                        .toasts
-                        .update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
-                    // Listed again even when a step after the install failed.
-                    let _ = admin.update(cx, |a, cx| a.refresh_mcp_after(ticket, cx));
+            if !ask.await {
+                return;
+            }
+            cx.update(|cx| {
+                if stores
+                    .hermes_admin
+                    .read(cx)
+                    .still_in_use_on_profile(&opened)
+                    && opened.connection == read_for
+                {
+                    add_from_catalog(&stores, &name, entry.oauth, read_for, cx);
                 }
             });
         })
@@ -1170,7 +1219,13 @@ pub fn choose(stores: &Stores, menu: &str, value: &str, window: &mut Window, cx:
                     return;
                 }
                 cx.update(|cx| {
-                    if !stores.hermes_admin.read(cx).still_in_use(&opened) {
+                    // Asked under another connection, or another profile of
+                    // this one: nothing is removed.
+                    if !stores
+                        .hermes_admin
+                        .read(cx)
+                        .still_in_use_on_profile(&opened)
+                    {
                         return;
                     }
                     let l = cx.l10n().clone();

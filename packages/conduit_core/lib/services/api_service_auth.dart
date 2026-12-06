@@ -361,6 +361,223 @@ mixin _AuthApi on _ApiServiceBase {
     throw const OpenWebUiTwoStepException(OpenWebUiTwoStepFailure.failed);
   }
 
+  // The account's API key (`/api/v1/auths/api_key`). The key is never
+  // logged: only the request and its status.
+
+  /// The account's two-step verification. Refused as the key read is: a
+  /// 401 is the session ([OpenWebUiAccountSecurityFailure.sessionExpired]);
+  /// a 403 is a session that cannot manage it (Open WebUI's "A human session
+  /// is required." for one signed in with an API key: `refused`); anything
+  /// else, an unreadable answer included, is `failed`.
+  Future<OpenWebUiTwoStepStatus> getTwoStepStatus() async {
+    try {
+      final response = await _dio.get('/api/v1/auths/mfa/status');
+      return OpenWebUiTwoStepStatus.fromJson(response.data) ??
+          (throw const OpenWebUiAccountSecurityException(
+            OpenWebUiAccountSecurityFailure.failed,
+          ));
+    } on DioException catch (e) {
+      throw _apiKeyError('two-step status', e, changes: false);
+    }
+  }
+
+  /// New recovery codes in place of the account's old ones, checked with a
+  /// current [code] (or one of its recovery codes). Made, the server signs
+  /// out every session of the account, this one included. The codes come
+  /// back only here, once; an answer this app cannot read is made all the
+  /// same, with none (empty). The body is taken as bytes and read here, so
+  /// one that is not JSON cannot turn an answered change into one with no
+  /// answer. The code and the codes are never logged.
+  Future<List<String>> regenerateTwoStepRecoveryCodes(
+    String code, {
+    bool recovery = false,
+  }) async {
+    try {
+      final response = await _dio.post(
+        '/api/v1/auths/mfa/recovery/codes',
+        data: {'code': code, 'recovery': recovery},
+        options: Options(
+          responseType: ResponseType.bytes,
+          // A wrong code is a 401 too: it must not end the session here.
+          extra: const {'suppressAuthFailureNotification': true},
+        ),
+      );
+      final data = _jsonInBytes(response.data);
+      final codes = data is Map ? data['recovery_codes'] : null;
+      // All of them, or none: a code that is not a non-empty string could
+      // not sign in, and the sign-in then says the codes could not be shown.
+      if (codes is! List ||
+          codes.any((code) => code is! String || code.isEmpty)) {
+        return const <String>[];
+      }
+      return List<String>.unmodifiable(codes);
+    } on DioException catch (e) {
+      final data = _jsonInBytes(e.response?.data);
+      final failure = classifyOpenWebUiTwoStepChangeError(
+        e.response?.statusCode,
+        data is Map ? data['detail'] : null,
+      );
+      DebugLogger.warning(
+        'two-step-change-refused',
+        scope: 'auth/mfa',
+        data: {
+          'step': 'recovery/codes',
+          'status': e.response?.statusCode,
+          'failure': failure.name,
+        },
+      );
+      throw OpenWebUiTwoStepChangeException(failure);
+    }
+  }
+
+  /// The account's API key, or null when it has none (the server answers
+  /// 404). An answer without a key this app can read is a failure, never
+  /// "no key".
+  Future<String?> getApiKey() async {
+    try {
+      final response = await _dio.get('/api/v1/auths/api_key');
+      return _apiKeyFrom(response.data) ??
+          (throw const OpenWebUiAccountSecurityException(
+            OpenWebUiAccountSecurityFailure.failed,
+          ));
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 404) return null;
+      throw _apiKeyError('get', e, changes: false);
+    }
+  }
+
+  /// A new API key, in place of any the account had. Made whatever its
+  /// answer's body says: the key is read back, never taken from here. The
+  /// body is taken as bytes and never decoded, so one that is not JSON
+  /// cannot turn an answered change into one with no answer.
+  Future<void> createApiKey() async {
+    try {
+      await _dio.post(
+        '/api/v1/auths/api_key',
+        options: Options(responseType: ResponseType.bytes),
+      );
+    } on DioException catch (e) {
+      throw _apiKeyError('create', e, changes: true);
+    }
+  }
+
+  /// Deletes the account's API key: it no longer signs in.
+  Future<void> deleteApiKey() async {
+    try {
+      await _dio.delete(
+        '/api/v1/auths/api_key',
+        options: Options(responseType: ResponseType.bytes),
+      );
+    } on DioException catch (e) {
+      throw _apiKeyError('delete', e, changes: true);
+    }
+  }
+
+  // The account's user variables (`/api/v1/users/user/variables`). Their
+  // values are never logged: only the request and its status.
+
+  /// The account's user variables, in the server's order. An answer this
+  /// app cannot read, or with an entry that is not text, is a failed read,
+  /// never "none" or fewer: a save replaces the whole set.
+  Future<List<OpenWebUiUserVariable>> getUserVariables() async {
+    try {
+      final response = await _dio.get('/api/v1/users/user/variables');
+      final data = response.data;
+      final variables = data is Map ? data['variables'] : null;
+      if (variables is! Map) {
+        throw const OpenWebUiAccountSecurityException(
+          OpenWebUiAccountSecurityFailure.failed,
+        );
+      }
+      return [
+        for (final MapEntry(:key, :value) in variables.entries)
+          if (key is String && value is String)
+            OpenWebUiUserVariable(key, value)
+          else
+            throw const OpenWebUiAccountSecurityException(
+              OpenWebUiAccountSecurityFailure.failed,
+            ),
+      ];
+    } on DioException catch (e) {
+      throw _userVariablesError('get', e, changes: false);
+    }
+  }
+
+  /// Replaces the account's user variables with [variables] (made by
+  /// [openWebUiUserVariablesPayload]). Made whatever its answer's body says:
+  /// the variables are read back, never taken from here.
+  Future<void> updateUserVariables(Map<String, String> variables) async {
+    try {
+      await _dio.post(
+        '/api/v1/users/user/variables/update',
+        data: {'variables': variables},
+        options: Options(responseType: ResponseType.bytes),
+      );
+    } on DioException catch (e) {
+      throw _userVariablesError('update', e, changes: true);
+    }
+  }
+
+  OpenWebUiAccountSecurityException _userVariablesError(
+    String action,
+    DioException e, {
+    required bool changes,
+  }) {
+    final status = e.response?.statusCode;
+    final failure = classifyOpenWebUiAccountSecurityError(
+      status,
+      changes: changes,
+    );
+    DebugLogger.warning(
+      'user-variables-failed',
+      scope: 'auth/user-variables',
+      data: {'action': action, 'status': status, 'failure': failure.name},
+    );
+    return OpenWebUiAccountSecurityException(failure);
+  }
+
+  /// Tells the server this computer's time zone ([zone], an IANA name such
+  /// as `Europe/Paris`), as Open WebUI's web app does after signing in and
+  /// on every load. Best effort, as there: a failure is logged and ignored.
+  Future<void> updateTimezone(String zone) async {
+    try {
+      await _dio.post(
+        '/api/v1/auths/update/timezone',
+        data: {'timezone': zone},
+        options: Options(responseType: ResponseType.bytes),
+      );
+    } on DioException catch (e) {
+      DebugLogger.warning(
+        'timezone-failed',
+        scope: 'auth/timezone',
+        data: {'status': e.response?.statusCode},
+      );
+    }
+  }
+
+  String? _apiKeyFrom(Object? data) {
+    final key = data is Map ? data['api_key'] : null;
+    return key is String && key.isNotEmpty ? key : null;
+  }
+
+  OpenWebUiAccountSecurityException _apiKeyError(
+    String action,
+    DioException e, {
+    required bool changes,
+  }) {
+    final status = e.response?.statusCode;
+    final failure = classifyOpenWebUiAccountSecurityError(
+      status,
+      changes: changes,
+    );
+    DebugLogger.warning(
+      'api-key-failed',
+      scope: 'auth/api-key',
+      data: {'action': action, 'status': status, 'failure': failure.name},
+    );
+    return OpenWebUiAccountSecurityException(failure);
+  }
+
   // User info
   Future<User> getCurrentUser({
     bool suppressAuthFailureNotification = false,
@@ -444,6 +661,19 @@ mixin _AuthApi on _ApiServiceBase {
     }
 
     return getAccountMetadata();
+  }
+
+  /// POST `/api/v1/users/user/status/update`: the account's status, an
+  /// emoji (Open WebUI's shortcode for it) and a message; empty clears
+  /// them. Open WebUI refuses it (403) unless its admin turned statuses on.
+  Future<void> updateUserStatus({
+    required String emoji,
+    required String message,
+  }) async {
+    await _dio.post(
+      '/api/v1/users/user/status/update',
+      data: {'status_emoji': emoji, 'status_message': message},
+    );
   }
 
   Future<void> updateAccountPassword({

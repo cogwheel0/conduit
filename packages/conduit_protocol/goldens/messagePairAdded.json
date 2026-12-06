@@ -1,0 +1,56 @@
+{
+  "questionId": "msg-q2",
+  "answerId": "msg-a2",
+  "chat": {
+    "summary": {
+      "id": "chat-9a2e4d1b",
+      "title": "Pond liner sizes",
+      "updatedAtMs": 1758412900000,
+      "pinned": false,
+      "archived": false,
+      "tags": [],
+      "shared": false,
+      "readOnly": false,
+      "unread": false,
+      "onDevice": false,
+      "answering": false,
+      "awaitingApproval": false,
+      "menu": {
+        "share": false,
+        "duplicate": false,
+        "move": false,
+        "markUnread": false,
+        "generateTitle": false,
+        "export": false,
+        "tags": false
+      }
+    },
+    "messages": [],
+    "readOnly": false,
+    "abilities": {
+      "fork": false,
+      "openWebUi": false,
+      "export": false,
+      "exportJsonOnly": false,
+      "rollback": false,
+      "merge": false,
+      "branch": false,
+      "deleteMessages": false,
+      "markUnread": false,
+      "generateTitle": false,
+      "share": false,
+      "saveTemporary": false,
+      "compare": false,
+      "stopAnswer": false,
+      "branchFromHere": false,
+      "undoLastTurn": false,
+      "hermesWork": false,
+      "hermesContext": false,
+      "continueResponse": false,
+      "runCode": false,
+      "compact": false
+    },
+    "temporary": false,
+    "tasks": []
+  }
+}

@@ -54,6 +54,7 @@ import 'folder_settings_service.dart';
 import 'integrations_service.dart';
 import 'memories_service.dart';
 import 'notifications_service.dart';
+import 'admin_service.dart';
 import 'profile_service.dart';
 import 'release_notes_rpc_service.dart';
 
@@ -89,6 +90,7 @@ final class CoreServices {
     this.recordings,
     this.coreSettings,
     this.profile,
+    this.admin,
     this.memories,
     this.notifications,
     this.webhooks,
@@ -143,6 +145,9 @@ final class CoreServices {
   /// The rest of `settings.*` (core's `AppSettings` and the account's own).
   final CoreSettingsService? coreSettings;
   final ProfileService? profile;
+
+  /// `admin.*`: the Admin Panel of the account in use.
+  final AdminService? admin;
   final MemoriesService? memories;
 
   /// `notifications.*`, `webhooks.*` and `integrations.*`.
@@ -273,6 +278,7 @@ class RpcSession {
   RecordingsService? get _recordings => _services().recordings;
   CoreSettingsService? get _coreSettings => _services().coreSettings;
   ProfileService? get _profile => _services().profile;
+  AdminService? get _admin => _services().admin;
   MemoriesService? get _memories => _services().memories;
   NotificationsService? get _notifications => _services().notifications;
   WebhooksService? get _webhooks => _services().webhooks;
@@ -364,19 +370,31 @@ class RpcSession {
     final namespace = HostNamespace.values
         .where((n) => spec.name.startsWith('${n.name}.'))
         .firstOrNull;
-    registerSpecMethod<P, R>(_peer, spec, (params) {
-      if (!beforeHandshake) _requireHandshake();
-      // Refused exactly when the capabilities say so: one list, read here.
-      if (namespace != null &&
-          _system.capabilities.notOffered.contains(namespace)) {
-        throw RpcError(
-          code: ConduitErrorCodes.unsupported,
-          args: <String, String>{'namespace': namespace.name},
-          debugMessage: '${namespace.name}.* is not offered by this host',
-        );
-      }
-      return handler(params);
-    });
+    registerSpecMethod<P, R>(
+      _peer,
+      spec,
+      (params) {
+        if (!beforeHandshake) _requireHandshake();
+        // Refused exactly when the capabilities say so: one list, read here.
+        if (namespace != null &&
+            _system.capabilities.notOffered.contains(namespace)) {
+          throw RpcError(
+            code: ConduitErrorCodes.unsupported,
+            args: <String, String>{'namespace': namespace.name},
+            debugMessage: '${namespace.name}.* is not offered by this host',
+          );
+        }
+        return handler(params);
+      },
+      // The window is told only the error's text; the trace stays here.
+      onUnexpected: (error, stack) => DebugLogger.error(
+        'handler-failed',
+        scope: 'daemon/rpc',
+        error: error,
+        stackTrace: stack,
+        data: {'method': spec.name},
+      ),
+    );
   }
 
   void _register() {
@@ -604,6 +622,14 @@ class RpcSession {
       (p) => _need(_coreSettings).setAccount(p),
     );
     _on(
+      ConduitMethodSpecs.settingsInterface,
+      (_) => _need(_coreSettings).interface(),
+    );
+    _on(
+      ConduitMethodSpecs.settingsSetInterface,
+      (p) => _need(_coreSettings).setInterface(p),
+    );
+    _on(
       ConduitMethodSpecs.settingsModelPrompt,
       (p) => _need(_coreSettings).modelPrompt(p),
     );
@@ -631,6 +657,10 @@ class RpcSession {
       (_) => _need(_profile).removeImage(),
     );
     _on(
+      ConduitMethodSpecs.profileSetStatus,
+      (p) => _need(_profile).setStatus(p),
+    );
+    _on(
       ConduitMethodSpecs.profileChangePassword,
       (p) => _need(_profile).changePassword(p),
     );
@@ -638,6 +668,46 @@ class RpcSession {
       ConduitMethodSpecs.profileSignOutAll,
       (p) => _need(_profile).signOutAll(p),
     );
+    _on(ConduitMethodSpecs.profileSecurity, (_) => _need(_profile).security());
+    _on(ConduitMethodSpecs.profileApiKeyGet, (_) => _need(_profile).apiKey());
+    _on(
+      ConduitMethodSpecs.profileApiKeyCreate,
+      (p) => _need(_profile).createApiKey(p),
+    );
+    _on(
+      ConduitMethodSpecs.profileApiKeyDelete,
+      (p) => _need(_profile).deleteApiKey(p),
+    );
+    _on(
+      ConduitMethodSpecs.profileTwoStepRegenerate,
+      (p) => _need(_profile).regenerateTwoStep(p),
+    );
+    _on(
+      ConduitMethodSpecs.profileSignInAgain,
+      (p) => _need(_profile).signInAgain(p),
+    );
+    _on(
+      ConduitMethodSpecs.profileVariables,
+      (_) => _need(_profile).variables(),
+    );
+    _on(
+      ConduitMethodSpecs.profileVariablesUpdate,
+      (p) => _need(_profile).updateVariables(p),
+    );
+    _on(ConduitMethodSpecs.adminUsersList, (p) => _need(_admin).list(p));
+    _on(ConduitMethodSpecs.adminUsersGet, (p) => _need(_admin).get(p));
+    _on(ConduitMethodSpecs.adminUsersSetRole, (p) => _need(_admin).setRole(p));
+    _on(ConduitMethodSpecs.adminUsersUpdate, (p) => _need(_admin).update(p));
+    _on(
+      ConduitMethodSpecs.adminUsersSetPassword,
+      (p) => _need(_admin).setPassword(p),
+    );
+    _on(
+      ConduitMethodSpecs.adminUsersRevokeSessions,
+      (p) => _need(_admin).revokeSessions(p),
+    );
+    _on(ConduitMethodSpecs.adminUsersDelete, (p) => _need(_admin).delete(p));
+    _on(ConduitMethodSpecs.adminUsersAdd, (p) => _need(_admin).add(p));
     _on(ConduitMethodSpecs.librechatProbe, (p) => _need(_libreChat).probe(p));
     _on(ConduitMethodSpecs.librechatSignIn, (p) => _need(_libreChat).signIn(p));
     _on(ConduitMethodSpecs.librechatVerify, (p) => _need(_libreChat).verify(p));
@@ -771,6 +841,11 @@ class RpcSession {
   void _registerChats() {
     _on(ConduitMethodSpecs.chatsList, (_) => _requireChats().list());
     _on(ConduitMethodSpecs.chatsLoadMore, (_) => _requireChats().loadMore());
+    _on(
+      ConduitMethodSpecs.chatsLoadMoreArchived,
+      (_) => _requireChats().loadMoreArchived(),
+    );
+    _on(ConduitMethodSpecs.chatsRefresh, (_) => _requireChats().refresh());
 
     // A null chat travels as data rather than as an error: opening a chat
     // that was deleted on another device is ordinary.
@@ -801,11 +876,21 @@ class RpcSession {
     );
     _on(ConduitMethodSpecs.chatsShare, (r) => _requireChats().share(r));
     _on(ConduitMethodSpecs.chatsFork, (r) => _requireChats().fork(r));
+    _on(ConduitMethodSpecs.chatsClone, (r) => _requireChats().clone(r.id));
+    _on(
+      ConduitMethodSpecs.chatsOpenShared,
+      (r) => _requireChats().openShared(r),
+    );
+    _on(
+      ConduitMethodSpecs.chatsCloneShared,
+      (r) => _requireChats().cloneShared(r.id),
+    );
     _on(ConduitMethodSpecs.chatsExport, (r) => _requireChats().export(r));
     _on(
       ConduitMethodSpecs.chatsGenerateTitle,
       (r) => _requireChats().generateTitle(r.id),
     );
+    _on(ConduitMethodSpecs.chatsCompact, (r) => _requireChats().compact(r));
     _on(
       ConduitMethodSpecs.chatsMarkUnread,
       (r) => _requireChats().markUnread(r),
@@ -819,6 +904,7 @@ class RpcSession {
       ConduitMethodSpecs.chatsSaveTemporary,
       (r) => _requireTurns().saveTemporary(r.id),
     );
+    _on(ConduitMethodSpecs.chatsRunCode, (r) => _requireChats().runCode(r));
     // The count from the chat's scope, then the chat as it is afterwards.
     _on(ConduitMethodSpecs.messagesDelete, (r) async {
       final account = _requireChats().captureAccount();
@@ -836,12 +922,25 @@ class RpcSession {
       ConduitMethodSpecs.chatsUnshare,
       (ref) => _requireChats().unshare(ref.id),
     );
+    _on(ConduitMethodSpecs.chatsShared, (_) => _requireChats().sharedChats());
     _on(ConduitMethodSpecs.chatsBulk, (r) => _requireChats().bulk(r));
     _on(
       ConduitMethodSpecs.chatsSetSystemPrompt,
       (r) async => ChatResult(chat: await _requireChats().setSystemPrompt(r)),
     );
     _on(ConduitMethodSpecs.chatsTree, (r) => _requireChats().tree(r.id));
+    _on(
+      ConduitMethodSpecs.messagesAnswerText,
+      (r) => _requireChats().answerText(r),
+    );
+    _on(
+      ConduitMethodSpecs.messagesEditAnswer,
+      (r) async => ChatResult(chat: await _requireChats().editAnswer(r)),
+    );
+    _on(
+      ConduitMethodSpecs.messagesAddPair,
+      (r) => _requireChats().addPair(r),
+    );
     _on(
       ConduitMethodSpecs.chatsSetCurrent,
       (r) async => ChatResult(chat: await _requireChats().setCurrent(r)),
@@ -872,10 +971,15 @@ class RpcSession {
       (r) => _need(_folderSettings).update(r),
     );
     _on(
+      ConduitMethodSpecs.foldersOverview,
+      (r) => _need(_folderSettings).overview(r.folderId),
+    );
+    _on(
       ConduitMethodSpecs.foldersDraftModel,
       (r) => _need(_folderSettings).draftModel(r.folderId),
     );
     _on(ConduitMethodSpecs.chatsTagsAll, (_) => _requireChats().allTags());
+    _on(ConduitMethodSpecs.chatsTagsGet, (r) => _requireChats().chatTags(r.id));
     _on(ConduitMethodSpecs.chatsTagsAdd, (r) => _requireChats().addTag(r));
     _on(
       ConduitMethodSpecs.chatsTagsRemove,
@@ -913,6 +1017,10 @@ class RpcSession {
       ),
     );
     _on(
+      ConduitMethodSpecs.turnsContinue,
+      (r) => _requireTurns().continueAnswer(r),
+    );
+    _on(
       ConduitMethodSpecs.turnsEdit,
       (r) async => _requireTurns().edit(
         r.copyWith(model: r.model ?? await _models?.modelFor(r.chatId)),
@@ -922,7 +1030,17 @@ class RpcSession {
       await _requireTurns().rate(r);
       return const RatedResult(rated: true);
     });
+    _on(ConduitMethodSpecs.turnsUnrate, (r) async {
+      await _requireTurns().unrate(r);
+      return const RatedResult(rated: false);
+    });
+    _on(ConduitMethodSpecs.turnsFeedback, (r) => _requireTurns().feedback(r));
     _on(ConduitMethodSpecs.turnsStop, (r) async {
+      if (r.messageId case final answer?) {
+        return StoppedResult(
+          stopped: await _requireTurns().stopAnswer(r.chatId, answer),
+        );
+      }
       await _requireTurns().stop(r.chatId);
       return const StoppedResult(stopped: true);
     });
@@ -1014,6 +1132,10 @@ class RpcSession {
     _on(
       ConduitMethodSpecs.chatPromptsDecide,
       (r) => _need(_chatPrompts).decide(r),
+    );
+    _on(
+      ConduitMethodSpecs.chatPromptsElicit,
+      (r) => _need(_chatPrompts).elicit(r),
     );
 
     // mcpApps.*: MCP Apps in Open WebUI chats, hosted here.
@@ -1269,6 +1391,22 @@ class RpcSession {
     );
     _on(ConduitMethodSpecs.hermesHiddenList, (_) => _requireHermes().hidden());
     _on(
+      ConduitMethodSpecs.hermesSessionsSearch,
+      (p) => _requireHermes().search(p),
+    );
+    _on(
+      ConduitMethodSpecs.hermesRollbackList,
+      (p) => _requireHermes().checkpoints(p),
+    );
+    _on(
+      ConduitMethodSpecs.hermesRollbackDiff,
+      (p) => _requireHermes().checkpointDiff(p),
+    );
+    _on(
+      ConduitMethodSpecs.hermesRollbackRestore,
+      (p) => _requireTurns().restoreHermesCheckpoint(p),
+    );
+    _on(
       ConduitMethodSpecs.hermesHistoryBranch,
       (p) => _requireTurns().branchHermes(p),
     );
@@ -1295,6 +1433,30 @@ class RpcSession {
       (p) => _need(_hermesAdmin).deleteJob(p.id, connection: p.connection),
     );
     _on(ConduitMethodSpecs.hermesCatalog, (_) => _need(_hermesAdmin).catalog());
+    _on(
+      ConduitMethodSpecs.hermesCompleteSlash,
+      (r) => _need(_hermesCards).completeSlash(r),
+    );
+    _on(
+      ConduitMethodSpecs.hermesCompletePath,
+      (r) => _need(_hermesCards).completePath(r),
+    );
+    _on(
+      ConduitMethodSpecs.hermesApprovalModeGet,
+      (_) => _need(_hermesAdmin).approvalMode(),
+    );
+    _on(
+      ConduitMethodSpecs.hermesApprovalModeSet,
+      (r) => _need(_hermesAdmin).setApprovalMode(r),
+    );
+    _on(
+      ConduitMethodSpecs.hermesGatewaySettingsGet,
+      (_) => _need(_hermesAdmin).gatewaySettings(),
+    );
+    _on(
+      ConduitMethodSpecs.hermesGatewaySettingsSet,
+      (r) => _need(_hermesAdmin).setGatewaySetting(r),
+    );
     _on(
       ConduitMethodSpecs.hermesJobsRuns,
       (p) => _need(_hermesAdmin).jobRuns(p.id, connection: p.connection),
@@ -1405,6 +1567,19 @@ class RpcSession {
     );
     _on(ConduitMethodSpecs.hermesWorkStop, (r) => _need(_hermesCards).stop(r));
     _on(ConduitMethodSpecs.hermesWorkKill, (r) => _need(_hermesCards).kill(r));
+    _on(ConduitMethodSpecs.hermesWorkAsk, (r) => _need(_hermesCards).ask(r));
+    _on(
+      ConduitMethodSpecs.hermesWorkDismiss,
+      (r) => _need(_hermesCards).dismiss(r),
+    );
+    _on(
+      ConduitMethodSpecs.hermesWorkEditQueued,
+      (r) => _need(_hermesCards).editQueued(r),
+    );
+    _on(
+      ConduitMethodSpecs.hermesWorkRemoveQueued,
+      (r) => _need(_hermesCards).removeQueued(r),
+    );
     _on(
       ConduitMethodSpecs.hermesContextGet,
       (r) => _need(_hermesCards).context(r),

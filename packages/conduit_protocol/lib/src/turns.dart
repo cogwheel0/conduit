@@ -31,7 +31,9 @@ abstract class SendTurn with _$SendTurn {
     @Default(false) bool imageGeneration,
     @Default(false) bool codeInterpreter,
 
-    /// Ids of files already uploaded through `/upload`.
+    /// Ids of files already uploaded through `/upload`, or, for a turn to
+    /// a Hermes gateway, held through `/hermes-files`. A Hermes turn may be
+    /// files alone, with an empty [text].
     @Default(<String>[]) List<String> fileIds,
 
     /// Web pages, YouTube transcripts, notes and knowledge files (`#`, the
@@ -92,6 +94,19 @@ abstract class SendTurnAccepted with _$SendTurnAccepted {
       _$SendTurnAcceptedFromJson(json);
 }
 
+/// Params for `turns.continue`: Continue Response, the model keeps writing
+/// [messageId], the chat's last answer, in that same message (Open WebUI's).
+@freezed
+abstract class ContinueTurn with _$ContinueTurn {
+  const factory ContinueTurn({
+    required String chatId,
+    required String messageId,
+  }) = _ContinueTurn;
+
+  factory ContinueTurn.fromJson(Map<String, dynamic> json) =>
+      _$ContinueTurnFromJson(json);
+}
+
 /// Params for `turns.regenerate`.
 ///
 /// Addresses the *assistant* message being replaced, not the user message
@@ -135,13 +150,51 @@ abstract class RateTurn with _$RateTurn {
     /// The assistant message being rated.
     required String messageId,
 
-    /// 1 for up, -1 for down. Open WebUI has no "unrate"; a rating is
-    /// changed, not removed.
+    /// 1 for up, -1 for down. Taken off with `turns.unrate`.
     required int rating,
+
+    /// What the rating sheet says with the thumb, replacing what was said
+    /// before; null keeps it, or clears it when the thumb changed (as Open
+    /// WebUI's client does).
+    RatingDetailsDto? details,
   }) = _RateTurn;
 
   factory RateTurn.fromJson(Map<String, dynamic> json) =>
       _$RateTurnFromJson(json);
+}
+
+/// What a rating says beyond the thumb (Open WebUI's rating panel).
+@freezed
+abstract class RatingDetailsDto with _$RatingDetailsDto {
+  const factory RatingDetailsDto({
+    /// 1 to 10: 6 to 10 with a thumb up, 1 to 5 with a thumb down.
+    int? score,
+
+    /// Open WebUI's reason key: `accurate_information`,
+    /// `followed_instructions_perfectly`, `showcased_creativity`,
+    /// `positive_attitude`, `attention_to_detail`, `thorough_explanation`
+    /// (up); `dont_like_the_style`, `too_verbose`, `not_helpful`,
+    /// `not_factually_correct`, `didnt_fully_follow_instructions`,
+    /// `refused_when_it_shouldnt_have`, `being_lazy` (down); `other`.
+    String? reason,
+    String? comment,
+  }) = _RatingDetailsDto;
+
+  factory RatingDetailsDto.fromJson(Map<String, dynamic> json) =>
+      _$RatingDetailsDtoFromJson(json);
+}
+
+/// Reply to `turns.feedback`: an answer's rating as the server holds it.
+@freezed
+abstract class TurnFeedback with _$TurnFeedback {
+  const factory TurnFeedback({
+    /// 1 up, -1 down, null unrated.
+    int? rating,
+    @Default(RatingDetailsDto()) RatingDetailsDto details,
+  }) = _TurnFeedback;
+
+  factory TurnFeedback.fromJson(Map<String, dynamic> json) =>
+      _$TurnFeedbackFromJson(json);
 }
 
 /// Params for `turns.edit`.
@@ -229,6 +282,10 @@ abstract class TurnBlocks with _$TurnBlocks {
     /// The answer's blocks, in order (see [MessageBlockKind]).
     @Default(<MessageBlockDto>[]) List<MessageBlockDto> blocks,
 
+    /// The answer's artifacts so far ([ChatMessageDto.artifacts]): a block
+    /// counts once its closing fence has come.
+    @Default(<ArtifactDto>[]) List<ArtifactDto> artifacts,
+
     /// The chat's task checklist as the turn left it ([ChatDetail.tasks]);
     /// null when the turn has not touched it.
     List<ChatTaskDto>? tasks,
@@ -313,7 +370,14 @@ abstract class TurnFailed with _$TurnFailed {
 /// Params for `turns.stop`.
 @freezed
 abstract class StopTurn with _$StopTurn {
-  const factory StopTurn({required String chatId}) = _StopTurn;
+  const factory StopTurn({
+    required String chatId,
+
+    /// One answer of a Compare Models turn to stop, leaving the others
+    /// running (offered where [ChatAbilities.stopAnswer] says); null stops
+    /// everything the chat is generating.
+    String? messageId,
+  }) = _StopTurn;
 
   factory StopTurn.fromJson(Map<String, dynamic> json) =>
       _$StopTurnFromJson(json);
@@ -348,6 +412,10 @@ abstract class SteerTurn with _$SteerTurn {
     /// True steers the running turn; false sends the text as the next
     /// message, after it (the core's `HermesBusyTurnAction`).
     @Default(true) bool steer,
+
+    /// Redirects the running turn instead: it changes course to the text,
+    /// keeping the work done so far ([ComposerOptions.redirect]).
+    @Default(false) bool redirect,
   }) = _SteerTurn;
 
   factory SteerTurn.fromJson(Map<String, dynamic> json) =>

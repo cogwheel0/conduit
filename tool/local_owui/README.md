@@ -2,7 +2,7 @@
 
 The daemon's live tests (`apps/daemon/test/live_server_test.dart`), its
 signed-in smoke run (`apps/daemon/tool/smoke.dart`) and the desktop app's
-`--e2e` passes run against a throwaway Open WebUI 0.13.4 on this machine,
+`--e2e` passes run against a throwaway Open WebUI 0.13.5 on this machine,
 with a fake model and invented data. Nothing here talks to a real server
 or a real model, and CI never starts it: there, those tests skip.
 
@@ -16,7 +16,7 @@ tool/local_owui/owui.sh stop
 
 `setup` needs a CPython 3.11: uv's (`uv python install 3.11`), or
 `python3.11` on `PATH`, or `CONDUIT_OWUI_PYTHON`. The venv lives in
-`~/Library/Caches/conduit-dev/owui-0.13.4` (`CONDUIT_OWUI_VENV`), and the
+`~/Library/Caches/conduit-dev/owui-0.13.5` (`CONDUIT_OWUI_VENV`), and the
 instance (data, logs, pids and a generated secret key) in
 `~/Library/Caches/conduit-dev/local-owui` (`CONDUIT_OWUI_DIR`, or `--dir`).
 The daemon's tests find the instance through `CONDUIT_OWUI_DIR` (or
@@ -68,11 +68,14 @@ makes:
 
 Open WebUI 0.13.4 moved direct connections and Personal Connections (the
 tool servers and terminals kept in the account) into Tether, its companion
-app, and dropped the settings that turned them on. Against it, the tests
-of a connection kept in the account are skipped, and the desktop passes
-skip those steps with a line saying so, until Conduit can act as a Tether
-device. The daemon's terminal test still writes a terminal into the
-account's settings itself and reaches it directly.
+app, and dropped the settings that turned them on. Against it and later
+releases, the tests of a connection kept in the account are skipped, and
+the desktop passes skip those steps with a line saying so, until Conduit
+can act as a Tether device. The daemon's terminal test still writes a
+terminal into the account's settings itself and reaches it directly.
+Open WebUI 0.13.5 builds every chat's history from its stored messages, so
+the live tests of a chat stored with only a messages list skip against it;
+they need a `CONDUIT_OWUI_VENV` of 0.13.4.
 
 ## The env file
 
@@ -111,6 +114,21 @@ session the way the web client does and saves what the server sent;
 `owui.sh chat DIR TEXT` runs it with the venv's python, into `DIR`
 (`chat.json` holds the saved chat). The desktop app's `--e2e offline`
 pass uses it to change the server while the app is closed.
+
+## The fake Jupyter server
+
+Open WebUI runs a code block (Run, `POST /api/v1/utils/code/execute`) only
+on a Jupyter server, which this tool does not install. `fake_jupyter.py`
+answers the part of Jupyter's kernels API that Open WebUI uses, with
+synthetic outputs chosen by what the code holds (`raise`: a traceback,
+`sleep`: no answer until Open WebUI's own time limit, `plot`: a small PNG,
+otherwise the `print("...")` text and a bare number as the result); nothing
+is run. It is not started by `owui.sh`: run it with the venv's python
+(`$VENV/bin/python -I fake_jupyter.py --port N [--token T]`), then set the
+server's code execution to the `jupyter` engine at that address (Admin
+Settings › Code Execution, or `POST /api/v1/configs/code_execution`). The
+setting lasts until the server restarts: `owui.sh start` brings back the
+default (the browser's Pyodide, which offers no Run in the desktop app).
 
 ## The fake Hermes server
 

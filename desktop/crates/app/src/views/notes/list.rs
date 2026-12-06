@@ -738,7 +738,9 @@ impl Render for NotesList {
             .child(
                 Button::new("notes-new", l.desktop_new_note())
                     .icon(IconName::SquarePen)
-                    .shortcut("⌘N")
+                    .shortcut(crate::keymap::shown(&crate::keymap::area_stroke(
+                        crate::keymap::AreaKey::NewNote,
+                    )))
                     .on_click(new_note.clone()),
             );
         let body = if !loaded {
