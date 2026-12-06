@@ -1792,6 +1792,15 @@ impl AdminWindow {
                 .children(actions),
         )
         .when_some(notice, |d, n| d.child(note("admin-notice", n, &t)))
+        // A refresh that failed: the person as last read, and why they
+        // couldn't be read again.
+        .when(shown.refresh_failed, |d| {
+            d.child(message_pane(
+                l.desktop_admin_unreachable(server),
+                Some((l.desktop_try_again(), retry.clone())),
+                &t,
+            ))
+        })
         .into_any_element()
     }
 

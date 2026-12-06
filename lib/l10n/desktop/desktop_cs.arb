@@ -2355,6 +2355,7 @@
   "desktopAdminGroupChangedElsewhereUnread": "Tato skupina se od začátku úpravy změnila jinde, takže vaše změny nebyly uloženy. Nepodařilo se ji znovu načíst, takže se stále zobrazuje tak, jak byla, i s vašimi změnami.",
   "desktopAdminGroupNotSent": "Skupinu se před uložením nepodařilo načíst, takže se nic neodeslalo. Vaše změny tu zůstávají.",
   "desktopAdminGroupMadeUnread": "Změna byla provedena, ale skupinu se nepodařilo znovu načíst. Zobrazuje se tak, jak byla předtím.",
+  "desktopAdminGroupCreatedUnread": "Skupina byla vytvořena, ale zatím se ji nepodařilo načíst.",
   "desktopAdminGroupUnverifiedBefore": "Server změnu nepotvrdil, takže není známo, zda byla provedena. Skupinu se nepodařilo znovu načíst, takže se zobrazuje tak, jak byla předtím.",
   "desktopAdminGroupDeleted": "Skupina {group} byla smazána."
 }

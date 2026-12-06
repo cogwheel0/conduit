@@ -2355,6 +2355,7 @@
   "desktopAdminGroupChangedElsewhereUnread": "Diese Gruppe wurde anderswo geändert, seit du begonnen hast, deshalb wurden deine Änderungen nicht gesichert. Sie ließ sich nicht erneut laden, deshalb siehst du sie noch wie zuvor, mit deinen Änderungen.",
   "desktopAdminGroupNotSent": "Die Gruppe ließ sich vor dem Sichern nicht laden, deshalb wurde nichts gesendet. Deine Änderungen sind noch da.",
   "desktopAdminGroupMadeUnread": "Die Änderung wurde ausgeführt, aber die Gruppe ließ sich nicht erneut laden. Hier siehst du sie wie zuvor.",
+  "desktopAdminGroupCreatedUnread": "Die Gruppe wurde angelegt, ließ sich aber noch nicht laden.",
   "desktopAdminGroupUnverifiedBefore": "Der Server hat die Änderung nicht bestätigt, daher ist unklar, ob sie ausgeführt wurde. Die Gruppe ließ sich nicht erneut laden, deshalb siehst du sie wie zuvor.",
   "desktopAdminGroupDeleted": "{group} wurde gelöscht."
 }

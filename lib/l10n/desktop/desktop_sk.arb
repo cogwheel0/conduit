@@ -2355,6 +2355,7 @@
   "desktopAdminGroupChangedElsewhereUnread": "Táto skupina sa od začiatku úpravy zmenila inde, takže vaše zmeny neboli uložené. Nepodarilo sa ju znova načítať, takže sa stále zobrazuje tak, ako bola, aj s vašimi zmenami.",
   "desktopAdminGroupNotSent": "Skupinu sa pred uložením nepodarilo načítať, takže sa nič neodoslalo. Vaše zmeny tu zostávajú.",
   "desktopAdminGroupMadeUnread": "Zmena bola vykonaná, ale skupinu sa nepodarilo znova načítať. Zobrazuje sa tak, ako bola predtým.",
+  "desktopAdminGroupCreatedUnread": "Skupina bola vytvorená, ale zatiaľ sa ju nepodarilo načítať.",
   "desktopAdminGroupUnverifiedBefore": "Server zmenu nepotvrdil, takže nie je známe, či bola vykonaná. Skupinu sa nepodarilo znova načítať, takže sa zobrazuje tak, ako bola predtým.",
   "desktopAdminGroupDeleted": "Skupina {group} bola odstránená."
 }

@@ -2355,6 +2355,7 @@
   "desktopAdminGroupChangedElsewhereUnread": "Questo gruppo è stato modificato altrove da quando hai iniziato, quindi le tue modifiche non sono state salvate. Non è stato possibile rileggerlo, quindi viene ancora mostrato com’era, con le tue modifiche.",
   "desktopAdminGroupNotSent": "Non è stato possibile leggere il gruppo prima di salvare, quindi non è stato inviato nulla. Le tue modifiche sono ancora qui.",
   "desktopAdminGroupMadeUnread": "La modifica è stata fatta, ma non è stato possibile rileggere il gruppo. Viene mostrato com’era prima.",
+  "desktopAdminGroupCreatedUnread": "Il gruppo è stato creato, ma non è ancora stato possibile leggerlo.",
   "desktopAdminGroupUnverifiedBefore": "Il server non ha confermato la modifica, quindi non si sa se sia stata fatta. Non è stato possibile rileggere il gruppo, quindi viene mostrato com’era prima.",
   "desktopAdminGroupDeleted": "{group} è stato eliminato."
 }

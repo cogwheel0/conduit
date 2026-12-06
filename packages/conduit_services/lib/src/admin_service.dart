@@ -295,6 +295,7 @@ final class AdminService {
     final (session, api, snapshot) = _begin(q.accountId);
     _groupsHere();
     await _afterChanges(q.accountId, session, api, snapshot);
+    _groupsHere();
     if (!_offered()) {
       return AdminGroupList(
         accountId: q.accountId,
@@ -322,6 +323,7 @@ final class AdminService {
     final (session, api, snapshot) = _begin(key.accountId);
     _groupsHere();
     await _afterChanges(key.accountId, session, api, snapshot);
+    _groupsHere();
     if (!_offered()) {
       return AdminGroupDetail(
         accountId: key.accountId,
@@ -338,6 +340,7 @@ final class AdminService {
         final (session, api, snapshot) = _begin(q.accountId);
         _groupsHere();
         await _afterChanges(q.accountId, session, api, snapshot);
+        _groupsHere();
         AdminGroupMembersPage failed(AdminReadFailure f) =>
             AdminGroupMembersPage(
               accountId: q.accountId,
@@ -376,6 +379,16 @@ final class AdminService {
                 openWebUiGroupMembersPageSize;
             page = await read(math.min(last, page.page - 1));
             _stillIn(q.accountId, session, api, snapshot);
+          }
+          // Nobody left at all: page 1, as the people list answers.
+          if (page.members.isEmpty && page.total <= 0 && page.page > 1) {
+            page = OpenWebUiAdminGroupMembersPage(
+              members: const <OpenWebUiAdminGroupMember>[],
+              total: 0,
+              page: 1,
+              direct: page.direct,
+              inherited: page.inherited,
+            );
           }
           return AdminGroupMembersPage(
             accountId: q.accountId,
@@ -540,6 +553,8 @@ final class AdminService {
         if (!_offered()) {
           return result(AdminChangeOutcome.refused, notAdmin: true);
         }
+        // The server's version may have become known while this waited.
+        _groupsHere();
         AdminChangeOutcome outcome;
         AdminRefusal? refusal;
         String? id = groupId;
@@ -580,6 +595,7 @@ final class AdminService {
         final detail = await _readGroup(accountId, id, session, api, snapshot);
         var dropped = const <String>[];
         var unchecked = false;
+        var notAdmin = false;
         if (asked.isNotEmpty && outcome == AdminChangeOutcome.made) {
           try {
             final present = await api.getAdminGroupMemberIds(
@@ -591,9 +607,18 @@ final class AdminService {
               for (final u in asked)
                 if (!present.contains(u)) u,
             ];
-          } on OpenWebUiAdminException catch (_) {
+          } on OpenWebUiAdminException catch (e) {
             _stillIn(accountId, session, api, snapshot);
-            unchecked = true;
+            _learn(e, session);
+            if (e.failure == OpenWebUiAdminFailure.sessionExpired) {
+              throw _sessionExpired;
+            }
+            // A demotion met here is said; the add stays made.
+            if (e.failure == OpenWebUiAdminFailure.notAdmin) {
+              notAdmin = true;
+            } else {
+              unchecked = true;
+            }
           }
         }
         return result(
@@ -603,6 +628,7 @@ final class AdminService {
           detail: detail,
           dropped: dropped,
           unchecked: unchecked,
+          notAdmin: notAdmin,
         );
       }),
     );

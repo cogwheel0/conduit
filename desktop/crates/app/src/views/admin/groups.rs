@@ -14,7 +14,7 @@
 //! | members asked | `membership`, `member_query`, `member_page` | rows and the pick are of that ask only ([`GroupsState::view_members`]) |
 //! | asking | a sheet's [`AskedDelete`] out | nothing sent until Yes, then only if [`GroupsState::confirmed`] still holds |
 //! | change out | `changing` = action and group | no other change in the window, and no choosing in the picker; reads go on; a read of the group asked before the change is dropped |
-//! | not answered | `unconfirmed` = the read a change with no answer asked for | that read says the change isn't known, with or without the group |
+//! | not answered | `unconfirmed` = the group a change with no answer was made on | the first read of that group adopted, whatever asked it, says the change isn't known, with or without the group; a new change or selection forgets it |
 //!
 //! A change ends with its answer or its error; either way the hold goes,
 //! the list and the members page are asked for again, and the group is
@@ -61,6 +61,8 @@ pub enum GroupNotice {
     /// The server didn't confirm the change, and the group couldn't be read
     /// again: it shows as last read.
     UnverifiedBefore,
+    /// A new group was made but couldn't be read yet.
+    CreatedUnread,
     /// People chosen weren't in the group when it was read after an add.
     Dropped(usize),
     /// An add was made, but who is in the group couldn't be read after it.
@@ -268,10 +270,10 @@ pub struct GroupsState {
     detail_generation: u64,
     members_generation: u64,
     people_generation: u64,
-    /// The detail read a change with no answer asked for: its answer says
-    /// the change isn't known ([`GroupNotice::OutcomeUnknown`] with a group
-    /// read, [`GroupNotice::Unverified`] without).
-    unconfirmed: Option<u64>,
+    /// The group a change with no answer was made on: the first read of
+    /// it adopted says the change isn't known ([`GroupNotice::OutcomeUnknown`]
+    /// with the group read, [`GroupNotice::Unverified`] without).
+    unconfirmed: Option<String>,
     refresh: bool,
     ended: u64,
 }
@@ -440,6 +442,7 @@ impl GroupsState {
             return None;
         }
         self.selected = Some(id.clone());
+        self.unconfirmed = None;
         self.shown = Some(ShownGroup {
             group_id: id,
             detail: None,
@@ -478,7 +481,11 @@ impl GroupsState {
         if detail.failure == Some(AdminReadFailure::NotAdmin) {
             self.not_admin = true;
         }
-        let notice = (self.unconfirmed.take() == Some(generation)).then(|| {
+        let unconfirmed = self.unconfirmed.as_deref() == Some(detail.group_id.as_str());
+        if unconfirmed {
+            self.unconfirmed = None;
+        }
+        let notice = unconfirmed.then(|| {
             if detail.group.is_some() {
                 GroupNotice::OutcomeUnknown
             } else {
@@ -734,25 +741,33 @@ impl GroupsState {
             return None;
         }
         let g = self.group()?;
-        let subgroups = match g.parent_group_id.as_deref() {
+        Some(AskedDelete {
+            group_id: g.id.clone(),
+            name: g.name.clone(),
+            subgroups: self.subgroups_go()?,
+            ended: self.ended,
+        })
+    }
+
+    /// Where the shown group's subgroups would go if it were deleted now.
+    fn subgroups_go(&self) -> Option<SubgroupsGo> {
+        let g = self.group()?;
+        Some(match g.parent_group_id.as_deref() {
             None => SubgroupsGo::Top,
             Some(p) => match self.groups().iter().find(|x| x.id == p) {
                 Some(parent) => SubgroupsGo::To(parent.name.clone()),
                 None => SubgroupsGo::Up,
             },
-        };
-        Some(AskedDelete {
-            group_id: g.id.clone(),
-            name: g.name.clone(),
-            subgroups,
-            ended: self.ended,
         })
     }
 
+    /// The Yes is good only for what was asked: the group, while no change
+    /// ended, and its subgroups still going where the sheet said.
     pub fn confirmed(&self, asked: &AskedDelete) -> bool {
         self.ended == asked.ended
             && self.selected.as_deref() == Some(asked.group_id.as_str())
             && self.can(GroupAction::Delete)
+            && self.subgroups_go().as_ref() == Some(&asked.subgroups)
     }
 
     pub fn delete_request(&mut self, asked: &AskedDelete) -> Option<AdminGroupKey> {
@@ -911,6 +926,7 @@ impl GroupsState {
 
     fn start(&mut self, action: GroupAction, target: Option<String>) {
         self.changing = Some(GroupChange { action, target });
+        self.unconfirmed = None;
         // A read of the group still out is older than the change.
         self.detail_generation += 1;
     }
@@ -946,13 +962,25 @@ impl GroupsState {
         if change.action == GroupAction::Create {
             if made {
                 self.creating = None;
+                let failure = result.detail.as_ref().and_then(|d| d.failure);
+                if failure == Some(AdminReadFailure::NotAdmin) {
+                    self.not_admin = true;
+                    return true;
+                }
                 if !result.group_id.is_empty() {
+                    // Made, but not read yet: said, with Try Again beside it.
+                    let unread = result.detail.as_ref().is_none_or(|d| d.group.is_none());
                     self.selected = Some(result.group_id.clone());
                     self.detail_generation += 1;
                     self.shown = Some(ShownGroup {
-                        group_id: result.group_id,
-                        detail: result.detail,
-                        notice: None,
+                        group_id: result.group_id.clone(),
+                        detail: Some(result.detail.unwrap_or(AdminGroupDetail {
+                            account_id: self.account_id.clone(),
+                            group_id: result.group_id,
+                            group: None,
+                            failure: Some(AdminReadFailure::Unreachable),
+                        })),
+                        notice: unread.then_some(GroupNotice::CreatedUnread),
                         refresh_failed: false,
                         also: None,
                     });
@@ -1102,7 +1130,7 @@ impl GroupsState {
             also: None,
         });
         let request = self.detail_request();
-        self.unconfirmed = request.as_ref().map(|(g, _)| *g);
+        self.unconfirmed = request.as_ref().map(|(_, key)| key.group_id.clone());
         request
     }
 
@@ -2199,6 +2227,83 @@ mod tests {
                     s.add_of().is_none(),
                     "Add is not offered over a failed read"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn a_change_not_known_is_said_by_the_first_read_of_its_group_whatever_asked_it() {
+        let mut s = showing(vec![group("a", None)], "a");
+        s.member = Some("u-wren".into());
+        s.remove_request().unwrap();
+        let (older, _) = s.change_failed().unwrap();
+        // A refresh from the other section asks again before it comes.
+        let (newer, _) = s.detail_request().unwrap();
+        assert!(!s.adopt_detail(older, detail(group("a", None))));
+        assert!(s.adopt_detail(newer, detail(group("a", None))));
+        assert_eq!(
+            s.shown.as_ref().unwrap().notice,
+            Some(GroupNotice::OutcomeUnknown)
+        );
+        // Said once; another group selected forgets it.
+        let (g, _) = s.detail_request().unwrap();
+        s.adopt_detail(g, detail(group("a", None)));
+        assert_eq!(s.shown.as_ref().unwrap().notice, None);
+        let mut s = showing(vec![group("a", None), group("b", None)], "a");
+        s.member = Some("u-wren".into());
+        s.remove_request().unwrap();
+        s.change_failed();
+        let (g, _) = s.select("b".into()).unwrap();
+        s.adopt_detail(g, detail(group("b", None)));
+        assert_eq!(s.shown.as_ref().unwrap().notice, None);
+    }
+
+    #[test]
+    fn a_delete_yes_holds_only_while_the_subgroups_still_go_where_it_said() {
+        // (the parent the group has by the Yes) → still good
+        for (parent, good) in [(Some("p"), true), (Some("q"), false), (None, false)] {
+            let mut s = showing(
+                vec![group("p", None), group("q", None), group("a", Some("p"))],
+                "a",
+            );
+            let asked = s.ask_delete().unwrap();
+            let (g, _) = s.detail_request().unwrap();
+            s.adopt_detail(g, detail(group("a", parent)));
+            assert_eq!(s.confirmed(&asked), good, "{parent:?}");
+            assert_eq!(s.delete_request(&asked).is_some(), good, "{parent:?}");
+        }
+    }
+
+    #[test]
+    fn a_group_made_whose_read_fails_is_said_as_made() {
+        let failed = |f| AdminGroupDetail {
+            account_id: ME.into(),
+            group_id: "g-new".into(),
+            group: None,
+            failure: Some(f),
+        };
+        // (the read after it) → selected, the notice, not an admin
+        let rows = [
+            (Some(detail(group("g-new", None))), None, false),
+            (
+                Some(failed(AdminReadFailure::Unreachable)),
+                Some(GroupNotice::CreatedUnread),
+                false,
+            ),
+            (None, Some(GroupNotice::CreatedUnread), false),
+            (Some(failed(AdminReadFailure::NotAdmin)), None, true),
+        ];
+        for (back, notice, not_admin) in rows {
+            let label = format!("{:?}", back.as_ref().and_then(|d| d.failure));
+            let mut s = showing(vec![group("a", None)], "a");
+            assert!(s.begin_create());
+            s.create_request("Night Shift", "").unwrap();
+            assert!(s.adopt_change(result(AdminChangeOutcome::Made, "g-new", back)));
+            assert!(s.creating.is_none(), "{label}");
+            assert_eq!(s.not_admin, not_admin, "{label}");
+            if !not_admin {
+                assert_eq!(s.selected.as_deref(), Some("g-new"), "{label}");
+                assert_eq!(s.shown.as_ref().unwrap().notice, notice, "{label}");
             }
         }
     }

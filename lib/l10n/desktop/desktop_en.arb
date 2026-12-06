@@ -7853,6 +7853,8 @@
   "@desktopAdminGroupNotSent": {"description": "Admin Panel › Groups: after Save, when the group couldn’t be read just before saving (it is read first to check nobody changed it), so nothing was sent; the form keeps what was typed."},
   "desktopAdminGroupMadeUnread": "The change was made, but the group couldn’t be read again. This shows it as it was before.",
   "@desktopAdminGroupMadeUnread": {"description": "Admin Panel › Groups: after a change the server made (Save, Add, Remove), when the group couldn’t be read again afterwards, so the pane still shows it as it was before."},
+  "desktopAdminGroupCreatedUnread": "The group was made, but it couldn’t be read yet.",
+  "@desktopAdminGroupCreatedUnread": {"description": "Admin Panel › Groups: after New Group was made on the server, when the new group couldn’t be read yet (Try Again is beside it)."},
   "desktopAdminGroupUnverifiedBefore": "The server didn’t confirm the change, so it isn’t known whether it was made. The group couldn’t be read again, so this shows it as it was before.",
   "@desktopAdminGroupUnverifiedBefore": {"description": "Admin Panel › Groups: after a change the server didn’t confirm, when the group couldn’t be read again either, so the pane still shows it as it was before the change."},
   "desktopAdminGroupDeleted": "{group} was deleted.",

@@ -697,6 +697,96 @@ void main() {
     );
     check(page.page).equals(1);
     check(page.items).length.equals(30);
+    // Nobody left at all: page 1, never an empty page 2.
+    owui.answerAt(path, 2, 200, {
+      'items': <Object>[],
+      'total': 0,
+      'counts': {'direct': 0, 'inherited': 0},
+    });
+    final none = await admin.groupMembers(
+      const AdminGroupMembersQuery(
+        accountId: _account,
+        groupId: 'g-night',
+        page: 2,
+      ),
+    );
+    check(none.page).equals(1);
+    check(none.total).equals(0);
+  });
+
+  test('a group call that waited behind another change is refused with '
+      'nothing sent if the server became known to be older than 0.12 '
+      'meanwhile', () async {
+    owui.answer('GET', '/api/v1/groups/id/g-night', 200, group('g-night'));
+    owui.answer('GET', '/api/v1/groups/id/g-night/export', 200, {
+      'id': 'g-night',
+      'user_ids': ['u-wren'],
+    });
+    final held = owui.hold(
+      'POST',
+      '/api/v1/groups/id/g-night/users/add',
+      200,
+      true,
+    );
+    final first = admin.addGroupMembers(
+      const AdminGroupMemberChange(
+        accountId: _account,
+        groupId: 'g-night',
+        userIds: ['u-wren'],
+      ),
+    );
+    await held.arrived;
+    // Each outcome is caught as it comes (an error before anyone listens
+    // would be unhandled).
+    Future<Object?> outcome(Future<Object?> call) =>
+        call.then<Object?>((_) => null, onError: (Object e) => e);
+    final second = outcome(
+      admin.removeGroupMembers(
+        const AdminGroupMemberChange(
+          accountId: _account,
+          groupId: 'g-night',
+          userIds: ['u-wren'],
+        ),
+      ),
+    );
+    final read = outcome(
+      admin.groupMembers(
+        const AdminGroupMembersQuery(accountId: _account, groupId: 'g-night'),
+      ),
+    );
+    // The server's version becomes known while they wait.
+    groupsOffered = false;
+    container.invalidate(openWebUiAdminGroupsOfferedProvider);
+    held.release();
+    await first;
+    owui.asked.clear();
+    for (final call in <Future<Object?>>[second, read]) {
+      final error = await call;
+      check(error).isA<RpcError>().has((e) => e.code, 'code').equals(
+        ConduitErrorCodes.unsupported,
+      );
+    }
+    check(owui.asked).isEmpty();
+  });
+
+  test('an admin demoted while an add is checked: the add stays made, and '
+      'the demotion is learned and said', () async {
+    owui.answer('POST', '/api/v1/groups/id/g-new/users/add', 200, true);
+    owui.answer('GET', '/api/v1/groups/id/g-new', 200, group('g-new'));
+    owui.answer('GET', '/api/v1/groups/id/g-new/export', 401, {
+      'detail': 'not permitted',
+    });
+    owui.answer('GET', '/api/v1/auths/', 200, {'id': 'u-avery', 'role': 'user'});
+    final added = await admin.addGroupMembers(
+      const AdminGroupMemberChange(
+        accountId: _account,
+        groupId: 'g-new',
+        userIds: ['u-wren'],
+      ),
+    );
+    check(added.outcome).equals(AdminChangeOutcome.made);
+    check(added.notAdmin).isTrue();
+    check(container.read(openWebUiAdminPanelOfferedProvider)).isFalse();
   });
 
   test('on a server known to be older than 0.12 every group call is refused '

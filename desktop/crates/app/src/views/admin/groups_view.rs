@@ -398,6 +398,12 @@ impl AdminWindow {
                 if let Some(key) = this.groups.delete_request(&asked) {
                     let call = this.rpc(cx).call::<methods::AdminGroupsDelete>(&key);
                     this.finish_group_change(call, "admin.groups.delete", window, cx);
+                } else if this.groups.ask_delete().is_some_and(|now| {
+                    now.group_id == asked.group_id && now.subgroups != asked.subgroups
+                }) {
+                    // The sheet's sentence is no longer true: asked again
+                    // with where the subgroups go now.
+                    this.ask_delete_group(window, cx);
                 }
             });
         })
@@ -1541,6 +1547,7 @@ fn notice_text(notice: GroupNotice, l: &L10n) -> String {
         GroupNotice::NotSent => l.desktop_admin_group_not_sent(),
         GroupNotice::MadeUnread => l.desktop_admin_group_made_unread(),
         GroupNotice::UnverifiedBefore => l.desktop_admin_group_unverified_before(),
+        GroupNotice::CreatedUnread => l.desktop_admin_group_created_unread(),
         GroupNotice::Dropped(n) => l.desktop_admin_members_dropped(n as i64),
         GroupNotice::MembersUnchecked => l.desktop_admin_members_unchecked(),
     }

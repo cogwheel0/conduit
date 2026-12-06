@@ -2355,6 +2355,7 @@
   "desktopAdminGroupChangedElsewhereUnread": "自你开始编辑以来，该群组已在别处更改，因此你的更改未保存。无法重新读取该群组，因此仍显示其之前的样子，并保留你的更改。",
   "desktopAdminGroupNotSent": "保存前无法读取该群组，因此未发送任何内容。你的更改仍在。",
   "desktopAdminGroupMadeUnread": "更改已完成，但无法重新读取该群组。此处显示的是其之前的样子。",
+  "desktopAdminGroupCreatedUnread": "群组已创建，但暂时无法读取。",
   "desktopAdminGroupUnverifiedBefore": "服务器未确认此更改，因此不确定是否已完成。无法重新读取该群组，因此此处显示的是其之前的样子。",
   "desktopAdminGroupDeleted": "已删除 {group}。"
 }
