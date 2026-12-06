@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.105.0";
+pub const PROTOCOL_VERSION: &str = "1.106.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -1176,6 +1176,12 @@ pub struct AuthSnapshot {
     /// in to again in place (`auth.renewProxy`) rather than signed out of.
     #[serde(default)]
     pub can_renew_proxy: bool,
+    /// Shown on the sign-in page until the next sign-in begins: why the
+    /// session ended, as a code the UI words (`twoStepCodesNotShown`: new
+    /// recovery codes may have been made, but could not be shown). Unknown
+    /// to an older reader, which shows the sign-in page without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notice: Option<String>,
 }
 
 /// The signed-in user, reduced to what the desktop chrome renders.
@@ -1282,8 +1288,9 @@ pub enum TwoStepStage {
 }
 
 /// A sign-in waiting on its second step. Carries no challenge token: that
-/// stays in the daemon, as every token does.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// stays in the daemon, as every token does. Its recovery codes are secret:
+/// no description of it prints them.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TwoStepChallenge {
     pub stage: TwoStepStage,
@@ -1298,6 +1305,12 @@ pub struct TwoStepChallenge {
     /// once in place of an authenticator code.
     #[serde(default)]
     pub recovery_codes: Vec<String>,
+}
+
+impl std::fmt::Debug for TwoStepChallenge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TwoStepChallenge(<redacted>)")
+    }
 }
 
 /// Reply to `auth.twoStep.setup`: what to add to an authenticator app.
@@ -12756,6 +12769,25 @@ pub struct AccountChangeRef {
     pub account_id: String,
 }
 
+/// Params for `profile.twoStep.regenerate`: a current authenticator code,
+/// or one of the account's recovery codes, for the account it was typed for
+/// (refused, with nothing changed, unless that account is the one in use).
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountTwoStepCode {
+    pub account_id: String,
+    pub code: String,
+    /// `code` is one of the account's recovery codes.
+    #[serde(default)]
+    pub recovery: bool,
+}
+
+impl std::fmt::Debug for AccountTwoStepCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AccountTwoStepCode(<redacted>)")
+    }
+}
+
 /// Reply to `profile.apiKey.get`: the key. The window keeps it only while
 /// it shows or copies it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -17332,6 +17364,11 @@ pub enum ErrorCode {
     TwoStepTooManyAttempts,
     /// `auth.twoStepFailed`
     TwoStepFailed,
+    /// A two-step change from Settings needs a sign-in less than five minutes
+    /// old: sign in again first (`profile.signInAgain`).
+    ///
+    /// `auth.twoStepSignInFirst`
+    TwoStepSignInFirst,
     /// `resource.notFound`
     NotFound,
     /// `resource.conflict`
@@ -17375,6 +17412,7 @@ impl ErrorCode {
             Self::TwoStepExpired => "auth.twoStepExpired",
             Self::TwoStepTooManyAttempts => "auth.twoStepTooManyAttempts",
             Self::TwoStepFailed => "auth.twoStepFailed",
+            Self::TwoStepSignInFirst => "auth.twoStepSignInFirst",
             Self::NotFound => "resource.notFound",
             Self::Conflict => "resource.conflict",
             Self::Unsupported => "capability.unsupported",
@@ -17414,6 +17452,7 @@ impl ErrorCode {
             "auth.twoStepExpired" => Self::TwoStepExpired,
             "auth.twoStepTooManyAttempts" => Self::TwoStepTooManyAttempts,
             "auth.twoStepFailed" => Self::TwoStepFailed,
+            "auth.twoStepSignInFirst" => Self::TwoStepSignInFirst,
             "resource.notFound" => Self::NotFound,
             "resource.conflict" => Self::Conflict,
             "capability.unsupported" => Self::Unsupported,
@@ -18194,6 +18233,37 @@ pub mod methods {
 
     impl RpcMethod for ProfileApiKeyDelete {
         const NAME: &'static str = "profile.apiKey.delete";
+        type Params = super::AccountChangeRef;
+        type Result = super::OkResult;
+    }
+
+    /// New recovery codes, checked with a current code
+    /// (`AccountTwoStepCode`). The server signs out every session of the
+    /// account: this one ends too (its data stays), and the sign-in shows the
+    /// codes once. Not known (`net.connectionFailed`, `reason:
+    /// outcomeUnknown`): the session ends all the same, and the sign-in says
+    /// the codes may have been replaced.
+    ///
+    /// `profile.twoStep.regenerate`: AccountTwoStepCode -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileTwoStepRegenerate;
+
+    impl RpcMethod for ProfileTwoStepRegenerate {
+        const NAME: &'static str = "profile.twoStep.regenerate";
+        type Params = super::AccountTwoStepCode;
+        type Result = super::OkResult;
+    }
+
+    /// Ends the account's session so it can sign in again, as two-step
+    /// changes need a recent sign-in (`AccountChangeRef`). Nothing stored on
+    /// this computer for it is removed.
+    ///
+    /// `profile.signInAgain`: AccountChangeRef -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ProfileSignInAgain;
+
+    impl RpcMethod for ProfileSignInAgain {
+        const NAME: &'static str = "profile.signInAgain";
         type Params = super::AccountChangeRef;
         type Result = super::OkResult;
     }
@@ -23332,6 +23402,16 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("OkResult"),
     },
     MethodSpec {
+        name: "profile.twoStep.regenerate",
+        params: Some("AccountTwoStepCode"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
+        name: "profile.signInAgain",
+        params: Some("AccountChangeRef"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
         name: "profile.variables",
         params: None,
         result: Some("UserVariablesDto"),
@@ -26272,6 +26352,7 @@ pub mod conformance {
         "AccountSettingsPatch",
         "AccountSignOut",
         "AccountSummary",
+        "AccountTwoStepCode",
         "AccountUser",
         "AccountsChanged",
         "AddAccount",
@@ -27023,6 +27104,7 @@ pub mod conformance {
             "AccountSettingsPatch" => roundtrip::<super::AccountSettingsPatch>(json),
             "AccountSignOut" => roundtrip::<super::AccountSignOut>(json),
             "AccountSummary" => roundtrip::<super::AccountSummary>(json),
+            "AccountTwoStepCode" => roundtrip::<super::AccountTwoStepCode>(json),
             "AccountUser" => roundtrip::<super::AccountUser>(json),
             "AccountsChanged" => roundtrip::<super::AccountsChanged>(json),
             "AddAccount" => roundtrip::<super::AddAccount>(json),

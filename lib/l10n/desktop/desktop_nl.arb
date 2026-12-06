@@ -2286,5 +2286,10 @@
   "desktopHermesRedactOffTitle": "Geheimen in uitvoer tonen?",
   "desktopHermesRedactOffMessage": "Sleutels en tokens in uitvoer van tools worden getoond zoals ze zijn.",
   "desktopHermesTurnOff": "Uitschakelen",
-  "desktopHermesApprovalModeHelp": "Geldt meteen, ook voor chats die lopen."
+  "desktopHermesApprovalModeHelp": "Geldt meteen, ook voor chats die lopen.",
+  "desktopTwoStepManageNote": "Bevestig met een nieuwe code. Wijzigingen melden alle apparaten af.",
+  "desktopTwoStepRegenerate": "Herstelcodes genereren",
+  "desktopTwoStepSignInFirst": "Log opnieuw in voordat je de authenticatorinstellingen wijzigt.",
+  "desktopTwoStepSignInAgain": "Opnieuw inloggen",
+  "desktopTwoStepCodesNotShown": "Je herstelcodes zijn mogelijk vervangen, maar de nieuwe konden niet worden getoond. Log in en genereer daarna nieuwe in Instellingen."
 }

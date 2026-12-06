@@ -2286,5 +2286,10 @@
   "desktopHermesRedactOffTitle": "Mostrare i segreti nell’output?",
   "desktopHermesRedactOffMessage": "Chiavi e token nell’output degli strumenti saranno mostrati così come sono.",
   "desktopHermesTurnOff": "Disattiva",
-  "desktopHermesApprovalModeHelp": "Si applica subito, anche alle chat in corso."
+  "desktopHermesApprovalModeHelp": "Si applica subito, anche alle chat in corso.",
+  "desktopTwoStepManageNote": "Verifica con un codice nuovo. Le modifiche disconnettono tutti i dispositivi.",
+  "desktopTwoStepRegenerate": "Genera codici di recupero",
+  "desktopTwoStepSignInFirst": "Accedi di nuovo prima di modificare le impostazioni dell’autenticatore.",
+  "desktopTwoStepSignInAgain": "Accedi di nuovo",
+  "desktopTwoStepCodesNotShown": "I tuoi codici di recupero potrebbero essere stati sostituiti, ma non è stato possibile mostrare quelli nuovi. Accedi, poi generane di nuovi nelle Impostazioni."
 }

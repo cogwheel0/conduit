@@ -2286,5 +2286,10 @@
   "desktopHermesRedactOffTitle": "在輸出中顯示機密？",
   "desktopHermesRedactOffMessage": "工具輸出中的金鑰和權杖將按原樣顯示。",
   "desktopHermesTurnOff": "關閉",
-  "desktopHermesApprovalModeHelp": "立即生效，也適用於進行中的聊天。"
+  "desktopHermesApprovalModeHelp": "立即生效，也適用於進行中的聊天。",
+  "desktopTwoStepManageNote": "請使用新的驗證碼確認。變更會讓所有裝置登出。",
+  "desktopTwoStepRegenerate": "產生復原碼",
+  "desktopTwoStepSignInFirst": "變更驗證器設定前，請重新登入。",
+  "desktopTwoStepSignInAgain": "重新登入",
+  "desktopTwoStepCodesNotShown": "你的復原碼可能已被替換，但無法顯示新的復原碼。請登入，然後在設定中產生新的復原碼。"
 }
