@@ -499,7 +499,8 @@ void main() {
   }
 
   test('a sign-in to B that commits during the renewal wait: the sign-out '
-      'yields to it, A still goes, and the host is told A signed out', () async {
+      'yields to it as main does, touching nothing here, and the server is '
+      'still told once', () async {
     await device.twoAccounts();
     final process = await device.start();
     final renewal = device.holdNextRenewalHold();
@@ -521,8 +522,11 @@ void main() {
     check(process.current.token).equals(_tokenB);
     check(device.markerSet).isFalse();
     check(device.server.endedTokens).deepEquals([_tokenA]);
-    await device.checkSignedOut('a', _tokenA);
-    check(device.hostToldSignedOut).deepEquals(['a']);
+    // As main: A's session stays where B's sign-in filed it, and the host is
+    // not told A signed out here.
+    check(await device.secure.read(key: 'auth_token_server_v1:a'))
+        .equals(_tokenA);
+    check(device.hostToldSignedOut).isEmpty();
   });
 
   test('A signs in again during the renewal wait, then Open WebUI is parked: '
@@ -577,7 +581,13 @@ void main() {
     ).isTrue();
     await process.auth.parkActiveAccount();
     renewal.release.complete();
+    await device.server.asked.future;
+    device.server.answer.complete();
     await signingOut;
+
+    // The token the switch took off the client, read from A's vault when the
+    // sign-out began: ended at the server, and the new one beside it kept.
+    check(device.server.endedTokens).deepEquals([_tokenA]);
 
     check(await device.secure.read(key: 'auth_token_server_v1:a'))
         .equals(_tokenNew);
@@ -606,6 +616,10 @@ void main() {
     await signingOut;
 
     await device.checkSignedOut('a', _tokenA);
+    // Nor in memory, though the switch rebuilt the client.
+    check(process.current.token).not((it) => it.equals(_tokenA));
+    check(process.container.read(apiAuthTokenMirrorProvider))
+        .not((it) => it.equals(_tokenA));
     // B's proxy sign-in carries no password; its token is kept.
     final stored = await device.secure.readAll();
     check(
@@ -636,6 +650,45 @@ void main() {
     check(process.current.error).isNull();
     check(process.current.status).equals(AuthStatus.unauthenticated);
     check(device.markerSet).isFalse();
+  });
+
+  test('a sign-out that begins with no client (the server reloading) still '
+      'tells the server, from what storage holds for the account', () async {
+    await device.twoAccounts();
+    final process = await device.start();
+
+    process.container.invalidate(activeServerProvider);
+    final signingOut = process.auth.logout();
+    await device.server.asked.future;
+    device.server.answer.complete();
+    await signingOut;
+
+    check(device.server.requests).deepEquals([
+      (url: 'https://a.example', token: _tokenA, cookie: 'proxy_session=a'),
+    ]);
+    await device.checkSignedOut('a', _tokenA);
+    await device.checkKept('b', _tokenB);
+  });
+
+  test('a sign-out that finishes after one whose purge failed releases the '
+      'live cookie fence the failure set', () async {
+    await device.twoAccounts();
+    device.webView.purgeSucceeds = false;
+    final process = await device.start();
+
+    final first = process.auth.logout();
+    await device.server.asked.future;
+    device.server.answer.complete();
+    await first;
+    check(process.container.read(incompleteLogoutFenceProvider)).isTrue();
+
+    device.webView.purgeSucceeds = true;
+    await process.auth.logout();
+    // Released once its checked write lands, as a sign-out always released it.
+    await pumpEventQueue();
+
+    check(device.markerSet).isFalse();
+    check(process.container.read(incompleteLogoutFenceProvider)).isFalse();
   });
 
   test('a host without a WebView has nothing to purge: A goes, and B stays',
@@ -1129,7 +1182,6 @@ final class _Storage extends OptimizedStorageService {
     required Future<bool> Function() markIncomplete,
     required Future<bool> Function() retireMarker,
     bool Function()? markerFound,
-    bool Function(String? accountId)? signedInSince,
     String? serverId,
     Future<bool>? webViewPurge,
     bool byIdIfNotFound = true,
@@ -1145,7 +1197,6 @@ final class _Storage extends OptimizedStorageService {
       markIncomplete: markIncomplete,
       retireMarker: retireMarker,
       markerFound: markerFound,
-      signedInSince: signedInSince,
       serverId: serverId,
       webViewPurge: webViewPurge,
       byIdIfNotFound: byIdIfNotFound,
