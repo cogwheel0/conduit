@@ -121,6 +121,34 @@ final class _SearchUnreadable extends QueryInterceptor {
   }
 }
 
+/// Calls [onRead] each time the store's sync markers are read.
+final class _OnMarkerRead extends QueryInterceptor {
+  void Function()? onRead;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    if (statement.contains('sync_meta')) onRead?.call();
+    return executor.runSelect(statement, args);
+  }
+}
+
+/// Which account is in charge, and its session, as a test switches them.
+final class _InCharge extends Notifier<(PrimaryAccountKind, Object)> {
+  @override
+  (PrimaryAccountKind, Object) build() =>
+      (PrimaryAccountKind.libreChat, Object());
+
+  void switchTo(PrimaryAccountKind kind) => state = (kind, Object());
+}
+
+final _inCharge = NotifierProvider<_InCharge, (PrimaryAccountKind, Object)>(
+  _InCharge.new,
+);
+
 final class _Engine extends SyncEngine {
   @override
   SyncStatus build() => const SyncStatus();
@@ -589,6 +617,65 @@ void main() {
         expect(found.complete, isFalse);
       },
     );
+
+    test('does not send the words to another account that takes charge '
+        'while it checks the stored copy', () async {
+      final markers = _OnMarkerRead();
+      final libreChatDb = AppDatabase(
+        NativeDatabase.memory().interceptWith(markers),
+      );
+      addTearDown(libreChatDb.close);
+      final client = LibreChatHttpClient(
+        server: const LibreChatServer(baseUrl: 'https://chat.example.com'),
+      );
+      addTearDown(client.close);
+      final container = ProviderContainer(
+        overrides: [
+          reviewerModeProvider.overrideWithValue(false),
+          hermesOnlyModeProvider.overrideWithValue(false),
+          primaryAccountKindProvider.overrideWith(
+            (ref) => ref.watch(_inCharge).$1,
+          ),
+          openWebUiAuthSessionEpochProvider.overrideWith(
+            (ref) => ref.watch(_inCharge).$2,
+          ),
+          libreChatDatabaseProvider.overrideWithValue(libreChatDb),
+          appDatabaseProvider.overrideWithValue(null),
+          directLocalDatabaseProvider.overrideWithValue(deviceDb),
+          libreChatApiServiceProvider.overrideWithValue(
+            LibreChatApiService(client),
+          ),
+          libreChatCapabilitiesProvider.overrideWith(
+            (ref) async => LibreChatCapabilities.minimal,
+          ),
+          libreChatSyncEngineProvider.overrideWithValue(null),
+          apiServiceProvider.overrideWithValue(api),
+          syncEngineProvider.overrideWith(_Engine.new),
+          conversationsProvider.overrideWith(() => _Conversations(const [])),
+          currentUserProvider2.overrideWithValue(null),
+        ],
+      );
+      addTearDown(container.dispose);
+      // Open WebUI takes charge while LibreChat's markers are read.
+      markers.onRead = () {
+        markers.onRead = null;
+        container
+            .read(_inCharge.notifier)
+            .switchTo(PrimaryAccountKind.openWebUi);
+      };
+
+      await expectLater(
+        ChatsService(container).search(const ChatSearchQuery(query: 'harbour')),
+        throwsA(
+          isA<RpcError>().having(
+            (error) => error.code,
+            'code',
+            ConduitErrorCodes.sessionExpired,
+          ),
+        ),
+      );
+      expect(api.asked, 0);
+    });
 
     test('tag: with no Open WebUI account is refused as signed out', () async {
       final container = ProviderContainer(

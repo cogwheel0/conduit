@@ -152,9 +152,6 @@ Future<ChatSearchAnswer> searchChats(
     for (var i = 0; i < words.length; i++)
       if (!lower[i].startsWith('archived:')) words[i],
   ].join(' ');
-  bool kept(LocatedSearchHit located) =>
-      archived == null || located.hit.archived == archived;
-
   final reads = _Reads();
   final repository = sources.repository;
   final inCharge = sources.account;
@@ -175,13 +172,8 @@ Future<ChatSearchAnswer> searchChats(
     _ => null,
   };
   if (server == null) {
-    final chats = await _onThisDevice(reads, repository, localText, limit);
     return ChatSearchAnswer(
-      chats: [
-        for (final found in chats)
-          if (archived == null || found.conversation.archived == archived)
-            found,
-      ],
+      chats: await _onThisDevice(reads, repository, localText, limit, archived),
       localOnly: inCharge != null,
       unreadStore: reads.failed,
     );
@@ -197,6 +189,7 @@ Future<ChatSearchAnswer> searchChats(
       localText,
       storage: ChatStorageKind.directLocal,
       limit: limit,
+      archived: archived,
     ),
   );
   // The account's copy may still be opening: the server answers alone.
@@ -208,6 +201,7 @@ Future<ChatSearchAnswer> searchChats(
             localText,
             storage: account.storage,
             limit: limit,
+            archived: archived,
           ),
         );
   final (client, ask) = server;
@@ -216,13 +210,8 @@ Future<ChatSearchAnswer> searchChats(
     served = await (recent?._answer(client, text, limit, ask) ?? ask());
   } catch (error) {
     DebugLogger.error('server-search-failed', scope: 'search', error: error);
-    final chats = await _onThisDevice(reads, repository, localText, limit);
     return ChatSearchAnswer(
-      chats: [
-        for (final found in chats)
-          if (archived == null || found.conversation.archived == archived)
-            found,
-      ],
+      chats: await _onThisDevice(reads, repository, localText, limit, archived),
       localOnly: true,
       unreadStore: reads.failed,
     );
@@ -241,6 +230,7 @@ Future<ChatSearchAnswer> searchChats(
             storage: account.storage,
             limit: limit + servedIds.length,
             unsentOnly: true,
+            archived: archived,
           ),
         );
   final stored = await copy;
@@ -259,7 +249,6 @@ Future<ChatSearchAnswer> searchChats(
     ...unsent
         .where(
           (located) =>
-              kept(located) &&
               !servedIds.contains(located.hit.chatId) &&
               !gone.contains(located.hit.chatId),
         )
@@ -276,7 +265,6 @@ Future<ChatSearchAnswer> searchChats(
         ),
   ];
   for (final located in await onDevice) {
-    if (!kept(located)) continue;
     final found = _found(located);
     if (seen.add(conversationScopedId(found.conversation))) chats.add(found);
   }
@@ -398,10 +386,11 @@ Future<List<FoundChat>> _onThisDevice(
   ChatDatabaseRepository repository,
   String text,
   int limit,
+  bool? archived,
 ) async => [
   for (final located in await _safely(
     reads,
-    () => repository.searchMergedChats(text, limit: limit),
+    () => repository.searchMergedChats(text, limit: limit, archived: archived),
   ))
     _found(located),
 ];

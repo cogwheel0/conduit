@@ -573,6 +573,7 @@ class ChatDatabaseRepository {
     String raw, {
     int limit = 50,
     int offset = 0,
+    bool? archived,
   }) async {
     if (limit <= 0) return const [];
     final normalizedOffset = offset < 0 ? 0 : offset;
@@ -582,8 +583,18 @@ class ChatDatabaseRepository {
     final account = _accountLocation;
     final searches = <Future<List<SearchHit>>>[
       if (account != null)
-        account.database.searchDao.search(raw, limit: sourceLimit, offset: 0),
-      _directLocalDatabase.searchDao.search(raw, limit: sourceLimit, offset: 0),
+        account.database.searchDao.search(
+          raw,
+          limit: sourceLimit,
+          offset: 0,
+          archived: archived,
+        ),
+      _directLocalDatabase.searchDao.search(
+        raw,
+        limit: sourceLimit,
+        offset: 0,
+        archived: archived,
+      ),
     ];
     final results = await Future.wait(searches);
     final merged = <LocatedSearchHit>[];
@@ -616,6 +627,7 @@ class ChatDatabaseRepository {
     int limit = 50,
     int offset = 0,
     bool unsentOnly = false,
+    bool? archived,
   }) async {
     if (limit <= 0) return const [];
     final normalizedOffset = offset < 0 ? 0 : offset;
@@ -629,6 +641,7 @@ class ChatDatabaseRepository {
       limit: limit,
       offset: normalizedOffset,
       unsentOnly: unsentOnly,
+      archived: archived,
     );
     return hits
         .map((hit) => LocatedSearchHit(storage: storage, hit: hit))

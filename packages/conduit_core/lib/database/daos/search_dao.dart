@@ -104,12 +104,15 @@ class SearchDao extends DatabaseAccessor<AppDatabase> with _$SearchDaoMixin {
   /// chats (`chats.deleted = 0`).
   ///
   /// [unsentOnly] keeps only the chats with changes made here that have not
-  /// reached the server: made here (a `local:` id) or `dirty`.
+  /// reached the server: made here (a `local:` id) or `dirty`. [archived],
+  /// when given, keeps only archived chats, or only the others, before
+  /// [limit] applies.
   Future<List<SearchHit>> search(
     String raw, {
     int limit = _kDefaultLimit,
     int offset = 0,
     bool unsentOnly = false,
+    bool? archived,
   }) async {
     final match = toFtsMatchQuery(raw);
     if (match.isEmpty) return const [];
@@ -152,11 +155,13 @@ class SearchDao extends DatabaseAccessor<AppDatabase> with _$SearchDaoMixin {
       'FROM ranked r JOIN chats c ON c.id = r.chat_id '
       'WHERE r.rn = 1 AND c.deleted = 0 '
       "${unsentOnly ? "AND (c.dirty = 1 OR c.id LIKE 'local:%') " : ''}"
+      "${archived != null ? 'AND c.archived = ? ' : ''}"
       'ORDER BY r.score ASC '
       'LIMIT ? OFFSET ?',
       variables: [
         Variable.withReal(_kTextWeight),
         Variable.withString(match),
+        if (archived != null) Variable.withBool(archived),
         Variable.withInt(limit),
         Variable.withInt(offset),
       ],

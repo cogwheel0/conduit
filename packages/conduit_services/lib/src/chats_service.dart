@@ -1036,6 +1036,9 @@ final class ChatsService {
       );
       return false;
     });
+    // That read waits on the database: another account in charge since is
+    // not asked these words.
+    account.require('the search began');
     final ChatSearchAnswer answer;
     try {
       answer = await searchChats(

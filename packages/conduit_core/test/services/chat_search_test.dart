@@ -417,6 +417,35 @@ void main() {
     check(_ids(live)).contains('direct-local:trip');
   });
 
+  test('archived:true finds an archived chat on this device that live ones '
+      'outrank, online and offline, when only one may be listed', () async {
+    await deviceDb.chatsDao.upsertLocalOnlyChat(
+      rows: _rows('direct-local:harbour-pier', 'harbour harbour harbour'),
+    );
+    await deviceDb.chatsDao.upsertLocalOnlyChat(
+      rows: _rows('direct-local:shelf', 'once by a harbour'),
+    );
+    await deviceDb.chatsDao.updateEnvelope(
+      'direct-local:shelf',
+      archived: const Value(true),
+    );
+
+    final online = await searchChats(
+      openWebUi(),
+      'harbour archived:true',
+      limit: 1,
+    );
+    check(_ids(online)).contains('direct-local:shelf');
+
+    api.offline = true;
+    final offline = await searchChats(
+      openWebUi(),
+      'harbour archived:true',
+      limit: 1,
+    );
+    check(_ids(offline)).contains('direct-local:shelf');
+  });
+
   test('online, a chat deleted here and not yet on the server stays out, '
       'and one changed here and not yet sent is found', () async {
     // Deleted here; the server still has it until the delete is sent.
