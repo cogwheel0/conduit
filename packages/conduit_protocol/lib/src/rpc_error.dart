@@ -141,6 +141,10 @@ abstract final class ConduitErrorCodes {
   static const String twoStepTooManyAttempts = 'auth.twoStepTooManyAttempts';
   static const String twoStepFailed = 'auth.twoStepFailed';
 
+  /// A two-step change from Settings needs a sign-in less than five minutes
+  /// old: sign in again first (`profile.signInAgain`).
+  static const String twoStepSignInFirst = 'auth.twoStepSignInFirst';
+
   // Shared families, which handlers are written against.
   static const String notFound = 'resource.notFound';
   static const String conflict = 'resource.conflict';

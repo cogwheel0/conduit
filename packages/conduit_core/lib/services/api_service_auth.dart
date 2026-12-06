@@ -381,6 +381,66 @@ mixin _AuthApi on _ApiServiceBase {
     }
   }
 
+  /// New recovery codes in place of the account's old ones, checked with a
+  /// current [code] (or one of its recovery codes). Made, the server signs
+  /// out every session of the account, this one included. The codes come
+  /// back only here, once; an answer this app cannot read is made all the
+  /// same, with none (empty). The body is taken as bytes and read here, so
+  /// one that is not JSON cannot turn an answered change into one with no
+  /// answer. The code and the codes are never logged.
+  Future<List<String>> regenerateTwoStepRecoveryCodes(
+    String code, {
+    bool recovery = false,
+  }) async {
+    try {
+      final response = await _dio.post(
+        '/api/v1/auths/mfa/recovery/codes',
+        data: {'code': code, 'recovery': recovery},
+        options: Options(
+          responseType: ResponseType.bytes,
+          // A wrong code is a 401 too: it must not end the session here.
+          extra: const {'suppressAuthFailureNotification': true},
+        ),
+      );
+      final data = _jsonInBytes(response.data);
+      final codes = data is Map ? data['recovery_codes'] : null;
+      // All of them, or none: a code that is not a non-empty string could
+      // not sign in, and the sign-in then says the codes could not be shown.
+      if (codes is! List ||
+          codes.any((code) => code is! String || code.isEmpty)) {
+        return const <String>[];
+      }
+      return List<String>.unmodifiable(codes);
+    } on DioException catch (e) {
+      final data = _jsonInBytes(e.response?.data);
+      final failure = classifyOpenWebUiTwoStepChangeError(
+        e.response?.statusCode,
+        data is Map ? data['detail'] : null,
+      );
+      DebugLogger.warning(
+        'two-step-change-refused',
+        scope: 'auth/mfa',
+        data: {
+          'step': 'recovery/codes',
+          'status': e.response?.statusCode,
+          'failure': failure.name,
+        },
+      );
+      throw OpenWebUiTwoStepChangeException(failure);
+    }
+  }
+
+  /// The JSON in a body taken as bytes ([ResponseType.bytes]), or null when
+  /// it is not JSON; anything else is given back as it is.
+  static Object? _jsonInBytes(Object? body) {
+    if (body is! List<int>) return body;
+    try {
+      return jsonDecode(utf8.decode(body));
+    } on FormatException {
+      return null;
+    }
+  }
+
   /// The account's API key, or null when it has none (the server answers
   /// 404). An answer without a key this app can read is a failure, never
   /// "no key".

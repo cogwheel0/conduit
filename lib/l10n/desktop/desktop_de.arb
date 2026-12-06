@@ -2307,5 +2307,10 @@
   "desktopAdminDeleted": "{name} wurde gelöscht.",
   "desktopAdminEmailTaken": "Diese E-Mail-Adresse wird bereits von einem anderen Konto verwendet.",
   "desktopAdminInvalidEmail": "Das sieht nicht wie eine E-Mail-Adresse aus.",
-  "desktopAdminPasswordRefused": "Der Server hat dieses Passwort nicht angenommen."
+  "desktopAdminPasswordRefused": "Der Server hat dieses Passwort nicht angenommen.",
+  "desktopTwoStepManageNote": "Mit einem neuen Code bestätigen. Änderungen melden alle Geräte ab.",
+  "desktopTwoStepRegenerate": "Wiederherstellungscodes erzeugen",
+  "desktopTwoStepSignInFirst": "Melde dich erneut an, bevor du die Authenticator-Einstellungen änderst.",
+  "desktopTwoStepSignInAgain": "Erneut anmelden",
+  "desktopTwoStepCodesNotShown": "Deine Wiederherstellungscodes wurden möglicherweise ersetzt, aber die neuen konnten nicht angezeigt werden. Melde dich an und erzeuge dann in den Einstellungen neue."
 }

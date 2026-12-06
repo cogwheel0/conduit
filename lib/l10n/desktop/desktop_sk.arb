@@ -2307,5 +2307,10 @@
   "desktopAdminDeleted": "Používateľ {name} bol odstránený.",
   "desktopAdminEmailTaken": "Tento e-mail už používa iný účet.",
   "desktopAdminInvalidEmail": "Toto nevyzerá ako e-mailová adresa.",
-  "desktopAdminPasswordRefused": "Server toto heslo neprijal."
+  "desktopAdminPasswordRefused": "Server toto heslo neprijal.",
+  "desktopTwoStepManageNote": "Overte novým kódom. Zmeny odhlásia všetky zariadenia.",
+  "desktopTwoStepRegenerate": "Vygenerovať záchranné kódy",
+  "desktopTwoStepSignInFirst": "Pred zmenou nastavení overovacej aplikácie sa znova prihláste.",
+  "desktopTwoStepSignInAgain": "Znova sa prihlásiť",
+  "desktopTwoStepCodesNotShown": "Vaše záchranné kódy mohli byť nahradené, ale nové sa nepodarilo zobraziť. Prihláste sa a v Nastaveniach vygenerujte nové."
 }

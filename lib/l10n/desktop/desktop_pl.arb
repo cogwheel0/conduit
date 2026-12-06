@@ -2307,5 +2307,10 @@
   "desktopAdminDeleted": "Użytkownik {name} został usunięty.",
   "desktopAdminEmailTaken": "Ten adres e-mail jest już używany przez inne konto.",
   "desktopAdminInvalidEmail": "To nie wygląda na adres e-mail.",
-  "desktopAdminPasswordRefused": "Serwer nie przyjął tego hasła."
+  "desktopAdminPasswordRefused": "Serwer nie przyjął tego hasła.",
+  "desktopTwoStepManageNote": "Potwierdź nowym kodem. Zmiany wylogują wszystkie urządzenia.",
+  "desktopTwoStepRegenerate": "Wygeneruj kody odzyskiwania",
+  "desktopTwoStepSignInFirst": "Zaloguj się ponownie, zanim zmienisz ustawienia uwierzytelniacza.",
+  "desktopTwoStepSignInAgain": "Zaloguj się ponownie",
+  "desktopTwoStepCodesNotShown": "Twoje kody odzyskiwania mogły zostać zastąpione, ale nie udało się wyświetlić nowych. Zaloguj się, a następnie wygeneruj nowe w Ustawieniach."
 }

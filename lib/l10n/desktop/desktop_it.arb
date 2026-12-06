@@ -2307,5 +2307,10 @@
   "desktopAdminDeleted": "{name} è stato eliminato.",
   "desktopAdminEmailTaken": "Questa email è già usata da un altro account.",
   "desktopAdminInvalidEmail": "Non sembra un indirizzo email.",
-  "desktopAdminPasswordRefused": "Il server non ha accettato questa password."
+  "desktopAdminPasswordRefused": "Il server non ha accettato questa password.",
+  "desktopTwoStepManageNote": "Verifica con un codice nuovo. Le modifiche disconnettono tutti i dispositivi.",
+  "desktopTwoStepRegenerate": "Genera codici di recupero",
+  "desktopTwoStepSignInFirst": "Accedi di nuovo prima di modificare le impostazioni dell’autenticatore.",
+  "desktopTwoStepSignInAgain": "Accedi di nuovo",
+  "desktopTwoStepCodesNotShown": "I tuoi codici di recupero potrebbero essere stati sostituiti, ma non è stato possibile mostrare quelli nuovi. Accedi, poi generane di nuovi nelle Impostazioni."
 }

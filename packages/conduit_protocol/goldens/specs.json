@@ -322,6 +322,16 @@
       "result": "OkResult"
     },
     {
+      "name": "profile.twoStep.regenerate",
+      "params": "AccountTwoStepCode",
+      "result": "OkResult"
+    },
+    {
+      "name": "profile.signInAgain",
+      "params": "AccountChangeRef",
+      "result": "OkResult"
+    },
+    {
       "name": "profile.variables",
       "params": null,
       "result": "UserVariablesDto"

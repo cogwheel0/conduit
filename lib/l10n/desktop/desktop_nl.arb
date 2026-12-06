@@ -2307,5 +2307,10 @@
   "desktopAdminDeleted": "{name} is verwijderd.",
   "desktopAdminEmailTaken": "Dit e-mailadres wordt al door een ander account gebruikt.",
   "desktopAdminInvalidEmail": "Dat lijkt geen e-mailadres.",
-  "desktopAdminPasswordRefused": "De server heeft dit wachtwoord niet geaccepteerd."
+  "desktopAdminPasswordRefused": "De server heeft dit wachtwoord niet geaccepteerd.",
+  "desktopTwoStepManageNote": "Bevestig met een nieuwe code. Wijzigingen melden alle apparaten af.",
+  "desktopTwoStepRegenerate": "Herstelcodes genereren",
+  "desktopTwoStepSignInFirst": "Log opnieuw in voordat je de authenticatorinstellingen wijzigt.",
+  "desktopTwoStepSignInAgain": "Opnieuw inloggen",
+  "desktopTwoStepCodesNotShown": "Je herstelcodes zijn mogelijk vervangen, maar de nieuwe konden niet worden getoond. Log in en genereer daarna nieuwe in Instellingen."
 }

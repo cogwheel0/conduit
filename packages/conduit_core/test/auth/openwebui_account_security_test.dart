@@ -152,6 +152,93 @@ void main() {
       }
     });
 
+    test(
+      'new recovery codes: made (with a body this app cannot read too), '
+      'or refused, the session ended, or not known, as the server answers',
+      () async {
+        const path = '/api/v1/auths/mfa/recovery/codes';
+        server.answer('POST', path, 200, {
+          'recovery_codes': ['demo-aaaa-1111', 'demo-bbbb-2222'],
+        });
+        check(await api.regenerateTwoStepRecoveryCodes('123456'))
+            .deepEquals(['demo-aaaa-1111', 'demo-bbbb-2222']);
+        server.answer('POST', path, 200, '<html>proxy</html>');
+        check(await api.regenerateTwoStepRecoveryCodes('123456')).isEmpty();
+        // Not JSON at all, under a JSON content type: answered, so made.
+        server.answerRaw('POST', path, 200, '{"recovery_codes": ');
+        check(await api.regenerateTwoStepRecoveryCodes('123456')).isEmpty();
+        // Codes that are not all non-empty strings: none shown, never one
+        // that could not sign in.
+        for (final codes in <List<Object?>>[
+          [null],
+          [12345678],
+          [''],
+          ['demo-aaaa-1111', null, 'demo-bbbb-2222'],
+        ]) {
+          server.answer('POST', path, 200, {'recovery_codes': codes});
+          check(
+            because: '$codes',
+            await api.regenerateTwoStepRecoveryCodes('123456'),
+          ).isEmpty();
+        }
+        for (final (code, body, failure) in [
+          (
+            401,
+            {'detail': 'Invalid or already used code.'},
+            OpenWebUiTwoStepChangeFailure.invalidCode,
+          ),
+          (
+            401,
+            {'detail': 'Session expired. Please sign in again.'},
+            OpenWebUiTwoStepChangeFailure.sessionExpired,
+          ),
+          (
+            403,
+            {'detail': 'reauthentication_required'},
+            OpenWebUiTwoStepChangeFailure.signInFirst,
+          ),
+          (
+            403,
+            {'detail': 'A human session is required.'},
+            OpenWebUiTwoStepChangeFailure.refused,
+          ),
+          (
+            409,
+            {'detail': 'Authentication is busy. Please try again.'},
+            OpenWebUiTwoStepChangeFailure.refused,
+          ),
+          (
+            429,
+            {'detail': 'Too many attempts. Please try again later.'},
+            OpenWebUiTwoStepChangeFailure.tooManyAttempts,
+          ),
+          (
+            502,
+            '<html>bad gateway</html>',
+            OpenWebUiTwoStepChangeFailure.outcomeUnknown,
+          ),
+        ]) {
+          server.answer('POST', path, code, body);
+          await check(
+            because: '$code $body',
+            api.regenerateTwoStepRecoveryCodes('123456'),
+          ).throws<OpenWebUiTwoStepChangeException>(
+            (e) => e.has((e) => e.failure, 'failure').equals(failure),
+          );
+        }
+        server.asked.clear();
+        server.lose('POST', path);
+        await check(api.regenerateTwoStepRecoveryCodes('123456'))
+            .throws<OpenWebUiTwoStepChangeException>(
+              (e) => e
+                  .has((e) => e.failure, 'failure')
+                  .equals(OpenWebUiTwoStepChangeFailure.outcomeUnknown),
+            );
+        // Asked once: never sent again by itself.
+        check(server.asked).deepEquals(['POST $path']);
+      },
+    );
+
     test('a key made whose answer was lost is not known to be made', () async {
       server.lose('POST', '/api/v1/auths/api_key');
       await check(api.createApiKey()).throws<OpenWebUiAccountSecurityException>(

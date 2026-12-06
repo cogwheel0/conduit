@@ -351,6 +351,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     activeAccountId: '7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d',
   ),
   'authSnapshotSignedOut': const AuthSnapshot(phase: AuthPhase.unauthenticated),
+  'authSnapshotSignedOutNotice': const AuthSnapshot(
+    phase: AuthPhase.unauthenticated,
+    notice: 'twoStepCodesNotShown',
+  ),
   'authSnapshotSignedIn': const AuthSnapshot(
     phase: AuthPhase.authenticated,
     isAuthenticated: true,
@@ -3529,6 +3533,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'apiKeyValue': const ApiKeyValue(key: 'demo-api-key'),
   'accountChangeRef': const AccountChangeRef(accountId: 'account-1'),
+  'accountTwoStepCode': const AccountTwoStepCode(
+    accountId: 'account-1',
+    code: '123456',
+  ),
   'userVariableDto': const UserVariableDto(
     name: 'team_name',
     value: 'Lighthouse',
@@ -5606,6 +5614,16 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     hermesPaths: true,
     hermesFiles: true,
   ),
+  'composerOptionsFolderQuery': const ComposerOptionsQuery(
+    folderId: 'folder-kiln',
+  ),
+  'composerOptionsFolderTerminal': const ComposerOptions(
+    folderTerminal: FolderTerminal(id: 'buildbox', name: 'Build box'),
+  ),
+  'composerOptionsFolderTerminalUnusable': const ComposerOptions(
+    folderTerminal: FolderTerminal(name: 'Kiln box'),
+  ),
+  'folderTerminal': const FolderTerminal(id: 'buildbox', name: 'Build box'),
   'automationSummaryAgent': const AutomationSummary(
     id: 'task-agent',
     name: 'Nightly tidy',
@@ -5726,6 +5744,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'accountChangeResult': AccountChangeResult.fromJson,
       'accountsChanged': AccountsChanged.fromJson,
       'authSnapshotSignedOut': AuthSnapshot.fromJson,
+      'authSnapshotSignedOutNotice': AuthSnapshot.fromJson,
       'authSnapshotTwoStep': AuthSnapshot.fromJson,
       'authSnapshotConnectionIssue': AuthSnapshot.fromJson,
       'twoStepChallengeCodes': TwoStepChallenge.fromJson,
@@ -6277,6 +6296,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'twoStepStatusDto': TwoStepStatusDto.fromJson,
       'apiKeyValue': ApiKeyValue.fromJson,
       'accountChangeRef': AccountChangeRef.fromJson,
+      'accountTwoStepCode': AccountTwoStepCode.fromJson,
       'userVariableDto': UserVariableDto.fromJson,
       'userVariablesDto': UserVariablesDto.fromJson,
       'userVariablesEdit': UserVariablesEdit.fromJson,
@@ -6594,6 +6614,10 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'composerOptionsQuery': ComposerOptionsQuery.fromJson,
       'composerOptionsAgent': ComposerOptions.fromJson,
       'composerOptionsHermes': ComposerOptions.fromJson,
+      'composerOptionsFolderQuery': ComposerOptionsQuery.fromJson,
+      'composerOptionsFolderTerminal': ComposerOptions.fromJson,
+      'composerOptionsFolderTerminalUnusable': ComposerOptions.fromJson,
+      'folderTerminal': FolderTerminal.fromJson,
       'automationSummaryAgent': AutomationSummary.fromJson,
       'automationDetailTerminal': AutomationDetail.fromJson,
       'automationFieldsTerminal': AutomationFields.fromJson,

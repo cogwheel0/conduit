@@ -710,6 +710,18 @@ const Map<String, String> protocolGoldens = <String, String>{
   "canRenewProxy": false
 }''',
 
+  'authSnapshotSignedOutNotice': r'''
+{
+  "phase": "unauthenticated",
+  "isAuthenticated": false,
+  "isLoading": false,
+  "hasToken": false,
+  "errorArgs": {},
+  "isReviewerMode": false,
+  "canRenewProxy": false,
+  "notice": "twoStepCodesNotShown"
+}''',
+
   'authSnapshotSignedIn': r'''
 {
   "phase": "authenticated",
@@ -7128,6 +7140,13 @@ const Map<String, String> protocolGoldens = <String, String>{
   "accountId": "account-1"
 }''',
 
+  'accountTwoStepCode': r'''
+{
+  "accountId": "account-1",
+  "code": "123456",
+  "recovery": false
+}''',
+
   'userVariableDto': r'''
 {
   "name": "team_name",
@@ -11316,6 +11335,86 @@ const Map<String, String> protocolGoldens = <String, String>{
   "voiceCall": false,
   "agentChat": false,
   "ownEffortControl": false
+}''',
+
+  'composerOptionsFolderQuery': r'''
+{
+  "folderId": "folder-kiln"
+}''',
+
+  'composerOptionsFolderTerminal': r'''
+{
+  "webSearch": false,
+  "imageGeneration": false,
+  "tools": [],
+  "mcpTools": [],
+  "filters": [],
+  "filterDefaults": [],
+  "codeInterpreter": false,
+  "attachments": {
+    "files": true,
+    "serverFiles": false,
+    "images": true,
+    "webPage": false,
+    "mcpContent": false
+  },
+  "skills": false,
+  "context": false,
+  "notes": false,
+  "mentions": false,
+  "steer": false,
+  "redirect": false,
+  "hermesPaths": false,
+  "imageConversions": [],
+  "compareModels": false,
+  "quickPills": [],
+  "voiceCall": false,
+  "agentChat": false,
+  "ownEffortControl": false,
+  "folderTerminal": {
+    "id": "buildbox",
+    "name": "Build box"
+  }
+}''',
+
+  'composerOptionsFolderTerminalUnusable': r'''
+{
+  "webSearch": false,
+  "imageGeneration": false,
+  "tools": [],
+  "mcpTools": [],
+  "filters": [],
+  "filterDefaults": [],
+  "codeInterpreter": false,
+  "attachments": {
+    "files": true,
+    "serverFiles": false,
+    "images": true,
+    "webPage": false,
+    "mcpContent": false
+  },
+  "skills": false,
+  "context": false,
+  "notes": false,
+  "mentions": false,
+  "steer": false,
+  "redirect": false,
+  "hermesPaths": false,
+  "imageConversions": [],
+  "compareModels": false,
+  "quickPills": [],
+  "voiceCall": false,
+  "agentChat": false,
+  "ownEffortControl": false,
+  "folderTerminal": {
+    "name": "Kiln box"
+  }
+}''',
+
+  'folderTerminal': r'''
+{
+  "id": "buildbox",
+  "name": "Build box"
 }''',
 
   'automationSummaryAgent': r'''
