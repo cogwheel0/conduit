@@ -3,6 +3,17 @@ import 'dart:async';
 import '../providers/composer_draft_provider.dart';
 import '../widgets/mention_text_controller.dart';
 
+/// Whether a prefill may still belong to the account the composer is in. A
+/// server or user known now must be the one the prefill was applied under; one
+/// that is unknown now — as while an account boundary has cleared the user —
+/// blocks the move rather than wildcarding it.
+bool samePrefillAccount({
+  required ({String? serverId, String? userId}) applied,
+  required ({String? serverId, String? userId}) now,
+}) =>
+    (applied.serverId == null || applied.serverId == now.serverId) &&
+    (applied.userId == null || applied.userId == now.userId);
+
 /// Whether the composer is opening the same new chat under another backend, as
 /// when the default model settles after an App Intent or a share prefilled it.
 ///

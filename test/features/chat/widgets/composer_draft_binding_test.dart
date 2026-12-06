@@ -628,6 +628,27 @@ void main() {
     expect(settles(hermes, otherAccount), isTrue);
   });
 
+  test('a prefill does not outlive the account it was applied under', () {
+    ({String? serverId, String? userId}) account(String? server, String? user) =>
+        (serverId: server, userId: user);
+
+    bool same(({String? serverId, String? userId}) applied, ({
+      String? serverId,
+      String? userId,
+    }) now) => samePrefillAccount(applied: applied, now: now);
+
+    expect(same(account('s', 'u'), account('s', 'u')), isTrue);
+    // Unknown when the prefill arrived, known now: the same account, settling.
+    expect(same(account(null, null), account('s', 'u')), isTrue);
+    expect(same(account('s', null), account('s', 'u')), isTrue);
+    // Known then unknown: an account boundary cleared the user; hold it back.
+    expect(same(account('s', 'u'), account('s', null)), isFalse);
+    expect(same(account('s', 'u'), account(null, 'u')), isFalse);
+    // Another known server or user is another account.
+    expect(same(account('s', 'u'), account('t', 'u')), isFalse);
+    expect(same(account('s', 'u'), account('s', 'v')), isFalse);
+  });
+
   test('a temporary-mode rebind keeps the prefill it carried', () async {
     final first = _Store(database);
     final second = _Store(database);

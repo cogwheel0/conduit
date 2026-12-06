@@ -3720,13 +3720,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   bool _sameAccount(
     ({String? serverId, String? userId}) applied,
     ({String? serverId, String? userId}) now,
-  ) =>
-      (applied.serverId == null ||
-          now.serverId == null ||
-          applied.serverId == now.serverId) &&
-      (applied.userId == null ||
-          now.userId == null ||
-          applied.userId == now.userId);
+  ) => samePrefillAccount(applied: applied, now: now);
 
   /// Whether the composer is opening the same new chat under another backend,
   /// as when the default model settles after an App Intent or share prefilled
