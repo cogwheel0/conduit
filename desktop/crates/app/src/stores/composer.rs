@@ -562,6 +562,9 @@ pub enum LibreChatTool {
     },
 }
 
+/// A chat (none for a new one), a model and a new chat's folder.
+type OptionsKey = (Option<String>, Option<String>, Option<String>);
+
 pub struct ComposerStore {
     rpc: Rpc,
     uploader: Option<Uploader>,
@@ -580,10 +583,11 @@ pub struct ComposerStore {
     /// The query whose list read failed last, with none shown for it: Send
     /// asks for it again ([`Self::ask_list_again`]).
     list_failed: Option<conduit_protocol::ModelListQuery>,
-    /// The chat and model the options shown answered: Regenerate and the
-    /// other agent-chat rules follow the options of the chat and model on
-    /// screen, never another chat's or another model's.
-    options_for: Option<(Option<String>, Option<String>)>,
+    /// The chat, model and new chat's folder the options shown answered
+    /// ([`Self::options_key`]): Regenerate and the other agent-chat rules
+    /// follow the options of the chat and model on screen, and a folder's
+    /// fixed machine its own new chat, never another's.
+    options_for: Option<OptionsKey>,
     /// Whether the Hermes gateway takes files, and what it was asked for:
     /// the gateway round and the Hermes model the message goes to. Any
     /// other key, or no answer yet, is unknown ([`Self::hermes_files`]).
@@ -967,8 +971,18 @@ impl ComposerStore {
     /// screen. Until they are (still out, or failed), what depends on them
     /// is unknown.
     pub fn options_answered(&self) -> bool {
-        self.options_for.as_ref()
-            == Some(&(self.chat_id(), self.selected_model().map(|m| m.id.clone())))
+        self.options_for.as_ref() == Some(&self.options_key())
+    }
+
+    /// What the options answer for: the chat (none for a new one), the model
+    /// on screen, and a new chat's folder, which may fix its machine.
+    fn options_key(&self) -> OptionsKey {
+        let chat = self.chat_id();
+        let folder = chat
+            .is_none()
+            .then(|| self.new_chat_folder.clone())
+            .flatten();
+        (chat, self.selected_model().map(|m| m.id.clone()), folder)
     }
 
     /// The options shown, once answered for the chat and model on screen (a
@@ -1573,17 +1587,17 @@ impl ComposerStore {
             return;
         }
         // The options are the shown model's: the next turn goes to it.
-        let model_id = self.selected_model().map(|m| m.id.clone());
+        let answers = self.options_key();
+        let (chat, model_id, folder) = answers.clone();
         let call =
             self.rpc
                 .call::<methods::ComposerOptions>(&conduit_protocol::ComposerOptionsQuery {
-                    chat_id: self.chat_id(),
+                    chat_id: chat.clone(),
                     model_id: model_id.clone(),
+                    folder_id: folder,
                 });
         let scope = self.scope;
         let session = self.session;
-        let chat = self.chat_id();
-        let answers = (chat.clone(), model_id.clone());
         let librechat = self
             .rpc
             .call::<methods::LibrechatComposer>(&LibreChatComposerTarget { model_id });
@@ -1595,10 +1609,7 @@ impl ComposerStore {
                     // another model's (picked away from while they were
                     // out), or the last daemon session's, never fill
                     // this one's nor clear anything.
-                    if s.scope != scope
-                        || s.session != session
-                        || (s.chat_id(), s.selected_model().map(|m| m.id.clone())) != answers
-                    {
+                    if s.scope != scope || s.session != session || s.options_key() != answers {
                         return;
                     }
                     match options {
@@ -2347,6 +2358,7 @@ impl ComposerStore {
                 .call::<methods::ComposerOptions>(&conduit_protocol::ComposerOptionsQuery {
                     chat_id: self.chat_id(),
                     model_id: key.1.clone(),
+                    folder_id: None,
                 });
         let (scope, session) = (self.scope, self.session);
         self._hermes_files = Some(cx.spawn(

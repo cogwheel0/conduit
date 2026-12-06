@@ -120,3 +120,61 @@ OpenWebUiAccountSecurityFailure classifyOpenWebUiAccountSecurityError(
       ? OpenWebUiAccountSecurityFailure.refused
       : OpenWebUiAccountSecurityFailure.failed;
 }
+
+/// Why a two-step change asked from Settings (new recovery codes) was not
+/// made, by core's one rule for changes ([openWebUiChangeOutcome]) and the
+/// server's answers (`utils/mfa.py` `manage_mfa`).
+enum OpenWebUiTwoStepChangeFailure {
+  /// The code was wrong or already used (401 "Invalid or already used
+  /// code.").
+  invalidCode,
+
+  /// Too many codes for now (429).
+  tooManyAttempts,
+
+  /// The sign-in is more than five minutes old: sign in again first (403
+  /// `reauthentication_required`).
+  signInFirst,
+
+  /// Any other refusal, such as two-step verification turned off or the
+  /// server busy (another 4xx).
+  refused,
+
+  /// The session itself was refused (any other 401).
+  sessionExpired,
+
+  /// No answer, or a 5xx, after the request left: the change may have been
+  /// made. Never retried by itself.
+  outcomeUnknown,
+}
+
+class OpenWebUiTwoStepChangeException implements Exception {
+  const OpenWebUiTwoStepChangeException(this.failure);
+
+  final OpenWebUiTwoStepChangeFailure failure;
+
+  @override
+  String toString() => 'OpenWebUiTwoStepChangeException(${failure.name})';
+}
+
+/// Classifies a failed two-step change answered with [statusCode] (null
+/// when no answer came) and the server's [detail]. A wrong code and an
+/// ended session are both 401: the detail tells them apart.
+OpenWebUiTwoStepChangeFailure classifyOpenWebUiTwoStepChangeError(
+  int? statusCode,
+  Object? detail,
+) {
+  if (openWebUiChangeOutcome(statusCode) == OpenWebUiChangeOutcome.unknown) {
+    return OpenWebUiTwoStepChangeFailure.outcomeUnknown;
+  }
+  final text = detail is String ? detail.toLowerCase() : '';
+  return switch (statusCode) {
+    429 => OpenWebUiTwoStepChangeFailure.tooManyAttempts,
+    401 when text.contains('code') => OpenWebUiTwoStepChangeFailure.invalidCode,
+    401 => OpenWebUiTwoStepChangeFailure.sessionExpired,
+    403 when text == 'reauthentication_required' =>
+      OpenWebUiTwoStepChangeFailure.signInFirst,
+    422 => OpenWebUiTwoStepChangeFailure.invalidCode,
+    _ => OpenWebUiTwoStepChangeFailure.refused,
+  };
+}

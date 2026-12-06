@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.104.0",
+  "protocolVersion": "1.106.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -318,6 +318,16 @@
     },
     {
       "name": "profile.apiKey.delete",
+      "params": "AccountChangeRef",
+      "result": "OkResult"
+    },
+    {
+      "name": "profile.twoStep.regenerate",
+      "params": "AccountTwoStepCode",
+      "result": "OkResult"
+    },
+    {
+      "name": "profile.signInAgain",
       "params": "AccountChangeRef",
       "result": "OkResult"
     },

@@ -1,5 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import 'redacted.dart';
+
 part 'profile.freezed.dart';
 part 'profile.g.dart';
 
@@ -191,6 +193,29 @@ abstract class AccountChangeRef with _$AccountChangeRef {
 
   factory AccountChangeRef.fromJson(Map<String, dynamic> json) =>
       _$AccountChangeRefFromJson(json);
+}
+
+/// Params for `profile.twoStep.regenerate`: a current authenticator code,
+/// or one of the account's recovery codes, for the account it was typed for
+/// (refused, with nothing changed, unless that account is the one in use).
+@freezed
+@redactedOutsideDart
+abstract class AccountTwoStepCode with _$AccountTwoStepCode {
+  const AccountTwoStepCode._();
+
+  const factory AccountTwoStepCode({
+    required String accountId,
+    required String code,
+
+    /// [code] is one of the account's recovery codes.
+    @Default(false) bool recovery,
+  }) = _AccountTwoStepCode;
+
+  factory AccountTwoStepCode.fromJson(Map<String, dynamic> json) =>
+      _$AccountTwoStepCodeFromJson(json);
+
+  @override
+  String toString() => 'AccountTwoStepCode(<redacted>)';
 }
 
 /// Reply to `profile.apiKey.get`: the key. The window keeps it only while

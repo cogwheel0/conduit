@@ -363,13 +363,25 @@ class _ComposerAttachmentKeyboardState
     final availableTerminalServersAsync = restrictedMode
         ? null
         : ref.watch(terminalAvailableServersProvider);
+    final folderMachine = restrictedMode
+        ? null
+        : ref.watch(chatFolderMachineProvider);
+    final fixedMachine = folderMachine != null && folderMachine.fixed
+        ? folderMachine
+        : null;
     Widget terminalTile(TerminalServerInfo server) => _buildToggleTile(
       icon: Platform.isIOS
           ? CupertinoIcons.chevron_left_slash_chevron_right
           : Icons.terminal_rounded,
       title: server.displayName,
-      subtitle: server.subtitle,
+      subtitle:
+          fixedMachine != null &&
+              (fixedMachine.selectionId == null ||
+                  fixedMachine.selectionId == server.selectionId)
+          ? AppLocalizations.of(context)!.folderMachineOnly(fixedMachine.name)
+          : server.subtitle,
       value: selectedTerminalId == server.selectionId,
+      enabled: fixedMachine == null,
       onChanged: (_) async {
         await ref.read(terminalSelectionControllerProvider).toggle(server);
       },
