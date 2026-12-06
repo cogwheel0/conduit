@@ -420,6 +420,11 @@ class AuthStateManager extends _$AuthStateManager {
   int? _lastTransactionalSessionRevision;
   final List<String> _recentlyRevokedTokens = <String>[];
   int _activeLogoutOperations = 0;
+
+  /// The plain logouts (one account) this process is running, by the account
+  /// each signs out. While one runs, the incomplete-logout fence it wrote is
+  /// not a crash: see [_initialize].
+  final _plainLogoutsRunning = <({String? account, Future<void> done})>[];
   AuthState _lastSettledState = const AuthState(status: AuthStatus.initial);
 
   // Prevent infinite retry loops
@@ -1012,11 +1017,38 @@ class AuthStateManager extends _$AuthStateManager {
       // local cleanup. If the prior process died mid-sign-out, never restore a
       // surviving bearer or saved credential. Retry the token/config scrub and
       // remain explicitly signed out if secure storage is still unavailable.
+      //
+      // The fence means "a process died mid-sign-out" only when no sign-out
+      // of this process is running. While this process's own plain logout of
+      // an account runs (waiting for the server, say), a read here is a
+      // refresh, a switch to another account among them: the account being
+      // signed out is never restored, and is left to that logout to clear;
+      // any other account is restored as usual. Read as a crash, it would
+      // delete every saved account's sign-in.
       final logoutFence = ref.read(incompleteLogoutFenceProvider.notifier);
-      if (logoutFence.desiredSuppressed ||
+      final fenced =
+          logoutFence.desiredSuppressed ||
           ref.read(incompleteLogoutFenceProvider) ||
           PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence) ==
-              true) {
+              true;
+      final ownLogouts = _plainLogoutsRunning.toList();
+      if (fenced &&
+          ownLogouts.isNotEmpty &&
+          ownLogouts.every((logout) => logout.account != null)) {
+        final activeId = await storage.getEffectiveActiveServerId();
+        if (_authAttemptSuperseded(attemptRevision)) return;
+        if (ownLogouts.any((logout) => logout.account == activeId)) {
+          clearInheritedTransactionalOwnership();
+          _updateApiServiceToken(null);
+          _set(
+            const AuthState(
+              status: AuthStatus.unauthenticated,
+              isLoading: false,
+            ),
+          );
+          return;
+        }
+      } else if (fenced) {
         clearInheritedTransactionalOwnership();
         _updateApiServiceToken(null);
         _setIncompleteLogoutFenceInMemory(true);
@@ -1989,6 +2021,14 @@ class AuthStateManager extends _$AuthStateManager {
   /// Returns whether the new account is signed in. False means it needs a
   /// sign-in, the ordinary case for an account that was signed out of.
   Future<bool> switchToAccount(String accountId) async {
+    // A plain logout this process is running clears the account in use once
+    // the server has answered: a switch that moved the account first would
+    // have it clear the next one. The switch waits for it.
+    while (_plainLogoutsRunning.isNotEmpty) {
+      await Future.wait([
+        for (final logout in _plainLogoutsRunning) logout.done,
+      ]);
+    }
     final storage = ref.read(optimizedStorageServiceProvider);
     // Taken before anything is awaited: a sign-in started meanwhile owns
     // what comes next.
@@ -5226,6 +5266,12 @@ class AuthStateManager extends _$AuthStateManager {
     // captured bearer, and same-token resurrection has to stay rejected until
     // this logout's cleanup and ownership arbitration have fully settled.
     _activeLogoutOperations++;
+    // Read before anything is awaited, as [_logoutInternal] reads it.
+    final finished = Completer<void>();
+    final plain = clearAllAppData
+        ? null
+        : (account: _accountLeftByPlainLogout(), done: finished.future);
+    if (plain != null) _plainLogoutsRunning.add(plain);
     try {
       return await _logoutInternal(
         clearAllAppData: clearAllAppData,
@@ -5234,6 +5280,8 @@ class AuthStateManager extends _$AuthStateManager {
       );
     } finally {
       _activeLogoutOperations--;
+      if (plain != null) _plainLogoutsRunning.remove(plain);
+      finished.complete();
     }
   }
 

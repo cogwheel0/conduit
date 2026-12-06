@@ -1211,6 +1211,185 @@ void main() {
     check(isolation.purgedKeepingRecord).isEmpty();
   });
 
+  test('a switch while the plain logout waits for the server keeps every '
+      "other account's saved sign-in, and the account switched to stays "
+      'signed in', () async {
+    final storage = _Storage();
+    final isolation = _RecordingIsolation();
+    var active = 'account-a';
+    var storedToken = _tokenA;
+    var cachedUser = _userA;
+    var everyAccountCleared = 0;
+    final activeCleared = <String>[];
+    when(() => storage.getAuthTokenStrict())
+        .thenAnswer((_) async => storedToken);
+    when(() => storage.getLocalUserWithAvatar())
+        .thenAnswer((_) async => cachedUser);
+    when(() => storage.saveLocalUser(any())).thenAnswer((_) async {});
+    when(
+      () => storage.saveLocalUserWithAvatar(
+        any(),
+        avatarUrl: any(named: 'avatarUrl'),
+      ),
+    ).thenAnswer((_) async {});
+    when(() => storage.getActiveServerId()).thenAnswer((_) async => active);
+    when(() => storage.getEffectiveActiveServerId())
+        .thenAnswer((_) async => active);
+    // Every saved account's token and credentials, as a crash recovery
+    // clears them.
+    when(() => storage.clearAuthData())
+        .thenAnswer((_) async => everyAccountCleared++);
+    when(
+      () => storage.clearActiveAccountAuthDataIf(
+        canClear: any(named: 'canClear'),
+      ),
+    ).thenAnswer((invocation) async {
+      final cleared =
+          (invocation.namedArguments[#canClear] as bool Function())();
+      if (cleared) activeCleared.add(active);
+      return cleared;
+    });
+    when(
+      () => storage.switchActiveServer(
+        fromServerId: 'account-a',
+        toServerId: 'account-b',
+      ),
+    ).thenAnswer((_) async {
+      active = 'account-b';
+      storedToken = _tokenB;
+      cachedUser = _userB;
+      await PreferencesStore.put(PreferenceKeys.activeServerId, 'account-b');
+      return true;
+    });
+    final workerManager = WorkerManager();
+    final asked = Completer<void>();
+    final answered = Completer<void>();
+    // The server is asked to end A's session, and answers when told.
+    final api = _LoggingOutApi(
+      workerManager,
+      onLogout: () {
+        asked.complete();
+        return answered.future;
+      },
+    );
+    addTearDown(() {
+      api.dispose();
+      workerManager.dispose();
+    });
+    final container = ProviderContainer(
+      overrides: [
+        optimizedStorageServiceProvider.overrideWithValue(storage),
+        apiServiceProvider.overrideWithValue(api),
+        activeServerProvider.overrideWith((ref) async => null),
+        openWebUiAccountStorageIsolationProvider.overrideWith(() => isolation),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(openWebUiAccountStorageIsolationProvider);
+    await _settledAuth(container);
+    final auth = container.read(authStateManagerProvider.notifier);
+
+    final loggingOut = auth.logout();
+    await asked.future;
+    // The user switches to B while the server has not answered yet.
+    final switching = auth.switchToAccount('account-b');
+    await pumpEventQueue();
+    answered.complete();
+    await loggingOut;
+    final switched = await switching;
+
+    check(because: 'every account signed out', everyAccountCleared).equals(0);
+    check(switched).isTrue();
+    // A's sign-in went, and only A's.
+    check(activeCleared).deepEquals(['account-a']);
+    final after = await _settledAuth(container);
+    check(after.token).equals(_tokenB);
+    check(after.status).equals(AuthStatus.authenticated);
+  });
+
+  test('a refresh of the account while its plain logout waits for the server '
+      "signs it out without touching any other account's sign-in; started "
+      'with the fence set, as after a crash, every sign-in still goes',
+      () async {
+    final storage = _Storage();
+    var everyAccountCleared = 0;
+    when(() => storage.getAuthTokenStrict()).thenAnswer((_) async => _tokenA);
+    when(() => storage.getLocalUserWithAvatar())
+        .thenAnswer((_) async => _userA);
+    when(() => storage.saveLocalUser(any())).thenAnswer((_) async {});
+    when(
+      () => storage.saveLocalUserWithAvatar(
+        any(),
+        avatarUrl: any(named: 'avatarUrl'),
+      ),
+    ).thenAnswer((_) async {});
+    when(() => storage.getActiveServerId())
+        .thenAnswer((_) async => 'account-a');
+    when(() => storage.getEffectiveActiveServerId())
+        .thenAnswer((_) async => 'account-a');
+    when(() => storage.clearAuthData())
+        .thenAnswer((_) async => everyAccountCleared++);
+    when(
+      () => storage.clearActiveAccountAuthDataIf(
+        canClear: any(named: 'canClear'),
+      ),
+    ).thenAnswer(
+      (invocation) async =>
+          (invocation.namedArguments[#canClear] as bool Function())(),
+    );
+    final workerManager = WorkerManager();
+    final asked = Completer<void>();
+    final answered = Completer<void>();
+    final api = _LoggingOutApi(
+      workerManager,
+      onLogout: () {
+        asked.complete();
+        return answered.future;
+      },
+    );
+    addTearDown(() {
+      api.dispose();
+      workerManager.dispose();
+    });
+    ProviderContainer start() {
+      final container = ProviderContainer(
+        overrides: [
+          optimizedStorageServiceProvider.overrideWithValue(storage),
+          apiServiceProvider.overrideWithValue(api),
+          activeServerProvider.overrideWith((ref) async => null),
+          openWebUiAccountStorageIsolationProvider.overrideWith(
+            _RecordingIsolation.new,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(openWebUiAccountStorageIsolationProvider);
+      return container;
+    }
+
+    final container = start();
+    await _settledAuth(container);
+    final auth = container.read(authStateManagerProvider.notifier);
+    final loggingOut = auth.logout();
+    await asked.future;
+    await auth.refresh();
+    check(because: 'a refresh signed out every account', everyAccountCleared)
+        .equals(0);
+    check(container.read(authStateManagerProvider).requireValue.status)
+        .equals(AuthStatus.unauthenticated);
+    answered.complete();
+    await loggingOut;
+    check(everyAccountCleared).equals(0);
+
+    // A process that starts with the fence set, as one that died mid-sign-out
+    // leaves it: every sign-in goes, as before.
+    await PreferencesStore.put(PreferenceKeys.incompleteLogoutFence, true);
+    final restarted = start();
+    final recovered = await _settledAuth(restarted);
+    check(everyAccountCleared).equals(1);
+    check(recovered.status).equals(AuthStatus.unauthenticated);
+  });
+
   test('a sign-out overtaken by a switch leaves the account now in use', () async {
     final storage = _Storage();
     final isolation = _RecordingIsolation();
