@@ -1493,14 +1493,14 @@ final class ChatsService {
     // start: under the id asked for, or the one the chat has since.
     _refuseWhileAnswering(request.chatId);
     _refuseWhileAnswering(loadedAs);
-    var conversation = await _load(loadedAs);
+    var conversation = await _loadFor(account, loadedAs);
     Future<String> select() async {
       // Made again after a drain, which moves a chat made here to its
       // server id: the chat as it goes now.
       final chatId = await _current(request.chatId);
       if (chatId != loadedAs) {
         loadedAs = chatId;
-        conversation = await _load(chatId);
+        conversation = await _loadFor(account, chatId);
       }
       try {
         return (await selectChatBranch(
@@ -1673,9 +1673,11 @@ final class ChatsService {
 
   Future<String>? _moved(String id) => movedChatId(_container, id);
 
-  /// [_load] for [account]: refused once another account is in charge, even
-  /// where the read itself failed because of the change.
+  /// [_load] for [account]: refused once another account is in charge,
+  /// before the read (nothing is asked under another account) and after it,
+  /// even where the read itself failed because of the change.
   Future<Conversation> _loadFor(AccountScope account, String chatId) async {
+    account.require('reading the chat');
     final Conversation conversation;
     try {
       conversation = await _load(chatId);

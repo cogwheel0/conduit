@@ -4687,7 +4687,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
   ) async {
     // Loaded under one account, a chat is not opened under the next: an
     // account change while it loads closes only the sessions already open.
-    final conversation = chatId == null ? null : await _conversation(chatId);
+    final Conversation? conversation;
+    try {
+      conversation = chatId == null ? null : await _conversation(chatId);
+    } on Object {
+      account.require('the chat opened');
+      rethrow;
+    }
     account.require('the chat opened');
     late final _ChatSession session;
     final scope = ChatSessionScope.open(

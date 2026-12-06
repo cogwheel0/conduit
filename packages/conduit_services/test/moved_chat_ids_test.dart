@@ -773,7 +773,8 @@ void main() {
   });
 
   step('a version choice waiting for its chat as the account changes is '
-      'refused, and tells the account now in charge nothing', () async {
+      'refused, and reads or tells the account now in charge nothing',
+      () async {
     await signIn('ada@example.com', 'pw-ada');
     final (old, held) = await createBehindHeldSave();
     final answer = (await chats.get(old))!.messages.last;
@@ -783,19 +784,25 @@ void main() {
     final choosing = chats.setCurrent(
       ChatCurrent(chatId: old, messageId: answer.id),
     );
+    // Refused as soon as the account changes, which can be before this test
+    // looks at it: reported there, not as an unhandled error.
+    unawaited(choosing.then<void>((_) {}, onError: (Object _) {}));
     await capped.future;
     await signIn('bob@example.com', 'pw-bob');
+    final from = owui.requests.length;
     clock.advance(const Duration(minutes: 1));
 
     await expectLater(
       choosing,
       throwsA(
-        isA<RpcError>().having(
-          (e) => e.args['reason'],
-          'reason',
-          'unavailable',
-        ),
+        isA<RpcError>()
+            .having((e) => e.code, 'code', ConduitErrorCodes.sessionExpired)
+            .having((e) => e.args['reason'], 'reason', 'account'),
       ),
+    );
+    expect(
+      owui.requests.skip(from),
+      isNot(contains('GET /api/v1/chats/$old')),
     );
     expect(told, isNot(contains(old)));
     held.complete();
