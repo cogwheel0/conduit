@@ -752,9 +752,11 @@ void main() {
     ProviderContainer openWithList({
       SidebarTabAvailability availability = withChats,
       String currentUserId = FakeOpenWebUiServer.userId,
+      List<Override> extra = const [],
     }) => open(
       currentUserId: currentUserId,
       more: [
+        ...extra,
         conversationsProvider.overrideWith(() => _LoadedList([listedChat])),
         sidebarTabAvailabilityProvider.overrideWithValue(availability),
         primaryAccountKindProvider.overrideWithValue(
@@ -812,6 +814,24 @@ void main() {
 
       check(await handBack(container, 'chat-deleted')).isNull();
       check(await handBack(container, 'chat-deleted', sharing: true)).isNull();
+    });
+
+    test('one deleted here while it is being looked up does not open',
+        () async {
+      await store('chat-going');
+      await store('chat-going-too');
+      final container = openWithList(
+        extra: [
+          chatDatabaseRepositoryProvider.overrideWithValue(
+            _DeletedOnceFound(db, directDb),
+          ),
+        ],
+      );
+
+      check(await handBack(container, 'chat-going')).isNull();
+      check(
+        await handBack(container, 'chat-going-too', sharing: true),
+      ).isNull();
     });
 
     test('one stored on this device opens though the account has a deleted '
@@ -929,4 +949,23 @@ void main() {
       check(client.chatFetchStarts).isEmpty();
     });
   });
+}
+
+/// A repository whose chat is deleted on this device just after it was
+/// found: a delete landing between a lookup's two reads.
+class _DeletedOnceFound extends ChatDatabaseRepository {
+  _DeletedOnceFound(this._account, AppDatabase onDevice)
+    : super(openWebUiDatabase: _account, directLocalDatabase: onDevice);
+
+  final AppDatabase _account;
+
+  @override
+  Future<ChatDatabaseLocation?> resolveChat(
+    String chatId, {
+    ChatStorageKind? preferred,
+  }) async {
+    final found = await super.resolveChat(chatId, preferred: preferred);
+    if (found != null) await _account.chatsDao.tombstoneWithOutbox(chatId);
+    return found;
+  }
 }
