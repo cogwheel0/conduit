@@ -1,0 +1,216 @@
+/// Whether an Open WebUI account with [role] may use the admin panel: only
+/// `admin`. A role the server stores but this app does not know (Open WebUI
+/// accepts any string) is not one.
+bool openWebUiAdminPanelOffered({required String? role}) => role == 'admin';
+
+/// The roles this app ever sends. Open WebUI stores whatever string it is
+/// given, so the client keeps to the three its own web app offers.
+enum OpenWebUiUserRole {
+  admin,
+  user,
+  pending;
+
+  /// The role [value] names, or null for one this app does not know.
+  static OpenWebUiUserRole? parse(String? value) {
+    for (final role in values) {
+      if (role.name == value) return role;
+    }
+    return null;
+  }
+}
+
+/// A column the user list is sorted by, and the server's `order_by` for it.
+enum OpenWebUiUserSort {
+  name('name'),
+  role('role'),
+  email('email'),
+  lastActive('last_active_at'),
+  created('created_at');
+
+  const OpenWebUiUserSort(this.orderBy);
+
+  final String orderBy;
+}
+
+/// The query string of one page of `GET /api/v1/users/`.
+///
+/// The server orders nothing when a search comes without a column, so a
+/// search without one is sorted by name: each page is then a stable slice.
+/// Without a search, the web's first order (oldest first).
+Map<String, Object> openWebUiUserListQuery({
+  required String query,
+  required OpenWebUiUserSort? sort,
+  required bool descending,
+  required int page,
+}) {
+  final search = query.trim();
+  final column =
+      sort ??
+      (search.isEmpty ? OpenWebUiUserSort.created : OpenWebUiUserSort.name);
+  return <String, Object>{
+    if (search.isNotEmpty) 'query': search,
+    'order_by': column.orderBy,
+    'direction': sort == null ? 'asc' : (descending ? 'desc' : 'asc'),
+    'page': page < 1 ? 1 : page,
+  };
+}
+
+/// The server's page size for the user list.
+const int openWebUiUserPageSize = 30;
+
+/// One person on an Open WebUI server, as the admin panel shows them: only
+/// these fields leave the client. The server's row also carries the
+/// person's settings, OAuth and SCIM records, bio and birthday; they are
+/// dropped here and never kept, logged or sent on.
+final class OpenWebUiAdminUser {
+  const OpenWebUiAdminUser({
+    required this.id,
+    required this.name,
+    required this.email,
+    required this.role,
+    required this.lastActiveAt,
+    required this.createdAt,
+    this.groupIds = const <String>[],
+  });
+
+  final String id;
+  final String name;
+  final String email;
+
+  /// As the server stores it, which may be a role this app does not know.
+  final String role;
+
+  /// Seconds since the epoch.
+  final int lastActiveAt;
+  final int createdAt;
+  final List<String> groupIds;
+
+  /// The row of [json], or null when it has no id.
+  static OpenWebUiAdminUser? fromServer(Object? json) {
+    if (json is! Map) return null;
+    final id = json['id'];
+    if (id is! String || id.isEmpty) return null;
+    final groups = json['group_ids'];
+    return OpenWebUiAdminUser(
+      id: id,
+      name: _text(json['name']),
+      email: _text(json['email']),
+      role: _text(json['role']),
+      lastActiveAt: _seconds(json['last_active_at']),
+      createdAt: _seconds(json['created_at']),
+      groupIds: groups is List
+          ? List<String>.unmodifiable(groups.whereType<String>())
+          : const <String>[],
+    );
+  }
+
+  @override
+  String toString() => 'OpenWebUiAdminUser(<redacted>)';
+}
+
+/// One page of the user list.
+final class OpenWebUiAdminUserPage {
+  const OpenWebUiAdminUserPage({
+    required this.users,
+    required this.total,
+    required this.page,
+  });
+
+  final List<OpenWebUiAdminUser> users;
+
+  /// Matches across every page, as the server counted them for this page.
+  final int total;
+  final int page;
+
+  /// The last page there is for [total] (1 when there are none).
+  int get lastPage => lastPageFor(total);
+
+  static int lastPageFor(int total) => total <= 0
+      ? 1
+      : (total + openWebUiUserPageSize - 1) ~/ openWebUiUserPageSize;
+
+  @override
+  String toString() =>
+      'OpenWebUiAdminUserPage(page: $page, total: $total, <redacted>)';
+}
+
+/// One person with the groups they are in, from `GET /api/v1/users/{id}`.
+final class OpenWebUiAdminUserDetail {
+  const OpenWebUiAdminUserDetail({
+    required this.user,
+    required this.groups,
+    required this.isActive,
+  });
+
+  final OpenWebUiAdminUser user;
+
+  /// `(id, name)` of each group the person is in.
+  final List<(String, String)> groups;
+  final bool isActive;
+
+  static OpenWebUiAdminUserDetail? fromServer(Object? json) {
+    final user = OpenWebUiAdminUser.fromServer(json);
+    if (user == null || json is! Map) return null;
+    final groups = json['groups'];
+    return OpenWebUiAdminUserDetail(
+      user: user,
+      groups: [
+        if (groups is List)
+          for (final g in groups)
+            if (g is Map && g['id'] is String)
+              (g['id'] as String, _text(g['name'])),
+      ],
+      isActive: json['is_active'] == true,
+    );
+  }
+
+  @override
+  String toString() => 'OpenWebUiAdminUserDetail(<redacted>)';
+}
+
+/// Why an admin call was not done.
+enum OpenWebUiAdminFailure {
+  /// The account is no longer an admin: `/api/v1/auths/` says so after the
+  /// server refused an admin call with 401.
+  notAdmin,
+
+  /// The session itself ended: `/api/v1/auths/` refused it too, and the
+  /// app's ordinary sign-in path takes over.
+  sessionExpired,
+
+  /// The person is not on the server (any more).
+  notFound,
+
+  /// The server said no to a change ([OpenWebUiChangeOutcome.refused]).
+  refused,
+
+  /// A change whose answer never came, or a 5xx: it may have been made.
+  outcomeUnknown,
+
+  /// A read that got no usable answer.
+  unreachable,
+}
+
+final class OpenWebUiAdminException implements Exception {
+  const OpenWebUiAdminException(this.failure, {this.observedRole});
+
+  final OpenWebUiAdminFailure failure;
+
+  /// The account's own role, when a 401 sent the call to `/api/v1/auths/`
+  /// and it answered.
+  final String? observedRole;
+
+  @override
+  String toString() => 'OpenWebUiAdminException(${failure.name})';
+}
+
+/// What `/api/v1/auths/` said after an admin call was refused with 401.
+enum OpenWebUiAdminAuthority { stillAdmin, notAdmin, sessionEnded, noAnswer }
+
+String _text(Object? value) => value is String ? value : '';
+
+int _seconds(Object? value) => switch (value) {
+  final int v => v,
+  final num v => v.toInt(),
+  _ => 0,
+};

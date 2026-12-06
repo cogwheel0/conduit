@@ -499,9 +499,12 @@ impl Transcript {
     pub fn edit_last_message(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let store = self.store.read(cx);
         let Some(ix) = store.rows().iter().rposition(|row| {
-            store
-                .item(*row)
-                .is_some_and(|item| item.role == crate::stores::chat::Role::User && item.stored)
+            store.item(*row).is_some_and(|item| {
+                // Not a message the server wrote: it is not the user's.
+                item.role == crate::stores::chat::Role::User
+                    && item.stored
+                    && item.server_rows.is_empty()
+            })
         }) else {
             return false;
         };
@@ -2069,6 +2072,7 @@ mod tests {
             blocks: vec![],
             queued: None,
             held: false,
+            server_rows: vec![],
         }
     }
 
@@ -2259,6 +2263,64 @@ mod tests {
             Some(before),
             "the edited message's row was dropped"
         );
+    }
+
+    /// Messages Open WebUI's server wrote: one answered (drawn in its
+    /// reply), one not yet (drawn in its own place). Each is drawn once,
+    /// with none of a message's actions, and ↑ opens the user's last
+    /// message, not one of them.
+    #[gpui_kit::test]
+    fn a_message_the_server_wrote_is_drawn_once_with_no_actions_and_up_skips_it(
+        cx: &mut TestAppContext,
+    ) {
+        let report = |id: &str, parent: &str| ChatMessageDto {
+            parent_id: Some(parent.into()),
+            server_rows: vec![conduit_protocol::ServerWrittenRowDto {
+                kind: conduit_protocol::ServerWrittenKind::Subagent,
+                outcome: Some(conduit_protocol::SubAgentOutcome::Finished),
+                title: "Count markers".into(),
+                duration: "12.3s".into(),
+                body: "There are 12 markers.".into(),
+            }],
+            ..message(id, "user", "[ASYNC SUBAGENT COMPLETE - deleg_1]")
+        };
+        let reply = |id: &str, parent: &str| ChatMessageDto {
+            parent_id: Some(parent.into()),
+            ..message(id, "assistant", "Twelve markers.")
+        };
+        let (_, transcript, cx, _) = open_with(
+            vec![
+                message("u1", "user", "Count the markers in the background."),
+                reply("a1", "u1"),
+                report("s1", "a1"),
+                reply("a2", "s1"),
+                report("s2", "a2"),
+            ],
+            cx,
+        );
+        draw(&transcript, cx);
+        for (selector, drawn) in [
+            ("server-row-a2-0", true),
+            ("server-row-s1-0", false),
+            ("server-row-s2-0", true),
+            ("question-actions-u1", true),
+            ("question-actions-s1", false),
+            ("question-actions-s2", false),
+        ] {
+            assert_eq!(cx.debug_bounds(selector).is_some(), drawn, "{selector}");
+        }
+
+        let edited =
+            cx.update(|window, cx| transcript.update(cx, |t, cx| t.edit_last_message(window, cx)));
+        assert!(edited);
+        let editing = |key: &str, cx: &mut VisualTestContext| {
+            transcript.read_with(cx, |t, cx| match t.rows.get(key) {
+                Some(RowView::User(row)) => row.read(cx).editing(),
+                _ => false,
+            })
+        };
+        assert!(editing("u1", cx), "↑ opened the user's last message");
+        assert!(!editing("s2", cx));
     }
 
     #[gpui_kit::test]

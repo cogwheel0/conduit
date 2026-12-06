@@ -49,6 +49,7 @@ pub mod connection;
 pub mod dictation;
 pub mod files;
 pub mod hermes_admin;
+pub mod hermes_agent_settings;
 pub mod hermes_rooms;
 pub mod hermes_work;
 pub mod interface;

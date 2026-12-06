@@ -1,0 +1,11 @@
+{
+  "outcome": "unknown",
+  "detail": {
+    "accountId": "account-1",
+    "userId": "user-1",
+    "groups": [],
+    "isActive": false,
+    "failure": "unreachable"
+  },
+  "notAdmin": false
+}

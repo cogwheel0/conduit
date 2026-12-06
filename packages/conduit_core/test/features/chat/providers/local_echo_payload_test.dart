@@ -1,6 +1,9 @@
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
+import 'package:drift/native.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/message_voice.dart';
 import 'package:conduit_core/services/conversation_parsing.dart';
@@ -336,6 +339,98 @@ void main() {
             jsonDecode(jsonEncode(row.payload['output'])) as List,
           ).deepEquals(stored as List);
           check(because: name, row.payload['content']).equals('Done.');
+        }
+      });
+
+      test('a message the server wrote goes back with its meta exactly as '
+          'stored, through the database\'s write of a local copy', () async {
+        final metas = <String, Map<String, dynamic>>{
+          'sub-agent report': {
+            'internal': true,
+            'type': 'subagent',
+            'delegation_id': 'deleg_ab12cd34',
+            'subagent_chat_id': 'chat-sub',
+          },
+          'merged reports': {
+            'internal': true,
+            'type': 'subagent',
+            'delegation_ids': ['deleg_a', 'deleg_b'],
+            'subagent_chat_ids': ['chat-a', 'chat-b'],
+          },
+          'pending report': {
+            'internal': true,
+            'type': 'subagent',
+            'delegation_id': 'deleg_c',
+            'status': 'pending',
+          },
+          'timer': {'internal': true, 'type': 'timer', 'timer_id': 'chat-t'},
+          'message': {'internal': true, 'type': 'message'},
+        };
+        for (final MapEntry(key: name, value: meta) in metas.entries) {
+          final db = AppDatabase(NativeDatabase.memory());
+          addTearDown(db.close);
+          await db.chatsDao.upsertEnvelopeStub(
+            id: 'chat-1',
+            title: 'Server rows',
+            createdAt: 1,
+            updatedAt: 1,
+          );
+          final stored = <String, dynamic>{
+            'id': 's1',
+            'parentId': 'a1',
+            'childrenIds': <String>[],
+            'role': 'user',
+            'content':
+                '[ASYNC SUBAGENT COMPLETE - deleg_ab12cd34]\nStatus: '
+                'completed   Duration: 1.0s\n--- RESULT ---\nDone.',
+            'model': 'tide-model',
+            'meta': meta,
+            'timestamp': 1700000001,
+          };
+          await db.messagesDao.upsertLocalEcho(
+            MessageRowData(
+              id: 's1',
+              chatId: 'chat-1',
+              parentId: 'a1',
+              role: 'user',
+              content: stored['content'] as String,
+              createdAt: 1700000001,
+              orderIndex: 0,
+              payload: stored,
+            ),
+          );
+          final read = parseFullConversation({
+            'id': 'chat-1',
+            'title': 'Server rows',
+            'chat': {
+              'history': {
+                'currentId': 's1',
+                'messages': {'s1': stored},
+              },
+            },
+          });
+          final message = ChatMessage.fromJson(
+            Map<String, dynamic>.from((read['messages'] as List).single as Map),
+          );
+          check(because: name, message.serverWritten).isNotNull();
+
+          await db.messagesDao.upsertLocalEcho(
+            localEchoRowForMessage('chat-1', message),
+          );
+          final payload = jsonDecode(
+            (await db.messagesDao.getMessage('chat-1', 's1'))!.payload,
+          ) as Map<String, dynamic>;
+          check(
+            because: name,
+            payload['meta'],
+          ).isA<Map<String, dynamic>>().deepEquals(meta);
+          check(because: name, payload['content']).equals(stored['content']);
+          check(because: name, payload.containsKey('serverWritten')).isFalse();
+          check(
+            because: name,
+            (payload['metadata'] as Map?)?.containsKey('serverWritten') ??
+                false,
+          ).isFalse();
         }
       });
 

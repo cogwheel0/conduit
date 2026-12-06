@@ -32,6 +32,7 @@ pub mod queue;
 pub mod rating_sheet;
 pub mod remote_image;
 pub mod rows;
+pub mod server_rows;
 pub mod share_sheet;
 pub mod sheets;
 pub mod sources;

@@ -14,6 +14,7 @@ import 'package:conduit_core/models/server_about_info.dart';
 import 'package:conduit_core/utils/account_profile_form.dart';
 import 'package:conduit_core/utils/emoji_shortcodes.dart';
 import 'package:conduit_core/utils/profile_avatar.dart';
+import 'package:conduit_core/utils/server_version_compat.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
@@ -515,7 +516,7 @@ final class ProfileService {
   }
 
   /// `profile.security`: whether the API key is offered and exists (its
-  /// value is read and dropped).
+  /// value is read and dropped), and the two-step status.
   Future<AccountSecurityDto> security() async {
     final session = _session();
     final api = _api();
@@ -533,8 +534,48 @@ final class ProfileService {
       }
       _stillIn(session, api);
     }
+    TwoStepStatusDto? twoStep;
+    var twoStepUnread = false;
+    final about = await _about();
     _stillIn(session, api);
-    return AccountSecurityDto(apiKeyOffered: offered, hasApiKey: hasKey);
+    // A server known to be older has no two-step verification; one whose
+    // version cannot be read is asked.
+    final twoStepServer = ServerVersionCompat.knownAtLeast(
+      about?.version,
+      ServerVersionCompat.twoStepVersion,
+    );
+    try {
+      if (twoStepServer != false) {
+        final status = await api.getTwoStepStatus();
+        twoStep = TwoStepStatusDto(
+          enabled: status.enabled,
+          required: status.required,
+          recoveryCodesRemaining: status.recoveryCodesRemaining,
+        );
+      }
+    } on OpenWebUiAccountSecurityException catch (error) {
+      _stillIn(session, api);
+      switch (error.failure) {
+        // A session that cannot manage two-step verification (one signed
+        // in with an API key): nothing to show.
+        case OpenWebUiAccountSecurityFailure.refused:
+          break;
+        case OpenWebUiAccountSecurityFailure.sessionExpired:
+          throw await _accountError(error.failure, api);
+        // Not read: told on its own row, never as no two-step at all; the
+        // key section keeps what it read.
+        case OpenWebUiAccountSecurityFailure.failed ||
+            OpenWebUiAccountSecurityFailure.outcomeUnknown:
+          twoStepUnread = true;
+      }
+    }
+    _stillIn(session, api);
+    return AccountSecurityDto(
+      apiKeyOffered: offered,
+      hasApiKey: hasKey,
+      twoStep: twoStep,
+      twoStepUnread: twoStepUnread,
+    );
   }
 
   /// Refused unless the account may make an API key: the same rule as the

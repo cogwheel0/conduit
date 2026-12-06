@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.99.0",
+  "protocolVersion": "1.104.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -17,7 +17,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.99.0",
+  "protocolVersion": "1.104.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -29,6 +29,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "calendar": false,
     "automations": false,
     "scheduledTasks": false,
+    "adminPanel": false,
     "hermesOnly": false,
     "workspaceModels": false,
     "workspaceKnowledge": false,
@@ -77,6 +78,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "calendar": false,
   "automations": false,
   "scheduledTasks": false,
+  "adminPanel": false,
   "hermesOnly": false,
   "workspaceModels": false,
   "workspaceKnowledge": false,
@@ -115,6 +117,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "calendar": true,
   "automations": true,
   "scheduledTasks": true,
+  "adminPanel": true,
   "hermesOnly": false,
   "workspaceModels": false,
   "workspaceKnowledge": true,
@@ -153,6 +156,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "calendar": false,
   "automations": false,
   "scheduledTasks": false,
+  "adminPanel": false,
   "hermesOnly": true,
   "workspaceModels": false,
   "workspaceKnowledge": false,
@@ -191,6 +195,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "calendar": false,
   "automations": false,
   "scheduledTasks": false,
+  "adminPanel": false,
   "hermesOnly": false,
   "workspaceModels": false,
   "workspaceKnowledge": false,
@@ -3919,6 +3924,104 @@ const Map<String, String> protocolGoldens = <String, String>{
   "connection": "0a1b2c3d:2"
 }''',
 
+  'hermesSettingsDto': r'''
+{
+  "available": true,
+  "settings": [
+    {
+      "key": "timezone",
+      "value": {
+        "text": "Europe/Lisbon",
+        "unreadable": false
+      },
+      "choices": [
+        "",
+        "Asia/Tokyo",
+        "Europe/Lisbon"
+      ]
+    },
+    {
+      "key": "approvals.timeout",
+      "value": {
+        "unreadable": true,
+        "fingerprint": "3f1c9a0b7d2e4f65"
+      },
+      "choices": []
+    },
+    {
+      "key": "command_allowlist",
+      "value": {
+        "items": [
+          "ls",
+          "git status"
+        ],
+        "unreadable": false
+      },
+      "choices": []
+    }
+  ]
+}''',
+
+  'hermesSettingsUnavailable': r'''
+{
+  "available": false,
+  "settings": []
+}''',
+
+  'hermesSettingDto': r'''
+{
+  "key": "checkpoints.enabled",
+  "value": {
+    "flag": true,
+    "unreadable": false
+  },
+  "choices": []
+}''',
+
+  'hermesSettingValueDto': r'''
+{
+  "number": 300,
+  "unreadable": false
+}''',
+
+  'hermesSettingSet': r'''
+{
+  "key": "approvals.mode",
+  "value": {
+    "text": "off",
+    "unreadable": false
+  },
+  "seen": {
+    "text": "smart",
+    "unreadable": false
+  },
+  "connection": "0a1b2c3d:2"
+}''',
+
+  'hermesSettingChange': r'''
+{
+  "outcome": "refused",
+  "reason": "notStored",
+  "setting": {
+    "key": "approvals.mode",
+    "value": {
+      "text": "smart",
+      "unreadable": false
+    },
+    "choices": [
+      "manual",
+      "smart",
+      "off"
+    ]
+  }
+}''',
+
+  'hermesSettingChangeUnverified': r'''
+{
+  "outcome": "unknown",
+  "reason": "unverified"
+}''',
+
   'hermesJobDtoScheduled': r'''
 {
   "id": "j3",
@@ -5798,7 +5901,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "role": "assistant",
   "preview": "Oldest first.",
   "timestampMs": 1758412800000,
-  "model": "gpt-4o"
+  "model": "gpt-4o",
+  "serverRows": []
 }''',
 
   'chatTree': r'''
@@ -5809,7 +5913,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "id": "msg-1",
       "role": "user",
       "preview": "Hi",
-      "timestampMs": 1
+      "timestampMs": 1,
+      "serverRows": []
     }
   ],
   "currentId": "msg-1"
@@ -6136,6 +6241,49 @@ const Map<String, String> protocolGoldens = <String, String>{
   "foldersEnabled": true
 }''',
 
+  'chatMessageServerWritten': r'''
+{
+  "id": "msg-s1",
+  "role": "user",
+  "content": "[ASYNC SUBAGENT COMPLETE - deleg_ab12cd34]",
+  "timestampMs": 1758412800000,
+  "streaming": false,
+  "versions": [],
+  "sources": [],
+  "files": [],
+  "blocks": [],
+  "artifacts": [],
+  "parentId": "msg-a1",
+  "retryWithoutEffort": false,
+  "comparison": [],
+  "mergeableIds": [],
+  "siblingIds": [],
+  "held": false,
+  "serverRows": [
+    {
+      "kind": "subagent",
+      "outcome": "finished",
+      "title": "Count markers",
+      "duration": "12.3s",
+      "body": "There are 12 markers."
+    },
+    {
+      "kind": "timer",
+      "title": "",
+      "duration": "",
+      "body": "Check the tide gauge."
+    }
+  ]
+}''',
+
+  'serverWrittenRowDto': r'''
+{
+  "kind": "message",
+  "title": "Tide planning",
+  "duration": "",
+  "body": "The ferry leaves at nine."
+}''',
+
   'chatMessage': r'''
 {
   "id": "msg-1",
@@ -6186,7 +6334,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "parentGone": false
   },
   "held": false,
-  "contextSummary": "The crew agreed on the north berth."
+  "contextSummary": "The crew agreed on the north berth.",
+  "serverRows": []
 }''',
 
   'chatDetail': r'''
@@ -6230,7 +6379,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "comparison": [],
       "mergeableIds": [],
       "siblingIds": [],
-      "held": false
+      "held": false,
+      "serverRows": []
     }
   ],
   "readOnly": true,
@@ -6362,6 +6512,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "calendar": false,
     "automations": false,
     "scheduledTasks": false,
+    "adminPanel": false,
     "hermesOnly": false,
     "workspaceModels": false,
     "workspaceKnowledge": false,
@@ -6406,6 +6557,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "calendar": false,
     "automations": false,
     "scheduledTasks": false,
+    "adminPanel": false,
     "hermesOnly": false,
     "workspaceModels": false,
     "workspaceKnowledge": false,
@@ -6451,6 +6603,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "calendar": false,
     "automations": false,
     "scheduledTasks": false,
+    "adminPanel": false,
     "hermesOnly": false,
     "workspaceModels": false,
     "workspaceKnowledge": false,
@@ -6496,6 +6649,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "calendar": false,
     "automations": false,
     "scheduledTasks": false,
+    "adminPanel": false,
     "hermesOnly": false,
     "workspaceModels": false,
     "workspaceKnowledge": false,
@@ -6948,7 +7102,20 @@ const Map<String, String> protocolGoldens = <String, String>{
   'accountSecurityDto': r'''
 {
   "apiKeyOffered": true,
-  "hasApiKey": true
+  "hasApiKey": true,
+  "twoStep": {
+    "enabled": true,
+    "required": true,
+    "recoveryCodesRemaining": 8
+  },
+  "twoStepUnread": false
+}''',
+
+  'twoStepStatusDto': r'''
+{
+  "enabled": false,
+  "required": true,
+  "recoveryCodesRemaining": 0
 }''',
 
   'apiKeyValue': r'''
@@ -8519,7 +8686,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "msg-a1",
     "msg-b1"
   ],
-  "held": false
+  "held": false,
+  "serverRows": []
 }''',
 
   'chatMessageVersionFailed': r'''
@@ -10586,6 +10754,112 @@ const Map<String, String> protocolGoldens = <String, String>{
   "nextRunAt": 1762934400000,
   "lastRunAt": 1762848000000,
   "lastRunFailed": true
+}''',
+
+  'adminUserQuery': r'''
+{
+  "accountId": "account-1",
+  "query": "ju",
+  "sort": "lastActive",
+  "descending": true,
+  "page": 2
+}''',
+
+  'adminUserRow': r'''
+{
+  "id": "user-1",
+  "name": "Juniper Vale",
+  "email": "juniper.vale@example.test",
+  "role": "pending",
+  "lastActiveAt": 1764940000000,
+  "createdAt": 1764930000000
+}''',
+
+  'adminUserPage': r'''
+{
+  "accountId": "account-1",
+  "query": "ju",
+  "sort": "name",
+  "descending": false,
+  "page": 2,
+  "pageSize": 30,
+  "total": 36,
+  "items": [
+    {
+      "id": "user-1",
+      "name": "Juniper Vale",
+      "email": "juniper.vale@example.test",
+      "role": "superuser",
+      "lastActiveAt": 0,
+      "createdAt": 0
+    }
+  ]
+}''',
+
+  'adminUserPageFailed': r'''
+{
+  "accountId": "account-1",
+  "query": "",
+  "sort": "created",
+  "descending": false,
+  "page": 1,
+  "pageSize": 30,
+  "total": 0,
+  "items": [],
+  "failure": "notAdmin"
+}''',
+
+  'adminUserRef': r'''
+{
+  "accountId": "account-1",
+  "userId": "user-1"
+}''',
+
+  'adminGroupRef': r'''
+{
+  "id": "group-1",
+  "name": "Harbour Crew"
+}''',
+
+  'adminUserDetail': r'''
+{
+  "accountId": "account-1",
+  "userId": "user-1",
+  "user": {
+    "id": "user-1",
+    "name": "Juniper Vale",
+    "email": "",
+    "role": "user",
+    "lastActiveAt": 0,
+    "createdAt": 0
+  },
+  "groups": [
+    {
+      "id": "group-1",
+      "name": "Harbour Crew"
+    }
+  ],
+  "isActive": true
+}''',
+
+  'adminRoleChange': r'''
+{
+  "accountId": "account-1",
+  "userId": "user-1",
+  "role": "user"
+}''',
+
+  'adminChangeResult': r'''
+{
+  "outcome": "unknown",
+  "detail": {
+    "accountId": "account-1",
+    "userId": "user-1",
+    "groups": [],
+    "isActive": false,
+    "failure": "unreachable"
+  },
+  "notAdmin": false
 }''',
 
   'automationList': r'''
