@@ -20,6 +20,8 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart'
+    show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
@@ -749,23 +751,34 @@ void main() {
 
     ProviderContainer openWithList({
       SidebarTabAvailability availability = withChats,
-    }) {
-      final container = open(
-        more: [
-          conversationsProvider.overrideWith(() => _LoadedList([listedChat])),
-          sidebarTabAvailabilityProvider.overrideWithValue(availability),
-        ],
-      );
-      return container;
-    }
+      String currentUserId = FakeOpenWebUiServer.userId,
+    }) => open(
+      currentUserId: currentUserId,
+      more: [
+        conversationsProvider.overrideWith(() => _LoadedList([listedChat])),
+        sidebarTabAvailabilityProvider.overrideWithValue(availability),
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.openWebUi,
+        ),
+      ],
+    );
 
     Future<Conversation?> handBack(
       ProviderContainer container,
-      String chatId,
-    ) async {
+      String chatId, {
+      bool sharing = false,
+    }) async {
       await container.read(conversationsProvider.future);
-      return resolveHandedBackChat(container, chatId);
+      return resolveHandedBackChat(container, chatId, sharing: sharing);
     }
+
+    // The one full read: the selection loads what it is given this way.
+    Future<Conversation> openAsTheSelectionDoes(
+      ProviderContainer container,
+      Conversation chat,
+    ) => container.read(
+      loadConversationProvider(conversationScopedId(chat)).future,
+    );
 
     test('one in the loaded list answers at once', () async {
       final container = openWithList();
@@ -784,12 +797,15 @@ void main() {
       final container = openWithList();
 
       final chat = await handBack(container, 'chat-stored');
-
-      check(chat?.messages.single.content).equals('hello');
+      check(chat?.title).equals('Title chat-stored');
       check(chatStorageKindOf(chat)).equals(ChatStorageKind.openWebUi);
+      final opened = await openAsTheSelectionDoes(container, chat!);
+
+      check(opened.messages.single.content).equals('hello');
     });
 
-    test('one not stored here is read from its account\'s server', () async {
+    test('one not stored here is fetched from its account\'s server once, '
+        'by the open', () async {
       server.seedChat(
         id: 'chat-elsewhere',
         blob: _blob('chat-elsewhere'),
@@ -799,9 +815,45 @@ void main() {
       final container = openWithList();
 
       final chat = await handBack(container, 'chat-elsewhere');
-
-      check(chat?.id).equals('chat-elsewhere');
       check(chatStorageKindOf(chat)).equals(ChatStorageKind.openWebUi);
+      final opened = await openAsTheSelectionDoes(container, chat!);
+
+      check(opened.messages.single.content).equals('hello');
+      check(client.chatFetchStarts).deepEquals(['chat-elsewhere']);
+      check(api.getConversationCalls).equals(0);
+    });
+
+    test('another user\'s chat in a shared folder is fetched once, '
+        'as the sidebar opens it, and not stored', () async {
+      server.seedChat(
+        id: 'chat-shared',
+        blob: _blob('chat-shared'),
+        createdAt: 100,
+        updatedAt: 150,
+      );
+      final container = openWithList(currentUserId: 'someone-else');
+
+      final chat = await handBack(container, 'chat-shared');
+      final opened = await openAsTheSelectionDoes(container, chat!);
+
+      check(opened.userId).equals(FakeOpenWebUiServer.userId);
+      check(client.chatFetchStarts).deepEquals(['chat-shared']);
+      check(api.getConversationCalls).equals(0);
+      check(await db.chatsDao.getChat('chat-shared')).isNull();
+    });
+
+    test('one shared is read in full once, as nothing reads it after', () async {
+      server.seedChat(
+        id: 'chat-elsewhere',
+        blob: _blob('chat-elsewhere'),
+        createdAt: 100,
+        updatedAt: 150,
+      );
+      final container = openWithList();
+
+      final chat = await handBack(container, 'chat-elsewhere', sharing: true);
+
+      check(chat?.messages.single.content).equals('hello');
       check(client.chatFetchStarts).deepEquals(['chat-elsewhere']);
     });
 
@@ -814,7 +866,27 @@ void main() {
       api.hasChats = false;
       final container = openWithList();
 
-      check(await handBack(container, 'chat-other')).isNull();
+      final chat = await handBack(container, 'chat-other');
+      await check(openAsTheSelectionDoes(container, chat!)).throws<Object>();
+      check(
+        await handBack(container, 'chat-other', sharing: true),
+      ).isNull();
+    });
+
+    test('with no account, one not stored here does not open: on-device '
+        'chats have no server', () async {
+      final container = openWithList(
+        availability: const SidebarTabAvailability(
+          hermesOnly: false,
+          hasOpenWebUi: false,
+          hermesEnabled: false,
+          notesEnabled: false,
+          terminalEnabled: false,
+          channelsEnabled: false,
+        ),
+      );
+
+      check(await handBack(container, 'chat-elsewhere')).isNull();
     });
 
     test('nothing opens while Hermes is the only backend', () async {
@@ -832,6 +904,7 @@ void main() {
 
       check(await handBack(container, 'chat-listed')).isNull();
       check(await handBack(container, 'chat-stored')).isNull();
+      check(client.chatFetchStarts).isEmpty();
     });
   });
 }

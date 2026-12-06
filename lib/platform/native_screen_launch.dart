@@ -38,39 +38,34 @@ Future<NativeScreenOutcome> presentNativeScreen(
   WidgetRef ref,
   NativeScreen screen, {
   Future<void> Function()? orElse,
-}) {
-  // A chat past the loaded list is read before it opens. Another chat
-  // picked, or a page gone to, meanwhile is not taken over by it.
-  (String?, int, int) shown() => (
-    NavigationService.currentRoute,
-    NavigationService.currentRouteRevision,
-    ref.read(conversationSelectionProvider).generation,
-  );
-  (String?, int, int)? handedBackOver;
-  bool stillShown() => context.mounted && shown() == handedBackOver;
-  return NativeScreens.instance.present(
-    screen,
-    resolveChat: (chatId) {
-      if (!context.mounted) return null;
-      handedBackOver = shown();
-      return resolveHandedBackChat(ref, chatId);
-    },
-    openChat: (chat) async {
-      if (!stillShown()) return;
-      await openSidebarConversation(context, ref, chat);
-    },
-    shareChat: (chat) async {
-      if (!stillShown()) return;
-      await showChatShareSheet(context: context, conversation: chat);
-    },
-    cannotOpen: () {
-      if (!context.mounted) return;
-      UiUtils.showMessage(
-        context,
-        AppLocalizations.of(context)!.errorMessage,
-        isError: true,
-      );
-    },
-    orElse: orElse,
-  );
-}
+}) => NativeScreens.instance.present(
+  screen,
+  resolveChat: (chatId, {required sharing}) => context.mounted
+      ? resolveHandedBackChat(ref, chatId, sharing: sharing)
+      : null,
+  // Another chat picked, or a page gone to, while a chat is read.
+  whereShown: () => context.mounted
+      ? (
+          NavigationService.currentRoute,
+          NavigationService.currentRouteRevision,
+          ref.read(conversationSelectionProvider).generation,
+        )
+      : null,
+  openChat: (chat) async {
+    if (!context.mounted) return;
+    await openSidebarConversation(context, ref, chat);
+  },
+  shareChat: (chat) async {
+    if (!context.mounted) return;
+    await showChatShareSheet(context: context, conversation: chat);
+  },
+  cannotOpen: () {
+    if (!context.mounted) return;
+    UiUtils.showMessage(
+      context,
+      AppLocalizations.of(context)!.errorMessage,
+      isError: true,
+    );
+  },
+  orElse: orElse,
+);
