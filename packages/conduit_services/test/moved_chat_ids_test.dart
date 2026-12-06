@@ -784,6 +784,9 @@ void main() {
     final choosing = chats.setCurrent(
       ChatCurrent(chatId: old, messageId: answer.id),
     );
+    // Refused as soon as the account changes, which can be before this test
+    // looks at it: reported there, not as an unhandled error.
+    unawaited(choosing.then<void>((_) {}, onError: (Object _) {}));
     await capped.future;
     await signIn('bob@example.com', 'pw-bob');
     final from = owui.requests.length;
