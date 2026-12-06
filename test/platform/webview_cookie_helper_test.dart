@@ -139,6 +139,36 @@ void main() {
     );
   });
 
+  test('a sign-out purge that failed is still owed after a sign-in clears '
+      'the marker: the next auth WebView purges first', () async {
+    SharedPreferences.setMockInitialValues({
+      PreferenceKeys.incompleteLogoutFence: true,
+    });
+    PreferencesStore.debugOverride(await FlutterKeyValueStore.load());
+    addTearDown(() async {
+      await resetWebViewCookieHelperForTesting();
+      PreferencesStore.debugReset();
+    });
+
+    expect(await requestFullWebViewClearForTesting(() async => false), isFalse);
+    // A newer sign-in commits, clearing the marker.
+    await PreferencesStore.put(PreferenceKeys.incompleteLogoutFence, false);
+    expect(WebViewCookieHelper.requiresSuccessfulFullClear, isTrue);
+
+    var purged = 0;
+    expect(
+      await WebViewCookieHelper.ensurePendingLogoutDataCleared(
+        clearAllDataForTesting: () async {
+          purged++;
+          return true;
+        },
+      ),
+      isTrue,
+    );
+    expect(purged, 1);
+    expect(WebViewCookieHelper.requiresSuccessfulFullClear, isFalse);
+  });
+
   test('only the newest full-clear completion releases its flag', () async {
     final firstEntered = Completer<void>();
     final releaseFirst = Completer<void>();
