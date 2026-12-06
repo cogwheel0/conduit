@@ -530,7 +530,7 @@ void main() {
   });
 
   test('A signs in again during the renewal wait, then Open WebUI is parked: '
-      'the sign-out still yields, and A\'s new sign-in stays', () async {
+      'the old token is ended, and A\'s new sign-in stays', () async {
     await device.twoAccounts();
     final process = await device.start();
     final renewal = device.holdNextRenewalHold();
@@ -689,6 +689,26 @@ void main() {
 
     check(device.markerSet).isFalse();
     check(process.container.read(incompleteLogoutFenceProvider)).isFalse();
+  });
+
+  test('a switch to B, on another server with the same token string, while A\'s '
+      'reply is delayed: B stays signed in, in state, mirror and storage', () async {
+    await device.twoAccountsSameToken();
+    final process = await device.start();
+
+    final signingOut = process.auth.logout();
+    await device.server.asked.future;
+    await process.auth.switchToAccount('b');
+    device.server.answer.complete();
+    await signingOut;
+
+    final after = await process.settled();
+    check(after.status).equals(AuthStatus.authenticated);
+    check(after.token).equals(_tokenA);
+    check(process.container.read(apiAuthTokenMirrorProvider)).equals(_tokenA);
+    check(await device.storage.getActiveServerId()).equals('b');
+    check(await device.secure.read(key: 'auth_token_v2')).equals(_tokenA);
+    check(await device.secure.read(key: 'auth_token_server_v1:a')).isNull();
   });
 
   test('a host without a WebView has nothing to purge: A goes, and B stays',
@@ -908,6 +928,15 @@ final class _Device {
   Future<void> twoAccounts() async {
     await storage.saveServerConfigs([_serverA, _serverB, _serverC]);
     await _signIn(_serverB, _tokenB);
+    await storage.switchActiveServer(fromServerId: 'b', toServerId: 'a');
+    await _signIn(_serverA, _tokenA);
+  }
+
+  /// A and B signed in, A in use, B on another server that issued the same
+  /// token string.
+  Future<void> twoAccountsSameToken() async {
+    await storage.saveServerConfigs([_serverA, _serverB, _serverC]);
+    await _signIn(_serverB, _tokenA);
     await storage.switchActiveServer(fromServerId: 'b', toServerId: 'a');
     await _signIn(_serverA, _tokenA);
   }

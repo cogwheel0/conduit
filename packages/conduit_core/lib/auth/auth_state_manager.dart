@@ -5406,11 +5406,17 @@ class AuthStateManager extends _$AuthStateManager {
     } else if (ended != null && serverConfig != null) {
       await _endSignedOutSessionAtServer(config: serverConfig, token: ended);
     }
+    // Memory holds the session this ended only with its token on its
+    // server: another server's account can hold the same token string.
+    // Read just before each decision below, nothing awaited in between.
+    var inUseOnItsServer = await _accountInUseIsOnServer(storage, serverId);
+    bool holdsEnded(String? bearer) =>
+        ended != null && bearer == ended && inUseOnItsServer;
+
     Object? revokedCopyError;
-    if (ended != null &&
-        ref.mounted &&
+    if (ref.mounted &&
         _newerCommittedSessionReusesRevokedToken(attemptRevision, ended) &&
-        await _accountInUseIsOnServer(storage, serverId)) {
+        holdsEnded(_current.token)) {
       // A server that issues the same token again may have handed it to a
       // sign-in that committed meanwhile: the server has just ended it, so
       // it goes from storage as well as from memory.
@@ -5446,9 +5452,10 @@ class AuthStateManager extends _$AuthStateManager {
       _logAuthenticationFailure('logout-clear-incomplete', error);
     }
 
+    inUseOnItsServer = await _accountInUseIsOnServer(storage, serverId);
     final newerOwns = _newerCommittedSessionOwnsAuthData(
       attemptRevision,
-      remotelyRevokedToken: ended,
+      remotelyRevokedToken: holdsEnded(_current.token) ? ended : null,
     );
     if (!ref.mounted) {
       // Nothing left to publish to.
@@ -5477,9 +5484,8 @@ class AuthStateManager extends _$AuthStateManager {
       _publishTokenlessLogout(durableAuthDataCleared: true);
     } else if ((cleared.inUse &&
             identical(ref.read(apiServiceProvider), logoutApi)) ||
-        (ended != null &&
-            (_current.token == ended ||
-                ref.read(apiAuthTokenMirrorProvider) == ended))) {
+        holdsEnded(_current.token) ||
+        holdsEnded(ref.read(apiAuthTokenMirrorProvider))) {
       // A newer attempt that has not committed (one that failed, a switch
       // back to this account, a client rebuilt for another route) keeps its
       // state; memory still carries the session just cleared, in the client
