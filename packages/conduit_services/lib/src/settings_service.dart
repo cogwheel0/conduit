@@ -68,13 +68,13 @@ final class SettingsService {
     // Through the sidebar's own providers, so a phone sidebar on screen
     // follows at once.
     if (patch.drawerShowPinned case final show?) {
-      _container.read(showPinnedProvider.notifier).set(show);
+      await _container.read(showPinnedProvider.notifier).set(show);
     }
     if (patch.drawerShowFolders case final show?) {
-      _container.read(showFoldersProvider.notifier).set(show);
+      await _container.read(showFoldersProvider.notifier).set(show);
     }
     if (patch.drawerShowRecent case final show?) {
-      _container.read(showRecentProvider.notifier).set(show);
+      await _container.read(showRecentProvider.notifier).set(show);
     }
     return read();
   }

@@ -17,7 +17,7 @@ import 'package:conduit_core/features/direct_connections/providers/apple_pcc_pro
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
     show DirectModelId;
 import 'package:conduit_core/features/navigation/providers/drawer_section_notifiers.dart'
-    show showFoldersProvider, showPinnedProvider;
+    show showFoldersProvider, showPinnedProvider, showRecentProvider;
 import 'package:conduit_core/persistence/persistence_keys.dart'
     show PreferenceKeys;
 import 'package:conduit_core/persistence/preferences_store.dart'
@@ -257,6 +257,28 @@ void main() {
       ..has((p) => p.drawerShowFolders, 'folders').isFalse()
       ..has((p) => p.drawerShowRecent, 'recent').isTrue();
     check(app.read(showPinnedProvider)).isFalse();
+  });
+
+  test('a section change the store refuses is refused to the screen, and the '
+      'app keeps showing what is stored', () async {
+    await startApp();
+    final app = runtime.container;
+    final (host, _) = await startHost();
+    final phone = connect(host, 'phone');
+    await phone.handshake();
+
+    // A full sign-out refuses preference writes while it clears the app's
+    // data.
+    await PreferencesStore.blockWritesForAppDataClear();
+    addTearDown(PreferencesStore.resumeWritesAfterAppDataClear);
+
+    await check(
+      phone.ask(
+        ConduitMethods.settingsSetApp,
+        const AppPreferencesPatch(drawerShowRecent: false).toJson(),
+      ),
+    ).throws<json_rpc.RpcException>();
+    check(app.read(showRecentProvider)).isTrue();
   });
 
   test("a client that falls behind gets each chat's latest streaming state "

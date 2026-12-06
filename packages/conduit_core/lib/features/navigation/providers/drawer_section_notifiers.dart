@@ -67,12 +67,16 @@ class ShowPinnedNotifier extends Notifier<bool> {
   }
 
   /// Toggles the visibility state and persists it.
-  void toggle() => set(!state);
+  void toggle() {
+    state = !state;
+    PreferencesStore.put(PreferenceKeys.drawerShowPinned, state);
+  }
 
-  /// Sets the visibility state and persists it.
-  void set(bool value) {
-    state = value;
-    PreferencesStore.put(PreferenceKeys.drawerShowPinned, value);
+  /// Stores [value], then shows it. A store that refuses the write throws,
+  /// and the section stays as it was.
+  Future<void> set(bool value) async {
+    await PreferencesStore.put(PreferenceKeys.drawerShowPinned, value);
+    if (ref.mounted) state = value;
   }
 }
 
@@ -86,12 +90,16 @@ class ShowFoldersNotifier extends Notifier<bool> {
   }
 
   /// Toggles the visibility state and persists it.
-  void toggle() => set(!state);
+  void toggle() {
+    state = !state;
+    PreferencesStore.put(PreferenceKeys.drawerShowFolders, state);
+  }
 
-  /// Sets the visibility state and persists it.
-  void set(bool value) {
-    state = value;
-    PreferencesStore.put(PreferenceKeys.drawerShowFolders, value);
+  /// Stores [value], then shows it. A store that refuses the write throws,
+  /// and the section stays as it was.
+  Future<void> set(bool value) async {
+    await PreferencesStore.put(PreferenceKeys.drawerShowFolders, value);
+    if (ref.mounted) state = value;
   }
 }
 
@@ -105,12 +113,16 @@ class ShowRecentNotifier extends Notifier<bool> {
   }
 
   /// Toggles the visibility state and persists it.
-  void toggle() => set(!state);
+  void toggle() {
+    state = !state;
+    PreferencesStore.put(PreferenceKeys.drawerShowRecent, state);
+  }
 
-  /// Sets the visibility state and persists it.
-  void set(bool value) {
-    state = value;
-    PreferencesStore.put(PreferenceKeys.drawerShowRecent, value);
+  /// Stores [value], then shows it. A store that refuses the write throws,
+  /// and the section stays as it was.
+  Future<void> set(bool value) async {
+    await PreferencesStore.put(PreferenceKeys.drawerShowRecent, value);
+    if (ref.mounted) state = value;
   }
 }
 
