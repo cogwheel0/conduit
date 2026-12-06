@@ -1542,10 +1542,12 @@ void main() {
       String? token,
       String? serverId,
       bool newer = false,
+      Future<bool>? webViewPurge,
     }) => storage.signOutSession(
       accountId: accountId,
       serverId: serverId,
       token: token,
+      webViewPurge: webViewPurge,
       newerSessionCommitted: () => newer,
       markIncomplete: () async {
         marker.add('set');
@@ -1590,6 +1592,19 @@ void main() {
       check(await storedBrowserSession('a')).isNull();
       await checkBKept();
       check(marker).deepEquals(['set', 'retired']);
+    });
+
+    test('its browser session unreadable: it is deleted all the same',
+        () async {
+      await twoAccounts();
+      secure.unreadableKey = 'browser_sign_in_session_v1:a';
+
+      final result = await signOut(accountId: 'a', token: 'token-a');
+
+      secure.unreadableKey = null;
+      check(result.error).isNull();
+      check(await storedBrowserSession('a')).isNull();
+      await checkBKept();
     });
 
     test('found in its vault after a switch: it goes from there, and the '
@@ -1719,6 +1734,38 @@ void main() {
       check(await storage.getAuthTokenStrict()).equals('token-b');
     });
 
+    test('found nowhere, another account\'s sign-in newer: it is still looked '
+        'for by the account, in its vault, and its token given back to end',
+        () async {
+      await twoAccounts();
+      // A switch took A's session off the client into its vault, and B's
+      // sign-in committed after the sign-out began.
+      await storage.switchActiveServer(fromServerId: 'a', toServerId: 'b');
+
+      final result = await signOut(accountId: 'a', token: null, newer: true);
+
+      check(result.error).isNull();
+      check(result.token).equals('token-a');
+      check(await vaultedToken('a')).isNull();
+      check(await vaultedCredentials('a')).isNull();
+      check(await storedBrowserSession('a')).isNull();
+      check(await storage.getAuthTokenStrict()).equals('token-b');
+      check((await storage.getSavedCredentialsStrict())?['password'])
+          .equals('pw-b');
+      check(await storedBrowserSession('b')).isNotNull();
+      check(marker).isEmpty();
+    });
+
+    test('nothing in use, its purge failing: the sign-out does not finish, and '
+        'the marker stays', () async {
+      await twoAccounts();
+
+      final result = await signOut(webViewPurge: Future.value(false));
+
+      check(result.error).isNotNull();
+      check(marker).deepEquals(['set']);
+    });
+
     test('the saved servers unreadable, looked for by id: whose the live '
         'slots are cannot be told, so they go as a sign-out of the account '
         'in use deletes them, and it stops there with the marker kept', () async {
@@ -1804,8 +1851,10 @@ void main() {
       await checkBKept();
     });
 
-    test('a newer sign-in given the same token keeps the live session', () async {
+    test('a newer sign-in given the same token keeps the live session: a '
+        'copy of it in that account\'s vault goes as a stale copy only', () async {
       await twoAccounts();
+      await secure.write(key: 'auth_token_server_v1:a', value: 'token-a');
 
       final result = await signOut(
         accountId: 'a',
@@ -1815,13 +1864,26 @@ void main() {
 
       check(result.inUse).isFalse();
       check(await storage.getAuthTokenStrict()).equals('token-a');
-      check(await storage.getSavedCredentialsStrict()).isNotNull();
+      check((await storage.getSavedCredentialsStrict())?['password'])
+          .equals('pw-a');
+      check(await storedBrowserSession('a')).isNotNull();
+      check(await vaultedToken('a')).isNull();
+      await checkBKept();
+      check(marker).isEmpty();
     });
 
     test('one delete failing: every saved sign-in is cleared in the same '
         'hold, and the marker kept', () async {
       await twoAccounts();
       await storage.switchActiveServer(fromServerId: 'a', toServerId: 'b');
+      // Another account's sign-in, vaulted after A's: the sweep reaches it.
+      await secure.write(key: 'auth_token_server_v1:c', value: 'token-c');
+      await secure.write(
+        key: 'user_credentials_server_v1:c',
+        value: '{"serverId":"c","username":"user-c","password":"pw-c"}',
+      );
+      check((await storage.getSavedCredentialsStrict())?['password'])
+          .equals('pw-b');
       secure.refusedDeleteKey = 'auth_token_server_v1:a';
 
       final result = await signOut(accountId: 'a', token: 'token-a');
@@ -1829,9 +1891,12 @@ void main() {
       check(result.error).isNotNull();
       check(marker).deepEquals(['set']);
       check(await storage.getAuthTokenStrict()).isNull();
+      check(await storage.getSavedCredentialsStrict()).isNull();
       check(await vaultedToken('b')).isNull();
       check(await vaultedCredentials('b')).isNull();
       check(await storedBrowserSession('b')).isNull();
+      check(await vaultedToken('c')).isNull();
+      check(await vaultedCredentials('c')).isNull();
     });
 
     test('merged away, then parked: found by the server captured when the '
