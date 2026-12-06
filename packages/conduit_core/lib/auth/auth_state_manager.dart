@@ -5351,6 +5351,13 @@ class AuthStateManager extends _$AuthStateManager {
     } catch (error) {
       _logAuthenticationFailure('browser-renewal-hold-failed', error);
     }
+    // As a sign-out always has: a sign-in begun meanwhile is given a moment
+    // to commit (bounded), so the hold below yields to it instead of clearing
+    // what it has staged.
+    await _waitForNewerAuthAttemptToSettle(
+      attemptRevision,
+      remotelyRevokedToken: token,
+    );
     SignOutSessionResult cleared;
     var yielded = false;
     try {

@@ -5454,6 +5454,11 @@ class OptimizedStorageService {
             );
           }
           if (!await twice(retireMarker)) {
+            // A failed clear may already have dropped the marker from the
+            // preferences held in memory: set it again before the wipe, so
+            // what the wipe cannot delete is still recovered at the next
+            // start.
+            await twice(markIncomplete);
             return failSafe(
               StateError('The incomplete sign-out marker was not cleared.'),
               ended: ended,

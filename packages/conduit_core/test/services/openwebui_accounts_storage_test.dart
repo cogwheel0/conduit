@@ -1825,6 +1825,31 @@ void main() {
       check(result.token).equals('token-a');
     });
 
+    test('the marker not cleared, then a delete failing in the wipe: the marker '
+        'is set again, so the next start still recovers', () async {
+      await twoAccounts();
+      secure.refusedDeleteKey = 'auth_token_server_v1:b';
+      final steps = <String>[];
+
+      final result = await storage.signOutSession(
+        accountId: 'a',
+        token: 'token-a',
+        newerSessionCommitted: () => false,
+        markIncomplete: () async {
+          steps.add('set');
+          return true;
+        },
+        retireMarker: () async {
+          steps.add('retire failed');
+          return false;
+        },
+      );
+
+      check(result.error).isNotNull();
+      check(await vaultedToken('b')).equals('token-b');
+      check(steps.last).equals('set');
+    });
+
     test('nothing in use, its purge failing: the sign-out does not finish, and '
         'the marker stays', () async {
       await twoAccounts();
