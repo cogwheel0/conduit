@@ -748,10 +748,17 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       if (!mounted || _isDeactivated) return;
       final text = ref.read(prefilledInputTextProvider);
       if (text != null && text.isNotEmpty) {
-        _controller.text = text;
-        _controller.selection = TextSelection.collapsed(offset: text.length);
+        final target = ref.read(composerDraftContextProvider);
+        final matchesTarget = _prefillTargetMatcher(target);
         // Clear after applying so it doesn't re-apply on rebuilds
         ref.read(prefilledInputTextProvider.notifier).clear();
+        unawaited(
+          _draftBinding?.applyPrefill(
+            target,
+            text,
+            matchesTarget: matchesTarget,
+          ),
+        );
       }
     });
 
@@ -3697,6 +3704,34 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     await _hideNativeKeyboardAttachmentPanel();
   }
 
+  bool Function(ComposerDraftContext current) _prefillTargetMatcher(
+    ComposerDraftContext target,
+  ) {
+    final targetFolderId = ref.read(pendingFolderIdProvider);
+    final targetServerId = ref.read(activeServerProvider).value?.id;
+    final targetUserId = ref.read(currentUserProvider2)?.id;
+    final targetAuthSession = ref.read(openWebUiAuthSessionEpochProvider);
+    final folderSuffix = ':${targetFolderId ?? ''}';
+    bool isNewScope(String scope) =>
+        scope == 'new$folderSuffix' ||
+        (scope.startsWith('new:hermes:') && scope.endsWith(folderSuffix));
+    return (current) {
+      if (current.temporary != target.temporary) return false;
+      if (composerDraftKey(current) == composerDraftKey(target)) return true;
+      if (!mounted || _isDeactivated) return false;
+      if (target.chatId.isNotEmpty || current.chatId.isNotEmpty) return false;
+      if (target.owner.backend == current.owner.backend) return false;
+      if (!isNewScope(target.scope) || !isNewScope(current.scope)) return false;
+      return ref.read(pendingFolderIdProvider) == targetFolderId &&
+          ref.read(activeServerProvider).value?.id == targetServerId &&
+          ref.read(currentUserProvider2)?.id == targetUserId &&
+          identical(
+            ref.read(openWebUiAuthSessionEpochProvider),
+            targetAuthSession,
+          );
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen<bool>(composerAutofocusEnabledProvider, (previous, next) {
@@ -3716,15 +3751,21 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     ref.listen<String?>(prefilledInputTextProvider, (previous, next) {
       final incoming = next?.trim();
       if (incoming == null || incoming.isEmpty) return;
+      final target = ref.read(composerDraftContextProvider);
+      final matchesTarget = _prefillTargetMatcher(target);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || _isDeactivated) return;
-        _controller.text = incoming;
-        _controller.selection = TextSelection.collapsed(
-          offset: incoming.length,
-        );
+        if (ref.read(prefilledInputTextProvider) != next) return;
         try {
           ref.read(prefilledInputTextProvider.notifier).clear();
         } catch (_) {}
+        unawaited(
+          _draftBinding?.applyPrefill(
+            target,
+            incoming,
+            matchesTarget: matchesTarget,
+          ),
+        );
       });
     });
     ref.listen<ComposerTextInsertion?>(composerTextInsertionProvider, (

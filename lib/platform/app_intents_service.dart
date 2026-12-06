@@ -1048,12 +1048,12 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
         ? await waitForChatEntryReady(ref)
         : ref.read(chatEntryReadyProvider);
     if (!ref.mounted) throw StateError('App not ready');
-    if (prompt != null && prompt.isNotEmpty) {
-      ref.read(prefilledInputTextProvider.notifier).set(prompt);
-    }
-
     if (chatReady && resetChat) {
       startNewChat(ref);
+    }
+
+    if (prompt != null && prompt.isNotEmpty) {
+      ref.read(prefilledInputTextProvider.notifier).set(prompt);
     }
 
     if (focusComposer) {

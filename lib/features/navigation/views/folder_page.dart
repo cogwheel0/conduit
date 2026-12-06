@@ -1814,7 +1814,6 @@ class _FolderPageState extends ConsumerState<FolderPage> {
                         context: context,
                         ref: ref,
                         conversation: conversation,
-                        foldersEnabled: true,
                         folders: folders,
                       ),
                 previewBuilder: buildConversationTileContextPreview,

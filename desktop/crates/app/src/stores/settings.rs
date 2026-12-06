@@ -101,6 +101,9 @@ fn app_preferences_of(
         ui_font_size: Some(a.effective_text_size().round() as i64),
         locale_code: locale.map(|l| l.replace('_', "-")),
         clear_locale_code: locale.is_none(),
+        drawer_show_pinned: None,
+        drawer_show_folders: None,
+        drawer_show_recent: None,
     }
 }
 
@@ -700,6 +703,7 @@ mod tests {
             theme_palette_id: "catppuccin".into(),
             ui_font_size: 16,
             locale_code: Some("zh-Hant".into()),
+            ..Default::default()
         };
         settings.update(cx, |s, cx| s.adopt_app_preferences(&stored, cx));
         settings.read_with(cx, |s, _| {

@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/mappers/conversation_assembler.dart'
+    show folderFromRow;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/navigation/providers/drawer_section_notifiers.dart';
@@ -16,6 +19,7 @@ import 'package:conduit_core/sync/primary_sync_provider.dart';
 import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -34,6 +38,12 @@ final class _ServerApi extends ApiService {
   final FakeOpenWebUiServer server;
   final calls = <String>[];
 
+  /// Completes when a rename or move has been sent.
+  Completer<void> sent = Completer<void>();
+
+  /// While set, a rename or move waits for it before the server answers.
+  Completer<void>? hold;
+
   @override
   Future<Map<String, dynamic>?> updateFolder(
     String id, {
@@ -42,6 +52,8 @@ final class _ServerApi extends ApiService {
     Map<String, dynamic>? meta,
   }) async {
     calls.add('rename $id');
+    sent.complete();
+    await hold?.future;
     server.updateFolder(id, name: name, data: data, meta: meta);
     return null;
   }
@@ -49,6 +61,8 @@ final class _ServerApi extends ApiService {
   @override
   Future<void> updateFolderParent(String id, String? parentId) async {
     calls.add('move $id');
+    sent.complete();
+    await hold?.future;
     server.updateFolderParent(id, parentId);
   }
 
@@ -57,6 +71,16 @@ final class _ServerApi extends ApiService {
     calls.add('delete $id, contents $deleteContents');
     return server.deleteFolder(id, deleteContents: deleteContents);
   }
+}
+
+/// The folder list as it was first read, not following the database.
+final class _FirstListed extends Folders {
+  _FirstListed(this.listed);
+
+  final List<Folder> listed;
+
+  @override
+  Future<List<Folder>> build() async => listed;
 }
 
 final class _Sync implements PrimarySync {
@@ -125,6 +149,7 @@ void main() {
     required List<Map<String, dynamic>> folders,
     List<Conversation> chats = const <Conversation>[],
     bool available = true,
+    bool listFollowsDatabase = true,
   }) async {
     db = AppDatabase(NativeDatabase.memory());
     server = FakeOpenWebUiServer();
@@ -140,6 +165,13 @@ void main() {
         updatedAt: 1,
         folderId: chat.folderId,
       );
+      await db.chatsDao.upsertEnvelopeStub(
+        id: chat.id,
+        title: chat.title,
+        createdAt: 1,
+        updatedAt: 1,
+        folderId: Value(chat.folderId),
+      );
     }
     await db.foldersDao.replaceServerFolders([
       ...folders,
@@ -148,6 +180,11 @@ void main() {
     container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWith((ref) => db),
+        if (!listFollowsDatabase)
+          foldersProvider.overrideWith(
+            () =>
+                _FirstListed([for (final raw in folders) Folder.fromJson(raw)]),
+          ),
         apiServiceProvider.overrideWithValue(api),
         isAuthenticatedProvider2.overrideWithValue(true),
         foldersAvailableProvider.overrideWithValue(available),
@@ -308,9 +345,11 @@ void main() {
 
     final local = await container.read(foldersProvider.future);
     check(local.map((f) => f.id)).unorderedEquals(['home', 'team']);
-    final chats = await container.read(conversationsProvider.future);
-    check({for (final c in chats) c.id: c.folderId})
-        .deepEquals({'a': null, 'b': null, 'c': 'home'});
+    final localFolderOf = {
+      for (final id in ['a', 'b', 'c'])
+        id: (await db.chatsDao.getChat(id))!.folderId,
+    };
+    check(localFolderOf).deepEquals({'a': null, 'b': null, 'c': 'home'});
   });
 
   test(
@@ -339,6 +378,40 @@ void main() {
           .not((m) => m.containsKey('gone'));
     },
   );
+
+  // The list can lag the database, whose watch emits later: what the
+  // server confirmed is written over the row as it is stored by then.
+  for (final (action, act) in <(String, Future<bool> Function(Folders))>[
+    ('rename', (folders) => folders.renameFolder('work', 'Field work')),
+    ('move', (folders) => folders.moveFolder('work', 'home')),
+  ]) {
+    test(
+      'a $action keeps a project edit stored while its request was out',
+      () async {
+        final folders = await start(
+          folders: [
+            _folder('work', name: 'Work'),
+            _folder('home', name: 'Home'),
+          ],
+          listFollowsDatabase: false,
+        );
+        final hold = api.hold = Completer<void>();
+        final acting = act(folders);
+        await api.sent.future;
+        await db.foldersDao.patchFolderDataWithOutbox(
+          id: 'work',
+          dataPatch: const {'system_prompt': 'Answer briefly.'},
+        );
+        hold.complete();
+        await acting;
+
+        final row = (await db.foldersDao.getFolder('work'))!;
+        check(folderFromRow(row).data?['system_prompt'])
+            .equals('Answer briefly.');
+        check(row.dirty).isTrue();
+      },
+    );
+  }
 
   test('a subtree survives a parent cycle', () {
     const folders = <Folder>[

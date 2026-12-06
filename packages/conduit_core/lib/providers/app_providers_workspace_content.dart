@@ -392,9 +392,10 @@ class Folders extends _$Folders {
       except: id,
     );
     await api.updateFolder(id, name: trimmed);
-    updateFolderFromRemote(
+    await _storeConfirmed(
       id,
-      (current) => current.copyWith(name: trimmed, updatedAt: DateTime.now()),
+      (current) => current.copyWith(name: trimmed),
+      name: Value(trimmed),
     );
     refreshConversationsCache(ref, includeFolders: true);
     return true;
@@ -431,44 +432,54 @@ class Folders extends _$Folders {
     }
     _refuseTakenName(folders, name: folder.name, parentId: target, except: id);
     await api.updateFolderParent(id, target);
-    updateFolderFromRemote(
+    await _storeConfirmed(
       id,
-      (current) =>
-          current.copyWith(parentId: target, updatedAt: DateTime.now()),
+      (current) => current.copyWith(parentId: target),
+      parentId: Value(target),
     );
     refreshConversationsCache(ref, includeFolders: true);
     return true;
   }
 
-  /// Deletes a folder the account owns, and its subfolders with it.
+  /// A rename or move the server took: shown at once, and stored over the
+  /// row as it is when the answer arrives, under the folder's lock. The list
+  /// here can lag the database, and writing its copy back would drop what
+  /// was stored meanwhile (an unsent project edit's dirty mark). Another
+  /// account's store, in charge by then, has no row of this id.
+  Future<void> _storeConfirmed(
+    String id,
+    Folder Function(Folder folder) shown, {
+    Value<String> name = const Value.absent(),
+    Value<String?> parentId = const Value.absent(),
+  }) async {
+    final current = state.asData?.value;
+    final update = current == null
+        ? null
+        : _transformItemById(current, id, shown, idOf: (f) => f.id);
+    if (update != null) _replaceState(update.items);
+    final db = ref.read(appDatabaseProvider);
+    if (db == null) return;
+    await ref
+        .read(folderLocksProvider)
+        .runExclusive(
+          id,
+          () => db.foldersDao.recordServerNameOrParent(
+            id,
+            name: name,
+            parentId: parentId,
+          ),
+        );
+  }
+
+  /// Deletes a folder the account owns, and its subfolders with it, keeping
+  /// their chats and notes ([deleteFolderKeepingContents]).
   ///
-  /// Their chats and notes are kept, out of any folder
-  /// (`delete_contents=false`), as the sync engine's own folder delete keeps
-  /// them: Open WebUI's default would delete them all. The server moves them
-  /// without touching their `updated_at`, so no pull would notice; the loaded
-  /// chats are moved here too.
+  /// Throws [FolderActionException] before sending anything when it cannot be
+  /// done.
   Future<void> deleteFolder(String id) async {
-    final api = _requireFoldersAvailable();
-    final folders = await future;
-    _ownFolder(folders, id);
-    final subtree = folderSubtree(folders, id);
-    final conversations = await ref.read(conversationsProvider.future);
-    final kept = <String>[
-      for (final chat in conversations)
-        if (subtree.contains(chat.folderId)) chat.id,
-    ];
-    await api.deleteFolderRaw(id, deleteContents: false);
-    for (final folderId in subtree) {
-      removeFolderFromRemote(folderId);
-    }
-    final chats = ref.read(conversationsProvider.notifier);
-    for (final chatId in kept) {
-      chats.updateConversationFromRemote(
-        chatId,
-        (chat) => chat.copyWith(folderId: null),
-      );
-    }
-    refreshConversationsCache(ref, includeFolders: true);
+    _requireFoldersAvailable();
+    _ownFolder(await future, id);
+    await deleteFolderKeepingContents(id);
   }
 
   /// The signed-in Open WebUI account's API, when its folders can be edited.
@@ -541,6 +552,84 @@ class Folders extends _$Folders {
 
   /// Applies a server-confirmed folder deletion.
   void removeFolderFromRemote(String id) => removeFolder(id);
+
+  /// Deletes folder [id] and its subfolders on the server, keeping the chats
+  /// and notes in them (`delete_contents=false`; Open WebUI's default would
+  /// delete them all), then here: the folders leave this device, and every
+  /// chat in them leaves the folder, loaded or not, open or not.
+  ///
+  /// Open WebUI moves those chats without touching their `updated_at`, so
+  /// no pull rewrites them, and a chat still naming the folder would be
+  /// moved back into it by its next push.
+  Future<void> deleteFolderKeepingContents(String id) async {
+    final api = ref.read(apiServiceProvider);
+    if (api == null) throw StateError('No API service');
+    // Worked out before the request: a pull that lands while it is out
+    // already drops the subfolders from the list.
+    final subtree = folderSubtree(state.asData?.value ?? const <Folder>[], id);
+    // The store the folder is in: another account in charge by the time the
+    // server has answered has its own, which is not this folder's.
+    final db = ref.read(appDatabaseProvider);
+    bool sameAccount() =>
+        ref.mounted && identical(ref.read(appDatabaseProvider), db);
+    await api.deleteFolderRaw(id, deleteContents: false);
+    if (!sameAccount()) return;
+    await _removeFolderTree(subtree, sameAccount);
+    if (!sameAccount()) return;
+    refreshConversationsCache(ref, includeFolders: true);
+  }
+
+  Future<void> _removeFolderTree(
+    Set<String> subtree,
+    bool Function() sameAccount,
+  ) async {
+    final folders = state.asData?.value ?? const <Folder>[];
+    final kept = folders.where((f) => !subtree.contains(f.id)).toList();
+    if (kept.length != folders.length) _replaceState(kept);
+    // An open chat writes its own copy back to the list and the database
+    // with each message action, so each copy leaves the folder too: the
+    // app's, and each chat scope's. Only this account's chats: an
+    // on-device or LibreChat chat may share the id.
+    final reads = <T Function<T>(ProviderListenable<T>)>[
+      ref.read,
+      for (final scope in ref.read(chatSessionRegistryProvider).scopes)
+        if (!scope.isDisposed) scope.container.read,
+    ];
+    for (final read in reads) {
+      final open = read(activeConversationProvider);
+      if (open == null ||
+          !subtree.contains(open.folderId) ||
+          !conversationUsesOpenWebUiStorage(open)) {
+        continue;
+      }
+      read(activeConversationProvider.notifier).set(
+        inheritNativeHermesConversationProvenance(
+          open,
+          open.copyWith(folderId: null),
+        ),
+      );
+    }
+    final db = ref.read(appDatabaseProvider);
+    if (db == null) return;
+    final locks = ref.read(chatLocksProvider);
+    for (final folderId in subtree) {
+      if (!sameAccount()) return;
+      await db.foldersDao.hardDelete(folderId);
+      for (final chat in await db.chatsDao.getChatsInFolder(folderId)) {
+        await locks.runExclusive(chat.id, () async {
+          if (!sameAccount()) return;
+          // Read again under the lock: the chat may have been moved to a
+          // folder that stays while this waited for it.
+          final row = await db.chatsDao.getChat(chat.id);
+          if (row == null || !subtree.contains(row.folderId)) return;
+          await db.chatsDao.updateEnvelope(
+            chat.id,
+            folderId: const Value<String?>(null),
+          );
+        });
+      }
+    }
+  }
 
   void _persistFolder(Folder folder) {
     final db = ref.read(appDatabaseProvider);

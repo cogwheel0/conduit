@@ -497,11 +497,11 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
   /// The user opened or closed a folder: shown at once, and kept on the
   /// server for the next launch and other clients.
   void _toggleFolderExpanded(String folderId, bool isExpanded) {
+    _setFolderExpanded(folderId, isExpanded);
     unawaited(
       ref
           .read(foldersProvider.notifier)
-          .setFolderExpanded(folderId, isExpanded)
-          .catchError((Object _) {}),
+          .saveFolderExpanded(folderId, isExpanded),
     );
   }
 
@@ -1421,15 +1421,25 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     }
 
     try {
-      await ref
-          .read(foldersProvider.notifier)
-          .moveFolder(folder.id, nextParentId);
+      final api = ref.read(apiServiceProvider);
+      if (api == null) throw Exception('No API service');
+      await api.updateFolderParent(folder.id, nextParentId);
       if (!mounted) return;
 
       ConduitHaptics.selectionClick();
+      ref
+          .read(foldersProvider.notifier)
+          .updateFolderFromRemote(
+            folder.id,
+            (current) => current.copyWith(
+              parentId: nextParentId,
+              updatedAt: DateTime.now(),
+            ),
+          );
       if (nextParentId != null) {
         _setFolderExpanded(nextParentId, true);
       }
+      refreshConversationsCache(ref, includeFolders: true);
     } catch (e, stackTrace) {
       if (!mounted) return;
       DebugLogger.error(
@@ -1570,8 +1580,18 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     if (newName.isEmpty || newName == folder.name) return;
 
     try {
-      await ref.read(foldersProvider.notifier).renameFolder(folder.id, newName);
+      final api = ref.read(apiServiceProvider);
+      if (api == null) throw Exception('No API service');
+      await api.updateFolder(folder.id, name: newName);
       ConduitHaptics.selectionClick();
+      ref
+          .read(foldersProvider.notifier)
+          .updateFolderFromRemote(
+            folder.id,
+            (current) =>
+                current.copyWith(name: newName, updatedAt: DateTime.now()),
+          );
+      refreshConversationsCache(ref, includeFolders: true);
     } catch (e, stackTrace) {
       if (!mounted) return;
       DebugLogger.error(
@@ -1601,7 +1621,9 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
 
     final deleteFolderError = l10n.failedToDeleteFolder;
     try {
-      await ref.read(foldersProvider.notifier).deleteFolder(folder.id);
+      await ref
+          .read(foldersProvider.notifier)
+          .deleteFolderKeepingContents(folder.id);
       // Back no longer returns to the deleted folder.
       NavigationService.forgetPath('/folder/${folder.id}');
       ConduitHaptics.mediumImpact();
@@ -1688,7 +1710,6 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
               context: context,
               ref: ref,
               conversation: conversation,
-              foldersEnabled: foldersEnabled,
               folders: folders,
               // Search results are a server snapshot that would keep showing
               // the chat read, and leaving the open chat marks it read again.

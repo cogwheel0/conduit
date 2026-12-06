@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit_core/features/navigation/providers/drawer_section_notifiers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart'
     show StoredThemeMode;
@@ -29,6 +30,9 @@ final class SettingsService {
     uiFontSize: (PreferencesStore.getInt(_uiFontSizeKey) ?? kDefaultUiFontSize)
         .clamp(kMinUiFontSize, kMaxUiFontSize),
     localeCode: _storage.getLocaleCode(),
+    drawerShowPinned: _container.read(showPinnedProvider),
+    drawerShowFolders: _container.read(showFoldersProvider),
+    drawerShowRecent: _container.read(showRecentProvider),
   );
 
   /// The stored palette id, or the protocol's default when there is none.
@@ -60,6 +64,17 @@ final class SettingsService {
       await _storage.setLocaleCode(null);
     } else if (patch.localeCode case final locale?) {
       await _storage.setLocaleCode(locale);
+    }
+    // Through the sidebar's own providers, so a phone sidebar on screen
+    // follows at once.
+    if (patch.drawerShowPinned case final show?) {
+      await _container.read(showPinnedProvider.notifier).set(show);
+    }
+    if (patch.drawerShowFolders case final show?) {
+      await _container.read(showFoldersProvider.notifier).set(show);
+    }
+    if (patch.drawerShowRecent case final show?) {
+      await _container.read(showRecentProvider.notifier).set(show);
     }
     return read();
   }

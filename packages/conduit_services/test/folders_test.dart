@@ -358,8 +358,9 @@ void main() {
   });
 
   group('folders.delete', () {
-    test('deletes the folder and its subfolders and keeps their chats, '
-        'out of any folder', () async {
+    // The chats leaving the folder are the core's, in its database
+    // (folder_actions_test.dart); this container has none.
+    test('deletes the folder and its subfolders', () async {
       start(
         folders: const <Folder>[
           Folder(id: 'work', name: 'Work'),
@@ -379,8 +380,6 @@ void main() {
       // chats.
       expect(api.calls, ['delete work, contents false']);
       expect(list.folders.map((f) => f.id), ['home']);
-      final folderOf = {for (final c in list.chats) c.id: c.folderId};
-      expect(folderOf, {'a': null, 'b': null, 'c': 'home', 'd': null});
     });
 
     test('is refused for another user\'s folder', () {
