@@ -675,7 +675,14 @@ impl AdminWindow {
             let parent_choices = self.parent_choices(None, &l);
             let parent = draft.parent.clone().unwrap_or_default();
             let share = draft.share.unwrap_or(AdminGroupShare::Members);
-            let filled = !forms::text(&self.new_group_name, cx).is_empty();
+            // Create is offered exactly when it would be sent.
+            let filled = self
+                .groups
+                .create_of(
+                    &forms::text(&self.new_group_name, cx),
+                    &forms::text(&self.new_group_description, cx),
+                )
+                .is_some();
             let cancel = view.clone();
             return div()
                 .flex()
@@ -742,7 +749,7 @@ impl AdminWindow {
                         .into_any_element(),
                     Button::new("admin-new-group-create", l.create())
                         .primary()
-                        .disabled(busy || !filled)
+                        .disabled(!filled)
                         .on_click(Rc::new(move |_, window, cx| {
                             let _ = view.update(cx, |v, cx| v.create_group(window, cx));
                         }))
@@ -765,6 +772,7 @@ impl AdminWindow {
                 .into_any_element();
         };
         let notice = shown.notice.map(|n| notice_text(n, &l));
+        let also = shown.also.map(|n| notice_text(n, &l));
         let Some(group) = self.groups.group().cloned() else {
             let failed = shown
                 .detail
@@ -837,6 +845,7 @@ impl AdminWindow {
             .child(tab)
             .child(body)
             .when_some(notice, |d, n| d.child(note("admin-group-notice", n, &t)))
+            .when_some(also, |d, n| d.child(note("admin-group-notice-also", n, &t)))
             // A refresh that failed: the group as last read, and why it
             // couldn't be read again.
             .when(shown.refresh_failed, |d| {
@@ -888,6 +897,17 @@ impl AdminWindow {
                 &forms::raw(&self.group_name, cx),
                 &forms::raw(&self.group_description, cx),
             )
+        });
+        // Save is offered exactly when it would be sent.
+        let saves = draft.as_ref().is_some_and(|d| {
+            self.groups
+                .edit_of(
+                    &forms::raw(&self.group_name, cx),
+                    &forms::raw(&self.group_description, cx),
+                    d.parent_now.clone(),
+                    d.share_now,
+                )
+                .is_some()
         });
         let view = cx.entity().downgrade();
         let revert = view.clone();
@@ -958,7 +978,7 @@ impl AdminWindow {
                     .into_any_element(),
                 Button::new("admin-group-save", l.save())
                     .primary()
-                    .disabled(busy || !changed || !self.groups.can(GroupAction::Edit))
+                    .disabled(!saves)
                     .on_click(Rc::new(move |_, window, cx| {
                         let _ = view.update(cx, |v, cx| v.save_general(window, cx));
                     }))
@@ -969,7 +989,7 @@ impl AdminWindow {
                     "admin-delete-group",
                     l.desktop_admin_delete_group_ellipsis(),
                 )
-                .disabled(!self.groups.can(GroupAction::Delete))
+                .disabled(self.groups.ask_delete().is_none())
                 .on_click(Rc::new(move |_, window, cx| {
                     let _ = delete.update(cx, |v, cx| v.ask_delete_group(window, cx));
                 })),
@@ -1110,7 +1130,7 @@ impl AdminWindow {
                         .into_any_element(),
                     Button::new("admin-pick-add", l.desktop_admin_add_members())
                         .primary()
-                        .disabled(busy || chosen == 0)
+                        .disabled(self.groups.add_of().is_none())
                         .on_click(Rc::new(move |_, window, cx| {
                             let _ = view.update(cx, |v, cx| v.add_members(window, cx));
                         }))
@@ -1294,7 +1314,7 @@ impl AdminWindow {
             .when(membership == AdminGroupMembership::Direct, |d| {
                 d.child(forms::form_buttons(vec![
                     Button::new("admin-member-remove", l.desktop_admin_remove_member())
-                        .disabled(busy || !self.groups.can(GroupAction::RemoveMembers))
+                        .disabled(self.groups.remove_of().is_none())
                         .on_click(Rc::new(move |_, window, cx| {
                             let _ = remove.update(cx, |v, cx| v.remove_member(window, cx));
                         }))

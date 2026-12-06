@@ -236,6 +236,9 @@ pub struct ShownGroup {
     /// the group stays shown as last read (a refresh that fails doesn't
     /// un-read it), with no change offered until it is read again.
     pub refresh_failed: bool,
+    /// What an add's member check found, said beside a notice that the
+    /// group couldn't be read again (one notice must not hide the other).
+    pub also: Option<GroupNotice>,
 }
 
 // No Debug: groups and members name people.
@@ -442,6 +445,7 @@ impl GroupsState {
             detail: None,
             notice: None,
             refresh_failed: false,
+            also: None,
         });
         self.creating = None;
         self.deleted = None;
@@ -497,6 +501,7 @@ impl GroupsState {
             detail: Some(detail),
             notice,
             refresh_failed: false,
+            also: None,
         });
         true
     }
@@ -628,8 +633,10 @@ impl GroupsState {
 
     /// Save: only the fields that differ from what the form began with.
     /// The name can't be left blank.
-    pub fn edit_request(
-        &mut self,
+    /// Save, as it would be sent now; Save is offered exactly when this is
+    /// some (as each `*_of` below for its button).
+    pub fn edit_of(
+        &self,
         name: &str,
         description: &str,
         parent: Option<String>,
@@ -650,7 +657,6 @@ impl GroupsState {
         {
             return None;
         }
-        self.start(GroupAction::Edit, Some(draft.group_id.clone()));
         Some(AdminGroupEdit {
             account_id: self.account_id.clone(),
             group_id: draft.group_id,
@@ -661,6 +667,18 @@ impl GroupsState {
             parent_group_id: if moved { parent } else { None },
             share,
         })
+    }
+
+    pub fn edit_request(
+        &mut self,
+        name: &str,
+        description: &str,
+        parent: Option<String>,
+        share: Option<AdminGroupShare>,
+    ) -> Option<AdminGroupEdit> {
+        let edit = self.edit_of(name, description, parent, share)?;
+        self.start(GroupAction::Edit, Some(edit.group_id.clone()));
+        Some(edit)
     }
 
     pub fn cancel_general(&mut self) {
@@ -689,12 +707,17 @@ impl GroupsState {
     }
 
     pub fn create_request(&mut self, name: &str, description: &str) -> Option<AdminGroupNew> {
+        let new = self.create_of(name, description)?;
+        self.start(GroupAction::Create, None);
+        Some(new)
+    }
+
+    pub fn create_of(&self, name: &str, description: &str) -> Option<AdminGroupNew> {
         let draft = self.creating.clone()?;
         let name = name.trim();
         if name.is_empty() || !self.can(GroupAction::Create) {
             return None;
         }
-        self.start(GroupAction::Create, None);
         Some(AdminGroupNew {
             account_id: self.account_id.clone(),
             name: name.to_string(),
@@ -845,6 +868,12 @@ impl GroupsState {
     /// Add: everyone chosen, in one change, to the group the picker opened
     /// on.
     pub fn add_request(&mut self) -> Option<AdminGroupMemberChange> {
+        let change = self.add_of()?;
+        self.start(GroupAction::AddMembers, Some(change.group_id.clone()));
+        Some(change)
+    }
+
+    pub fn add_of(&self) -> Option<AdminGroupMemberChange> {
         let picker = self.picker.clone()?;
         if picker.chosen.is_empty()
             || self.selected.as_deref() != Some(picker.group_id.as_str())
@@ -852,7 +881,6 @@ impl GroupsState {
         {
             return None;
         }
-        self.start(GroupAction::AddMembers, Some(picker.group_id.clone()));
         Some(AdminGroupMemberChange {
             account_id: self.account_id.clone(),
             group_id: picker.group_id,
@@ -861,12 +889,17 @@ impl GroupsState {
     }
 
     pub fn remove_request(&mut self) -> Option<AdminGroupMemberChange> {
+        let change = self.remove_of()?;
+        self.start(GroupAction::RemoveMembers, Some(change.group_id.clone()));
+        Some(change)
+    }
+
+    pub fn remove_of(&self) -> Option<AdminGroupMemberChange> {
         let member = self.member.clone()?;
         let id = self.group()?.id.clone();
         if !self.can(GroupAction::RemoveMembers) {
             return None;
         }
-        self.start(GroupAction::RemoveMembers, Some(id.clone()));
         Some(AdminGroupMemberChange {
             account_id: self.account_id.clone(),
             group_id: id,
@@ -921,6 +954,7 @@ impl GroupsState {
                         detail: result.detail,
                         notice: None,
                         refresh_failed: false,
+                        also: None,
                     });
                 }
             } else if let Some(draft) = self.creating.as_mut() {
@@ -1026,6 +1060,14 @@ impl GroupsState {
         if kept && let Some(shown) = self.shown.as_mut() {
             shown.refresh_failed = true;
             shown.notice = notice;
+            shown.also = match () {
+                _ if !made => None,
+                _ if result.members_unchecked => Some(GroupNotice::MembersUnchecked),
+                _ if !result.dropped_user_ids.is_empty() => {
+                    Some(GroupNotice::Dropped(result.dropped_user_ids.len()))
+                }
+                _ => None,
+            };
             return true;
         }
         self.shown = Some(ShownGroup {
@@ -1033,6 +1075,7 @@ impl GroupsState {
             detail: result.detail,
             notice,
             refresh_failed: false,
+            also: None,
         });
         true
     }
@@ -1056,6 +1099,7 @@ impl GroupsState {
             detail: None,
             notice: Some(GroupNotice::Unverified),
             refresh_failed: false,
+            also: None,
         });
         let request = self.detail_request();
         self.unconfirmed = request.as_ref().map(|(g, _)| *g);
@@ -1842,9 +1886,10 @@ mod tests {
             bool,
             bool,
             Option<N>,
+            Option<N>,
         );
-        let rows: [Row; 16] = [
-            (Act::Edit, Made, None, Back::Read, false, false, None),
+        let rows: [Row; 18] = [
+            (Act::Edit, Made, None, Back::Read, false, false, None, None),
             (
                 Act::Edit,
                 Made,
@@ -1853,9 +1898,28 @@ mod tests {
                 true,
                 false,
                 Some(N::MadeUnread),
+                None,
             ),
-            (Act::Edit, Made, None, Back::NotFound, false, false, None),
-            (Act::Edit, Made, None, Back::NotAdmin, false, false, None),
+            (
+                Act::Edit,
+                Made,
+                None,
+                Back::NotFound,
+                false,
+                false,
+                None,
+                None,
+            ),
+            (
+                Act::Edit,
+                Made,
+                None,
+                Back::NotAdmin,
+                false,
+                false,
+                None,
+                None,
+            ),
             (
                 Act::Edit,
                 Unknown,
@@ -1864,6 +1928,7 @@ mod tests {
                 false,
                 false,
                 Some(N::OutcomeUnknown),
+                None,
             ),
             (
                 Act::Edit,
@@ -1873,6 +1938,7 @@ mod tests {
                 true,
                 false,
                 Some(N::UnverifiedBefore),
+                None,
             ),
             // Nothing sent: the group couldn't be read before saving.
             (
@@ -1883,6 +1949,7 @@ mod tests {
                 true,
                 true,
                 Some(N::NotSent),
+                None,
             ),
             (
                 Act::Edit,
@@ -1892,6 +1959,7 @@ mod tests {
                 false,
                 true,
                 Some(N::NotSent),
+                None,
             ),
             (
                 Act::Edit,
@@ -1901,6 +1969,7 @@ mod tests {
                 false,
                 false,
                 Some(N::ChangedElsewhere),
+                None,
             ),
             (
                 Act::Edit,
@@ -1910,6 +1979,7 @@ mod tests {
                 true,
                 true,
                 Some(N::ChangedElsewhereUnread),
+                None,
             ),
             (
                 Act::Edit,
@@ -1919,6 +1989,7 @@ mod tests {
                 true,
                 true,
                 Some(N::Refused),
+                None,
             ),
             (
                 Act::Add,
@@ -1928,6 +1999,7 @@ mod tests {
                 true,
                 false,
                 Some(N::MadeUnread),
+                None,
             ),
             (
                 Act::Add,
@@ -1937,6 +2009,7 @@ mod tests {
                 true,
                 true,
                 Some(N::Refused),
+                None,
             ),
             (
                 Act::Add,
@@ -1946,6 +2019,7 @@ mod tests {
                 true,
                 true,
                 Some(N::UnverifiedBefore),
+                None,
             ),
             (
                 Act::Remove,
@@ -1955,11 +2029,42 @@ mod tests {
                 true,
                 true,
                 Some(N::UnverifiedBefore),
+                None,
             ),
-            (Act::Remove, Made, None, Back::Read, false, false, None),
+            (
+                Act::Remove,
+                Made,
+                None,
+                Back::Read,
+                false,
+                false,
+                None,
+                None,
+            ),
+            // What the member check found is said beside the failed read.
+            (
+                Act::Add,
+                Made,
+                None,
+                Back::Unreachable,
+                true,
+                false,
+                Some(N::MadeUnread),
+                Some(N::Dropped(1)),
+            ),
+            (
+                Act::Add,
+                Made,
+                None,
+                Back::Unreachable,
+                true,
+                false,
+                Some(N::MadeUnread),
+                Some(N::MembersUnchecked),
+            ),
         ];
-        for (act, outcome, refusal, back, kept, form, notice) in rows {
-            let label = format!("{act:?} {outcome:?} {refusal:?} {back:?}");
+        for (act, outcome, refusal, back, kept, form, notice, also) in rows {
+            let label = format!("{act:?} {outcome:?} {refusal:?} {back:?} {also:?}");
             let mut s = showing(vec![group("a", None)], "a");
             s.follow_read(false).unwrap();
             match act {
@@ -1992,6 +2097,11 @@ mod tests {
             };
             let mut answer = result(outcome, "a", Some(detail));
             answer.refusal = refusal;
+            match also {
+                Some(N::Dropped(n)) => answer.dropped_user_ids = vec!["u-gone".into(); n],
+                Some(N::MembersUnchecked) => answer.members_unchecked = true,
+                _ => {}
+            }
             assert!(s.adopt_change(answer), "{label}");
             let shown = s.shown.clone();
             assert_eq!(
@@ -2009,9 +2119,86 @@ mod tests {
                 Act::Remove => s.member.is_some(),
             };
             assert_eq!(form_kept, form, "{label}: form");
-            assert_eq!(shown.and_then(|g| g.notice), notice, "{label}: notice");
+            assert_eq!(
+                shown.as_ref().and_then(|g| g.notice),
+                notice,
+                "{label}: notice"
+            );
+            assert_eq!(shown.and_then(|g| g.also), also, "{label}: also");
             if matches!(back, Back::NotAdmin) {
                 assert!(s.not_admin, "{label}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_button_is_offered_exactly_when_its_request_would_be_made() {
+        // Each way the state can be: the offer (what the button's enabled
+        // state reads) agrees with the request.
+        type Way = fn(&mut GroupsState);
+        let ways: [(&str, Way); 6] = [
+            ("as read", |_| {}),
+            ("a refresh failed", |s| {
+                let (g, _) = s.detail_request().unwrap();
+                s.adopt_detail(
+                    g,
+                    AdminGroupDetail {
+                        account_id: ME.into(),
+                        group_id: "a".into(),
+                        group: None,
+                        failure: Some(AdminReadFailure::Unreachable),
+                    },
+                );
+            }),
+            ("the Users pane's change out", |s| s.busy_elsewhere = true),
+            ("nobody chosen", |s| {
+                s.picker.as_mut().unwrap().chosen.clear();
+            }),
+            ("nothing changed", |_| {}),
+            ("the admin role lost", |s| s.not_admin = true),
+        ];
+        for (label, way) in ways {
+            let mut s = showing(vec![group("a", None)], "a");
+            let d = s.follow_read(false).unwrap();
+            assert!(s.begin_picker());
+            s.toggle_chosen("u-wren");
+            s.member = Some("u-wren".into());
+            way(&mut s);
+            let name = if label == "nothing changed" {
+                d.name.clone()
+            } else {
+                "Night Crew".into()
+            };
+            for (form, name) in [("save", name.as_str()), ("save blank", "  ")] {
+                let offered = s
+                    .edit_of(name, &d.description, d.parent.clone(), d.share)
+                    .is_some();
+                let made = s
+                    .clone()
+                    .edit_request(name, &d.description, d.parent.clone(), d.share)
+                    .is_some();
+                assert_eq!(offered, made, "{label}: {form}");
+            }
+            assert_eq!(
+                s.add_of().is_some(),
+                s.clone().add_request().is_some(),
+                "{label}: add"
+            );
+            assert_eq!(
+                s.remove_of().is_some(),
+                s.clone().remove_request().is_some(),
+                "{label}: remove"
+            );
+            assert_eq!(
+                s.create_of("Night Shift", "").is_some(),
+                s.clone().create_request("Night Shift", "").is_some(),
+                "{label}: create"
+            );
+            if label == "a refresh failed" {
+                assert!(
+                    s.add_of().is_none(),
+                    "Add is not offered over a failed read"
+                );
             }
         }
     }
