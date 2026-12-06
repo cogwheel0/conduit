@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.108.0";
+pub const PROTOCOL_VERSION: &str = "1.110.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -13921,6 +13921,15 @@ pub struct AppPreferences {
     /// an absent one: "follow the system" is a choice a user can return to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub locale_code: Option<String>,
+    /// The phone sidebar's Pinned, Folders and Recent sections are open
+    /// (core's `drawerShowPinned` and its siblings). The desktop's sidebar
+    /// does not read them.
+    #[serde(default = "default_app_preferences_drawer_show_pinned")]
+    pub drawer_show_pinned: bool,
+    #[serde(default = "default_app_preferences_drawer_show_folders")]
+    pub drawer_show_folders: bool,
+    #[serde(default = "default_app_preferences_drawer_show_recent")]
+    pub drawer_show_recent: bool,
 }
 
 impl Default for AppPreferences {
@@ -13930,6 +13939,9 @@ impl Default for AppPreferences {
             theme_palette_id: default_app_preferences_theme_palette_id(),
             ui_font_size: default_app_preferences_ui_font_size(),
             locale_code: None,
+            drawer_show_pinned: default_app_preferences_drawer_show_pinned(),
+            drawer_show_folders: default_app_preferences_drawer_show_folders(),
+            drawer_show_recent: default_app_preferences_drawer_show_recent(),
         }
     }
 }
@@ -13944,6 +13956,18 @@ fn default_app_preferences_theme_palette_id() -> String {
 
 fn default_app_preferences_ui_font_size() -> i64 {
     14
+}
+
+fn default_app_preferences_drawer_show_pinned() -> bool {
+    true
+}
+
+fn default_app_preferences_drawer_show_folders() -> bool {
+    true
+}
+
+fn default_app_preferences_drawer_show_recent() -> bool {
+    true
 }
 
 /// Params for `settings.setApp`.
@@ -13964,6 +13988,12 @@ pub struct AppPreferencesPatch {
     pub locale_code: Option<String>,
     #[serde(default)]
     pub clear_locale_code: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawer_show_pinned: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawer_show_folders: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawer_show_recent: Option<bool>,
 }
 
 /// The Direct connection that speaks and listens for Direct and Apple chats

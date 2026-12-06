@@ -34,6 +34,13 @@ abstract class AppPreferences with _$AppPreferences {
     /// BCP-47 code, or null to follow the OS. Null is a real value here, not
     /// an absent one: "follow the system" is a choice a user can return to.
     String? localeCode,
+
+    /// The phone sidebar's Pinned, Folders and Recent sections are open
+    /// (core's `drawerShowPinned` and its siblings). The desktop's sidebar
+    /// does not read them.
+    @Default(true) bool drawerShowPinned,
+    @Default(true) bool drawerShowFolders,
+    @Default(true) bool drawerShowRecent,
   }) = _AppPreferences;
 
   factory AppPreferences.fromJson(Map<String, dynamic> json) =>
@@ -58,6 +65,9 @@ abstract class AppPreferencesPatch with _$AppPreferencesPatch {
     int? uiFontSize,
     String? localeCode,
     @Default(false) bool clearLocaleCode,
+    bool? drawerShowPinned,
+    bool? drawerShowFolders,
+    bool? drawerShowRecent,
   }) = _AppPreferencesPatch;
 
   factory AppPreferencesPatch.fromJson(Map<String, dynamic> json) =>
