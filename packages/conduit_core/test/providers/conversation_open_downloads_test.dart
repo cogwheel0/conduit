@@ -814,6 +814,18 @@ void main() {
       check(await handBack(container, 'chat-deleted', sharing: true)).isNull();
     });
 
+    test('one stored on this device opens though the account has a deleted '
+        'chat of the same id', () async {
+      await store('chat-twin');
+      await db.chatsDao.tombstoneWithOutbox('chat-twin');
+      await store('chat-twin', into: directDb);
+      final container = openWithList();
+
+      final chat = await handBack(container, 'chat-twin');
+      check(chat?.title).equals('Title chat-twin');
+      check(chatStorageKindOf(chat)).equals(ChatStorageKind.directLocal);
+    });
+
     test('one not stored here is fetched from its account\'s server once, '
         'by the open', () async {
       server.seedChat(

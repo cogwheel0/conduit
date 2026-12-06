@@ -55,8 +55,9 @@ Future<Conversation?> _unlistedChat(
     final location = await repository.resolveChat(chatId);
     final entry = await location?.database.chatsDao.getChatMeta(chatId);
     // Deleted here, even while this looked: its server copy, still there
-    // until the delete is sent, is not to be opened again.
-    if (await repository.isDeletedHere(chatId)) return null;
+    // until the delete is sent, is not to be opened again. Only the store
+    // the chat was found in counts for a stored one.
+    if (await repository.isDeletedHere(chatId, within: location)) return null;
     if (location != null && entry != null) {
       // As the list maps its rows.
       return withChatStorageProvenance(

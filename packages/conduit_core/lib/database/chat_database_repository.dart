@@ -414,9 +414,14 @@ class ChatDatabaseRepository {
   }
 
   /// Whether [chatId] is stored here as deleted: a delete made on this
-  /// device, which the server may not have heard of yet.
-  Future<bool> isDeletedHere(String chatId) async {
-    for (final location in _openLocations) {
+  /// device, which the server may not have heard of yet. In the store
+  /// [within] alone when given: another store may hold a live chat of the
+  /// same id.
+  Future<bool> isDeletedHere(
+    String chatId, {
+    ChatDatabaseLocation? within,
+  }) async {
+    for (final location in within == null ? _openLocations : [within]) {
       final row = await location.database.chatsDao.getChat(chatId);
       if (row != null && row.deleted) return true;
     }
