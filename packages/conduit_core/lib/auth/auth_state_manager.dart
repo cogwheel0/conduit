@@ -5197,12 +5197,8 @@ class AuthStateManager extends _$AuthStateManager {
   }
 
   /// Publishes a tokenless state after logout cleanup.
-  ///
-  /// Without [settlesFence], the fence is left to whoever set it: a plain
-  /// sign-out's storage call sets and clears it under storage's lock.
   void _publishTokenlessLogout({
     required bool durableAuthDataCleared,
-    bool settlesFence = true,
     String? error,
   }) {
     final safeState = AuthState(
@@ -5215,9 +5211,7 @@ class AuthStateManager extends _$AuthStateManager {
     _cacheManager.clearAuthCache();
     _set(safeState);
     _updateApiServiceToken(null);
-    if (!settlesFence) {
-      // Left to storage.
-    } else if (durableAuthDataCleared) {
+    if (durableAuthDataCleared) {
       _clearIncompleteLogoutFenceAfterTokenlessCleanup();
     } else {
       _setIncompleteLogoutFenceInMemory(true);
@@ -5259,34 +5253,14 @@ class AuthStateManager extends _$AuthStateManager {
   /// answer, or none, changes nothing on the device. The state is published
   /// signed out after that answer, as it always was.
   ///
-  /// Returns false when the account was not signed out here: a sign-in of
-  /// its own since owns the session in use, which stays.
+  /// Returns false when it yielded to a newer sign-in, as a sign-out always
+  /// has: nothing of the account was cleared here.
   Future<bool> _signOutSession(String? accountId) async {
-    // Registered before anything is awaited, and dropped with this call.
-    final committedSince = <String?>{};
-    _signInsCommittedDuringSignOuts.add(committedSince);
-    try {
-      return await _signOutSessionCounting(accountId, committedSince);
-    } finally {
-      _signInsCommittedDuringSignOuts.remove(committedSince);
-    }
-  }
-
-  /// The accounts whose sign-ins have committed since each running sign-out
-  /// began, one set per sign-out: added to as each sign-in commits, and only
-  /// ever added to, so a park or a switch that moves a sign-in afterwards
-  /// does not make it uncommitted. Each set lives as long as its sign-out's
-  /// call.
-  final List<Set<String?>> _signInsCommittedDuringSignOuts = [];
-
-  Future<bool> _signOutSessionCounting(
-    String? accountId,
-    Set<String?> committedSince,
-  ) async {
     final logoutApi = ref.read(apiServiceProvider);
     final logoutAuthSnapshot = logoutApi?.captureAuthSnapshot();
-    final serverConfig = logoutApi?.serverConfig;
-    final token = logoutApi?.authToken;
+    var serverConfig = logoutApi?.serverConfig;
+    final clientToken = logoutApi?.authToken;
+    var token = clientToken;
     final storage = ref.read(optimizedStorageServiceProvider);
     final fence = ref.read(incompleteLogoutFenceProvider.notifier);
     // The bearer is being ended from here on, before anything is awaited: a
@@ -5330,6 +5304,22 @@ class AuthStateManager extends _$AuthStateManager {
       } catch (error) {
         _logAuthenticationFailure('sign-out-server-read-failed', error);
       }
+      // With no client to read them from (the server reloading, or a switch
+      // that took the token off it), the account's config and saved token
+      // come from storage: the server request needs a destination, and the
+      // clear the token it began with. A read that fails leaves them unknown.
+      if (token == null || token.isEmpty || serverConfig == null) {
+        try {
+          final saved = await storage.savedSessionFor(accountId);
+          serverConfig ??= saved.config;
+          if (token == null || token.isEmpty) {
+            token = saved.token;
+            _rememberRemotelyRevokedToken(token);
+          }
+        } catch (error) {
+          _logAuthenticationFailure('sign-out-session-read-failed', error);
+        }
+      }
     }
 
     // Nothing before the clear can keep it from running: each wait here is
@@ -5350,13 +5340,19 @@ class AuthStateManager extends _$AuthStateManager {
       _logAuthenticationFailure('browser-renewal-hold-failed', error);
     }
     SignOutSessionResult cleared;
+    var yielded = false;
     try {
       cleared = await storage.signOutSession(
         accountId: accountId,
         serverId: serverId,
         token: token,
-        newerSessionCommitted: () => committedSince.isNotEmpty,
-        signedInSince: committedSince.contains,
+        // Asked once, as the hold begins: yielding, nothing here is
+        // touched, as a sign-out always yielded.
+        newerSessionCommitted: () =>
+            yielded = _newerCommittedSessionOwnsAuthData(
+              attemptRevision,
+              remotelyRevokedToken: token,
+            ),
         markIncomplete: () => fence.persist(true, publishState: false),
         retireMarker: () => fence.persist(false, publishState: false),
         markerFound: _incompleteSignOutMarkerStored,
@@ -5389,17 +5385,18 @@ class AuthStateManager extends _$AuthStateManager {
     // ends a newer one (with no bearer, its interceptor refuses the request
     // before sending it, as it always did). A move of the account in use
     // closes that client, and a closed client sends nothing; then the token
-    // (the one storage found, when a switch had already taken it off the
-    // client) goes through a client of its own built from the captured
-    // config: that one request, with that session's proxy cookie. Without a
-    // bearer there is nothing it could send.
+    // (read from storage as the sign-out began, or found by the clear, when
+    // there was no client or a switch had taken it off the client) goes
+    // through a client of its own built from that config: that one request,
+    // with that session's proxy cookie. Without a bearer there is nothing it
+    // could send.
     final ended = token != null && token.isNotEmpty ? token : cleared.token;
     final liveClientClosed = logoutApi?.isDisposed ?? false;
     if (logoutApi != null &&
         !liveClientClosed &&
         logoutAuthSnapshot != null &&
         logoutApi.authSnapshotIsCurrent(logoutAuthSnapshot) &&
-        (ended == null || ended == token)) {
+        (ended == null || ended == clientToken)) {
       _rememberRemotelyRevokedToken(ended);
       try {
         await logoutApi.logout(authSnapshot: logoutAuthSnapshot);
@@ -5412,7 +5409,8 @@ class AuthStateManager extends _$AuthStateManager {
     Object? revokedCopyError;
     if (ended != null &&
         ref.mounted &&
-        _newerCommittedSessionReusesRevokedToken(attemptRevision, ended)) {
+        _newerCommittedSessionReusesRevokedToken(attemptRevision, ended) &&
+        await _accountInUseIsOnServer(storage, serverId)) {
       // A server that issues the same token again may have handed it to a
       // sign-in that committed meanwhile: the server has just ended it, so
       // it goes from storage as well as from memory.
@@ -5474,14 +5472,19 @@ class AuthStateManager extends _$AuthStateManager {
       // the sign-out began): show it as storage holds it.
       await refresh();
     } else if (!_authAttemptSuperseded(attemptRevision)) {
-      // Storage cleared the marker with the session.
-      _publishTokenlessLogout(durableAuthDataCleared: true, settlesFence: false);
-    } else if (cleared.inUse &&
-        identical(ref.read(apiServiceProvider), logoutApi)) {
-      // A newer attempt that has not committed (one that failed, say) keeps
-      // its state; the live client still carries the session just cleared,
-      // its token and the proxy cookie of its config, until it is rebuilt.
-      // A client of another account by now (a switch) is not this one's.
+      // Storage cleared the marker with the session; the live fence an
+      // earlier failure set is released with it, as a sign-out always did.
+      _publishTokenlessLogout(durableAuthDataCleared: true);
+    } else if ((cleared.inUse &&
+            identical(ref.read(apiServiceProvider), logoutApi)) ||
+        (ended != null &&
+            (_current.token == ended ||
+                ref.read(apiAuthTokenMirrorProvider) == ended))) {
+      // A newer attempt that has not committed (one that failed, a switch
+      // back to this account, a client rebuilt for another route) keeps its
+      // state; memory still carries the session just cleared, in the client
+      // it began with or in whichever client now holds its token, until it
+      // is rebuilt. Another account's client holds neither.
       _lastTransactionalSessionRevision = null;
       _cacheManager.clearAuthCache();
       _update(
@@ -5507,9 +5510,28 @@ class AuthStateManager extends _$AuthStateManager {
       ref.invalidate(apiServiceProvider);
     }
 
-    // Signed out here, unless the sign-in that owns auth now is this
-    // account's own.
-    return !newerOwns || _accountLeftByPlainLogout() != accountId;
+    // Signed out here, unless the sign-out yielded: then nothing of it was
+    // cleared, as a sign-out always yielded.
+    return !yielded;
+  }
+
+  /// Whether the account in use is on [serverId], the signed-out session's
+  /// server. Unknown (no server, or a read that fails) counts as on it.
+  Future<bool> _accountInUseIsOnServer(
+    OptimizedStorageService storage,
+    String? serverId,
+  ) async {
+    if (serverId == null) return true;
+    final active = PreferencesStore.getString(PreferenceKeys.activeServerId);
+    if (active == null || active.isEmpty) return true;
+    try {
+      final inUse = (await storage.getOpenWebUiRegistryStrict())
+          .account(active)
+          ?.serverId;
+      return inUse == null || inUse == serverId;
+    } catch (_) {
+      return true;
+    }
   }
 
   /// The marker of a sign-out that could not finish, as stored.
@@ -6093,13 +6115,6 @@ class AuthStateManager extends _$AuthStateManager {
         throw StateError(
           'Authentication attempt was superseded by a publication listener.',
         );
-      }
-      // Storage has made the committed account the one in use.
-      final committedAccount = PreferencesStore.getString(
-        PreferenceKeys.activeServerId,
-      );
-      for (final since in _signInsCommittedDuringSignOuts) {
-        since.add(committedAccount);
       }
     } catch (commitError, commitStackTrace) {
       // The callback may have partially updated Riverpod state. If publication

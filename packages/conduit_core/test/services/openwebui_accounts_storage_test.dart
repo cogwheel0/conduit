@@ -1541,15 +1541,14 @@ void main() {
       String? accountId,
       String? token,
       String? serverId,
-      Set<String> signedInSince = const {},
+      bool newer = false,
       Future<bool>? webViewPurge,
     }) => storage.signOutSession(
       accountId: accountId,
       serverId: serverId,
       token: token,
       webViewPurge: webViewPurge,
-      newerSessionCommitted: () => signedInSince.isNotEmpty,
-      signedInSince: signedInSince.contains,
+      newerSessionCommitted: () => newer,
       markIncomplete: () async {
         marker.add('set');
         return true;
@@ -1735,23 +1734,6 @@ void main() {
       check(await storage.getAuthTokenStrict()).equals('token-b');
     });
 
-    test('no token known, the account signed in again since: its vault holds '
-        'that sign-in, and stays', () async {
-      await twoAccounts();
-      // A signed in again, then the user switched to B.
-      await storage.switchActiveServer(fromServerId: 'a', toServerId: 'b');
-
-      final result = await signOut(
-        accountId: 'a',
-        token: null,
-        signedInSince: {'a', 'b'},
-      );
-
-      check(result.error).isNull();
-      check(await vaultedToken('a')).equals('token-a');
-      check(await vaultedCredentials('a')).isNotNull();
-    });
-
     test('a token found nowhere, the account\'s vault holding another: that is '
         'a sign-in since, and it stays', () async {
       await twoAccounts();
@@ -1764,32 +1746,6 @@ void main() {
       check(await vaultedToken('a')).equals('token-new');
       check(await vaultedCredentials('a')).isNotNull();
       check(await storage.getAuthTokenStrict()).equals('token-b');
-    });
-
-    test('found nowhere, another account\'s sign-in newer: it is still looked '
-        'for by the account, in its vault, and its token given back to end',
-        () async {
-      await twoAccounts();
-      // A switch took A's session off the client into its vault, and B's
-      // sign-in committed after the sign-out began.
-      await storage.switchActiveServer(fromServerId: 'a', toServerId: 'b');
-
-      final result = await signOut(
-        accountId: 'a',
-        token: null,
-        signedInSince: {'b'},
-      );
-
-      check(result.error).isNull();
-      check(result.token).equals('token-a');
-      check(await vaultedToken('a')).isNull();
-      check(await vaultedCredentials('a')).isNull();
-      check(await storedBrowserSession('a')).isNull();
-      check(await storage.getAuthTokenStrict()).equals('token-b');
-      check((await storage.getSavedCredentialsStrict())?['password'])
-          .equals('pw-b');
-      check(await storedBrowserSession('b')).isNotNull();
-      check(marker).isEmpty();
     });
 
     test('found by the account, then the purge failing: the token it found is '
@@ -1938,37 +1894,6 @@ void main() {
       check(await storedBrowserSession('b')).isNotNull();
     });
 
-    test('under a newer sign-in, the same token live for an account on another '
-        'server is left alone', () async {
-      await storage.saveServerConfigs([
-        account('a'),
-        account('c', url: 'https://other.example.com'),
-      ]);
-      await signIn('a', password: 'pw-a');
-      await storage.switchActiveServer(fromServerId: 'a', toServerId: 'c');
-      // C's server accepted the same bearer.
-      await storage.saveAuthToken('token-a');
-      await storage.saveCredentials(
-        serverId: 'c',
-        username: 'user-c',
-        password: 'pw-c',
-      );
-      await saveBrowserSession('c');
-
-      final result = await signOut(
-        accountId: 'a',
-        token: 'token-a',
-        signedInSince: {'b'},
-      );
-
-      check(result.token).equals('token-a');
-      check(await vaultedToken('a')).isNull();
-      check(await storage.getAuthTokenStrict()).equals('token-a');
-      check((await storage.getSavedCredentialsStrict())?['password'])
-          .equals('pw-c');
-      check(await storedBrowserSession('c')).isNotNull();
-    });
-
     test('a stale copy beside a newer sign-in of the same account: only the '
         'copy goes', () async {
       await twoAccounts();
@@ -1988,27 +1913,28 @@ void main() {
       await checkBKept();
     });
 
-    test('a newer sign-in given the same token keeps the live session: a '
-        'copy of it in that account\'s vault goes as a stale copy only', () async {
+    test('a newer sign-in: the sign-out yields, and nothing on this device is '
+        'touched', () async {
       await twoAccounts();
       await secure.write(key: 'auth_token_server_v1:a', value: 'token-a');
 
       final result = await signOut(
         accountId: 'a',
         token: 'token-a',
-        signedInSince: {'a'},
+        newer: true,
       );
 
+      check(result.error).isNull();
       check(result.inUse).isFalse();
+      check(result.token).equals('token-a');
       check(await storage.getAuthTokenStrict()).equals('token-a');
       check((await storage.getSavedCredentialsStrict())?['password'])
           .equals('pw-a');
       check(await storedBrowserSession('a')).isNotNull();
-      check(await vaultedToken('a')).isNull();
+      check(await vaultedToken('a')).equals('token-a');
       await checkBKept();
       check(marker).isEmpty();
     });
-
     test('one delete failing: every saved sign-in is cleared in the same '
         'hold, and the marker kept', () async {
       await twoAccounts();
