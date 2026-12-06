@@ -8,6 +8,7 @@ import 'package:conduit/core/services/haptic_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
+import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
@@ -44,6 +45,11 @@ import '../providers/sidebar_search_providers.dart';
 import '../providers/sidebar_tab_scroll_registry.dart';
 
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
+import 'package:conduit_core/features/navigation/models/sidebar_sections.dart';
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
+    show archivedChatsScreen, nativeScreenChosenProvider;
+
+import '../../../platform/native_screen_launch.dart' show openSwitchableScreen;
 
 /// Chevron / expand icon for section headers — matches folder row disclosure.
 IconData sidebarSectionDisclosureIcon(bool isExpanded) {
@@ -80,6 +86,13 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
   String _query = '';
   bool _isLoadingMoreConversations = false;
   bool _isRefreshingEmptyState = false;
+
+  /// Whether the archived chats are expanded here although they open as a
+  /// native screen: that screen could not show, so the tap expanded them.
+  bool _archivedExpandedInstead = false;
+
+  /// The Archived row's tap is still opening the native screen, or it is up.
+  bool _archivedScreenRequested = false;
   bool _hasVisiblePaginatedRows = false;
   RefreshIndicatorStatus? _refreshStatus;
   Timer? _refreshDoneHideTimer;
@@ -143,6 +156,11 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
   void _queueArchivedVisibilitySync(bool visible) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _query.isNotEmpty) return;
+      // The native Archived screen pages archived chats into this shared
+      // list, and what it hands back is looked up there once it has gone:
+      // the list is the screen's until its request has finished, which
+      // puts the drawer's own choice back.
+      if (_archivedScreenRequested) return;
       final notifier = ref.read(conversationsProvider.notifier);
       if (notifier.archivedChatsVisible() == visible) return;
       unawaited(notifier.setArchivedChatsVisible(visible));
@@ -547,45 +565,27 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     return false;
   }
 
+  static Iterable<String> _folderIdsWithChats(
+    List<SidebarFolderNode> nodes,
+  ) sync* {
+    for (final node in nodes) {
+      if (node.chats.isNotEmpty) yield node.folder.id;
+      yield* _folderIdsWithChats(node.children);
+    }
+  }
+
   List<Widget> _buildFolderSectionSlivers({
-    required List<Folder> folders,
-    Map<String, List<dynamic>> folderConversationFallbacks =
-        const <String, List<dynamic>>{},
+    required List<SidebarFolderNode> rootFolders,
+    required List<Folder> allFolders,
     bool fetchFromServerForFolders = true,
   }) {
-    final foldersById = <String, Folder>{
-      for (final folder in folders) folder.id: folder,
-    };
-
-    final childFoldersByParentId = <String?, List<Folder>>{};
-    for (final folder in folders) {
-      final parentId = _normalizeParentId(folder.parentId);
-      final resolvedParentId =
-          parentId != null && foldersById.containsKey(parentId)
-          ? parentId
-          : null;
-      childFoldersByParentId
-          .putIfAbsent(resolvedParentId, () => <Folder>[])
-          .add(folder);
-    }
-
-    for (final childFolders in childFoldersByParentId.values) {
-      childFolders.sort(
-        (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
-      );
-    }
-
-    final rootFolders = childFoldersByParentId[null] ?? const <Folder>[];
     final slivers = <Widget>[];
 
     for (var rootIndex = 0; rootIndex < rootFolders.length; rootIndex++) {
-      final folder = rootFolders[rootIndex];
       slivers.addAll(
         _buildFolderBranchSlivers(
-          folder: folder,
-          allFolders: folders,
-          childFoldersByParentId: childFoldersByParentId,
-          folderConversationFallbacks: folderConversationFallbacks,
+          node: rootFolders[rootIndex],
+          allFolders: allFolders,
           fetchFromServerForFolders: fetchFromServerForFolders,
           depth: 0,
           hasMoreSiblings: rootIndex < rootFolders.length - 1,
@@ -597,28 +597,19 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
   }
 
   List<Widget> _buildFolderBranchSlivers({
-    required Folder folder,
+    required SidebarFolderNode node,
     required List<Folder> allFolders,
-    required Map<String?, List<Folder>> childFoldersByParentId,
-    Map<String, List<dynamic>> folderConversationFallbacks =
-        const <String, List<dynamic>>{},
     bool fetchFromServerForFolders = true,
     required int depth,
     required bool hasMoreSiblings,
     List<bool> ancestorHasMoreSiblings = const <bool>[],
-    Set<String> visitedFolderIds = const <String>{},
     bool suppressTrailingConversationGap = false,
   }) {
-    if (visitedFolderIds.contains(folder.id)) {
-      return const <Widget>[];
-    }
-
-    final nextVisitedFolderIds = {...visitedFolderIds, folder.id};
-    final childFolders = childFoldersByParentId[folder.id] ?? const <Folder>[];
+    final folder = node.folder;
+    final childFolders = node.children;
     final isExpanded =
         ref.watch(expandedFoldersProvider)[folder.id] ?? folder.isExpanded;
-    final fallbackConversations =
-        folderConversationFallbacks[folder.id] ?? const <dynamic>[];
+    final fallbackConversations = node.chats;
     final placeholderConversations = fallbackConversations.isNotEmpty
         ? fallbackConversations
         : _placeholderConversationsForFolder(folder);
@@ -668,16 +659,13 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
       final isLastChildFolder = index == childFolders.length - 1;
       slivers.addAll(
         _buildFolderBranchSlivers(
-          folder: childFolder,
+          node: childFolder,
           allFolders: allFolders,
-          childFoldersByParentId: childFoldersByParentId,
-          folderConversationFallbacks: folderConversationFallbacks,
           fetchFromServerForFolders: fetchFromServerForFolders,
           depth: depth + 1,
           hasMoreSiblings:
               index < childFolders.length - 1 || hasTrailingChildContent,
           ancestorHasMoreSiblings: nextAncestorHasMoreSiblings,
-          visitedFolderIds: nextVisitedFolderIds,
           suppressTrailingConversationGap:
               isLastChildFolder && hasTrailingChildContent,
         ),
@@ -787,47 +775,19 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
             );
           }
 
-          // Build sections
-          final pinned = list.where((c) => c.pinned == true).toList();
-
-          // Determine which folder IDs actually exist from the API
-          final availableFolderIds = folders.map((f) => f.id).toSet();
-
-          // Conversations that reference a non-existent/unknown folder should not disappear.
-          // Treat those as regular until the folders list is available and contains the ID.
-          final regular = list.where((c) {
-            final hasFolder = (c.folderId != null && c.folderId!.isNotEmpty);
-            final folderKnown =
-                hasFolder && availableFolderIds.contains(c.folderId);
-            return c.pinned != true &&
-                c.archived != true &&
-                (!hasFolder || !folderKnown);
-          }).toList();
-          final foldered = list.where((c) {
-            final hasFolder = (c.folderId != null && c.folderId!.isNotEmpty);
-            return c.pinned != true &&
-                c.archived != true &&
-                hasFolder &&
-                availableFolderIds.contains(c.folderId);
-          }).toList();
-          final folderConversationFallbacks = <String, List<dynamic>>{};
-          for (final conversation in foldered) {
-            final folderId = conversation.folderId;
-            if (folderId != null && folderId.isNotEmpty) {
-              folderConversationFallbacks
-                  .putIfAbsent(folderId, () => <dynamic>[])
-                  .add(conversation);
-            }
-          }
-
-          final archived = list
-              .where((c) => c.pinned != true && c.archived == true)
-              .toList();
+          final chatSections = sidebarChatSections(
+            chats: list,
+            folders: folders,
+            foldersEnabled: foldersEnabled,
+          );
+          final pinned = chatSections.pinned;
+          final regular = chatSections.recent;
+          final archived = chatSections.archived;
 
           final showPinned = ref.watch(showPinnedProvider);
           final showFolders = ref.watch(showFoldersProvider);
           final showRecent = ref.watch(showRecentProvider);
-          final showArchived = ref.watch(showArchivedProvider);
+          final showArchived = _archivedShownHere();
           if (showArchived != conversationsNotifier.archivedChatsVisible()) {
             _queueArchivedVisibilitySync(showArchived);
           }
@@ -848,7 +808,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
                   _hasVisibleFolderConversationRows(
                     folders: folders,
                     folderIdsWithConversations: <String>{
-                      ...folderConversationFallbacks.keys,
+                      ..._folderIdsWithChats(chatSections.folders),
                       for (final folder in folders)
                         if (folder.conversationIds.isNotEmpty) folder.id,
                     },
@@ -876,8 +836,8 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
               if (showFolders && hasVisibleFolders)
                 ...foldersState.when(
                   data: (folders) => _buildFolderSectionSlivers(
-                    folders: folders,
-                    folderConversationFallbacks: folderConversationFallbacks,
+                    rootFolders: chatSections.folders,
+                    allFolders: folders,
                   ),
                   loading: () => [
                     const SliverToBoxAdapter(child: SizedBox.shrink()),
@@ -904,7 +864,10 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
                   horizontal: kConversationTileHorizontalGutter,
                 ),
                 sliver: SliverToBoxAdapter(
-                  child: _buildArchivedHeader(archivedCount),
+                  child: _buildArchivedHeader(
+                    archivedCount,
+                    opensScreen: true,
+                  ),
                 ),
               ),
               if (showArchived) ...[
@@ -959,46 +922,20 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
           );
         }
 
-        final pinned = list.where((c) => c.pinned == true).toList();
-
-        // For search results, apply the same folder safety logic
         final foldersEnabled = ref.watch(foldersAvailableProvider);
         final foldersState = ref.watch(foldersProvider);
         final folders = foldersState.maybeWhen(
           data: (folders) => folders,
           orElse: () => const <Folder>[],
         );
-        final availableFolderIds = folders.map((f) => f.id).toSet();
-
-        final regular = list.where((c) {
-          final hasFolder = (c.folderId != null && c.folderId!.isNotEmpty);
-          final folderKnown =
-              hasFolder && availableFolderIds.contains(c.folderId);
-          return c.pinned != true &&
-              c.archived != true &&
-              (!hasFolder || !folderKnown);
-        }).toList();
-
-        final foldered = list.where((c) {
-          final hasFolder = (c.folderId != null && c.folderId!.isNotEmpty);
-          return c.pinned != true &&
-              c.archived != true &&
-              hasFolder &&
-              availableFolderIds.contains(c.folderId);
-        }).toList();
-        final folderSearchResults = <String, List<dynamic>>{};
-        for (final conversation in foldered) {
-          final folderId = conversation.folderId;
-          if (folderId != null && folderId.isNotEmpty) {
-            folderSearchResults
-                .putIfAbsent(folderId, () => <dynamic>[])
-                .add(conversation);
-          }
-        }
-
-        final archived = list
-            .where((c) => c.pinned != true && c.archived == true)
-            .toList();
+        final chatSections = sidebarChatSections(
+          chats: list,
+          folders: folders,
+          foldersEnabled: foldersEnabled,
+        );
+        final pinned = chatSections.pinned;
+        final regular = chatSections.recent;
+        final archived = chatSections.archived;
 
         final showPinned = ref.watch(showPinnedProvider);
         final showFolders = ref.watch(showFoldersProvider);
@@ -1024,8 +961,8 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
             if (showFolders && hasVisibleFolders)
               ...foldersState.when(
                 data: (folders) => _buildFolderSectionSlivers(
-                  folders: folders,
-                  folderConversationFallbacks: folderSearchResults,
+                  rootFolders: chatSections.folders,
+                  allFolders: folders,
                   fetchFromServerForFolders: false,
                 ),
                 loading: () => <Widget>[
@@ -1733,13 +1670,13 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     // whole set: any chat going active/inactive anywhere used to rebuild
     // every mounted tile in the drawer.
     final bool isGenerating = ref.watch(
-      activeChatIdsProvider.select(
-        (activeChatIds) => _conversationIsActive(conversation, activeChatIds),
+      answeringChatIdsProvider.select(
+        (answering) => conversationIsAmong(conversation, answering),
       ),
     );
     final bool isAwaitingApproval = ref.watch(
-      pendingApprovalChatIdsProvider.select(
-        (pending) => _conversationIsActive(conversation, pending),
+      awaitingApprovalChatIdsProvider.select(
+        (pending) => conversationIsAmong(conversation, pending),
       ),
     );
     final bool unread = isConversationUnread(
@@ -1799,12 +1736,71 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     return tile;
   }
 
-  Widget _buildArchivedHeader(int count) {
+  /// Whether the archived chats are listed under their row: as the person
+  /// left the row, or, where they open as a native screen, only when that
+  /// screen could not show.
+  bool _archivedShownHere() =>
+      ref.watch(nativeScreenChosenProvider(archivedChatsScreen))
+      ? _archivedExpandedInstead
+      : ref.watch(showArchivedProvider);
+
+  /// Opens the native Archived chats screen, which pages archived chats into
+  /// the list the drawer shares with it; once it has gone and what it handed
+  /// back is done, the drawer's own choice is put back. Where it cannot
+  /// show, the row expands as it does without it.
+  Future<void> _openArchivedScreen() async {
+    // One at a time: a second tap while the screen is opening or up must
+    // not run what follows, which would take the archived chats out of the
+    // list the screen is showing.
+    if (_archivedScreenRequested) return;
+    _archivedScreenRequested = true;
+    final conversations = ref.read(conversationsProvider.notifier);
+    var expandedHere = false;
+    try {
+      await openSwitchableScreen(
+        context,
+        ref,
+        archivedChatsScreen,
+        openFlutter: () async {
+          expandedHere = true;
+          if (!mounted) return;
+          setState(() => _archivedExpandedInstead = !_archivedExpandedInstead);
+        },
+      );
+    } finally {
+      _archivedScreenRequested = false;
+    }
+    // The screen showed this time: an expansion left from a time it could
+    // not is over, or the row would lead to the screen with its chats still
+    // listed here.
+    if (!expandedHere && mounted && _archivedExpandedInstead) {
+      setState(() => _archivedExpandedInstead = false);
+    }
+    unawaited(
+      conversations.setArchivedChatsVisible(
+        mounted && _query.isEmpty && _archivedShownHere(),
+      ),
+    );
+  }
+
+  /// The archived chats' row. In the list, with the native screen chosen,
+  /// it leads to that screen; search results keep their own group.
+  Widget _buildArchivedHeader(int count, {bool opensScreen = false}) {
     final theme = context.conduitTheme;
-    final show = ref.watch(showArchivedProvider);
+    final leads =
+        opensScreen &&
+        ref.watch(nativeScreenChosenProvider(archivedChatsScreen));
+    final show = leads
+        ? _archivedExpandedInstead
+        : ref.watch(showArchivedProvider);
     return GestureDetector(
+      key: leads ? const ValueKey<String>('chats-archived-screen-row') : null,
       behavior: HitTestBehavior.opaque,
       onTap: () {
+        if (leads) {
+          unawaited(_openArchivedScreen());
+          return;
+        }
         final visible = !show;
         ref.read(showArchivedProvider.notifier).set(visible);
         if (_query.isEmpty) {
@@ -1865,7 +1861,11 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
                 ),
                 const SizedBox(width: Spacing.xs),
                 Icon(
-                  show
+                  leads && !show
+                      ? (Platform.isIOS
+                            ? CupertinoIcons.chevron_forward
+                            : Icons.chevron_right)
+                      : show
                       ? (Platform.isIOS
                             ? CupertinoIcons.chevron_up
                             : Icons.expand_less)
@@ -1883,56 +1883,51 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     );
   }
 
-  Future<void> _selectConversation(Conversation conversation) async {
-    final originRoute = NavigationService.currentRoute;
-    final originRouteRevision = NavigationService.currentRouteRevision;
-    final result = await ref
-        .read(conversationSelectionProvider.notifier)
-        .select(conversation);
-    switch (result.disposition) {
-      case ConversationSelectionDisposition.committed:
-        if (!mounted ||
-            (NavigationService.currentRoute != originRoute ||
-                NavigationService.currentRouteRevision !=
-                    originRouteRevision)) {
-          return;
-        }
-        NavigationService.router.go(Routes.chat);
-        closeSidebarDrawerIfOverlay(context);
-        return;
-      case ConversationSelectionDisposition.canceled:
-        return;
-      case ConversationSelectionDisposition.failed:
-        if (!mounted ||
-            result.error == null ||
-            (NavigationService.currentRoute != originRoute ||
-                NavigationService.currentRouteRevision !=
-                    originRouteRevision)) {
-          return;
-        }
-        UserFriendlyErrorHandler().showErrorSnackbar(
-          context,
-          result.error,
-          onRetry: () {
-            if (mounted) unawaited(_selectConversation(conversation));
-          },
-        );
-    }
-  }
+  Future<void> _selectConversation(Conversation conversation) =>
+      openSidebarConversation(context, ref, conversation);
+}
 
-  /// Whether [conversation] is among [activeChatIds], raw Open WebUI ids as
-  /// the socket and chat list report them.
-  bool _conversationIsActive(
-    Conversation conversation,
-    Set<String> activeChatIds,
-  ) {
-    if (activeChatIds.contains(conversationScopedId(conversation))) {
-      return true;
-    }
-    // Socket-derived active IDs are raw Open WebUI IDs. Never apply one to an
-    // on-device row that happens to share the same raw ID.
-    return !isDirectLocalConversation(conversation) &&
-        activeChatIds.contains(conversation.id);
+/// Opens [conversation] as tapping it in the sidebar's Chats list does: the
+/// selection flow, then the chat, closing an overlaid sidebar; a failure is
+/// offered again. Nothing happens if the page moved on meanwhile.
+Future<void> openSidebarConversation(
+  BuildContext context,
+  WidgetRef ref,
+  Conversation conversation,
+) async {
+  final originRoute = NavigationService.currentRoute;
+  final originRouteRevision = NavigationService.currentRouteRevision;
+  final result = await ref
+      .read(conversationSelectionProvider.notifier)
+      .select(conversation);
+  switch (result.disposition) {
+    case ConversationSelectionDisposition.committed:
+      if (!context.mounted ||
+          (NavigationService.currentRoute != originRoute ||
+              NavigationService.currentRouteRevision != originRouteRevision)) {
+        return;
+      }
+      NavigationService.router.go(Routes.chat);
+      closeSidebarDrawerIfOverlay(context);
+      return;
+    case ConversationSelectionDisposition.canceled:
+      return;
+    case ConversationSelectionDisposition.failed:
+      if (!context.mounted ||
+          result.error == null ||
+          (NavigationService.currentRoute != originRoute ||
+              NavigationService.currentRouteRevision != originRouteRevision)) {
+        return;
+      }
+      UserFriendlyErrorHandler().showErrorSnackbar(
+        context,
+        result.error,
+        onRetry: () {
+          if (context.mounted) {
+            unawaited(openSidebarConversation(context, ref, conversation));
+          }
+        },
+      );
   }
 }
 

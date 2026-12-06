@@ -445,6 +445,8 @@ pub fn offline_banner(text: SharedString, cx: &App) -> Div {
                 .text_size(px(t.metrics.small))
                 .text_color(r.text)
                 .child(icon(IconName::CloudOff, 14., r.warning).flex_none())
+                // A status alone is silent: going offline is heard.
+                .child(live_text("live", Some(text.clone()), Priority::Medium))
                 .child(div().min_w_0().child(text)),
         )
 }

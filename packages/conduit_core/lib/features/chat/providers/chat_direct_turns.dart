@@ -754,6 +754,8 @@ Future<void> _dispatchDirectRunFromChat(
   void Function()? onRunStarting,
 }) async {
   final releaseGeneration = holdLocalChatGeneration(ref);
+  final answering = holdAnsweringChat(ref, owner.mutationOwnerScope);
+  owner.answering = answering;
   try {
     final webSearchMode = directWebSearchModeFor(
       binding: route.binding,
@@ -853,6 +855,8 @@ Future<void> _dispatchDirectRunFromChat(
       }
     }
   } finally {
+    if (identical(owner.answering, answering)) owner.answering = null;
+    answering.release();
     releaseGeneration();
   }
 }

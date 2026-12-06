@@ -361,10 +361,13 @@ List<Override> chatSessionScopedDraftQueueOverrides() => <Override>[
 
 /// How a queue hands its batch over: the same durable send every ordinary
 /// message uses ([durableSend]), with [ref] the queue's own.
+/// [attachmentStates] are the batch's files, held by the queue, whose ids
+/// are [fileIds]: the send checks and takes those, not the composer's.
 typedef ChatDraftQueueSend = Future<void> Function(
   dynamic ref,
   String text,
   List<String>? fileIds, {
+  required List<FileUploadState> attachmentStates,
   List<String>? toolIds,
   List<ChatContextAttachment>? contextAttachments,
   void Function(ChatSendPlaceholderHandle handle)?
@@ -402,6 +405,7 @@ Future<void> _durableQueueSend(
   dynamic ref,
   String text,
   List<String>? fileIds, {
+  required List<FileUploadState> attachmentStates,
   List<String>? toolIds,
   List<ChatContextAttachment>? contextAttachments,
   void Function(ChatSendPlaceholderHandle handle)?
@@ -411,6 +415,7 @@ Future<void> _durableQueueSend(
   ref,
   text,
   fileIds,
+  attachmentStates: attachmentStates,
   toolIds: toolIds,
   contextAttachments: contextAttachments,
   onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
@@ -953,12 +958,14 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
 
     final held = ref.read(queuedDraftAttachmentsProvider);
     final fileIds = <String>[];
+    final fileStates = <FileUploadState>[];
     for (final draft in batch) {
       if (chatDraftReadiness(queue, draft, held) != ChatDraftReadiness.ready) {
         return ChatDraftSendNowOutcome.blockedByUpload;
       }
       for (final file in chatDraftFiles(queue, draft, held)) {
         fileIds.add(file!.upload.fileId!);
+        fileStates.add(file.upload);
       }
     }
     final frozenIds = [for (final draft in batch) draft.id];
@@ -986,6 +993,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         ref,
         text,
         fileIds.isEmpty ? null : fileIds,
+        attachmentStates: fileStates,
         toolIds: toolIds.isEmpty ? null : toolIds,
         contextAttachments: contextAttachments,
         onAssistantPlaceholderCreated: (handle) => placeholder = handle,

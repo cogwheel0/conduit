@@ -360,6 +360,41 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.3.3",
+      "title": "Co nowego",
+      "intro": "Cześć! Open WebUI 0.13.5 jest obsługiwane, lista czatów pokazuje czaty z każdej usługi, gdy odpowiadają, a przeczytany czat zostaje przeczytany na twoich innych urządzeniach. Odpowiedzi z kodem przez połączenie bezpośrednie wyświetlają się teraz płynnie, a do tego wiele mniejszych poprawek w synchronizacji, czatach i Hermes.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.13.5: aplikacja działa bez ostrzeżenia o zgodności, a terminale, agenci programistyczni, zaplanowane zadania i domyślna maszyna modelu nadal działają. Czat w folderze przypisanym do maszyny działa na tej maszynie, a wybór terminala to pokazuje. Cytaty numerowane w całej rozmowie otwierają właściwe źródło, nawet z wcześniejszej wymiany, a wiadomość wysłana, gdy odpowiedź wciąż trwa, czeka na nią zamiast uruchamiać drugą.",
+          "icon": "direct"
+        },
+        {
+          "text": "Lista czatów: czaty, na które odpowiada LibreChat, połączenie bezpośrednie, model Apple lub Hermes w Open WebUI, pokazują, że odpowiadają, a wstrzymany czat LibreChat pokazuje, że czeka na twoją zgodę. Czat na ekranie zostaje przeczytany tutaj i na twoich innych urządzeniach, oznaczenie czatu jako przeczytanego lub nieprzeczytanego nie cofa się już na chwilę, zmiana nazwy czatu LibreChat nie oznacza go już jako nieprzeczytanego, a licznik nieprzeczytanych w kanale rośnie dalej przy wyłączonych powiadomieniach.",
+          "icon": "direct"
+        },
+        {
+          "text": "Synchronizacja: zmiana hasła nie usuwa już szkiców, niezsynchronizowanych notatek ani niewysłanych zmian z tego urządzenia. Edycja notatki zrobiona akurat, gdy wygasła sesja, zostaje wysłana po ponownym zalogowaniu, zamiast zatrzymywać synchronizację tej notatki. Zmiany nazwy czatu nie cofa już zapis, który był w drodze, a aktualizacje na żywo wracają po awarii sieci bez ponownego uruchamiania aplikacji. Wiadomość do usługi, z której nastąpiło wylogowanie lub której nie skonfigurowano, mówi, co zrobić, i zachowuje twój szkic.",
+          "icon": "direct"
+        },
+        {
+          "text": "Czaty: Nowy czat nie zatrzymuje już odpowiedzi, którą połączenie bezpośrednie, model Apple lub Hermes wciąż pisze; kończy się ona we własnym czacie. Pod kartą Porównaj modele przycisk Wygeneruj ponownie tworzy od nowa tę kolumnę na jej własnym modelu. Czaty z importów i innych aplikacji odpowiadają na twoje wiadomości i od razu je pokazują, usunięte pierwsze pytanie pozostaje usunięte, a cofnięcie ostatniej wymiany w czacie nie zostawia już pustego ekranu. Wybrany model bezpośredni lub Hermes pozostaje wybrany po zmianie konta Open WebUI.",
+          "icon": "polish"
+        },
+        {
+          "text": "Połączenia bezpośrednie: długa odpowiedź z kodem wyświetla się płynnie, zamiast zamierać, dopóki nie podwoi długości. Modele wysyłające ustrukturyzowane rozumowanie, takie jak Mistral Large 4, nie kończą się już błędem, a błąd walidacji dostawcy mówi, które pole odrzucił. W czatach bezpośrednich, Apple i Hermes to, co wysyłasz, od razu znika z pola wiadomości.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: czaty pokazują tytuł nadany przez bramę i podążają za zmianą nazwy, a powiadomienie o gotowej odpowiedzi używa tego tytułu albo nazwy bota w czacie bota. Pliki dla modelu Hermes trafiają tylko do jego własnych czatów, więc nigdy nie lądują na serwerze Open WebUI. Od Hermes 0.23 aktywne czaty botów znów są wyróżnione, a jeśli któregoś nie da się otworzyć, widać dlaczego. Na Desktop Gateway prompt z plikiem zachowuje swój tekst i etykietę pliku, a cofnięcie jedynej wymiany w czacie go opróżnia.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Języki i głos: wywołania narzędzi w odpowiedziach i podglądy osadzonych treści z sieci są w twoim języku zamiast po angielsku. Wykrywanie mowy podczas dyktowania i rozmów głosowych wykonuje dużo mniej pracy na każdą ramkę dźwięku, więc długie rozmowy zużywają mniej pamięci.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }

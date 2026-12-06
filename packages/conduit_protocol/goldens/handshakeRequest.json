@@ -1,7 +1,8 @@
 {
-  "protocolVersion": "1.81.0",
+  "protocolVersion": "1.110.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
-  "locale": "zh-Hant"
+  "locale": "zh-Hant",
+  "timeZone": "America/Argentina/Buenos_Aires"
 }

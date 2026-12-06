@@ -14,6 +14,7 @@ import 'package:conduit_core/services/connectivity_service.dart';
 
 import 'package:conduit_core/sync/clock.dart';
 
+import 'package:conduit_core/sync/sync_api_client.dart' show kStaleParentError;
 import 'package:conduit_core/sync/sync_engine.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -62,6 +63,7 @@ class QueuedCompletionInfo {
     this.frozenReasoningEffort,
     this.frozenPickedReasoningEffort,
     this.blockedBySeq,
+    this.parentGone = false,
   }) : _databaseOwner = databaseOwner,
        _ownership = null;
 
@@ -78,6 +80,7 @@ class QueuedCompletionInfo {
     this.frozenReasoningEffort,
     this.frozenPickedReasoningEffort,
     this.blockedBySeq,
+    this.parentGone = false,
   }) : _databaseOwner = ownership.session.database!,
        _ownership = ownership;
 
@@ -107,7 +110,16 @@ class QueuedCompletionInfo {
   /// a replay sends a model that does not advertise support (issue #611).
   final String? frozenPickedReasoningEffort;
 
+  /// The server refused the request because the message it follows is no
+  /// longer in the chat: sent again it is refused again, so only Remove is
+  /// offered.
+  final bool parentGone;
+
   bool get isFailed => phase == QueuedCompletionPhase.failed;
+
+  /// Shown as failed: failed itself, or held up behind a request refused
+  /// for its gone parent, which is not sent again (only Remove is offered).
+  bool get showsFailed => isFailed || parentGone;
 
   bool _isCurrent(dynamic ref) {
     final ownership = _ownership;
@@ -135,7 +147,8 @@ class QueuedCompletionInfo {
           nextAttemptAt == other.nextAttemptAt &&
           frozenReasoningEffort == other.frozenReasoningEffort &&
           frozenPickedReasoningEffort == other.frozenPickedReasoningEffort &&
-          blockedBySeq == other.blockedBySeq;
+          blockedBySeq == other.blockedBySeq &&
+          parentGone == other.parentGone;
 
   @override
   int get hashCode => Object.hash(
@@ -152,6 +165,7 @@ class QueuedCompletionInfo {
     frozenReasoningEffort,
     frozenPickedReasoningEffort,
     blockedBySeq,
+    parentGone,
   );
 }
 
@@ -267,6 +281,7 @@ Stream<Map<String, QueuedCompletionInfo>> queuedCompletionInfoByMessage(
         nextAttemptAt: op.nextAttemptAt,
         frozenReasoningEffort: shown.frozenReasoningEffort,
         frozenPickedReasoningEffort: shown.frozenPickedReasoningEffort,
+        parentGone: shown.parentGone,
       );
     }
     return Map<String, QueuedCompletionInfo>.unmodifiable(infos);
@@ -309,12 +324,15 @@ QueuedCompletionDisplay? queuedCompletionDisplayOf(
   final frozen = phase == QueuedCompletionPhase.failed
       ? _frozenReasoningEffortsFromPayload(op.payload)
       : null;
-  final lastError = phase == QueuedCompletionPhase.pending
+  final recorded = phase == QueuedCompletionPhase.pending
       ? (op.lastError ?? blockedBy?.lastError)
       : op.lastError;
+  final parentGone = recorded == kStaleParentError;
+  final lastError = parentGone ? null : recorded;
   return QueuedCompletionDisplay(
     assistantMessageId: id,
     phase: phase,
+    parentGone: parentGone,
     isOffline: lastError == 'offline' || !isOnline,
     lastError: lastError,
     frozenReasoningEffort: frozen?.chat ?? frozen?.picked,
@@ -401,6 +419,7 @@ final class QueuedCompletionDisplay {
     this.lastError,
     this.frozenReasoningEffort,
     this.frozenPickedReasoningEffort,
+    this.parentGone = false,
   });
 
   final String assistantMessageId;
@@ -414,7 +433,14 @@ final class QueuedCompletionDisplay {
   /// As [QueuedCompletionInfo.frozenPickedReasoningEffort].
   final String? frozenPickedReasoningEffort;
 
+  /// As [QueuedCompletionInfo.parentGone].
+  final bool parentGone;
+
   bool get isFailed => phase == QueuedCompletionPhase.failed;
+
+  /// Shown as failed: failed itself, or held up behind a request refused
+  /// for its gone parent, which is not sent again (only Remove is offered).
+  bool get showsFailed => isFailed || parentGone;
 }
 
 /// A chat session scope's own queued-completion state and actions, so they
@@ -471,7 +497,8 @@ class QueuedCompletionActions {
 
   Future<void> retry(QueuedCompletionInfo info) async {
     final db = _ref.read(appDatabaseProvider);
-    if (db == null ||
+    if (info.parentGone ||
+        db == null ||
         !identical(info._databaseOwner, db) ||
         !info._isCurrent(_ref)) {
       return;
@@ -481,18 +508,8 @@ class QueuedCompletionActions {
       info: info,
       database: db,
       mutation: () async {
-        final now = _ref.read(syncClockProvider).nowEpochSeconds();
-        // The op that holds the answer up goes first, or the answer stays
-        // behind it. Each re-arm touches the op only in the state it names.
-        if (info.blockedBySeq case final blocker?) {
-          await db.outboxDao.requeueParked(blocker, nowEpochSeconds: now);
-          await db.outboxDao.retryPendingNow(blocker, nowEpochSeconds: now);
-        }
-        if (info.phase == QueuedCompletionPhase.failed) {
-          await db.outboxDao.requeueParked(info.seq, nowEpochSeconds: now);
-        } else {
-          await db.outboxDao.retryPendingNow(info.seq, nowEpochSeconds: now);
-        }
+        if (await _parentGone(db, info.seq)) return false;
+        await _rearm(db, info);
         return true;
       },
       afterCommit: () async {
@@ -501,6 +518,23 @@ class QueuedCompletionActions {
       },
     );
     if (!result.committed) return;
+  }
+
+  /// Re-arms [info]'s request, and first the op that holds it up: neither
+  /// one refused, as stored now, for a gone parent (sent again it would be
+  /// refused again). Each re-arm touches the op only in the state it names.
+  Future<void> _rearm(AppDatabase db, QueuedCompletionInfo info) async {
+    final now = _ref.read(syncClockProvider).nowEpochSeconds();
+    if (info.blockedBySeq case final blocker?) {
+      if (await _parentGone(db, blocker)) return;
+      await db.outboxDao.requeueParked(blocker, nowEpochSeconds: now);
+      await db.outboxDao.retryPendingNow(blocker, nowEpochSeconds: now);
+    }
+    if (info.phase == QueuedCompletionPhase.failed) {
+      await db.outboxDao.requeueParked(info.seq, nowEpochSeconds: now);
+    } else {
+      await db.outboxDao.retryPendingNow(info.seq, nowEpochSeconds: now);
+    }
   }
 
   /// Manual retry without the frozen `reasoning_effort` (issue #779
@@ -520,23 +554,13 @@ class QueuedCompletionActions {
       info: info,
       database: db,
       mutation: () async {
+        if (await _parentGone(db, info.seq)) return false;
         if (!await db.outboxDao.freezeAutomaticReasoningEffortOnCompletion(
           info.seq,
         )) {
           return false;
         }
-        final now = _ref.read(syncClockProvider).nowEpochSeconds();
-        // The op that holds the answer up goes first, or the answer stays
-        // behind it. Each re-arm touches the op only in the state it names.
-        if (info.blockedBySeq case final blocker?) {
-          await db.outboxDao.requeueParked(blocker, nowEpochSeconds: now);
-          await db.outboxDao.retryPendingNow(blocker, nowEpochSeconds: now);
-        }
-        if (info.phase == QueuedCompletionPhase.failed) {
-          await db.outboxDao.requeueParked(info.seq, nowEpochSeconds: now);
-        } else {
-          await db.outboxDao.retryPendingNow(info.seq, nowEpochSeconds: now);
-        }
+        await _rearm(db, info);
         return true;
       },
       afterCommit: () async {
@@ -546,6 +570,12 @@ class QueuedCompletionActions {
     );
     if (!result.committed) return;
   }
+
+  /// Whether request [seq] was refused, as stored now, because the message
+  /// it follows is gone: a [QueuedCompletionInfo] read before that refusal
+  /// still offers Retry, and sent again it would be refused again.
+  static Future<bool> _parentGone(AppDatabase db, int seq) async =>
+      (await db.outboxDao.opBySeq(seq))?.lastError == kStaleParentError;
 
   Future<int> cancel(QueuedCompletionInfo info) async {
     final db = _ref.read(appDatabaseProvider);

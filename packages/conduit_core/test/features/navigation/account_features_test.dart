@@ -1,9 +1,12 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/admin/openwebui_admin_access.dart';
 import 'package:conduit_core/features/automations/providers/automation_providers.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/code_execution.dart'
+    show codeExecutionAvailableProvider;
 import 'package:conduit_core/features/navigation/models/account_features.dart';
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
 import 'package:conduit_core/features/navigation/providers/account_features_provider.dart';
@@ -12,6 +15,7 @@ import 'package:conduit_core/features/notifications/providers/notification_targe
 import 'package:conduit_core/features/workspace/models/workspace_capabilities.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_capabilities_provider.dart';
 import 'package:conduit_core/models/backend_config.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -73,6 +77,46 @@ void main() {
     test('Direct only has chats alone', () {
       check(visibleSidebarTabs(_availability(hasOpenWebUi: false)))
           .deepEquals(<SidebarTabId>[SidebarTabId.chats]);
+    });
+
+    test('a chat a native screen hands back opens from the Chats list, '
+        'which Hermes alone does not have', () {
+      Conversation chat(String id) => Conversation(
+        id: id,
+        title: 'Tide tables',
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      );
+      final listed = [chat('chat-ebb'), chat('chat-flood')];
+
+      for (final availability in [
+        _availability(),
+        _availability(hermesEnabled: true),
+        _availability(hasOpenWebUi: false),
+      ]) {
+        check(
+          handedBackChat(
+            'chat-flood',
+            listed: listed,
+            availability: availability,
+          ),
+        ).identicalTo(listed[1]);
+        // Deleted, or another account's, since the screen listed it.
+        check(
+          handedBackChat(
+            'chat-gone',
+            listed: listed,
+            availability: availability,
+          ),
+        ).isNull();
+      }
+      check(
+        handedBackChat(
+          'chat-flood',
+          listed: listed,
+          availability: _availability(hermesOnly: true),
+        ),
+      ).isNull();
     });
   });
 
@@ -147,6 +191,7 @@ void main() {
           notificationTargetsAvailableProvider.overrideWithValue(flags),
           memoriesPermittedProvider.overrideWith((ref) async => flags),
           codeInterpreterAvailableProvider.overrideWithValue(flags),
+          codeExecutionAvailableProvider.overrideWithValue(flags),
           if (permissions == null) ...[
             openWebUiImageGenerationAllowedProvider.overrideWithValue(flags),
             openWebUiWebSearchAllowedProvider.overrideWithValue(flags),
@@ -156,6 +201,7 @@ void main() {
             userPermissionsProvider.overrideWith((ref) => permissions()),
           ],
           workspaceCapabilitiesProvider.overrideWith((ref) async => workspace),
+          openWebUiAdminPanelOfferedProvider.overrideWithValue(flags),
         ],
       );
       addTearDown(c.dispose);
@@ -185,8 +231,10 @@ void main() {
       check(features.webhooks).isTrue();
       check(features.memories).isTrue();
       check(features.codeInterpreter).isTrue();
+      check(features.codeExecution).isTrue();
       check(features.imageGeneration).isTrue();
       check(features.webSearch).isTrue();
+      check(features.adminPanel).isTrue();
       check(features.workspaceSections).deepEquals(<WorkspaceSection>[
         WorkspaceSection.models,
         WorkspaceSection.prompts,
@@ -269,6 +317,7 @@ void main() {
       check(on == off).isFalse();
       check(on == await settled(container())).isTrue();
       check(off.memories).isFalse();
+      check(off.adminPanel).isFalse();
     });
   });
 }

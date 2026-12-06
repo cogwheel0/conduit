@@ -17,10 +17,10 @@ class ServerVersionCompat {
   /// Servers reporting a `/api/config` `version` strictly greater than this are
   /// shown a compatibility warning. Bump this (and re-verify against
   /// `openwebui-src/`) whenever a newer server release is validated.
-  static const String maxSupportedVersion = '0.13.4';
+  static const String maxSupportedVersion = '0.13.5';
 
   /// Parsed [maxSupportedVersion] components: `[major, minor, patch]`.
-  static const List<int> _maxSupported = [0, 13, 4];
+  static const List<int> _maxSupported = [0, 13, 5];
 
   /// Whether [rawVersion] is within the supported range (<= [maxSupportedVersion]).
   ///
@@ -37,8 +37,16 @@ class ServerVersionCompat {
   /// Convenience inverse of [isSupported] for readable call sites.
   static bool isUnsupported(String? rawVersion) => !isSupported(rawVersion);
 
+  /// The first Open WebUI release that stores a chat's turns itself, and so
+  /// can continue a stored answer (`assistant_message_id`) where it ended.
+  static const String continueResponseVersion = '0.9.0';
+
   /// The first Open WebUI release that can mark a chat unread.
   static const String markChatUnreadVersion = '0.11.0';
+
+  /// The first Open WebUI release with two-step verification
+  /// (`/api/v1/auths/mfa/status`).
+  static const String twoStepVersion = '0.12.0';
 
   /// The first Open WebUI release that stores a note as pages, with its
   /// attachments as links in the page content.
@@ -80,6 +88,15 @@ class ServerVersionCompat {
   /// which keeps a regeneration from being held. An older one passes that
   /// field on to the provider.
   static const String heldMessagesVersion = '0.13.4';
+
+  /// The first Open WebUI release that holds such a message only when its
+  /// request asks with `queue`, and that first moves it to the newest message
+  /// below its parent.
+  static const String queuedMessagesVersion = '0.13.5';
+
+  /// The first Open WebUI release that serves its terminals as machines, at
+  /// `/api/v1/machines` instead of `/api/v1/terminals`.
+  static const String machinesVersion = '0.13.5';
 
   /// Whether [rawVersion] is [minimum] or newer, or null when [rawVersion]
   /// cannot be read. For a choice that must not guess either way.

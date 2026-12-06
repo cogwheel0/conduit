@@ -71,6 +71,19 @@ class ShowPinnedNotifier extends Notifier<bool> {
     state = !state;
     PreferencesStore.put(PreferenceKeys.drawerShowPinned, state);
   }
+
+  /// Shows [value] at once and stores it, in the order of the calls, as
+  /// [toggle] does. A store that refuses the write throws, and the section
+  /// goes back to what is stored.
+  Future<void> set(bool value) async {
+    state = value;
+    try {
+      await PreferencesStore.put(PreferenceKeys.drawerShowPinned, value);
+    } catch (_) {
+      if (ref.mounted) state = build();
+      rethrow;
+    }
+  }
 }
 
 /// Manages the collapsed/expanded state of the folders section.
@@ -87,6 +100,19 @@ class ShowFoldersNotifier extends Notifier<bool> {
     state = !state;
     PreferencesStore.put(PreferenceKeys.drawerShowFolders, state);
   }
+
+  /// Shows [value] at once and stores it, in the order of the calls, as
+  /// [toggle] does. A store that refuses the write throws, and the section
+  /// goes back to what is stored.
+  Future<void> set(bool value) async {
+    state = value;
+    try {
+      await PreferencesStore.put(PreferenceKeys.drawerShowFolders, value);
+    } catch (_) {
+      if (ref.mounted) state = build();
+      rethrow;
+    }
+  }
 }
 
 /// Manages the collapsed/expanded state of the recent section.
@@ -102,6 +128,19 @@ class ShowRecentNotifier extends Notifier<bool> {
   void toggle() {
     state = !state;
     PreferencesStore.put(PreferenceKeys.drawerShowRecent, state);
+  }
+
+  /// Shows [value] at once and stores it, in the order of the calls, as
+  /// [toggle] does. A store that refuses the write throws, and the section
+  /// goes back to what is stored.
+  Future<void> set(bool value) async {
+    state = value;
+    try {
+      await PreferencesStore.put(PreferenceKeys.drawerShowRecent, value);
+    } catch (_) {
+      if (ref.mounted) state = build();
+      rethrow;
+    }
   }
 }
 

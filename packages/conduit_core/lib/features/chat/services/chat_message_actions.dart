@@ -17,6 +17,10 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -48,6 +52,15 @@ enum ChatMessageDeleteOutcome {
   /// list entry were restored, except for messages the server had already
   /// deleted, which stay removed; the host should report an error.
   persistFailed,
+}
+
+/// An edit asked of a view that closed before anything was sent (an account
+/// change closes its chat's): nothing was cut or sent.
+final class ChatViewClosedException implements Exception {
+  const ChatViewClosedException();
+
+  @override
+  String toString() => 'ChatViewClosedException: the chat was closed';
 }
 
 /// Deletes every row of one grouped response (or one user message) from the
@@ -252,10 +265,15 @@ List<String>? editedMessageAttachmentIds(ChatMessage message) {
 /// Returns false when there is nothing to do (blank or unchanged text, or
 /// the message is gone). A failed send recovers its optimistic assistant and
 /// rethrows, so the host can report it.
+///
+/// [isStillCurrent] is checked once the backend is ready, before the
+/// transcript is cut: a view no longer current is neither read nor written,
+/// and nothing is sent ([ChatViewClosedException]).
 Future<bool> resendEditedUserMessage(
   dynamic ref, {
   required String messageId,
   required String newText,
+  bool Function()? isStillCurrent,
 }) async {
   final text = newText.trim();
   bool nothingToDo(List<ChatMessage> messages) {
@@ -270,8 +288,18 @@ Future<bool> resendEditedUserMessage(
   // Before the transcript is cut: the send's own preparation (the mixed
   // chat's connection offer, then the answering backend), so a refusal
   // leaves the transcript as it was.
+  bool closed() => isStillCurrent != null && !isStillCurrent();
   final prepared = prepareChatTurnBackend(ref);
-  if (prepared != null) await prepared;
+  if (prepared != null) {
+    try {
+      await prepared;
+    } catch (_) {
+      // What the wait met is moot for a view that has gone.
+      if (closed()) throw const ChatViewClosedException();
+      rethrow;
+    }
+  }
+  if (closed()) throw const ChatViewClosedException();
   final messages = ref.read(chatMessagesProvider) as List<ChatMessage>;
   if (nothingToDo(messages)) return false;
   final index = indexOfMessageId(messages, messageId);
@@ -297,9 +325,25 @@ Future<bool> resendEditedUserMessage(
       return true;
     }
     // Nothing could send it: refused before the transcript is cut.
-    if (ref.read(selectedModelProvider) == null) {
+    final selected = ref.read(selectedModelProvider) as Model?;
+    if (selected == null) {
       throw StateError('No model is selected to send the edit with.');
     }
+    final resent = isLibreChatConversation(active)
+        ? reattachLibreChatFiles(ref, original)
+        : editedMessageAttachmentIds(original);
+    // Refused before the transcript is cut: the message's files sent again
+    // to Hermes in a chat its server keeps would be stored there anew. The
+    // send checks the same states again and so cannot refuse after the cut.
+    final states = List<FileUploadState>.of(
+      ref.read(attachedFilesProvider) as List<FileUploadState>,
+    );
+    ensureHermesFilesStayInHermesChats(
+      toHermes: isHermesModel(selected),
+      chatId: active?.id,
+      attachmentIds: resent,
+      states: states,
+    );
     final keep = truncateMessagesAfterId(
       messages,
       messageId,
@@ -311,12 +355,12 @@ Future<bool> resendEditedUserMessage(
     await durableSend(
       ref,
       text,
-      isLibreChatConversation(active)
-          ? reattachLibreChatFiles(ref, original)
-          : editedMessageAttachmentIds(original),
+      resent,
+      attachmentStates: states,
       toolIds: toolIds.isNotEmpty ? toolIds : null,
       onAssistantPlaceholderCreated: (handle) => pendingSend = handle,
       backendPrepared: true,
+      mayBeHeld: false,
     );
     return true;
   } catch (error) {
@@ -420,7 +464,6 @@ Future<bool> _undoLastHermesTurn(
     // Hermes dropped nothing: the chat keeps the turn the session kept.
     throw StateError('Hermes did not undo the last turn.');
   }
-
   final current = ref.read(activeConversationProvider) as Conversation?;
   if (current == null || !conversationMatchesScopedId(current, scopedId)) {
     return true;

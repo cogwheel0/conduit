@@ -1281,6 +1281,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "folderMachineOnly": "此文件夹中只能使用 {machine}",
+  "@folderMachineOnly": {
+    "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "terminalConnectAction": "连接",
   "@terminalConnectAction": {
     "description": "Button label used to connect to a terminal session."
@@ -1445,7 +1455,7 @@
   "@sharedChatCopied": {
     "description": "Snackbar shown after copying a shared chat URL."
   },
-  "shareSystemSheet": "分享...",
+  "shareSystemSheet": "分享…",
   "@shareSystemSheet": {
     "description": "Button label to open the platform share sheet."
   },
@@ -5376,5 +5386,11 @@
   "loadSvgPreview": "加载 SVG 预览",
   "@loadSvgPreview": {
     "description": "Button that loads the preview of an SVG code block."
-  }
+  },
+  "hermesFilesOnlyInHermesChats": "Hermes 只在它自己的聊天中接受文件。",
+  "hermesFilesOnlyForHermesModels": "为 Hermes 添加的文件只会发送给 Hermes。请选择 Hermes 模型，或移除这些文件。",
+  "labsTitle": "实验室",
+  "labsArchivedChats": "原生已存档聊天",
+  "labsFooter": "试用部分界面的原生版本。它们可能会更改或移除。Hermes 会话有自己的“已存档”列表。",
+  "archivedChatsEmpty": "没有已存档的聊天"
 }

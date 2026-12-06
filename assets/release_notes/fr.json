@@ -360,6 +360,41 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.3.3",
+      "title": "Nouveautés",
+      "intro": "Bonjour ! Open WebUI 0.13.5 est pris en charge, la liste des chats montre les chats de chaque service pendant qu'ils répondent, et un chat lu reste lu sur vos autres appareils. Les réponses des connexions directes contenant du code s'affichent désormais en continu, et de nombreuses petites corrections arrivent pour la synchronisation, les chats et Hermes.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.13.5 : l'app fonctionne sans avertissement de compatibilité, et les terminaux, les agents de programmation, les tâches planifiées et la machine par défaut d'un modèle continuent de fonctionner. Un chat dans un dossier lié à une machine s'exécute sur cette machine, et le choix du terminal l'indique. Les citations numérotées sur toute la conversation ouvrent la bonne source, même celle d'un échange précédent, et un message envoyé pendant qu'une réponse est encore en cours l'attend au lieu d'en lancer une deuxième.",
+          "icon": "direct"
+        },
+        {
+          "text": "Liste des chats : les chats auxquels répondent LibreChat, une connexion directe, un modèle Apple ou Hermes dans Open WebUI indiquent qu'ils répondent, et un chat LibreChat en pause indique qu'il attend votre approbation. Le chat à l'écran reste lu ici et sur vos autres appareils, marquer un chat comme lu ou non lu ne revient plus en arrière un instant, renommer un chat LibreChat ne le marque plus comme non lu, et le compteur de non-lus d'un canal continue d'augmenter avec les notifications désactivées.",
+          "icon": "direct"
+        },
+        {
+          "text": "Synchronisation : changer de mot de passe n'efface plus les brouillons, les notes non synchronisées ni les modifications pas encore envoyées de cet appareil. Une modification de note faite au moment où votre session prenait fin est envoyée après votre prochaine connexion, au lieu d'arrêter la synchronisation de cette note. Renommer un chat n'est plus annulé par un enregistrement déjà en route, et les mises à jour en direct reviennent après une coupure réseau sans redémarrer l'app. Un message vers un service déconnecté ou non configuré indique quoi faire et garde votre brouillon.",
+          "icon": "direct"
+        },
+        {
+          "text": "Chats : Nouveau chat n'arrête plus une réponse qu'une connexion directe, un modèle Apple ou Hermes est encore en train d'écrire, elle se termine dans son propre chat. Sous un onglet de Comparer des modèles, Régénérer refait cette colonne avec son propre modèle. Les chats issus d'importations ou d'autres apps répondent à vos messages et les affichent tout de suite, une première question supprimée reste supprimée, et annuler le dernier échange d'un chat ne laisse plus un écran vide. Un modèle direct ou Hermes que vous avez choisi le reste quand vous changez de compte Open WebUI.",
+          "icon": "polish"
+        },
+        {
+          "text": "Connexions directes : une longue réponse avec du code s'affiche en continu au lieu de se figer jusqu'à doubler de longueur. Les modèles qui envoient une réflexion structurée, comme Mistral Large 4, n'échouent plus, et une erreur de validation du fournisseur indique le champ refusé. Dans les chats directs, Apple et Hermes, ce que vous envoyez quitte aussitôt la zone de message.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes : les chats affichent le titre que leur donne la passerelle et suivent un renommage, et la notification d'une réponse terminée utilise ce titre, ou le nom du bot pour un chat de bot. Les fichiers destinés à un modèle Hermes ne vont que dans ses propres chats, et ne finissent donc jamais sur un serveur Open WebUI. Avec Hermes 0.23 et ultérieur, les chats de bots actifs sont de nouveau mis en évidence, et l'ouverture de l'un d'eux indique pourquoi elle échoue. Sur un Desktop Gateway, un prompt avec un fichier garde son texte et sa pastille de fichier, et annuler le seul échange d'un chat le vide.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Langues et voix : les appels d'outils dans les réponses et les aperçus de contenu web intégré sont dans votre langue au lieu de l'anglais. La détection de la voix pendant la dictée et les appels vocaux travaille beaucoup moins à chaque trame audio, si bien que les longs appels utilisent moins de mémoire.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }

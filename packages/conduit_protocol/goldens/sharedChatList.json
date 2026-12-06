@@ -1,0 +1,15 @@
+{
+  "chats": [
+    {
+      "chatId": "chat-7c1f0b2a",
+      "title": "Rewriting the sync engine",
+      "url": "https://chat.example.com/s/3f0b2a7c-1d4e-4a9c-8b7e-2d3f4a5b6c7d",
+      "updatedAtMs": 1758412800000
+    },
+    {
+      "chatId": "chat-2b9e4d10",
+      "title": "Seed catalogue",
+      "updatedAtMs": 0
+    }
+  ]
+}

@@ -4,8 +4,13 @@ import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
+import 'package:conduit_core/features/hermes/models/hermes_gateway_settings.dart'
+    as core_settings;
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/models/hermes_mcp.dart';
+import 'package:conduit_core/features/hermes/models/hermes_side_task.dart'
+    show HermesApprovalMode;
+import 'package:conduit_core/features/hermes/models/hermes_slash_command.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart'
     hide HermesDeliveryOptions;
 import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart'
@@ -33,7 +38,6 @@ import 'package:conduit_core/features/push/services/hermes_push_backend.dart'
         hermesDeliverIncludesConduit,
         hermesDeliverWithConduit,
         kConduitHermesPluginName;
-import 'package:conduit_core/models/prompt.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -866,6 +870,9 @@ final class HermesAdminService {
     canAdd: entry.canAdd,
     fromDashboard: entry.fromDashboard,
     oauth: entry.usesOAuth,
+    runsOnHost: entry.runsOnHost,
+    hostSetup: entry.hostSetup,
+    hostCommand: entry.hostCommand,
   );
 
   Future<HermesMcpServers> addMcp(HermesMcpAdd add) => _change(add.connection, (
@@ -1494,20 +1501,23 @@ final class HermesAdminService {
       _container,
       hermesCapabilitiesProvider.future,
     ).catchError((Object _) => hermesCapabilitiesFallback(service));
-    final commands = <HermesSkillDto>[];
-    if (capabilities.skills) {
-      _container.invalidate(hermesSkillPromptsProvider);
-      final prompts = await readSettled(
+    final commands = <HermesCommandDto>[];
+    // A Desktop Gateway lists its commands whatever it says of its skills.
+    if (capabilities.skills || service is HermesDesktopApiService) {
+      _container.invalidate(hermesSlashCommandsProvider);
+      final rows = await readSettled(
         _container,
-        hermesSkillPromptsProvider.future,
-      ).catchError((Object _) => <Prompt>[]);
-      for (final prompt in prompts) {
-        final name = prompt.command.replaceFirst(RegExp(r'^/'), '');
-        if (name.isEmpty) continue;
+        hermesSlashCommandsProvider.future,
+      ).catchError((Object _) => <HermesSlashCommand>[]);
+      for (final row in rows) {
         commands.add(
-          HermesSkillDto(
-            name: name,
-            description: prompt.title.trim().isEmpty ? null : prompt.title,
+          HermesCommandDto(
+            name: row.name,
+            description: row.description,
+            skill: row.skill,
+            action: row.action?.name,
+            argumentMode: row.argumentMode,
+            aliases: row.aliases,
           ),
         );
       }
@@ -1535,6 +1545,126 @@ final class HermesAdminService {
       commands: commands,
     );
   });
+
+  // ---------------------------------------------------------------------------
+  // hermes.approvalMode.*
+  // ---------------------------------------------------------------------------
+
+  /// When the connection in use's agent asks before acting. Unavailable on
+  /// an API server, a session authority, and a gateway that refuses it.
+  Future<HermesApprovalModeDto> approvalMode() => _bound(null, (scope) async {
+    final service = _container.read(hermesApiServiceProvider);
+    if (service is! HermesDesktopApiService) {
+      return const HermesApprovalModeDto();
+    }
+    final mode = await service.approvalMode();
+    _check(scope);
+    return mode == null
+        ? const HermesApprovalModeDto()
+        : HermesApprovalModeDto(available: true, mode: mode.name);
+  });
+
+  /// Sets when the connection [request] names asks before acting.
+  Future<HermesApprovalModeDto> setApprovalMode(
+    HermesApprovalModeSet request,
+  ) => _change(request.connection, (scope) async {
+    final mode = HermesApprovalMode.values
+        .where((mode) => mode.name == request.mode)
+        .firstOrNull;
+    if (mode == null) {
+      throw RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'unknown approval mode ${request.mode}',
+      );
+    }
+    final kept = await _gatewayService().setApprovalMode(mode);
+    _check(scope);
+    return HermesApprovalModeDto(available: true, mode: kept.name);
+  });
+
+  // ---------------------------------------------------------------------------
+  // hermes.gatewaySettings.*
+  // ---------------------------------------------------------------------------
+
+  /// The connection in use's gateway settings (Chat, Safety, Archiving).
+  /// Unavailable on an API server. A read that fails is refused with no
+  /// word of what the gateway said: its replies carry secrets.
+  Future<HermesSettingsDto> gatewaySettings() => _bound(null, (scope) async {
+    final service = _container.read(hermesApiServiceProvider);
+    if (service is! HermesDesktopApiService) return const HermesSettingsDto();
+    final List<core_settings.HermesGatewaySetting> settings;
+    try {
+      settings = await service.gatewaySettings();
+    } catch (error) {
+      throw _settingsReadFailed(error);
+    }
+    _check(scope);
+    return HermesSettingsDto(
+      available: true,
+      settings: [for (final setting in settings) hermesSettingDto(setting)],
+    );
+  });
+
+  /// Sets one gateway setting on the connection [request] names, if the
+  /// gateway still holds the value shown. The outcome comes from a read
+  /// made after it; nothing is retried.
+  Future<HermesSettingChange> setGatewaySetting(HermesSettingSet request) =>
+      _change(request.connection, (scope) async {
+        if (core_settings.hermesGatewaySettingSpec(request.key) == null) {
+          throw RpcError(
+            code: ConduitErrorCodes.invalidParams,
+            debugMessage: 'not a gateway setting Conduit edits: ${request.key}',
+          );
+        }
+        final service = _gatewayService();
+        _check(scope);
+        final change = await service.changeGatewaySetting(
+          request.key,
+          hermesSettingValue(request.value),
+          seen: hermesSettingValue(request.seen),
+          // Withdrawn, unsent, once another connection is in use.
+          stillCurrent: () => _current(scope),
+        );
+        _check(scope);
+        return HermesSettingChange(
+          outcome: switch (change.outcome) {
+            core_settings.HermesGatewaySettingOutcome.made =>
+              HermesSettingOutcome.made,
+            core_settings.HermesGatewaySettingOutcome.refused =>
+              HermesSettingOutcome.refused,
+            core_settings.HermesGatewaySettingOutcome.unknown =>
+              HermesSettingOutcome.unknown,
+          },
+          reason: switch (change.reason) {
+            null => null,
+            final reason => HermesSettingReason.values.byName(reason.name),
+          },
+          setting: switch (change.setting) {
+            null => null,
+            final setting => hermesSettingDto(setting),
+          },
+        );
+      });
+
+  static RpcError _settingsReadFailed(Object error) {
+    if (error is RpcError) return error;
+    final status = switch (error) {
+      // The gateway answered: the sign-in, not the connection, failed.
+      HermesGatewaySignInRequired() => 401,
+      HermesDashboardSignInExpired(:final status) => status,
+      DioException(:final response) => response?.statusCode,
+      HermesDesktopHttpException(:final status) => status,
+      _ => null,
+    };
+    return RpcError(
+      code: switch (status) {
+        401 || 403 => ConduitErrorCodes.unauthorized,
+        null => ConduitErrorCodes.connectionFailed,
+        _ => ConduitErrorCodes.serverError,
+      },
+      debugMessage: 'Hermes gateway settings read failed (${status ?? '-'})',
+    );
+  }
 
   // ---------------------------------------------------------------------------
   // Plumbing
@@ -1654,3 +1784,52 @@ HermesCadenceDto? hermesCadenceDto(HermesCadence? cadence) => switch (cadence) {
     day: c.day,
   ),
 };
+
+/// [setting] on the wire.
+HermesSettingDto hermesSettingDto(core_settings.HermesGatewaySetting setting) =>
+    HermesSettingDto(
+      key: setting.key,
+      value: hermesSettingValueDto(setting.value),
+      choices: setting.choices,
+    );
+
+/// [value] on the wire.
+HermesSettingValueDto hermesSettingValueDto(
+  core_settings.HermesGatewaySettingValue value,
+) => value.unreadable
+    ? HermesSettingValueDto(unreadable: true, fingerprint: value.fingerprint)
+    : HermesSettingValueDto(
+        flag: value.flag,
+        number: value.number,
+        text: value.text,
+        items: value.items,
+      );
+
+/// [dto] as core's value: the one of its fields that is set, or unreadable.
+core_settings.HermesGatewaySettingValue hermesSettingValue(
+  HermesSettingValueDto dto,
+) {
+  if (dto.unreadable) {
+    return core_settings.HermesGatewaySettingValue.unreadableAs(
+      dto.fingerprint ?? '',
+    );
+  }
+  final set = [dto.flag, dto.number, dto.text, dto.items].nonNulls.length;
+  if (set != 1) {
+    throw RpcError(
+      code: ConduitErrorCodes.invalidParams,
+      debugMessage: 'a gateway setting value holds $set values',
+    );
+  }
+  return switch (dto) {
+    HermesSettingValueDto(:final bool flag) =>
+      core_settings.HermesGatewaySettingValue.flag(flag),
+    HermesSettingValueDto(:final int number) =>
+      core_settings.HermesGatewaySettingValue.number(number),
+    HermesSettingValueDto(:final String text) =>
+      core_settings.HermesGatewaySettingValue.text(text),
+    HermesSettingValueDto(:final List<String> items) =>
+      core_settings.HermesGatewaySettingValue.items(items),
+    _ => const core_settings.HermesGatewaySettingValue.unreadableAs(''),
+  };
+}

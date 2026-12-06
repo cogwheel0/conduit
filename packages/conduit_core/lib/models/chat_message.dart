@@ -51,6 +51,24 @@ sealed class ChatMessage with _$ChatMessage {
       toJson: _chatMessageErrorToJson,
     )
     ChatMessageError? error,
+
+    /// Open WebUI's summary of the messages before this one, set when the
+    /// chat was compacted here (its `contextSummary`): the next request
+    /// sends it in place of them.
+    String? contextSummary,
+
+    /// Set on a message Open WebUI's server wrote into the chat itself (its
+    /// `meta.internal`), to its kind: `subagent`, `timer` or `message`
+    /// ([ServerWrittenKind]). Read from the stored message each time it is
+    /// parsed, never written back.
+    String? serverWritten,
+
+    /// On a sub-agent's report the server wrote, the chat each report's
+    /// delegation ran in (its `meta`: `delegation_id` to `subagent_chat_id`,
+    /// or the lists of a merged message). What a report's record is told
+    /// apart by from text a model wrote. Read from the
+    /// stored message each time it is parsed, never written back.
+    Map<String, String>? serverWrittenChats,
   }) = _ChatMessage;
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) =>
@@ -326,6 +344,12 @@ abstract class ChatSourceReference with _$ChatSourceReference {
     @JsonKey(fromJson: _nullableString) String? snippet,
     @JsonKey(fromJson: _nullableString) String? type,
     @JsonKey(fromJson: _safeJsonMap) Map<String, dynamic>? metadata,
+
+    /// The number an inline citation names this source by, as Open WebUI
+    /// saved it (`citation_ids`, from 0.13.5): numbers run across the whole
+    /// chat, so they need not match the source's place in the list. Null
+    /// when the server saved none; the source's place then numbers it.
+    @JsonKey(fromJson: _safeInt, includeIfNull: false) int? citationNumber,
   }) = _ChatSourceReference;
 
   factory ChatSourceReference.fromJson(Map<String, dynamic> json) =>

@@ -224,6 +224,11 @@ final class PreferenceKeys {
   /// their sessions. The next start forgets them before any can open.
   static const String libreChatClearPending = 'librechat_clear_pending_v1';
 
+  /// The ids of the screens the person chose native in Labs
+  /// (`NativeScreenEntry.id`). Device-wide; a build that cannot show them
+  /// keeps the list and does not follow it.
+  static const String nativeScreens = 'native_screens_v1';
+
   /// Non-secret boot hint only. Direct profile contents and credentials live
   /// exclusively in SecureCredentialStorage.
   static const String directConnectionsConfigured =
@@ -273,6 +278,23 @@ final class PreferenceKeys {
   /// `caches` box (it needs a synchronous read). Combined with a safe-encoded
   /// server id: `transport_options:<safeServerId>`.
   static const String transportOptionsPrefix = 'transport_options';
+}
+
+/// The light or dark choice stored under [PreferenceKeys.themeMode].
+enum StoredThemeMode {
+  light,
+  dark,
+  system;
+
+  /// The phone app stores Flutter's `ThemeMode.dark` and the shared settings
+  /// service stores `dark`; on the phone both share one store, so either
+  /// form reads the same. Anything else, a newer build's mode or a corrupted
+  /// value, is [system] rather than an error.
+  static StoredThemeMode parse(String? stored) => switch (stored) {
+    'light' || 'ThemeMode.light' => light,
+    'dark' || 'ThemeMode.dark' => dark,
+    _ => system,
+  };
 }
 
 final class LegacyPreferenceKeys {

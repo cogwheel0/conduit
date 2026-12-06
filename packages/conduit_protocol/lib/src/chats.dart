@@ -37,6 +37,27 @@ abstract class ChatSummary with _$ChatSummary {
     /// is answering; a window draws no dot on the chat it shows.
     @Default(false) bool unread,
 
+    /// Kept on this device only: a Direct or Apple chat with no account
+    /// behind it (the core's `isDirectLocalConversation`), which a list
+    /// marks "On device".
+    @Default(false) bool onDevice,
+
+    /// An answer is being written in it: a turn this host's turns run, or a
+    /// chat the core lists as answering (`answeringChatIdsProvider`): an
+    /// Open WebUI chat as its server reports it or as the app marked it on
+    /// sending, a LibreChat reply the app runs or its server lists, and a
+    /// Direct, Apple or Hermes turn the app runs. A LibreChat chat its
+    /// server lists may be paused on an approval the app cannot see, and
+    /// shows as answering. `chats.changed` is announced again when it
+    /// starts or stops.
+    @Default(false) bool answering,
+
+    /// It waits for the user to approve a tool call: an Open WebUI chat as
+    /// its server reports it, or a LibreChat reply the app runs that paused
+    /// on one. A Direct or Apple tool approval is not listed; its chat shows
+    /// as answering. `chats.changed` is announced again when that changes.
+    @Default(false) bool awaitingApproval,
+
     /// What its menus offer (the sidebar's context menu, the Chat menu), by
     /// the core's rule for the chat's backend: an Open WebUI chat, a
     /// LibreChat one, an on-device Direct one.
@@ -71,6 +92,9 @@ abstract class ChatMenuAbilities with _$ChatMenuAbilities {
 
     /// Export as a JSON backup or a Markdown transcript.
     @Default(false) bool export,
+
+    /// Tags… (an Open WebUI chat the server holds).
+    @Default(false) bool tags,
   }) = _ChatMenuAbilities;
 
   factory ChatMenuAbilities.fromJson(Map<String, dynamic> json) =>
@@ -181,7 +205,9 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     @Default(<ChatMessageVersionDto>[]) List<ChatMessageVersionDto> versions,
 
     /// What the answer drew on -- web results, files, a knowledge base --
-    /// in the order its `[1]`, `[2]` markers count.
+    /// then the sources of earlier answers it cites (Open WebUI numbers
+    /// sources across a chat), in the order its `conduit-cite:` links count
+    /// them.
     @Default(<ChatSourceDto>[]) List<ChatSourceDto> sources,
 
     /// Tokens and timing, when the provider reported them.
@@ -197,6 +223,10 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     /// error, code executions, sources and follow-ups, in the order
     /// [MessageBlockKind] gives. Empty for the user's messages.
     @Default(<MessageBlockDto>[]) List<MessageBlockDto> blocks,
+
+    /// An assistant message's artifacts, in order; empty for the user's
+    /// messages and for answers without any.
+    @Default(<ArtifactDto>[]) List<ArtifactDto> artifacts,
 
     /// The message this one answers or follows; null for the first.
     String? parentId,
@@ -240,6 +270,19 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     /// ends, and answers then (Open WebUI 0.13.4). False for any other
     /// message.
     @Default(false) bool held,
+
+    /// Open WebUI's summary of the messages before this one: the chat was
+    /// compacted here, and requests send the summary in their place. Plain
+    /// text written by the model; null where the chat was not compacted.
+    String? contextSummary,
+
+    /// Set on a message Open WebUI's server wrote into the chat itself (a
+    /// background sub-agent's report, a timer that fired, a message another
+    /// chat sent): what hosts draw in place of the user's bubble, one row
+    /// each, at the top of the reply under it (the message whose [parentId]
+    /// is this one), or where the bubble was while it has none. Hosts offer
+    /// no action on such a message. Empty for every other message.
+    @Default(<ServerWrittenRowDto>[]) List<ServerWrittenRowDto> serverRows,
   }) = _ChatMessageDto;
 
   factory ChatMessageDto.fromJson(Map<String, dynamic> json) =>
@@ -365,13 +408,17 @@ abstract class ChatMessageVersionDto with _$ChatMessageVersionDto {
     /// Its model's name when it answered, as [ChatMessageDto.modelName].
     String? modelName,
 
-    /// This version's own sources; a regenerated answer searches again.
+    /// This version's own sources (a regenerated answer searches again),
+    /// then those of earlier answers it cites, as [ChatMessageDto.sources].
     @Default(<ChatSourceDto>[]) List<ChatSourceDto> sources,
     ChatUsageDto? usage,
 
     /// This answer, ready to draw, as [ChatMessageDto.blocks]. A version
     /// keeps no status timeline.
     @Default(<MessageBlockDto>[]) List<MessageBlockDto> blocks,
+
+    /// This answer's artifacts, as [ChatMessageDto.artifacts].
+    @Default(<ArtifactDto>[]) List<ArtifactDto> artifacts,
 
     /// Its model column, as [ChatMessageDto.slot].
     int? slot,
@@ -423,6 +470,10 @@ abstract class ChatDetail with _$ChatDetail {
     /// A Hermes session's chat (`local:hermes_<session>`): its session, and
     /// whether this app may continue it.
     HermesChatDto? hermes,
+
+    /// A shared chat opened from its link (`chats.openShared`), shown
+    /// read-only: its link, and whether Clone Chat is offered.
+    SharedLinkChatDto? sharedLink,
   }) = _ChatDetail;
 
   factory ChatDetail.fromJson(Map<String, dynamic> json) =>
@@ -439,8 +490,21 @@ abstract class ChatAbilities with _$ChatAbilities {
     /// the account's `chat.import`).
     @Default(false) bool fork,
 
+    /// An Open WebUI account's chat (a temporary one too): the account's own
+    /// settings apply to it. Direct, Hermes and LibreChat chats keep what is
+    /// set on this device instead (Detect Artifacts Automatically).
+    @Default(false) bool openWebUi,
+
     /// Export: a JSON backup or a Markdown transcript (`chat.export`).
     @Default(false) bool export,
+
+    /// Export offers the JSON backup only (a Hermes chat's file, as Hermes
+    /// Desktop exports it).
+    @Default(false) bool exportJsonOnly,
+
+    /// Checkpoints: a Hermes chat's working-directory checkpoints, to look
+    /// at and restore (`hermes.rollback.*`).
+    @Default(false) bool rollback,
 
     /// Merge Responses on a Compare Models answer (Advanced is on).
     @Default(false) bool merge,
@@ -465,9 +529,14 @@ abstract class ChatAbilities with _$ChatAbilities {
     /// normal one.
     @Default(false) bool saveTemporary,
 
-    /// Compare Models: one question to two models side by side (Advanced is
-    /// on, a stored Open WebUI chat).
+    /// Compare Models: one question to two or more models side by side
+    /// (Advanced is on, a stored Open WebUI chat).
     @Default(false) bool compare,
+
+    /// Stop This Response: one answer of a Compare Models turn stopped
+    /// while the others run on (`turns.stop` with a message id). Open
+    /// WebUI stops one task for an admin only.
+    @Default(false) bool stopAnswer,
 
     /// Branch from Here on a reply of a Hermes chat this app may continue:
     /// a new session with the chat up to that reply (`hermes.history.branch`).
@@ -484,10 +553,62 @@ abstract class ChatAbilities with _$ChatAbilities {
     /// Context & Usage: the chat is a Hermes session whose context window
     /// and usage can be read (`hermes.context.get`).
     @Default(false) bool hermesContext,
+
+    /// Continue Response on the chat's last answer, once it has finished
+    /// (`turns.continue`): the account's own stored Open WebUI chat, with
+    /// `chat.continue_response`, never a coding agent's.
+    @Default(false) bool continueResponse,
+
+    /// Run on its Python code blocks, when `capabilities.codeExecution`
+    /// says the server runs them: an Open WebUI chat (never a Direct,
+    /// LibreChat or Hermes session's chat).
+    @Default(false) bool runCode,
+
+    /// Compact (`chats.compact`): the account's own stored Open WebUI chat,
+    /// on a server with context compaction on. Refused while it answers.
+    @Default(false) bool compact,
   }) = _ChatAbilities;
 
   factory ChatAbilities.fromJson(Map<String, dynamic> json) =>
       _$ChatAbilitiesFromJson(json);
+}
+
+/// Params for `chats.runCode`: a code block of [chatId] to run on the
+/// server, as it is shown.
+@freezed
+abstract class RunCode with _$RunCode {
+  const factory RunCode({required String chatId, required String code}) =
+      _RunCode;
+
+  factory RunCode.fromJson(Map<String, dynamic> json) =>
+      _$RunCodeFromJson(json);
+}
+
+/// Reply to `chats.runCode`: what the run printed and returned, as plain
+/// text (terminal colour codes taken out), and the pictures it drew.
+@freezed
+abstract class CodeRunResult with _$CodeRunResult {
+  const factory CodeRunResult({
+    /// What the code printed.
+    @Default('') String stdout,
+
+    /// Its errors: a traceback, or the server's own note (a run that went
+    /// past the server's time limit says so here).
+    @Default('') String stderr,
+
+    /// The value of the last line, as text.
+    @Default('') String result,
+
+    /// Each picture it drew, PNG bytes in base64.
+    @Default(<String>[]) List<String> images,
+
+    /// Some of the output was left out (each text is kept to 100,000
+    /// characters, and at most 10 pictures of 16 MB together).
+    @Default(false) bool truncated,
+  }) = _CodeRunResult;
+
+  factory CodeRunResult.fromJson(Map<String, dynamic> json) =>
+      _$CodeRunResultFromJson(json);
 }
 
 /// What a queued answer is waiting for.
@@ -507,6 +628,11 @@ abstract class QueuedCompletionDto with _$QueuedCompletionDto {
     /// The provider refused the reasoning effort it was sent with: Retry
     /// Without Reasoning Effort is offered.
     @Default(false) bool reasoningEffortRejected,
+
+    /// The server refused it because the message it follows is no longer in
+    /// the chat (deleted here or elsewhere): sent again it would be refused
+    /// again, so only Remove is offered.
+    @Default(false) bool parentGone,
   }) = _QueuedCompletionDto;
 
   factory QueuedCompletionDto.fromJson(Map<String, dynamic> json) =>
@@ -540,10 +666,57 @@ abstract class ChatTreeNode with _$ChatTreeNode {
     required String preview,
     required int timestampMs,
     String? model,
+
+    /// A message Open WebUI's server wrote ([ChatMessageDto.serverRows]):
+    /// hosts name it by its rows, not as the user's.
+    @Default(<ServerWrittenRowDto>[]) List<ServerWrittenRowDto> serverRows,
   }) = _ChatTreeNode;
 
   factory ChatTreeNode.fromJson(Map<String, dynamic> json) =>
       _$ChatTreeNodeFromJson(json);
+}
+
+/// What kind of message Open WebUI's server wrote.
+enum ServerWrittenKind {
+  /// A background sub-agent's report.
+  subagent,
+
+  /// A timer that fired: its prompt.
+  timer,
+
+  /// A message another chat sent.
+  message,
+}
+
+/// How a sub-agent's run ended, by its report: hosts say "Sub-agent
+/// finished", "Sub-agent stopped" or "Sub-agent failed".
+enum SubAgentOutcome { finished, stopped, failed }
+
+/// One row of a message Open WebUI's server wrote: one report, timer or
+/// message (a message the server merged from several holds a row each).
+@freezed
+abstract class ServerWrittenRowDto with _$ServerWrittenRowDto {
+  const factory ServerWrittenRowDto({
+    required ServerWrittenKind kind,
+
+    /// `subagent`: how its run ended.
+    SubAgentOutcome? outcome,
+
+    /// `subagent`: its title, else its task. `message`: the title of the
+    /// chat it came from. Empty for a timer. Plain text.
+    @Default('') String title,
+
+    /// `subagent`: how long it ran, as the report writes it (`12.3s`).
+    @Default('') String duration,
+
+    /// What opens under the row: `subagent`, `message`: markdown, drawn as
+    /// the web client draws it (`allowHtml={false}`): raw HTML as text, its
+    /// images as any answer's; `timer`: its prompt, plain text.
+    @Default('') String body,
+  }) = _ServerWrittenRowDto;
+
+  factory ServerWrittenRowDto.fromJson(Map<String, dynamic> json) =>
+      _$ServerWrittenRowDtoFromJson(json);
 }
 
 /// Reply to `chats.tree`: every message, on every branch.
@@ -588,6 +761,84 @@ abstract class FolderRef with _$FolderRef {
 
   factory FolderRef.fromJson(Map<String, dynamic> json) =>
       _$FolderRefFromJson(json);
+}
+
+/// An automation that files its chats in a folder (Open WebUI's folder
+/// page), whoever made it.
+@freezed
+abstract class FolderAutomationDto with _$FolderAutomationDto {
+  const factory FolderAutomationDto({
+    required String id,
+    required String name,
+
+    /// Who made it.
+    @Default('') String userName,
+
+    /// It runs on its schedule (not paused).
+    @Default(true) bool active,
+
+    /// When it last ran, in epoch milliseconds, and how that run ended
+    /// (`success`, `error`, ...).
+    int? lastRunAt,
+    String? lastRunStatus,
+
+    /// When it runs next, in epoch milliseconds.
+    int? nextRunAt,
+
+    /// This account made it, so may edit it.
+    @Default(false) bool canEdit,
+  }) = _FolderAutomationDto;
+
+  factory FolderAutomationDto.fromJson(Map<String, dynamic> json) =>
+      _$FolderAutomationDtoFromJson(json);
+}
+
+/// Someone who owns or wrote in a folder's chats, and in how many.
+@freezed
+abstract class FolderParticipantDto with _$FolderParticipantDto {
+  const factory FolderParticipantDto({
+    required String id,
+    required String name,
+    @Default(0) int count,
+
+    /// The signed-in account.
+    @Default(false) bool you,
+  }) = _FolderParticipantDto;
+
+  factory FolderParticipantDto.fromJson(Map<String, dynamic> json) =>
+      _$FolderParticipantDtoFromJson(json);
+}
+
+/// A tag on a folder's chats, and on how many.
+@freezed
+abstract class FolderTagCountDto with _$FolderTagCountDto {
+  const factory FolderTagCountDto({
+    required String id,
+    required String name,
+    @Default(0) int count,
+  }) = _FolderTagCountDto;
+
+  factory FolderTagCountDto.fromJson(Map<String, dynamic> json) =>
+      _$FolderTagCountDtoFromJson(json);
+}
+
+/// Reply to `folders.overview`: what a folder's page shows beside its
+/// settings. A list the server does not offer (an older server, automations
+/// turned off or not allowed) is empty and its flag false.
+@freezed
+abstract class FolderOverview with _$FolderOverview {
+  const factory FolderOverview({
+    required String folderId,
+    @Default(false) bool automationsAvailable,
+    @Default(<FolderAutomationDto>[]) List<FolderAutomationDto> automations,
+    @Default(false) bool participantsAvailable,
+    @Default(<FolderParticipantDto>[]) List<FolderParticipantDto> participants,
+    @Default(false) bool tagsAvailable,
+    @Default(<FolderTagCountDto>[]) List<FolderTagCountDto> tags,
+  }) = _FolderOverview;
+
+  factory FolderOverview.fromJson(Map<String, dynamic> json) =>
+      _$FolderOverviewFromJson(json);
 }
 
 /// One of the icons a folder may take.
@@ -876,6 +1127,69 @@ abstract class ChatRef with _$ChatRef {
       _$ChatRefFromJson(json);
 }
 
+/// Params for `chats.openShared`: a link as the user pasted or clicked it.
+@freezed
+abstract class SharedLinkRef with _$SharedLinkRef {
+  const factory SharedLinkRef({required String url}) = _SharedLinkRef;
+
+  factory SharedLinkRef.fromJson(Map<String, dynamic> json) =>
+      _$SharedLinkRefFromJson(json);
+}
+
+/// What `chats.openShared` found for a link.
+enum SharedLinkOutcome {
+  /// The shared chat, read-only, under [SharedLinkOpened.chatId].
+  opened,
+
+  /// The link is to a chat of the account's own that it may write in (its
+  /// share continues the chat): [SharedLinkOpened.chatId] opens as any chat.
+  ownChat,
+
+  /// The server is one another of the user's accounts is on
+  /// ([SharedLinkOpened.accountId]); nothing was fetched.
+  otherAccount,
+
+  /// No account of the user's is on that server; nothing was fetched. The
+  /// link opens in the browser if the user asks.
+  noAccount,
+}
+
+/// Reply to `chats.openShared`.
+@freezed
+abstract class SharedLinkOpened with _$SharedLinkOpened {
+  const factory SharedLinkOpened({
+    required SharedLinkOutcome outcome,
+
+    /// The chat to open: a `shared:` id, or the account's own chat.
+    String? chatId,
+
+    /// The account on the link's server ([SharedLinkOutcome.otherAccount]).
+    String? accountId,
+
+    /// That server's address as the user knows it (its host), for the
+    /// message.
+    String? server,
+  }) = _SharedLinkOpened;
+
+  factory SharedLinkOpened.fromJson(Map<String, dynamic> json) =>
+      _$SharedLinkOpenedFromJson(json);
+}
+
+/// A shared chat opened from its link ([ChatDetail.sharedLink]).
+@freezed
+abstract class SharedLinkChatDto with _$SharedLinkChatDto {
+  const factory SharedLinkChatDto({
+    /// The link it was opened from.
+    required String url,
+
+    /// Clone Chat is offered: the account may import chats.
+    @Default(false) bool canClone,
+  }) = _SharedLinkChatDto;
+
+  factory SharedLinkChatDto.fromJson(Map<String, dynamic> json) =>
+      _$SharedLinkChatDtoFromJson(json);
+}
+
 /// Params for `chats.search`.
 @freezed
 abstract class ChatSearchQuery with _$ChatSearchQuery {
@@ -992,6 +1306,36 @@ abstract class ChatShare with _$ChatShare {
 
   factory ChatShare.fromJson(Map<String, dynamic> json) =>
       _$ChatShareFromJson(json);
+}
+
+/// A chat the account has made a link for, in `chats.shared`.
+@freezed
+abstract class SharedChatDto with _$SharedChatDto {
+  const factory SharedChatDto({
+    required String chatId,
+    @Default('') String title,
+
+    /// The link to copy, as [ChatShare.url] builds it; null when the server
+    /// sent no share id or its address is not one a link can be made from.
+    String? url,
+
+    /// When the link last took the chat as it was (made or updated).
+    @Default(0) int updatedAtMs,
+  }) = _SharedChatDto;
+
+  factory SharedChatDto.fromJson(Map<String, dynamic> json) =>
+      _$SharedChatDtoFromJson(json);
+}
+
+/// Reply to `chats.shared`.
+@freezed
+abstract class SharedChatList with _$SharedChatList {
+  const factory SharedChatList({
+    @Default(<SharedChatDto>[]) List<SharedChatDto> chats,
+  }) = _SharedChatList;
+
+  factory SharedChatList.fromJson(Map<String, dynamic> json) =>
+      _$SharedChatListFromJson(json);
 }
 
 /// Params for `chats.setArchivedVisible`.
@@ -1150,6 +1494,55 @@ enum GenerateTitleOutcome {
 
   /// The model wrote no title.
   none,
+}
+
+/// Params for `chats.compact`.
+@freezed
+abstract class CompactChat with _$CompactChat {
+  const factory CompactChat({
+    required String chatId,
+
+    /// The model to write the summary with (the one chosen for the chat);
+    /// the server takes the last answer's when none.
+    String? modelId,
+  }) = _CompactChat;
+
+  factory CompactChat.fromJson(Map<String, dynamic> json) =>
+      _$CompactChatFromJson(json);
+}
+
+/// Why Compact left a chat as it was.
+enum ChatCompactSkip {
+  /// One message: nothing before it to summarize.
+  tooShort,
+
+  /// No messages.
+  empty,
+
+  /// The server's context compaction is off.
+  disabled,
+
+  /// A reason this app does not know.
+  other,
+}
+
+/// Reply to `chats.compact`.
+@freezed
+abstract class ChatCompacted with _$ChatCompacted {
+  const factory ChatCompacted({
+    /// The server stored a summary.
+    required bool compacted,
+
+    /// Why it did not, when it did not.
+    ChatCompactSkip? skipped,
+
+    /// The chat as stored afterwards, for the account that asked; null when
+    /// another account is in charge by then.
+    ChatDetail? chat,
+  }) = _ChatCompacted;
+
+  factory ChatCompacted.fromJson(Map<String, dynamic> json) =>
+      _$ChatCompactedFromJson(json);
 }
 
 /// Reply to `chats.generateTitle`.

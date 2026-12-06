@@ -271,14 +271,30 @@ void main() {
       );
     });
 
-    test('with a source count, a number past it stays text, as on mobile', () {
-      String counted(String text) =>
-          normalizeTextForPlainMarkdown(text, hasSources: true, sourceCount: 2);
+    test('a number no source has stays text, as on mobile', () {
+      String counted(String text) => normalizeTextForPlainMarkdown(
+        text,
+        hasSources: true,
+        sourceNumbers: [1, 2],
+      );
       expect(counted('In range [2].'), 'In range [2](conduit-cite:2).');
       expect(counted('Past it [3].'), 'Past it [3].');
       // The chip needs every number it names.
       expect(counted('Mixed [1,3].'), 'Mixed [1,3].');
       expect(counted('Both[1][2].'), 'Both[1,2](conduit-cite:1,2).');
+    });
+
+    test('a citation links the place of the source numbered so', () {
+      // Open WebUI numbers sources across a chat, so a later answer's first
+      // source can be 4.
+      String numbered(String text) => normalizeTextForPlainMarkdown(
+        text,
+        hasSources: true,
+        sourceNumbers: [4, 5, 2],
+      );
+      expect(numbered('Tides [5].'), 'Tides [5](conduit-cite:2).');
+      expect(numbered('Both [4][2].'), 'Both [4,2](conduit-cite:1,3).');
+      expect(numbered('Earlier [1].'), 'Earlier [1].');
     });
   });
 

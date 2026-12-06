@@ -377,7 +377,7 @@ pub fn clarify_form(
 }
 
 /// A square check mark for a multi-select choice.
-fn check_mark(on: bool, t: &conduit_components::ConduitTheme) -> gpui_kit::Div {
+pub(crate) fn check_mark(on: bool, t: &conduit_components::ConduitTheme) -> gpui_kit::Div {
     let r = t.roles;
     div()
         .size(px(16.))

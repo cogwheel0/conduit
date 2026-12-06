@@ -11,6 +11,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use conduit_components::ActiveConduitTheme as _;
+use conduit_components::announce::{Priority, live_text};
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::{ConduitTheme, with_alpha};
 use conduit_components::views::kit::{Button, IconButton, icon_tile};
@@ -396,10 +397,13 @@ pub fn notice_banner(
             store.update(cx, |s, cx| s.dismiss_notice(cx))
         }))
     };
+    let said = SharedString::from(notice_text(notice, &l10n));
     div()
         .id("dictation-notice")
         .role(Role::Alert)
-        .aria_label(SharedString::from(notice_text(notice, &l10n)))
+        .aria_label(said.clone())
+        // An alert alone is silent: the words are heard as it appears.
+        .child(live_text("live", Some(said), Priority::High))
         .mx(px(6.))
         .p(px(10.))
         .flex()

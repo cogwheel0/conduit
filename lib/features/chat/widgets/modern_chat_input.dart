@@ -47,6 +47,7 @@ import '../../prompts/providers/prompts_providers.dart';
 
 import 'package:conduit_core/features/hermes/controllers/hermes_busy_turn_controller.dart';
 
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -1270,6 +1271,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // Check if we have a callback to handle pasted attachments
     final onPasted = widget.onPastedAttachments;
     if (onPasted == null) return;
+    if (_refuseHermesFilesHere()) return;
 
     final mimeType = content.mimeType;
     final data = content.data;
@@ -1310,6 +1312,26 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     }
   }
 
+  /// Whether a pasted file for a Hermes model is refused in the open chat,
+  /// which its server keeps with its files ([hermesFilesAllowedInChat]):
+  /// then says so, before anything of it is written or read.
+  bool _refuseHermesFilesHere() {
+    final model = ref.read(selectedModelProvider);
+    if (model == null ||
+        !isHermesModel(model) ||
+        hermesFilesAllowedInChat(ref.read(activeConversationProvider)?.id)) {
+      return false;
+    }
+    if (mounted) {
+      AdaptiveSnackBar.show(
+        context,
+        message: AppLocalizations.of(context)!.hermesFilesOnlyInHermesChats,
+        type: AdaptiveSnackBarType.error,
+      );
+    }
+    return true;
+  }
+
   Future<void> _handleNativePastePayload(
     IosNativePastePayload payload,
     IosNativePasteDispatchLease lease,
@@ -1325,6 +1347,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     if (widget.onPastedAttachments == null) {
       return;
     }
+    // Before the delivery is claimed: native keeps and reclaims its files.
+    if (payload is IosNativeImagePaste && _refuseHermesFilesHere()) return;
 
     switch (payload) {
       case IosNativeTextPaste():

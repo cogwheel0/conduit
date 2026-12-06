@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -19,6 +20,7 @@ import 'package:conduit/features/chat/services/file_attachment_service.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
@@ -179,6 +181,16 @@ void main() {
         .where((attachment) => attachment.file.path == current.path)
         .single;
     expect(stored.status, FileUploadStatus.completed);
+    // Sent with the Direct model as any of its files.
+    expect(
+      () => ensureHermesFilesStayInHermesChats(
+        toHermes: false,
+        chatId: null,
+        attachmentIds: [stored.fileId!],
+        states: [stored],
+      ),
+      returnsNormally,
+    );
   });
 
   test(
@@ -1044,6 +1056,16 @@ void main() {
     expect(uploaded, ['photo.jpg']);
     final attached = container.read(attachedFilesProvider).single;
     expect(attached.status, FileUploadStatus.completed);
+    // Sent with an Open WebUI model as any of its files.
+    expect(
+      () => ensureHermesFilesStayInHermesChats(
+        toHermes: false,
+        chatId: 'synthetic-owui-chat',
+        attachmentIds: [attached.fileId!],
+        states: [attached],
+      ),
+      returnsNormally,
+    );
     expect(await photo.exists(), isTrue);
     // Its row stays too, to clean the photo up after a restart.
     expect(await database.attachmentQueueDao.getAll(), hasLength(1));
@@ -3863,6 +3885,87 @@ void main() {
       expect(queue.queue, isEmpty);
     });
 
+    // An Open WebUI chat is pushed to its server with its messages' files:
+    // a Hermes model's file is refused there before anything reads it.
+    test(
+      'a Hermes file in an Open WebUI chat is refused before reading',
+      () async {
+        final directory = await Directory.systemTemp.createTemp(
+          'conduit_hermes_media_',
+        );
+        addTearDown(() => directory.delete(recursive: true));
+        final image = File('${directory.path}/photo.png');
+        await image.writeAsBytes([1, 2, 3]);
+        var encodeCalls = 0;
+        final queue = await _recordingUploadQueue();
+        addTearDown(queue.dispose);
+        final container = await _hermesContainer(
+          capabilities: const HermesCapabilities(inputImages: true),
+          attachments: [_pendingImage(image, reportedBytes: 3)],
+          encoder: (file) async {
+            encodeCalls++;
+            return 'data:image/png;base64,AQID';
+          },
+          uploadQueue: queue,
+          active: Conversation(
+            id: 'synthetic-owui-chat',
+            title: 'Synthetic chat',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+          ),
+        );
+        addTearDown(container.dispose);
+
+        await expectLater(
+          container
+              .read(mediaUploadControllerProvider)
+              .upload(filePath: image.path, fileName: 'photo.png', fileSize: 3),
+          throwsA(
+            isA<HermesFilesRefusedException>().having(
+              (e) => e.reason,
+              'reason',
+              HermesFilesRefusal.notItsOwnChat,
+            ),
+          ),
+        );
+
+        expect(encodeCalls, 0);
+        expect(queue.queue, isEmpty);
+        final row = container.read(attachedFilesProvider).single;
+        expect(row.status, FileUploadStatus.failed);
+        expect(row.fileId, isNull);
+        expect(row.base64DataUrl, isNull);
+        expect(row.error, kHermesFilesOnlyInHermesChatsMessage);
+      },
+    );
+
+    // Prepared for Hermes, it goes to Hermes or nowhere: the send knows it.
+    test('a file prepared for Hermes is marked as Hermes\'s', () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'conduit_hermes_media_',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final image = File('${directory.path}/photo.png');
+      await image.writeAsBytes([1, 2, 3]);
+      final queue = await _recordingUploadQueue();
+      addTearDown(queue.dispose);
+      final container = await _hermesContainer(
+        capabilities: const HermesCapabilities(inputImages: true),
+        attachments: [_pendingImage(image, reportedBytes: 3)],
+        encoder: (file) async => 'data:image/png;base64,AQID',
+        uploadQueue: queue,
+      );
+      addTearDown(container.dispose);
+
+      await container
+          .read(mediaUploadControllerProvider)
+          .upload(filePath: image.path, fileName: 'photo.png', fileSize: 3);
+
+      final stored = container.read(attachedFilesProvider).single;
+      expect(stored.status, FileUploadStatus.completed);
+      expect(isHermesFile(stored), isTrue);
+    });
+
     test('a fifth active image is rejected before encoding', () async {
       final directory = await Directory.systemTemp.createTemp(
         'conduit_hermes_media_',
@@ -3979,7 +4082,7 @@ void main() {
         );
         addTearDown(() => directory.delete(recursive: true));
         final image = File('${directory.path}/$name');
-        await _truncate(image, kHermesMaxDecodedImageBytes + 1);
+        await _truncate(image, kHermesApiServerMaxImageBytes + 1);
         var conversions = 0;
         var encodeCalls = 0;
         final container = await _hermesContainer(
@@ -4004,7 +4107,7 @@ void main() {
             isA<HermesChatInputException>().having(
               (error) => error.message,
               'message',
-              'Hermes images must be 6 MB or less in total.',
+              kHermesApiServerImagesTooLargeMessage,
             ),
           ),
         );
@@ -4299,10 +4402,15 @@ Future<ProviderContainer> _hermesContainer({
   required DirectImageDataUrlEncoder encoder,
   AttachmentUploadQueue? uploadQueue,
   ImageUploadConverter? converter,
+  Conversation? active,
 }) async {
   final container = ProviderContainer(
     overrides: [
       apiServiceProvider.overrideWithValue(null),
+      if (active != null)
+        activeConversationProvider.overrideWith(
+          () => _SeededActiveConversation(active),
+        ),
       if (converter != null)
         imageUploadConverterProvider.overrideWithValue(converter),
       selectedModelProvider.overrideWith(
@@ -4319,6 +4427,15 @@ Future<ProviderContainer> _hermesContainer({
   );
   await container.read(hermesCapabilitiesProvider.future);
   return container;
+}
+
+final class _SeededActiveConversation extends ActiveConversationNotifier {
+  _SeededActiveConversation(this.initial);
+
+  final Conversation initial;
+
+  @override
+  Conversation? build() => initial;
 }
 
 Future<AttachmentUploadQueue> _recordingUploadQueue({

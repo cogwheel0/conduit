@@ -61,6 +61,65 @@ void main() {
     expect(sent.last, 'saved-chat');
   });
 
+  // Open WebUI 0.13.5 serves them at `/api/v1/machines`, an older one at
+  // `/api/v1/terminals`. A route a server lacks answers with its web client's
+  // page.
+  for (final (version, root) in [
+    ('0.13.5', '/api/v1/machines'),
+    ('0.13.4', '/api/v1/terminals'),
+    (null, '/api/v1/terminals'),
+  ]) {
+    test("the server's own terminals are reached at $root on "
+        '${version ?? 'a server whose version cannot be told'}', () async {
+      final http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => http.close(force: true));
+      final paths = <String>[];
+      http.listen((request) async {
+        final path = request.uri.path;
+        paths.add(path);
+        final Object? body = switch (path) {
+          '/api/config' => {'version': ?version},
+          _ when path == '$root/' => [
+            {'id': 'box', 'name': 'Box'},
+          ],
+          _ when path == '$root/box/api/terminals' => {'id': 'session-1'},
+          _ => null,
+        };
+        request.response
+          ..headers.contentType = body == null
+              ? ContentType.html
+              : ContentType.json
+          ..write(body == null ? '<!doctype html>' : jsonEncode(body));
+        await request.response.close();
+      });
+      final service = TerminalService(
+        ApiService(
+          serverConfig: ServerConfig(
+            id: 'owui',
+            name: 'Synthetic',
+            url: 'http://127.0.0.1:${http.port}',
+          ),
+          authToken: 'synthetic-token',
+          workerManager: WorkerManager(),
+        ),
+      );
+
+      final box = (await service.getSystemTerminalServers()).single;
+      final session = await service.createSession(
+        box,
+        sessionScopeId: 'saved-chat',
+      );
+
+      expect(box.baseUrl.path, '$root/box');
+      expect(session.sessionId, 'session-1');
+      expect(
+        service.buildWebSocketUri(box, 'session-1').path,
+        '$root/box/api/terminals/session-1',
+      );
+      expect(paths.last, '$root/box/api/terminals');
+    });
+  }
+
   test('parses chat context availability and saved-chat scoping', () {
     expect(parseTerminalChatContextForTest(null), (
       available: true,

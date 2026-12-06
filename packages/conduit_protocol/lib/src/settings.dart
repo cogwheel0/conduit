@@ -34,6 +34,13 @@ abstract class AppPreferences with _$AppPreferences {
     /// BCP-47 code, or null to follow the OS. Null is a real value here, not
     /// an absent one: "follow the system" is a choice a user can return to.
     String? localeCode,
+
+    /// The phone sidebar's Pinned, Folders and Recent sections are open
+    /// (core's `drawerShowPinned` and its siblings). The desktop's sidebar
+    /// does not read them.
+    @Default(true) bool drawerShowPinned,
+    @Default(true) bool drawerShowFolders,
+    @Default(true) bool drawerShowRecent,
   }) = _AppPreferences;
 
   factory AppPreferences.fromJson(Map<String, dynamic> json) =>
@@ -58,6 +65,9 @@ abstract class AppPreferencesPatch with _$AppPreferencesPatch {
     int? uiFontSize,
     String? localeCode,
     @Default(false) bool clearLocaleCode,
+    bool? drawerShowPinned,
+    bool? drawerShowFolders,
+    bool? drawerShowRecent,
   }) = _AppPreferencesPatch;
 
   factory AppPreferencesPatch.fromJson(Map<String, dynamic> json) =>
@@ -382,4 +392,135 @@ abstract class AboutInfo with _$AboutInfo {
 
   factory AboutInfo.fromJson(Map<String, dynamic> json) =>
       _$AboutInfoFromJson(json);
+}
+
+/// Which way chat messages read (Open WebUI's `chatDirection`).
+@JsonEnum(fieldRename: FieldRename.none)
+enum ChatTextDirectionDto {
+  /// Each message as its own text reads.
+  auto,
+  leftToRight,
+  rightToLeft,
+}
+
+/// The signed-in Open WebUI account's Interface settings that Conduit acts
+/// on, kept in its settings on the server (`ui`), so they follow the account
+/// to the web and the phone. Each is the account's own value, else the
+/// server's default for every user, else Open WebUI's. Reply to
+/// `settings.interface` and `settings.setInterface`;
+/// `settings.interfaceChanged` follows a change from any window.
+@freezed
+abstract class InterfaceSettingsDto with _$InterfaceSettingsDto {
+  const factory InterfaceSettingsDto({
+    /// An Open WebUI account is signed in, so these apply.
+    @Default(false) bool available,
+
+    // Auto-generation: what the server writes after an answer.
+    @Default(true) bool titleAutoGenerate,
+    @Default(true) bool autoFollowUps,
+    @Default(true) bool autoTags,
+
+    // Chat behaviour.
+    /// The transcript follows an answer as it is written.
+    @Default(true) bool scrollOnResponseGeneration,
+
+    /// Showing another version of a message goes to the chat's end.
+    @Default(true) bool scrollOnBranchChange,
+
+    // Display.
+    /// Your messages sit in bubbles; off, every message runs the column's
+    /// width under its author's name.
+    @Default(true) bool chatBubble,
+
+    /// The transcript and composer use the window's width.
+    @Default(false) bool widescreenMode,
+
+    /// Your messages are signed with your name rather than "You".
+    @Default(false) bool showUsername,
+
+    /// A Compare Models answer shows one model's answer at a time, under
+    /// tabs named by model, rather than side by side.
+    @Default(false) bool multiModelTabs,
+    @Default(ChatTextDirectionDto.auto) ChatTextDirectionDto chatDirection,
+
+    // Rendering.
+    @Default(true) bool renderMarkdownInUserMessages,
+    @Default(false) bool collapseCodeBlocks,
+
+    /// Collapsible sections (reasoning, tool calls, `<details>`) start
+    /// open.
+    @Default(false) bool expandDetails,
+
+    /// The side pane opens by itself when an answer being written completes
+    /// an HTML or SVG block (`detectArtifacts`).
+    @Default(true) bool detectArtifacts,
+
+    // Copying.
+    /// Copy puts the formatted answer on the clipboard (HTML beside the
+    /// text where the system keeps both); off, plain text.
+    @Default(false) bool copyFormatted,
+
+    /// A finished answer is copied to the clipboard.
+    @Default(false) bool responseAutoCopy,
+
+    // Input.
+    /// Pasting more than [pastedTextCharacterLimit] characters attaches
+    /// them as a file.
+    @Default(false) bool largeTextAsFile,
+    @Default(1000) int pastedTextCharacterLimit,
+
+    /// Attached pictures are scaled down to fit the size below before they
+    /// upload (the server may set a limit of its own as well).
+    @Default(false) bool imageCompression,
+    int? imageCompressionWidth,
+    int? imageCompressionHeight,
+    @Default(true) bool imageCompressionInChannels,
+
+    // Voice.
+    /// A finished answer is read aloud.
+    @Default(false) bool responseAutoPlayback,
+
+    /// Dictation sends the message once it ends.
+    @Default(false) bool speechAutoSend,
+  }) = _InterfaceSettingsDto;
+
+  factory InterfaceSettingsDto.fromJson(Map<String, dynamic> json) =>
+      _$InterfaceSettingsDtoFromJson(json);
+}
+
+/// Params for `settings.setInterface`: a null field is left alone. A size
+/// is written as a pair: [imageCompressionWidth] and
+/// [imageCompressionHeight] go together when [setImageCompressionSize], a
+/// null side being no limit.
+@freezed
+abstract class InterfaceSettingsPatch with _$InterfaceSettingsPatch {
+  const factory InterfaceSettingsPatch({
+    bool? titleAutoGenerate,
+    bool? autoFollowUps,
+    bool? autoTags,
+    bool? scrollOnResponseGeneration,
+    bool? scrollOnBranchChange,
+    bool? chatBubble,
+    bool? widescreenMode,
+    bool? showUsername,
+    bool? multiModelTabs,
+    ChatTextDirectionDto? chatDirection,
+    bool? renderMarkdownInUserMessages,
+    bool? collapseCodeBlocks,
+    bool? expandDetails,
+    bool? detectArtifacts,
+    bool? copyFormatted,
+    bool? responseAutoCopy,
+    bool? largeTextAsFile,
+    bool? imageCompression,
+    @Default(false) bool setImageCompressionSize,
+    int? imageCompressionWidth,
+    int? imageCompressionHeight,
+    bool? imageCompressionInChannels,
+    bool? responseAutoPlayback,
+    bool? speechAutoSend,
+  }) = _InterfaceSettingsPatch;
+
+  factory InterfaceSettingsPatch.fromJson(Map<String, dynamic> json) =>
+      _$InterfaceSettingsPatchFromJson(json);
 }

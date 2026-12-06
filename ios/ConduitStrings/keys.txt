@@ -1,0 +1,58 @@
+# The app_en.arb keys native iPhone screens use. After changing this list or
+# a listed string, run `dart run tool/generate_ios_strings.dart` and commit
+# what it writes. Renaming or removing a listed key in the ARB files fails
+# that run, and CI.
+
+# Archived chats: the screen and its rows
+# (ios/ConduitScreens, standing for the sidebar's Archived section in
+# lib/features/navigation/widgets/chats_drawer.dart).
+archived
+archivedChatsEmpty
+failedToLoadChats
+retry
+untitled
+onDevice
+chatUnreadState
+chatWaitingForApproval
+chatComparisonSlotResponding
+
+# The debug placeholder screen (ios/Runner/NativePlaceholderScreen.swift).
+noResults
+
+# Archived chats: a row's menu
+# (lib/shared/utils/conversation_context_menu.dart).
+unarchive
+pin
+unpin
+shareChat
+rename
+generateTitle
+markAsUnread
+libreChatDuplicateChat
+move
+newFolder
+noFolder
+delete
+
+# Archived chats: the menu's dialogs and the errors they show. The move and
+# share sheets are screens of their own and bring their strings with them.
+deleteChatTitle
+deleteChatMessage
+renameChat
+enterChatName
+folderName
+create
+save
+cancel
+errorMessage
+ok
+failedToUpdateArchive
+failedToUpdatePin
+failedToDeleteChat
+failedToRenameChat
+failedToMarkChatUnread
+failedToMoveChat
+failedToCreateFolder
+libreChatCopyFailed
+generateTitleNone
+generateTitleFailed

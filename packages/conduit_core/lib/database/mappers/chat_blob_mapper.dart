@@ -161,6 +161,48 @@ Map<String, dynamic> withStoredMessageMeta(
   };
 }
 
+/// [incoming] with the stored payload's `contextSummary` kept.
+///
+/// Open WebUI writes a compaction's summary onto a message of the chat (its
+/// `contextSummary`), and replaces each message whole on the next update. A
+/// row rebuilt from a message read before the compaction would drop it, and
+/// a push would then drop it on the server, so a summary [incoming] does not
+/// set stays as stored. Returns [incoming] itself when there is none to keep.
+Map<String, dynamic> withStoredContextSummary(
+  Map<String, dynamic> incoming,
+  String? stored,
+) {
+  const key = 'contextSummary';
+  if (incoming[key] is String ||
+      stored == null ||
+      !stored.contains('"$key"')) {
+    return incoming;
+  }
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(stored);
+  } on FormatException {
+    return incoming;
+  }
+  final summary = decoded is Map ? decoded[key] : null;
+  if (summary is! String || summary.isEmpty) return incoming;
+  return <String, dynamic>{...incoming, key: summary};
+}
+
+/// The compaction summaries Open WebUI stored in a chat blob's
+/// `history.messages`, by message id.
+Map<String, String> contextSummariesOfBlob(Object? blob) {
+  final history = blob is Map ? blob['history'] : null;
+  final messages = history is Map ? history['messages'] : null;
+  if (messages is! Map) return const <String, String>{};
+  return <String, String>{
+    for (final entry in messages.entries)
+      if (entry.value case {'contextSummary': final String summary}
+          when summary.isNotEmpty)
+        entry.key.toString(): summary,
+  };
+}
+
 /// Result of decomposing one chat blob into rows (CDT-RFC-001 §6.1).
 class ChatRows {
   const ChatRows({
@@ -346,6 +388,203 @@ class ChatRows {
               : entry,
     ];
   }
+
+  /// These rows with the history Open WebUI's web client builds for a chat
+  /// stored with no `history` (absent or `null`), only a top-level `messages`
+  /// list (`convertMessagesToHistory`): each entry in order, under its own
+  /// `parentId` or else the entry before it, the last one current. The rows
+  /// this device holds go in after them. A row with an entry's id is this
+  /// device's copy of it and stays where the list puts it, unless it names
+  /// another parent there; any other row whose parent is in neither follows
+  /// the list's last entry, the message shown last. Each message lists the
+  /// children the result gives it.
+  ///
+  /// Open WebUI 0.13.4 adds a turn only under a parent its history holds
+  /// (`insert_chat_turn`, 409 "Parent message no longer exists."), and its
+  /// update stores a history sent where there was none. [ChatBlobMapper.
+  /// rowsToBlob] gives every reader this view, so what this device shows,
+  /// sends and pushes agree. A chat with neither a history nor such a list
+  /// (an empty chat another client created) gets the history of these rows
+  /// alone. These rows themselves when the chat has a history, however
+  /// malformed, or no row: a pull's copy reads as the server stored it.
+  ChatRows withHistoryFromMessagesList() {
+    if (!_hasNoHistory || messages.isEmpty) return this;
+    final converted = <String, Map<String, dynamic>>{};
+    String? last;
+    for (final (id, entry) in _messagesList) {
+      converted[id] = <String, dynamic>{
+        ...entry,
+        'id': id,
+        'parentId': entry['parentId'] ?? last,
+        'childrenIds': <String>[],
+      };
+      last = id;
+    }
+    final listParents = {
+      for (final entry in converted.entries) entry.key: entry.value['parentId'],
+    };
+    final own = [...messages]
+      ..sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
+    for (final row in own) {
+      converted.remove(row.id);
+    }
+    final ids = {...converted.keys, for (final row in own) row.id};
+    final placed = <MessageRowData>[
+      for (final row in own)
+        if (row.parentId != null && ids.contains(row.parentId))
+          row
+        else if (listParents.containsKey(row.id))
+          _withParentId(
+            row,
+            listParents[row.id] is String
+                ? listParents[row.id] as String
+                : null,
+          )
+        else if (row.parentId == null || last == null)
+          row
+        else
+          _withParentId(row, last),
+    ];
+    final order = [...converted.keys, for (final row in placed) row.id];
+    final parentOf = <String, Object?>{
+      for (final entry in converted.entries) entry.key: entry.value['parentId'],
+      for (final row in placed) row.id: row.parentId,
+    };
+    final byParent = <Object?, List<String>>{};
+    for (final child in order) {
+      (byParent[parentOf[child]] ??= <String>[]).add(child);
+    }
+    List<String> childrenOf(String id, Object? listed) {
+      final children = <String>[
+        if (listed is List)
+          for (final child in listed)
+            if (child is String && parentOf[child] == id) child,
+      ];
+      final named = children.toSet();
+      for (final child in byParent[id] ?? const <String>[]) {
+        if (!named.contains(child)) children.add(child);
+      }
+      return children;
+    }
+
+    for (final message in converted.values) {
+      message['childrenIds'] = childrenOf(message['id'] as String, null);
+    }
+    final fromList = ChatBlobMapper.blobToRows(
+      chatId: chat.id,
+      blob: {
+        'history': {'messages': converted},
+      },
+      title: chat.title,
+      createdAt: chat.createdAt,
+      updatedAt: chat.updatedAt,
+    );
+    final count = converted.length;
+    final current = ids.contains(chat.currentMessageId)
+        ? chat.currentMessageId
+        : last;
+    return ChatRows(
+      chat: ChatRowData(
+        id: chat.id,
+        title: chat.title,
+        folderId: chat.folderId,
+        pinned: chat.pinned,
+        archived: chat.archived,
+        currentMessageId: current,
+        createdAt: chat.createdAt,
+        updatedAt: chat.updatedAt,
+        rawExtra: chat.rawExtra,
+      ),
+      messages: [
+        ...fromList.messages,
+        for (final (index, row) in placed.indexed)
+          _withChildren(
+            _withOrderIndex(row, count + index),
+            childrenOf(row.id, row.payload['childrenIds']),
+          ),
+      ],
+      unmappableMessages: fromList.unmappableMessages,
+      unmappableMessageOrder: fromList.unmappableMessageOrder,
+      blobHadTitle: blobHadTitle,
+      blobTitleValue: blobTitleValue,
+      blobHadHistory: true,
+      historyHadMessages: true,
+      historyHadCurrentId: true,
+      historyExtra: const <String, dynamic>{},
+    );
+  }
+
+  /// The ids of the top-level `messages` list of a chat with no history
+  /// (absent or `null`), as [withHistoryFromMessagesList] names them.
+  Set<String> get messagesListIds => {
+    if (_hasNoHistory)
+      for (final (id, _) in _messagesList) id,
+  };
+
+  bool get _hasNoHistory => !blobHadHistory && chat.rawExtra['history'] == null;
+
+  /// The object entries of the top-level `messages` list, each with the id
+  /// [ChatBlobMapper.listEntryIds] gives it.
+  List<(String, Map<String, dynamic>)> get _messagesList {
+    final legacy = chat.rawExtra['messages'];
+    if (legacy is! List) return const [];
+    final ids = ChatBlobMapper.listEntryIds(legacy);
+    return [
+      for (final (index, entry) in legacy.indexed)
+        if (ids[index] case final id?)
+          (id, Map<String, dynamic>.from(entry as Map)),
+    ];
+  }
+
+  static MessageRowData _withChildren(
+    MessageRowData row,
+    List<String> children,
+  ) {
+    final listed = row.payload['childrenIds'];
+    if (listed is List &&
+        listed.length == children.length &&
+        Iterable<int>.generate(children.length)
+            .every((i) => listed[i] == children[i])) {
+      return row;
+    }
+    return MessageRowData(
+      id: row.id,
+      chatId: row.chatId,
+      parentId: row.parentId,
+      role: row.role,
+      content: row.content,
+      model: row.model,
+      createdAt: row.createdAt,
+      orderIndex: row.orderIndex,
+      payload: <String, dynamic>{...row.payload, 'childrenIds': children},
+    );
+  }
+
+  static MessageRowData _withParentId(MessageRowData row, String? parentId) =>
+      MessageRowData(
+        id: row.id,
+        chatId: row.chatId,
+        parentId: parentId,
+        role: row.role,
+        content: row.content,
+        model: row.model,
+        createdAt: row.createdAt,
+        orderIndex: row.orderIndex,
+        payload: <String, dynamic>{...row.payload, 'parentId': parentId},
+      );
+
+  static MessageRowData _withOrderIndex(MessageRowData row, int orderIndex) =>
+      MessageRowData(
+        id: row.id,
+        chatId: row.chatId,
+        parentId: row.parentId,
+        role: row.role,
+        content: row.content,
+        model: row.model,
+        createdAt: row.createdAt,
+        orderIndex: orderIndex,
+        payload: row.payload,
+      );
 
   static bool _namesChildren(MessageRowData message, Set<String> ids) =>
       _listsAny(message.payload, ids);
@@ -538,7 +777,11 @@ class ChatBlobMapper {
   /// contained them ([ChatRows.historyHadMessages] /
   /// [ChatRows.historyHadCurrentId]). Satisfies the round-trip invariant
   /// `DeepCollectionEquality().equals(rowsToBlob(blobToRows(...)), blob)`.
-  static Map<String, dynamic> rowsToBlob(ChatRows rows) {
+  ///
+  /// Rows written here into a chat stored with no history are given the
+  /// history [ChatRows.withHistoryFromMessagesList] builds around them.
+  static Map<String, dynamic> rowsToBlob(ChatRows chatRows) {
+    final rows = chatRows.withHistoryFromMessagesList();
     final blob = <String, dynamic>{...rows.chat.rawExtra};
 
     if (rows.blobHadTitle) {
@@ -586,6 +829,23 @@ class ChatBlobMapper {
 
     return blob;
   }
+
+  /// The id of each entry of a chat's top-level `messages` [list]: its own,
+  /// or, where it has none, its place among all the list's entries. Open
+  /// WebUI 0.13.5 names them so (`str(id or index)`) when it turns such a
+  /// list into messages, so a save updates those messages in place. Null for
+  /// an entry that is no object with text keys.
+  static List<String?> listEntryIds(List<dynamic> list) => [
+    for (final (index, entry) in list.indexed)
+      if (entry is! Map || !entry.keys.every((key) => key is String))
+        null
+      else
+        switch (entry['id']) {
+          final String id when id.isNotEmpty => id,
+          final num id when id != 0 => '$id',
+          _ => '$index',
+        },
+  ];
 
   /// Returns the ids of [parentId]'s children among [all], ordered by
   /// `createdAt` ascending with ties broken by `orderIndex` ascending

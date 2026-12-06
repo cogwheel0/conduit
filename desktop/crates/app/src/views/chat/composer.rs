@@ -58,6 +58,7 @@ use gpui_kit::{
 
 use super::dictation::{self as dictation_view, RecordingMenu};
 use crate::l10n::ActiveL10n as _;
+use crate::stores::chat::BusyMode;
 use crate::stores::composer::LibreChatTool;
 use crate::stores::composer::{
     Attachment, ComposerEvent, ComposerStore, MentionTarget, Trigger, TriggerKind, UploadState,
@@ -81,12 +82,12 @@ pub enum ChatComposerEvent {
         text: String,
         mentions: Vec<ComposerMentionDto>,
     },
-    /// Hand this text to the running Hermes turn: to steer it (`steer`), or
-    /// as the next message.
+    /// Hand this text to the running Hermes turn: as the next message, to
+    /// steer it, or to redirect it.
     Steer {
         text: String,
         mentions: Vec<ComposerMentionDto>,
-        steer: bool,
+        mode: BusyMode,
     },
     Stop,
     /// The temporary-chat switch moved.
@@ -96,6 +97,11 @@ pub enum ChatComposerEvent {
     PickerChanged,
     /// + › Save as Note: keep this text as a new note instead of sending it.
     SaveAsNote(String),
+    /// Generate Message Pair (the + menu, ⇧⌘↩ on the Mac): this text as
+    /// a message with an empty answer, without asking the model.
+    MessagePair(String),
+    /// ↑ in the empty field: the last message sent opens for editing.
+    EditLastMessage,
     /// + › Compare Models.
     CompareModels,
     /// The call button: a voice call in this chat.
@@ -117,6 +123,7 @@ pub enum ComposerMenu {
     CodeInterpreter,
     CompareModels,
     SaveAsNote,
+    MessagePair,
     Tool(String),
     Filter(String),
     /// A LibreChat MCP server to sign in to: its web app opens.
@@ -155,6 +162,11 @@ struct Menu {
 #[derive(Clone)]
 enum Pick {
     Prompt(PromptSummary),
+    /// A Desktop Gateway's `@` completion: what replaces the word.
+    Path(String),
+    /// A Desktop Gateway's completion for a command's words: what goes in,
+    /// and where (a UTF-16 offset into the text).
+    Arg(String, Option<i64>),
     Model(ModelSummary),
     Person(Person),
     Channel(Person),
@@ -223,6 +235,9 @@ pub enum PickerAction {
     Pin(String, bool),
     /// An option of the selected model's control: `(key, value)`.
     Control(String, String),
+    /// When a Desktop Gateway's agent asks before acting: `manual`,
+    /// `smart` or `off`.
+    Approval(String),
 }
 
 pub struct ChatComposer {
@@ -279,6 +294,12 @@ pub struct ChatComposer {
     /// The + menu offers Compare Models (where the daemon says it can run
     /// one); a window that cannot draw two answers turns it off.
     pub compare_ui: bool,
+    /// Generate Message Pair applies: the account's own stored Open WebUI
+    /// chat, which the chat pane says.
+    pub message_pair: bool,
+    /// ↑ in the empty field edits the last message sent (the main window's
+    /// chat; not a channel's or Quick Ask's).
+    pub edit_last: bool,
     /// Queue, Steer, Send Next and Save as Note: the main window's. Quick
     /// Ask, which only asks and answers, turns them off.
     pub follow_ups: bool,
@@ -289,6 +310,9 @@ pub struct ChatComposer {
     sent_recordings: Option<u64>,
     /// The text before the dictation under way; its words follow it.
     dictation_base: Option<String>,
+    /// The dictation under way ended with its final words (not a failure
+    /// that left the words heard so far): what Auto-Send may send.
+    dictation_done: bool,
     /// The prompt being rendered: its request, where its text goes, and the
     /// draft it was asked over ([`Self::render_prompt`]).
     rendering: Option<(u64, usize, String)>,
@@ -319,7 +343,8 @@ pub struct ChatComposer {
 
 impl EventEmitter<ChatComposerEvent> for ChatComposer {}
 
-/// Compare Models' menu chose `model` to answer beside the first.
+/// Compare Models' menu chose `model` to answer beside the first, or (chosen
+/// again) not to.
 #[derive(Clone, Debug, PartialEq, gpui_kit::Action)]
 #[action(namespace = conduit_composer, no_json)]
 pub struct CompareWith {
@@ -333,7 +358,7 @@ pub fn register_actions(cx: &mut App) {
         let model = a.model.clone();
         let _ = a
             .composer
-            .update(cx, |c, cx| c.set_compare_with(Some(model), cx));
+            .update(cx, |c, cx| c.toggle_compare_with(model, cx));
     });
 }
 
@@ -460,6 +485,26 @@ impl ChatComposer {
                 let Some(this) = weak.upgrade() else {
                     return;
                 };
+                if key == "enter" && crate::keymap::message_pair_held(crate::keymap::held(&m)) {
+                    let handled = this.update(cx, |c, cx| {
+                        let focused = c.input.read(cx).focus_handle(cx).is_focused(window);
+                        let composing = focused
+                            && c.input
+                                .update(cx, |s, cx| s.marked_text_range(window, cx).is_some());
+                        // Not while dictating, as Send: the words still
+                        // coming would be put back over the cleared field.
+                        let offered =
+                            c.message_pair && !c.streaming && !c.temporary && !c.dictating(cx);
+                        if focused && !composing && offered {
+                            c.message_pair(cx);
+                        }
+                        focused && !composing && offered
+                    });
+                    if handled {
+                        cx.stop_propagation();
+                    }
+                    return;
+                }
                 if key == "enter" && crate::keymap::held(&m).only_primary() {
                     let handled = this.update(cx, |c, cx| {
                         let focused = c.input.read(cx).focus_handle(cx).is_focused(window);
@@ -500,7 +545,25 @@ impl ChatComposer {
                     let composing = c
                         .input
                         .update(cx, |s, cx| s.marked_text_range(window, cx).is_some());
-                    !composing && c.menu_key(key, window, cx)
+                    if composing {
+                        return false;
+                    }
+                    if c.menu_key(key, window, cx) {
+                        return true;
+                    }
+                    // ↑ in the empty field edits the last message sent, as
+                    // Open WebUI's ↑ does.
+                    let focused = c.input.read(cx).focus_handle(cx).is_focused(window);
+                    if key == "up"
+                        && c.edit_last
+                        && focused
+                        && c.text(cx).is_empty()
+                        && !c.streaming
+                    {
+                        cx.emit(ChatComposerEvent::EditLastMessage);
+                        return true;
+                    }
+                    false
                 });
                 if handled {
                     cx.stop_propagation();
@@ -537,10 +600,13 @@ impl ChatComposer {
             expanded: false,
             send_on_enter,
             compare_ui: true,
+            message_pair: false,
+            edit_last: true,
             panel: None,
             dictation: None,
             sent_recordings: None,
             dictation_base: None,
+            dictation_done: false,
             rendering: None,
             transcribing: None,
             waiting: Vec::new(),
@@ -700,9 +766,10 @@ impl ChatComposer {
         cx: &mut Context<Self>,
     ) {
         match event {
-            DictationEvent::Text { text, .. } => {
+            DictationEvent::Text { text, done } => {
                 if let Some(base) = self.dictation_base.clone() {
                     self.set_text(&join_dictated(&base, text), window, cx);
+                    self.dictation_done = *done;
                 }
             }
             DictationEvent::Transcribed(text) => {
@@ -720,16 +787,26 @@ impl ChatComposer {
                     .update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
             }
             DictationEvent::Ended { restore } => {
-                if let Some(base) = self.dictation_base.take()
+                let base = self.dictation_base.take();
+                let finished = std::mem::take(&mut self.dictation_done);
+                if let Some(base) = &base
                     && *restore
                 {
-                    self.set_text(&base, window, cx);
+                    self.set_text(base, window, cx);
                 }
                 let placeholder = self.placeholder_now(cx);
                 self.shown_placeholder = placeholder.clone();
                 self.input
                     .update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
                 self.focus_input(window, cx);
+                // Auto-Send (the account's Interface setting): what was
+                // just said goes out as the dictation ends.
+                let auto_send =
+                    crate::stores::interface::InterfaceStore::applied(cx).speech_auto_send;
+                if finished && sends_dictation(base.as_deref(), &self.text(cx), *restore, auto_send)
+                {
+                    self.submit(window, cx);
+                }
                 cx.notify();
             }
         }
@@ -978,7 +1055,7 @@ impl ChatComposer {
 
     /// The text as it goes out, and its mentions (UTF-16 ranges into it),
     /// with the field cleared.
-    fn take_text(
+    pub fn take_text(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1039,7 +1116,7 @@ impl ChatComposer {
                 ChatComposerEvent::Steer {
                     text,
                     mentions,
-                    steer: false,
+                    mode: BusyMode::Next,
                 }
             });
             cx.notify();
@@ -1061,6 +1138,19 @@ impl ChatComposer {
 
     /// Steer: the text goes to the running Hermes turn now.
     pub fn steer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.hand_to_turn(BusyMode::Steer, window, cx);
+    }
+
+    /// Redirect: the running Hermes turn changes course to the text, keeping
+    /// its work so far (where the gateway can).
+    pub fn redirect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.composer.read(cx).options.redirect {
+            return;
+        }
+        self.hand_to_turn(BusyMode::Redirect, window, cx);
+    }
+
+    fn hand_to_turn(&mut self, mode: BusyMode, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy_action(cx) != Some(false) {
             return;
         }
@@ -1068,7 +1158,7 @@ impl ChatComposer {
         cx.emit(ChatComposerEvent::Steer {
             text,
             mentions,
-            steer: true,
+            mode,
         });
         cx.notify();
     }
@@ -1180,13 +1270,48 @@ impl ChatComposer {
         // A trigger the model cannot take is plain text: `$` without Open
         // WebUI skills, `#` with Hermes.
         let channel_mode = self.channel_mode;
-        let trigger = trigger_at(&value, cursor).filter(|t| match t.kind {
-            _ if channel_mode => t.kind == TriggerKind::Model,
-            TriggerKind::Skill => options.skills,
-            TriggerKind::Knowledge => options.context,
-            _ => true,
-        });
+        let trigger = trigger_at(&value, cursor)
+            .filter(|t| match t.kind {
+                _ if channel_mode => t.kind == TriggerKind::Model,
+                TriggerKind::Skill => options.skills,
+                TriggerKind::Knowledge => options.context,
+                _ => true,
+            })
+            .or_else(|| {
+                // A Hermes command that takes options, with its words being
+                // typed at the end: the gateway completes them.
+                if channel_mode
+                    || !options.hermes_paths
+                    || cursor < value.len()
+                    || value.contains('\n')
+                {
+                    return None;
+                }
+                let c = self.composer.read(cx);
+                let (command, _) = c.hermes_command(&value)?;
+                let takes_options = matches!(
+                    command.argument_mode.as_deref(),
+                    Some("options") | Some("mixed")
+                );
+                let has_words = value.trim_start().find(char::is_whitespace).is_some();
+                (takes_options && has_words).then(|| Trigger {
+                    kind: TriggerKind::HermesArgs,
+                    start: 0,
+                    query: value.clone(),
+                })
+            });
         match &trigger {
+            Some(t) if t.kind == TriggerKind::Model && options.hermes_paths && !channel_mode => {
+                // Paths are case-sensitive: the word as typed.
+                let word = value[t.start..cursor.min(value.len())].to_string();
+                self.composer
+                    .update(cx, |c, cx| c.search_hermes_paths(&word, cx));
+            }
+            Some(t) if t.kind == TriggerKind::HermesArgs => {
+                let text = t.query.clone();
+                self.composer
+                    .update(cx, |c, cx| c.complete_hermes_args(&text, cx));
+            }
             Some(t) if t.kind == TriggerKind::Prompt => {
                 // A Hermes chat's commands are the connection in use's.
                 let hermes = cx
@@ -1234,19 +1359,83 @@ impl ChatComposer {
         let mut entries = vec![];
         match menu.trigger.kind {
             TriggerKind::Prompt => {
-                for p in c
+                let matched = c
                     .prompts
                     .as_deref()
                     .map(|p| match_prompts(query, p, MENU_LIMIT))
-                    .unwrap_or_default()
+                    .unwrap_or_default();
+                // A Hermes chat's commands, then its skills, each under its
+                // heading once both are listed.
+                let skill = |p: &PromptSummary| {
+                    c.prompts_hermes
+                        && c.hermes_commands
+                            .iter()
+                            .any(|h| h.skill && format!("/{}", h.name) == p.command)
+                };
+                let both = matched.iter().any(|p| skill(p)) && matched.iter().any(|p| !skill(p));
+                let (skills, commands): (Vec<_>, Vec<_>) =
+                    matched.into_iter().partition(|p| skill(p));
+                for (p, is_skill) in commands
+                    .into_iter()
+                    .map(|p| (p, false))
+                    .chain(skills.into_iter().map(|p| (p, true)))
                 {
                     entries.push(Entry {
-                        group: None,
-                        icon: IconName::SquareTerminal,
+                        group: both.then(|| {
+                            if is_skill {
+                                l10n.desktop_workspace_model_skills()
+                            } else {
+                                l10n.desktop_palette_commands()
+                            }
+                        }),
+                        icon: if is_skill {
+                            IconName::Zap
+                        } else {
+                            IconName::SquareTerminal
+                        },
                         title: p.command.clone(),
                         detail: p.title.clone(),
                         pick: Pick::Prompt(p.clone()),
                     });
+                }
+            }
+            TriggerKind::Model if c.options.hermes_paths && !self.channel_mode => {
+                // Only the paths answered for this word, in this chat.
+                let value = self.text(cx);
+                let cursor = self.input.read(cx).cursor().min(value.len());
+                let word = value.get(menu.trigger.start..cursor).unwrap_or_default();
+                for item in c.hermes_paths(word).iter().take(MENU_LIMIT * 4) {
+                    let folder = item.meta == "dir" || item.text.ends_with('/');
+                    entries.push(Entry {
+                        group: None,
+                        icon: if folder {
+                            IconName::Folder
+                        } else if item.text.starts_with("@file:") || item.text.contains('.') {
+                            IconName::FileText
+                        } else {
+                            IconName::AtSign
+                        },
+                        title: item.display.clone(),
+                        detail: if item.meta == "dir" {
+                            String::new()
+                        } else {
+                            item.meta.clone()
+                        },
+                        pick: Pick::Path(item.text.clone()),
+                    });
+                }
+            }
+            TriggerKind::HermesArgs => {
+                if let Some(list) = c.hermes_args(&menu.trigger.query) {
+                    for item in list.items.iter().take(MENU_LIMIT * 4) {
+                        entries.push(Entry {
+                            group: None,
+                            icon: IconName::SquareTerminal,
+                            title: item.display.clone(),
+                            detail: item.meta.clone(),
+                            pick: Pick::Arg(item.text.clone(), list.replace_from),
+                        });
+                    }
                 }
             }
             TriggerKind::Model => {
@@ -1396,6 +1585,16 @@ impl ChatComposer {
             return false;
         }
         let len = self.menu_len(cx);
+        // A command's words with nothing to complete draw no menu
+        // (`menu_view`): the keys are the field's.
+        if len == 0
+            && self
+                .menu
+                .as_ref()
+                .is_some_and(|m| m.trigger.kind == TriggerKind::HermesArgs)
+        {
+            return false;
+        }
         let menu = self.menu.as_mut().expect("checked");
         match key {
             "up" | "down" => {
@@ -1540,6 +1739,38 @@ impl ChatComposer {
                     return;
                 }
                 self.render_prompt(prompt, at, BTreeMap::new(), window, cx);
+            }
+            Pick::Path(text) => {
+                let Some(at) = self.take_trigger(window, cx) else {
+                    return;
+                };
+                // A folder or a reference kind stays open for its contents.
+                let open = text.ends_with('/') || text.ends_with(':');
+                let text = if open { text } else { format!("{text} ") };
+                self.insert_at(at, &text, window, cx);
+                if open {
+                    self.text_changed(cx);
+                }
+            }
+            Pick::Arg(text, from) => {
+                self.menu = None;
+                let value = self.text(cx);
+                let new = match from {
+                    Some(from) => crate::stores::composer::replace_from_utf16(
+                        &value,
+                        usize::try_from(from).unwrap_or(0),
+                        &text,
+                    ),
+                    None => format!(
+                        "{}{text}",
+                        value.trim_end_matches(|c: char| !c.is_whitespace())
+                    ),
+                };
+                let caret = new.len();
+                self.input.update(cx, |s, cx| {
+                    s.set_value(new, window, cx);
+                    s.set_selected_range(caret..caret, cx);
+                });
             }
             Pick::Model(model) if self.channel_mode => {
                 self.insert_mention(MentionTarget::Model(model.id), &model.name, window, cx)
@@ -1942,6 +2173,46 @@ impl ChatComposer {
         menu.show(window.mouse_position(), window, cx);
     }
 
+    /// The approval mode menu (a native menu): Manual, Smart and Off, the
+    /// one in force checked, as Hermes Desktop's status bar menu lists them.
+    fn show_approval_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use gpui_kit::component::native_menu::NativeMenu;
+        let current = self
+            .composer
+            .read(cx)
+            .approval_mode
+            .as_ref()
+            .and_then(|m| m.mode.clone())
+            .unwrap_or_default();
+        let l10n = cx.l10n().clone();
+        let mut menu = NativeMenu::new();
+        for mode in APPROVAL_MODES {
+            menu = menu.menu_with_check(
+                approval_mode_label(mode, &l10n),
+                current == mode,
+                Box::new(PickerAction::Approval(mode.to_string())),
+            );
+        }
+        menu.show(window.mouse_position(), window, cx);
+    }
+
+    fn send_approval_mode(
+        &mut self,
+        mode: &str,
+        connection: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let task = self
+            .composer
+            .update(cx, |c, cx| c.set_approval_mode(mode, connection, cx));
+        cx.spawn(async move |_, _| {
+            if let Err(e) = task.await {
+                log::warn!("hermes.approvalMode.set: {e}");
+            }
+        })
+        .detach();
+    }
+
     fn on_picker_action(
         &mut self,
         action: &PickerAction,
@@ -1949,6 +2220,38 @@ impl ChatComposer {
         cx: &mut Context<Self>,
     ) {
         match action {
+            PickerAction::Approval(mode) => {
+                let connection = hermes_connection(cx);
+                if mode != "off" {
+                    self.send_approval_mode(mode, connection, cx);
+                    return;
+                }
+                // Every Off is asked first, as in Settings › Hermes Agent,
+                // whatever mode the composer last read (that read may be
+                // out or have failed); a Yes once another connection is in
+                // use changes nothing.
+                let l = cx.l10n().clone();
+                let ask = crate::shell::sheet::present_sheet(
+                    window,
+                    crate::views::settings::hermes_agent::approvals_off_sheet(&l),
+                    cx,
+                );
+                let mode = mode.clone();
+                let asked = hermes_identity(cx);
+                cx.spawn(
+                    async move |this: gpui_kit::WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
+                        if !ask.await {
+                            return;
+                        }
+                        let _ = this.update(cx, |v, cx| {
+                            if hermes_identity(cx) == asked {
+                                v.send_approval_mode(&mode, connection, cx);
+                            }
+                        });
+                    },
+                )
+                .detach();
+            }
             PickerAction::Effort(effort) => {
                 let effort = effort.clone();
                 self.composer
@@ -2054,6 +2357,7 @@ impl ChatComposer {
         self.composer.update(cx, |c, cx| {
             c.refresh_models(cx);
             c.refresh_model_options(cx);
+            c.refresh_approval_mode(cx);
         });
         cx.emit(ChatComposerEvent::PickerChanged);
         cx.notify();
@@ -2188,11 +2492,13 @@ impl ChatComposer {
             });
         };
         let a = &options.attachments;
+        // A Hermes chat takes no files for now.
+        let takes_files = store.files() != crate::stores::composer::Files::Hermes;
         let ellipsis = |s: String| format!("{s}\u{2026}");
         item(
             &mut rows,
             ellipsis(l10n.desktop_attach_files()),
-            !(a.files || a.images),
+            !(takes_files && (a.files || a.images)),
             None,
             ComposerMenu::AttachFiles,
         );
@@ -2203,7 +2509,7 @@ impl ChatComposer {
             .try_global::<crate::AppState>()
             .and_then(|s| s.main_window)
             == Some(window.window_handle());
-        if a.images && in_main {
+        if takes_files && a.images && in_main {
             rows.push(PlusRow::ImportFromDevice);
         }
         if a.server_files {
@@ -2236,9 +2542,22 @@ impl ChatComposer {
         // Features.
         let code_shown = options.code_interpreter || code;
         let draft_note = notes_button && options.notes && has_text && !self.streaming;
+        // Not while dictating, as Send: the words still coming would be
+        // put back over the cleared field.
+        let message_pair = self.message_pair
+            && has_text
+            && !self.streaming
+            && !self.temporary
+            && !self.dictating(cx);
         // Not for a temporary chat, which the server never stores.
         let compare = options.compare_models && self.compare_ui && !self.temporary;
-        if options.web_search || options.image_generation || code_shown || compare || draft_note {
+        if options.web_search
+            || options.image_generation
+            || code_shown
+            || compare
+            || draft_note
+            || message_pair
+        {
             rows.push(PlusRow::Separator);
         }
         if options.web_search {
@@ -2289,6 +2608,15 @@ impl ChatComposer {
                 ComposerMenu::SaveAsNote,
             );
         }
+        if message_pair {
+            item(
+                &mut rows,
+                l10n.desktop_generate_message_pair(),
+                false,
+                None,
+                ComposerMenu::MessagePair,
+            );
+        }
         // Only an Open WebUI turn gets a terminal.
         let chat = self.saved_chat(cx);
         let (device_terminals, terminals): (Vec<_>, Vec<_>) = cx
@@ -2305,6 +2633,33 @@ impl ChatComposer {
             .unwrap_or_default()
             .into_iter()
             .partition(|t| t.3);
+        // A chat whose folder fixes its machine (Open WebUI 0.13.5) runs
+        // there whatever the account selects: none can be chosen, and the
+        // folder's own shows as the chat's.
+        let fixed = options.folder_terminal.clone();
+        let lock = |list: Vec<(String, String, bool, bool)>| -> Vec<_> {
+            list.into_iter()
+                .map(|(id, name, selected, device)| {
+                    let selected = match &fixed {
+                        Some(f) => f.id.as_deref() == Some(id.as_str()),
+                        None => selected,
+                    };
+                    (id, name, selected, device)
+                })
+                .collect()
+        };
+        let (device_terminals, terminals) = (lock(device_terminals), lock(terminals));
+        let fixed_note = |rows: &mut Vec<PlusRow>| {
+            if let Some(f) = &fixed {
+                item(
+                    rows,
+                    l10n.folder_machine_only(&f.name),
+                    true,
+                    None,
+                    ComposerMenu::Heading,
+                );
+            }
+        };
         // A LibreChat model's own switches (web search, code, file search,
         // the user's MCP servers) are tools here too.
         let (device_tools, tools): (Vec<_>, Vec<_>) = options
@@ -2368,11 +2723,15 @@ impl ChatComposer {
                     ComposerMenu::Tool(tool.id.clone()),
                 );
             }
+            // Said once, here only when no other terminal is listed below.
+            if terminals.is_empty() && !device_terminals.is_empty() {
+                fixed_note(&mut rows);
+            }
             for (id, name, selected, _) in device_terminals {
                 item(
                     &mut rows,
                     name,
-                    false,
+                    fixed.is_some(),
                     Some(selected),
                     ComposerMenu::Terminal(id),
                 );
@@ -2400,11 +2759,12 @@ impl ChatComposer {
                 None,
                 ComposerMenu::Heading,
             );
+            fixed_note(&mut rows);
             for (id, name, selected, _) in terminals {
                 item(
                     &mut rows,
                     name,
-                    false,
+                    fixed.is_some(),
                     Some(selected),
                     ComposerMenu::Terminal(id),
                 );
@@ -2537,6 +2897,15 @@ impl ChatComposer {
         click
     }
 
+    /// Generate Message Pair: hands the text to the chat pane, which adds
+    /// it and clears the field once the daemon took it.
+    fn message_pair(&mut self, cx: &mut Context<Self>) {
+        let text = self.text(cx);
+        if !text.trim().is_empty() && !self.dictating(cx) {
+            cx.emit(ChatComposerEvent::MessagePair(text));
+        }
+    }
+
     pub fn on_menu(&mut self, action: &ComposerMenu, window: &mut Window, cx: &mut Context<Self>) {
         let composer = self.composer.clone();
         match action {
@@ -2558,6 +2927,7 @@ impl ChatComposer {
                     cx.emit(ChatComposerEvent::SaveAsNote(text));
                 }
             }
+            ComposerMenu::MessagePair => self.message_pair(cx),
             ComposerMenu::Tool(id) => composer.update(cx, |c, cx| c.toggle_tool(id, cx)),
             ComposerMenu::ConnectInLibreChat => {
                 let url = composer.read(cx).librechat.web_url.clone();
@@ -2574,8 +2944,9 @@ impl ChatComposer {
         }
     }
 
-    /// Compare Models…: a menu of the other models, from the + button; the
-    /// one chosen answers the next message too, side by side.
+    /// Compare Models…: a menu of the other models, from the + button; each
+    /// one checked answers the next message too, side by side (as many as
+    /// are chosen), and choosing a checked one unchecks it.
     fn choose_compare_model(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let store = self.composer.read(cx);
         let first = store.next_model().map(|m| m.id.clone());
@@ -2593,13 +2964,13 @@ impl ChatComposer {
         if others.is_empty() {
             return;
         }
-        let chosen = store.compare_with.as_ref().map(|m| m.id.clone());
+        let chosen: Vec<String> = store.compare_with.iter().map(|m| m.id.clone()).collect();
         let weak = self.composer.downgrade();
         let mut menu = gpui_kit::component::native_menu::NativeMenu::new();
         for m in others {
             menu = menu.menu_with_check(
                 model_label(&m),
-                chosen.as_deref() == Some(m.id.as_str()),
+                chosen.contains(&m.id),
                 Box::new(CompareWith {
                     composer: weak.clone(),
                     model: m.clone(),
@@ -3155,23 +3526,35 @@ impl ChatComposer {
         let l10n = cx.l10n().clone();
         let r = t.roles;
         let m = t.metrics;
-        // A Hermes chat's `/` lists the agent's skills, as on a phone.
+        // A Hermes chat's `/` lists the agent's commands and skills; `@` in
+        // a Desktop Gateway chat its paths.
         let hermes = self.composer.read(cx).prompts_hermes;
+        let paths = self.composer.read(cx).options.hermes_paths && !self.channel_mode;
         let label = match menu.trigger.kind {
-            TriggerKind::Prompt if hermes => l10n.hermes_capability_skills(),
-            TriggerKind::Prompt => l10n.desktop_prompt_menu(),
+            TriggerKind::Prompt | TriggerKind::HermesArgs if hermes => {
+                l10n.desktop_palette_commands()
+            }
+            TriggerKind::Prompt | TriggerKind::HermesArgs => l10n.desktop_prompt_menu(),
+            TriggerKind::Model if paths => l10n.files(),
             TriggerKind::Model => l10n.desktop_mention_menu(),
             TriggerKind::Knowledge => l10n.desktop_knowledge_menu(),
             TriggerKind::Skill => l10n.workspace_skills(),
         };
         let empty = match menu.trigger.kind {
-            TriggerKind::Prompt if hermes => l10n.desktop_no_skills_match(),
-            TriggerKind::Prompt => l10n.desktop_no_prompts_match(),
+            TriggerKind::Prompt | TriggerKind::HermesArgs if hermes => {
+                l10n.desktop_no_commands_match()
+            }
+            TriggerKind::Prompt | TriggerKind::HermesArgs => l10n.desktop_no_prompts_match(),
+            TriggerKind::Model if paths => l10n.desktop_no_files_match(),
             TriggerKind::Model => l10n.desktop_no_models_available(),
             TriggerKind::Knowledge => l10n.desktop_no_knowledge_match(),
             TriggerKind::Skill => l10n.desktop_no_skills_match(),
         };
         let entries = self.entries(cx);
+        // A command's free words with nothing to complete are just words.
+        if menu.trigger.kind == TriggerKind::HermesArgs && entries.is_empty() {
+            return None;
+        }
         let total = entries.len();
         let grouped = entries.iter().any(|e| e.group.is_some());
         let highlighted = menu.highlighted.min(total.saturating_sub(1));
@@ -3689,6 +4072,26 @@ impl ChatComposer {
                 );
             }
         }
+        // When a Desktop Gateway's agent asks before acting.
+        if let Some(mode) = self
+            .composer
+            .read(cx)
+            .approval_mode
+            .as_ref()
+            .filter(|m| m.available)
+        {
+            footer.push(self.picker_footer_row(
+                "model-menu-approval-mode",
+                l10n.desktop_hermes_approval_mode(),
+                Some(approval_mode_label(
+                    mode.mode.as_deref().unwrap_or(""),
+                    &l10n,
+                )),
+                IconName::ChevronsUpDown,
+                t,
+                cx.listener(|this, _, window, cx| this.show_approval_menu(window, cx)),
+            ));
+        }
         // The model's own controls, one row each, as mobile's sheet lists
         // them under its models.
         for control in controls {
@@ -4047,6 +4450,20 @@ pub fn model_control_option_label(
     }
 }
 
+/// The approval modes a Desktop Gateway takes, in Hermes Desktop's order.
+const APPROVAL_MODES: [&str; 3] = ["manual", "smart", "off"];
+
+/// An approval mode's name: Manual, Smart or Off (Hermes' own word for one
+/// it adds later).
+fn approval_mode_label(mode: &str, l10n: &crate::l10n::L10n) -> String {
+    match mode {
+        "manual" => l10n.desktop_hermes_approval_manual(),
+        "smart" => l10n.desktop_hermes_approval_smart(),
+        "off" => l10n.disabled(),
+        other => other.to_string(),
+    }
+}
+
 /// A `/`, `@`, `#` or `$` menu row's name for VoiceOver: its title, then
 /// its group when the menu has groups.
 fn entry_label(entry: &Entry) -> String {
@@ -4158,33 +4575,54 @@ impl Render for ChatComposer {
                     l10n.desktop_queue_message(),
                     Some("\u{21a9}"),
                 )],
-                Some(false) => vec![
-                    tip(
-                        "steer-tip",
-                        conduit_components::views::kit::Button::new(
-                            "steer",
-                            l10n.hermes_turn_steer(),
-                        )
-                        .on_click(Rc::new({
-                            let weak = cx.entity().downgrade();
-                            move |_, window, cx| {
-                                let _ = weak.update(cx, |c, cx| c.steer(window, cx));
-                            }
-                        })),
-                        l10n.desktop_steer_tooltip(),
-                        None,
-                    ),
-                    tip(
-                        "send-next-tip",
-                        conduit_components::views::kit::Button::new(
-                            "send-next",
+                Some(false) => {
+                    let mut buttons = vec![];
+                    if self.composer.read(cx).options.redirect {
+                        buttons.push(tip(
+                            "redirect-tip",
+                            conduit_components::views::kit::Button::new(
+                                "redirect",
+                                l10n.desktop_hermes_redirect(),
+                            )
+                            .on_click(Rc::new({
+                                let weak = cx.entity().downgrade();
+                                move |_, window, cx| {
+                                    let _ = weak.update(cx, |c, cx| c.redirect(window, cx));
+                                }
+                            })),
+                            l10n.desktop_hermes_redirect_tooltip(),
+                            None,
+                        ));
+                    }
+                    buttons.extend([
+                        tip(
+                            "steer-tip",
+                            conduit_components::views::kit::Button::new(
+                                "steer",
+                                l10n.hermes_turn_steer(),
+                            )
+                            .on_click(Rc::new({
+                                let weak = cx.entity().downgrade();
+                                move |_, window, cx| {
+                                    let _ = weak.update(cx, |c, cx| c.steer(window, cx));
+                                }
+                            })),
+                            l10n.desktop_steer_tooltip(),
+                            None,
+                        ),
+                        tip(
+                            "send-next-tip",
+                            conduit_components::views::kit::Button::new(
+                                "send-next",
+                                l10n.hermes_turn_send_next(),
+                            )
+                            .on_click(submit(cx.entity().downgrade())),
                             l10n.hermes_turn_send_next(),
-                        )
-                        .on_click(submit(cx.entity().downgrade())),
-                        l10n.hermes_turn_send_next(),
-                        Some("\u{21a9}"),
-                    ),
-                ],
+                            Some("\u{21a9}"),
+                        ),
+                    ]);
+                    buttons
+                }
                 None => vec![],
             };
             div()
@@ -4266,20 +4704,23 @@ impl Render for ChatComposer {
         // `#` knowledge.
         let mut chips: Vec<AnyElement> = vec![];
         // Not in a temporary chat, which is never compared.
-        if let Some(other) = composer
-            .read(cx)
-            .compare_with
-            .clone()
-            .filter(|_| !self.temporary)
-        {
-            let composer = composer.clone();
-            chips.push(chip(
-                "compare-with".into(),
-                l10n.desktop_compare_with_chip(&model_label(&other)),
-                &t,
-                Rc::new(move |_, cx| composer.update(cx, |c, cx| c.set_compare_with(None, cx))),
-                l10n.desktop_stop_comparing(),
-            ));
+        if !self.temporary {
+            for other in composer.read(cx).compare_with.clone() {
+                let composer = composer.clone();
+                let id = other.id.clone();
+                let label = l10n.desktop_compare_with_chip(&model_label(&other));
+                // Each chip's × names its model: "Also B, Don't Compare".
+                let remove = format!("{label}, {}", l10n.desktop_stop_comparing());
+                chips.push(chip(
+                    format!("compare-with-{id}"),
+                    label,
+                    &t,
+                    Rc::new(move |_, cx| {
+                        composer.update(cx, |c, cx| c.remove_compare_with(&id, cx))
+                    }),
+                    remove,
+                ));
+            }
         }
         if let Some(model) = &mention {
             let composer = composer.clone();
@@ -4332,6 +4773,8 @@ impl Render for ChatComposer {
             .map(|(d, n)| dictation_view::notice_banner(&me, &d, &n, cx));
 
         let paste_store = composer.clone();
+        let paste_streaming = self.streaming;
+        let paste_input = self.input.clone();
         // No input while dictating, nor while the chat's draft is read:
         // what was typed then would be neither the draft nor kept apart
         // from it.
@@ -4344,6 +4787,8 @@ impl Render for ChatComposer {
             .aria_label(l10n.desktop_message_field())
             .accessibility_id("composer-input")
             .on_paste(move |item, _, cx| {
+                let interface = crate::stores::interface::InterfaceStore::applied(cx);
+                let file_name = cx.l10n().desktop_pasted_text_file_name();
                 let mut used = false;
                 for entry in item.entries() {
                     match entry {
@@ -4357,7 +4802,27 @@ impl Render for ChatComposer {
                             paste_store.update(cx, |c, cx| c.add_paths(&paths, cx));
                             used = true;
                         }
-                        ClipboardEntry::String(_) => {}
+                        // A long paste goes as a text file: in a Hermes chat
+                        // to its gateway, as Hermes Desktop sends it; in an
+                        // Open WebUI chat by the account's Paste Large Text
+                        // as File.
+                        ClipboardEntry::String(text) => {
+                            let (text, name) = (text.text().to_string(), file_name.clone());
+                            let input = paste_input.read(cx);
+                            let field = input.value().to_string();
+                            let after = text_after_paste(input, &text);
+                            if paste_store.update(cx, |c, cx| {
+                                c.paste_to_hermes(
+                                    &text,
+                                    (&field, &after),
+                                    paste_streaming,
+                                    name.clone(),
+                                    cx,
+                                ) || c.paste_text(&text, &interface, name, cx)
+                            }) {
+                                used = true;
+                            }
+                        }
                     }
                 }
                 used
@@ -4886,6 +5351,44 @@ fn content_with_mentions(text: &str, mentions: &[ComposerMentionDto]) -> InputCo
     out
 }
 
+/// What the field holds once `pasted` replaces its selection: the paste
+/// rule reads the words the field would hold, not the ones it is losing.
+fn text_after_paste(input: &TextareaState, pasted: &str) -> String {
+    replace_selection(input.value().as_ref(), input.selected_range(), pasted)
+}
+
+fn replace_selection(value: &str, range: std::ops::Range<usize>, pasted: &str) -> String {
+    match (value.get(..range.start), value.get(range.end..)) {
+        (Some(before), Some(after)) => format!("{before}{pasted}{after}"),
+        _ => pasted.to_string(),
+    }
+}
+
+/// Whether a dictation that just ended sends its message (Auto-Send): it
+/// was dictated into the field (`base` is what the field held before), it
+/// was not cancelled, and it added words.
+pub fn sends_dictation(base: Option<&str>, text: &str, restore: bool, auto_send: bool) -> bool {
+    auto_send
+        && !restore
+        && base.is_some_and(|b| text.trim() != b.trim())
+        && !text.trim().is_empty()
+}
+
+/// The Hermes connection in use, as the daemon names it.
+fn hermes_connection(cx: &App) -> Option<String> {
+    cx.try_global::<crate::AppState>()
+        .and_then(|s| s.stores.hermes_admin.read(cx).connection())
+}
+
+/// The connection in use and which of its profiles: a question asked
+/// under one is good only while it is still the one.
+fn hermes_identity(cx: &App) -> Option<(Option<String>, u64)> {
+    cx.try_global::<crate::AppState>().map(|s| {
+        let admin = s.stores.hermes_admin.read(cx);
+        (admin.connection(), admin.agent_epoch())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -4899,6 +5402,82 @@ mod tests {
     use conduit_protocol::ComposerOptions;
 
     type Seen = Rc<RefCell<Vec<ChatComposerEvent>>>;
+
+    /// Auto-Send (the account's Interface setting) sends what was said once
+    /// a dictation ends with its final words, and never what a recognizer
+    /// that failed mid-way left in the field, nor a dictation cancelled or
+    /// with nothing new said.
+    #[gpui_kit::test]
+    fn a_dictation_sends_itself_only_when_it_finished_with_new_words(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<conduit_protocol::methods::SettingsInterface>(
+            conduit_protocol::InterfaceSettingsDto {
+                available: true,
+                speech_auto_send: true,
+                ..Default::default()
+            },
+        );
+        let rpc = daemon.rpc();
+        let (view, cx, seen) = composer_on(daemon.clone(), cx);
+        let scratch = std::env::temp_dir().join(format!("conduit-autosend-{}", std::process::id()));
+        cx.update(|_, cx| {
+            let stores = crate::stores::Stores::for_test(rpc.clone(), &scratch, cx);
+            stores.interface.update(cx, |s, cx| s.refresh(cx));
+            crate::install_state_for_test(stores, cx);
+        });
+        cx.run_until_parked();
+        let dictation = cx.new(|_| DictationStore::new(rpc.clone(), None));
+        cx.update(|window, cx| {
+            view.update(cx, |c, cx| c.set_dictation(dictation.clone(), window, cx))
+        });
+        let start = |cx: &mut VisualTestContext| {
+            cx.update(|_, cx| view.update(cx, |c, cx| c.dictation_base = Some(c.text(cx))));
+        };
+        let emit = |e: DictationEvent, cx: &mut VisualTestContext| {
+            dictation.update(cx, |_, cx| cx.emit(e));
+            cx.run_until_parked();
+        };
+        let submitted = |seen: &Seen| {
+            seen.borrow()
+                .iter()
+                .filter(|e| matches!(e, ChatComposerEvent::Submit { .. }))
+                .count()
+        };
+        // The recognizer fails after some words: they stay, unsent.
+        start(cx);
+        emit(
+            DictationEvent::Text {
+                text: "plant the".into(),
+                done: false,
+            },
+            cx,
+        );
+        emit(DictationEvent::Ended { restore: false }, cx);
+        assert_eq!(submitted(&seen), 0, "a failed dictation was sent");
+        assert_eq!(value(&view, cx), "plant the");
+        // Cancelled: nothing sent either.
+        start(cx);
+        emit(
+            DictationEvent::Text {
+                text: "beans".into(),
+                done: false,
+            },
+            cx,
+        );
+        emit(DictationEvent::Ended { restore: true }, cx);
+        assert_eq!(submitted(&seen), 0);
+        // Finished with its final words: sent.
+        start(cx);
+        emit(
+            DictationEvent::Text {
+                text: "and water them".into(),
+                done: true,
+            },
+            cx,
+        );
+        emit(DictationEvent::Ended { restore: false }, cx);
+        assert_eq!(submitted(&seen), 1);
+    }
 
     /// A fresh request, as the chat pane runs one: a new composition as it
     /// comes in, then its content.
@@ -4975,6 +5554,73 @@ mod tests {
 
     fn value(view: &Entity<ChatComposer>, cx: &mut VisualTestContext) -> String {
         view.read_with(cx, |c, cx| c.text(cx))
+    }
+
+    /// Approvals turned off from the composer are asked first, as in
+    /// Settings › Hermes Agent: Cancel sends nothing; the other modes are
+    /// not asked.
+    #[gpui_kit::test]
+    fn turning_approvals_off_is_asked_first(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.on::<conduit_protocol::methods::HermesApprovalModeSet>(|params| {
+            Ok(serde_json::json!({"available": true, "mode": params["mode"]}))
+        });
+        let (view, vcx, _) = composer_on(daemon.clone(), cx);
+        let store = view.read_with(vcx, |c, _| c.composer.clone());
+        store.update(vcx, |s, _| {
+            s.approval_mode = Some(conduit_protocol::HermesApprovalModeDto {
+                available: true,
+                mode: Some("smart".into()),
+            })
+        });
+        let pick = |mode: &str, answer: bool, vcx: &mut VisualTestContext| {
+            vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(answer))));
+            let action = PickerAction::Approval(mode.into());
+            view.update_in(vcx, |c, window, cx| c.on_picker_action(&action, window, cx));
+            vcx.run_until_parked();
+        };
+        let sent = || {
+            daemon
+                .calls::<conduit_protocol::methods::HermesApprovalModeSet>()
+                .iter()
+                .map(|p| p["mode"].as_str().unwrap_or_default().to_string())
+                .collect::<Vec<_>>()
+        };
+        pick("off", false, vcx);
+        assert!(sent().is_empty(), "Cancel sent the change");
+        pick("manual", false, vcx);
+        assert_eq!(sent(), ["manual"], "another mode was asked");
+        pick("off", true, vcx);
+        assert_eq!(sent(), ["manual", "off"]);
+    }
+
+    /// Every Off sent from the composer is asked first, even when the
+    /// composer believes approvals are already off (a read on menu open
+    /// still out, or failed, while the gateway now holds another mode).
+    #[gpui_kit::test]
+    fn off_is_asked_first_even_when_the_composer_holds_off(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.on::<conduit_protocol::methods::HermesApprovalModeSet>(|params| {
+            Ok(serde_json::json!({"available": true, "mode": params["mode"]}))
+        });
+        let (view, vcx, _) = composer_on(daemon.clone(), cx);
+        let store = view.read_with(vcx, |c, _| c.composer.clone());
+        store.update(vcx, |s, _| {
+            s.approval_mode = Some(conduit_protocol::HermesApprovalModeDto {
+                available: true,
+                mode: Some("off".into()),
+            })
+        });
+        vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(false))));
+        let action = PickerAction::Approval("off".into());
+        view.update_in(vcx, |c, window, cx| c.on_picker_action(&action, window, cx));
+        vcx.run_until_parked();
+        assert!(
+            daemon
+                .calls::<conduit_protocol::methods::HermesApprovalModeSet>()
+                .is_empty(),
+            "Off went out without being asked"
+        );
     }
 
     #[test]
@@ -5286,6 +5932,31 @@ mod tests {
             };
             assert_eq!(value(&view, cx), format!("Old unsent words {given}"));
         }
+    }
+
+    /// The dictation notice (the microphone refused, say) is heard as it
+    /// appears, as the voice call's is (A-B2: it was a silent alert).
+    #[gpui_kit::test]
+    fn a_dictation_notice_is_announced(cx: &mut TestAppContext) {
+        use crate::stores::dictation::{DictationStore, Notice};
+        use conduit_components::announce::AnnouncementLog;
+        let (view, cx, _) = composer(cx);
+        cx.update(|_, cx| AnnouncementLog::install(cx));
+        let dictation = cx.new(|_| DictationStore::new(FakeDaemon::new().rpc(), None));
+        cx.update(|window, cx| {
+            view.update(cx, |c, cx| c.set_dictation(dictation.clone(), window, cx))
+        });
+        dictation.update(cx, |d, cx| {
+            d.notice = Some(Notice::MicrophoneDenied);
+            cx.notify()
+        });
+        cx.run_until_parked();
+        let said = dictation_view::notice_text(&Notice::MicrophoneDenied, &L10n::new("en"));
+        let heard = cx.update(|_, cx| AnnouncementLog::texts(cx));
+        assert!(
+            heard.iter().any(|t| t.as_ref() == said),
+            "not announced: {heard:?}"
+        );
     }
 
     /// Dictation does not start while the draft is read.
@@ -6037,18 +6708,37 @@ mod tests {
         cx.simulate_keystrokes("enter");
         cx.simulate_input("Stop at three");
         cx.update(|window, cx| view.update(cx, |c, cx| c.steer(window, cx)));
+        // Redirect waits for a gateway that can.
+        cx.simulate_input("Two days, not three");
+        cx.update(|window, cx| view.update(cx, |c, cx| c.redirect(window, cx)));
+        assert_eq!(value(&view, cx), "Two days, not three");
+        set_options(
+            &view,
+            ComposerOptions {
+                steer: true,
+                redirect: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        cx.update(|window, cx| view.update(cx, |c, cx| c.redirect(window, cx)));
         assert_eq!(
             seen.borrow()[1..],
             [
                 ChatComposerEvent::Steer {
                     text: "Use the smaller set".into(),
                     mentions: vec![],
-                    steer: false,
+                    mode: BusyMode::Next,
                 },
                 ChatComposerEvent::Steer {
                     text: "Stop at three".into(),
                     mentions: vec![],
-                    steer: true,
+                    mode: BusyMode::Steer,
+                },
+                ChatComposerEvent::Steer {
+                    text: "Two days, not three".into(),
+                    mentions: vec![],
+                    mode: BusyMode::Redirect,
                 },
             ]
         );
@@ -6056,9 +6746,128 @@ mod tests {
         set_options(&view, ComposerOptions::default(), cx);
         cx.simulate_input("Later");
         cx.simulate_keystrokes("enter");
-        assert_eq!(seen.borrow().len(), 3);
+        assert_eq!(seen.borrow().len(), 4);
         // (The test platform types an Enter nothing took as a new line.)
         assert_eq!(value(&view, cx).trim(), "Later");
+    }
+
+    /// A Desktop Gateway chat: `/` lists Hermes' commands, then its skills,
+    /// each under its heading; `@` lists the gateway's paths, a folder
+    /// opening onto what is in it; a command that takes options completes
+    /// its words.
+    #[gpui_kit::test]
+    fn a_desktop_gateway_chat_completes_commands_paths_and_words(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<conduit_protocol::methods::DraftsGet>(conduit_protocol::Draft::default());
+        daemon.on::<conduit_protocol::methods::HermesCatalog>(|_| {
+            Ok(serde_json::json!({"commands": [
+                {"name": "packing-list", "description": "Packs a bag", "skill": true},
+                {"name": "queue", "description": "Queue a prompt", "argumentMode": "mixed"},
+            ]}))
+        });
+        daemon.on::<conduit_protocol::methods::HermesCompletePath>(|params| {
+            Ok(match params["text"].as_str() {
+                Some("@sr") => serde_json::json!({"items": [
+                    {"text": "@folder:src/", "display": "src/", "meta": "dir"},
+                ]}),
+                Some("@folder:src/") => serde_json::json!({"items": [
+                    {"text": "@file:src/tides.py", "display": "tides.py"},
+                ]}),
+                _ => serde_json::json!({"items": []}),
+            })
+        });
+        daemon.on::<conduit_protocol::methods::HermesCompleteSlash>(|params| {
+            Ok(if params["text"] == "/queue li" {
+                serde_json::json!({
+                    "items": [{"text": "list", "display": "list", "meta": "Show the queue"}],
+                    "replaceFrom": 7,
+                })
+            } else {
+                serde_json::json!({"items": []})
+            })
+        });
+        let (view, cx, _) = composer_with(&daemon, cx);
+        let store = view.read_with(cx, |c, _| c.composer.clone());
+        cx.update(|_, cx| {
+            store.update(cx, |s, cx| {
+                s.switch_draft(
+                    Some(crate::stores::composer::DraftKey {
+                        chat_id: Some("local:hermes_s1".into()),
+                        folder_id: None,
+                    }),
+                    "",
+                    cx,
+                )
+            })
+        });
+        cx.run_until_parked();
+        set_options(
+            &view,
+            ComposerOptions {
+                steer: true,
+                hermes_paths: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        let settle = |cx: &mut VisualTestContext| {
+            cx.executor()
+                .advance_clock(std::time::Duration::from_millis(200));
+            cx.run_until_parked();
+        };
+        cx.simulate_input("/");
+        settle(cx);
+        assert_eq!(
+            view.read_with(cx, |c, cx| c.menu_rows(cx)),
+            Some((
+                TriggerKind::Prompt,
+                vec![
+                    (Some("Commands".to_string()), "/queue".to_string()),
+                    (Some("Skills".to_string()), "/packing-list".to_string()),
+                ]
+            ))
+        );
+        cx.update(|window, cx| view.update(cx, |c, cx| c.clear_text(window, cx)));
+        cx.simulate_input("Read @sr");
+        settle(cx);
+        assert_eq!(
+            view.read_with(cx, |c, cx| c.menu_rows(cx)),
+            Some((TriggerKind::Model, vec![(None, "src/".to_string())]))
+        );
+        cx.simulate_keystrokes("enter");
+        settle(cx);
+        assert_eq!(value(&view, cx), "Read @folder:src/");
+        assert_eq!(
+            view.read_with(cx, |c, cx| c.menu_rows(cx)),
+            Some((TriggerKind::Model, vec![(None, "tides.py".to_string())])),
+            "a folder opens onto what is in it"
+        );
+        cx.simulate_keystrokes("enter");
+        assert_eq!(value(&view, cx), "Read @file:src/tides.py ");
+        cx.update(|window, cx| view.update(cx, |c, cx| c.clear_text(window, cx)));
+        cx.simulate_input("/queue li");
+        settle(cx);
+        assert_eq!(
+            view.read_with(cx, |c, cx| c.menu_rows(cx)),
+            Some((TriggerKind::HermesArgs, vec![(None, "list".to_string())]))
+        );
+        cx.simulate_keystrokes("enter");
+        assert_eq!(value(&view, cx), "/queue list");
+        assert_eq!(
+            daemon.calls::<conduit_protocol::methods::HermesCompleteSlash>(),
+            vec![serde_json::json!({"chatId": "local:hermes_s1", "text": "/queue li"})]
+        );
+        // Words with nothing to complete: no menu shows, and the keys go to
+        // the field.
+        cx.update(|window, cx| view.update(cx, |c, cx| c.clear_text(window, cx)));
+        cx.simulate_input("/queue tidy the shed");
+        settle(cx);
+        for key in ["up", "down", "tab"] {
+            assert!(
+                !cx.update(|window, cx| view.update(cx, |c, cx| c.menu_key(key, window, cx))),
+                "{key} went to a menu nobody sees"
+            );
+        }
     }
 
     #[gpui_kit::test]
@@ -6484,5 +7293,31 @@ mod tests {
             "Next one",
             "the text was taken and lost"
         );
+    }
+
+    /// A long `/` command pasted over the whole draft is a command: the rule
+    /// reads what the field will hold, not the draft being replaced.
+    #[test]
+    fn a_long_paste_before_a_command_stays_text() {
+        let long = "a".repeat(3_001);
+        let field = "/btw explain tides";
+        let after = replace_selection(field, 0..0, &long);
+        assert!(!crate::stores::composer::hermes_pastes_as_file(
+            false, field, &after, &long
+        ));
+    }
+
+    #[test]
+    fn a_long_command_pasted_over_a_draft_stays_text() {
+        let command = format!("/btw {}", "a".repeat(3_001));
+        let draft = "Low tide at 06:12";
+        let after = replace_selection(draft, 0..draft.len(), &command);
+        assert!(!crate::stores::composer::hermes_pastes_as_file(
+            false, draft, &after, &command
+        ));
+        let typed = replace_selection(draft, draft.len()..draft.len(), &command);
+        assert!(crate::stores::composer::hermes_pastes_as_file(
+            false, draft, &typed, &command
+        ));
     }
 }

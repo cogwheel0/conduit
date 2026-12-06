@@ -91,8 +91,9 @@ class PersonalConnectionsWrite {
   /// Index in [before] to index in [after]. A removed entry is absent.
   final Map<int, int> indexMap;
 
-  /// The full settings document the server returned.
-  final Map<String, dynamic> settings;
+  /// The settings in effect after the write, or null when it was saved but
+  /// they could not be read back.
+  final Map<String, dynamic>? settings;
 
   final int? entryIndex;
 }

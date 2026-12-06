@@ -4,7 +4,9 @@
 //! Usage, Fork Chat, Share and Delete, in that order. A Hermes chat's
 //! reply adds Branch from Here and Undo Last Turn after Fork Chat, always
 //! in More (core's `messageActionIsOverflowOnly`), and Settings never
-//! lists them.
+//! lists them. An Open WebUI answer adds Edit (Save, Save as Copy), Save
+//! as Note and, on the chat's last answer, Continue Response in More the
+//! same way.
 //!
 //! Which show as buttons under the answer and which go in its More menu is
 //! Settings › Chat › Message Actions: Automatic (the first three that may
@@ -38,6 +40,13 @@ pub enum MessageAction {
     BranchFromHere,
     /// A Hermes chat's last reply, on a Desktop Gateway.
     UndoLastTurn,
+    /// Edit the answer in place (Open WebUI's): Save, or Save as Copy.
+    EditAnswer,
+    /// The answer as a new note.
+    SaveAsNote,
+    /// Continue Response (Open WebUI's): the model keeps writing the last
+    /// answer in the same message.
+    ContinueResponse,
     Share,
     Delete,
 }
@@ -69,17 +78,27 @@ impl MessageAction {
             Self::Fork => "fork",
             Self::BranchFromHere => "hermes-branch",
             Self::UndoLastTurn => "hermes-undo",
+            Self::EditAnswer => "edit-answer",
+            Self::SaveAsNote => "save-as-note",
+            Self::ContinueResponse => "continue-response",
             Self::Share => "share",
             Self::Delete => "delete",
         }
     }
 
     /// Share and Delete stay in More unless the user put them inline;
-    /// Hermes's history actions, always.
+    /// Hermes's history actions, Edit and Save as Note, always (Settings
+    /// never lists them).
     fn more_only(self) -> bool {
         matches!(
             self,
-            Self::Share | Self::Delete | Self::BranchFromHere | Self::UndoLastTurn
+            Self::Share
+                | Self::Delete
+                | Self::BranchFromHere
+                | Self::UndoLastTurn
+                | Self::EditAnswer
+                | Self::SaveAsNote
+                | Self::ContinueResponse
         )
     }
 }
@@ -141,6 +160,12 @@ pub enum RowCommand {
     BranchFromHere,
     /// Undo Last Turn (a Hermes chat on a Desktop Gateway).
     UndoLastTurn,
+    /// Edit: the answer opens for editing in place.
+    EditAnswer,
+    /// Save as Note: the answer's text as a new note.
+    SaveAsNote(String),
+    /// Continue Response: the model keeps writing the answer.
+    ContinueResponse,
     Share(String),
     Delete,
     /// Read Aloud, or Stop Speaking (resume, when paused) for this answer.
@@ -176,15 +201,23 @@ pub struct RunRowCommand {
 }
 
 /// Registers the menu action: it runs in the window in front.
+///
+/// A menu's action is dispatched while its window is being updated, and a
+/// window can't be updated again from inside its own update, so the command
+/// waits until that one has ended.
 pub fn register(cx: &mut App) {
     cx.on_action(|a: &RunRowCommand, cx: &mut App| {
         let (ctx, command) = (a.ctx.clone(), a.command.clone());
-        match cx.active_window() {
-            Some(window) => {
-                let _ = window.update(cx, move |_, window, cx| run(ctx, command, window, cx));
+        cx.defer(move |cx| {
+            // A command may carry an answer's words: the log names none.
+            let Some(window) = cx.active_window() else {
+                log::warn!("message action: no window in front");
+                return;
+            };
+            if let Err(e) = window.update(cx, move |_, window, cx| run(ctx, command, window, cx)) {
+                log::warn!("message action: {e}");
             }
-            None => log::warn!("{command:?}: no window in front"),
-        }
+        });
     });
 }
 
@@ -193,6 +226,7 @@ pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut A
     let store = ctx.store.clone();
     match command {
         RowCommand::Copy(text) => {
+            super::rows::take_copy_turn(cx);
             cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
             if let Some(p) = &ctx.pane {
                 let _ = p.update(cx, |p, cx| p.notify_copied(cx));
@@ -242,15 +276,38 @@ pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut A
             })
             .detach();
         }
-        RowCommand::Share(text) => {
-            crate::shell::share::share(
-                crate::shell::share::Shared::Text(text),
-                ctx.position,
-                window,
-                cx,
-            );
+        RowCommand::Share(shown) => {
+            let (handle, position) = (window.window_handle(), ctx.position);
+            with_stored_text(&ctx.store, &ctx.target, shown, cx, move |text, cx| {
+                let _ = handle.update(cx, |_, window, cx| {
+                    crate::shell::share::share(
+                        crate::shell::share::Shared::Text(text),
+                        position,
+                        window,
+                        cx,
+                    )
+                });
+            });
         }
         RowCommand::Delete => confirm_delete(ctx, window, cx),
+        RowCommand::EditAnswer => {
+            let _ = store.update(cx, |s, cx| s.open_answer_edit(&ctx.key, &ctx.target, cx));
+        }
+        RowCommand::ContinueResponse => {
+            let _ = store.update(cx, |s, cx| s.continue_response(&ctx.target, cx));
+        }
+        RowCommand::SaveAsNote(shown) => {
+            // The answer's words as stored, not as drawn (escaped, its
+            // citations linked); an answer with none here (another backend's,
+            // or words split around tool calls) keeps what it shows.
+            let Some(pane) = ctx.pane.clone() else {
+                return;
+            };
+            let Ok(read) = store.update(cx, |s, cx| s.stored_answer_text(&ctx.target, cx)) else {
+                return;
+            };
+            let _ = pane.update(cx, |p, cx| p.save_stored_answer_as_note(read, shown, cx));
+        }
         history @ (RowCommand::BranchFromHere | RowCommand::UndoLastTurn) => {
             let Some(chat_id) = store.upgrade().map(|s| s.read(cx).chat_id().to_string()) else {
                 return;
@@ -281,6 +338,34 @@ pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut A
             });
         }
     }
+}
+
+/// Hands answer `target`'s words as stored (`messages.answerText`: its
+/// Markdown, not the drawn form, which escapes it and links its citations)
+/// to `then`; `shown` where none is stored ([`stored_or_shown`]).
+pub fn with_stored_text(
+    store: &WeakEntity<ChatStore>,
+    target: &str,
+    shown: String,
+    cx: &mut App,
+    then: impl FnOnce(String, &mut gpui_kit::AsyncApp) + 'static,
+) {
+    let read = store.update(cx, |s, cx| s.stored_answer_text(target, cx));
+    cx.spawn(async move |cx| {
+        let stored = match read {
+            Ok(read) => read.await,
+            Err(_) => None,
+        };
+        then(stored_or_shown(stored, shown), cx);
+    })
+    .detach();
+}
+
+/// An answer's `stored` words, or `shown` where it has none: another
+/// backend's answer, words split around tool calls, or a stored form with
+/// no text in it.
+pub fn stored_or_shown(stored: Option<String>, shown: String) -> String {
+    stored.filter(|s| !s.trim().is_empty()).unwrap_or(shown)
 }
 
 /// Delete…: says how many messages go (a question takes its answers with
@@ -335,6 +420,35 @@ mod tests {
     use super::MessageAction::*;
     use super::*;
 
+    /// A More menu item does what it says: the menu dispatches its action
+    /// to the window that showed it, and the command runs in that window.
+    #[gpui_kit::test]
+    fn a_more_menu_item_runs_in_the_window_that_showed_it(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(register);
+        let vcx = cx.add_empty_window();
+        vcx.update(|window, _| window.activate_window());
+        let ctx = RowContext {
+            store: WeakEntity::new_invalid(),
+            pane: None,
+            key: "a1".into(),
+            target: "a1".into(),
+            mergeable: Vec::new(),
+            position: Point::default(),
+        };
+        vcx.update(|window, cx| {
+            window.dispatch_action(
+                Box::new(RunRowCommand {
+                    ctx,
+                    command: RowCommand::Copy("Speckled glaze".into()),
+                }),
+                cx,
+            );
+        });
+        vcx.run_until_parked();
+        let copied = vcx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
+        assert_eq!(copied.as_deref(), Some("Speckled glaze"));
+    }
+
     fn ids(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
     }
@@ -375,6 +489,17 @@ mod tests {
         let (inline, more) = layout(&all, Some(&ids(&["copy", "usage"])));
         assert_eq!(inline, vec![Copy, Usage]);
         assert_eq!(more, vec![Regenerate, BranchFromHere, UndoLastTurn, Share]);
+    }
+
+    #[test]
+    fn edit_and_save_as_note_are_always_in_more() {
+        let all = [Copy, Regenerate, Usage, EditAnswer, SaveAsNote, Share];
+        let (inline, more) = layout(&all, None);
+        assert_eq!(inline, vec![Copy, Regenerate, Usage]);
+        assert_eq!(more, vec![EditAnswer, SaveAsNote, Share]);
+        // Settings never lists them, so a saved choice leaves them in More.
+        let (_, more) = layout(&all, Some(&ids(&["copy"])));
+        assert!(more.contains(&EditAnswer) && more.contains(&SaveAsNote));
     }
 
     #[test]

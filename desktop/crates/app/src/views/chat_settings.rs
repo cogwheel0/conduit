@@ -64,6 +64,24 @@ pub struct ChatSettingsTarget {
     pub model_id: Option<String>,
     /// A new chat's settings so far.
     pub draft: Value,
+    /// The account's default parameters for every chat instead
+    /// (Settings › Chat › Default Parameters): no chat, no system prompt,
+    /// and a field is the default or a value.
+    pub account_defaults: bool,
+}
+
+/// Opens the sheet for the account's default parameters
+/// (Settings › Chat › Default Parameters) on `window`.
+pub fn open_defaults(stores: Stores, window: &mut Window, cx: &mut App) {
+    let target = ChatSettingsTarget {
+        chat_id: None,
+        model_id: None,
+        draft: serde_json::json!({}),
+        account_defaults: true,
+    };
+    sheet::open(window, WIDTH, cx, move |w, cx| {
+        ChatSettingsSheet::new(stores, target, None, w, cx)
+    });
 }
 
 /// Where a new chat's saved settings go (the composer keeps them for its
@@ -153,6 +171,7 @@ impl ChatSettingsSheet {
                 chat_id: self.target.chat_id.clone(),
                 model_id: self.target.model_id.clone(),
                 draft: self.target.draft.clone(),
+                account_defaults: self.target.account_defaults,
             });
         let window_handle = window.window_handle();
         self._load = Some(
@@ -173,7 +192,9 @@ impl ChatSettingsSheet {
     }
 
     fn adopt(&mut self, state: ChatSettingsState, window: &mut Window, cx: &mut Context<Self>) {
-        self.editing = state.entry == ChatSettingsEntry::Editor;
+        // The defaults are always the editor: a locked account sees its
+        // parameters section say so.
+        self.editing = state.entry == ChatSettingsEntry::Editor || state.account_defaults;
         let edits: Vec<ChatSettingFieldEdit> = std::iter::once(&state.system_prompt)
             .chain(state.parameters.iter())
             .map(|f| ChatSettingFieldEdit {
@@ -196,7 +217,12 @@ impl ChatSettingsSheet {
             if field.kind == ChatSettingKind::Choice {
                 continue;
             }
-            let input = forms::input(placeholder(field, &l10n), false, window, cx);
+            let input = forms::input(
+                placeholder(field, state.account_defaults, &l10n),
+                false,
+                window,
+                cx,
+            );
             let value = field.text.clone();
             input.update(cx, |s, cx| s.set_value(value, window, cx));
             let key = field.key.clone();
@@ -335,7 +361,19 @@ impl ChatSettingsSheet {
             chat_id: self.target.chat_id.clone(),
             model_id: self.target.model_id.clone(),
             draft: self.target.draft.clone(),
-            fields: self.edits.clone(),
+            // The account's defaults are read anew for each save: only what
+            // changed here goes, so a value another window saved since the
+            // sheet opened stays.
+            fields: if self.target.account_defaults {
+                self.edits
+                    .iter()
+                    .filter(|e| !self.initial.contains(e))
+                    .cloned()
+                    .collect()
+            } else {
+                self.edits.clone()
+            },
+            account_defaults: self.target.account_defaults,
         }
     }
 
@@ -596,7 +634,11 @@ impl ChatSettingsSheet {
         let reset = IconButton::new(
             gpui_kit::ElementId::Name(format!("chat-setting-reset-{}", field.key).into()),
             IconName::RotateCcw,
-            l10n.chat_settings_use_your_default(),
+            if self.target.account_defaults {
+                l10n.default_label()
+            } else {
+                l10n.chat_settings_use_your_default()
+            },
         )
         .size(26., 14.)
         .disabled(mode == ChatSettingMode::Inherit)
@@ -631,17 +673,22 @@ impl ChatSettingsSheet {
         let edit = self.edit(&field.key);
         let mode = edit.map(|e| e.mode).unwrap_or(field.mode);
         let text = edit.map(|e| e.text.clone()).unwrap_or_default();
-        let mut choices = vec![
-            Choice::new(INHERIT, l10n.chat_settings_inherit()),
-            Choice::new(
-                MODEL_DEFAULT,
-                if reasoning {
-                    l10n.desktop_effort_automatic()
-                } else {
-                    l10n.chat_settings_model_default()
-                },
-            ),
-        ];
+        let defaults = self.target.account_defaults;
+        let mut choices = if defaults {
+            vec![Choice::new(INHERIT, l10n.default_label())]
+        } else {
+            vec![
+                Choice::new(INHERIT, l10n.chat_settings_inherit()),
+                Choice::new(
+                    MODEL_DEFAULT,
+                    if reasoning {
+                        l10n.desktop_effort_automatic()
+                    } else {
+                        l10n.chat_settings_model_default()
+                    },
+                ),
+            ]
+        };
         for (i, choice) in field.choices.iter().enumerate() {
             let label = if reasoning {
                 effort_label(choice, l10n)
@@ -714,15 +761,26 @@ impl ChatSettingsSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let mut out = vec![
-            self.header(
-                l10n.chat_settings_title(),
-                l10n.chat_settings_description(),
-                cx,
-            ),
-            self.system_section(state, l10n, window, cx),
-            self.parameters_section(state, l10n, window, cx),
-        ];
+        let mut out = if state.account_defaults {
+            vec![
+                self.header(
+                    l10n.desktop_default_parameters(),
+                    l10n.desktop_default_parameters_description(),
+                    cx,
+                ),
+                self.parameters_section(state, l10n, window, cx),
+            ]
+        } else {
+            vec![
+                self.header(
+                    l10n.chat_settings_title(),
+                    l10n.chat_settings_description(),
+                    cx,
+                ),
+                self.system_section(state, l10n, window, cx),
+                self.parameters_section(state, l10n, window, cx),
+            ]
+        };
         if let Some(failure) = &self.failure {
             out.push(
                 forms::form_error("chat-settings-failure", failure.clone(), cx).into_any_element(),
@@ -823,7 +881,10 @@ impl ChatSettingsSheet {
             .child(
                 Button::new("chat-settings-save", l10n.save())
                     .primary()
-                    .shortcut("⌘↩")
+                    // Return with ⌘ (Ctrl off the Mac) saves.
+                    .shortcut(crate::keymap::shown(
+                        &crate::keymap::KeyStroke::new("enter").primary(),
+                    ))
                     .disabled(!self.can_save())
                     .on_click(Rc::new(move |_, window, cx| {
                         let _ = save_view.update(cx, |v, cx| v.save(window, cx));
@@ -975,8 +1036,10 @@ fn note_row(text: String, cx: &App) -> AnyElement {
 
 /// A text field's placeholder: "Your Default" (the stop list says it is
 /// comma-separated), or "Model Default" for a saved explicit default.
-fn placeholder(field: &ChatSettingField, l10n: &L10n) -> String {
-    if field.mode == ChatSettingMode::ModelDefault {
+fn placeholder(field: &ChatSettingField, account_defaults: bool, l10n: &L10n) -> String {
+    if account_defaults && field.key != "stop" {
+        l10n.default_label()
+    } else if field.mode == ChatSettingMode::ModelDefault {
         l10n.chat_settings_model_default()
     } else if field.key == "stop" {
         l10n.chat_settings_stop_hint()
@@ -1132,6 +1195,7 @@ mod tests {
                 chat_id: Some("c1".into()),
                 model_id: Some("m".into()),
                 draft: serde_json::json!({}),
+                account_defaults: false,
             };
             let sheet = vcx
                 .update(|window, cx| {
@@ -1169,6 +1233,62 @@ mod tests {
                 );
                 assert!(s.can_save());
             });
+        }
+
+        #[gpui_kit::test]
+        fn the_account_defaults_are_asked_for_and_saved_as_defaults(
+            cx: &mut gpui_kit::TestAppContext,
+        ) {
+            let (daemon, stores, vcx) = bench(cx);
+            let mut defaults = state("0.3");
+            defaults.parameters.push(
+                serde_json::from_value(serde_json::json!({
+                    "key": "seed", "kind": "integer", "mode": "custom", "text": "11"
+                }))
+                .unwrap(),
+            );
+            defaults.chat_id = None;
+            defaults.account_defaults = true;
+            defaults.can_edit_system_prompt = false;
+            daemon.returns::<methods::ChatSettingsGet>(defaults.clone());
+            daemon.returns::<methods::ChatSettingsCheck>(defaults.clone());
+            daemon.returns::<methods::ChatSettingsSave>(defaults);
+            let stores2 = stores.clone();
+            vcx.update(|window, cx| open_defaults(stores2, window, cx));
+            vcx.run_until_parked();
+            let sheet = vcx
+                .update(|_, cx| sheet::current::<ChatSettingsSheet>(cx))
+                .expect("the sheet opened");
+            sheet.update(vcx, |s, cx| {
+                s.set_edit("temperature", ChatSettingMode::Custom, "0.6".into(), cx)
+            });
+            vcx.executor().advance_clock(CHECK_DELAY);
+            vcx.run_until_parked();
+            vcx.update(|window, cx| sheet.update(cx, |s, cx| s.save(window, cx)));
+            vcx.run_until_parked();
+            let asked = daemon.calls::<methods::ChatSettingsGet>();
+            assert_eq!(asked[0]["accountDefaults"], true);
+            assert!(asked[0]["chatId"].is_null());
+            let saved = daemon.calls::<methods::ChatSettingsSave>();
+            assert_eq!(saved[0]["accountDefaults"], true);
+            // Only what changed here: a seed another window saved meanwhile
+            // is not written back with this sheet's old value.
+            assert!(
+                !saved[0]["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|f| f["key"] == "seed"),
+                "{}",
+                saved[0]
+            );
+            assert!(
+                saved[0]["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|f| f["key"] == "temperature" && f["text"] == "0.6")
+            );
         }
 
         #[gpui_kit::test]

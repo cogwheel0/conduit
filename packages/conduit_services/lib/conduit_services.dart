@@ -5,6 +5,7 @@
 library;
 
 export 'src/access_service.dart';
+export 'src/admin_service.dart';
 export 'src/accounts_service.dart';
 export 'src/auth_service.dart';
 export 'src/byte_frames.dart';
@@ -37,6 +38,7 @@ export 'src/core_runtime.dart';
 export 'src/direct_service.dart';
 export 'src/event_bus.dart';
 export 'src/files_service.dart';
+export 'src/hermes_files_service.dart';
 export 'src/media_service.dart';
 export 'src/folder_settings_service.dart';
 export 'src/handoff_service.dart';
@@ -64,6 +66,8 @@ export 'src/notifications_service.dart';
 export 'src/profile_service.dart';
 export 'src/release_notes_rpc_service.dart';
 export 'src/system_service.dart';
+export 'src/time_zone_sync.dart';
+export 'src/shared_link_chats.dart';
 export 'src/temporary_chats.dart';
 export 'src/turns_service.dart';
 export 'src/ui_requests_service.dart';

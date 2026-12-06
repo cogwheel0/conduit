@@ -58,11 +58,13 @@ abstract interface class HermesBackendService {
   Future<void> renameSession(String id, String title);
 
   /// Sets a session's sidebar flags; a null flag is left as it is.
+  /// [unread] marks it read or unread where the server keeps read state.
   Future<void> setSessionFlags(
     String id, {
     bool? pinned,
     bool? archived,
     bool? hidden,
+    bool? unread,
   });
 
   /// Archived sessions, newest first, or null when the server cannot list

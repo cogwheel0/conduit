@@ -335,7 +335,7 @@ void main() {
       ),
     );
 
-    await tester.tap(find.text('Share...'));
+    await tester.tap(find.text('Share…'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 

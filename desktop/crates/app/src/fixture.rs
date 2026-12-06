@@ -92,6 +92,9 @@ pub fn synthetic(n: usize) -> ChatList {
             };
             ChatSummary {
                 unread: false,
+                on_device: false,
+                answering: false,
+                awaiting_approval: false,
                 read_only: false,
                 id: format!("c{i:05}"),
                 title: format!("{} {}", TOPICS[i % TOPICS.len()], i / TOPICS.len() + 1),
@@ -471,6 +474,7 @@ pub(crate) fn stores(rpc: Rpc, scratch: &std::path::Path, cx: &mut App) -> Store
         hermes_admin: cx.new(|_| crate::stores::hermes_admin::HermesAdminStore::new(rpc.clone())),
         sections: cx.new(|_| crate::stores::sections::SectionsStore::load(None)),
         app_settings: cx.new(|_| crate::stores::app_settings::AppSettingsStore::new(rpc.clone())),
+        interface: cx.new(|_| crate::stores::interface::InterfaceStore::new(rpc.clone())),
         calendar: cx.new(|_| crate::stores::calendar::CalendarStore::new(rpc.clone())),
         tasks: cx.new(|_| crate::stores::tasks::TasksStore::new(rpc.clone())),
         hermes_rooms: cx.new(|_| crate::stores::hermes_rooms::HermesRoomsStore::new(rpc.clone())),
@@ -847,5 +851,6 @@ pub fn owui_chat_menu() -> conduit_protocol::ChatMenuAbilities {
         mark_unread: true,
         generate_title: true,
         export: true,
+        tags: true,
     }
 }

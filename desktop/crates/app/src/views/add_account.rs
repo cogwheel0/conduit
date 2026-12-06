@@ -88,6 +88,8 @@ pub struct AddAccountSheet {
     /// How tall the sheet may grow off the Mac
     /// ([`crate::views::sheet::dialog_room`]).
     pub room: Option<f32>,
+    /// The form's scroll, once it is taller than the sheet.
+    scroll: gpui_kit::ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -128,6 +130,7 @@ impl AddAccountSheet {
             focus: cx.focus_handle(),
             requested: Rc::new(Cell::new(None)),
             room: None,
+            scroll: gpui_kit::ScrollHandle::new(),
             _subscriptions: subscriptions,
         }
     }
@@ -283,16 +286,12 @@ fn fit(height: f32, first: bool, room: Option<f32>, window: &Window, cx: &App) {
             })
             .detach();
     }
+    // The sheet's own width: Windows opened it that wide outside.
     #[cfg(not(target_os = "macos"))]
     {
         let _ = first;
-        let handle = window.window_handle();
         let height = crate::views::sheet::fitted_height(height, room);
-        let fitted = gpui_kit::size(window.viewport_size().width, px(height));
-        cx.spawn(async move |cx| {
-            let _ = handle.update(cx, |_, window, _| window.resize(fitted));
-        })
-        .detach();
+        crate::views::sheet::size_content(window, SHEET_WIDTH, height, cx);
     }
 }
 
@@ -364,8 +363,8 @@ impl Render for AddAccountSheet {
                     cx.stop_propagation();
                 }),
             )
+            .relative()
             .size_full()
-            .overflow_y_scroll()
             .font_family(ui_font())
             .bg(page)
             .text_color(t.roles.text)
@@ -391,16 +390,24 @@ impl Render for AddAccountSheet {
             .on_action(cx.listener(|this, _: &CloseWindow, _, cx| this.cancel(cx)))
             .child(
                 div()
-                    .relative()
-                    .w_full()
-                    .p(px(PADDING))
-                    .flex()
-                    .flex_col()
-                    .gap(px(16.))
-                    .child(div().flex().justify_center().child(kinds))
-                    .child(form)
-                    .child(probe),
+                    .id("add-account-scroll")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .child(
+                        div()
+                            .relative()
+                            .w_full()
+                            .p(px(PADDING))
+                            .flex()
+                            .flex_col()
+                            .gap(px(16.))
+                            .child(div().flex().justify_center().child(kinds))
+                            .child(form)
+                            .child(probe),
+                    ),
             )
+            .children(crate::views::sheet::scroll_bar(&self.scroll))
     }
 }
 

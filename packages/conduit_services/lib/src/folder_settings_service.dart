@@ -8,7 +8,10 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         openWebUiChatSettingsAccessProvider,
         resolveFolderDefaultModels;
 import 'package:conduit_core/features/workspace/providers/workspace_capabilities_provider.dart';
+import 'package:conduit_core/features/automations/providers/automation_providers.dart'
+    show automationsAvailableProvider;
 import 'package:conduit_core/models/folder.dart';
+import 'package:conduit_core/models/folder_overview.dart';
 import 'package:conduit_core/models/folder_icons.dart';
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/providers/app_providers.dart';
@@ -75,6 +78,93 @@ final class FolderSettingsService {
       throw _failure(FolderProjectWriteFailure.ownerChanged);
     }
     return settings;
+  }
+
+  /// `folders.overview`: the folder's automations, the people in its chats
+  /// and its tags, as Open WebUI 0.13's folder page lists them. The three
+  /// are asked together; one the server does not offer is left out.
+  Future<FolderOverview> overview(String folderId) async {
+    final api =
+        _container.read(apiServiceProvider) ??
+        (throw const RpcError(
+          code: ConduitErrorCodes.unauthenticated,
+          debugMessage: 'no Open WebUI account is in use',
+        ));
+    final session = _container.read(openWebUiAuthSessionEpochProvider);
+    final me = _container.read(currentUserProvider2)?.id;
+    // The rule reads no while the account's permissions or the server's
+    // config are still loading: both settle first, as Scheduled Tasks
+    // waits for them.
+    if (!_container.read(automationsAvailableProvider)) {
+      try {
+        // The config answers with its cached copy first and refreshes
+        // behind it: the server's own, as Scheduled Tasks asks for it.
+        await _container
+            .read(backendConfigProvider.notifier)
+            .refresh()
+            .timeout(const Duration(seconds: 10));
+        await readSettled(
+          _container,
+          userPermissionsProvider.future,
+        ).timeout(const Duration(seconds: 10));
+      } on Object {
+        // A read that failed leaves the rule at its answer: no.
+      }
+    }
+    final automationsOn = _container.read(automationsAvailableProvider);
+    final (automations, people, tags) = await (
+      automationsOn
+          ? api.getFolderAutomations(folderId)
+          : Future<List<FolderAutomationEntry>?>.value(),
+      api.getFolderParticipants(folderId),
+      api.getFolderTagCounts(folderId),
+    ).wait;
+    if (!identical(api, _container.read(apiServiceProvider)) ||
+        !identical(
+          session,
+          _container.read(openWebUiAuthSessionEpochProvider),
+        )) {
+      throw const RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        debugMessage: 'the account changed',
+      );
+    }
+    int? ms(int? ns) => ns == null ? null : ns ~/ 1000000;
+    return FolderOverview(
+      folderId: folderId,
+      automationsAvailable: automations != null,
+      automations: <FolderAutomationDto>[
+        for (final entry in automations ?? const <FolderAutomationEntry>[])
+          FolderAutomationDto(
+            id: entry.automation.id,
+            name: entry.automation.name,
+            userName: entry.userName,
+            active: entry.automation.isActive,
+            lastRunAt: ms(
+              entry.automation.lastRun?.createdAtNs ??
+                  entry.automation.lastRunAtNs,
+            ),
+            lastRunStatus: entry.automation.lastRun?.status,
+            nextRunAt: ms(entry.automation.nextRunNs),
+            canEdit: entry.canEdit,
+          ),
+      ],
+      participantsAvailable: people != null,
+      participants: <FolderParticipantDto>[
+        for (final p in people ?? const <FolderParticipant>[])
+          FolderParticipantDto(
+            id: p.id,
+            name: p.name,
+            count: p.count,
+            you: p.id == me,
+          ),
+      ],
+      tagsAvailable: tags != null,
+      tags: <FolderTagCountDto>[
+        for (final t in tags ?? const <FolderTagCount>[])
+          FolderTagCountDto(id: t.id, name: t.name, count: t.count),
+      ],
+    );
   }
 
   Future<FolderSettings> update(FolderUpdate request) async {

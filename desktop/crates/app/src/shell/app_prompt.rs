@@ -156,6 +156,23 @@ struct NextAccessory(Option<Accessory>);
 
 impl Global for NextAccessory {}
 
+/// The next prompt built opens with the keyboard on its cancel button.
+#[derive(Default)]
+struct NextCancelFocus(bool);
+
+impl Global for NextCancelFocus {}
+
+/// The next `window.prompt` opens with the keyboard on Cancel, so Return
+/// never answers yes (a destructive question).
+pub fn focus_cancel_next(cx: &mut App) {
+    cx.set_global(NextCancelFocus(true));
+}
+
+/// Undoes [`focus_cancel_next`] when no app prompt took it.
+pub fn focus_cancel_next_off(cx: &mut App) {
+    cx.set_global(NextCancelFocus(false));
+}
+
 /// Shows `accessory` in the next `window.prompt` (it is built at once,
 /// inside that call). The accessory has the keyboard as the prompt opens.
 pub fn show_next_with(accessory: Accessory, cx: &mut App) {
@@ -181,9 +198,12 @@ fn build(
         .has_global::<NextAccessory>()
         .then(|| cx.global_mut::<NextAccessory>().0.take())
         .flatten();
+    let cancel_first = cx.has_global::<NextCancelFocus>()
+        && std::mem::take(&mut cx.global_mut::<NextCancelFocus>().0);
     let view = cx.new(|cx| {
         let mut prompt = AppPrompt::new(level, title, detail, buttons, KeyOs::CURRENT, cx);
         prompt.accessory = accessory;
+        prompt.cancel_first = cancel_first;
         prompt
     });
     let shown = cx.default_global::<Shown>();
@@ -216,6 +236,8 @@ pub struct AppPrompt {
     /// last, Windows first.
     os: KeyOs,
     accessory: Option<Accessory>,
+    /// The keyboard starts on the cancel button, not the confirming one.
+    cancel_first: bool,
     /// The message's scroll, when it is taller than the window allows.
     message_scroll: ScrollHandle,
     answered: bool,
@@ -241,6 +263,7 @@ impl AppPrompt {
             container: cx.focus_handle(),
             os,
             accessory: None,
+            cancel_first: false,
             message_scroll: ScrollHandle::new(),
             answered: false,
         }
@@ -322,12 +345,21 @@ impl AppPrompt {
 impl EventEmitter<PromptResponse> for AppPrompt {}
 
 impl Focusable for AppPrompt {
-    /// The accessory, else the confirm button, takes the keyboard as the
-    /// prompt opens.
+    /// Cancel for a question asked to open on it, else the accessory, else
+    /// the confirm button, takes the keyboard as the prompt opens.
     fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.accessory
-            .as_ref()
-            .and_then(|a| a.stops.first())
+        let cancel = self
+            .cancel_first
+            .then(|| {
+                self.buttons
+                    .iter()
+                    .position(|b| matches!(b, PromptButton::Cancel(_)))
+            })
+            .flatten()
+            .and_then(|i| self.focus.get(i));
+        // Cancel first when asked, even before an accessory.
+        cancel
+            .or_else(|| self.accessory.as_ref().and_then(|a| a.stops.first()))
             .or(self.focus.first())
             .cloned()
             .unwrap_or_else(|| self.container.clone())
@@ -468,5 +500,69 @@ impl Render for AppPrompt {
                 if t.dark { 0.35 } else { 0.2 },
             ))
             .child(card)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Blank;
+
+    impl Render for Blank {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_destructive_question_opens_with_the_keyboard_on_cancel(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(conduit_components::theme::ConduitTheme::new(
+                "conduit",
+                false,
+                conduit_components::theme::DesignPrefs::default(),
+                gpui_kit::blue(),
+            ));
+            install(cx);
+        });
+        let (_, vcx) = cx.add_window_view(|_, _| Blank);
+        // With an accessory (a date picker's field) too: Cancel still first.
+        for (cancel_first, accessory, on) in [
+            (false, false, 0),
+            (true, false, 1),
+            (true, true, 1),
+            (false, false, 0),
+        ] {
+            vcx.update(|window, cx| {
+                if cancel_first {
+                    focus_cancel_next(cx);
+                }
+                if accessory {
+                    let stop = cx.focus_handle();
+                    show_next_with(
+                        Accessory {
+                            view: cx.new(|_| Blank).into(),
+                            stops: vec![stop],
+                        },
+                        cx,
+                    );
+                }
+                drop(window.prompt(
+                    PromptLevel::Warning,
+                    "Delete?",
+                    None,
+                    &[PromptButton::ok("Delete"), PromptButton::cancel("Cancel")],
+                    cx,
+                ));
+                focus_cancel_next_off(cx);
+                let prompt = shown_on(window.window_handle(), cx).unwrap();
+                let prompt = prompt.read(cx);
+                assert!(
+                    prompt.focus_handle(cx) == prompt.focus[on],
+                    "{cancel_first} {accessory}"
+                );
+            });
+        }
     }
 }

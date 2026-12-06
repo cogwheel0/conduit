@@ -84,6 +84,28 @@ fn checking(cx: &App) -> bool {
     setup || sheet
 }
 
+/// Whether the sign-in has something to show once (new recovery codes, or
+/// the notice that they could not be shown), and whether it has just come:
+/// then the sign-in is brought to the front, wherever the main window was
+/// (closed to the menu bar, minimised) and over Settings, where Generate
+/// was pressed.
+fn sign_in_word(was: bool, auth: Option<&conduit_protocol::AuthSnapshot>) -> (bool, bool) {
+    let now = auth.is_some_and(|a| {
+        !a.is_authenticated
+            && (a.notice.is_some()
+                || a.two_step
+                    .as_ref()
+                    .is_some_and(|t| t.stage == conduit_protocol::TwoStepStage::RecoveryCodes))
+    });
+    (now, now && !was)
+}
+
+/// What [`sign_in_word`] saw last.
+#[derive(Default)]
+struct SignInWord(bool);
+
+impl gpui_kit::Global for SignInWord {}
+
 /// Follows the route: closes the main window when a session ends (the
 /// setup window takes over if it was on screen) and swaps the setup
 /// window for the main one once there is a session again.
@@ -94,6 +116,11 @@ pub fn sync(cx: &mut App) {
     if checking(cx) {
         return;
     }
+    let auth = cx
+        .try_global::<AppState>()
+        .and_then(|s| s.stores.session.read(cx).auth.clone());
+    let (word, came) = sign_in_word(cx.default_global::<SignInWord>().0, auth.as_ref());
+    cx.default_global::<SignInWord>().0 = word;
     if let Some(layout) = cx.try_global::<AppState>().map(|s| s.layout.clone()) {
         layout.update(cx, |l, cx| l.set_last_main(want == Front::Main, cx));
     }
@@ -102,6 +129,7 @@ pub fn sync(cx: &mut App) {
             log::info!("windows: a session; the main window takes over");
             crate::open_main(cx);
             crate::activate_main_window(cx);
+            take_over(cx);
             close_setup(cx);
         }
         Front::Setup if crate::main_window_alive(cx) => {
@@ -116,6 +144,24 @@ pub fn sync(cx: &mut App) {
         }
         _ => {}
     }
+    if came && want == Front::Setup {
+        log::info!("windows: the sign-in has codes or a notice; brought forward");
+        show_front(cx);
+    }
+}
+
+/// The main window, just opened for a session, has the keyboard where its
+/// chat is typed ([`crate::views::main_window::MainWindow::take_over`]).
+fn take_over(cx: &mut App) {
+    let Some(state) = cx.try_global::<AppState>() else {
+        return;
+    };
+    let (Some(handle), Some(view)) = (state.main_window, state.main_view.clone()) else {
+        return;
+    };
+    let _ = handle.update(cx, |_, window, cx| {
+        view.update(cx, |v, cx| v.take_over(window, cx))
+    });
 }
 
 /// Opens (or raises) the window the app fronts with now.
@@ -270,6 +316,36 @@ mod tests {
         // A session that expired signs in again in the compact window.
         assert_eq!(wanted(Route::SignIn), Some(Front::Setup));
         assert_eq!(wanted(Route::Unknown), None);
+    }
+
+    /// New codes, or the notice, bring the sign-in forward once, when they
+    /// come; not again while they wait, nor while signed in.
+    #[test]
+    fn codes_or_the_notice_bring_the_sign_in_forward_once() {
+        let snapshot = |json: serde_json::Value| -> conduit_protocol::AuthSnapshot {
+            serde_json::from_value(json).unwrap()
+        };
+        let out = snapshot(serde_json::json!({"phase": "unauthenticated"}));
+        let codes = snapshot(serde_json::json!({
+            "phase": "unauthenticated",
+            "twoStep": {"stage": "recoveryCodes", "recoveryCodes": ["demo-1"]}
+        }));
+        let notice = snapshot(serde_json::json!({
+            "phase": "unauthenticated", "notice": "twoStepCodesNotShown"
+        }));
+        let verify = snapshot(serde_json::json!({
+            "phase": "unauthenticated", "twoStep": {"stage": "verify"}
+        }));
+        assert_eq!(sign_in_word(false, Some(&codes)), (true, true));
+        assert_eq!(sign_in_word(false, Some(&notice)), (true, true));
+        assert_eq!(
+            sign_in_word(true, Some(&codes)),
+            (true, false),
+            "again while waiting"
+        );
+        assert_eq!(sign_in_word(true, Some(&out)), (false, false));
+        assert_eq!(sign_in_word(false, Some(&verify)), (false, false));
+        assert_eq!(sign_in_word(false, None), (false, false));
     }
 
     #[test]

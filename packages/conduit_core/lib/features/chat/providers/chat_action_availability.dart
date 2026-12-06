@@ -18,6 +18,9 @@ final class ChatActionAvailability {
     this.share = false,
     this.saveTemporary = false,
     this.compare = false,
+    this.continueResponse = false,
+    this.stopAnswer = false,
+    this.compact = false,
   });
 
   /// Fork Chat ([chatForkAvailabilityProvider] not hidden).
@@ -53,6 +56,25 @@ final class ChatActionAvailability {
   /// ([conversationUsesTerminalAgent]), which Open WebUI keeps to that
   /// agent alone.
   final bool compare;
+
+  /// Continue Response on the chat's last answer ([continuableAnswer] says
+  /// which): the account's own stored Open WebUI chat, as Open WebUI offers
+  /// it: an account with `chat.continue_response` (an admin always), a
+  /// server that stores turns, never a coding agent's chat.
+  final bool continueResponse;
+
+  /// Stop This Response on one answer of a comparison
+  /// ([comparisonAnswerStopPermittedProvider]): an admin's stored Open WebUI
+  /// chat. Not gated on Advanced: a comparison already running keeps its
+  /// stop controls.
+  final bool stopAnswer;
+
+  /// Compact: the server summarizes the chat's older messages
+  /// (`POST /api/v1/chats/{id}/compact`), as Open WebUI's web client offers
+  /// `/compact`: the account's own stored Open WebUI chat, on a server with
+  /// `enable_context_compaction`, with a message to compact from. Whether
+  /// an answer runs is checked when it is asked.
+  final bool compact;
 }
 
 /// What a chat's menus offer for it -- a host's chat list menu and its
@@ -70,6 +92,7 @@ final class ChatMenuAvailability {
     this.markUnread = false,
     this.generateTitle = false,
     this.export = false,
+    this.tags = false,
   });
 
   /// Share Chat: not for an on-device or temporary chat, nor another
@@ -77,7 +100,9 @@ final class ChatMenuAvailability {
   /// one already).
   final bool share;
 
-  /// Duplicate Chat: a LibreChat chat's copy on its server, while online.
+  /// Duplicate Chat: a copy of the whole chat on its server, while online:
+  /// a LibreChat chat's duplicate, or an Open WebUI chat's clone (the
+  /// account's own, which needs `chat.import`).
   final bool duplicate;
 
   /// Move To a folder: an Open WebUI chat while folders are on.
@@ -93,6 +118,10 @@ final class ChatMenuAvailability {
 
   /// Export: an Open WebUI chat the account may export.
   final bool export;
+
+  /// Tags: an Open WebUI chat the server holds (Open WebUI keeps a chat's
+  /// tags; LibreChat and native Hermes sessions have none).
+  final bool tags;
 }
 
 /// The one rule behind [ChatMenuAvailability], from what the caller read.
@@ -104,6 +133,7 @@ ChatMenuAvailability _chatMenuRule(
   required bool libreChatSharedLinks,
   required bool markUnreadSupported,
   required bool exportAllowed,
+  required bool importAllowed,
   required bool online,
   required bool foldersAvailable,
 }) {
@@ -120,16 +150,26 @@ ChatMenuAvailability _chatMenuRule(
   } else {
     share = (shareId != null && shareId.isNotEmpty) || libreChatSharedLinks;
   }
+  final serverChat =
+      menu &&
+      !libreChat &&
+      !isNativeHermesConversation(conversation) &&
+      apiPresent;
   return ChatMenuAvailability(
     share: share,
-    duplicate: libreChat && !readOnly && online,
+    duplicate: libreChat
+        ? !readOnly && online
+        : menu &&
+              online &&
+              apiPresent &&
+              importAllowed &&
+              !isNativeHermesConversation(conversation) &&
+              chatMutationOwnerScopeForConversation(conversation) ==
+                  openWebUiChatMutationOwnerScope(conversation.id),
     move: menu && !libreChat && foldersAvailable,
     markUnread: menu && !libreChat && markUnreadSupported,
-    generateTitle:
-        menu &&
-        !libreChat &&
-        !isNativeHermesConversation(conversation) &&
-        apiPresent,
+    generateTitle: serverChat,
+    tags: serverChat,
     export:
         apiPresent &&
         !temporary &&
@@ -174,6 +214,11 @@ ChatMenuAvailability chatMenuAvailability(
       () => (ref.read(
         openWebUiChatActionAllowedProvider('export'),
       ) as AsyncValue<bool>).asData?.value,
+    ),
+    importAllowed: read(
+      () => (ref.read(openWebUiChatImportAllowedProvider) as AsyncValue<bool>)
+          .asData
+          ?.value,
     ),
     online: read(() => ref.read(isOnlineProvider)),
     foldersAvailable: read(() => ref.read(foldersAvailableProvider)),
@@ -270,10 +315,28 @@ Future<ChatActionAvailability> chatActionAvailability(
               ref.read(openWebUiChatActionAllowedProvider('export').future)
                   as Future<bool>,
         ),
+    // Read above for Fork, which the same permission allows.
+    importAllowed: fork,
     online: true,
     foldersAvailable: true,
   );
+  final continueResponse =
+      branch &&
+      durableOpenWebUi &&
+      !readOnly &&
+      ref.read(continueResponseSupportedProvider) == true &&
+      !conversationUsesTerminalAgent(null, conversation) &&
+      await allowed(
+        () =>
+            ref.read(
+                  openWebUiChatActionAllowedProvider(
+                    'continue_response',
+                  ).future,
+                )
+                as Future<bool>,
+      );
   return ChatActionAvailability(
+    continueResponse: continueResponse,
     fork: fork,
     export: menu.export,
     merge: advanced && durableOpenWebUi && !readOnly && !mergeRunning,
@@ -292,5 +355,15 @@ Future<ChatActionAvailability> chatActionAvailability(
         durableOpenWebUi &&
         !readOnly &&
         !conversationUsesTerminalAgent(null, conversation),
+    stopAnswer:
+        durableOpenWebUi &&
+        !readOnly &&
+        ref.read(comparisonAnswerStopPermittedProvider) == true,
+    compact:
+        branch &&
+        durableOpenWebUi &&
+        !readOnly &&
+        conversation.messages.isNotEmpty &&
+        ref.read(contextCompactionEnabledProvider) == true,
   );
 }

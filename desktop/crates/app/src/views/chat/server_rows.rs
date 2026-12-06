@@ -1,0 +1,362 @@
+//! The messages Open WebUI's server writes into a chat (a sub-agent's
+//! report, a timer that fired, a message from another chat), as its web
+//! client's `SubagentResultRow`, `TimerRow` and `ChatMessageRow` draw them:
+//! a quiet line each, at the top of the reply or in place of the message's
+//! bubble, that opens what it holds under it.
+
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+use conduit_components::ActiveConduitTheme as _;
+use conduit_components::assets::{IconName, icon};
+use conduit_components::views::focus::{ControlExt as _, Ring};
+use conduit_protocol::{ServerWrittenKind, ServerWrittenRowDto, SubAgentOutcome};
+use gpui_kit::component::text::TextViewState;
+use gpui_kit::prelude::*;
+use gpui_kit::{AnyElement, App, ElementId, Entity, Role, SharedString, Window, div, px, relative};
+
+use crate::l10n::{ActiveL10n as _, L10n};
+
+/// Opens or closes row `index`.
+pub type OnToggle = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
+/// Which rows are open, and their bodies' Markdown, for one transcript row.
+#[derive(Default)]
+pub struct ServerRowsState {
+    open: HashSet<usize>,
+    bodies: HashMap<usize, (String, Entity<TextViewState>)>,
+}
+
+impl ServerRowsState {
+    pub fn toggle(&mut self, index: usize) {
+        if !self.open.remove(&index) {
+            self.open.insert(index);
+        }
+    }
+
+    /// Row `index`'s body as Markdown, made again when its text changed.
+    fn body(&mut self, index: usize, text: &str, cx: &mut App) -> Entity<TextViewState> {
+        match self.bodies.get(&index) {
+            Some((made_from, state)) if made_from == text => state.clone(),
+            _ => {
+                let source = text.to_string();
+                let shown = without_html(&source);
+                let state = cx.new(|cx| TextViewState::markdown(&shown, cx).selectable(true));
+                self.bodies.insert(index, (source, state.clone()));
+                state
+            }
+        }
+    }
+}
+
+/// What row `row`'s line says.
+pub fn line_text(row: &ServerWrittenRowDto, l10n: &L10n) -> String {
+    match row.kind {
+        ServerWrittenKind::Subagent => {
+            let how = match row.outcome {
+                Some(SubAgentOutcome::Finished) => l10n.desktop_sub_agent_finished(),
+                Some(SubAgentOutcome::Stopped) => l10n.desktop_sub_agent_stopped(),
+                _ => l10n.desktop_sub_agent_failed(),
+            };
+            format!("{how} · {}", row.title)
+        }
+        ServerWrittenKind::Timer => format!("{} · {}", l10n.desktop_timer(), one_line(&row.body)),
+        // A kind newer than this app: as a message, its title and text.
+        ServerWrittenKind::Message | ServerWrittenKind::Unknown => {
+            format!("{} · {}", row.title, one_line(&row.body))
+        }
+    }
+}
+
+/// `markdown` with its raw HTML shown as text, as the web draws these rows
+/// (`allowHtml={false}`). Where HTML is, and where code is, is what the text
+/// view's own parser says (the options [`super::diagrams::fenced_codes`]
+/// reads with). Made once when a row's body opens or changes
+/// ([`ServerRowsState::body`]), never per frame.
+fn without_html(markdown: &str) -> String {
+    escape_html(markdown).0
+}
+
+/// Most reads of the text [`escape_html`] makes: the first escapes every
+/// raw HTML node, whole; one whose block was escaped can leave lines it held
+/// as a paragraph, where HTML is inline only, so a second escapes that, which
+/// moves no block; the third finds none. A body that has not settled by then
+/// (an escaped block can let a code fence under it open, which closes the
+/// next fence and bares the HTML after it, block after block) is not read a
+/// fourth time: every `<` left in it is escaped ([`escape_every_open`]).
+const HTML_PASSES: usize = 3;
+
+/// [`without_html`], and how many times it read the text (at most
+/// [`HTML_PASSES`]). Every `<` inside a raw HTML node is escaped: the whole
+/// span is HTML by the parser's own word, so it holds no code to keep.
+fn escape_html(markdown: &str) -> (String, usize) {
+    let mut text = markdown.to_string();
+    let mut options = markdown::ParseOptions::gfm();
+    options.constructs.math_text = true;
+    options.constructs.math_flow = true;
+    let mut parses = 0;
+    while parses < HTML_PASSES {
+        parses += 1;
+        let Ok(root) = markdown::to_mdast(&text, &options) else {
+            break;
+        };
+        let mut opens = vec![];
+        html_opens(&root, &text, &mut opens);
+        if opens.is_empty() {
+            return (text, parses);
+        }
+        opens.sort_unstable();
+        opens.dedup();
+        for at in opens.into_iter().rev() {
+            text.insert(at, '\\');
+        }
+    }
+    // The last read still found HTML (or the text could not be read): what
+    // escaping it bared is not known, so no `<` is left able to open a tag.
+    (escape_every_open(&text), parses)
+}
+
+/// `text` with a backslash before every `<` that has none of its own: HTML
+/// or code alike, so code that holds one shows the backslash. No tag and no
+/// HTML block starts without a bare `<`.
+fn escape_every_open(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + text.matches('<').count());
+    let mut escaped = false;
+    for c in text.chars() {
+        if c == '<' && !escaped {
+            out.push('\\');
+        }
+        escaped = c == '\\' && !escaped;
+        out.push(c);
+    }
+    out
+}
+
+/// The byte offset of every `<` inside each raw HTML node under `node`.
+fn html_opens(node: &markdown::mdast::Node, text: &str, out: &mut Vec<usize>) {
+    if let markdown::mdast::Node::Html(_) = node
+        && let Some(position) = node.position()
+        && let Some(source) = text.get(position.start.offset..position.end.offset)
+    {
+        out.extend(
+            source
+                .match_indices('<')
+                .map(|(at, _)| position.start.offset + at),
+        );
+        return;
+    }
+    for child in node.children().into_iter().flatten() {
+        html_opens(child, text, out);
+    }
+}
+
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The rows of transcript row `key`, each open while `state` has it open.
+/// `on_toggle` opens or closes one.
+pub fn draw(
+    key: &str,
+    rows: &[ServerWrittenRowDto],
+    state: &mut ServerRowsState,
+    on_toggle: OnToggle,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let l10n = &cx.l10n().clone();
+    let t = cx.conduit().clone();
+    let r = t.roles;
+    let m = t.metrics;
+    let mut column = div().w_full().min_w_0().flex().flex_col().items_start();
+    for (index, row) in rows.iter().enumerate() {
+        let open = state.open.contains(&index);
+        let words: SharedString = line_text(row, l10n).into();
+        let toggle = on_toggle.clone();
+        let selector = format!("server-row-{key}-{index}");
+        let line = div()
+            .id(ElementId::Name(selector.clone().into()))
+            .debug_selector(move || selector)
+            .role(Role::Button)
+            .aria_label(words.clone())
+            .aria_expanded(open)
+            .max_w_full()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .py(px(2.))
+            .text_size(px(m.small))
+            .text_color(r.text_subtle)
+            .cursor_pointer()
+            .hover(|s| s.text_color(r.text))
+            .child(div().min_w_0().truncate().child(words))
+            .when(!row.duration.is_empty(), |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .text_size(px(m.caption))
+                        .child(SharedString::from(row.duration.clone())),
+                )
+            })
+            .child(
+                icon(
+                    if open {
+                        IconName::ChevronDown
+                    } else {
+                        IconName::ChevronRight
+                    },
+                    11.,
+                    r.text_subtle,
+                )
+                .flex_none(),
+            )
+            .on_click(move |_, window, cx| toggle(index, window, cx))
+            .keyboard_control(Ring::Outset(3.), window, cx);
+        column = column.child(line);
+        if !open {
+            continue;
+        }
+        let body = match row.kind {
+            // A prompt as the model wrote it, as the web shows it.
+            ServerWrittenKind::Timer => div()
+                .text_size(px(m.small))
+                .line_height(relative(1.5))
+                .child(SharedString::from(row.body.clone()))
+                .into_any_element(),
+            _ => div()
+                .text_size(px(m.small))
+                .child(super::markdown::chat_text(
+                    &state.body(index, &row.body, cx),
+                    SharedString::from(format!("server-row-text-{key}-{index}")),
+                ))
+                .into_any_element(),
+        };
+        column = column.child(
+            div()
+                .id(ElementId::Name(
+                    format!("server-row-body-{key}-{index}").into(),
+                ))
+                .w_full()
+                .my(px(4.))
+                .pl(px(10.))
+                .border_l_1()
+                .border_color(r.border)
+                .text_color(r.text_subtle)
+                .child(body),
+        );
+    }
+    column.into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(kind: ServerWrittenKind, outcome: Option<SubAgentOutcome>) -> ServerWrittenRowDto {
+        ServerWrittenRowDto {
+            kind,
+            outcome,
+            title: "Count markers".into(),
+            duration: "12.3s".into(),
+            body: "There are\n12 markers.".into(),
+        }
+    }
+
+    #[test]
+    fn a_body_shows_its_html_as_text_and_keeps_code_and_links() {
+        for (markdown, shown) in [
+            ("The feed <b>stopped</b>.", r"The feed \<b>stopped\</b>."),
+            ("Use `<br>` here.", "Use `<br>` here."),
+            ("``a ` <b>`` and <i>", r"``a ` <b>`` and \<i>"),
+            (
+                "```html\n<div>x</div>\n```\n<p>",
+                "```html\n<div>x</div>\n```\n\\<p>",
+            ),
+            (
+                "See <https://example.com/a>.",
+                "See <https://example.com/a>.",
+            ),
+            ("2 < 3 and <x y>", r"2 < 3 and \<x y>"),
+            // Indented code, and fenced code in a quote: code, as written.
+            ("Para\n\n    <b>x</b>", "Para\n\n    <b>x</b>"),
+            (
+                "> ```html\n> <div>x</div>\n> ```",
+                "> ```html\n> <div>x</div>\n> ```",
+            ),
+            // A code span across a line break.
+            ("A span `a\n<b>` across", "A span `a\n<b>` across"),
+            // Escaped already: text, left alone.
+            (r"Already \<b> escaped", r"Already \<b> escaped"),
+            // An escaped backtick opens no code span.
+            (
+                r"Escaped \` tick <i>x</i> `code`",
+                r"Escaped \` tick \<i>x\</i> `code`",
+            ),
+            // A block of HTML: every tag in it.
+            ("<div>\n<b>x</b>\n</div>", "\\<div>\n\\<b>x\\</b>\n\\</div>"),
+        ] {
+            assert_eq!(without_html(markdown), shown, "{markdown}");
+        }
+    }
+
+    /// Bodies of 200 HTML lines, of each shape that once took a read per
+    /// tag: the text is read at most [`HTML_PASSES`] times, and no HTML is
+    /// left in it.
+    #[test]
+    fn a_long_html_body_is_read_a_few_times_not_once_per_tag() {
+        let n = 200;
+        let lines = |line: &str, gap: &str| vec![line; n].join(gap);
+        for (name, body) in [
+            ("block tags on lines", lines("<div>x</div>", "\n")),
+            ("open tags on lines", lines("<div>", "\n")),
+            ("blocks with blank lines", lines("<div>x</div>", "\n\n")),
+            (
+                "pre around tags",
+                format!("<pre>\n{}\n</pre>", lines("<b>x</b>", "\n")),
+            ),
+            ("comments then tags", lines("<!-- c -->\n<p>", "\n")),
+            ("inline tags in prose", lines("a <b>x</b> b", "\n")),
+            // Each block, once escaped, lets the fence under it open, which
+            // closes the next one and bares the block after that: a read
+            // per block, were every one waited for.
+            (
+                "fences that each hide the next block",
+                format!(
+                    "<pre>\n```\n</pre>\n```\n{}<b>",
+                    "<div>\n```\n\n```\n".repeat(n)
+                ),
+            ),
+        ] {
+            let (shown, parses) = escape_html(&body);
+            assert!(parses <= HTML_PASSES, "{name}: {parses} reads");
+            let mut options = markdown::ParseOptions::gfm();
+            options.constructs.math_text = true;
+            options.constructs.math_flow = true;
+            let root = markdown::to_mdast(&shown, &options).unwrap();
+            let mut left = vec![];
+            html_opens(&root, &shown, &mut left);
+            assert!(left.is_empty(), "{name}: HTML left at {left:?}");
+        }
+    }
+
+    #[test]
+    fn each_line_says_what_the_web_says() {
+        let l10n = L10n::new("en");
+        use ServerWrittenKind::*;
+        use SubAgentOutcome::*;
+        for (kind, outcome, says) in [
+            (
+                Subagent,
+                Some(Finished),
+                "Sub-agent finished · Count markers",
+            ),
+            (Subagent, Some(Stopped), "Sub-agent stopped · Count markers"),
+            (Subagent, Some(Failed), "Sub-agent failed · Count markers"),
+            (Timer, None, "Timer · There are 12 markers."),
+            (Message, None, "Count markers · There are 12 markers."),
+        ] {
+            assert_eq!(line_text(&row(kind, outcome), &l10n), says);
+        }
+    }
+}

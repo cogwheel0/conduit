@@ -1,0 +1,66 @@
+/// A turn waiting behind a Hermes chat's running turn, as a Desktop
+/// Gateway's session authority lists it (`pending` in `session.resume` and
+/// `session.info`). The queue is the gateway's: every client of the
+/// session sees the same one, in the order it runs them.
+final class HermesQueuedTurn {
+  const HermesQueuedTurn({
+    required this.id,
+    required this.text,
+    this.submissionId,
+    this.editable = false,
+  });
+
+  /// The gateway's id for it (its admission id).
+  final String id;
+  final String text;
+
+  /// The submission id it was queued under (`input_id`): an edit is
+  /// recognised by it once its answer was lost.
+  final String? submissionId;
+
+  /// The gateway serves `replace` for it (`controls`): a text-only turn of
+  /// a chat app's session.
+  final bool editable;
+
+  @override
+  bool operator ==(Object other) =>
+      other is HermesQueuedTurn &&
+      other.id == id &&
+      other.text == text &&
+      other.submissionId == submissionId &&
+      other.editable == editable;
+
+  @override
+  int get hashCode => Object.hash(id, text, submissionId, editable);
+
+  @override
+  String toString() => 'HermesQueuedTurn($id, editable: $editable)';
+}
+
+/// What became of an edit or a removal of a queued turn.
+enum HermesQueueOutcome {
+  /// Saved, or taken out of the queue.
+  done,
+
+  /// The turn had started before the gateway took the change: an edit was
+  /// not used; a removal stopped it.
+  started,
+
+  /// The turn was no longer queued: removed or edited elsewhere.
+  gone,
+
+  /// The gateway takes no new words for this turn.
+  unsupported,
+
+  /// Hermes didn't answer and reading again did not settle it: the change
+  /// may or may not have been made. The queue was read again.
+  unknown,
+}
+
+/// The outcome of an edit, and the submission id it went under: an edit
+/// whose outcome is [HermesQueueOutcome.unknown] is sent again under it,
+/// and the gateway applies it once.
+typedef HermesQueueEditResult = ({
+  HermesQueueOutcome outcome,
+  String submissionId,
+});

@@ -2991,6 +2991,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "folderMachineOnly": "このフォルダーでは{machine}のみ使用できます",
+  "@folderMachineOnly": {
+    "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "terminalConnectAction": "接続",
   "@terminalConnectAction": {
     "description": "Button label used to connect to a terminal session."
@@ -3241,7 +3251,7 @@
   "@sharedChatCopied": {
     "description": "Snackbar shown after copying a shared chat URL."
   },
-  "shareSystemSheet": "共有...",
+  "shareSystemSheet": "共有…",
   "@shareSystemSheet": {
     "description": "Button label to open the platform share sheet."
   },
@@ -7198,5 +7208,11 @@
   "loadSvgPreview": "SVG プレビューを読み込む",
   "@loadSvgPreview": {
     "description": "Button that loads the preview of an SVG code block."
-  }
+  },
+  "hermesFilesOnlyInHermesChats": "Hermes がファイルを受け付けるのは、Hermes 自身のチャットだけです。",
+  "hermesFilesOnlyForHermesModels": "Hermes 用に追加したファイルは Hermes にのみ送信されます。Hermes のモデルを選ぶか、ファイルを削除してください。",
+  "labsTitle": "ラボ",
+  "labsArchivedChats": "ネイティブのアーカイブ済みチャット",
+  "labsFooter": "一部の画面のネイティブ版を試せます。変更または削除される場合があります。Hermes セッションには独自の「アーカイブ済み」リストがあります。",
+  "archivedChatsEmpty": "アーカイブ済みのチャットはありません"
 }

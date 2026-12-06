@@ -114,6 +114,18 @@ final class _LibreChatLiveRuns {
 
   /// Whether a run other than [run] still writes [run]'s chat for its
   /// account.
+  /// The chats a run waits on the user in: paused, not stopped, still
+  /// going. Derived from every run, so one scope's answer or end leaves
+  /// another scope's pause on the same chat listed.
+  Iterable<({String? accountId, String conversationId})> get paused => [
+    for (final run in _runs)
+      if (!run.isDone &&
+          !run._stopRequested &&
+          run.pendingAction != null &&
+          run.conversationId != null)
+        (accountId: run.accountId, conversationId: run.conversationId!),
+  ];
+
   bool othersWrite(LibreChatRun run) => _runs.any(
     (other) =>
         !identical(other, run) &&
@@ -237,6 +249,7 @@ final class LibreChatRunRegistry {
   /// root's, which outlive a scope's registry, so its disposal can still
   /// take its runs out of them.
   LibreChatActiveGenerations? _generations;
+  LibreChatAwaitingApproval? _awaiting;
 
   void _bind(LibreChatRun run, String conversationId) {
     run.conversationId = conversationId;
@@ -245,6 +258,7 @@ final class LibreChatRunRegistry {
     if (run.accountId != _ref.read(activeLibreChatAccountProvider)?.id) return;
     final generations = _ref.read(libreChatActiveGenerationsProvider.notifier);
     _generations = generations;
+    _awaiting = _ref.read(libreChatAwaitingApprovalProvider.notifier);
     generations.add(conversationId);
   }
 
@@ -258,6 +272,15 @@ final class LibreChatRunRegistry {
           .read(libreChatActiveGenerationsProvider.notifier)
           .removeFor(run.accountId, conversationId);
     }
+    _publishAwaiting();
+  }
+
+  /// Lists the chats a run waits on the user in
+  /// ([libreChatAwaitingApprovalProvider]), after a pause began or ended.
+  void _publishAwaiting([LibreChatAwaitingApproval? awaiting]) {
+    final LibreChatAwaitingApproval notifier =
+        awaiting ?? _ref.read(libreChatAwaitingApprovalProvider.notifier);
+    notifier.publish(_live.paused);
   }
 
   /// Stops [run]: asks the server to abort, whose final aborted frame ends
@@ -276,6 +299,7 @@ final class LibreChatRunRegistry {
           .read(chatMessagesProvider.notifier)
           .updateMessageById(run.assistantMessageId, _withoutPendingAction);
     }
+    _publishAwaiting();
     final fallback = Timer(_ref.read(libreChatStopFallbackProvider), () {
       if (run.isDone) return;
       DebugLogger.warning('stop-fallback', scope: 'librechat/turn');
@@ -335,6 +359,7 @@ final class LibreChatRunRegistry {
     _runs.clear();
     final generations = _generations;
     if (ended.isEmpty) return;
+    final awaiting = _awaiting;
     scheduleMicrotask(() {
       for (final run in ended) {
         run._releaseGeneration?.call();
@@ -347,6 +372,11 @@ final class LibreChatRunRegistry {
         } catch (_) {
           // The root closed as well.
         }
+      }
+      try {
+        if (awaiting != null) _publishAwaiting(awaiting);
+      } catch (_) {
+        // The root closed as well.
       }
     });
   }
@@ -1096,7 +1126,10 @@ Future<void> _runLibreChatTurn(
           progress(update);
         case LibreChatTurnPaused(:final action):
           materialize();
+          // A pause streamed after Stop is not the user's to answer.
+          if (run._stopRequested) break;
           run.pendingAction = action;
+          registry._publishAwaiting();
           updateAssistant(
             (message) => message.copyWith(
               metadata: <String, dynamic>{
@@ -1110,6 +1143,7 @@ Future<void> _runLibreChatTurn(
           // and the reply carries on.
           if (run.pendingAction == null) break;
           run.pendingAction = null;
+          registry._publishAwaiting();
           if (run.assistant != null) updateAssistant(_withoutPendingAction);
         case LibreChatTurnTitled(:final title):
           applyTitle(title);
@@ -1526,6 +1560,7 @@ Future<void> resolveLibreChatPendingAction(
   }
   if (!_sameLibreChatPause(run.pendingAction, raw)) return;
   run.pendingAction = null;
+  registry._publishAwaiting();
   final assistant = run.assistant;
   if (assistant != null) run.assistant = _withoutPendingAction(assistant);
   // The caller's ref may be a page's, gone if it closed during the resume;

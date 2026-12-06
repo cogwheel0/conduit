@@ -279,6 +279,7 @@ pub fn new_note(stores: &Stores, cx: &mut App) {
         id: None,
         title: chrono::Local::now().format("%Y-%m-%d").to_string(),
         ops: Some(vec![serde_json::json!({ "insert": "\n" })]),
+        markdown: None,
         page_id: None,
         base_ops: None,
         // Made under the account shown, or refused (a switch in flight).

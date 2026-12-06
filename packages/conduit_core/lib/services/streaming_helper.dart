@@ -3496,6 +3496,21 @@ ActiveChatStream attachUnifiedChunkedStreaming({
     );
   }
 
+  /// A `context_compaction` event that carries the summary: Open WebUI
+  /// stored it on the checkpoint message, which shows it too.
+  void applyCompactionSummary(Map<String, dynamic> payload) {
+    final checkpoint = payload['checkpoint_message_id'];
+    final summary = payload['context_summary'];
+    if (checkpoint is String &&
+        summary is String &&
+        summary.trim().isNotEmpty) {
+      updateMessageById(
+        checkpoint,
+        (message) => message.copyWith(contextSummary: summary),
+      );
+    }
+  }
+
   bool handleHttpStreamEventFastPath({
     required String type,
     required Object? data,
@@ -3531,6 +3546,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
           metadataStatus: statusUpdate.toJson(),
           storeMetadataStatus: true,
         );
+        if (type == 'context_compaction') applyCompactionSummary(payload);
         return true;
 
       case 'event:status':
@@ -3764,7 +3780,11 @@ ActiveChatStream attachUnifiedChunkedStreaming({
         );
       }
 
-      if (type is String && type.startsWith('terminal:') && payload is Map) {
+      // Open WebUI 0.13.5 names these `machine:*`; they reach the handlers
+      // under their earlier `terminal:*` names.
+      if (type is String &&
+          (type.startsWith('terminal:') || type.startsWith('machine:')) &&
+          payload is Map) {
         if (resolveTargetMessageIdForStream(
               messageId,
               eventType: type,
@@ -3774,7 +3794,12 @@ ActiveChatStream attachUnifiedChunkedStreaming({
             null) {
           return;
         }
-        onTerminalEvent?.call(type, Map<String, dynamic>.from(payload));
+        onTerminalEvent?.call(
+          type.startsWith('machine:')
+              ? 'terminal:${type.substring('machine:'.length)}'
+              : type,
+          Map<String, dynamic>.from(payload),
+        );
         return;
       }
 
@@ -3949,6 +3974,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
               storeMetadataStatus: true,
             );
           } catch (_) {}
+          if (type == 'context_compaction') applyCompactionSummary(statusMap);
         }
       } else if (type == 'chat:tasks:cancel') {
         final targetId = resolveTargetMessageIdForStream(
@@ -4127,6 +4153,32 @@ ActiveChatStream attachUnifiedChunkedStreaming({
               'error': 'User input is not available.',
             });
           }
+        }
+      } else if (type == 'request:elicitation' && payload != null) {
+        // Reaches a stream only where the host draws the form
+        // (`SocketService.answersElicitation`); otherwise the socket has
+        // already declined it. The form belongs to the answer whose tool
+        // asked, named by its id or the server id this stream has bound:
+        // Compare's other answers share the chat and the session.
+        if (!socketEventIsForThisReply(ev)) {
+          return;
+        }
+        if (ack != null) {
+          final map = _asStringMap(payload);
+          SocketService.markInteractionTaken(ev);
+          if (map != null && onInteractivePrompt != null) {
+            onInteractivePrompt(type.toString(), map, ack);
+          } else {
+            ack(const <String, dynamic>{'action': 'cancel'});
+          }
+        }
+      } else if (type == 'request:interaction:done' && payload != null) {
+        if (!socketEventIsForThisReply(ev)) {
+          return;
+        }
+        final map = _asStringMap(payload);
+        if (map != null) {
+          onInteractivePrompt?.call(type.toString(), map, (_) {});
         }
       } else if (type == 'confirmation' && payload != null) {
         if (!matchesCurrentStreamSession(incomingSessionId)) {

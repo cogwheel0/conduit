@@ -47,6 +47,21 @@ pub mod routes {
     /// an upload into a terminal's files. Same body as [`UPLOAD`].
     pub const TERMINAL_UPLOAD: &str = "/terminal-upload";
 
+    /// `POST`, the file's bytes as the raw body: a file or image for a
+    /// message to the Hermes gateway in use, held on this computer until the
+    /// message is sent. Never sent to Open WebUI. Answers with an
+    /// [`crate::UploadedFile`] whose id `turns.send` names.
+    ///
+    /// Headers: `authorization` (the bearer token); `x-conduit-filename`,
+    /// the file's name, percent-encoded (required); `content-type`
+    /// (optional); `content-length` (optional: one that declares a body
+    /// past the per-file limit is refused before the body is read; without
+    /// it the body is read until it passes that limit, then refused);
+    /// `x-conduit-hold-key`, the
+    /// composer's file, and `x-conduit-hold-sequence`, this try of it
+    /// (optional: one copy is held per key, the newest try's).
+    pub const HERMES_FILES: &str = "/hermes-files";
+
     /// `GET`: a file from the server, fetched with its credentials.
     pub fn file(server_id: &str, file_id: &str) -> String {
         format!("/files/{server_id}/{file_id}")

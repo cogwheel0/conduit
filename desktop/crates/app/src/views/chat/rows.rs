@@ -27,7 +27,7 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::motion::{self, Crossfade, Reduced, Reveal, Tween, specs};
 use conduit_components::theme::{ConduitTheme, with_alpha};
-use conduit_components::views::focus::ControlExt as _;
+use conduit_components::views::focus::{ControlExt as _, RadioGroupExt as _, radio_option_id};
 use conduit_components::views::kit::IconButton;
 use conduit_protocol::{ChatSourceDto, MessageBlockKind};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
@@ -101,18 +101,16 @@ pub struct RowHost {
 }
 
 impl RowHost {
-    /// The models on offer, by id and name (Regenerate With).
+    /// The models Regenerate With offers, by id and name.
     pub fn models(&self, cx: &App) -> Vec<(String, String)> {
         self.composer
             .as_ref()
             .and_then(WeakEntity::upgrade)
             .and_then(|c| {
-                c.read(cx).models.as_ref().map(|m| {
-                    m.models
-                        .iter()
-                        .map(|m| (m.id.clone(), m.name.clone()))
-                        .collect()
-                })
+                c.read(cx)
+                    .models
+                    .as_ref()
+                    .map(crate::stores::composer::regenerate_with_models)
             })
             .unwrap_or_default()
     }
@@ -128,6 +126,14 @@ impl RowHost {
             model,
             fallback,
         )
+    }
+
+    /// The account has notes (the composer's `ComposerOptions.notes`).
+    pub fn notes(&self, cx: &App) -> bool {
+        self.composer
+            .as_ref()
+            .and_then(WeakEntity::upgrade)
+            .is_some_and(|c| c.read(cx).options.notes)
     }
 
     /// The chat talks to a coding agent (the composer's
@@ -163,6 +169,11 @@ pub struct RowFlags {
     /// WebUI takes only a new message at its end, so no answer is run
     /// again (Regenerate, Retry) and no message is edited.
     pub agent_chat: bool,
+    /// The Open WebUI account's Interface settings (bubbles, your name,
+    /// text direction, Markdown in your messages, code blocks, details).
+    pub interface: conduit_protocol::InterfaceSettingsDto,
+    /// The account has notes (`ComposerOptions.notes`): Save as Note.
+    pub notes: bool,
 }
 
 impl RowFlags {
@@ -188,12 +199,24 @@ pub struct RateAnswer {
     pub rating: i64,
 }
 
+/// The answer's More menu: Rate This Answer…, the full rating sheet.
+#[derive(Clone, Debug, PartialEq, gpui_kit::Action)]
+#[action(namespace = conduit_chat, no_json)]
+pub struct OpenRatingSheet {
+    pub store: WeakEntity<ChatStore>,
+    pub key: String,
+}
+
 /// The answer's More menu: copy its text with the Markdown formatting kept.
 /// Carries where to say "Copied".
 #[derive(Clone, Debug, PartialEq, gpui_kit::Action)]
 #[action(namespace = conduit_chat, no_json)]
 pub struct CopyAnswerMarkdown {
+    /// What is copied when `stored` has no words of its own.
     pub markdown: String,
+    /// The answer whose words as stored are copied, by its chat's store and
+    /// its id; none copies `markdown` as it is (an error's details).
+    pub stored: Option<(WeakEntity<ChatStore>, String)>,
     pub pane: Option<WeakEntity<ChatPane>>,
     pub quick_ask: Option<WeakEntity<QuickAskView>>,
 }
@@ -205,7 +228,10 @@ pub fn register_actions(cx: &mut App) {
     super::composer::register_actions(cx);
     cx.on_action(|a: &RateAnswer, cx| {
         let (key, rating) = (a.key.clone(), a.rating);
-        let _ = a.store.update(cx, |s, cx| s.rate(&key, rating, cx));
+        let _ = a.store.update(cx, |s, cx| s.rate(&key, rating, None, cx));
+    });
+    cx.on_action(|a: &OpenRatingSheet, cx| {
+        super::rating_sheet::open(a.store.clone(), a.key.clone(), cx);
     });
     cx.on_action(|a: &CopyAnswerMarkdown, cx| {
         let sink = match (&a.pane, &a.quick_ask) {
@@ -213,7 +239,19 @@ pub fn register_actions(cx: &mut App) {
             (None, Some(q)) => RowSink::QuickAsk(q.clone()),
             (None, None) => RowSink::None,
         };
-        copy_text(&a.markdown, &sink, cx);
+        let Some((store, target)) = &a.stored else {
+            copy_text(&a.markdown, &sink, cx);
+            return;
+        };
+        let turn = take_copy_turn(cx);
+        super::actions::with_stored_text(store, target, a.markdown.clone(), cx, move |text, cx| {
+            cx.update(|cx| {
+                // A copy made while these words were read is the newer one.
+                if cx.default_global::<CopyTurn>().0 == turn {
+                    write_copy(&text, &sink, cx);
+                }
+            });
+        });
     });
 }
 
@@ -233,6 +271,27 @@ pub fn answer_markdown(item: &RowItem) -> String {
     } else {
         parts.join("\n\n")
     }
+}
+
+/// Whether an answer's text is one text, which Edit can rewrite: no tool
+/// calls, code runs or other sections between its words, which the web app
+/// edits block by block.
+pub fn answer_is_one_text(item: &RowItem) -> bool {
+    let mut texts = 0;
+    item.blocks.iter().all(|b| match b.kind {
+        MessageBlockKind::Text => {
+            texts += 1;
+            texts <= 1
+        }
+        // Around the words, not between them.
+        MessageBlockKind::Reasoning
+        | MessageBlockKind::Files
+        | MessageBlockKind::Status
+        | MessageBlockKind::Sources
+        | MessageBlockKind::FollowUps
+        | MessageBlockKind::Compaction => true,
+        _ => false,
+    })
 }
 
 fn small_action(
@@ -276,6 +335,17 @@ impl AnswerActions {
     /// Branch in New Chat and Delete still apply. `pane` is the main
     /// window's chat (Quick Ask keeps to copying and regenerating).
     pub fn of(item: &RowItem, flags: &RowFlags, pane: bool, l10n: &crate::l10n::L10n) -> Self {
+        Self::offered(item, flags, pane, crate::shell::share::OFFERED, l10n)
+    }
+
+    /// [`Self::of`] on an OS with a Share menu (`share_menu`) or without.
+    fn offered(
+        item: &RowItem,
+        flags: &RowFlags,
+        pane: bool,
+        share_menu: bool,
+        l10n: &crate::l10n::L10n,
+    ) -> Self {
         use MessageAction as A;
         let error = item
             .blocks
@@ -317,7 +387,41 @@ impl AnswerActions {
         if pane && ab.undo_last_turn && stored && flags.can_branch && item.last_answer {
             available.push(A::UndoLastTurn);
         }
-        if error.is_none() && !answer_markdown(item).is_empty() && !item.streaming {
+        // Open WebUI's answer editor: the account's own stored chat, an
+        // answer whose text is one text (not split around tool calls).
+        if pane
+            && ab.branch
+            && stored
+            && flags.can_edit()
+            && !flags.hermes
+            && error.is_none()
+            && item.columns.len() <= 1
+            && answer_is_one_text(item)
+        {
+            available.push(A::EditAnswer);
+        }
+        // Open WebUI's Continue Response: the chat's last answer, once it
+        // has finished, in a chat that offers it (as the core decides).
+        if ab.continue_response
+            && flags.can_regenerate()
+            && stored
+            && item.last_answer
+            && item.continuable
+            && error.is_none()
+            && item.columns.len() <= 1
+            && !answer_markdown(item).trim().is_empty()
+        {
+            available.push(A::ContinueResponse);
+        }
+        if pane
+            && flags.notes
+            && error.is_none()
+            && !item.streaming
+            && !answer_markdown(item).trim().is_empty()
+        {
+            available.push(A::SaveAsNote);
+        }
+        if share_menu && error.is_none() && !answer_markdown(item).is_empty() && !item.streaming {
             available.push(A::Share);
         }
         if pane && ab.delete_messages && stored && flags.can_branch {
@@ -348,6 +452,9 @@ fn action_icon(a: MessageAction, merging: bool, reading: bool) -> IconName {
         MessageAction::Fork => IconName::GitBranch,
         MessageAction::BranchFromHere => IconName::Split,
         MessageAction::UndoLastTurn => IconName::Undo2,
+        MessageAction::EditAnswer => IconName::Pencil,
+        MessageAction::SaveAsNote => IconName::NotebookPen,
+        MessageAction::ContinueResponse => IconName::Play,
         MessageAction::Share => IconName::Share,
         MessageAction::Delete => IconName::Trash,
     }
@@ -373,6 +480,9 @@ fn action_label(
         MessageAction::Fork => l10n.chat_branch_fork_chat(),
         MessageAction::BranchFromHere => l10n.hermes_branch_from_here(),
         MessageAction::UndoLastTurn => l10n.hermes_undo_last_turn(),
+        MessageAction::EditAnswer => l10n.edit(),
+        MessageAction::SaveAsNote => l10n.composer_save_draft_as_note(),
+        MessageAction::ContinueResponse => l10n.desktop_continue_response(),
         MessageAction::Share => l10n.share_system_sheet(),
         MessageAction::Delete if menu => l10n.desktop_delete_ellipsis(),
         MessageAction::Delete => l10n.delete(),
@@ -392,9 +502,41 @@ fn action_command(a: MessageAction, item: &RowItem) -> RowCommand {
         MessageAction::Fork => RowCommand::Fork,
         MessageAction::BranchFromHere => RowCommand::BranchFromHere,
         MessageAction::UndoLastTurn => RowCommand::UndoLastTurn,
+        MessageAction::EditAnswer => RowCommand::EditAnswer,
+        MessageAction::SaveAsNote => RowCommand::SaveAsNote(answer_markdown(item)),
+        MessageAction::ContinueResponse => RowCommand::ContinueResponse,
         MessageAction::Share => RowCommand::Share(answer_markdown(item)),
         MessageAction::Delete => RowCommand::Delete,
     }
+}
+
+/// The More menu's Good Answer, Bad Answer and Rate This Answer… for the
+/// answer on screen: a version the arrows chose is rated, even while the
+/// chat is still being moved onto it.
+fn rate_actions(
+    store: &WeakEntity<ChatStore>,
+    item: &RowItem,
+) -> (RateAnswer, RateAnswer, OpenRatingSheet) {
+    let key = shown_answer_id(item);
+    let rate = |rating| RateAnswer {
+        store: store.clone(),
+        key: key.clone(),
+        rating,
+    };
+    (
+        rate(1),
+        rate(-1),
+        OpenRatingSheet {
+            store: store.clone(),
+            key: key.clone(),
+        },
+    )
+}
+
+/// Whether Regenerate With has somewhere to go: a model offered other than
+/// the answer's own (`answer`), even when that one is no longer listed.
+fn regenerate_with_offered(models: &[(String, String)], answer: Option<&str>) -> bool {
+    models.iter().any(|(id, _)| Some(id.as_str()) != answer)
 }
 
 /// The id of the answer `item` shows (a version's while one is shown).
@@ -440,14 +582,64 @@ fn announce_version(step: Option<crate::stores::chat::VersionStep>, cx: &mut App
 }
 
 fn copy_text(text: &str, pane: &RowSink, cx: &mut App) {
+    take_copy_turn(cx);
+    write_copy(text, pane, cx);
+}
+
+fn write_copy(text: &str, pane: &RowSink, cx: &mut App) {
     cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
     pane.copied(cx);
+}
+
+/// The latest copy a message action began: one whose words are still being
+/// read writes them only while no later copy has begun.
+#[derive(Default)]
+struct CopyTurn(u64);
+
+impl gpui_kit::Global for CopyTurn {}
+
+/// Begins a copy, which is now the latest.
+pub(super) fn take_copy_turn(cx: &mut App) -> u64 {
+    let turn = &mut cx.default_global::<CopyTurn>().0;
+    *turn += 1;
+    *turn
 }
 
 /// A question as it reads: Open WebUI's mention tokens (`<@U:id|Riley>`,
 /// `<$id|Plain English>`) shown as their names (`@Riley`, `$Plain English`),
 /// as conduit_markdown's `MentionInlineSyntax` shows the `@` ones on the
 /// phone.
+/// What a row hands its text views ([`super::markdown::chat_text`]), as
+/// `(key, markdown)`: the key the code blocks in it carry (and Preview is
+/// given) and the text they are parsed from. An answer's blocks (text,
+/// reasoning, alerts, outputs, details) and its merged response go by the
+/// row's key, a comparison column's blocks by that column's answer, and
+/// your message (Render Markdown in Your Messages) by `user-` and the key.
+pub fn drawn_texts(item: &RowItem) -> Vec<(String, String)> {
+    let fields = |blocks: &[conduit_protocol::MessageBlockDto],
+                  key: &str,
+                  out: &mut Vec<(String, String)>| {
+        for b in blocks {
+            for text in [&b.markdown, &b.body, &b.output].into_iter().flatten() {
+                out.push((key.to_string(), text.clone()));
+            }
+        }
+    };
+    let mut out = vec![];
+    if item.role == crate::stores::chat::Role::User {
+        out.push((format!("user-{}", item.key), shown_mentions(&item.text)));
+        return out;
+    }
+    fields(&item.blocks, &item.key, &mut out);
+    if let Some(merged) = &item.merged {
+        out.push((item.key.clone(), merged.clone()));
+    }
+    for column in &item.columns {
+        fields(&column.blocks, &column.answer_id, &mut out);
+    }
+    out
+}
+
 pub fn shown_mentions(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -527,6 +719,17 @@ pub struct AssistantRow {
     compare: Vec<(String, Entity<AssistantRow>)>,
     /// This view draws one column of a comparison.
     column_of: Option<ColumnOf>,
+    /// The width the columns last had (for side by side or tabs).
+    compare_width: Rc<std::cell::Cell<Option<f32>>>,
+    /// The tab chosen, by answer id, while the columns are tabs.
+    compare_tab: Option<String>,
+    /// The one column shown while they are tabs (by its place); the others
+    /// keep what they have released and do not hold the row's end back.
+    compare_shown: Option<usize>,
+    /// The columns are tabs and the one shown is not the answer the chat
+    /// goes on from: the row's own actions (which act on that answer) wait
+    /// for its tab.
+    tab_off_current: bool,
     /// Rich content in the answer, by its place (kept across frames, so
     /// an opened page stays open).
     embeds: HashMap<String, Entity<super::embed::EmbedView>>,
@@ -539,6 +742,11 @@ pub struct AssistantRow {
     /// Whether the answer has a selection, worked out once for the frame
     /// being drawn (its long text blocks all ask).
     pub(super) selection_now: Option<bool>,
+    /// The field the answer is edited in, while it is ([`RowItem::editing`]).
+    answer_editor: Option<Entity<TextareaState>>,
+    _answer_editor: Option<Subscription>,
+    /// The rows of the message the server wrote that this answers.
+    server: super::server_rows::ServerRowsState,
 }
 
 /// One column of a Compare Models answer.
@@ -548,6 +756,21 @@ struct ColumnOf {
     current: bool,
     /// The message the comparison belongs to.
     message: String,
+    /// The column's answers, oldest first.
+    versions: Vec<String>,
+    /// Where the answer shown stands among them: `(n, N)`.
+    version: (usize, usize),
+}
+
+/// The least width a Compare Models column is drawn at side by side; with
+/// less, the answers are tabs.
+pub const COMPARE_COLUMN_MIN: f32 = 220.;
+
+/// Whether `count` columns fit side by side in `width` (each with its
+/// hairline gap).
+pub fn compare_columns_fit(count: usize, width: f32) -> bool {
+    let gaps = count.saturating_sub(1) as f32 * 28.;
+    count as f32 * COMPARE_COLUMN_MIN + gaps <= width
 }
 
 /// What a regenerate's old answer showed, drawn while it crossfades into
@@ -565,7 +788,7 @@ struct Leaving {
 }
 
 /// What a queued answer's button does.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum QueuedAction {
     Retry,
     RetryWithout,
@@ -597,11 +820,166 @@ impl AssistantRow {
             row_focus: None,
             compare: vec![],
             column_of: None,
+            compare_width: Rc::default(),
+            compare_tab: None,
+            compare_shown: None,
+            tab_off_current: false,
             embeds: HashMap::new(),
             places: HashMap::new(),
             revealing_until: None,
             selection_now: None,
+            answer_editor: None,
+            _answer_editor: None,
+            server: Default::default(),
         }
+    }
+
+    /// The rows of the message the server wrote that this row draws (see
+    /// [`RowItem::server_rows`]).
+    fn server_rows(
+        &mut self,
+        key: &str,
+        item: &RowItem,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if item.server_rows.is_empty() {
+            return None;
+        }
+        let this = cx.entity().downgrade();
+        let on_toggle = Rc::new(move |index: usize, _: &mut Window, cx: &mut App| {
+            let _ = this.update(cx, |row, cx| {
+                row.server.toggle(index);
+                cx.notify();
+            });
+        });
+        Some(super::server_rows::draw(
+            key,
+            &item.server_rows,
+            &mut self.server,
+            on_toggle,
+            window,
+            cx,
+        ))
+    }
+
+    /// The field Edit opens, made the first time the row draws it editing
+    /// and dropped once it no longer is.
+    fn sync_answer_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let editing = self.item.editing && self.column_of.is_none();
+        if !editing {
+            self.answer_editor = None;
+            self._answer_editor = None;
+            return;
+        }
+        if self.answer_editor.is_some() {
+            return;
+        }
+        // The answer's words as stored when the edit opened, or what was
+        // typed since (also when this row was dropped and made again): never
+        // the blocks' markdown, which is written for display.
+        let text = self
+            .host
+            .store
+            .upgrade()
+            .and_then(|s| s.read(cx).answer_draft().map(str::to_string))
+            .unwrap_or_default();
+        let editor = cx.new(|cx| {
+            let mut s = TextareaState::new(window, cx).auto_grow(3, 20);
+            s.set_value(text, window, cx);
+            s
+        });
+        editor.update(cx, |s, cx| s.focus(window, cx));
+        let store = self.host.store.clone();
+        self._answer_editor = Some(cx.subscribe(&editor, move |_, field, e: &InputEvent, cx| {
+            if matches!(e, InputEvent::Change) {
+                let text = field.read(cx).value().to_string();
+                let _ = store.update(cx, |s, cx| s.set_answer_draft(text, cx));
+            }
+        }));
+        self.answer_editor = Some(editor);
+    }
+
+    /// Save, or (`as_copy`) Save as Copy, on the edited answer, to the
+    /// answer whose words filled the field; an unchanged text just closes
+    /// the field.
+    fn save_answer(&mut self, as_copy: bool, cx: &mut Context<Self>) {
+        let Some(editor) = &self.answer_editor else {
+            return;
+        };
+        let text = editor.read(cx).value().to_string();
+        let _ = self
+            .host
+            .store
+            .update(cx, |s, cx| s.save_answer_field(&text, as_copy, cx));
+    }
+
+    fn cancel_answer_edit(&mut self, cx: &mut Context<Self>) {
+        let _ = self.host.store.update(cx, |s, cx| s.end_answer_edit(cx));
+    }
+
+    /// The edited answer: its text in a field, with Cancel, Save as Copy and
+    /// Save under it.
+    fn answer_editor_view(
+        &self,
+        editor: &Entity<TextareaState>,
+        key: &str,
+        t: &ConduitTheme,
+        l10n: &crate::l10n::L10n,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        use conduit_components::views::kit::Button;
+        let (r, m) = (t.roles, t.metrics);
+        let this = cx.entity().downgrade();
+        let button = |id: &str, label: String, run: fn(&mut Self, &mut Context<Self>)| {
+            let this = this.clone();
+            Button::new(ElementId::Name(format!("{id}-{key}").into()), label).on_click(
+                std::rc::Rc::new(move |_, _, cx| {
+                    let _ = this.update(cx, run);
+                }),
+            )
+        };
+        div()
+            .w_full()
+            .p(px(8.))
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .rounded(px(12.))
+            .border_1()
+            .border_color(r.focus)
+            .bg(t.surfaces.panel)
+            .child(
+                div().px(px(6.)).text_size(px(m.body)).child(
+                    Textarea::new(editor)
+                        .appearance(false)
+                        .bordered(false)
+                        .text_size(px(m.body))
+                        .aria_label(l10n.desktop_edit_answer_label())
+                        .accessibility_id("edit-answer-input"),
+                ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(px(6.))
+                    .child(button("edit-answer-cancel", l10n.cancel(), |row, cx| {
+                        row.cancel_answer_edit(cx)
+                    }))
+                    .child(button(
+                        "edit-answer-copy",
+                        l10n.desktop_save_as_copy(),
+                        |row, cx| row.save_answer(true, cx),
+                    ))
+                    .child(
+                        button("edit-answer-save", l10n.save(), |row, cx| {
+                            row.save_answer(false, cx)
+                        })
+                        .primary(),
+                    ),
+            )
+            .into_any_element()
     }
 
     /// The row's new content; text states are reused (incremental
@@ -679,7 +1057,9 @@ impl AssistantRow {
             && self
                 .compare
                 .iter()
-                .all(|(_, column)| column.read(cx).text_out(cx))
+                .enumerate()
+                .filter(|(i, _)| self.compare_shown.is_none_or(|shown| shown == *i))
+                .all(|(_, (_, column))| column.read(cx).text_out(cx))
     }
 
     /// The newest answer, just finished, whose suggestions may still come
@@ -701,8 +1081,9 @@ impl AssistantRow {
     /// over 180 ms, turning back from where they are if clicked again
     /// (instant under Reduce Motion).
     pub(super) fn toggle(&mut self, key: &str, cx: &mut Context<Self>) {
-        let open = !self.expanded.remove(key);
-        if open {
+        let open = !self.is_open(key);
+        // `expanded` holds the disclosures turned away from the default.
+        if !self.expanded.remove(key) {
             self.expanded.insert(key.to_string());
         }
         let now = cx.background_executor().now();
@@ -722,15 +1103,21 @@ impl AssistantRow {
     pub(super) fn open_progress(&self, key: &str, now: Instant) -> f32 {
         match self.opening.get(key) {
             Some(tween) => tween.value(now),
-            None if self.expanded.contains(key) => 1.,
+            None if self.is_open(key) => 1.,
             None => 0.,
         }
     }
 
+    /// Whether disclosure `key` is open: as Always Expand Details says
+    /// (the Open WebUI account's Interface setting), unless turned the
+    /// other way.
+    pub(super) fn is_open(&self, key: &str) -> bool {
+        self.expanded.contains(key) != self.flags.interface.expand_details
+    }
+
     /// Whether disclosure `key`'s body is drawn: open, or still closing.
     pub(super) fn shows(&self, key: &str, cx: &App) -> bool {
-        self.expanded.contains(key)
-            || self.open_progress(key, cx.background_executor().now()) > 0.001
+        self.is_open(key) || self.open_progress(key, cx.background_executor().now()) > 0.001
     }
 
     /// The disclosure's chevron, turned a quarter as it opens.
@@ -995,10 +1382,41 @@ impl AssistantRow {
             .into_any_element()
     }
 
-    /// A Compare Models answer's columns, side by side: each model's answer
-    /// in a view of its own (so its text, disclosures and pace are its
-    /// own), a hairline between them.
-    fn columns(&mut self, item: &RowItem, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    /// How a Compare Models answer's columns are laid out now: as tabs (and
+    /// which one is chosen), or side by side. Decided before the row's own
+    /// actions, which show only on the current answer's tab.
+    fn compare_layout(&mut self, item: &RowItem) -> (bool, usize) {
+        let count = item.columns.len();
+        let tabs = self.flags.interface.multi_model_tabs
+            || self
+                .compare_width
+                .get()
+                .is_some_and(|w| !compare_columns_fit(count, w));
+        // The tab chosen here, else the answer the chat goes on from.
+        let chosen = self
+            .compare_tab
+            .as_ref()
+            .and_then(|id| item.columns.iter().position(|c| &c.answer_id == id))
+            .or_else(|| item.columns.iter().position(|c| c.current))
+            .unwrap_or(0);
+        self.tab_off_current = tabs && item.columns.get(chosen).is_some_and(|c| !c.current);
+        self.compare_shown = tabs.then_some(chosen);
+        (tabs, chosen)
+    }
+
+    /// A Compare Models answer's columns: each model's answer in a view of
+    /// its own (so its text, disclosures and pace are its own). Side by
+    /// side, a hairline between them, while each has room
+    /// ([`COMPARE_COLUMN_MIN`]); otherwise, or when Settings › Interface
+    /// says so (Open WebUI's "Display Multi-model Responses in Tabs"), one
+    /// at a time under tabs named by model.
+    fn columns(
+        &mut self,
+        item: &RowItem,
+        (tabs, chosen): (bool, usize),
+        current_actions: Option<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let r = cx.conduit().roles;
         let mut next = vec![];
         for col in &item.columns {
@@ -1017,6 +1435,8 @@ impl AssistantRow {
             let of = ColumnOf {
                 current: col.current,
                 message: item.key.clone(),
+                versions: col.versions.clone(),
+                version: col.version,
             };
             let view = match self.compare.iter().find(|(id, _)| *id == col.answer_id) {
                 Some((_, view)) => {
@@ -1041,46 +1461,243 @@ impl AssistantRow {
             next.push((col.answer_id.clone(), view));
         }
         self.compare = next;
+        let count = self.compare.len();
+        // The room the columns have, measured as they are drawn: a window
+        // made narrow enough turns them into tabs, and back.
+        let measure = {
+            let at = self.compare_width.clone();
+            gpui_kit::canvas(
+                move |b, window, _| {
+                    let w = f32::from(b.size.width);
+                    let before = at.replace(Some(w));
+                    if before.is_none_or(|was| {
+                        compare_columns_fit(count, was) != compare_columns_fit(count, w)
+                    }) {
+                        window.refresh();
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+        };
+        let group = SharedString::from(cx.l10n().chat_compare_models_action());
+        let body = if tabs {
+            let ids: Vec<String> = item.columns.iter().map(|c| c.answer_id.clone()).collect();
+            let row = cx.entity().downgrade();
+            let choose: conduit_components::views::kit::SelectHandler = Rc::new(move |i, _, cx| {
+                let id = ids.get(i).cloned();
+                let _ = row.update(cx, |row, cx| {
+                    row.compare_tab = id;
+                    cx.notify();
+                });
+            });
+            let t = cx.conduit().clone();
+            let group_id = format!("compare-tab-{}", item.key);
+            // One tab per model, wrapping onto more lines rather than running
+            // past the column: every model stays in reach, by pointer and by
+            // the arrows (one key-view stop, as AppKit's radio groups).
+            let tabs_row = div()
+                .id(ElementId::Name(format!("compare-tabs-{}", item.key).into()))
+                .role(Role::RadioGroup)
+                .aria_label(group.clone())
+                .flex()
+                .flex_wrap()
+                .gap(px(4.))
+                .children(item.columns.iter().enumerate().map(|(i, c)| {
+                    let on = i == chosen;
+                    let model = c.model.as_deref().unwrap_or_default();
+                    let name = SharedString::from(self.host.model_name(model, None, cx));
+                    let pick = choose.clone();
+                    div()
+                        .id(radio_option_id(&group_id, i, on))
+                        .role(Role::RadioButton)
+                        .aria_label(name.clone())
+                        .aria_toggled(if on {
+                            gpui_kit::Toggled::True
+                        } else {
+                            gpui_kit::Toggled::False
+                        })
+                        .rounded(px(6.))
+                        .child(
+                            div()
+                                .h(px(24.))
+                                .px(px(10.))
+                                .flex()
+                                .items_center()
+                                .rounded(px(6.))
+                                .text_size(px(t.metrics.control - 0.5))
+                                .when(on, |d| {
+                                    d.bg(r.selected)
+                                        .text_color(r.text)
+                                        .font_weight(FontWeight::MEDIUM)
+                                })
+                                .when(!on, |d| {
+                                    d.text_color(r.text_subtle).hover(|s| s.bg(r.hover))
+                                })
+                                .child(name),
+                        )
+                        .cursor_pointer()
+                        .on_click(move |_, window, cx| pick(i, window, cx))
+                        .radio_option_outline(on, 6., cx)
+                }))
+                .radio_group(chosen, item.columns.len(), Some(choose), cx);
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(10.))
+                .child(tabs_row)
+                .when_some(self.compare.get(chosen), |d, (_, view)| {
+                    d.child(view.clone())
+                })
+                .into_any_element()
+        } else {
+            // The row's own actions (they act on the answer the chat goes on
+            // from) sit under that answer, in its column: every column's
+            // actions are its own, and Tab reaches them column by column.
+            let mut current_actions = current_actions;
+            let mut cols = Vec::with_capacity(self.compare.len());
+            for (i, (_, view)) in self.compare.iter().enumerate() {
+                let current = item.columns.get(i).is_some_and(|c| c.current);
+                cols.push(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .when(i > 0, |d| d.pl(px(14.)).border_l_1().border_color(r.border))
+                        .child(view.clone())
+                        .children(if current {
+                            current_actions.take()
+                        } else {
+                            None
+                        }),
+                );
+            }
+            div()
+                .w_full()
+                .flex()
+                .gap(px(14.))
+                .children(cols)
+                .into_any_element()
+        };
         div()
             .id(ElementId::Name(format!("compare-{}", item.key).into()))
             .role(Role::Group)
-            .aria_label(SharedString::from(cx.l10n().chat_compare_models_action()))
+            .aria_label(group)
+            .relative()
             .w_full()
-            .flex()
-            .gap(px(14.))
-            .children(self.compare.iter().enumerate().map(|(i, (_, view))| {
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .when(i > 0, |d| d.pl(px(14.)).border_l_1().border_color(r.border))
-                    .child(view.clone())
-            }))
+            .child(measure)
+            .child(body)
             .into_any_element()
     }
 
-    /// A column's own actions: Copy, and Continue from Here on an answer
-    /// the chat does not go on from.
+    /// A column's own actions: its versions' arrows (each makes that
+    /// answer the one the chat goes on from, as Open WebUI's do), Copy and
+    /// Regenerate (the current answer's are the row's own, under the
+    /// columns), and Continue from Here on an answer the chat does not go
+    /// on from. While it is written, Stop This Response, where one answer
+    /// can be stopped alone.
     fn column_actions(&self, item: &RowItem, of: &ColumnOf, cx: &App) -> AnyElement {
         let t = cx.conduit().clone();
         let l10n = cx.l10n().clone();
         let (r, m) = (t.roles, t.metrics);
         let key = item.key.clone();
-        let copy = item.text.clone();
         let host = self.host.clone();
-        let continues = !of.current
-            && self.flags.abilities.branch
-            && self.flags.can_branch
-            && item.stored
-            && !item.streaming;
-        let (store, message, answer) = (host.store.clone(), of.message.clone(), key.clone());
-        let pane = host.pane.clone();
-        div()
+        // Wraps in a narrow column rather than running into the next one.
+        let row = div()
             .ml(px(-6.))
             .mt(px(rhythm::ACTIONS_GAP - 10.))
-            .h(px(rhythm::ACTIONS_HEIGHT))
+            .min_h(px(rhythm::ACTIONS_HEIGHT))
             .flex()
+            .flex_wrap()
             .items_center()
-            .gap(px(4.))
+            .gap(px(4.));
+        let offer = ColumnOffer::of(&self.flags, item, of);
+        if item.streaming {
+            let stoppable = offer.stops;
+            let store = host.store.clone();
+            let answer = key.clone();
+            return row
+                .when(stoppable, |d| {
+                    d.child(
+                        small_action(
+                            format!("stop-answer-{key}"),
+                            IconName::Square,
+                            l10n.chat_comparison_stop_answer_action().into(),
+                            false,
+                            &t,
+                        )
+                        .on_click(Rc::new(move |_, _, cx| {
+                            let _ = store.update(cx, |s, cx| s.stop_answer(&answer, cx));
+                        })),
+                    )
+                })
+                .into_any_element();
+        }
+        let copy = item.text.clone();
+        let ColumnOffer {
+            continues,
+            retries,
+            rates,
+            pager,
+            ..
+        } = offer;
+        let (store, message, answer) = (host.store.clone(), of.message.clone(), key.clone());
+        let pane = host.pane.clone();
+        let (shown, total) = of.version;
+        let pager = pager.then(|| {
+            let step = |delta: isize| -> Option<String> {
+                let at = (shown as isize - 1 + delta).clamp(0, total as isize - 1) as usize;
+                (at + 1 != shown)
+                    .then(|| of.versions.get(at).cloned())
+                    .flatten()
+            };
+            let arrow = |id: String, ic: IconName, label: String, to: Option<String>| {
+                let (store, message) = (host.store.clone(), of.message.clone());
+                IconButton::new(ElementId::Name(id.into()), ic, label)
+                    .size(24., 14.)
+                    .color(r.text_faint)
+                    .disabled(to.is_none())
+                    .on_click(Rc::new(move |_, _, cx| {
+                        if let Some(to) = &to {
+                            let _ = store.update(cx, |s, cx| {
+                                s.choose_version(&message, to, cx);
+                            });
+                        }
+                    }))
+            };
+            let label = l10n.desktop_version_of(shown as i64, total as i64);
+            div()
+                .id(ElementId::Name(format!("column-versions-{key}").into()))
+                .role(Role::Group)
+                .aria_label(SharedString::from(label))
+                .flex()
+                .items_center()
+                .gap(px(1.))
+                .child(arrow(
+                    format!("column-prev-{key}"),
+                    IconName::ChevronLeft,
+                    l10n.desktop_previous_answer(),
+                    step(-1),
+                ))
+                .child(
+                    div()
+                        .text_size(px(m.small))
+                        .text_color(r.text_subtle)
+                        .child(SharedString::from(format!("{shown} / {total}"))),
+                )
+                .child(arrow(
+                    format!("column-next-{key}"),
+                    IconName::ChevronRight,
+                    l10n.desktop_next_answer(),
+                    step(1),
+                ))
+        });
+        row.children(pager)
             // The current answer's Copy is the row's own, under the columns.
             .when(!of.current, |d| {
                 d.child(
@@ -1093,6 +1710,41 @@ impl AssistantRow {
                     )
                     .on_click(std::rc::Rc::new(move |_, _, cx| {
                         copy_text(&copy, &pane, cx)
+                    })),
+                )
+            })
+            // Rate This Answer… on every answer of the row: the sheet reads
+            // what the server holds for this one.
+            .when(rates, |d| {
+                let (store, answer) = (host.store.clone(), key.clone());
+                d.child(
+                    small_action(
+                        format!("rate-column-{key}"),
+                        IconName::ThumbsUp,
+                        l10n.desktop_rate_this_answer().into(),
+                        false,
+                        &t,
+                    )
+                    .on_click(Rc::new(move |_, _, cx| {
+                        super::rating_sheet::open(store.clone(), answer.clone(), cx);
+                    })),
+                )
+            })
+            .when(retries, |d| {
+                let (store, message, answer) =
+                    (host.store.clone(), of.message.clone(), key.clone());
+                d.child(
+                    small_action(
+                        format!("regenerate-column-{key}"),
+                        IconName::RotateCcw,
+                        l10n.regenerate().into(),
+                        false,
+                        &t,
+                    )
+                    .on_click(Rc::new(move |_, _, cx| {
+                        let _ = store.update(cx, |s, cx| {
+                            s.regenerate_column(&answer, &message, cx);
+                        });
                     })),
                 )
             })
@@ -1257,9 +1909,12 @@ impl AssistantRow {
             }
         }
         let mut body: Vec<AnyElement> = group_activity(parts);
-        if !leaving && item.columns.len() > 1 {
-            body = vec![self.columns(&item, window, cx)];
-        }
+        // A comparison's columns are built once the row's own actions are,
+        // which go into the current answer's column.
+        let compare_layout = (!leaving && item.columns.len() > 1).then(|| {
+            body.clear();
+            self.compare_layout(&item)
+        });
         // A regenerate's old answer dims while the new one is on its way.
         let dim = if leaving {
             0.35
@@ -1395,9 +2050,9 @@ impl AssistantRow {
         let column_actions = self
             .column_of
             .clone()
-            .filter(|_| show_actions && !item.streaming)
+            .filter(|_| !leaving)
             .map(|of| self.column_actions(&item, &of, cx));
-        let show_actions = show_actions && self.column_of.is_none();
+        let show_actions = show_actions && self.column_of.is_none() && !self.tab_off_current;
         let actions = show_actions.then(|| {
             div()
                 .track_focus(&actions_focus)
@@ -1408,8 +2063,10 @@ impl AssistantRow {
                 // Close under the answer (the column's 10 pt gap less 8): its
                 // room is kept whether or not it shows, inside the turn gap.
                 .mt(px(rhythm::ACTIONS_GAP - 10.))
-                .h(px(rhythm::ACTIONS_HEIGHT))
+                // Wraps inside a narrow comparison column.
+                .min_h(px(rhythm::ACTIONS_HEIGHT))
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .gap(px(2.))
                 .opacity(if actions_visible { actions_in } else { 0. })
@@ -1450,8 +2107,9 @@ impl AssistantRow {
                 // and the rating, then Delete… on its own.
                 .child({
                     let rating = item.rating;
-                    let (store, more_key) = (host.store.clone(), key.clone());
+                    let store = host.store.clone();
                     let (good, bad) = (l10n.desktop_good_response(), l10n.desktop_bad_response());
+                    let rate_fully = l10n.desktop_rate_this_answer();
                     let copy_md = l10n.desktop_copy_as_markdown();
                     let markdown = answer_markdown(&item);
                     let copy_error = offer
@@ -1489,16 +2147,13 @@ impl AssistantRow {
                                     command,
                                 })
                             };
-                            let rate = |value: i64| -> Box<dyn gpui_kit::Action> {
-                                Box::new(RateAnswer {
-                                    store: store.clone(),
-                                    key: more_key.clone(),
-                                    rating: value,
-                                })
-                            };
-                            let copy = |markdown: String| -> Box<dyn gpui_kit::Action> {
+                            let (rate_up, rate_down, rate_sheet) = rate_actions(&store, &it);
+                            let copy = |markdown: String,
+                                        stored: Option<(WeakEntity<ChatStore>, String)>|
+                             -> Box<dyn gpui_kit::Action> {
                                 Box::new(CopyAnswerMarkdown {
                                     markdown,
+                                    stored,
                                     pane: pane.clone(),
                                     quick_ask: quick_ask.clone(),
                                 })
@@ -1512,7 +2167,9 @@ impl AssistantRow {
                                 }
                                 menu = menu.menu(label.clone(), run(action_command(*a, &it)));
                             }
-                            if offer.regenerate_with && models.len() > 1 {
+                            if offer.regenerate_with
+                                && regenerate_with_offered(&models, it.model.as_deref())
+                            {
                                 let mut sub = NativeMenu::new();
                                 for (id, name) in &models {
                                     sub = sub.menu_with_check(
@@ -1527,16 +2184,26 @@ impl AssistantRow {
                                 menu = menu.separator();
                             }
                             if let Some((label, error)) = &copy_error {
-                                menu = menu.menu(label.clone(), copy(error.clone()));
+                                menu = menu.menu(label.clone(), copy(error.clone(), None));
                             }
                             if offer.copy_markdown {
-                                menu = menu.menu(copy_md.clone(), copy(markdown.clone()));
+                                let stored = Some((store.clone(), ctx.target.clone()));
+                                menu = menu.menu(copy_md.clone(), copy(markdown.clone(), stored));
                             }
                             if offer.rate {
                                 menu = menu
                                     .separator()
-                                    .menu_with_check(good.clone(), rating == Some(1), rate(1))
-                                    .menu_with_check(bad.clone(), rating == Some(-1), rate(-1));
+                                    .menu_with_check(
+                                        good.clone(),
+                                        rating == Some(1),
+                                        Box::new(rate_up),
+                                    )
+                                    .menu_with_check(
+                                        bad.clone(),
+                                        rating == Some(-1),
+                                        Box::new(rate_down),
+                                    )
+                                    .menu(rate_fully.clone(), Box::new(rate_sheet));
                             }
                             if let Some(label) = delete {
                                 menu = menu.separator().menu(label, run(RowCommand::Delete));
@@ -1578,7 +2245,20 @@ impl AssistantRow {
             .then(|| item.queued.clone())
             .flatten()
             .map(|q| self.queued_banner(&key, &q, &t, cx));
-        let actions = if queued.is_some() { None } else { actions };
+        let mut actions = if queued.is_some() { None } else { actions };
+        if let Some(layout) = compare_layout {
+            let in_column = if layout.0 {
+                None
+            } else {
+                actions.take().map(IntoElement::into_any_element)
+            };
+            let columns = self.columns(&item, layout, in_column, cx);
+            body = vec![if dim < 1. {
+                div().opacity(dim).child(columns).into_any_element()
+            } else {
+                columns
+            }];
+        }
         let measure = self.suggestions_height.clone();
         if follow_ups.is_none() {
             measure.set(px(0.));
@@ -1647,24 +2327,13 @@ impl AssistantRow {
         let l10n = cx.l10n().clone();
         let r = t.roles;
         let m = t.metrics;
-        let (title, message, glyph) = if queued.failed {
-            (
-                l10n.chat_queued_failed_title(),
-                l10n.desktop_queued_failed_message(),
-                IconName::CircleAlert,
-            )
-        } else if queued.offline {
-            (
-                l10n.chat_queued_offline_title(),
-                l10n.chat_queued_offline_message(),
-                IconName::CloudOff,
-            )
-        } else {
-            (
-                l10n.chat_queued_pending_title(),
-                l10n.chat_queued_pending_message(),
-                IconName::Clock,
-            )
+        let state = crate::stores::chat::QueuedState::of(queued);
+        let (title, message) = queued_words(state, &l10n);
+        let glyph = match state {
+            crate::stores::chat::QueuedState::Failed
+            | crate::stores::chat::QueuedState::ParentGone => IconName::CircleAlert,
+            crate::stores::chat::QueuedState::Offline => IconName::CloudOff,
+            crate::stores::chat::QueuedState::Pending => IconName::Clock,
         };
         let accent = if queued.failed { r.danger } else { r.text };
         let busy = self
@@ -1692,30 +2361,37 @@ impl AssistantRow {
             }
             b.into_any_element()
         };
-        let mut buttons = vec![button(
-            "retry",
-            l10n.retry(),
-            Some(IconName::RotateCcw),
-            QueuedAction::Retry,
-        )];
-        if queued.reasoning_effort_rejected {
-            buttons.push(button(
-                "retry-without",
-                l10n.retry_without_reasoning_effort(),
-                None,
-                QueuedAction::RetryWithout,
-            ));
-        }
-        buttons.push(button(
-            "remove",
-            l10n.desktop_queued_remove(),
-            Some(IconName::X),
-            QueuedAction::Remove,
-        ));
+        let buttons: Vec<AnyElement> = queued_actions(state, queued.reasoning_effort_rejected)
+            .into_iter()
+            .map(|action| match action {
+                QueuedAction::Retry => button(
+                    "retry",
+                    l10n.retry(),
+                    Some(IconName::RotateCcw),
+                    QueuedAction::Retry,
+                ),
+                QueuedAction::RetryWithout => button(
+                    "retry-without",
+                    l10n.retry_without_reasoning_effort(),
+                    None,
+                    QueuedAction::RetryWithout,
+                ),
+                QueuedAction::Remove => button(
+                    "remove",
+                    l10n.desktop_queued_remove(),
+                    Some(IconName::X),
+                    QueuedAction::Remove,
+                ),
+            })
+            .collect();
+        let said = SharedString::from(queued_said(&title, &message));
         div()
             .id(ElementId::Name(format!("queued-{key}").into()))
             .role(Role::Status)
-            .aria_label(SharedString::from(format!("{title}. {message}")))
+            // Heard through the chat's store, once per change of state
+            // (ChatStoreEvent::Queued): this row leaves and comes back as
+            // the transcript scrolls.
+            .aria_label(said)
             .max_w(px(560.))
             .p(px(12.))
             .flex()
@@ -1745,12 +2421,14 @@ impl AssistantRow {
                                     .text_color(r.text)
                                     .child(SharedString::from(title)),
                             )
-                            .child(
-                                div()
-                                    .text_size(px(m.small))
-                                    .text_color(r.text_subtle)
-                                    .child(SharedString::from(message)),
-                            )
+                            .when(!message.is_empty(), |d| {
+                                d.child(
+                                    div()
+                                        .text_size(px(m.small))
+                                        .text_color(r.text_subtle)
+                                        .child(SharedString::from(message)),
+                                )
+                            })
                             .when_some(queued.error.clone().filter(|_| queued.failed), |d, e| {
                                 d.child(
                                     div()
@@ -1835,6 +2513,8 @@ impl Render for AssistantRow {
         let m = t.metrics;
         let item = self.item.clone();
         let key = item.key.clone();
+        // Its code blocks find this chat's store by the row's key (Run).
+        super::code_runs::host(&self.host.store, cx);
         let mk = self.motion_key.clone();
         let model = item
             .model
@@ -1873,6 +2553,12 @@ impl Render for AssistantRow {
             .into_any_element(),
         };
 
+        self.sync_answer_editor(window, cx);
+        let content = match self.answer_editor.clone() {
+            Some(editor) => self.answer_editor_view(&editor, &key, &t, &l10n, cx),
+            None => content,
+        };
+
         let spoken = self.spoken(cx);
         let compared = item.columns.len() > 1;
         // A Bot Chat's replies are its bot's: its name and face.
@@ -1901,6 +2587,26 @@ impl Render for AssistantRow {
             .row_focus
             .get_or_insert_with(|| cx.focus_handle())
             .clone();
+        let server_rows = self.server_rows(&key, &item, window, cx);
+        let summary = item.context_summary.as_deref().map(|summary| {
+            let this = cx.entity().downgrade();
+            super::compaction::label(
+                &key,
+                summary,
+                self.expanded.contains(COMPACTION_SUMMARY),
+                Rc::new(move |_, cx| {
+                    let _ = this.update(cx, |row, cx| {
+                        if !row.expanded.remove(COMPACTION_SUMMARY) {
+                            row.expanded.insert(COMPACTION_SUMMARY.to_string());
+                        }
+                        cx.notify();
+                    });
+                }),
+                &l10n,
+                window,
+                cx,
+            )
+        });
         div()
             .id(ElementId::Name(format!("message-{key}").into()))
             .track_focus(&row_focus)
@@ -1988,9 +2694,21 @@ impl Render for AssistantRow {
                         )
                     }),
             )
-            .child(content)
+            .children(server_rows)
+            .children(summary)
+            .child(
+                div()
+                    .when(
+                        reads_right_to_left(self.flags.interface.chat_direction, &item.text),
+                        |d| d.text_right(),
+                    )
+                    .child(content),
+            )
     }
 }
+
+/// The key of an answer's open compaction summary among its disclosures.
+const COMPACTION_SUMMARY: &str = "compaction-summary";
 
 /// "Waiting for the answer…": a soft band of highlight gliding along it, or
 /// under Reduce Motion a still line beside a spinner (an activity
@@ -2124,6 +2842,14 @@ pub struct UserRow {
     row_focus: Option<gpui_kit::FocusHandle>,
     /// Find in Chat's matches in the text, with their fills.
     find: Vec<(std::ops::Range<usize>, gpui_kit::Hsla)>,
+    /// The text as Markdown (Render Markdown in Your Messages), with the
+    /// text it was made from.
+    markdown: Option<(String, Entity<TextViewState>)>,
+    /// The compaction summary on this message is open.
+    summary_open: bool,
+    /// The rows drawn in place of the bubble, for a message the server
+    /// wrote with no reply of its own yet.
+    server: super::server_rows::ServerRowsState,
 }
 
 impl UserRow {
@@ -2138,6 +2864,51 @@ impl UserRow {
             actions_focus: None,
             row_focus: None,
             find: vec![],
+            markdown: None,
+            summary_open: false,
+            server: Default::default(),
+        }
+    }
+
+    /// The rows of the message the server wrote that this row draws (see
+    /// [`RowItem::server_rows`]).
+    fn server_rows(
+        &mut self,
+        key: &str,
+        item: &RowItem,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if item.server_rows.is_empty() {
+            return None;
+        }
+        let this = cx.entity().downgrade();
+        let on_toggle = Rc::new(move |index: usize, _: &mut Window, cx: &mut App| {
+            let _ = this.update(cx, |row, cx| {
+                row.server.toggle(index);
+                cx.notify();
+            });
+        });
+        Some(super::server_rows::draw(
+            key,
+            &item.server_rows,
+            &mut self.server,
+            on_toggle,
+            window,
+            cx,
+        ))
+    }
+
+    /// The text's Markdown view, made again when the text changed.
+    fn markdown_state(&mut self, text: &str, cx: &mut Context<Self>) -> Entity<TextViewState> {
+        match &self.markdown {
+            Some((made_from, state)) if made_from == text => state.clone(),
+            _ => {
+                let source = text.to_string();
+                let state = cx.new(|cx| TextViewState::markdown(&source, cx).selectable(true));
+                self.markdown = Some((source, state.clone()));
+                state
+            }
         }
     }
 
@@ -2153,32 +2924,70 @@ impl UserRow {
     /// The question's text, as the bubble shows it (mentions by name), so
     /// Find's ranges fall on what is drawn.
     pub fn item_text(&self) -> String {
+        // A message the server wrote draws its rows, not its text.
+        if !self.item.server_rows.is_empty() {
+            return String::new();
+        }
         shown_mentions(&self.item.text)
     }
 
     /// Find in Chat's matches in the text (byte ranges), painted behind it.
+    ///
+    /// Answers whether the row is now drawn another way, so its height may
+    /// have changed: with Render Markdown in Your Messages, a question with
+    /// matches shows as plain text, and as Markdown again without.
     pub fn set_find_highlights(
         &mut self,
         ranges: Vec<(std::ops::Range<usize>, gpui_kit::Hsla)>,
         cx: &mut Context<Self>,
-    ) {
-        if ranges != self.find {
-            self.find = ranges;
-            cx.notify();
+    ) -> bool {
+        if ranges == self.find {
+            return false;
         }
+        let redrawn = self.flags.interface.render_markdown_in_user_messages
+            && ranges.is_empty() != self.find.is_empty();
+        self.find = ranges;
+        cx.notify();
+        redrawn
     }
 
     pub fn editing(&self) -> bool {
         self.editor.is_some()
     }
 
-    /// Edit in place: the bubble becomes a field with Cancel and Send.
+    /// Edit in place: the bubble becomes a field with Cancel and Send. A
+    /// field already open keeps its words, and the cursor goes back to it.
     pub fn start_editing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.flags.can_edit() || !self.item.stored {
+        if !self.flags.can_edit() || !self.item.stored || !self.item.server_rows.is_empty() {
             return;
         }
-        let text = self.item.text.clone();
-        let label = cx.l10n().desktop_edit_message_label();
+        if let Some(editor) = &self.editor {
+            editor.update(cx, |s, cx| s.focus(window, cx));
+            return;
+        }
+        let key = self.item.key.clone();
+        // One message is edited at a time: while another's field holds the
+        // edit, this one does not open (its words are not taken over).
+        let other = self
+            .host
+            .store
+            .upgrade()
+            .is_some_and(|s| s.read(cx).edits_another_question(&key));
+        if other {
+            return;
+        }
+        // An edit the chat kept (this row was made again, the chat was
+        // opened again, or its send was refused) comes back as it was.
+        let kept = self
+            .host
+            .store
+            .upgrade()
+            .and_then(|s| s.read(cx).kept_question_edit(&key).map(str::to_string));
+        let text = kept.unwrap_or_else(|| self.item.text.clone());
+        let _ = self
+            .host
+            .store
+            .update(cx, |s, cx| s.set_question_edit(&key, text.clone(), cx));
         let editor = cx.new(|cx| {
             let mut s = TextareaState::new(window, cx)
                 .auto_grow(1, 12)
@@ -2191,6 +3000,13 @@ impl UserRow {
             &editor,
             window,
             |this, state, e: &InputEvent, window, cx| {
+                if let InputEvent::Change = e {
+                    let (key, text) = (this.item.key.clone(), state.read(cx).value().to_string());
+                    let _ = this
+                        .host
+                        .store
+                        .update(cx, |s, cx| s.set_question_edit(&key, text, cx));
+                }
                 if let InputEvent::PressEnter {
                     shift: false,
                     secondary: false,
@@ -2204,13 +3020,22 @@ impl UserRow {
                 }
             },
         );
-        let _ = label;
         self.editor = Some(editor);
         self._editor = Some(sub);
         cx.notify();
     }
 
+    /// Cancel: the field closes and its words go.
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
+        let key = self.item.key.clone();
+        let _ = self
+            .host
+            .store
+            .update(cx, |s, cx| s.end_question_edit(&key, cx));
+        self.close_editor(cx);
+    }
+
+    fn close_editor(&mut self, cx: &mut Context<Self>) {
         self.editor = None;
         self._editor = None;
         cx.notify();
@@ -2227,26 +3052,66 @@ impl UserRow {
             return;
         }
         let key = self.item.key.clone();
+        // The chat keeps the edit until the send is taken: a refused one
+        // opens the field again with these words.
         let _ = self
             .host
             .store
             .update(cx, |s, cx| s.edit(&key, text.trim().to_string(), cx));
-        self.cancel(cx);
+        self.close_editor(cx);
     }
 }
 
 impl Render for UserRow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // An edit the chat kept for this message, with no field open here
+        // (the row was made again, or its send was refused): it opens.
+        let kept = self.editor.is_none()
+            && self.host.store.upgrade().is_some_and(|s| {
+                let s = s.read(cx);
+                !s.is_streaming() && s.question_edit().is_some_and(|(k, _)| k == self.item.key)
+            });
+        if kept {
+            self.start_editing(window, cx);
+        }
         let t = cx.conduit().clone();
         let l10n = cx.l10n().clone();
         let r = t.roles;
         let m = t.metrics;
         let item = self.item.clone();
         let key = item.key.clone();
+        // A message the server wrote, with no reply yet: its rows in place
+        // of the bubble, with no actions (as on the web).
+        if let Some(rows) = self.server_rows(&key, &item, window, cx) {
+            let row_focus = self
+                .row_focus
+                .get_or_insert_with(|| cx.focus_handle())
+                .clone();
+            let label = item
+                .server_rows
+                .iter()
+                .map(|row| super::server_rows::line_text(row, &l10n))
+                .collect::<Vec<_>>()
+                .join(". ");
+            return div()
+                .id(ElementId::Name(format!("message-{key}").into()))
+                .track_focus(&row_focus)
+                .role(Role::Article)
+                .aria_label(SharedString::from(label))
+                .w_full()
+                .flex()
+                .flex_col()
+                .items_start()
+                .child(rows);
+        }
+        let interface = self.flags.interface.clone();
+        let you = your_name(&interface, &l10n, cx);
+        let rtl = reads_right_to_left(interface.chat_direction, &item.text);
+        let bubbles = interface.chat_bubble;
         let held = item.held.then(|| l10n.desktop_held_message_waiting());
         let label = match &held {
-            Some(waiting) => format!("{}: {}. {waiting}", l10n.you(), shown_mentions(&item.text)),
-            None => format!("{}: {}", l10n.you(), shown_mentions(&item.text)),
+            Some(waiting) => format!("{you}: {}. {waiting}", shown_mentions(&item.text)),
+            None => format!("{you}: {}", shown_mentions(&item.text)),
         };
         let files = (!item.files.is_empty()).then(|| {
             file_list(
@@ -2258,7 +3123,7 @@ impl Render for UserRow {
                 window,
                 cx,
             )
-            .justify_end()
+            .when(bubbles != rtl, |d| d.justify_end())
         });
 
         let row_focus = self
@@ -2273,7 +3138,15 @@ impl Render for UserRow {
             .w_full()
             .flex()
             .flex_col()
-            .items_end()
+            .map(|d| {
+                // Bubbles sit at the trailing edge; flat messages, as the
+                // answers, at the leading one (mirrored right to left).
+                if bubbles != rtl {
+                    d.items_end()
+                } else {
+                    d.items_start()
+                }
+            })
             .gap(px(6.))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 if this.hovered != *hovered {
@@ -2352,7 +3225,9 @@ impl Render for UserRow {
         // Copy and Edit show beside the bubble, at its leading edge, on
         // hover (and while Tab has one): they take no height, so a question
         // sits as close over its answer whether or not they show.
+        let actions_selector = format!("question-actions-{key}");
         let actions = div()
+            .debug_selector(move || actions_selector)
             // Shown on hover, and while Tab has one of its buttons.
             .track_focus(&actions_focus)
             .on_mouse_down(gpui_kit::MouseButton::Left, |_, window, _| {
@@ -2428,44 +3303,105 @@ impl Render for UserRow {
             .version
             .filter(|_| item.stored)
             .map(|(shown, total)| version_pager(&key, shown, total, &self.host, &item, &t, &l10n));
-        let bubble = (!item.text.is_empty()).then(|| {
+        let shown = shown_mentions(&item.text);
+        // Markdown (Render Markdown in Your Messages) except while Find
+        // paints its matches on the text as drawn.
+        let text: Option<AnyElement> = (!item.text.is_empty()).then(|| {
+            if interface.render_markdown_in_user_messages && self.find.is_empty() {
+                let state = self.markdown_state(&shown, cx);
+                super::markdown::chat_text(&state, SharedString::from(format!("user-{key}")))
+                    .into_any_element()
+            } else {
+                gpui_kit::StyledText::new(SharedString::from(shown.clone()))
+                    .with_highlights(self.find.iter().map(|(range, fill)| {
+                        (
+                            range.clone(),
+                            gpui_kit::HighlightStyle {
+                                background_color: Some(*fill),
+                                ..Default::default()
+                            },
+                        )
+                    }))
+                    .into_any_element()
+            }
+        });
+        let body = text.map(|text| {
             div()
                 .min_w_0()
-                .max_w(relative(0.78))
-                .px(px(14.))
-                .py(px(9.))
-                .rounded(px(18.))
-                .bg(r.bubble)
                 .text_size(px(m.body))
                 .line_height(relative(m.leading - 0.05))
                 .text_color(r.text)
-                .child(
-                    gpui_kit::StyledText::new(SharedString::from(shown_mentions(&item.text)))
-                        .with_highlights(self.find.iter().map(|(range, fill)| {
-                            (
-                                range.clone(),
-                                gpui_kit::HighlightStyle {
-                                    background_color: Some(*fill),
-                                    ..Default::default()
-                                },
-                            )
-                        })),
-                )
+                .when(rtl, |d| d.text_right())
+                .map(|d| {
+                    if bubbles {
+                        d.max_w(relative(0.78))
+                            .px(px(14.))
+                            .py(px(9.))
+                            .rounded(px(18.))
+                            .bg(r.bubble)
+                    } else {
+                        d.w_full()
+                    }
+                })
+                .child(text)
         });
-        article
-            .children(files)
-            .child(
+        let summary = item.context_summary.as_deref().map(|summary| {
+            let this = cx.entity().downgrade();
+            super::compaction::label(
+                &key,
+                summary,
+                self.summary_open,
+                Rc::new(move |_, cx| {
+                    let _ = this.update(cx, |row, cx| {
+                        row.summary_open = !row.summary_open;
+                        cx.notify();
+                    });
+                }),
+                &l10n,
+                window,
+                cx,
+            )
+        });
+        let article = article.children(summary).children(files);
+        let article = if bubbles {
+            article.child(
                 div()
                     .w_full()
                     .flex()
+                    // Right to left, the bubble and its actions mirror.
+                    .when(rtl, |d| d.flex_row_reverse())
                     .justify_end()
                     .items_end()
                     .gap(px(4.))
                     // Level with a one-line bubble; by its last line on a longer
                     // one.
                     .child(div().mb(px(5.)).child(actions))
-                    .children(bubble),
+                    .children(body),
             )
+        } else {
+            // Flat, as the answers: the author's name over the text, the
+            // actions beside the name.
+            article
+                .child(
+                    div()
+                        .h(px(16.))
+                        .flex()
+                        .when(rtl, |d| d.flex_row_reverse())
+                        .items_center()
+                        .gap(px(6.))
+                        .child(
+                            div()
+                                .id(ElementId::Name(format!("question-author-{key}").into()))
+                                .text_size(px(m.small))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(r.text_subtle)
+                                .child(SharedString::from(you.clone())),
+                        )
+                        .child(actions),
+                )
+                .children(body)
+        };
+        article
             .children(held.map(|waiting| {
                 div()
                     .text_size(px(m.caption))
@@ -2473,6 +3409,48 @@ impl Render for UserRow {
                     .child(waiting)
             }))
             .children(versions.map(|v| div().opacity(if visible { 1. } else { 0.6 }).child(v)))
+    }
+}
+
+/// How your messages are signed: your account's name with Show Your Name
+/// Instead of "You", else "You".
+fn your_name(
+    interface: &conduit_protocol::InterfaceSettingsDto,
+    l10n: &crate::l10n::L10n,
+    cx: &App,
+) -> String {
+    interface
+        .show_username
+        .then(|| {
+            cx.try_global::<crate::AppState>()
+                .and_then(|s| {
+                    s.stores
+                        .accounts
+                        .read(cx)
+                        .active()
+                        .map(crate::stores::accounts::display_name)
+                })
+                .filter(|n| !n.trim().is_empty())
+        })
+        .flatten()
+        .unwrap_or_else(|| l10n.you())
+}
+
+/// Whether a message reads right to left: as Text Direction says, or with
+/// Automatic as its first letter does (Hebrew, Arabic, Syriac, Thaana, NKo
+/// and the other right-to-left scripts).
+pub fn reads_right_to_left(direction: conduit_protocol::ChatTextDirectionDto, text: &str) -> bool {
+    use conduit_protocol::ChatTextDirectionDto as D;
+    match direction {
+        D::LeftToRight => false,
+        D::RightToLeft => true,
+        D::Auto | D::Unknown => text
+            .chars()
+            .find(|c| c.is_alphabetic())
+            .is_some_and(|c| {
+                matches!(c as u32,
+                    0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF | 0x10800..=0x10FFF | 0x1E800..=0x1EFFF)
+            }),
     }
 }
 
@@ -2665,9 +3643,228 @@ fn spoken_keys(ordinal: usize, has: impl Fn(&str) -> bool) -> Vec<String> {
     if has(&whole) { vec![whole] } else { vec![] }
 }
 
+/// What an answer waiting to go out says, title and message, as its banner
+/// shows them and screen readers hear them.
+pub fn queued_words(
+    state: crate::stores::chat::QueuedState,
+    l10n: &crate::l10n::L10n,
+) -> (String, String) {
+    use crate::stores::chat::QueuedState as Q;
+    match state {
+        Q::Failed => (
+            l10n.chat_queued_failed_title(),
+            l10n.desktop_queued_failed_message(),
+        ),
+        // Its message names Retry, which is not offered: the title alone.
+        Q::ParentGone => (l10n.chat_queued_failed_title(), String::new()),
+        Q::Offline => (
+            l10n.chat_queued_offline_title(),
+            l10n.chat_queued_offline_message(),
+        ),
+        Q::Pending => (
+            l10n.chat_queued_pending_title(),
+            l10n.chat_queued_pending_message(),
+        ),
+    }
+}
+
+/// [`queued_words`] as one announcement, and how urgently it is heard: a
+/// failure interrupts, as an answer's does.
+pub fn queued_announcement(
+    state: crate::stores::chat::QueuedState,
+    l10n: &crate::l10n::L10n,
+) -> (String, conduit_components::announce::Priority) {
+    use conduit_components::announce::Priority;
+    let (title, message) = queued_words(state, l10n);
+    let priority = match state {
+        crate::stores::chat::QueuedState::Failed | crate::stores::chat::QueuedState::ParentGone => {
+            Priority::High
+        }
+        _ => Priority::Medium,
+    };
+    (queued_said(&title, &message), priority)
+}
+
+/// A queued answer's title and message as one sentence each.
+fn queued_said(title: &str, message: &str) -> String {
+    if message.is_empty() {
+        format!("{title}.")
+    } else {
+        format!("{title}. {message}")
+    }
+}
+
+/// The buttons an answer waiting to go out offers, in order: Retry (and
+/// Retry Without Reasoning Effort, when the provider refused the effort),
+/// then Remove; only Remove when its parent is gone, where Retry would be
+/// refused again.
+fn queued_actions(
+    state: crate::stores::chat::QueuedState,
+    reasoning_effort_rejected: bool,
+) -> Vec<QueuedAction> {
+    if state == crate::stores::chat::QueuedState::ParentGone {
+        return vec![QueuedAction::Remove];
+    }
+    let mut actions = vec![QueuedAction::Retry];
+    if reasoning_effort_rejected {
+        actions.push(QueuedAction::RetryWithout);
+    }
+    actions.push(QueuedAction::Remove);
+    actions
+}
+
+/// Whether a column's answer can be stopped alone here: the chat offers it
+/// (an admin's Open WebUI chat) and this window is writing it. The server
+/// names an unfinished stored answer's task by chat only, so a column
+/// written elsewhere has no task this window can stop.
+fn stops_alone(flags: &RowFlags, item: &RowItem) -> bool {
+    flags.abilities.stop_answer && !item.stored
+}
+
+/// What a comparison column's own actions offer ([`AssistantRow::column_actions`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct ColumnOffer {
+    /// Stop This Response, while it is written.
+    stops: bool,
+    /// Its versions' arrows.
+    pager: bool,
+    /// Rate This Answer….
+    rates: bool,
+    /// Regenerate.
+    retries: bool,
+    /// Continue from Here.
+    continues: bool,
+}
+
+impl ColumnOffer {
+    fn of(flags: &RowFlags, item: &RowItem, of: &ColumnOf) -> Self {
+        let branch = flags.abilities.branch && flags.can_branch && item.stored;
+        Self {
+            stops: stops_alone(flags, item),
+            pager: branch && of.version.1 > 1,
+            // The current answer's rating is in the row's own More menu.
+            rates: !of.current
+                && item.stored
+                && flags.can_branch
+                && !flags.hermes
+                && !item
+                    .blocks
+                    .iter()
+                    .any(|b| b.kind == MessageBlockKind::Error),
+            retries: !of.current && branch && flags.can_regenerate(),
+            continues: !of.current && branch,
+        }
+    }
+}
+
 #[cfg(test)]
 mod activity_tests {
     use super::*;
+
+    /// Stop This Response shows on a column this window is writing, where
+    /// the chat offers it; a column written elsewhere (a stored answer
+    /// still unfinished) has no task here to stop.
+    #[test]
+    fn only_a_column_written_here_stops_alone() {
+        let mut flags = RowFlags::default();
+        flags.abilities.stop_answer = true;
+        let live = RowItem {
+            streaming: true,
+            ..Default::default()
+        };
+        let stored = RowItem {
+            stored: true,
+            ..live.clone()
+        };
+        assert!(stops_alone(&flags, &live));
+        assert!(!stops_alone(&flags, &stored));
+        flags.abilities.stop_answer = false;
+        assert!(!stops_alone(&flags, &live));
+    }
+
+    /// Regenerate With shows while one listed model differs from the
+    /// answer's own, also when its own is no longer listed.
+    #[test]
+    fn regenerate_with_needs_another_model() {
+        let models = |ids: &[&str]| {
+            ids.iter()
+                .map(|id| (id.to_string(), id.to_string()))
+                .collect::<Vec<_>>()
+        };
+        assert!(regenerate_with_offered(
+            &models(&["kestrel"]),
+            Some("heron")
+        ));
+        assert!(regenerate_with_offered(
+            &models(&["heron", "kestrel"]),
+            Some("heron")
+        ));
+        assert!(!regenerate_with_offered(&models(&["heron"]), Some("heron")));
+        assert!(!regenerate_with_offered(&models(&[]), None));
+    }
+
+    /// A request refused because the message it follows is gone offers only
+    /// Remove, and says nothing of a Retry; any other failure keeps Retry.
+    #[test]
+    fn a_request_whose_parent_is_gone_offers_only_remove() {
+        use crate::stores::chat::QueuedState as Q;
+        let l10n = crate::l10n::L10n::new("en");
+        let gone = conduit_protocol::QueuedCompletionDto {
+            failed: true,
+            parent_gone: true,
+            ..Default::default()
+        };
+        assert_eq!(Q::of(&gone), Q::ParentGone);
+        assert_eq!(
+            queued_actions(Q::ParentGone, true),
+            vec![QueuedAction::Remove]
+        );
+        let (title, message) = queued_words(Q::ParentGone, &l10n);
+        assert_eq!(title, l10n.chat_queued_failed_title());
+        assert!(message.is_empty());
+        assert_eq!(
+            queued_announcement(Q::ParentGone, &l10n).0,
+            format!("{title}.")
+        );
+        assert_eq!(
+            queued_actions(Q::Failed, true),
+            vec![
+                QueuedAction::Retry,
+                QueuedAction::RetryWithout,
+                QueuedAction::Remove
+            ]
+        );
+    }
+
+    /// While the arrows' version is on its way to being the one the chat
+    /// goes on from, the More menu's rating items name that version, the
+    /// answer on screen.
+    #[test]
+    fn rating_items_name_the_version_shown() {
+        let item = RowItem {
+            key: "a1".into(),
+            version: Some((1, 2)),
+            siblings: vec!["a0".into(), "a1".into()],
+            ..Default::default()
+        };
+        let (up, down, sheet) = rate_actions(&WeakEntity::new_invalid(), &item);
+        assert_eq!(
+            [up.key, down.key, sheet.key],
+            ["a0", "a0", "a0"].map(String::from)
+        );
+        assert_eq!((up.rating, down.rating), (1, -1));
+    }
+
+    #[test]
+    fn text_direction_reads_the_setting_or_the_first_letter() {
+        use conduit_protocol::ChatTextDirectionDto as D;
+        assert!(reads_right_to_left(D::Auto, "  שלום עולם"));
+        assert!(reads_right_to_left(D::Auto, "1. مرحبا"));
+        assert!(!reads_right_to_left(D::Auto, "Hello שלום"));
+        assert!(!reads_right_to_left(D::Auto, "123"));
+        assert!(reads_right_to_left(D::RightToLeft, "Hello"));
+        assert!(!reads_right_to_left(D::LeftToRight, "שלום"));
+    }
 
     #[test]
     fn a_long_answer_is_spoken_from_its_chunks_not_its_first_state() {
@@ -2694,6 +3891,8 @@ mod activity_tests {
 
     fn answer(blocks: Vec<conduit_protocol::MessageBlockDto>, text: &str) -> RowItem {
         RowItem {
+            server_rows: vec![],
+            context_summary: None,
             usage: None,
             merged: None,
             merging: false,
@@ -2715,10 +3914,246 @@ mod activity_tests {
             version: None,
             stored: true,
             last_answer: true,
+            continuable: true,
             stale: false,
             queued: None,
             held: false,
+            editing: false,
+            code_runs: 0,
         }
+    }
+
+    #[test]
+    fn edit_is_offered_for_an_answer_of_one_text_in_a_chat_that_branches() {
+        use crate::stores::chat::empty_block;
+        use MessageAction as A;
+        let l10n = crate::l10n::L10n::new("en");
+        let text = |md: &str| conduit_protocol::MessageBlockDto {
+            markdown: Some(md.into()),
+            ..empty_block(MessageBlockKind::Text)
+        };
+        let flags = RowFlags {
+            can_branch: true,
+            can_follow_up: true,
+            abilities: conduit_protocol::ChatAbilities {
+                branch: true,
+                ..Default::default()
+            },
+            notes: true,
+            ..Default::default()
+        };
+        let plain = answer(vec![text("Fire it at cone 6.")], "Fire it at cone 6.");
+        let offered = AnswerActions::of(&plain, &flags, true, &l10n).available;
+        assert!(offered.contains(&A::EditAnswer) && offered.contains(&A::SaveAsNote));
+        // Its sources and suggestions come after its words, not between.
+        let cited = answer(
+            vec![
+                text("Fire it at cone 6."),
+                empty_block(MessageBlockKind::Sources),
+                empty_block(MessageBlockKind::FollowUps),
+            ],
+            "Fire it at cone 6.",
+        );
+        assert!(
+            AnswerActions::of(&cited, &flags, true, &l10n)
+                .available
+                .contains(&A::EditAnswer),
+            "sources or suggestions hid Edit"
+        );
+        // Words around a tool call are edited block by block on the web.
+        let split = answer(
+            vec![
+                text("Looking it up."),
+                empty_block(MessageBlockKind::ToolCalls),
+                text("Cone 6."),
+            ],
+            "Looking it up. Cone 6.",
+        );
+        assert!(
+            !AnswerActions::of(&split, &flags, true, &l10n)
+                .available
+                .contains(&A::EditAnswer)
+        );
+        // Not where the chat cannot branch (LibreChat, another user's), nor
+        // in Quick Ask; no notes, no Save as Note.
+        let no_branch = RowFlags {
+            abilities: Default::default(),
+            notes: false,
+            ..flags.clone()
+        };
+        let offered = AnswerActions::of(&plain, &no_branch, true, &l10n).available;
+        assert!(!offered.contains(&A::EditAnswer) && !offered.contains(&A::SaveAsNote));
+        let quick = AnswerActions::of(&plain, &flags, false, &l10n).available;
+        assert!(!quick.contains(&A::EditAnswer) && !quick.contains(&A::SaveAsNote));
+    }
+
+    #[test]
+    fn continue_response_is_offered_on_the_last_finished_answer_where_the_chat_offers_it() {
+        use crate::stores::chat::empty_block;
+        use MessageAction as A;
+        let l10n = crate::l10n::L10n::new("en");
+        let text = conduit_protocol::MessageBlockDto {
+            markdown: Some("Fire it at cone 6.".into()),
+            ..empty_block(MessageBlockKind::Text)
+        };
+        let flags = RowFlags {
+            can_branch: true,
+            abilities: conduit_protocol::ChatAbilities {
+                branch: true,
+                continue_response: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let offers = |item: &RowItem, flags: &RowFlags| {
+            AnswerActions::of(item, flags, true, &l10n)
+                .available
+                .contains(&A::ContinueResponse)
+        };
+        let last = answer(vec![text.clone()], "Fire it at cone 6.");
+        assert!(offers(&last, &flags));
+        // Always in More, as Edit is.
+        let (inline, more) = super::super::actions::layout(&[A::Copy, A::ContinueResponse], None);
+        assert_eq!((inline, more), (vec![A::Copy], vec![A::ContinueResponse]));
+        // Not on an earlier answer, nor one still writing or that failed.
+        let earlier = RowItem {
+            last_answer: false,
+            ..last.clone()
+        };
+        assert!(!offers(&earlier, &flags));
+        // Only where the daemon carries it out (the store's `continuable`).
+        let elsewhere = RowItem {
+            continuable: false,
+            ..last.clone()
+        };
+        assert!(!offers(&elsewhere, &flags));
+        let writing = RowItem {
+            streaming: true,
+            stored: false,
+            ..last.clone()
+        };
+        assert!(!offers(&writing, &flags));
+        let failed = answer(
+            vec![text.clone(), empty_block(MessageBlockKind::Error)],
+            "Fire it at cone 6.",
+        );
+        assert!(!offers(&failed, &flags));
+        // Not on a Compare Models row: continuing one column's answer would
+        // leave the others behind.
+        let column = |id: &str, current: bool| crate::stores::chat::CompareColumn {
+            answer_id: id.into(),
+            model: Some("m".into()),
+            current,
+            ..Default::default()
+        };
+        let compared = RowItem {
+            columns: vec![column("a1", true), column("b1", false)],
+            ..last.clone()
+        };
+        assert!(!offers(&compared, &flags));
+        // Not where the chat doesn't offer it, nor while another answer runs
+        // in it, nor in a coding agent's chat.
+        let not_offered = RowFlags {
+            abilities: conduit_protocol::ChatAbilities {
+                branch: true,
+                ..Default::default()
+            },
+            ..flags.clone()
+        };
+        assert!(!offers(&last, &not_offered));
+        let busy = RowFlags {
+            can_branch: false,
+            ..flags.clone()
+        };
+        assert!(!offers(&last, &busy));
+        let agent = RowFlags {
+            agent_chat: true,
+            ..flags.clone()
+        };
+        assert!(!offers(&last, &agent));
+    }
+
+    #[test]
+    fn a_shared_chats_comparison_offers_none_of_its_write_actions() {
+        use crate::stores::chat::empty_block;
+        use MessageAction as A;
+        let l10n = crate::l10n::L10n::new("en");
+        let text = conduit_protocol::MessageBlockDto {
+            markdown: Some("Fire it at cone 6.".into()),
+            ..empty_block(MessageBlockKind::Text)
+        };
+        let column = |id: &str, current: bool| crate::stores::chat::CompareColumn {
+            answer_id: id.into(),
+            model: Some("m".into()),
+            current,
+            ..Default::default()
+        };
+        let row = RowItem {
+            columns: vec![column("a1", true), column("b1", false)],
+            ..answer(vec![text], "Fire it at cone 6.")
+        };
+        // A shared chat is read-only: nothing branches, follows up or has
+        // an ability.
+        let shared = RowFlags::default();
+        let offer = AnswerActions::of(&row, &shared, true, &l10n);
+        for write in [
+            A::Regenerate,
+            A::ContinueResponse,
+            A::EditAnswer,
+            A::Merge,
+            A::Delete,
+        ] {
+            assert!(!offer.available.contains(&write), "{write:?}");
+        }
+        assert!(!offer.rate && !offer.regenerate_with);
+        for (current, stored, streaming) in [
+            (true, true, false),
+            (false, true, false),
+            (false, false, true),
+        ] {
+            let item = RowItem {
+                stored,
+                streaming,
+                ..Default::default()
+            };
+            let of = ColumnOf {
+                current,
+                message: "a1".into(),
+                versions: vec!["b0".into(), "b1".into()],
+                version: (2, 2),
+            };
+            assert_eq!(ColumnOffer::of(&shared, &item, &of), ColumnOffer::default());
+        }
+        // The same columns in the account's own chat do offer them.
+        let mine = RowFlags {
+            can_branch: true,
+            abilities: conduit_protocol::ChatAbilities {
+                branch: true,
+                stop_answer: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let other = ColumnOf {
+            current: false,
+            message: "a1".into(),
+            versions: vec!["b0".into(), "b1".into()],
+            version: (2, 2),
+        };
+        let stored = RowItem {
+            stored: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            ColumnOffer::of(&mine, &stored, &other),
+            ColumnOffer {
+                stops: false,
+                pager: true,
+                rates: true,
+                retries: true,
+                continues: true,
+            }
+        );
     }
 
     #[test]
@@ -2780,15 +4215,22 @@ mod activity_tests {
             offer.copy_error.as_deref(),
             Some(l10n.desktop_something_went_wrong().as_str())
         );
-        // A finished answer keeps Copy, Read Aloud, Regenerate, Share and
-        // the rating; Quick Ask has no Read Aloud (no playback bar there).
+        // A finished answer keeps Copy, Read Aloud, Regenerate, Share (where
+        // the OS has a Share menu) and the rating; Quick Ask has no Read
+        // Aloud (no playback bar there).
         let finished = answer(vec![text], "High water is at");
-        let offer = AnswerActions::of(&finished, &flags, true, &l10n);
+        let offer = AnswerActions::offered(&finished, &flags, true, true, &l10n);
         assert_eq!(
             offer.available,
             vec![A::Copy, A::ReadAloud, A::Regenerate, A::Share]
         );
-        let quick = AnswerActions::of(&finished, &flags, false, &l10n);
+        // Windows and Linux have no Share menu: no Share… is offered.
+        let without = AnswerActions::offered(&finished, &flags, true, false, &l10n);
+        assert_eq!(
+            without.available,
+            vec![A::Copy, A::ReadAloud, A::Regenerate]
+        );
+        let quick = AnswerActions::offered(&finished, &flags, false, true, &l10n);
         assert!(!quick.available.contains(&A::ReadAloud));
         assert!(offer.rate && offer.copy_markdown && offer.regenerate_with);
         assert_eq!(offer.copy_error, None);
@@ -2840,10 +4282,22 @@ mod activity_tests {
             A::Share,
             A::Delete,
         ];
-        assert_eq!(AnswerActions::of(&item, &flags, true, &l10n).available, all);
+        let offered = |pane, share_menu| {
+            AnswerActions::offered(&item, &flags, pane, share_menu, &l10n).available
+        };
+        assert_eq!(offered(true, true), all);
         // Quick Ask: no merging, branching or deleting there.
-        let quick = AnswerActions::of(&item, &flags, false, &l10n).available;
-        assert_eq!(quick, vec![A::Copy, A::Regenerate, A::Usage, A::Share]);
+        assert_eq!(
+            offered(false, true),
+            vec![A::Copy, A::Regenerate, A::Usage, A::Share]
+        );
+        // Off the Mac, the same less Share….
+        let without: Vec<_> = all.iter().copied().filter(|a| *a != A::Share).collect();
+        assert_eq!(offered(true, false), without);
+        assert_eq!(
+            offered(false, false),
+            vec![A::Copy, A::Regenerate, A::Usage]
+        );
         // A merge running elsewhere in the chat: not a second one.
         let busy = RowFlags {
             merging: true,
@@ -2915,6 +4369,212 @@ mod embed_tests {
             embeds: Some(sources.iter().map(|s| page(s)).collect()),
             ..empty_block(MessageBlockKind::Embeds)
         }]
+    }
+
+    /// A comparison shown as tabs: a column behind another tab keeps what
+    /// it released, and the row does not count as writing because of it.
+    #[gpui_kit::test]
+    fn a_column_behind_another_tab_holds_no_words_back(cx: &mut TestAppContext) {
+        cx.update(crate::views::test_globals);
+        let daemon = FakeDaemon::new();
+        let subscribe: Subscribe = std::rc::Rc::new(|_, _| {});
+        let rpc = daemon.rpc();
+        let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+        let host = RowHost {
+            store: store.downgrade(),
+            pane: RowSink::None,
+            server_id: None,
+            composer: None,
+        };
+        let column = |id: &str, current: bool| crate::stores::chat::CompareColumn {
+            answer_id: id.into(),
+            model: Some("m".into()),
+            current,
+            ..Default::default()
+        };
+        let item = RowItem {
+            key: "a1".into(),
+            role: crate::stores::chat::Role::Assistant,
+            columns: vec![column("a1", true), column("b1", false)],
+            ..Default::default()
+        };
+        let mut flags = RowFlags::default();
+        flags.interface.multi_model_tabs = true;
+        let vcx = cx.add_empty_window();
+        let row = vcx.update(|_, cx| cx.new(|_| AssistantRow::new(host, item.clone(), flags)));
+        vcx.update(|_, cx| {
+            row.update(cx, |r, cx| {
+                let layout = r.compare_layout(&item);
+                r.columns(&item, layout, None, cx);
+            })
+        });
+        let hidden = row.read_with(vcx, |r, _| r.compare[1].1.clone());
+        hidden.update(vcx, |r, _| {
+            r.paces.insert(
+                0,
+                super::super::pace::Pace::new("Still writing", 1, Instant::now()),
+            );
+        });
+        vcx.update(|_, cx| {
+            row.update(cx, |r, cx| {
+                let layout = r.compare_layout(&item);
+                r.columns(&item, layout, None, cx);
+            })
+        });
+        assert!(row.read_with(vcx, |r, cx| r.text_out(cx)));
+        // What it had released stays released for when its tab comes back.
+        assert!(
+            hidden.read_with(vcx, |r, _| r.paces.contains_key(&0)),
+            "the hidden column lost its released words"
+        );
+    }
+
+    /// Copy as Markdown copies the answer's words as stored, not as drawn
+    /// (escaped, its citations linked); an answer with none stored, or with
+    /// a stored form that holds no text, copies what it shows.
+    #[gpui_kit::test]
+    fn copy_as_markdown_copies_the_stored_words(cx: &mut TestAppContext) {
+        cx.update(register_actions);
+        let daemon = FakeDaemon::new();
+        daemon.on::<conduit_protocol::methods::MessagesAnswerText>(|params| {
+            let text = match params["messageId"].as_str() {
+                Some("a1") => Some("About $5 at the shop [1]."),
+                Some("a3") => Some(" \n"),
+                _ => None,
+            };
+            Ok(serde_json::json!({ "text": text }))
+        });
+        let subscribe: Subscribe = Rc::new(|_, _| {});
+        let rpc = daemon.rpc();
+        let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+        let vcx = cx.add_empty_window();
+        let shown = "About \\$5 at the shop [1](conduit-cite:1).";
+        let copied = |target: &str, vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.update(|window, cx| {
+                window.dispatch_action(
+                    Box::new(CopyAnswerMarkdown {
+                        markdown: shown.into(),
+                        stored: Some((store.downgrade(), target.into())),
+                        pane: None,
+                        quick_ask: None,
+                    }),
+                    cx,
+                )
+            });
+            vcx.run_until_parked();
+            vcx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()))
+        };
+
+        assert_eq!(
+            copied("a1", vcx).as_deref(),
+            Some("About $5 at the shop [1].")
+        );
+        assert_eq!(copied("a2", vcx).as_deref(), Some(shown));
+        assert_eq!(copied("a3", vcx).as_deref(), Some(shown));
+
+        // A copy begun while an earlier one's words are read is the one kept.
+        let held = daemon.hold_one::<conduit_protocol::methods::MessagesAnswerText>(0);
+        vcx.update(|window, cx| {
+            for (markdown, stored) in [
+                ("older", Some((store.downgrade(), "a1".to_string()))),
+                ("newer", None),
+            ] {
+                window.dispatch_action(
+                    Box::new(CopyAnswerMarkdown {
+                        markdown: markdown.into(),
+                        stored,
+                        pane: None,
+                        quick_ask: None,
+                    }),
+                    cx,
+                );
+            }
+        });
+        vcx.run_until_parked();
+        drop(held);
+        vcx.run_until_parked();
+        let now = vcx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
+        assert_eq!(now.as_deref(), Some("newer"));
+    }
+
+    /// Edit again (↑ in the empty message box, or the Edit button) while
+    /// the message is being edited keeps what was typed.
+    #[gpui_kit::test]
+    fn editing_a_message_again_keeps_what_was_typed(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_global(crate::l10n::L10n::new("en"));
+        });
+        let daemon = FakeDaemon::new();
+        let subscribe: Subscribe = std::rc::Rc::new(|_, _| {});
+        let rpc = daemon.rpc();
+        let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+        let host = RowHost {
+            store: store.downgrade(),
+            pane: RowSink::None,
+            server_id: None,
+            composer: None,
+        };
+        let item = RowItem {
+            key: "u1".into(),
+            role: crate::stores::chat::Role::User,
+            text: "Which glaze?".into(),
+            stored: true,
+            ..Default::default()
+        };
+        let flags = RowFlags {
+            can_branch: true,
+            ..Default::default()
+        };
+        let vcx = cx.add_empty_window();
+        let row = vcx.update(|_, cx| cx.new(|_| UserRow::new(host, item, flags)));
+        let text = |vcx: &mut gpui_kit::VisualTestContext| {
+            row.read_with(vcx, |r, cx| {
+                r.editor.as_ref().map(|e| e.read(cx).value().to_string())
+            })
+        };
+
+        vcx.update(|window, cx| row.update(cx, |r, cx| r.start_editing(window, cx)));
+        vcx.update(|window, cx| {
+            row.update(cx, |r, cx| {
+                if let Some(e) = &r.editor {
+                    e.update(cx, |s, cx| s.set_value("Which clay?", window, cx));
+                }
+            })
+        });
+        vcx.update(|window, cx| row.update(cx, |r, cx| r.start_editing(window, cx)));
+
+        assert_eq!(
+            text(vcx).as_deref(),
+            Some("Which clay?"),
+            "editing again threw the edit away"
+        );
+
+        // Another message does not open while this one's edit is held.
+        let other = RowItem {
+            key: "u2".into(),
+            role: crate::stores::chat::Role::User,
+            text: "And the kiln?".into(),
+            stored: true,
+            ..Default::default()
+        };
+        let host = RowHost {
+            store: store.downgrade(),
+            pane: RowSink::None,
+            server_id: None,
+            composer: None,
+        };
+        let flags = RowFlags {
+            can_branch: true,
+            ..Default::default()
+        };
+        let second = vcx.update(|_, cx| cx.new(|_| UserRow::new(host, other, flags)));
+        vcx.update(|window, cx| second.update(cx, |r, cx| r.start_editing(window, cx)));
+        assert!(
+            second.read_with(vcx, |r, _| r.editor.is_none()),
+            "two messages took one edit"
+        );
+        assert_eq!(text(vcx).as_deref(), Some("Which clay?"));
     }
 
     /// An answer with no text is named by what its row shows, block by

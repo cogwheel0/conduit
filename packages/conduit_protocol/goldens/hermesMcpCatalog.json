@@ -6,7 +6,9 @@
       "credentials": [],
       "canAdd": true,
       "fromDashboard": false,
-      "oauth": false
+      "oauth": false,
+      "runsOnHost": false,
+      "hostSetup": false
     }
   ]
 }

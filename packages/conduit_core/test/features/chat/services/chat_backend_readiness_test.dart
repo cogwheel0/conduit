@@ -646,5 +646,21 @@ void main() {
       await check(editing).throws<StateError>();
       check(container.read(chatMessagesProvider)).deepEquals(other);
     });
+
+    test('an edit whose view closed meanwhile sends nothing', () async {
+      final (:container, :hydration) = loading();
+      var open = true;
+      final editing = resendEditedUserMessage(
+        container,
+        messageId: 'q1',
+        newText: 'Plan the month',
+        isStillCurrent: () => open,
+      );
+      open = false;
+      container.dispose();
+      hydration.complete();
+
+      await check(editing).throws<ChatViewClosedException>();
+    });
   });
 }

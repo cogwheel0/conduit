@@ -1,0 +1,65 @@
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
+import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
+import 'package:conduit_core/features/navigation/providers/sidebar_availability_provider.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show conversationsProvider;
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../features/chat/widgets/chat_share_sheet.dart';
+import '../features/navigation/widgets/chats_drawer.dart'
+    show openSidebarConversation;
+import '../shared/utils/ui_utils.dart';
+import 'native_screens.dart';
+
+/// Opens the screen [entry] stands for: natively where the core's rule says
+/// so (a build with native screens, an iPhone, the person's choice), and
+/// otherwise, or when the native one cannot show, through [openFlutter].
+Future<void> openSwitchableScreen(
+  BuildContext context,
+  WidgetRef ref,
+  NativeScreenEntry entry, {
+  required Future<void> Function() openFlutter,
+}) async {
+  final screen = NativeScreen.forEntry(entry);
+  if (!kNativeScreensBuilt || screen == null) return openFlutter();
+  final offered = await NativeScreens.instance.offered();
+  if (!context.mounted) return;
+  if (!opensNatively(entry, offered: offered)) return openFlutter();
+  await presentNativeScreen(context, ref, screen, orElse: openFlutter);
+}
+
+/// Shows [screen] over Flutter. A chat it hands back opens as a tap in the
+/// sidebar's Chats list opens one, or is shared as the list's menu shares
+/// it, once the screen has gone; one that cannot open here (the core's
+/// `handedBackChat`) says so.
+Future<NativeScreenOutcome> presentNativeScreen(
+  BuildContext context,
+  WidgetRef ref,
+  NativeScreen screen, {
+  Future<void> Function()? orElse,
+}) => NativeScreens.instance.present(
+  screen,
+  resolveChat: (chatId) => context.mounted
+      ? handedBackChat(
+          chatId,
+          listed: ref.read(conversationsProvider).value ?? const [],
+          availability: ref.read(sidebarTabAvailabilityProvider),
+        )
+      : null,
+  openChat: (chat) => openSidebarConversation(context, ref, chat),
+  shareChat: (chat) async {
+    if (!context.mounted) return;
+    await showChatShareSheet(context: context, conversation: chat);
+  },
+  cannotOpen: () {
+    if (!context.mounted) return;
+    UiUtils.showMessage(
+      context,
+      AppLocalizations.of(context)!.errorMessage,
+      isError: true,
+    );
+  },
+  orElse: orElse,
+);

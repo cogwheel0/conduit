@@ -9,9 +9,11 @@ import 'package:riverpod/riverpod.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
     show isLibreChatModel;
 import 'package:conduit_core/models/model.dart';
@@ -85,6 +87,32 @@ ComposerAttachmentKinds composerAttachmentKinds(
   );
 }
 
+/// Whether the Hermes connection in use takes files that a host holds
+/// itself (the desktop's, which never go to Open WebUI): a Desktop Gateway
+/// that stages uploads, once it has said so, and while it is asked again
+/// (each session reports the gateway's contract). The API server, and an
+/// older gateway without `file.attach`, take none. The phone reads a Hermes
+/// chat's documents on the device instead ([composerAttachmentKinds]).
+bool? hermesGatewayTakesFiles(ComposerAvailabilityRead read) =>
+    hermesConnectionTakesFiles(
+      read(hermesConfigProvider),
+      read(hermesCapabilitiesProvider).value,
+    );
+
+/// [hermesGatewayTakesFiles] for a [config] and the [capabilities] its
+/// gateway answered: null while that is not known (not asked yet, or the
+/// gateway could not say), so a host waits and asks again rather than
+/// refuse.
+bool? hermesConnectionTakesFiles(
+  HermesConfig config,
+  HermesCapabilities? capabilities,
+) {
+  if (config.mode != HermesBackendMode.desktopGateway) return false;
+  if (capabilities == null) return null;
+  if (capabilities.desktopUploads) return true;
+  return capabilities.desktopUploadsKnown ? false : null;
+}
+
 /// Whether `$` lists Open WebUI skills for [model]: an Open WebUI account,
 /// and a model that is not Hermes, LibreChat or minted on the device.
 bool composerSkillsAvailable(ComposerAvailabilityRead read, Model? model) {
@@ -106,3 +134,14 @@ bool isHermesDesktopComposer(ComposerAvailabilityRead read, Model? model) =>
     model != null &&
     isHermesModel(model) &&
     read(hermesConfigProvider).mode == HermesBackendMode.desktopGateway;
+
+/// Whether a running turn of [model] can be redirected, keeping its work so
+/// far (Hermes Desktop's Redirect): a Desktop Gateway that serves
+/// `session.redirect`, which it says once a chat is open on it.
+bool composerRedirectAvailable(ComposerAvailabilityRead read, Model? model) {
+  if (!isHermesDesktopComposer(read, model)) return false;
+  // Read so that a host recomputes once the gateway's contract is known.
+  read(hermesDesktopContractProvider);
+  final service = read(hermesApiServiceProvider);
+  return service is HermesDesktopApiService && service.redirectAvailable;
+}

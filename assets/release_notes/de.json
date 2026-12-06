@@ -360,6 +360,41 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.3.3",
+      "title": "Neuigkeiten",
+      "intro": "Hallo! Open WebUI 0.13.5 wird unterstützt, die Chatliste zeigt jetzt bei jeder Verbindung, welche Chats gerade antworten, und ein gelesener Chat bleibt auch auf deinen anderen Geräten gelesen. Direkt-Antworten mit Code streamen jetzt gleichmäßig, und dazu kommen viele kleinere Korrekturen bei Synchronisierung, Chats und Hermes.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.13.5: Die App funktioniert ohne Kompatibilitätswarnung, und Terminals, Coding-Agenten, geplante Aufgaben und die Standardmaschine eines Modells funktionieren weiter. Ein Chat in einem Ordner, der an eine Maschine gebunden ist, läuft auf dieser Maschine, und die Terminalauswahl sagt das. Zitate, die über die ganze Unterhaltung nummeriert sind, öffnen die richtige Quelle, auch eine aus einem früheren Austausch, und eine Nachricht, die du sendest, während noch eine Antwort läuft, wartet auf sie, statt eine zweite zu starten.",
+          "icon": "direct"
+        },
+        {
+          "text": "Chatliste: Chats, die LibreChat, eine Direktverbindung, ein Apple-Modell oder Hermes in Open WebUI beantworten, zeigen, dass sie antworten, und ein pausierter LibreChat-Chat zeigt, dass er auf deine Freigabe wartet. Der Chat auf dem Bildschirm bleibt hier und auf deinen anderen Geräten gelesen, das Markieren als gelesen oder ungelesen springt nicht mehr kurz zurück, das Umbenennen eines LibreChat-Chats markiert ihn nicht mehr als ungelesen, und der Ungelesen-Zähler eines Kanals steigt auch bei ausgeschalteten Benachrichtigungen weiter.",
+          "icon": "direct"
+        },
+        {
+          "text": "Synchronisierung: Eine Passwortänderung löscht nicht mehr die Entwürfe, nicht synchronisierten Notizen und noch nicht gesendeten Änderungen dieses Geräts. Eine Notizänderung, die du genau beim Ende deiner Sitzung machst, wird nach der nächsten Anmeldung gesendet, statt die Synchronisierung dieser Notiz anzuhalten. Das Umbenennen eines Chats wird nicht mehr von einer Speicherung rückgängig gemacht, die schon unterwegs war, und Live-Updates kommen nach einem Netzwerkausfall ohne Neustart der App zurück. Eine Nachricht an einen Dienst, bei dem du abgemeldet bist oder der nicht eingerichtet ist, sagt, was zu tun ist, und behält deinen Entwurf.",
+          "icon": "direct"
+        },
+        {
+          "text": "Chats: „Neuer Chat“ stoppt keine Antwort mehr, die eine Direktverbindung, ein Apple-Modell oder Hermes noch schreibt, sie wird in ihrem eigenen Chat fertig. Unter einem Tab von „Modelle vergleichen“ erzeugt „Neu generieren“ genau diese Spalte mit ihrem eigenen Modell neu. Chats aus Importen oder anderen Apps beantworten deine Nachrichten und zeigen sie sofort, eine gelöschte erste Frage bleibt gelöscht, und das Rückgängigmachen des letzten Austauschs hinterlässt keinen leeren Bildschirm mehr. Ein gewähltes Direkt- oder Hermes-Modell bleibt gewählt, wenn du das Open-WebUI-Konto wechselst.",
+          "icon": "polish"
+        },
+        {
+          "text": "Direktverbindungen: Eine lange Antwort mit Code streamt gleichmäßig, statt einzufrieren, bis sie doppelt so lang ist. Modelle, die strukturiertes Denken senden, etwa Mistral Large 4, scheitern nicht mehr, und ein Validierungsfehler des Anbieters nennt das abgelehnte Feld. In Direkt-, Apple- und Hermes-Chats verschwindet, was du sendest, sofort aus dem Nachrichtenfeld.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: Chats zeigen den Titel, den das Gateway ihnen gibt, und folgen einer Umbenennung, und die Benachrichtigung über eine fertige Antwort nutzt diesen Titel, in einem Bot-Chat den Namen des Bots. Dateien für ein Hermes-Modell gehen nur in seine eigenen Chats und landen so nie auf einem Open-WebUI-Server. Ab Hermes 0.23 sind aktive Bot-Chats wieder hervorgehoben, und wenn sich ein Bot-Chat nicht öffnen lässt, steht da, warum. An einem Desktop Gateway behält eine Eingabe mit Datei ihren Text und ihren Datei-Chip, und das Rückgängigmachen des einzigen Austauschs eines Chats leert ihn.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Sprachen und Stimme: Tool-Aufrufe in Antworten und Vorschauen eingebetteter Webinhalte erscheinen in deiner Sprache statt auf Englisch. Die Sprachaktivitätserkennung beim Diktieren und in Sprachanrufen leistet pro Audio-Frame viel weniger Arbeit, sodass lange Anrufe weniger Speicher brauchen.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }

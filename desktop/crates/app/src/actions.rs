@@ -34,8 +34,13 @@ actions!(
         ToggleSidebar,
         ReadAloud,
         VoiceCall,
+        ToggleSidePane,
     ]
 );
+
+// The app menu's Admin Panel… (☰ off the Mac), for an admin of the Open
+// WebUI account in use.
+actions!(conduit, [OpenAdminPanel]);
 
 // Chat › Stop Speaking (⌘.): ends the reading, wherever it is.
 actions!(conduit, [StopSpeaking]);
@@ -129,7 +134,13 @@ actions!(
         ShowBranches,
         SaveTemporaryChat,
         // Chat › Context & Usage… (a Hermes chat's context window).
-        ShowContextUsage
+        ShowContextUsage,
+        // Chat › Compact Chat (an Open WebUI chat, on a server that
+        // compacts).
+        CompactChat,
+        // Chat › Checkpoints… (a Hermes chat's working-directory
+        // checkpoints, to look at and restore).
+        ShowCheckpoints
     ]
 );
 
@@ -157,6 +168,13 @@ pub const GO_SECTIONS: usize = 8;
 
 /// Chat › Move To: files the open chat in `folder_id` (`None`: out of any
 /// folder).
+/// A pinned model in the sidebar: a new chat with it.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = conduit, no_json)]
+pub struct NewChatWithModel {
+    pub model_id: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = conduit, no_json)]
 pub struct MoveChatTo {
@@ -233,5 +251,6 @@ pub fn for_shortcut(action: ShortcutAction) -> Box<dyn Action> {
         S::ToggleSidebar => Box::new(ToggleSidebar),
         S::ReadAloud => Box::new(ReadAloud),
         S::VoiceCall => Box::new(VoiceCall),
+        S::ToggleSidePane => Box::new(ToggleSidePane),
     }
 }

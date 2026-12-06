@@ -47,6 +47,10 @@ pub enum OpenRequest {
     /// `conduit://share/<id>`: what the Share extension staged in the
     /// inbox ([`super::share_inbox`]), as a new chat.
     Share { id: String },
+    /// `conduit://shared?url=<link>`: a shared chat's link
+    /// (`https://server/s/{id}`), opened read-only when its server is the
+    /// account in charge's (nothing is fetched from any other).
+    SharedLink { url: String },
     /// `conduit://clipboard` (the widget's Clipboard, the phone's too): a
     /// new chat with the copied text, read when the main window can show
     /// it (only text: any page or app can open the link).
@@ -182,6 +186,17 @@ pub fn parse(url: &str) -> Option<OpenRequest> {
             .map(|id| OpenRequest::Note { id }),
         "quick-ask" => id.is_none().then_some(OpenRequest::QuickAsk { text: None }),
         "clipboard" => id.is_none().then_some(OpenRequest::Clipboard),
+        "shared" => {
+            if id.is_some() {
+                return None;
+            }
+            parsed
+                .query_pairs()
+                .find(|(k, _)| k == "url")
+                .map(|(_, v)| v.into_owned())
+                .filter(|u| crate::views::shared_link::is_shared_chat_link(u))
+                .map(|url| OpenRequest::SharedLink { url })
+        }
         // The phone widget's Camera and Photos: the Mac has no picker a
         // link can open (Continuity Camera is in the composer's + menu), so
         // a new chat, as the phone does with an action it doesn't know.
@@ -370,6 +385,23 @@ mod tests {
             text: text.map(String::from),
             files: vec![],
         })
+    }
+
+    #[test]
+    fn opens_a_shared_chat_link_and_nothing_else_under_shared() {
+        let link = "https://chat.example.com/s/5b1e0c2d-pond";
+        assert_eq!(
+            parse("conduit://shared?url=https%3A%2F%2Fchat.example.com%2Fs%2F5b1e0c2d-pond"),
+            Some(OpenRequest::SharedLink { url: link.into() })
+        );
+        for refused in [
+            "conduit://shared",
+            "conduit://shared?url=https%3A%2F%2Fchat.example.com%2Fc%2Fabc",
+            "conduit://shared?url=file%3A%2F%2F%2Fs%2Fabc",
+            "conduit://shared/x?url=https%3A%2F%2Fchat.example.com%2Fs%2Fabc",
+        ] {
+            assert_eq!(parse(refused), None, "{refused}");
+        }
     }
 
     #[test]

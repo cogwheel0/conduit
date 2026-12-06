@@ -43,7 +43,6 @@ use std::collections::{HashMap, HashSet};
 use conduit_components::ActiveConduitTheme as _;
 
 use conduit_components::motion::{self, Chase, specs};
-use conduit_components::views::shell::CHAT_COLUMN;
 use conduit_protocol::ChatSourceDto;
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -55,7 +54,7 @@ use gpui_kit::{
 use super::CitationTarget;
 use super::rows::{RowFlags, RowHost, RowView};
 use crate::l10n::ActiveL10n as _;
-use crate::stores::chat::{ChatStore, Role as ChatRole, Row};
+use crate::stores::chat::{ChatStore, ChatStoreEvent, Role as ChatRole, Row};
 
 struct Citation {
     key: String,
@@ -382,7 +381,19 @@ impl Transcript {
                 t.scrolled(at_top, cx)
             });
         });
-        let mut subscriptions = vec![cx.observe(&store, |this, _, cx| this.sync(cx))];
+        let mut subscriptions = vec![
+            cx.observe(&store, |this, _, cx| this.sync(cx)),
+            // Scroll on Version Change (the account's Interface setting):
+            // another version of a message goes to the chat's end, as the
+            // web client does.
+            cx.subscribe(&store, |this, _, event: &ChatStoreEvent, cx| {
+                if matches!(event, ChatStoreEvent::VersionShown)
+                    && crate::stores::interface::InterfaceStore::applied(cx).scroll_on_branch_change
+                {
+                    this.scroll_to_end(cx);
+                }
+            }),
+        ];
         // A chat a coding agent answers offers no Regenerate or Edit: the
         // rows follow the composer's word on it.
         if let Some(composer) = host
@@ -469,7 +480,44 @@ impl Transcript {
             reading: self.reading.clone(),
             hermes: store.hermes().is_some(),
             agent_chat: self.host.agent_chat(cx),
+            interface: crate::stores::interface::InterfaceStore::applied(cx),
+            notes: self.host.notes(cx),
         }
+    }
+
+    /// The account's Interface settings changed: every row is drawn and
+    /// measured again (bubbles, the column's width and folded sections
+    /// change heights).
+    pub fn interface_changed(&mut self, cx: &mut Context<Self>) {
+        self.list.remeasure();
+        cx.notify();
+    }
+
+    /// ↑ in an empty message box, as Open WebUI's: the last message sent
+    /// opens for editing in place, brought into view. False when there is
+    /// none the chat lets be edited.
+    pub fn edit_last_message(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let store = self.store.read(cx);
+        let Some(ix) = store.rows().iter().rposition(|row| {
+            store.item(*row).is_some_and(|item| {
+                // Not a message the server wrote: it is not the user's.
+                item.role == crate::stores::chat::Role::User
+                    && item.stored
+                    && item.server_rows.is_empty()
+            })
+        }) else {
+            return false;
+        };
+        let Some((_, RowView::User(row))) = self.find_row_view(ix, cx) else {
+            return false;
+        };
+        row.update(cx, |r, cx| r.start_editing(window, cx));
+        if !row.read(cx).editing() {
+            return false;
+        }
+        self.list.scroll_to_reveal_item(ix);
+        cx.notify();
+        true
     }
 
     /// Which row popover shows, if one does (the E2E pass checks it).
@@ -528,6 +576,14 @@ impl Transcript {
         let revisions = store.revisions();
         let live_ix = store.rows().iter().position(|r| *r == Row::Live);
         let mut grows = false;
+        // The answer being written grew (not rows added at the end).
+        let mut written = false;
+        // The answer's own row came in or was drawn anew (its first
+        // snapshot, its end), not a message just sent: Response Auto-Scroll
+        // decides whether the view goes with it.
+        let sent = keys.iter().any(|k| k == "pending") && !self.keys.iter().any(|k| k == "pending");
+        let answer_moved =
+            live_ix.is_some() && !sent && (keys != self.keys || revisions.0 != self.seen.0);
         let newest = newest_answer(store);
         if (keys != self.keys || store.is_streaming())
             && let Some(pin) = self.answer_pin.take()
@@ -577,6 +633,7 @@ impl Transcript {
         {
             self.list.remeasure_items(ix..ix + 1);
             grows = true;
+            written = true;
         }
         self.seen = revisions;
         let was = std::mem::replace(&mut self.newest, newest);
@@ -594,7 +651,12 @@ impl Transcript {
             ) if before == key => self.arm_pin(),
             _ => {}
         }
-        if grows {
+        if (written || answer_moved) && !self.follows_answers(cx) {
+            // Response Auto-Scroll off: the answer is written below the
+            // view, which stays where it is (a send still went to the end).
+            self.let_go();
+            self.list.pause_following_tail();
+        } else if grows {
             self.ease_to_end(cx);
         }
         self.find_rows_changed();
@@ -926,6 +988,12 @@ impl Transcript {
         }
     }
 
+    /// Response Auto-Scroll: the view follows an answer as it is written
+    /// (the Open WebUI account's Interface setting).
+    fn follows_answers(&self, cx: &App) -> bool {
+        crate::stores::interface::InterfaceStore::applied(cx).scroll_on_response_generation
+    }
+
     /// Following the end, by the list or by the eased chase.
     pub fn follows_end(&self) -> bool {
         self.chase.is_some() || self.list.is_following_tail()
@@ -1164,14 +1232,32 @@ impl Transcript {
             .px(px(32.))
             .pt(px(top))
             .pb(px(bottom))
-            .child(div().w_full().max_w(px(CHAT_COLUMN)).child(view.element()))
+            .child(
+                div()
+                    .w_full()
+                    .max_w(px(super::column_width(cx)))
+                    .child(view.element()),
+            )
             .into_any_element()
     }
 
     /// Drops cached rows that have not been drawn lately.
-    fn prune(&mut self) {
+    fn prune(&mut self, cx: &App) {
         if self.rows.len() > ROW_CACHE {
             let drawn = std::mem::take(&mut self.drawn);
+            // A message or answer open for editing holds its field there.
+            // By its row's key, which a regenerated answer keeps from the
+            // answer it replaced.
+            let store = self.store.read(cx);
+            let editing: Vec<String> = [
+                store.editing_answer(),
+                store.question_edit().map(|(key, _)| key),
+            ]
+            .into_iter()
+            .flatten()
+            .filter_map(|id| store.row_for_key(id))
+            .map(|row| store.row_key(row))
+            .collect();
             // Find holds the text states of the rows it searched: those rows
             // stay while it is open, or a match would light a state no row
             // draws.
@@ -1181,7 +1267,7 @@ impl Transcript {
                 .flat_map(|f| f.searched_rows().cloned())
                 .collect();
             self.rows
-                .retain(|k, _| drawn.contains(k) || found.contains(k));
+                .retain(|k, _| drawn.contains(k) || found.contains(k) || editing.contains(k));
         }
     }
 
@@ -1335,7 +1421,7 @@ impl Transcript {
         let count = store.item(row).map_or(1, |i| i.sources.len().max(1)).min(4);
         let b = self.bounds.get();
         let column = (b.size.width - px(64.))
-            .min(px(CHAT_COLUMN))
+            .min(px(super::column_width(cx)))
             .max(px(POPOVER_WIDTH));
         let column_left = b.origin.x + (b.size.width - column) / 2.;
         let at = citation.position;
@@ -1515,7 +1601,9 @@ impl Transcript {
         let t = cx.conduit().clone();
         let r = t.roles;
         let b = self.bounds.get();
-        let column = (b.size.width - px(64.)).min(px(CHAT_COLUMN)).max(px(width));
+        let column = (b.size.width - px(64.))
+            .min(px(super::column_width(cx)))
+            .max(px(width));
         let column_left = b.origin.x + (b.size.width - column) / 2.;
         let left = (at.x - px(32.))
             .max(column_left)
@@ -1781,7 +1869,7 @@ fn newest_answer(store: &ChatStore) -> NewestAnswer {
 impl Render for Transcript {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         cx.set_global(CitationTarget(cx.entity().downgrade()));
-        self.prune();
+        self.prune(cx);
         self.refresh_find(cx);
         self.refresh_reading(cx);
         self.step_chase(window, cx);
@@ -1959,6 +2047,8 @@ mod tests {
 
     fn message(id: &str, role: &str, content: &str) -> ChatMessageDto {
         ChatMessageDto {
+            context_summary: None,
+            artifacts: vec![],
             sibling_ids: vec![],
             parent_id: None,
             slot: None,
@@ -1982,6 +2072,7 @@ mod tests {
             blocks: vec![],
             queued: None,
             held: false,
+            server_rows: vec![],
         }
     }
 
@@ -2042,6 +2133,7 @@ mod tests {
     fn chat_result(messages: Vec<ChatMessageDto>) -> ChatResult {
         ChatResult {
             chat: Some(ChatDetail {
+                shared_link: None,
                 hermes: None,
                 abilities: Default::default(),
                 temporary: false,
@@ -2049,6 +2141,9 @@ mod tests {
                 read_only: false,
                 summary: ChatSummary {
                     unread: false,
+                    on_device: false,
+                    answering: false,
+                    awaiting_approval: false,
                     read_only: false,
                     id: "c1".into(),
                     title: "A chat".into(),
@@ -2101,6 +2196,131 @@ mod tests {
     fn height(list: &ListState, ix: usize) -> f32 {
         let (top, bottom) = painted(list, ix).expect("the row is on screen");
         bottom - top
+    }
+
+    /// An answer open for editing keeps its row (and the draft in it) when
+    /// the row cache of a long chat is pruned with it off screen.
+    #[gpui_kit::test]
+    fn the_answer_being_edited_outlives_a_prune_of_the_row_cache(cx: &mut TestAppContext) {
+        let mut messages = vec![];
+        for i in 0..225 {
+            messages.push(message(&format!("u{i}"), "user", "Which glaze?"));
+            messages.push(answer(&format!("a{i}"), 1, &[]));
+        }
+        let (store, transcript, cx, _daemon) = open_with(messages, cx);
+        store.update(cx, |s, cx| {
+            if let Some(d) = s.detail.as_mut() {
+                d.abilities.branch = true;
+            }
+            for _ in 0..4 {
+                s.load_older(cx);
+            }
+            s.begin_answer_edit("a0", "a0", String::new(), cx);
+        });
+        let rows = store.read_with(cx, |s, _| s.rows().len());
+        assert!(rows > ROW_CACHE, "{rows} rows, not enough to prune");
+        transcript.update(cx, |t, cx| {
+            for ix in 0..rows {
+                t.find_row_view(ix, cx);
+            }
+        });
+        let view = |cx: &mut VisualTestContext| {
+            transcript.read_with(cx, |t, _| match t.rows.get("a0") {
+                Some(RowView::Assistant(e)) => Some(e.entity_id()),
+                _ => None,
+            })
+        };
+        let before = view(cx).expect("the edited answer's view");
+
+        draw(&transcript, cx);
+
+        assert_eq!(
+            view(cx),
+            Some(before),
+            "the edited answer's row was dropped"
+        );
+
+        // A message being edited keeps its row too.
+        store.update(cx, |s, cx| {
+            s.end_answer_edit(cx);
+            s.set_question_edit("u0", "Which clay?".into(), cx);
+        });
+        transcript.update(cx, |t, cx| {
+            for ix in 0..rows {
+                t.find_row_view(ix, cx);
+            }
+        });
+        let question = |cx: &mut VisualTestContext| {
+            transcript.read_with(cx, |t, _| match t.rows.get("u0") {
+                Some(RowView::User(e)) => Some(e.entity_id()),
+                _ => None,
+            })
+        };
+        let before = question(cx).expect("the edited message's view");
+        draw(&transcript, cx);
+        assert_eq!(
+            question(cx),
+            Some(before),
+            "the edited message's row was dropped"
+        );
+    }
+
+    /// Messages Open WebUI's server wrote: one answered (drawn in its
+    /// reply), one not yet (drawn in its own place). Each is drawn once,
+    /// with none of a message's actions, and ↑ opens the user's last
+    /// message, not one of them.
+    #[gpui_kit::test]
+    fn a_message_the_server_wrote_is_drawn_once_with_no_actions_and_up_skips_it(
+        cx: &mut TestAppContext,
+    ) {
+        let report = |id: &str, parent: &str| ChatMessageDto {
+            parent_id: Some(parent.into()),
+            server_rows: vec![conduit_protocol::ServerWrittenRowDto {
+                kind: conduit_protocol::ServerWrittenKind::Subagent,
+                outcome: Some(conduit_protocol::SubAgentOutcome::Finished),
+                title: "Count markers".into(),
+                duration: "12.3s".into(),
+                body: "There are 12 markers.".into(),
+            }],
+            ..message(id, "user", "[ASYNC SUBAGENT COMPLETE - deleg_1]")
+        };
+        let reply = |id: &str, parent: &str| ChatMessageDto {
+            parent_id: Some(parent.into()),
+            ..message(id, "assistant", "Twelve markers.")
+        };
+        let (_, transcript, cx, _) = open_with(
+            vec![
+                message("u1", "user", "Count the markers in the background."),
+                reply("a1", "u1"),
+                report("s1", "a1"),
+                reply("a2", "s1"),
+                report("s2", "a2"),
+            ],
+            cx,
+        );
+        draw(&transcript, cx);
+        for (selector, drawn) in [
+            ("server-row-a2-0", true),
+            ("server-row-s1-0", false),
+            ("server-row-s2-0", true),
+            ("question-actions-u1", true),
+            ("question-actions-s1", false),
+            ("question-actions-s2", false),
+        ] {
+            assert_eq!(cx.debug_bounds(selector).is_some(), drawn, "{selector}");
+        }
+
+        let edited =
+            cx.update(|window, cx| transcript.update(cx, |t, cx| t.edit_last_message(window, cx)));
+        assert!(edited);
+        let editing = |key: &str, cx: &mut VisualTestContext| {
+            transcript.read_with(cx, |t, cx| match t.rows.get(key) {
+                Some(RowView::User(row)) => row.read(cx).editing(),
+                _ => false,
+            })
+        };
+        assert!(editing("u1", cx), "↑ opened the user's last message");
+        assert!(!editing("s2", cx));
     }
 
     #[gpui_kit::test]
@@ -2160,6 +2380,7 @@ mod tests {
         store.update(cx, |s, cx| {
             s.on_event(
                 &Event::TurnBlocks(TurnBlocks {
+                    artifacts: vec![],
                     chat_id: "c1".into(),
                     message_id: "a2".into(),
                     blocks,
@@ -2285,6 +2506,7 @@ mod tests {
             store.update(cx, |s, cx| {
                 s.on_event(
                     &Event::TurnBlocks(TurnBlocks {
+                        artifacts: vec![],
                         chat_id: "c1".into(),
                         message_id: "a2".into(),
                         blocks: snapshot(n),
@@ -2307,6 +2529,7 @@ mod tests {
             ..message("a2", "assistant", "New line 1.")
         };
         new.versions = vec![conduit_protocol::ChatMessageVersionDto {
+            artifacts: vec![],
             slot: None,
             merged: None,
             streaming: false,
@@ -2681,6 +2904,7 @@ mod tests {
         store.update(cx, |s, cx| {
             s.on_event(
                 &Event::TurnBlocks(TurnBlocks {
+                    artifacts: vec![],
                     chat_id: "c1".into(),
                     message_id: id.into(),
                     blocks,
@@ -3296,6 +3520,7 @@ mod tests {
             store.update(cx, |s, cx| {
                 s.on_event(
                     &Event::TurnBlocks(TurnBlocks {
+                        artifacts: vec![],
                         chat_id: "c1".into(),
                         message_id: "a2".into(),
                         blocks: vec![MessageBlockDto {
@@ -3940,6 +4165,7 @@ mod tests {
             },
         ];
         done.versions = vec![conduit_protocol::ChatMessageVersionDto {
+            artifacts: vec![],
             slot: Some(1),
             merged: None,
             streaming: false,
@@ -4375,6 +4601,123 @@ mod tests {
             after < before - 200.,
             "the first chunk's new height counts: {before} -> {after}"
         );
+    }
+
+    /// The account's Interface settings, as the daemon answers them, in
+    /// the app's state the transcript reads.
+    fn interface_settings(
+        daemon: &FakeDaemon,
+        settings: conduit_protocol::InterfaceSettingsDto,
+        cx: &mut VisualTestContext,
+    ) {
+        daemon.returns::<methods::SettingsInterface>(settings);
+        let scratch =
+            std::env::temp_dir().join(format!("conduit-transcript-iface-{}", std::process::id()));
+        cx.update(|_, cx| {
+            let stores = crate::stores::Stores::for_test(daemon.rpc(), &scratch, cx);
+            stores.interface.update(cx, |s, cx| s.refresh(cx));
+            crate::install_state_for_test(stores, cx);
+        });
+        cx.run_until_parked();
+    }
+
+    /// Response Auto-Scroll off: the answer is written below the view,
+    /// which stays on the question.
+    #[gpui_kit::test]
+    fn with_response_auto_scroll_off_the_view_stays_as_the_answer_grows(cx: &mut TestAppContext) {
+        let (store, transcript, cx, daemon) = open_with(
+            vec![
+                message("u1", "user", "How far is the moon?"),
+                message("a1", "assistant", ""),
+            ],
+            cx,
+        );
+        interface_settings(
+            &daemon,
+            conduit_protocol::InterfaceSettingsDto {
+                available: true,
+                scroll_on_response_generation: false,
+                ..Default::default()
+            },
+            cx,
+        );
+        let list = transcript.read_with(cx, |t, _| t.list_state().clone());
+        stream(&store, 2, cx);
+        settle(&transcript, cx);
+        let (question, _) = painted(&list, 0).expect("the question is on screen");
+        stream(&store, 60, cx);
+        settle(&transcript, cx);
+        let (after, _) = painted(&list, 0).expect("the question stayed on screen");
+        assert!(
+            (after - question).abs() < 0.5,
+            "the view moved {} with the answer",
+            question - after
+        );
+    }
+
+    /// Response Auto-Scroll off holds from the answer's first snapshot,
+    /// however tall, and through its end.
+    #[gpui_kit::test]
+    fn with_response_auto_scroll_off_a_tall_first_snapshot_stays_on_the_question(
+        cx: &mut TestAppContext,
+    ) {
+        let (store, transcript, cx, daemon) =
+            open_with(vec![message("u1", "user", "How far is the moon?")], cx);
+        interface_settings(
+            &daemon,
+            conduit_protocol::InterfaceSettingsDto {
+                available: true,
+                scroll_on_response_generation: false,
+                ..Default::default()
+            },
+            cx,
+        );
+        let list = transcript.read_with(cx, |t, _| t.list_state().clone());
+        settle(&transcript, cx);
+        let (question, _) = painted(&list, 0).expect("the question is on screen");
+        // The answer's first event is its first snapshot (a fast model's
+        // turn caught up as the chat's events begin): it draws the answer
+        // row anew rather than growing it.
+        stream(&store, 60, cx);
+        settle(&transcript, cx);
+        let (after, _) = painted(&list, 0).expect("the question stayed on screen");
+        assert!(
+            (after - question).abs() < 0.5,
+            "the view moved {} with the first snapshot",
+            question - after
+        );
+        store.update(cx, |s, cx| {
+            s.on_event(
+                &Event::TurnCompleted(conduit_protocol::TurnCompleted {
+                    chat_id: "c1".into(),
+                    message_id: "a1".into(),
+                    text: String::new(),
+                    reasoning: None,
+                    usage: None,
+                }),
+                cx,
+            )
+        });
+        settle(&transcript, cx);
+        let (end, _) = painted(&list, 0).expect("the question stayed on screen as it ended");
+        assert!((end - question).abs() < 0.5);
+    }
+
+    /// Scroll on Version Change (on unless the account turns it off):
+    /// another version of a message shown goes to the chat's end.
+    #[gpui_kit::test]
+    fn showing_another_version_goes_to_the_end(cx: &mut TestAppContext) {
+        let (store, transcript, cx) = open(cx);
+        let list = transcript.read_with(cx, |t, _| t.list_state().clone());
+        stream(&store, 60, cx);
+        settle(&transcript, cx);
+        transcript.update(cx, |t, cx| t.scroll_by(px(-600.), cx));
+        draw(&transcript, cx);
+        assert!(!transcript.read_with(cx, |t, _| t.follows_end()));
+        store.update(cx, |s, cx| s.show_version("u1", 0, cx));
+        settle(&transcript, cx);
+        assert!(transcript.read_with(cx, |t, _| t.follows_end()));
+        assert!(list.is_following_tail() || transcript.read_with(cx, |t, _| t.chase.is_some()));
     }
 
     #[gpui_kit::test]

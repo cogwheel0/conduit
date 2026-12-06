@@ -19,6 +19,88 @@ enum ChatPromptKind {
   /// [ChatPromptDto.title] and [ChatPromptDto.message] are its words.
   /// Answered with `chatPrompts.decide`.
   confirmation,
+
+  /// An MCP server asks for input ([ChatPromptDto.elicitation]):
+  /// [ChatPromptDto.title] is the server's name and [ChatPromptDto.message]
+  /// its words. Answered with `chatPrompts.elicit`.
+  elicitation,
+}
+
+/// What a field of an MCP server's form takes.
+enum ChatElicitationFieldKind {
+  /// Words; [ChatElicitationFieldDto.format] may narrow them.
+  text,
+
+  /// A number ([ChatElicitationFieldDto.integer] for a whole one), typed.
+  number,
+
+  /// Yes or No.
+  boolean,
+
+  /// One of [ChatElicitationFieldDto.options].
+  choice,
+
+  /// Any number of [ChatElicitationFieldDto.options].
+  choices,
+}
+
+/// The form a text field's words must take.
+enum ChatElicitationFormat { none, email, uri, date, dateTime }
+
+/// One field of an MCP server's form. Its words are the server's: drawn as
+/// plain text.
+@freezed
+abstract class ChatElicitationFieldDto with _$ChatElicitationFieldDto {
+  const factory ChatElicitationFieldDto({
+    /// The key its value goes under.
+    required String name,
+
+    /// The field's title (its [name] when the server gave none).
+    required String title,
+    @Default('') String description,
+    @Default(false) bool required,
+    required ChatElicitationFieldKind kind,
+    @Default(ChatElicitationFormat.none) ChatElicitationFormat format,
+    @Default(false) bool integer,
+
+    /// A choice field's options, in order; values are answered by index.
+    @Default(<String>[]) List<String> options,
+    int? minLength,
+    int? maxLength,
+    double? minimum,
+    double? maximum,
+    int? minItems,
+    int? maxItems,
+
+    /// The server's default: typed for text and number fields.
+    String? defaultText,
+    bool? defaultBoolean,
+
+    /// The default choices' indices.
+    @Default(<int>[]) List<int> defaultChoices,
+  }) = _ChatElicitationFieldDto;
+
+  factory ChatElicitationFieldDto.fromJson(Map<String, dynamic> json) =>
+      _$ChatElicitationFieldDtoFromJson(json);
+}
+
+/// What an MCP server asks for: a form of [fields], or, in URL mode, a page
+/// to open ([url]).
+@freezed
+abstract class ChatElicitationDto with _$ChatElicitationDto {
+  const factory ChatElicitationDto({
+    /// The page to open instead of a form (http or https); Accept says it
+    /// was opened.
+    String? url,
+
+    /// Whether the form can be drawn: otherwise it can only be declined or
+    /// cancelled.
+    @Default(true) bool supported,
+    @Default(<ChatElicitationFieldDto>[]) List<ChatElicitationFieldDto> fields,
+  }) = _ChatElicitationDto;
+
+  factory ChatElicitationDto.fromJson(Map<String, dynamic> json) =>
+      _$ChatElicitationDtoFromJson(json);
 }
 
 /// One choice of a [ChatPromptQuestionDto].
@@ -88,6 +170,9 @@ abstract class ChatPromptDto with _$ChatPromptDto {
     /// prompt asked over the live connection; null for one saved in the
     /// chat, which waits until answered.
     int? expiresAtMs,
+
+    /// [ChatPromptKind.elicitation]: the form.
+    ChatElicitationDto? elicitation,
   }) = _ChatPromptDto;
 
   factory ChatPromptDto.fromJson(Map<String, dynamic> json) =>
@@ -159,4 +244,55 @@ abstract class ChatPromptDecision with _$ChatPromptDecision {
 
   factory ChatPromptDecision.fromJson(Map<String, dynamic> json) =>
       _$ChatPromptDecisionFromJson(json);
+}
+
+/// How the user answers an MCP server's request.
+enum ChatElicitationAction { accept, decline, cancel }
+
+/// One field's value as the user left it: typed [text] (text and number
+/// fields), a [boolean], or the picked [choices]. A field left empty is
+/// left out.
+@freezed
+abstract class ChatElicitationValueDto with _$ChatElicitationValueDto {
+  const factory ChatElicitationValueDto({
+    required String name,
+    String? text,
+    bool? boolean,
+    List<int>? choices,
+  }) = _ChatElicitationValueDto;
+
+  factory ChatElicitationValueDto.fromJson(Map<String, dynamic> json) =>
+      _$ChatElicitationValueDtoFromJson(json);
+}
+
+/// Params for `chatPrompts.elicit`: an MCP server's request answered.
+/// [values] count only with [ChatElicitationAction.accept].
+@freezed
+abstract class ChatPromptElicitation with _$ChatPromptElicitation {
+  const factory ChatPromptElicitation({
+    required String chatId,
+    required String promptId,
+    required ChatElicitationAction action,
+    @Default(<ChatElicitationValueDto>[]) List<ChatElicitationValueDto> values,
+  }) = _ChatPromptElicitation;
+
+  factory ChatPromptElicitation.fromJson(Map<String, dynamic> json) =>
+      _$ChatPromptElicitationFromJson(json);
+}
+
+/// Reply to `chatPrompts.elicit`.
+@freezed
+abstract class ChatPromptElicitResult with _$ChatPromptElicitResult {
+  const factory ChatPromptElicitResult({
+    /// The answer went; false when the request had already gone (answered
+    /// elsewhere, withdrawn, timed out).
+    required bool accepted,
+
+    /// An accept that did not go: the first field whose value does not
+    /// pass, by name.
+    String? invalidField,
+  }) = _ChatPromptElicitResult;
+
+  factory ChatPromptElicitResult.fromJson(Map<String, dynamic> json) =>
+      _$ChatPromptElicitResultFromJson(json);
 }

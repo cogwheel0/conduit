@@ -1,5 +1,7 @@
 import 'package:meta/meta.dart';
 
+import 'package:conduit_core/models/conversation.dart';
+
 /// Stable, persistence-safe identity for a sidebar destination.
 enum SidebarTabId { chats, hermes, terminal, notes, channels }
 
@@ -71,6 +73,27 @@ bool isSidebarTabVisible(
     SidebarTabId.terminal => openWebUi && availability.terminalEnabled,
     SidebarTabId.channels => openWebUi && availability.channelsEnabled,
   };
+}
+
+/// The chat a native screen hands back as [chatId], an id as `chats.list`
+/// gives it, to open the way the sidebar's Chats list opens one; null when it
+/// cannot open here.
+///
+/// That list holds the account's chats (Open WebUI or LibreChat) and the
+/// device's Direct and Apple ones, and opens every kind alike. It does not
+/// exist while Hermes is the only backend, whose sessions take its place and
+/// are not in `chats.list`. A chat deleted since the screen listed it, or
+/// left with another account, is no longer in [listed].
+Conversation? handedBackChat(
+  String chatId, {
+  required Iterable<Conversation> listed,
+  required SidebarTabAvailability availability,
+}) {
+  if (!isSidebarTabVisible(SidebarTabId.chats, availability)) return null;
+  for (final chat in listed) {
+    if (chat.id == chatId) return chat;
+  }
+  return null;
 }
 
 /// The destinations that exist for [availability], in [sidebarTabOrder].

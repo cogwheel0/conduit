@@ -14,6 +14,8 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import 'package:conduit_core/persistence/persistence_keys.dart'
+    show StoredThemeMode;
 import 'package:conduit_core/providers/storage_providers.dart';
 
 import 'package:conduit_core/services/optimized_storage_service.dart';
@@ -32,14 +34,11 @@ class AppThemeMode extends _$AppThemeMode {
   @override
   ThemeMode build() {
     _storage = ref.watch(optimizedStorageServiceProvider);
-    final storedMode = _storage.getThemeMode();
-    if (storedMode != null) {
-      return ThemeMode.values.firstWhere(
-        (e) => e.toString() == storedMode,
-        orElse: () => ThemeMode.system,
-      );
-    }
-    return ThemeMode.system;
+    return switch (StoredThemeMode.parse(_storage.getThemeMode())) {
+      StoredThemeMode.light => ThemeMode.light,
+      StoredThemeMode.dark => ThemeMode.dark,
+      StoredThemeMode.system => ThemeMode.system,
+    };
   }
 
   void setTheme(ThemeMode mode) {

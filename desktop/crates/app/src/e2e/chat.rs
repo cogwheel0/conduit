@@ -598,7 +598,7 @@ async fn local(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
                 if let Some(last) = s.rows().last().copied()
                     && let Some(item) = s.item(last)
                 {
-                    s.rate(&item.key, 1, cx);
+                    s.rate(&item.key, 1, None, cx);
                 }
             });
         }

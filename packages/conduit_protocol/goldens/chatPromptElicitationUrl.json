@@ -1,0 +1,13 @@
+{
+  "id": "live:45",
+  "chatId": "chat-7c1f0b2a",
+  "kind": "elicitation",
+  "title": "Harbour Desk",
+  "message": "Sign in to the booking desk.",
+  "questions": [],
+  "elicitation": {
+    "url": "https://desk.example.test/sign-in",
+    "supported": true,
+    "fields": []
+  }
+}

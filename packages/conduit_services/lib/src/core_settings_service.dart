@@ -6,6 +6,8 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
 import 'package:conduit_core/features/support/support_links.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/toggle_filter.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart' show ApiAuthSnapshot;
+import 'package:conduit_core/models/interface_settings.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/persistence/account_scoped_preferences.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -392,6 +394,171 @@ final class CoreSettingsService {
       );
     }
     return getAccount();
+  }
+
+  // ---- The account's Interface settings on its server ----
+
+  /// `settings.interface`: what applies to the account in use (its own
+  /// values, else the server's defaults, else Open WebUI's).
+  Future<InterfaceSettingsDto> interface() async {
+    final api = _container.read(apiServiceProvider);
+    if (api == null) return const InterfaceSettingsDto();
+    final snapshot = api.captureAuthSnapshot();
+    final server = await api.getServerInterfaceDefaults();
+    final settings = await api.getUserSettings(authSnapshot: snapshot);
+    return interfaceDto(
+      InterfaceSettings.fromUserSettings(settings, serverDefaults: server.ui),
+    );
+  }
+
+  /// `settings.setInterface`: writes what [patch] names into the account's
+  /// `ui`, as the web client does, and tells every window.
+  Future<InterfaceSettingsDto> setInterface(InterfaceSettingsPatch patch) {
+    // One change at a time, in the order asked: each reads the server's
+    // defaults before it writes, and a later change must not overtake an
+    // earlier one that is still reading.
+    // The account the change is for: the one in use as it is asked, even
+    // when it waits behind another change.
+    final ApiService api;
+    try {
+      api = _requireApi();
+    } on RpcError catch (error, stack) {
+      return Future<InterfaceSettingsDto>.error(error, stack);
+    }
+    final snapshot = api.captureAuthSnapshot();
+    final result = _interfaceChanges.then(
+      (_) => _setInterface(api, snapshot, patch),
+    );
+    _interfaceChanges = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return result;
+  }
+
+  Future<void> _interfaceChanges = Future<void>.value();
+
+  Future<InterfaceSettingsDto> _setInterface(
+    ApiService api,
+    ApiAuthSnapshot snapshot,
+    InterfaceSettingsPatch patch,
+  ) async {
+    final change = interfaceChange(patch);
+    final server = await api.getServerInterfaceDefaults();
+    final saved = change.isEmpty
+        ? InterfaceSettings.fromUserSettings(
+            await api.getUserSettings(authSnapshot: snapshot),
+            serverDefaults: server.ui,
+          )
+        : await api.updateUserInterfaceSettings(
+            change,
+            serverDefaults: server.ui,
+            authSnapshot: snapshot,
+          );
+    if (!change.isEmpty && !_disposed) {
+      _events?.emit(ConduitEventSpecs.settingsInterfaceChanged, null);
+    }
+    return interfaceDto(saved);
+  }
+
+  /// [settings] on the wire.
+  static InterfaceSettingsDto interfaceDto(InterfaceSettings settings) {
+    bool on(InterfaceSwitch s) => settings[s];
+    return InterfaceSettingsDto(
+      available: true,
+      titleAutoGenerate: on(InterfaceSwitch.titleAutoGenerate),
+      autoFollowUps: on(InterfaceSwitch.autoFollowUps),
+      autoTags: on(InterfaceSwitch.autoTags),
+      scrollOnResponseGeneration: on(
+        InterfaceSwitch.scrollOnResponseGeneration,
+      ),
+      scrollOnBranchChange: on(InterfaceSwitch.scrollOnBranchChange),
+      chatBubble: on(InterfaceSwitch.chatBubble),
+      widescreenMode: on(InterfaceSwitch.widescreenMode),
+      showUsername: on(InterfaceSwitch.showUsername),
+      multiModelTabs: on(InterfaceSwitch.multiModelTabs),
+      chatDirection: switch (settings.chatDirection) {
+        ChatTextDirection.auto => ChatTextDirectionDto.auto,
+        ChatTextDirection.leftToRight => ChatTextDirectionDto.leftToRight,
+        ChatTextDirection.rightToLeft => ChatTextDirectionDto.rightToLeft,
+      },
+      renderMarkdownInUserMessages: on(
+        InterfaceSwitch.renderMarkdownInUserMessages,
+      ),
+      collapseCodeBlocks: on(InterfaceSwitch.collapseCodeBlocks),
+      expandDetails: on(InterfaceSwitch.expandDetails),
+      detectArtifacts: on(InterfaceSwitch.detectArtifacts),
+      copyFormatted: on(InterfaceSwitch.copyFormatted),
+      responseAutoCopy: on(InterfaceSwitch.responseAutoCopy),
+      largeTextAsFile: on(InterfaceSwitch.largeTextAsFile),
+      pastedTextCharacterLimit: kPastedTextCharacterLimit,
+      imageCompression: on(InterfaceSwitch.imageCompression),
+      imageCompressionWidth: settings.imageCompressionSize.width,
+      imageCompressionHeight: settings.imageCompressionSize.height,
+      imageCompressionInChannels: on(
+        InterfaceSwitch.imageCompressionInChannels,
+      ),
+      responseAutoPlayback: on(InterfaceSwitch.responseAutoPlayback),
+      speechAutoSend: on(InterfaceSwitch.speechAutoSend),
+    );
+  }
+
+  /// What [patch] asks to write.
+  static InterfaceSettingsChange interfaceChange(InterfaceSettingsPatch patch) {
+    final named = <InterfaceSwitch, bool?>{
+      InterfaceSwitch.titleAutoGenerate: patch.titleAutoGenerate,
+      InterfaceSwitch.autoFollowUps: patch.autoFollowUps,
+      InterfaceSwitch.autoTags: patch.autoTags,
+      InterfaceSwitch.scrollOnResponseGeneration:
+          patch.scrollOnResponseGeneration,
+      InterfaceSwitch.scrollOnBranchChange: patch.scrollOnBranchChange,
+      InterfaceSwitch.chatBubble: patch.chatBubble,
+      InterfaceSwitch.widescreenMode: patch.widescreenMode,
+      InterfaceSwitch.showUsername: patch.showUsername,
+      InterfaceSwitch.multiModelTabs: patch.multiModelTabs,
+      InterfaceSwitch.renderMarkdownInUserMessages:
+          patch.renderMarkdownInUserMessages,
+      InterfaceSwitch.collapseCodeBlocks: patch.collapseCodeBlocks,
+      InterfaceSwitch.expandDetails: patch.expandDetails,
+      InterfaceSwitch.detectArtifacts: patch.detectArtifacts,
+      InterfaceSwitch.copyFormatted: patch.copyFormatted,
+      InterfaceSwitch.responseAutoCopy: patch.responseAutoCopy,
+      InterfaceSwitch.largeTextAsFile: patch.largeTextAsFile,
+      InterfaceSwitch.imageCompression: patch.imageCompression,
+      InterfaceSwitch.imageCompressionInChannels:
+          patch.imageCompressionInChannels,
+      InterfaceSwitch.responseAutoPlayback: patch.responseAutoPlayback,
+      InterfaceSwitch.speechAutoSend: patch.speechAutoSend,
+    };
+    for (final side in [
+      patch.imageCompressionWidth,
+      patch.imageCompressionHeight,
+    ]) {
+      if (side != null && (side < 1 || side > 16384)) {
+        throw RpcError(
+          code: ConduitErrorCodes.invalidParams,
+          args: <String, String>{'size': '$side'},
+          debugMessage: 'an image size is 1 to 16384 pixels',
+        );
+      }
+    }
+    return InterfaceSettingsChange(
+      switches: <InterfaceSwitch, bool>{
+        for (final MapEntry(:key, :value) in named.entries) key: ?value,
+      },
+      chatDirection: switch (patch.chatDirection) {
+        null => null,
+        ChatTextDirectionDto.auto => ChatTextDirection.auto,
+        ChatTextDirectionDto.leftToRight => ChatTextDirection.leftToRight,
+        ChatTextDirectionDto.rightToLeft => ChatTextDirection.rightToLeft,
+      },
+      imageCompressionSize: patch.setImageCompressionSize
+          ? (
+              width: patch.imageCompressionWidth,
+              height: patch.imageCompressionHeight,
+            )
+          : null,
+    );
   }
 
   // ---- Models' own prompts (Prompt Overrides) ----

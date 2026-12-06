@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:conduit/core/services/media_upload_controller.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
@@ -138,6 +139,16 @@ void main() {
     final stored = container.read(attachedFilesProvider).single;
     expect(stored.status, FileUploadStatus.completed);
     expect(stored.fileId, 'srv-1');
+    // Sent with the LibreChat model as any of its files.
+    expect(
+      () => ensureHermesFilesStayInHermesChats(
+        toHermes: false,
+        chatId: null,
+        attachmentIds: ['srv-1'],
+        states: [stored],
+      ),
+      returnsNormally,
+    );
     expect(fields['endpoint'], 'Ollama');
     expect(fields['endpointType'], 'custom');
     expect(fields['width'], '1');

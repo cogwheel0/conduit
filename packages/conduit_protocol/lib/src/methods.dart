@@ -185,6 +185,24 @@ abstract final class ConduitMethods {
   /// the renderer is how two clients end up disagreeing about the order.
   static const String chatsLoadMore = 'chats.loadMore';
 
+  /// Extends the archived chats in the list by the next page, as the
+  /// phone's Load More under Archived does. Does nothing until
+  /// `chats.setArchivedVisible` has included them, or while a page is still
+  /// loading. Returns the whole list again. More remain while
+  /// `ChatList.archivedCount` is above the number of listed chats that are
+  /// archived and not pinned: a pinned chat is listed with the pinned ones
+  /// and never counted as archived.
+  static const String chatsLoadMoreArchived = 'chats.loadMoreArchived';
+
+  /// Pulls the chats now and removes those deleted elsewhere, as the phone's
+  /// pull to refresh does, then lists them. Unlike `chats.list` it is never
+  /// skipped for a pull that ran moments before. It pulls for the account in
+  /// charge, Open WebUI's or the LibreChat account's; Direct and Apple chats
+  /// are kept on this device and need none. With no account, or offline,
+  /// nothing is pulled or the pull fails: the list is answered as this
+  /// device has it, and a failed pull shows in `sync.status`.
+  static const String chatsRefresh = 'chats.refresh';
+
   /// One conversation with its transcript.
   static const String chatsGet = 'chats.get';
 
@@ -214,6 +232,9 @@ abstract final class ConduitMethods {
 
   /// Every tag the account has, with its display name.
   static const String chatsTagsAll = 'chats.tags.all';
+
+  /// A chat's tags, by name, as its server keeps them.
+  static const String chatsTagsGet = 'chats.tags.get';
 
   /// Tags a chat; answers with the chat's tags afterwards.
   static const String chatsTagsAdd = 'chats.tags.add';
@@ -250,6 +271,10 @@ abstract final class ConduitMethods {
   /// server offers. Selects nothing.
   static const String foldersDraftModel = 'folders.draftModel';
 
+  /// What a folder's page shows beside its settings: its automations, the
+  /// people in its chats and its tags, each with counts.
+  static const String foldersOverview = 'folders.overview';
+
   /// Pins or unpins it.
   static const String chatsSetPinned = 'chats.setPinned';
 
@@ -271,9 +296,29 @@ abstract final class ConduitMethods {
   static const String chatsShare = 'chats.share';
   static const String chatsUnshare = 'chats.unshare';
 
+  /// The chats the account has made a link for, newest first, each with
+  /// its link (`chats.unshare` deletes one).
+  static const String chatsShared = 'chats.shared';
+
   /// A new chat from the start of one to a message in it (Open WebUI's
   /// fork); answers with the new chat's id.
   static const String chatsFork = 'chats.fork';
+
+  /// Duplicate Chat: a copy of the whole chat on its server (Open WebUI's
+  /// clone, titled "Clone of …"; LibreChat's duplicate); answers with the
+  /// copy's id.
+  static const String chatsClone = 'chats.clone';
+
+  /// A shared chat's link (`https://server/s/{id}`): for a server the
+  /// account in charge is on, the chat read-only under a `shared:` id
+  /// (`chats.get` reads it); otherwise what keeps it from opening here.
+  /// Nothing is fetched from a server no account is on.
+  static const String chatsOpenShared = 'chats.openShared';
+
+  /// Clone Chat on a shared chat opened with `chats.openShared`: a copy in
+  /// the account's own chats (Open WebUI's `clone/shared`); answers with the
+  /// copy's id.
+  static const String chatsCloneShared = 'chats.cloneShared';
 
   /// A chat as a file to save: a JSON backup Open WebUI imports (every
   /// branch), or a Markdown transcript of the branch shown.
@@ -282,6 +327,10 @@ abstract final class ConduitMethods {
   /// Asks the server's model for a title and saves it, unless the chat was
   /// renamed meanwhile.
   static const String chatsGenerateTitle = 'chats.generateTitle';
+
+  /// Compact: the server summarizes the chat's older messages, so later
+  /// requests send the summary in their place. Refused while it answers.
+  static const String chatsCompact = 'chats.compact';
 
   /// Marks a chat unread, or read again.
   static const String chatsMarkUnread = 'chats.markUnread';
@@ -294,12 +343,26 @@ abstract final class ConduitMethods {
   /// its new id, and windows showing it hear `route.remap`.
   static const String chatsSaveTemporary = 'chats.saveTemporary';
 
+  /// Run on a Python code block of an Open WebUI chat: the code runs once
+  /// on the server's own engine and its output comes back. Gated on
+  /// `capabilities.codeExecution` and the chat's `abilities.runCode`.
+  static const String chatsRunCode = 'chats.runCode';
+
   // ---------------------------------------------------------------------
   // messages.* -- one message of a chat.
   // ---------------------------------------------------------------------
 
   /// Deletes messages (with the answers to them), or counts what would go.
   static const String messagesDelete = 'messages.delete';
+
+  /// The words an edit of an answer starts from, as stored.
+  static const String messagesAnswerText = 'messages.answerText';
+
+  /// Saves an edited answer in place, or as another version of it.
+  static const String messagesEditAnswer = 'messages.editAnswer';
+
+  /// Adds a message and an empty answer to it without asking a model.
+  static const String messagesAddPair = 'messages.addPair';
 
   // ---------------------------------------------------------------------
   // models.* -- what the active server offers.
@@ -555,7 +618,8 @@ abstract final class ConduitMethods {
   /// `turn.delta` events, so a long reply is not a long RPC.
   static const String turnsSend = 'turns.send';
 
-  /// Stops generation for a chat, keeping whatever has arrived.
+  /// Stops generation for a chat, keeping whatever has arrived; or, with a
+  /// message id, one answer of a Compare Models turn.
   static const String turnsStop = 'turns.stop';
 
   /// Runs the turn again, replacing one assistant answer.
@@ -565,6 +629,11 @@ abstract final class ConduitMethods {
   /// one stays reachable. The renderer gets the same `turn.*` events a send
   /// produces, because from its side nothing else is different.
   static const String turnsRegenerate = 'turns.regenerate';
+
+  /// Continue Response: the model keeps writing the chat's last answer in
+  /// the same message, which streams again with `turn.*` events under its
+  /// own id (Open WebUI's `assistant_message_id`).
+  static const String turnsContinue = 'turns.continue';
 
   /// Replaces one of the user's messages with new text and answers it, as
   /// a new branch.
@@ -578,6 +647,14 @@ abstract final class ConduitMethods {
   /// evaluation record plus the thumb on the message. Gated on
   /// `capabilities.messageRating`.
   static const String turnsRate = 'turns.rate';
+
+  /// Takes an answer's rating off: its evaluation record and the thumb on
+  /// the message, with what was said with it.
+  static const String turnsUnrate = 'turns.unrate';
+
+  /// An answer's rating as the server holds it now: the thumb, score,
+  /// reason and comment (the rating sheet opens on it).
+  static const String turnsFeedback = 'turns.feedback';
 
   /// Merge Responses: the answers of a Compare Models turn merged into one,
   /// saved on the answer shown; or stops the merge running. The text
@@ -612,6 +689,10 @@ abstract final class ConduitMethods {
   /// Approves or refuses a tool approval or confirmation, or declines an
   /// `askUser` prompt.
   static const String chatPromptsDecide = 'chatPrompts.decide';
+
+  /// Answers an MCP server's request for input: accepted with the form's
+  /// values, declined, or cancelled.
+  static const String chatPromptsElicit = 'chatPrompts.elicit';
 
   // ---------------------------------------------------------------------
   // mcpApps.* -- MCP Apps in Open WebUI chats, hosted by the daemon.
@@ -701,6 +782,12 @@ abstract final class ConduitMethods {
   static const String settingsGetAccount = 'settings.getAccount';
   static const String settingsSetAccount = 'settings.setAccount';
 
+  /// The Open WebUI account's Interface settings kept on its server (auto-
+  /// generation, display, rendering, copying, input and voice switches);
+  /// `settings.interfaceChanged` follows a change.
+  static const String settingsInterface = 'settings.interface';
+  static const String settingsSetInterface = 'settings.setInterface';
+
   /// A model's own system prompt on the server (Prompt Overrides).
   static const String settingsModelPrompt = 'settings.modelPrompt';
   static const String settingsSetModelPrompt = 'settings.setModelPrompt';
@@ -730,8 +817,46 @@ abstract final class ConduitMethods {
   static const String profileRemoveImage = 'profile.removeImage';
   static const String profileChangePassword = 'profile.changePassword';
 
+  /// Sets or clears the account's status (an emoji and a message), where
+  /// the server lets accounts set one ([ProfileDto.statusEditable]).
+  static const String profileSetStatus = 'profile.setStatus';
+
   /// Signs out of every account (Settings' "Sign Out of All Accounts").
   static const String profileSignOutAll = 'profile.signOutAll';
+
+  /// Whether the account may make an API key and has one
+  /// ([AccountSecurityDto]): no secret.
+  static const String profileSecurity = 'profile.security';
+
+  /// The account's API key, to show or copy it.
+  static const String profileApiKeyGet = 'profile.apiKey.get';
+
+  /// A new API key, in place of any the account had. Its value is never
+  /// in the reply: `profile.security` and `profile.apiKey.get` read it back.
+  static const String profileApiKeyCreate = 'profile.apiKey.create';
+
+  /// Deletes the account's API key.
+  static const String profileApiKeyDelete = 'profile.apiKey.delete';
+
+  /// New recovery codes, checked with a current code
+  /// ([AccountTwoStepCode]). The server signs out every session of the
+  /// account: this one ends too (its data stays), and the sign-in shows the
+  /// codes once. Not known (`net.connectionFailed`, `reason:
+  /// outcomeUnknown`): the session ends all the same, and the sign-in says
+  /// the codes may have been replaced.
+  static const String profileTwoStepRegenerate = 'profile.twoStep.regenerate';
+
+  /// Ends the account's session so it can sign in again, as two-step
+  /// changes need a recent sign-in ([AccountChangeRef]). Nothing stored on
+  /// this computer for it is removed.
+  static const String profileSignInAgain = 'profile.signInAgain';
+
+  /// The account's user variables ([UserVariablesDto]).
+  static const String profileVariables = 'profile.variables';
+
+  /// Replaces the account's user variables with the rows given
+  /// ([UserVariablesEdit]). The window reads them back.
+  static const String profileVariablesUpdate = 'profile.variables.update';
 
   // ---------------------------------------------------------------------
   // memories.* -- the account's memories on its Open WebUI server.
@@ -907,6 +1032,37 @@ abstract final class ConduitMethods {
 
   /// Creates the draft's event, or sends what changed.
   static const String calendarSave = 'calendar.save';
+
+  // admin.* -- the Admin Panel of the Open WebUI account in use, offered
+  // to admins only ([Capabilities.adminPanel]). Every call names its account.
+  static const String adminPrefix = 'admin.';
+
+  /// One page of the server's people, for a search and a sort.
+  static const String adminUsersList = 'admin.users.list';
+
+  /// One person, with the groups they are in.
+  static const String adminUsersGet = 'admin.users.get';
+
+  /// Sets a person's role (Approve sets a pending person's to user), then
+  /// reads them again.
+  static const String adminUsersSetRole = 'admin.users.setRole';
+
+  /// Changes a person's name or email (only the fields given), then reads
+  /// them again.
+  static const String adminUsersUpdate = 'admin.users.update';
+
+  /// Sets a person's password (they are signed out everywhere), then reads
+  /// them again.
+  static const String adminUsersSetPassword = 'admin.users.setPassword';
+
+  /// Signs a person out on every device, then reads them again.
+  static const String adminUsersRevokeSessions = 'admin.users.revokeSessions';
+
+  /// Deletes a person and what they own, then reads them again (gone).
+  static const String adminUsersDelete = 'admin.users.delete';
+
+  /// Adds a person.
+  static const String adminUsersAdd = 'admin.users.add';
 
   // automations.* -- the account's Open WebUI scheduled tasks (core's
   // Automations), behind Settings' Advanced as on the phone.
@@ -1196,6 +1352,15 @@ abstract final class ConduitMethods {
   /// open.
   static const String hermesSessionsContinue = 'hermes.sessions.continue';
 
+  /// The gateway's full-text search of its sessions.
+  static const String hermesSessionsSearch = 'hermes.sessions.search';
+
+  /// A Hermes chat's checkpoints; what restoring one would change; the
+  /// restore, which changes files on the gateway's machine.
+  static const String hermesRollbackList = 'hermes.rollback.list';
+  static const String hermesRollbackDiff = 'hermes.rollback.diff';
+  static const String hermesRollbackRestore = 'hermes.rollback.restore';
+
   /// The sessions hidden from every list (Hidden Chats).
   static const String hermesHiddenList = 'hermes.hidden.list';
 
@@ -1217,6 +1382,22 @@ abstract final class ConduitMethods {
 
   /// The agent's skills and toolsets, and a Hermes chat's `/` commands.
   static const String hermesCatalog = 'hermes.catalog';
+
+  /// A Desktop Gateway's completions for a `/` command's words.
+  static const String hermesCompleteSlash = 'hermes.completeSlash';
+
+  /// A Desktop Gateway's completions for an `@` word: paths and references
+  /// on its machine.
+  static const String hermesCompletePath = 'hermes.completePath';
+
+  /// When the agent asks before running something (manual, smart, off).
+  static const String hermesApprovalModeGet = 'hermes.approvalMode.get';
+  static const String hermesApprovalModeSet = 'hermes.approvalMode.set';
+
+  /// The gateway's own Chat, Safety and Archiving settings (a Desktop
+  /// Gateway's `config.yaml`), read and changed one at a time.
+  static const String hermesGatewaySettingsGet = 'hermes.gatewaySettings.get';
+  static const String hermesGatewaySettingsSet = 'hermes.gatewaySettings.set';
 
   /// The sessions a scheduled agent's runs wrote, newest first (a Desktop
   /// Gateway's).
@@ -1320,6 +1501,20 @@ abstract final class ConduitMethods {
 
   /// Kills a background process.
   static const String hermesWorkKill = 'hermes.work.kill';
+
+  /// A side question (`/btw`) or a background run (`/bg`) from a chat; its
+  /// answer comes with the chat's work.
+  static const String hermesWorkAsk = 'hermes.work.ask';
+
+  /// Puts away a side question's or background run's card.
+  static const String hermesWorkDismiss = 'hermes.work.dismiss';
+
+  /// New words for a turn queued behind a Hermes chat's running turn
+  /// (`prompt.replace_queued`); the queue comes with the chat's work.
+  static const String hermesWorkEditQueued = 'hermes.work.editQueued';
+
+  /// Takes a queued turn out of a Hermes chat's queue (`prompt.cancel`).
+  static const String hermesWorkRemoveQueued = 'hermes.work.removeQueued';
 
   /// A Hermes chat's context window, token totals and plan usage.
   static const String hermesContextGet = 'hermes.context.get';
@@ -1602,6 +1797,7 @@ abstract final class ConduitMethods {
     speechPrefix,
     calendarPrefix,
     automationsPrefix,
+    adminPrefix,
     applePrefix,
     locationPrefix,
   };
@@ -1663,6 +1859,25 @@ abstract final class ConduitHttpRoutes {
   /// `x-conduit-directory`: an upload into a terminal's files rather than
   /// to Open WebUI. Same body as [upload].
   static const String terminalUpload = '/terminal-upload';
+
+  /// `POST`, the file's bytes as the raw body: a file or image for a
+  /// message to the Hermes gateway in use, kept on this computer until that
+  /// message is sent (`turns.send` names it by the id this answers, as an
+  /// `UploadedFile`). Never sent to Open WebUI: a turn to any other model
+  /// that names it is refused. Refused (400) while the connection takes no
+  /// files (`ComposerOptions.hermesFiles`), and past the Hermes limits.
+  ///
+  /// Headers: `authorization` (the bearer token); `x-conduit-filename`,
+  /// the file's name, percent-encoded (required); `content-type`, the
+  /// file's type (optional: an image is also known by its name);
+  /// `content-length` (optional: one that declares a body past the
+  /// per-file limit is refused before the body is read; without it the body
+  /// is read until it passes that limit, then refused);
+  /// `x-conduit-hold-key`, the composer's file, and
+  /// `x-conduit-hold-sequence`, this try of it (optional: one copy is held
+  /// per key, the newest try's, and a newer try lets the older copy go
+  /// before it is counted).
+  static const String hermesFiles = '/hermes-files';
 
   /// `GET /media/image?url=` and `GET /media/pdf?url=` -- a picture or a
   /// PDF an answer links to on another site, fetched for the window: no

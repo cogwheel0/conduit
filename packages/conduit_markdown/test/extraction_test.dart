@@ -35,6 +35,19 @@ void main() {
     test('returns nothing when there are no citations', () {
       expect(CitationParser.extractSourceIds('plain text'), isEmpty);
     });
+
+    test('cites numbers outside code and link text, as Open WebUI reads '
+        'them', () {
+      expect(
+        CitationParser.citedNumbers(
+          'Tides [2, 5#p3] and `[6]` and [7](https://example.com) and\n'
+          '```\nlist[8]\n```\nthe moon [4][1] and ``list[9]``.\n'
+          '~~~\nlist[10]\n~~~\n'
+          '````\nlist[11]\n```\nstill code while it streams [12]',
+        ),
+        {2, 5, 4, 1},
+      );
+    });
   });
 
   group('reasoning', () {

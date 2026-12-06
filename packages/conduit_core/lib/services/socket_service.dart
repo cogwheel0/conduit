@@ -266,6 +266,7 @@ class SocketService {
     }
     for (final scope in scopes) {
       _removeBufferScope(scope);
+      _cancelUnownedForms(scope.events);
       scope.events.clear();
       scope.estimatedBytes = 0;
     }
@@ -341,6 +342,7 @@ class SocketService {
     final retainedEventCount = eventCount ?? scope.events.length;
     final retainedBytes = estimatedBytes ?? scope.estimatedBytes;
     _removeBufferScope(scope);
+    _cancelUnownedForms(scope.events);
     scope.events.clear();
     scope.estimatedBytes = 0;
     _recordReplayGap(
@@ -650,6 +652,53 @@ class SocketService {
       _toolExecutionHandler = handler;
 
   SocketChatHandoffHandler? _chatHandoffHandler;
+
+  /// Whether MCP elicitation requests (`request:elicitation`) go to the
+  /// chat's stream, whose host draws a form for them. Off, they are
+  /// cancelled on arrival. Set by the owner that ties the service to an
+  /// account.
+  bool answersElicitation = false;
+
+  static const String _takenKey = 'conduit:interaction_taken';
+
+  /// Called by the handler that answers an interactive request [event]
+  /// handed to it: the stream of the answer whose tool asked, by its own
+  /// reading of the event's ids (a server id it has bound included). A
+  /// request no handler takes is cancelled at once.
+  static void markInteractionTaken(Map<String, dynamic> event) =>
+      event[_takenKey] = true;
+
+  /// Whether a handler took the interactive request [event].
+  static bool interactionTaken(Map<String, dynamic> event) =>
+      event[_takenKey] == true;
+
+  /// Answers `cancel` to an MCP form for this session that no handler has
+  /// taken, and marks it taken so that it is answered once. Whether it was.
+  bool _cancelUnownedForm(
+    Map<String, dynamic> event,
+    void Function(dynamic)? ack,
+  ) {
+    final data = event['data'];
+    if (ack == null ||
+        data is! Map ||
+        data['type'] != 'request:elicitation' ||
+        interactionTaken(event)) {
+      return false;
+    }
+    final session = _extractSessionId(event);
+    if (session != null && session != sessionId) return false;
+    markInteractionTaken(event);
+    ack(const <String, dynamic>{'action': 'cancel'});
+    return true;
+  }
+
+  void _cancelUnownedForms(
+    Iterable<(Map<String, dynamic>, void Function(dynamic)?)> events,
+  ) {
+    for (final (event, ack) in events) {
+      _cancelUnownedForm(event, ack);
+    }
+  }
 
   /// Told when the user's Tether devices change what they offer (Open
   /// WebUI's `terminals:changed`, sent to the account rather than a chat).
@@ -1078,6 +1127,7 @@ class SocketService {
               scope: 'socket/dispatch',
             );
           }
+          _cancelUnownedForm(map, ackFn);
         }
       }
     }
@@ -1688,8 +1738,11 @@ class SocketService {
       // read, and no user terminal open for the shell tools.
       'request:terminal' => const <String, dynamic>{},
       'request:terminal:state' => const <String, dynamic>{'connected': false},
-      // MCP elicitation has no form here; cancelling lets the tool go on.
-      'request:elicitation' => const <String, dynamic>{'action': 'cancel'},
+      // MCP elicitation, where the host has no form for it: cancelling
+      // lets the tool go on.
+      'request:elicitation' when !answersElicitation => const <String, dynamic>{
+        'action': 'cancel',
+      },
       // Conduit shows no voice avatar, so a gesture has nothing to play.
       'voice:play_animation' => const <String, dynamic>{
         'status': 'unavailable',
@@ -1703,10 +1756,12 @@ class SocketService {
       return;
     }
     // Says an interactive request was answered or timed out on the server.
-    // Conduit's prompts keep their own deadline, so there is nothing to do.
-    if (type == 'request:interaction:done') return;
+    // Conduit's prompts keep their own deadline; only an MCP form, which a
+    // host that draws them holds, is taken down by it.
+    if (type == 'request:interaction:done' && !answersElicitation) return;
 
-    if (type == 'terminals:changed') {
+    // Open WebUI 0.13.5 names it `machines:changed`.
+    if (type == 'terminals:changed' || type == 'machines:changed') {
       tetherDevicesChangedHandler?.call();
       return;
     }
@@ -1776,6 +1831,20 @@ class SocketService {
       sessionId: sessionId,
       messageId: messageId,
     );
+    // An MCP form neither an answer's stream nor a pending send here takes:
+    // cancelled at once, as the web client cancels one for a chat that is
+    // not open, rather than left for the server's timeout.
+    // A pending send holds a form only for its own chat or answer: one
+    // buffering another chat's answer on this session owns nothing of it.
+    final holdsForm =
+        bufferScope != null &&
+        ((chatId != null &&
+                bufferScope.aliases.contains(
+                  _conversationBufferAlias(chatId),
+                )) ||
+            (messageId != null &&
+                bufferScope.aliases.contains(_messageBufferAlias(messageId))));
+    if (!holdsForm && _cancelUnownedForm(map, ackFn)) return;
     if (bufferScope != null) {
       _bufferChatEvent(bufferScope, map, ackFn);
     }
@@ -1952,6 +2021,7 @@ class SocketService {
         eventCount: scope.events.length + 1,
         estimatedBytes: scope.estimatedBytes + estimatedBytes,
       );
+      _cancelUnownedForm(event, ack);
       return;
     }
     if (scope.events.length >= maxBufferedEventsPerScope) {
@@ -1961,6 +2031,7 @@ class SocketService {
         eventCount: scope.events.length + 1,
         estimatedBytes: scope.estimatedBytes + estimatedBytes,
       );
+      _cancelUnownedForm(event, ack);
       return;
     }
     if (scope.estimatedBytes + estimatedBytes > maxBufferedBytesPerScope) {
@@ -1970,6 +2041,7 @@ class SocketService {
         eventCount: scope.events.length + 1,
         estimatedBytes: scope.estimatedBytes + estimatedBytes,
       );
+      _cancelUnownedForm(event, ack);
       return;
     }
     scope.events.add((Map<String, dynamic>.from(event), ack));

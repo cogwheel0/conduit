@@ -36,16 +36,24 @@ import 'package:conduit_core/features/direct_connections/services/direct_chat_br
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/controllers/hermes_busy_turn_controller.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart'
+    show hermesFilesAllowedInChat;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_approval_cost.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart'
     show HermesSteerUncertain;
+import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
+    show HermesDesktopRpcException;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesApprovalMeta, kHermesTransport;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
-    show TerminalFileRequest, terminalDisplayFileProvider;
+    show
+        FolderMachine,
+        TerminalFileRequest,
+        chatFolderMachineProvider,
+        terminalDisplayFileProvider;
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart'
     show
         isTerminalAgentModelId,
@@ -67,8 +75,14 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/chat_completion_transport.dart'
+    show
+        ContinueAnswerNeedsConnection,
+        ContinueAnswerStopped,
+        ContinueAnswerUnsupported;
 import 'package:conduit_core/services/message_rating.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
+import 'package:conduit_core/utils/conversation_citations.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart'
@@ -85,6 +99,8 @@ import 'account_scope.dart';
 import 'event_bus.dart';
 import 'files_service.dart';
 import 'hermes_cards_service.dart';
+import 'hermes_connection.dart' show HermesConnectionKey;
+import 'hermes_files_service.dart';
 import 'hermes_service.dart';
 import 'librechat_pauses.dart';
 import 'message_blocks.dart';
@@ -135,6 +151,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     UiRequestsService? uiRequests,
     HermesService? hermes,
     FilesService? files,
+    HermesFilesService? hermesFiles,
     ChatPromptsService? chatPrompts,
     QueuedCompletionsService? queued,
     List<Override> Function()? scopeOverrides,
@@ -147,6 +164,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
        _uiRequests = uiRequests,
        _hermes = hermes,
        _files = files,
+       _hermesFiles = hermesFiles,
        _chatPrompts = chatPrompts,
        _queuedCompletions = queued,
        _scopeOverrides = scopeOverrides {
@@ -238,6 +256,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// What this daemon uploaded, to name a queued message's files.
   final FilesService? _files;
 
+  /// A Hermes chat's files held on this computer: read only for a turn to
+  /// a Hermes agent ([send]), never for any other.
+  final HermesFilesService? _hermesFiles;
+
   /// Where Open WebUI's prompts in a chat wait for an answer.
   final ChatPromptsService? _chatPrompts;
 
@@ -274,6 +296,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// ([_announceWhenSynced]). [dispose] waits for them: the core is disposed
   /// next, and its database is never used after that.
   final Set<Future<void>> _syncing = <Future<void>>{};
+
+  /// Continuations not yet started, by the chat id each was asked for.
+  final Map<String, _ContinueAsk> _continueAsks = <String, _ContinueAsk>{};
 
   /// Coalescing window for `turn.delta`: a 60 Hz ceiling. A fast model emits
   /// tokens far quicker than that, and every extra frame costs a JSON
@@ -493,8 +518,81 @@ final class TurnsService implements ChatTurns, AddressReplies {
   @override
   List<ChatMessage>? openMessages(String chatId) {
     final session = _sessionOf(chatId);
-    if (session == null || session.scope.isDisposed) return null;
+    if (session == null ||
+        session.scope.isDisposed ||
+        session.staleHermes != null) {
+      return null;
+    }
     return List<ChatMessage>.of(session.scope.messages);
+  }
+
+  @override
+  int? staleHermesRevision(String chatId) =>
+      _sessionOf(chatId)?.staleHermes?.revision;
+
+  /// Bumped by each restore that leaves a scope stale: a read is installed
+  /// only under the mark it started under.
+  var _staleRevision = 0;
+
+  @override
+  void adoptHermesRead(
+    String chatId,
+    List<ChatMessage> messages, {
+    required String connection,
+    required int revision,
+  }) {
+    final session = _sessionOf(chatId);
+    final stale = session?.staleHermes;
+    if (session == null ||
+        stale == null ||
+        stale.revision != revision ||
+        stale.connection != connection ||
+        _hermes?.connection.gateway != connection ||
+        session.scope.isDisposed ||
+        session.claims > 0 ||
+        session.deleting ||
+        _busy(session)) {
+      return;
+    }
+    session.scope.container
+        .read(chatMessagesProvider.notifier)
+        .setMessages(messages);
+    session.staleHermes = null;
+  }
+
+  /// Reads a stale Hermes scope's transcript again before a turn acts on
+  /// it, under the turn's claim (no queued send is admitted meanwhile);
+  /// refused when it cannot be read, or the connection is another.
+  Future<void> _refreshStaleHermes(_ChatSession session) async {
+    final stale = session.staleHermes;
+    final hermes = _hermes;
+    if (stale == null || hermes == null) return;
+    if (hermes.connection.gateway != stale.connection) {
+      throw HermesConnectionKey.otherGateway();
+    }
+    final List<ChatMessage> read;
+    try {
+      // No client (Hermes off) is no read: the chat stays stale.
+      read =
+          await hermes.gatewayTranscript(stale.sessionId, reload: true) ??
+          (throw StateError('no Hermes client to read the chat from'));
+    } on Object {
+      throw const RpcError(
+        code: ConduitErrorCodes.conflict,
+        retryable: true,
+        debugMessage: 'this Hermes chat could not be read again',
+      );
+    }
+    if (session.staleHermes != stale) return;
+    if (hermes.connection.gateway != stale.connection) {
+      throw HermesConnectionKey.otherGateway();
+    }
+    if (!session.scope.isDisposed) {
+      session.scope.container
+          .read(chatMessagesProvider.notifier)
+          .setMessages(read);
+    }
+    session.staleHermes = null;
   }
 
   /// Lets go of [chatId]'s scope when nothing runs in it: its transcript was
@@ -713,12 +811,23 @@ final class TurnsService implements ChatTurns, AddressReplies {
       request = request.copyWith(chatId: await moved);
     }
     _refuseDeleted(request.chatId);
-    // `@` users and channels and `$` skills, in Open WebUI's wire format.
-    final text = composerWireText(request.text, request.mentions).trim();
-    if (text.isEmpty) {
+    // A chat other than a Hermes session's is stored on its server, files
+    // and all: a file held for the gateway never goes into one.
+    if (!hermesFilesAllowedInChat(request.chatId) &&
+        request.fileIds.any(HermesFilesService.holds)) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
-        debugMessage: 'turns.send needs a non-empty text',
+        debugMessage: 'files held for Hermes go only to a Hermes chat',
+      );
+    }
+    // `@` users and channels and `$` skills, in Open WebUI's wire format.
+    final text = composerWireText(request.text, request.mentions).trim();
+    // Files alone are a message, as Open WebUI's composer, the phone and
+    // Hermes Desktop send them.
+    if (text.isEmpty && request.fileIds.isEmpty) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'turns.send needs a text or files',
       );
     }
     // A comparison runs on its own models: the first is the one chosen.
@@ -728,6 +837,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
           : request.model,
     );
     account.require('the model was read');
+    final hermes = isHermesModel(model);
+    // Files held for a Hermes gateway go to a Hermes agent's turn and
+    // nowhere else: not to Open WebUI or any other model, nor compared.
+    final held = request.fileIds.where(HermesFilesService.holds).toList();
+    if (held.isNotEmpty && (!hermes || request.compareModels.isNotEmpty)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'files held for Hermes go only to a Hermes agent',
+      );
+    }
     if (request.chatId == null) {
       await _requireChatParamsAccess(model, request, account);
     }
@@ -760,6 +879,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         final folderId = request.folderId;
         if (folderId != null && folderId.isNotEmpty) {
           scope.read(pendingFolderIdProvider.notifier).set(folderId);
+          _followAccountTerminal(scope);
         }
         final params = request.chatParams;
         if (params != null && params.isNotEmpty) {
@@ -783,7 +903,24 @@ final class TurnsService implements ChatTurns, AddressReplies {
       if (request.compareModels.isNotEmpty) {
         return await _compare(session, request, text, knowledge, account);
       }
-      return await _run(
+      // Held files go as the phone's own: read on this computer, sent to
+      // the gateway with the message.
+      final HermesTurnFiles? heldFiles;
+      if (held.isEmpty) {
+        heldFiles = null;
+      } else {
+        final hermesFiles = _hermesFiles;
+        if (hermesFiles == null) {
+          throw const RpcError(
+            code: ConduitErrorCodes.notFound,
+            debugMessage: 'a file held for Hermes is no longer here',
+          );
+        }
+        heldFiles = await hermesFiles.forTurn(request.fileIds);
+        account.require('the held files were read');
+      }
+      final fileIds = heldFiles?.attachmentIds ?? request.fileIds;
+      final accepted = await _run(
         session,
         account: account,
         refuseIfBusy: true,
@@ -792,12 +929,18 @@ final class TurnsService implements ChatTurns, AddressReplies {
         start: (onPlaceholder) => durableSend(
           scope,
           text,
-          request.fileIds.isEmpty ? null : request.fileIds,
+          fileIds.isEmpty ? null : fileIds,
           toolIds: request.toolIds.isEmpty ? null : request.toolIds,
           contextAttachments: knowledge,
+          attachmentStates: heldFiles?.states,
+          // The core refuses the turn on any other Hermes connection.
+          filesHermesConnection: heldFiles?.hermesConnection,
           onAssistantPlaceholderCreated: onPlaceholder,
         ),
       );
+      // The message has them now: a failed send keeps them to send again.
+      unawaited(_hermesFiles?.release(held));
+      return accepted;
     } finally {
       claim?.end();
       _release(session);
@@ -971,6 +1114,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
       final model = await _resolveModel(
         request.model ?? column ?? await selectedNow?.call(),
       );
+      if (!modelCanRegenerateIn(
+        session.scope.container.read(activeConversationProvider),
+        model,
+      )) {
+        throw RpcError(
+          code: ConduitErrorCodes.unsupported,
+          args: <String, String>{'model': model.id},
+          debugMessage: 'that model cannot answer in this chat',
+        );
+      }
       await _requireBackendFor(model);
       _choose(
         session.scope.container,
@@ -1010,6 +1163,118 @@ final class TurnsService implements ChatTurns, AddressReplies {
     } finally {
       claim?.end();
       _release(session);
+    }
+  }
+
+  /// Continue Response: the model keeps writing [ContinueTurn.messageId],
+  /// the chat's last answer, in that same message (Open WebUI's).
+  ///
+  /// Offered as the chat's abilities say ([ChatAbilities.continueResponse]),
+  /// and refused otherwise. The turn runs under the answer's own id: the
+  /// windows see it stream again where it is, and a Stop ends it there.
+  Future<SendTurnAccepted> continueAnswer(ContinueTurn request) async {
+    final account = AccountScope.capture(_container);
+    // A Stop from here on is kept: one that comes before the turn has
+    // started (its chat opening, the idle wait, the model lookup) still
+    // keeps the request from going out.
+    // One continuation prepares per chat, so a Stop always has the one to
+    // mark: another asked meanwhile would be refused at the idle wait once
+    // the first starts, and is refused now.
+    if (_continueAsks.containsKey(request.chatId)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.conflict,
+        debugMessage: 'that chat is already generating',
+      );
+    }
+    final ask = _ContinueAsk(request.messageId);
+    _continueAsks[request.chatId] = ask;
+    void requireGoing() {
+      if (ask.stopped) {
+        throw const RpcError(
+          code: ConduitErrorCodes.conflict,
+          args: <String, String>{'reason': 'stopped'},
+          debugMessage: 'the continuation was stopped before it went out',
+        );
+      }
+    }
+
+    try {
+      if (_moved(request.chatId) case final moved?) {
+        request = request.copyWith(chatId: await moved);
+        if (_continueAsks.containsKey(request.chatId) &&
+            !identical(_continueAsks[request.chatId], ask)) {
+          throw const RpcError(
+            code: ConduitErrorCodes.conflict,
+            debugMessage: 'that chat is already generating',
+          );
+        }
+        _continueAsks[request.chatId] = ask;
+      }
+      _refuseTemporary(request.chatId);
+      final session = await _sessionFor(request.chatId, account: account);
+      _Claim? claim;
+      try {
+        requireGoing();
+        claim = await _requireIdle(session);
+        requireGoing();
+        final answer = continuableAnswer(
+          session.scope.messages,
+          request.messageId,
+        );
+        if (answer == null) {
+          final known = session.scope.messages.any(
+            (message) => message.id == request.messageId,
+          );
+          throw RpcError(
+            code: known
+                ? ConduitErrorCodes.invalidParams
+                : ConduitErrorCodes.notFound,
+            debugMessage: known
+                ? 'only the last finished answer can be continued'
+                : 'no such message in that conversation',
+          );
+        }
+        final conversation = session.scope.conversation;
+        final offered = conversation == null
+            ? null
+            : await chatActionAvailability(
+                session.scope.container,
+                conversation,
+              );
+        requireGoing();
+        if (offered == null || !offered.continueResponse) {
+          throw const RpcError(
+            code: ConduitErrorCodes.unsupported,
+            debugMessage: 'this chat does not continue an answer',
+          );
+        }
+        final model = await _resolveModel(continuedAnswerModelId(answer));
+        requireGoing();
+        await _requireBackendFor(model);
+        requireGoing();
+        return await _run(
+          session,
+          account: account,
+          refuseIfBusy: true,
+          modelId: model.id,
+          userMessageId: null,
+          assistantMessageId: request.messageId,
+          continues: true,
+          start: (_) {
+            final pending = session.pending;
+            return continueOpenWebUiAnswer(
+              session.scope.container,
+              request.messageId,
+              stopped: () => ask.stopped || (pending?.dropped ?? false),
+            );
+          },
+        );
+      } finally {
+        claim?.end();
+        _release(session);
+      }
+    } finally {
+      _continueAsks.removeWhere((_, value) => identical(value, ask));
     }
   }
 
@@ -1071,11 +1336,24 @@ final class TurnsService implements ChatTurns, AddressReplies {
         modelId: model.id,
         userMessageId: null,
         start: (_) async {
-          final sent = await resendEditedUserMessage(
-            session.scope.container,
-            messageId: request.messageId,
-            newText: text,
-          );
+          final bool sent;
+          try {
+            sent = await resendEditedUserMessage(
+              session.scope.container,
+              messageId: request.messageId,
+              newText: text,
+              isStillCurrent: () => !session.scope.isDisposed,
+            );
+          } on ChatViewClosedException {
+            // Its chat closed while the backend got ready (an account change
+            // closes it): nothing was sent, for an account no longer in
+            // charge.
+            throw const RpcError(
+              code: ConduitErrorCodes.sessionExpired,
+              args: <String, String>{'reason': 'account'},
+              debugMessage: 'the chat closed before the edit was sent',
+            );
+          }
           if (!sent) {
             throw const RpcError(
               code: ConduitErrorCodes.notFound,
@@ -1186,12 +1464,48 @@ final class TurnsService implements ChatTurns, AddressReplies {
       );
     }
     final session = await _sessionFor(request.id, account: account);
+    var reserved = false;
     _Claim? claim;
     try {
       _refuseReadOnlyHermes(_hermes, sessionId);
-      claim = await _requireIdle(session);
+      // As for a restore: another request holding the chat (an edit, a
+      // regenerate, a send or queued batch still on its way to its turn)
+      // would write into a transcript the undo then cuts, or its reload
+      // replaces.
+      if (isRunning(request.id) ||
+          _busy(session) ||
+          session.claims > 0 ||
+          session.admitting != null ||
+          session.merge != null ||
+          session.saving ||
+          session.deleting) {
+        throw const RpcError(
+          code: ConduitErrorCodes.conflict,
+          debugMessage: 'that chat is answering or changing',
+        );
+      }
+      // Reserved, as a restore is, until the chat shows what the undo left:
+      // a request admitted while the undo is out, or while the chat is read
+      // again after one cut off, would have its turn replaced by that read.
+      session.deleting = reserved = true;
+      claim = await _requireIdle(session, deleting: true);
       account.require('the last turn was undone');
-      final undone = await undoLastHermesTurn(session.scope.container);
+      final began = _hermes.connection.gateway;
+      final bool undone;
+      try {
+        undone = await undoLastHermesTurn(session.scope.container);
+      } on Object catch (error) {
+        if (_hermesOutcomeUnknown(error)) {
+          final refreshed = await _hermesHistoryMayHaveChanged(
+            session,
+            chatId: request.id,
+            sessionId: sessionId,
+            began: began,
+          );
+          throw _hermesOutcomeUnknownError(error, refreshed: refreshed);
+        }
+        rethrow;
+      }
       if (undone) {
         // The undone answer must not come back as the turn a window that
         // subscribes is caught up on.
@@ -1209,6 +1523,239 @@ final class TurnsService implements ChatTurns, AddressReplies {
       );
     } finally {
       claim?.end();
+      if (reserved) session.deleting = false;
+      _release(session);
+    }
+  }
+
+  /// Whether [error] leaves it unknown if the gateway made the change it
+  /// was asked for: the request went out and no answer came back (it timed
+  /// out, or the connection dropped or changed meanwhile). A refusal Hermes
+  /// sent, or a failure before the request went, changed nothing.
+  static bool _hermesOutcomeUnknown(Object error) =>
+      error is HermesDesktopRpcException && error.deliveryAmbiguous;
+
+  /// What the window is told of [error], an outcome not known
+  /// ([_hermesOutcomeUnknown]): marked so (`reason: outcomeUnknown`), so it
+  /// says the change may have been made rather than that it failed.
+  /// [refreshed]: whether the chat was then read again from the gateway,
+  /// so the window says what it shows now.
+  static RpcError _hermesOutcomeUnknownError(
+    Object error, {
+    required bool refreshed,
+  }) => RpcError(
+    code: ConduitErrorCodes.connectionFailed,
+    args: <String, String>{
+      'reason': 'outcomeUnknown',
+      'refreshed': '$refreshed',
+    },
+    debugMessage: error is HermesDesktopRpcException ? error.message : '$error',
+  );
+
+  /// A change to the history of Hermes chat [chatId] (session [sessionId]),
+  /// asked of connection [began], that the gateway may have made: what the
+  /// chat holds is no longer current. The scope is stale, as after a
+  /// restore whose reload failed: its next read from [began] installs the
+  /// gateway's transcript, and a turn reads it first. Of that connection
+  /// still, what was read of the session is forgotten and the chat is read
+  /// again from it (the chat still held, so nothing is admitted meanwhile):
+  /// whether that read succeeded, so the window can say so. Either way the
+  /// windows are told; another connection's is left alone.
+  Future<bool> _hermesHistoryMayHaveChanged(
+    _ChatSession session, {
+    required String chatId,
+    required String sessionId,
+    required String began,
+  }) async {
+    final hermes = _hermes;
+    if (hermes == null) return false;
+    final current = hermes.connection.gateway == began;
+    if (current) {
+      session.ended = null;
+      hermes.forget(
+        sessionId,
+        latest: session.scope.isDisposed ? null : session.scope.messages,
+      );
+      List<ChatMessage>? read;
+      try {
+        read = await hermes.gatewayTranscript(sessionId, reload: true);
+      } on Object catch (error) {
+        DebugLogger.warning(
+          'outcome-unknown-reload-failed',
+          scope: 'hermes/history',
+          data: {'errorType': error.runtimeType.toString()},
+        );
+      }
+      if (read != null &&
+          hermes.connection.gateway == began &&
+          !session.scope.isDisposed) {
+        session.scope.container
+            .read(chatMessagesProvider.notifier)
+            .setMessages(read);
+        session.staleHermes = null;
+        hermes.announceSessions();
+        _announce(chatId);
+        return true;
+      }
+    }
+    if (!session.scope.isDisposed) {
+      session.scope.container
+          .read(chatMessagesProvider.notifier)
+          .setMessages(const <ChatMessage>[]);
+      session.staleHermes = (
+        sessionId: sessionId,
+        connection: began,
+        revision: ++_staleRevision,
+      );
+    }
+    if (current) {
+      hermes.announceSessions();
+      _announce(chatId);
+    }
+    return false;
+  }
+
+  /// Restores a checkpoint of Hermes chat [request.chatId] on the gateway's
+  /// machine (`HermesService.restoreCheckpoint`), with the chat idle: Hermes
+  /// refuses a whole restore mid-turn, and one that also took the last turn
+  /// off the chat would race the answer. When it did take turns off, the
+  /// chat shows the gateway's transcript from then on, also while a window
+  /// holds its scope.
+  Future<HermesCheckpointRestored> restoreHermesCheckpoint(
+    HermesCheckpointRef request,
+  ) async {
+    final account = AccountScope.capture(_container);
+    final hermes = _hermes;
+    final sessionId = hermesSessionOf(request.chatId);
+    if (hermes == null || sessionId == null) {
+      throw RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        args: <String, String>{'chatId': request.chatId},
+        debugMessage: 'not a Hermes chat',
+      );
+    }
+    hermes.connection.require(request.connection);
+    final session = await _sessionFor(request.chatId, account: account);
+    var reserved = false;
+    _Claim? claim;
+    try {
+      // Another request holding the chat (an edit, a regenerate, a send
+      // or queued batch still on its way to its turn) would write a
+      // transcript the restore's reload then replaces: the restore is
+      // refused instead.
+      if (isRunning(request.chatId) ||
+          _busy(session) ||
+          session.claims > 0 ||
+          session.admitting != null ||
+          session.merge != null ||
+          session.saving ||
+          session.deleting) {
+        throw const RpcError(
+          code: ConduitErrorCodes.conflict,
+          debugMessage: 'that chat is answering or changing',
+        );
+      }
+      // Reserved, as a delete is, in the same moment, until the chat shows
+      // the restored transcript: a send meanwhile is refused (and the
+      // core's own sends wait), so the reload never replaces a turn started
+      // after it.
+      session.deleting = reserved = true;
+      // Its own reload replaces a stale copy: not read again first.
+      claim = await _requireIdle(session, deleting: true, refreshStale: false);
+      account.require('the checkpoint was restored');
+      // The connection the restore went to: the chat is read again only
+      // from it.
+      final began = hermes.connection.gateway;
+      final HermesCheckpointRestored result;
+      try {
+        result = await hermes.restoreCheckpoint(request);
+      } on Object catch (error) {
+        if (_hermesOutcomeUnknown(error)) {
+          final refreshed = await _hermesHistoryMayHaveChanged(
+            session,
+            chatId: request.chatId,
+            sessionId: sessionId,
+            began: began,
+          );
+          throw _hermesOutcomeUnknownError(error, refreshed: refreshed);
+        }
+        rethrow;
+      }
+      if (result.success &&
+          result.historyRemoved > 0 &&
+          hermes.connection.gateway != began) {
+        // Another connection since: nothing of its is forgotten or
+        // announced. This scope's copy is its own connection's, and stale.
+        if (!session.scope.isDisposed) {
+          session.scope.container
+              .read(chatMessagesProvider.notifier)
+              .setMessages(const <ChatMessage>[]);
+          session.staleHermes = (
+            sessionId: sessionId,
+            connection: began,
+            revision: ++_staleRevision,
+          );
+        }
+        return result.copyWith(refreshed: false);
+      }
+      if (result.success && result.historyRemoved > 0) {
+        // The answer that ended here last is gone on the gateway: never
+        // replayed to a window that opens the chat now.
+        session.ended = null;
+        // Its scope may have closed while the restore was out: the restore
+        // stands all the same.
+        hermes.forget(
+          sessionId,
+          latest: session.scope.isDisposed ? null : session.scope.messages,
+        );
+        var refreshed = false;
+        if (hermes.connection.gateway == began) {
+          try {
+            final read = await hermes.gatewayTranscript(
+              sessionId,
+              reload: true,
+            );
+            if (read != null &&
+                hermes.connection.gateway == began &&
+                !session.scope.isDisposed) {
+              session.scope.container
+                  .read(chatMessagesProvider.notifier)
+                  .setMessages(read);
+              // Current again: a read that began before this restore is
+              // never installed (only a stale scope adopts a read).
+              session.staleHermes = null;
+              refreshed = true;
+            }
+          } on Object catch (error) {
+            DebugLogger.warning(
+              'restore-reload-failed',
+              scope: 'hermes/rollback',
+              data: {'errorType': error.runtimeType.toString()},
+            );
+          }
+        }
+        // The restore stands; only the reading failed. The copy held here
+        // shows turns the gateway took off, so it is not current: the
+        // chat's next read from this connection installs the gateway's, and
+        // a turn on it reads it first.
+        if (!refreshed && !session.scope.isDisposed) {
+          session.scope.container
+              .read(chatMessagesProvider.notifier)
+              .setMessages(const <ChatMessage>[]);
+          session.staleHermes = (
+            sessionId: sessionId,
+            connection: began,
+            revision: ++_staleRevision,
+          );
+        }
+        hermes.announceSessions();
+        _announce(request.chatId);
+        return result.copyWith(refreshed: refreshed);
+      }
+      return result;
+    } finally {
+      claim?.end();
+      if (reserved) session.deleting = false;
       _release(session);
     }
   }
@@ -1578,6 +2125,69 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
   }
 
+  /// An answer's rating as the server holds it: what the rating sheet
+  /// opens on.
+  Future<TurnFeedback> feedback(AnswerRef request) async {
+    if (_moved(request.chatId) case final moved?) {
+      request = request.copyWith(chatId: await moved);
+    }
+    _refuseTemporaryRating(request.chatId);
+    final MessageRatingState saved;
+    try {
+      saved = await MessageRating(_requireOpenWebUi())
+          .read(chatId: request.chatId, messageId: request.messageId);
+    } on StateError catch (error) {
+      throw RpcError(
+        code: ConduitErrorCodes.notFound,
+        debugMessage: error.message,
+      );
+    }
+    return TurnFeedback(
+      rating: saved.rating,
+      details: RatingDetailsDto(
+        score: saved.details.score,
+        reason: saved.details.reason,
+        comment: saved.details.comment,
+      ),
+    );
+  }
+
+  /// Takes an answer's rating off, its evaluation with it, and tells the
+  /// windows once the stored copy has caught up.
+  Future<void> unrate(AnswerRef request) async {
+    final switches = _container.read(accountSwitchCountProvider);
+    if (_moved(request.chatId) case final moved?) {
+      request = request.copyWith(chatId: await moved);
+    }
+    _refuseTemporaryRating(request.chatId);
+    try {
+      await MessageRating(_requireOpenWebUi())
+          .remove(chatId: request.chatId, messageId: request.messageId);
+    } on RatingNotStored catch (error) {
+      // The answer is there; the server kept its rating (it is unfinished).
+      throw RpcError(
+        code: ConduitErrorCodes.conflict,
+        debugMessage: error.message,
+      );
+    } on StateError catch (error) {
+      throw RpcError(
+        code: ConduitErrorCodes.notFound,
+        debugMessage: error.message,
+      );
+    } finally {
+      unawaited(_announceWhenSynced(() => request.chatId, switches: switches));
+    }
+  }
+
+  void _refuseTemporaryRating(String chatId) {
+    if (TemporaryChats.isTemporary(chatId)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'a temporary chat is not stored, so it cannot be rated',
+      );
+    }
+  }
+
   /// Rates an answer up or down.
   ///
   /// The core's `MessageRating` does what Open WebUI's client does; this
@@ -1594,17 +2204,33 @@ final class TurnsService implements ChatTurns, AddressReplies {
         debugMessage: 'a rating is 1 or -1',
       );
     }
-    if (TemporaryChats.isTemporary(request.chatId)) {
+    final details = request.details;
+    final score = details?.score;
+    if (score != null && !scoreFitsRating(score, request.rating)) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
-        debugMessage: 'a temporary chat is not stored, so it cannot be rated',
+        debugMessage: 'a score is 6 to 10 with a thumb up, 1 to 5 down',
       );
     }
+    _refuseTemporaryRating(request.chatId);
     try {
       await MessageRating(_requireOpenWebUi()).rate(
         chatId: request.chatId,
         messageId: request.messageId,
         rating: request.rating,
+        details: details == null
+            ? null
+            : MessageRatingDetails(
+                score: details.score,
+                reason: details.reason,
+                comment: details.comment,
+              ),
+      );
+    } on RatingNotStored catch (error) {
+      // The answer is there; the server kept its own copy (unfinished).
+      throw RpcError(
+        code: ConduitErrorCodes.conflict,
+        debugMessage: error.message,
       );
     } on StateError catch (error) {
       throw RpcError(
@@ -1617,6 +2243,69 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
   }
 
+  /// Stop This Response: one answer of a Compare Models turn stopped, the
+  /// others running on. True once that answer has stopped, by this request
+  /// or by the end of it the server sent; false when there was nothing
+  /// running to stop (or the account changed meanwhile). A stop the server
+  /// refuses is an error, the answer still running.
+  Future<bool> stopAnswer(String chatId, String messageId) async {
+    if (await _stopContinuation(chatId, messageId)) return true;
+    if (_moved(chatId) case final moved?) {
+      try {
+        chatId = await moved;
+      } on RpcError {
+        return false;
+      }
+      if (await _stopContinuation(chatId, messageId)) return true;
+    }
+    final session = _sessionOf(chatId);
+    if (session == null || session.scope.isDisposed) return false;
+    // The core checks the account, the answer and its task again once the
+    // server has answered, and leaves the answer alone if any changed. It
+    // reads the chat's own transcript: called on the scope, not through a
+    // provider the root container would build.
+    final ComparisonAnswerStop outcome;
+    try {
+      outcome = await stopComparisonAnswer(session.scope.container, messageId);
+    } on Object {
+      // Another account took over and closed the chat's scope while the
+      // server answered: nothing of the asker's was stopped.
+      if (session.scope.isDisposed) return false;
+      rethrow;
+    }
+    if (!session.scope.isDisposed) _project(session);
+    return switch (outcome) {
+      ComparisonAnswerStop.stopped => true,
+      ComparisonAnswerStop.ignored => false,
+      ComparisonAnswerStop.refused => throw const RpcError(
+        code: ConduitErrorCodes.serverError,
+        debugMessage: 'the server did not stop the answer',
+      ),
+    };
+  }
+
+  /// A Stop naming [messageId] while its continuation prepares: that
+  /// continuation sends nothing, and only its own turn, once it has one, is
+  /// stopped. Another turn in the chat (a claim does not keep one out) runs
+  /// on. False when no continuation of that answer is on its way.
+  Future<bool> _stopContinuation(String chatId, String messageId) async {
+    final ask = _continueAsks[chatId];
+    if (ask == null || ask.messageId != messageId) return false;
+    ask.stopped = true;
+    final session = _sessionOf(chatId);
+    if (session == null) return true;
+    final pending = session.pending;
+    if (pending != null && pending.continues && !pending.started.isCompleted) {
+      await _dropSend(session, pending);
+      return true;
+    }
+    final turn = session.turn;
+    if (turn != null && !turn.finished && turn.messageId == messageId) {
+      await _stopTurn(session, turn);
+    }
+    return true;
+  }
+
   /// Stops generation, keeping what has arrived.
   ///
   /// Not an error when nothing is running: a stop button pressed as the last
@@ -1625,9 +2314,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // The account the Stop was asked under: a stranded answer is read before
     // it is stopped, and nothing is stopped once another account is in charge.
     final account = AccountScope.capture(_container);
+    // A continuation still on its way to its turn: it sends nothing.
+    _continueAsks[chatId]?.stopped = true;
     if (_moved(chatId) case final moved?) {
       try {
         chatId = await moved;
+        _continueAsks[chatId]?.stopped = true;
       } on RpcError {
         // Another account in charge: nothing of the asker's to stop.
         return;
@@ -1643,7 +2335,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       if (session != null &&
           pending != null &&
           !pending.started.isCompleted &&
-          _answersThroughAddress(session)) {
+          (pending.continues || _answersThroughAddress(session))) {
         await _dropSend(session, pending);
         return;
       }
@@ -1826,6 +2518,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// Queues what the composer holds behind [QueueAdd.chatId]'s running
   /// answer, as mobile's Queue does: its files and context go with it.
   QueueState queueAdd(QueueAdd request) {
+    // Open WebUI's queue: files held for Hermes never go to it.
+    if (request.fileIds.any(HermesFilesService.holds)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'files held for Hermes go only to a Hermes agent',
+      );
+    }
     final session = _queueSession(request.chatId);
     final scope = session.scope.container;
     if (!scope.read(chatDraftQueueOfferProvider)) {
@@ -2060,6 +2759,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _ChatSession session,
     String text,
     List<String>? fileIds, {
+    required List<FileUploadState> attachmentStates,
     List<String>? toolIds,
     List<ChatContextAttachment>? contextAttachments,
     void Function(ChatSendPlaceholderHandle handle)?
@@ -2109,6 +2809,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
                 scope,
                 text,
                 fileIds,
+                attachmentStates: attachmentStates,
                 toolIds: toolIds,
                 contextAttachments: contextAttachments,
                 onPlaceholder: onPlaceholder,
@@ -2135,6 +2836,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     ProviderContainer scope,
     String text,
     List<String>? fileIds, {
+    required List<FileUploadState> attachmentStates,
     List<String>? toolIds,
     List<ChatContextAttachment>? contextAttachments,
     required void Function(ChatSendPlaceholderHandle handle) onPlaceholder,
@@ -2148,6 +2850,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       scope,
       text,
       fileIds,
+      attachmentStates: attachmentStates,
       toolIds: toolIds,
       contextAttachments: contextAttachments,
       onAssistantPlaceholderCreated: (handle) {
@@ -2283,14 +2986,18 @@ final class TurnsService implements ChatTurns, AddressReplies {
           // as every turn the core sends waits ([_untilQuiet]); this turn is
           // admitted already, so a window's request waits for it, not it
           // for the request.
-          await _untilQuiet(session, ownPending: true);
-          if (session.pending?.dropped ?? false) {
-            throw const RpcError(
-              code: ConduitErrorCodes.conflict,
-              args: <String, String>{'reason': 'stopped'},
-              debugMessage: 'the words were stopped before they went out',
-            );
+          void refuseIfStopped() {
+            if (session.pending?.dropped ?? false) {
+              throw const RpcError(
+                code: ConduitErrorCodes.conflict,
+                args: <String, String>{'reason': 'stopped'},
+                debugMessage: 'the words were stopped before they went out',
+              );
+            }
           }
+
+          await _untilQuiet(session, ownPending: true);
+          refuseIfStopped();
           // The call's first turn makes its chat: temporary or not, and in
           // the folder, as the window chose, whatever the call's start reset.
           if (choice != null && !session.scope.isDisposed) {
@@ -2363,7 +3070,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
       final accepted = await session.scope.container
           .read(hermesBusyTurnControllerProvider)
           .submit(
-            action: request.steer
+            action: request.redirect
+                ? HermesBusyTurnAction.redirect
+                : request.steer
                 ? HermesBusyTurnAction.steer
                 : HermesBusyTurnAction.sendNext,
             text: text,
@@ -2442,6 +3151,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     required String? userMessageId,
     bool compare = false,
     String? assistantMessageId,
+    bool continues = false,
     bool refuseIfBusy = false,
     Future<void> Function()? onAdmitted,
     required Future<void> Function(
@@ -2481,6 +3191,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         userMessageId: userMessageId,
         compare: compare,
         assistantMessageId: assistantMessageId,
+        continues: continues,
         start: start,
       );
     } finally {
@@ -2498,6 +3209,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     required String? userMessageId,
     required bool compare,
     required String? assistantMessageId,
+    bool continues = false,
     required Future<void> Function(
       void Function(ChatSendPlaceholderHandle handle) onPlaceholder,
     )
@@ -2517,11 +3229,38 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // An answer that goes on where it stopped (a prompt answered) is
     // known by its id from the start.
     pending.assistantMessageId = assistantMessageId;
+    pending.continues = continues;
     session.pending = pending;
+
+    // A Hermes chat a restore or undo left stale is read again before any
+    // turn starts on it, however it came (typed, said in a call, a queued
+    // batch): the pending turn holds the chat meanwhile, and a Stop then
+    // still drops it.
+    Future<void> begin(
+      void Function(ChatSendPlaceholderHandle handle) onPlaceholder,
+    ) async {
+      if (session.staleHermes != null) {
+        await _refreshStaleHermes(session);
+        pending.baseline
+          ..clear()
+          ..addAll(<String, ChatMessage>{
+            for (final message in session.scope.messages)
+              if (message.role == 'assistant') message.id: message,
+          });
+        if (pending.dropped) {
+          throw const RpcError(
+            code: ConduitErrorCodes.conflict,
+            args: <String, String>{'reason': 'stopped'},
+            debugMessage: 'the words were stopped before they went out',
+          );
+        }
+      }
+      return start(onPlaceholder);
+    }
 
     Future<void> sending;
     try {
-      sending = start((handle) {
+      sending = begin((handle) {
         pending.assistantMessageId = handle.assistantMessageId;
         pending.userMessageId ??= handle.userMessageId;
         _project(session);
@@ -2696,6 +3435,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
           content: companion.text,
           streaming: finished ? false : null,
           live: finished ? null : companion.live,
+          carriedSources: _citations(
+            session,
+            turn,
+          ).carriedSources(answer, content: companion.text),
         ),
       );
     }
@@ -2703,6 +3446,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       chatId: turn.chatId,
       messageId: id,
       blocks: companion.lastBlocks,
+      artifacts: MessageBlocks.artifacts(companion.text),
     );
   }
 
@@ -3194,6 +3938,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
           content: turn.text,
           streaming: finished ? false : null,
           live: finished ? null : turn.live,
+          carriedSources: _citations(
+            session,
+            turn,
+          ).carriedSources(answer, content: turn.text),
         ),
       );
     }
@@ -3204,6 +3952,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       chatId: turn.chatId,
       messageId: turn.messageId,
       blocks: turn.lastBlocks,
+      artifacts: MessageBlocks.artifacts(turn.text),
       // The checklist as the turn left it, once it has one.
       tasks: metadata?.containsKey(kOpenWebUiTasksMetadataKey) ?? false
           ? chatTaskDtos(metadata)
@@ -3668,6 +4417,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
           live.cancel();
         }
       },
+      onElicit: (response) =>
+          notifier()?.respondElicitation(identity, response),
     );
   }
 
@@ -3881,18 +4632,68 @@ final class TurnsService implements ChatTurns, AddressReplies {
       if (_moved(chatId) case final moved?) chatId = await moved;
     }
     _refuseDeleted(chatId);
-    if (chatId != null) {
-      final existing = _sessionOf(chatId);
-      if (existing != null) {
-        // Held by this request until it has started its turn or failed.
-        existing.linger?.cancel();
-        existing.holds++;
-        return existing;
-      }
+    if (chatId == null) return _openSession(null, account);
+    final existing = _sessionOf(chatId);
+    if (existing != null) {
+      // Held by this request until it has started its turn or failed.
+      existing.linger?.cancel();
+      existing.holds++;
+      return existing;
     }
+    // Another request is opening this chat, for the account still in
+    // charge: one scope, held by both, so a window and a change to the chat
+    // (a restore) act on the same copy. One opened for an account no longer
+    // in charge is never joined: its outcome is that account's.
+    if (_opening[chatId] case final opening? when opening.account.isCurrent) {
+      final _ChatSession session;
+      try {
+        session = await opening.open;
+      } on Object {
+        // Refused for the opener's account, gone since: this request, of
+        // the account in charge now, opens the chat itself. Any other
+        // failure (the chat could not be read) is this request's too.
+        if (!opening.account.isCurrent && account.isCurrent) {
+          return _sessionFor(chatId, account: account, follow: false);
+        }
+        rethrow;
+      }
+      account.require('the chat opened');
+      if (session.scope.isDisposed) {
+        return _sessionFor(chatId, account: account, follow: false);
+      }
+      session.linger?.cancel();
+      session.holds++;
+      return session;
+    }
+    final open = _openSession(chatId, account);
+    final opening = (open: open, account: account);
+    _opening[chatId] = opening;
+    try {
+      return await open;
+    } finally {
+      if (identical(_opening[chatId], opening)) _opening.remove(chatId);
+    }
+  }
+
+  /// Chats a scope is being opened for now, by the id they were asked by,
+  /// with the account each is opened for.
+  final Map<String, ({Future<_ChatSession> open, AccountScope account})>
+  _opening = <String, ({Future<_ChatSession> open, AccountScope account})>{};
+
+  /// Opens [chatId]'s scope ([_sessionFor]), held once by the caller.
+  Future<_ChatSession> _openSession(
+    String? chatId,
+    AccountScope account,
+  ) async {
     // Loaded under one account, a chat is not opened under the next: an
     // account change while it loads closes only the sessions already open.
-    final conversation = chatId == null ? null : await _conversation(chatId);
+    final Conversation? conversation;
+    try {
+      conversation = chatId == null ? null : await _conversation(chatId);
+    } on Object {
+      account.require('the chat opened');
+      rethrow;
+    }
     account.require('the chat opened');
     late final _ChatSession session;
     final scope = ChatSessionScope.open(
@@ -3926,6 +4727,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             ref,
             text,
             fileIds, {
+            required attachmentStates,
             toolIds,
             contextAttachments,
             onAssistantPlaceholderCreated,
@@ -3934,6 +4736,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             session,
             text,
             fileIds,
+            attachmentStates: attachmentStates,
             toolIds: toolIds,
             contextAttachments: contextAttachments,
             onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
@@ -3974,6 +4777,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
       scope.container.listen<ComposerTextInsertion?>(
         composerTextInsertionProvider,
         (_, next) => _insertText(session, next),
+      ),
+      // The chat's folder may fix its machine, known once the folder's
+      // settings have been read.
+      scope.container.listen<FolderMachine?>(
+        chatFolderMachineProvider,
+        (_, _) => _followAccountTerminal(scope.container),
       ),
       // The messages queued behind the answer, and whether one may be.
       scope.container.listen<List<ChatDraftQueue>>(
@@ -4119,6 +4928,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   void _followRemap(String fromId, String toId) {
     _chatPrompts?.remap(fromId, toId);
+    // A continuation preparing in the chat: a Stop under the new id finds it.
+    if (_continueAsks.remove(fromId) case final ask?) {
+      _continueAsks[toId] = ask;
+    }
     for (final session in _sessions) {
       if (session.turn case final turn? when turn.chatId == fromId) {
         turn.chatId = toId;
@@ -4374,13 +5187,22 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   /// Gives [scope] the terminal chats use: the account's (`terminal.select`,
   /// the composer's Terminal section), as on mobile, or a coding agent's own
-  /// when the scope's model is one (it runs nowhere else). The one place a
-  /// scope's terminal is set: when the scope opens, when a turn chooses its
-  /// composer, and whenever the account selects another, so every send
-  /// reads the selection current when it goes out.
+  /// when the scope's model is one (it runs nowhere else). A chat whose
+  /// folder fixes its machine runs on that one (Open WebUI refuses any
+  /// other). One a folder only suggests is not applied: the account's
+  /// selection is every chat's, so none selected cannot tell "none" from
+  /// "not chosen". The one place a scope's terminal is set: when the scope
+  /// opens, when a turn chooses its composer or its folder, when the
+  /// folder's machine is read, and whenever the account selects another, so
+  /// every send reads the selection current when it goes out.
   void _followAccountTerminal(ProviderContainer scope) {
     final agent = terminalAgentTerminalId(scope.read(selectedModelProvider));
-    final terminal = agent ?? _container.read(selectedTerminalIdProvider);
+    final folder = scope.read(chatFolderMachineProvider);
+    final terminal =
+        agent ??
+        (folder != null && folder.fixed
+            ? folder.selectionId
+            : _container.read(selectedTerminalIdProvider));
     if (scope.read(selectedTerminalIdProvider) != terminal) {
       scope.read(selectedTerminalIdProvider.notifier).set(terminal);
     }
@@ -4597,6 +5419,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _Merge? admitting,
     bool saving = false,
     bool deleting = false,
+    bool refreshStale = true,
   }) async {
     void refuse() => throw const RpcError(
       code: ConduitErrorCodes.conflict,
@@ -4627,6 +5450,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (_busy(session) || merging()) refuse();
     final claim = _Claim(session);
     try {
+      // A Hermes chat whose restore could not be read again: read it now,
+      // with the claim held so nothing is admitted over the read, and a
+      // turn acts on the messages the window shows.
+      if (refreshStale && session.staleHermes != null) {
+        await _refreshStaleHermes(session);
+        refuseWhileReserved();
+        if (_busy(session) || merging()) refuse();
+      }
       // The last turn's stored copy first: until it has the answer, the
       // pulls that bring it keep replacing the transcript a new turn reads.
       final settling = session.settling;
@@ -4830,6 +5661,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
   // Helpers
   // ---------------------------------------------------------------------------
 
+  /// The citation numbering of [turn]'s chat. The turns before its answer
+  /// stay as they are while it streams, so it is built once.
+  static ConversationCitations _citations(_ChatSession session, _Turn turn) =>
+      turn.citations ??= ConversationCitations(session.scope.messages);
+
   static ChatMessage? _answerOf(_ChatSession session, _Turn turn) {
     if (session.scope.isDisposed) return null;
     return _find(session, session.scope.messages, turn.messageId);
@@ -4914,6 +5750,25 @@ final class TurnsService implements ChatTurns, AddressReplies {
         debugMessage: 'LibreChat keeps every chat; temporary chat is on',
       );
     }
+    if (error is ContinueAnswerNeedsConnection) {
+      return const RpcError(
+        code: ConduitErrorCodes.offline,
+        debugMessage: 'continuing an answer needs a live connection',
+      );
+    }
+    if (error is ContinueAnswerStopped) {
+      return const RpcError(
+        code: ConduitErrorCodes.conflict,
+        args: <String, String>{'reason': 'stopped'},
+        debugMessage: 'the continuation was stopped before it went out',
+      );
+    }
+    if (error is ContinueAnswerUnsupported) {
+      return const RpcError(
+        code: ConduitErrorCodes.unsupported,
+        debugMessage: 'this server cannot continue a stored answer',
+      );
+    }
     final detail = _describe(error);
     return RpcError(
       code: ConduitErrorCodes.serverError,
@@ -4949,6 +5804,12 @@ final class _ChatSession {
 
   /// Messages in this chat are being deleted.
   bool deleting = false;
+
+  /// A Hermes restore took turns off this chat but its transcript could
+  /// not be read again: the scope's messages are not current until a read
+  /// from the same connection ([TurnsService.adoptHermesRead]) installs
+  /// the gateway's.
+  ({String sessionId, String connection, int revision})? staleHermes;
 
   /// Requests preparing a turn in this chat; it is not let go meanwhile.
   int holds = 0;
@@ -5102,6 +5963,15 @@ final class _SessionHolds implements ChatTurnHostHolds {
   }
 }
 
+/// A `turns.continue` from its arrival until its turn has started: a Stop
+/// meanwhile marks it ([TurnsService.stop]).
+final class _ContinueAsk {
+  _ContinueAsk(this.messageId);
+
+  final String messageId;
+  bool stopped = false;
+}
+
 final class _PendingTurn {
   _PendingTurn({
     required this.model,
@@ -5128,6 +5998,10 @@ final class _PendingTurn {
   /// Dropped by a Stop or an address change before it started
   /// ([TurnsService._dropSend]): a send still waiting to go does not.
   bool dropped = false;
+
+  /// Continue Response: a Stop while it prepares drops it, as one whose
+  /// answer comes through the address is, so its request never goes out.
+  bool continues = false;
 
   /// A batch of queued messages the core has committed: the outbox owns
   /// its turn, which starts now rather than once the request has gone out.
@@ -5206,6 +6080,9 @@ final class _Turn {
   /// The blocks last built, for a frame where the answer is gone from the
   /// transcript.
   List<MessageBlockDto> lastBlocks = const <MessageBlockDto>[];
+
+  /// [TurnsService._citations].
+  ConversationCitations? citations;
   bool announced = false;
   bool finished = false;
   bool stopped = false;

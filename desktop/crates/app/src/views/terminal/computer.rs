@@ -485,6 +485,7 @@ impl ComputerWindow {
         cx.notify();
         let call = self.rpc(cx).call::<methods::TurnsStop>(&StopTurn {
             chat_id: self.chat_id.clone(),
+            message_id: None,
         });
         self._tasks.push(cx.spawn(async move |this, cx| {
             let result = call.await;

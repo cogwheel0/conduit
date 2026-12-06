@@ -27,6 +27,7 @@ import 'package:conduit/shared/widgets/markdown/markdown_display_part.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_loading_skeleton.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/markdown_text.dart';
+import 'package:conduit_core/utils/openwebui_source_parser.dart';
 import 'package:conduit_core/utils/streaming_markdown_preparation.dart';
 import 'package:conduit/shared/widgets/markdown/streaming_markdown_widget.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
@@ -1580,6 +1581,40 @@ graph TD
       expect(chipText.style?.fontSize, AppTypography.labelSmall);
     },
   );
+
+  testWidgets('a citation names the source Open WebUI numbered it by', (
+    tester,
+  ) async {
+    // A later turn: Open WebUI 0.13.5 numbers sources across the chat, so
+    // this answer's sources are 4 and 5, not 1 and 2.
+    final sources = parseOpenWebUISourceList([
+      for (final (number, url) in [
+        (4, 'https://moon.example/phases'),
+        (5, 'https://tides.example/spring'),
+      ])
+        {
+          'source': {'id': url},
+          'document': ['Notes from $url'],
+          'metadata': [
+            {'source': url},
+          ],
+          'citation_ids': [number],
+        },
+    ]);
+
+    await tester.pumpWidget(
+      buildHarness(
+        'Spring tides [5] follow the moon [4], as before [1].',
+        sources: sources,
+      ),
+    );
+
+    expect(find.text('tides.example'), findsOneWidget);
+    expect(find.text('moon.example'), findsOneWidget);
+    // No source here is numbered 1, so that marker stays text.
+    expect(find.textContaining('[1]', findRichText: true), findsOneWidget);
+    expect(find.textContaining('[5]', findRichText: true), findsNothing);
+  });
 
   testWidgets('citation-like text stays literal when sources are absent', (
     tester,

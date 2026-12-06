@@ -269,7 +269,17 @@ final class SwiftEmitter {
     }
 
     _docs(dto.docs);
-    _out.writeln('public struct ${dto.name}: Codable, Equatable, Sendable {');
+    _out.writeln(
+      'public struct ${dto.name}: Codable, Equatable, Sendable'
+      '${dto.redacted ? ', CustomStringConvertible, CustomDebugStringConvertible' : ''} {',
+    );
+    if (dto.redacted) {
+      // Other people's details: printing names the type and nothing else.
+      _out
+        ..writeln('  public var description: String { "${dto.name}(<redacted>)" }')
+        ..writeln('  public var debugDescription: String { description }')
+        ..writeln();
+    }
     for (final field in dto.fields) {
       _docs(field.docs, '  ');
       _out.writeln(

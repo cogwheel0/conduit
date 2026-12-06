@@ -1,9 +1,12 @@
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/admin/openwebui_admin_access.dart';
 import 'package:conduit_core/features/automations/providers/automation_providers.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show codeInterpreterAvailableProvider;
+import 'package:conduit_core/features/chat/services/code_execution.dart'
+    show codeExecutionAvailableProvider;
 import 'package:conduit_core/features/navigation/models/account_features.dart';
 import 'package:conduit_core/features/navigation/providers/sidebar_availability_provider.dart';
 import 'package:conduit_core/features/notifications/providers/notification_target_providers.dart';
@@ -32,8 +35,10 @@ final accountFeaturesProvider = Provider<AccountFeatures>((ref) {
     webhooks: ref.watch(notificationTargetsAvailableProvider),
     memories: ref.watch(memoriesPermittedProvider).asData?.value ?? false,
     codeInterpreter: ref.watch(codeInterpreterAvailableProvider),
+    codeExecution: ref.watch(codeExecutionAvailableProvider),
     imageGeneration: ref.watch(openWebUiImageGenerationAllowedProvider),
     webSearch: ref.watch(openWebUiWebSearchAllowedProvider),
+    adminPanel: ref.watch(openWebUiAdminPanelOfferedProvider),
     workspaceSections: openWebUi && workspace != null
         ? permittedWorkspaceSections(workspace)
         : const <WorkspaceSection>[],

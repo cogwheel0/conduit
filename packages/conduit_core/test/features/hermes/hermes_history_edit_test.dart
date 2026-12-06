@@ -7,6 +7,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ChatMessagesNotifier,
         chatMessagesProvider,
+        dispatchHermesRunFromChatForTest,
         forgetReplacedHermesStoredContent,
         hermesDesktopRewindTarget,
         hermesRewindCandidateTexts,
@@ -20,9 +21,10 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
-    show undoLastHermesTurn;
+    show resendEditedUserMessage, undoLastHermesTurn;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
@@ -32,6 +34,10 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.d
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
+import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
+    show kHermesTransport;
+import 'package:conduit_core/features/hermes/services/hermes_stored_prompt.dart'
+    show kHermesStoredPromptMeta;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -182,11 +188,15 @@ final class _Gateway {
     return const <String, Object?>{};
   }
 
-  /// Ends the turn on [session] as Hermes does.
-  void finishTurn() {
+  /// Ends the turn on [session] as Hermes does, with the rows it stored
+  /// for it when [receipt] is given (`persisted_turn`).
+  void finishTurn({Map<String, Object?>? receipt}) {
     for (final (type, payload) in [
       ('message.start', <String, Object?>{}),
-      ('message.complete', {'text': 'Synthetic reply.'}),
+      (
+        'message.complete',
+        {'text': 'Synthetic reply.', 'persisted_turn': ?receipt},
+      ),
       ('session.info', {'running': false}),
     ]) {
       incoming.add(
@@ -376,6 +386,17 @@ class _SeededMessages extends ChatMessagesNotifier {
   }
 }
 
+/// [_SeededMessages] whose [setMessages] is the app's own, which brings
+/// back the replies of runs this chat still holds.
+class _SeededRunMessages extends ChatMessagesNotifier {
+  _SeededRunMessages(this.initial);
+
+  final List<ChatMessage> initial;
+
+  @override
+  List<ChatMessage> build() => initial;
+}
+
 /// An API server holding [_transcript] that records the sessions it makes.
 class _RestTranscript extends HermesApiService {
   _RestTranscript([this.rows = _transcript])
@@ -513,10 +534,16 @@ final class _SelectedPricier extends SelectedModel {
 /// regenerate of an earlier reply.
 Future<ProviderContainer> _turnContainer(
   HermesDesktopApiService service,
-  List<ChatMessage> messages,
-) async {
+  List<ChatMessage> messages, {
+  bool inputImages = false,
+  bool runMessages = false,
+}) async {
   final container = ProviderContainer(
     overrides: [
+      if (inputImages)
+        hermesCapabilitiesProvider.overrideWith(
+          (ref) async => const HermesCapabilities(inputImages: true),
+        ),
       openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
       appDatabaseProvider.overrideWith((ref) {
         final database = AppDatabase(NativeDatabase.memory());
@@ -533,7 +560,11 @@ Future<ProviderContainer> _turnContainer(
       activeConversationProvider.overrideWith(
         () => _SeededConversation(_picnic),
       ),
-      chatMessagesProvider.overrideWith(() => _SeededMessages(messages)),
+      chatMessagesProvider.overrideWith(
+        () => runMessages
+            ? _SeededRunMessages(messages)
+            : _SeededMessages(messages),
+      ),
     ],
   );
   addTearDown(container.dispose);
@@ -583,6 +614,23 @@ void main() {
         _service(_Gateway(), _Rest(_transcript)),
         edited(),
       );
+
+      await forgetReplacedHermesStoredContent(container, messageId: 'u2');
+
+      check(storedText(container)).equals('And drinks?');
+    });
+
+    // The row the message was read from says which turn it is, not that
+    // the session stores what the message shows now.
+    test('the text before it stays for a message that knows its row', () async {
+      final container = _chatContainer(_service(_Gateway(), _Rest(_transcript)), [
+        for (final message in edited())
+          message.id == 'u2'
+              ? message.copyWith(
+                  metadata: {...?message.metadata, kHermesRowIdMeta: 15},
+                )
+              : message,
+      ]);
 
       await forgetReplacedHermesStoredContent(container, messageId: 'u2');
 
@@ -775,6 +823,291 @@ void main() {
           transcript: transcript,
           messages: chat,
           index: 2,
+        ),
+      ).isNull();
+
+      // A reference the person typed is part of the turn: a turn without
+      // it is another turn, which must not be taken for it.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: [
+            {'id': 1, 'role': 'user', 'content': 'Read\n@file:src/main.dart'},
+            {'id': 2, 'role': 'assistant', 'content': 'Done.'},
+          ],
+          messages: [
+            _message('a', 'user', 'Read'),
+            _message('b', 'assistant', 'Done.'),
+          ],
+          index: 0,
+        ),
+      ).isNull();
+
+      // Out of place too: a turn sent without files is not a stored turn
+      // of the same words with a file.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: [
+            {'id': 1, 'role': 'user', 'content': 'Earlier, from another app'},
+            {'id': 2, 'role': 'assistant', 'content': 'Yes.'},
+            {
+              'id': 3,
+              'role': 'user',
+              'content': 'Read\n@file:/home/owl/.hermes/attachments/report.txt',
+            },
+            {'id': 4, 'role': 'assistant', 'content': 'Done.'},
+          ],
+          messages: [
+            _message('a', 'user', 'Read'),
+            _message('b', 'assistant', 'Done.'),
+          ],
+          index: 0,
+        ),
+      ).isNull();
+
+      // In its place too, a staged reference is a file: a turn without one
+      // is another turn.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: [
+            {
+              'id': 1,
+              'role': 'user',
+              'content': 'Read\n@file:/home/owl/.hermes/attachments/report.txt',
+            },
+            {'id': 2, 'role': 'assistant', 'content': 'Done.'},
+          ],
+          messages: [
+            _message('a', 'user', 'Read'),
+            _message('b', 'assistant', 'Done.'),
+          ],
+          index: 0,
+        ),
+      ).isNull();
+
+      // Other words with another file are not the turn sent with a PDF, and
+      // neither are the same words with more typed after them.
+      const report = [
+        {
+          'type': 'file',
+          'source': 'hermes_desktop_file',
+          'name': 'report.pdf',
+          'content_type': 'application/pdf',
+        },
+      ];
+      for (final stored in [
+        'Summarize\nDifferent instructions\n'
+            '@file:/home/owl/.hermes/attachments/notes.txt',
+        'Summarize\nNo file',
+      ]) {
+        check(
+          because: stored,
+          hermesTranscriptUserRowIndex(
+            transcript: [
+              {'id': 1, 'role': 'user', 'content': stored},
+              {'id': 2, 'role': 'assistant', 'content': 'Done.'},
+            ],
+            messages: [
+              _message('a', 'user', 'Summarize').copyWith(files: report),
+              _message('b', 'assistant', 'Done.'),
+            ],
+            index: 0,
+          ),
+        ).isNull();
+      }
+
+      // A file sent by reference, and one sent alone, as Hermes stores
+      // them. The chat shows them as their words, so only the row each was
+      // read from tells which row is theirs.
+      final files = [
+        {
+          'id': 1,
+          'role': 'user',
+          'content':
+              'Summarize\n@file:/home/owl/.hermes/attachments/tides.txt\n\n'
+              '--- Attached Context ---\n\n📄 @file:/home/owl/.hermes/'
+              'attachments/tides.txt (5 tokens)\n```\nHigh tide.\n```',
+        },
+        {'id': 2, 'role': 'assistant', 'content': 'Noon.'},
+        {
+          'id': 3,
+          'role': 'user',
+          'content':
+              '@file:.hermes/attachments/ferry.txt\n\n'
+              '--- Attached Context ---\n\n📄 @file:.hermes/attachments/'
+              'ferry.txt (2 tokens)\n```\nNine.\n```',
+        },
+        {'id': 4, 'role': 'assistant', 'content': 'At nine.'},
+        // A legacy gateway's PDF: its text after the words, then its pages.
+        {
+          'id': 5,
+          'role': 'user',
+          'content':
+              'Explain\nQ3 revenue rose.\n'
+              '@image:/home/owl/.hermes/images/pdf_p1_ab.png',
+        },
+        {'id': 6, 'role': 'assistant', 'content': 'It rose.'},
+        {'id': 7, 'role': 'user', 'content': 'Thanks'},
+      ];
+      Map<String, dynamic> chip(String name) => {
+        'type': 'file',
+        'source': 'hermes_desktop_file',
+        'name': name,
+      };
+      // A prompt read with a file chip shows less than its row stores, and
+      // keeps that text beside it.
+      ChatMessage readFrom(int row, ChatMessage message) => message.copyWith(
+        metadata: {
+          kHermesRowIdMeta: row,
+          if (message.files != null)
+            kHermesStoredPromptMeta: '${message.content}\n@file:stored',
+        },
+      );
+      final shown = [
+        readFrom(
+          1,
+          _message('a', 'user', 'Summarize').copyWith(
+            files: [chip('tides.txt')],
+          ),
+        ),
+        _message('b', 'assistant', 'Noon.'),
+        readFrom(
+          3,
+          _message('c', 'user', '').copyWith(files: [chip('ferry.txt')]),
+        ),
+        _message('d', 'assistant', 'At nine.'),
+        readFrom(
+          5,
+          _message('e', 'user', 'Explain').copyWith(
+            files: [chip('report.pdf')],
+          ),
+        ),
+        _message('f', 'assistant', 'It rose.'),
+        readFrom(7, _message('g', 'user', 'Thanks')),
+      ];
+      for (final (index, row) in [(0, 0), (2, 2), (4, 4), (6, 6)]) {
+        check(
+          because: 'message $index',
+          hermesTranscriptUserRowIndex(
+            transcript: files,
+            messages: shown,
+            index: index,
+          ),
+        ).equals(row);
+      }
+
+      // Another device removed the file turn and sent the same words with
+      // another file: the row this one was read from is gone, and the
+      // words alone do not make the new row its own.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: [
+            {
+              'id': 9,
+              'role': 'user',
+              'content':
+                  'Summarize\n@file:/home/owl/.hermes/attachments/ferries.txt',
+            },
+            {'id': 10, 'role': 'assistant', 'content': 'Noon.'},
+          ],
+          messages: shown.sublist(0, 2),
+          index: 0,
+        ),
+      ).isNull();
+
+      // Or sent the same words without a file: a turn read with files is
+      // the row it was read from, or none.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: [
+            {'id': 9, 'role': 'user', 'content': 'Summarize'},
+            {'id': 10, 'role': 'assistant', 'content': 'Noon.'},
+          ],
+          messages: shown.sublist(0, 2),
+          index: 0,
+        ),
+      ).isNull();
+      // A plain turn sent again here (regenerated, edited) has a new row,
+      // which its words still find.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: [
+            {'id': 11, 'role': 'user', 'content': 'Thanks'},
+          ],
+          messages: [shown.last],
+          index: 0,
+        ),
+      ).equals(0);
+
+      // A picture turn shows all its row stores. Regenerated here, it has
+      // a new row, which its words still find, as a plain turn's do.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: [
+            {'id': 21, 'role': 'user', 'content': 'What bird is this?'},
+            {'id': 22, 'role': 'assistant', 'content': 'A heron.'},
+          ],
+          messages: [
+            _message('p', 'user', 'What bird is this?').copyWith(
+              files: const [
+                {
+                  'type': 'image',
+                  'source': 'hermes_inline',
+                  'url': 'data:image/png;base64,iVBORw0KGgo=',
+                },
+              ],
+              metadata: const {kHermesRowIdMeta: 19},
+            ),
+            _message('q', 'assistant', 'A heron.'),
+          ],
+          index: 0,
+        ),
+      ).equals(0);
+
+      // A prompt that shows less than its row stored, sent again here
+      // (regenerated): its new row stores the same text again, which the
+      // text kept from the old row finds. A picture sent alone shows no
+      // words and is stored with Hermes's caption; a typed reference is
+      // stored with the context Hermes attached.
+      const context =
+          'Read @file:src/main.dart\n\n--- Attached Context ---\n\n'
+          '📄 @file:src/main.dart (3 tokens)\n```\nvoid main() {}\n```';
+      for (final (words, stored) in [
+        ('', 'What do you see in this image?'),
+        ('Read @file:src/main.dart', context),
+      ]) {
+        check(
+          because: stored,
+          hermesTranscriptUserRowIndex(
+            transcript: [
+              {'id': 21, 'role': 'user', 'content': stored},
+              {'id': 22, 'role': 'assistant', 'content': 'A heron.'},
+            ],
+            messages: [
+              _message('p', 'user', words).copyWith(
+                metadata: {
+                  kHermesRowIdMeta: 19,
+                  kHermesStoredPromptMeta: stored,
+                },
+              ),
+              _message('q', 'assistant', 'A heron.'),
+            ],
+            index: 0,
+          ),
+        ).equals(0);
+      }
+
+      // Sent with a file and not read back yet: not found until it is read,
+      // as on main, where its row never equalled the words it shows.
+      check(
+        hermesTranscriptUserRowIndex(
+          transcript: files,
+          messages: [
+            _message('a', 'user', 'Summarize').copyWith(
+              files: [chip('tides.txt')],
+            ),
+            _message('b', 'assistant', 'Noon.'),
+          ],
+          index: 0,
         ),
       ).isNull();
     });
@@ -1531,6 +1864,132 @@ void main() {
       check(submit['truncate_before_row_id']).equals(15);
     });
 
+    // A prompt read from the session carries the row it was read from and
+    // the text stored there. Edited, it is that prompt no more: neither is
+    // carried into the edited message, whose own words are what a replayed
+    // history gives the model.
+    test('an edited prompt forgets the row and the text it was read with',
+        () async {
+      final gateway = _Gateway();
+      gateway.handler = (method, params) {
+        if (method == 'prompt.submit') scheduleMicrotask(gateway.finishTurn);
+        return null;
+      };
+      final container = await _turnContainer(
+        _service(gateway, _Rest(_transcript)),
+        [
+          for (final message in _chat)
+            message.id == 'u2'
+                ? message.copyWith(
+                    metadata: const {
+                      kHermesRowIdMeta: 15,
+                      kHermesStoredPromptMeta: 'And drinks?\n@file:menu.txt',
+                    },
+                  )
+                : message,
+        ],
+      );
+
+      await regenerateEditedHermesUserMessage(
+        container,
+        messageId: 'u2',
+        content: 'Snacks?',
+      );
+
+      final submit = gateway.calls('prompt.submit').single;
+      check(submit['text']).equals('Snacks?');
+      check(submit['truncate_before_row_id']).equals(15);
+      final edited = container
+          .read(chatMessagesProvider)
+          .firstWhere((message) => message.id == 'u2');
+      check(edited.content).equals('Snacks?');
+      check(edited.metadata?[kHermesStoredPromptMeta]).isNull();
+    });
+
+    // The turn before it was sent with a file: its row holds what Hermes
+    // added, the chat shows its words, and only the rows the messages were
+    // read from say which turn is which.
+    test('a prompt after a file turn is edited at its own row', () async {
+      final gateway = _Gateway();
+      gateway.handler = (method, params) {
+        if (method == 'prompt.submit') scheduleMicrotask(gateway.finishTurn);
+        return null;
+      };
+      final container = await _turnContainer(
+        _service(
+          gateway,
+          _Rest([
+            for (final row in _transcript)
+              row['id'] == 11
+                  ? {
+                      ...row,
+                      'content':
+                          'Plan a synthetic picnic\n'
+                          '@file:/home/owl/.hermes/attachments/menu.txt',
+                    }
+                  : row,
+          ]),
+        ),
+        [
+          _chat[0].copyWith(
+            files: const [
+              {
+                'type': 'file',
+                'source': 'hermes_desktop_file',
+                'name': 'menu.txt',
+              },
+            ],
+            metadata: const {kHermesRowIdMeta: 11},
+          ),
+          _chat[1],
+          _chat[2].copyWith(metadata: const {kHermesRowIdMeta: 15}),
+          _chat[3],
+        ],
+      );
+
+      await regenerateEditedHermesUserMessage(
+        container,
+        messageId: 'u2',
+        content: 'Snacks?',
+      );
+
+      final submit = gateway.calls('prompt.submit').single;
+      check(submit['text']).equals('Snacks?');
+      check(submit['truncate_before_row_id']).equals(15);
+    });
+
+    // The chat holds a question the session never stored, so the edited
+    // prompt's place in the chat is not its place in the session: the row
+    // it was read from still says where the edit cuts.
+    test('a prompt after a question the session lacks is edited at its row',
+        () async {
+      final gateway = _Gateway();
+      gateway.handler = (method, params) {
+        if (method == 'prompt.submit') scheduleMicrotask(gateway.finishTurn);
+        return null;
+      };
+      final container = await _turnContainer(
+        _service(gateway, _Rest(_transcript)),
+        [
+          ..._chat.take(2),
+          _message('x1', 'user', 'Only asked here'),
+          _message('x2', 'assistant', 'Only answered here.'),
+          _chat[2].copyWith(metadata: const {kHermesRowIdMeta: 15}),
+          _chat[3],
+        ],
+      );
+
+      await regenerateEditedHermesUserMessage(
+        container,
+        messageId: 'u2',
+        content: 'Snacks?',
+      );
+
+      final submit = gateway.calls('prompt.submit').single;
+      check(submit['text']).equals('Snacks?');
+      check(submit['truncate_before_row_id']).equals(15);
+    });
+
     test('a stored turn that cannot be told apart is not sent uncut', () async {
       final service = _service(_Gateway(), _Rest(_transcript));
       final drifted = [
@@ -2106,6 +2565,35 @@ void main() {
       ).equals(2);
     });
 
+    // Hermes keeps a reply run here as a recovery bridge, and setting the
+    // chat's messages brings back any reply of its runs they lack.
+    test('the only turn, answered here, leaves the chat empty', () async {
+      final gateway = _Gateway();
+      gateway.handler = (method, params) {
+        if (method == 'prompt.submit') scheduleMicrotask(gateway.finishTurn);
+        return null;
+      };
+      final rest = _Rest(_transcript.take(4).toList());
+      final service = _service(gateway, rest);
+      final container = await _turnContainer(
+        service,
+        _chat.take(2).toList(),
+        runMessages: true,
+      );
+      await regenerateMessage(container, 'Plan a synthetic picnic', null);
+      check(container.read(chatMessagesProvider)).length.equals(2);
+      rest.transcript = [
+        _transcript[0],
+        {'id': 17, 'role': 'assistant', 'content': 'Synthetic reply.'},
+      ];
+
+      check(await undoLastHermesTurn(container)).isTrue();
+
+      check(gateway.calls('session.undo')).length.equals(1);
+      check(container.read(chatMessagesProvider)).isEmpty();
+      check(container.read(activeConversationProvider)!.messages).isEmpty();
+    });
+
     test('a last turn that never reached the session leaves only the '
         'chat', () async {
       final gateway = _Gateway();
@@ -2169,6 +2657,45 @@ void main() {
       check(
         container.read(chatMessagesProvider).map((message) => message.id),
       ).deepEquals(['u1', 'a1']);
+    });
+
+    // The older history a new chain replays has its own smaller budget;
+    // the message being regenerated keeps what its send took.
+    test('a regenerated message sends every image its send took', () async {
+      final gateway = _Gateway();
+      gateway.handler = (method, params) => switch (method) {
+        'file.attach' => throw const _Refusal(4001, 'session not found'),
+        'image.attach_bytes' => {
+          'path': 'synthetic-${gateway.calls(method).length}.png',
+          'mime': 'image/png',
+        },
+        'prompt.submit' => () {
+          scheduleMicrotask(gateway.finishTurn);
+          return null;
+        }(),
+        _ => null,
+      };
+      final service = _service(gateway, _Rest(_transcript));
+      // Five images of 2 MB: more, and larger together, than the API server
+      // takes in one message, within what a Desktop Gateway takes.
+      String image(int i) =>
+          'data:image/png;base64,'
+          '${base64Encode(Uint8List(2 * 1024 * 1024)..[0] = i)}';
+      final container = await _turnContainer(service, [
+        ..._chat.take(2),
+        _chat[2].copyWith(
+          files: [
+            for (var i = 0; i < 5; i++) {'type': 'image', 'url': image(i)},
+          ],
+        ),
+        _chat[3],
+      ], inputImages: true);
+
+      await regenerateMessage(container, 'And drinks?', null);
+
+      check(gateway.calls('image.attach_bytes')).length.equals(5);
+      check(gateway.calls('prompt.submit').single['text'])
+          .equals('And drinks?');
     });
 
     test('a held switch is asked with the session it holds, and is '
@@ -2385,6 +2912,227 @@ void main() {
       await check(undoLastHermesTurn(container)).throws<StateError>();
       check(gateway.calls('session.undo')).isEmpty();
       check(container.read(chatMessagesProvider)).length.equals(4);
+    });
+  });
+  group('a turn sent from this chat', () {
+    const fileRow = {
+      'id': 17,
+      'role': 'user',
+      'content':
+          'Bring the menu\n'
+          '@file:/home/owl/.hermes/attachments/menu.txt\n\n'
+          '--- Attached Context ---\n\n'
+          'Synthetic menu: rolls, plums.',
+    };
+    const fileReceipt = {
+      'row_ids': [17, 18],
+      'complete': true,
+      'user_row_id': 17,
+      'final_assistant_row_id': 18,
+    };
+    ChatMessage placeholder() => _message('a3', 'assistant', '').copyWith(
+      isStreaming: true,
+      metadata: const {'transport': kHermesTransport},
+    );
+    final fileTurn = _message('u3', 'user', 'Bring the menu').copyWith(
+      files: const [
+        {'type': 'file', 'source': 'hermes_desktop_file', 'name': 'menu.txt'},
+      ],
+    );
+
+    /// Sends [fileTurn] after [earlier]; Hermes stores it as [fileRow] and
+    /// ends the turn with [receipt].
+    Future<ProviderContainer> sendFileTurn(
+      _Gateway gateway,
+      _Rest rest, {
+      List<ChatMessage>? earlier,
+      Map<String, Object?> Function(Map<String, dynamic> submit)? receipt,
+    }) async {
+      gateway.handler = (method, params) {
+        if (method != 'prompt.submit') return null;
+        rest.transcript = [
+          ...rest.transcript,
+          fileRow,
+          {'id': 18, 'role': 'assistant', 'content': 'Synthetic reply.'},
+        ];
+        scheduleMicrotask(
+          () => gateway.finishTurn(
+            receipt: receipt == null ? fileReceipt : receipt(params),
+          ),
+        );
+        return null;
+      };
+      final history = earlier ?? _chat;
+      final container = await _turnContainer(_service(gateway, rest), [
+        ...history,
+        fileTurn,
+        placeholder(),
+      ]);
+      await dispatchHermesRunFromChatForTest(
+        container,
+        assistantMessageId: 'a3',
+        input: 'Bring the menu',
+        existingMessages: history,
+      );
+      return container;
+    }
+
+    Object? rowOf(ProviderContainer container, String id) => container
+        .read(chatMessagesProvider)
+        .firstWhere((message) => message.id == id)
+        .metadata?[kHermesRowIdMeta];
+
+    // Hermes stored more than the words the chat shows: only the row its
+    // receipt names says which turn this is, until the chat is read again.
+    test('a prompt sent with a file is found by Branch and Undo without '
+        'reading the chat again', () async {
+      final gateway = _Gateway();
+      final container = await sendFileTurn(gateway, _Rest(_transcript));
+
+      final branch = await container
+          .read(hermesSessionsProvider.notifier)
+          .branchFromMessage(
+            sessionId: 'stored-1',
+            title: 'Synthetic picnic',
+            messages: container.read(chatMessagesProvider),
+            index: 5,
+          );
+      check(branch).isNotNull();
+      check(gateway.calls('session.branch').single['count']).equals(6);
+
+      check(await undoLastHermesTurn(container)).isTrue();
+      check(gateway.calls('session.undo')).length.equals(1);
+      check(
+        container.read(chatMessagesProvider).map((message) => message.id),
+      ).deepEquals(['u1', 'a1', 'u2', 'a2']);
+    });
+
+    // The regenerate cut row 15 and stored the prompt again, with the file
+    // it references read anew: the row read before and its text are gone.
+    test('a regenerated prompt is found at the row its receipt names',
+        () async {
+      const before =
+          'Compare @file:notes.txt\n\n--- Attached Context ---\n\nOld notes.';
+      const after =
+          'Compare @file:notes.txt\n\n--- Attached Context ---\n\nNew notes.';
+      final rest = _Rest([
+        for (final row in _transcript)
+          row['id'] == 15 ? {...row, 'content': before} : row,
+      ]);
+      final gateway = _Gateway();
+      gateway.handler = (method, params) {
+        if (method != 'prompt.submit') return null;
+        rest.transcript = [
+          ..._transcript.take(4),
+          {'id': 17, 'role': 'user', 'content': after},
+          {'id': 18, 'role': 'assistant', 'content': 'Synthetic reply.'},
+        ];
+        scheduleMicrotask(
+          () => gateway.finishTurn(
+            receipt: const {
+              'row_ids': [17, 18],
+              'complete': true,
+              'user_row_id': 17,
+              'final_assistant_row_id': 18,
+            },
+          ),
+        );
+        return null;
+      };
+      final container = await _turnContainer(_service(gateway, rest), [
+        ..._chat.take(2),
+        _message('u2', 'user', 'Compare @file:notes.txt').copyWith(
+          metadata: const {
+            kHermesRowIdMeta: 15,
+            kHermesStoredPromptMeta: before,
+          },
+        ),
+        _chat[3],
+      ]);
+
+      await regenerateMessage(container, 'Compare @file:notes.txt', null);
+
+      check(
+        gateway.calls('prompt.submit').single['truncate_before_row_id'],
+      ).equals(15);
+      final sent = container
+          .read(chatMessagesProvider)
+          .firstWhere((message) => message.id == 'u2');
+      check(await undoLastHermesTurn(container)).isTrue();
+      check(gateway.calls('session.undo')).length.equals(1);
+      // The text row 15 stored names no row now.
+      check(sent.metadata?.containsKey(kHermesStoredPromptMeta)).equals(false);
+    });
+
+    test('on the canonical wire, binds only the receipt of its own '
+        'submission', () async {
+      for (final (owner, bound) in [('ours', 17), ('another', null)]) {
+        final gateway = _Gateway(authority: true);
+        final container = await sendFileTurn(
+          gateway,
+          _Rest(_transcript),
+          receipt: (submit) => {
+            ...fileReceipt,
+            'submission_id': owner == 'ours'
+                ? submit['submission_id']
+                : 'synthetic-other-submission',
+          },
+        );
+
+        check(because: owner, rowOf(container, 'u3')).equals(bound);
+      }
+    });
+
+    // Row ids only grow: a receipt naming one the chat already holds is
+    // not this turn's.
+    test('a receipt naming a row no newer than the chat knows binds '
+        'nothing', () async {
+      final gateway = _Gateway();
+      final container = await sendFileTurn(
+        gateway,
+        _Rest(_transcript),
+        earlier: [
+          for (final (message, row) in [
+            (_chat[0], 11),
+            (_chat[1], 14),
+            (_chat[2], 15),
+            (_chat[3], 16),
+          ])
+            message.copyWith(metadata: {kHermesRowIdMeta: row}),
+        ],
+        receipt: (_) => {...fileReceipt, 'user_row_id': 16},
+      );
+
+      check(rowOf(container, 'u3')).isNull();
+    });
+  });
+
+  group('Edit, as a window sends it', () {
+    // The desktop's Edit is `turns.edit`, which runs the phone's own
+    // resendEditedUserMessage in the chat's scope.
+    test('cuts a Hermes chat before the edited turn and sends the new text '
+        'in its place', () async {
+      final gateway = _Gateway();
+      gateway.handler = (method, params) {
+        if (method == 'prompt.submit') scheduleMicrotask(gateway.finishTurn);
+        return null;
+      };
+      final container = await _turnContainer(
+        _service(gateway, _Rest(_transcript)),
+        _chat,
+      );
+
+      final sent = await resendEditedUserMessage(
+        container,
+        messageId: 'u2',
+        newText: 'And snacks?',
+      );
+
+      check(sent).isTrue();
+      final submit = gateway.calls('prompt.submit').single;
+      check(submit['text']).equals('And snacks?');
+      check(submit['truncate_before_row_id']).equals(15);
+      check(gateway.calls('session.undo')).isEmpty();
     });
   });
 }

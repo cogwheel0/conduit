@@ -35,6 +35,7 @@
       ]
     }
   ],
+  "artifacts": [],
   "retryWithoutEffort": false,
   "comparison": [],
   "mergeableIds": [],
@@ -42,7 +43,10 @@
   "queued": {
     "failed": false,
     "offline": true,
-    "reasoningEffortRejected": false
+    "reasoningEffortRejected": false,
+    "parentGone": false
   },
-  "held": false
+  "held": false,
+  "contextSummary": "The crew agreed on the north berth.",
+  "serverRows": []
 }

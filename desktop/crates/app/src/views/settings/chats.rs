@@ -46,6 +46,8 @@ pub struct ChatsPane {
     pub models: Option<ModelList>,
     pub editor: Option<PromptEditor>,
     pub prompt_input: Entity<TextareaState>,
+    /// Image Compression's size fields (Open WebUI accounts).
+    sizes: super::interface::SizeFields,
 }
 
 impl ChatsPane {
@@ -58,12 +60,18 @@ impl ChatsPane {
         });
         cx.observe(&stores.app_settings, |_, _, cx| cx.notify())
             .detach();
+        cx.observe(&stores.interface, |_, _, cx| cx.notify())
+            .detach();
+        // A change made on the web or the phone since the last fetch.
+        stores.interface.update(cx, |s, cx| s.refresh(cx));
+        let sizes = super::interface::SizeFields::new(stores.interface.clone(), &l10n, window, cx);
         let mut this = Self {
             stores,
             pills: None,
             models: None,
             editor: None,
             prompt_input,
+            sizes,
         };
         this.refresh(window, cx);
         this
@@ -174,18 +182,12 @@ impl ChatsPane {
         self.write_actions(inline, cx);
     }
 
-    /// Moves an inline action up (`-1`) or down (`1`).
+    /// Moves an inline action up (`-1`) or down (`1`) among those listed.
     pub fn move_action(&mut self, id: &str, by: isize, cx: &mut Context<Self>) {
-        let mut inline = self.store().read(cx).inline_message_actions();
-        let Some(i) = inline.iter().position(|a| a == id) else {
-            return;
-        };
-        let j = i as isize + by;
-        if j < 0 || j as usize >= inline.len() {
-            return;
+        let inline = self.store().read(cx).inline_message_actions();
+        if let Some(moved) = moved_action(&inline, id, by, crate::shell::share::OFFERED) {
+            self.write_actions(moved, cx);
         }
-        inline.swap(i, j as usize);
-        self.write_actions(inline, cx);
     }
 
     fn write_actions(&self, inline: Vec<String>, cx: &mut App) {
@@ -452,10 +454,15 @@ impl ChatsPane {
                     .filter(|a| !inline.contains(a))
                     .cloned(),
             );
+            order.retain(|id| listed(id, crate::shell::share::OFFERED));
+            let shown_inline: Vec<&String> = inline
+                .iter()
+                .filter(|id| listed(id, crate::shell::share::OFFERED))
+                .collect();
             for (i, id) in order.iter().enumerate() {
                 let on = inline.contains(id);
                 let label = Self::action_label(id, l10n);
-                let pos = inline.iter().position(|a| a == id);
+                let pos = shown_inline.iter().position(|a| *a == id);
                 let mut trailing = div().flex().items_center().gap(px(4.));
                 if let Some(pos) = pos {
                     for (by, icon, text, enabled) in [
@@ -469,7 +476,7 @@ impl ChatsPane {
                             1,
                             IconName::ChevronDown,
                             l10n.desktop_move_down(),
-                            pos + 1 < inline.len(),
+                            pos + 1 < shown_inline.len(),
                         ),
                     ] {
                         let view = cx.entity().downgrade();
@@ -763,6 +770,32 @@ impl Render for ChatsPane {
             )
             .into_any_element(),
         );
+        let interface = self.stores.interface.read(cx).settings().clone();
+        self.sizes.sync(&interface, window, cx);
+        let stores = self.stores.clone();
+        sections.extend(super::interface::chat_sections(
+            &self.stores.interface,
+            &self.sizes,
+            Rc::new(move |window, cx| {
+                crate::views::chat_settings::open_defaults(stores.clone(), window, cx)
+            }),
+            &l10n,
+            window,
+            cx,
+        ));
+        // The side pane's switch, where the side pane is offered (the Mac).
+        if crate::views::side_pane::OFFERED
+            && let Some(settings) = cx
+                .try_global::<crate::AppState>()
+                .map(|s| s.settings.clone())
+        {
+            sections.push(super::interface::detect_artifacts_section(
+                &self.stores.interface,
+                &settings,
+                &l10n,
+                cx,
+            ));
+        }
         sections.push(remote_content_section(&l10n, cx));
         if signed_in && let Some(prompts) = self.prompts_group(&l10n, window, cx) {
             sections.push(prompts);
@@ -790,8 +823,55 @@ impl Render for ChatsPane {
     }
 }
 
+/// Whether Message Actions lists action `id` on an OS with a Share menu
+/// (`share_menu`) or without: Share… only where there is one.
+fn listed(id: &str, share_menu: bool) -> bool {
+    share_menu || id != crate::views::chat::actions::MessageAction::Share.id()
+}
+
+/// `inline` with `id` moved `by` places among the actions listed: one not
+/// listed here (Share… off the Mac) keeps its place for the Mac. None when
+/// it is not listed inline or would move past either end.
+fn moved_action(inline: &[String], id: &str, by: isize, share_menu: bool) -> Option<Vec<String>> {
+    let shown: Vec<usize> = (0..inline.len())
+        .filter(|&i| listed(&inline[i], share_menu))
+        .collect();
+    let at = shown.iter().position(|&i| inline[i] == id)?;
+    let to = usize::try_from(at as isize + by)
+        .ok()
+        .filter(|&to| to < shown.len())?;
+    let mut moved = inline.to_vec();
+    moved.swap(shown[at], shown[to]);
+    Some(moved)
+}
+
 #[cfg(test)]
 mod tests {
+    /// Off the Mac Share… is not listed, and a move goes past it to the next
+    /// action listed, keeping its place for the Mac; on the Mac it moves as
+    /// any other.
+    #[test]
+    fn a_move_steps_over_an_action_not_listed() {
+        let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let inline = ids(&["copy", "share", "regenerate"]);
+        assert!(!listed("share", false) && listed("share", true));
+        assert_eq!(
+            moved_action(&inline, "regenerate", -1, false),
+            Some(ids(&["regenerate", "share", "copy"]))
+        );
+        assert_eq!(
+            moved_action(&inline, "copy", 1, false),
+            Some(ids(&["regenerate", "share", "copy"]))
+        );
+        assert_eq!(moved_action(&inline, "copy", -1, false), None);
+        assert_eq!(moved_action(&inline, "regenerate", 1, false), None);
+        assert_eq!(moved_action(&inline, "share", 1, false), None);
+        assert_eq!(
+            moved_action(&inline, "regenerate", -1, true),
+            Some(ids(&["copy", "regenerate", "share"]))
+        );
+    }
+
     use gpui_kit::TestAppContext;
 
     use super::*;

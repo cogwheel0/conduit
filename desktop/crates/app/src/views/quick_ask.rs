@@ -140,6 +140,7 @@ impl QuickAskView {
             c.new_chat = false;
             // Two answers side by side need the main window's room.
             c.compare_ui = false;
+            c.edit_last = false;
             // A call: its strip lives in the main window.
             c.call_offer = true;
             c
@@ -183,6 +184,16 @@ impl QuickAskView {
             cx.subscribe(&stores.connection, |this, _, event, cx| {
                 this.on_connection(event, cx)
             }),
+            // Another gateway: files it held for the last one are held again.
+            cx.subscribe(
+                &stores.hermes_admin,
+                |this, _, event: &crate::stores::hermes_admin::HermesAdminEvent, cx| {
+                    if let crate::stores::hermes_admin::HermesAdminEvent::Switched { .. } = event {
+                        this.composer_store
+                            .update(cx, |c, cx| c.hermes_connection_changed(cx));
+                    }
+                },
+            ),
             cx.subscribe(&stores.router, |this, _, event: &RouterEvent, cx| {
                 let RouterEvent::Remapped { from, to } = event;
                 if let Some(chat) = &this.chat {
@@ -207,6 +218,8 @@ impl QuickAskView {
                     | ChatComposerEvent::Queue { .. }
                     | ChatComposerEvent::Steer { .. }
                     | ChatComposerEvent::SaveAsNote(_)
+                    | ChatComposerEvent::MessagePair(_)
+                    | ChatComposerEvent::EditLastMessage
                     | ChatComposerEvent::CompareModels => {}
                     // A call goes on in the main window, in a new chat.
                     ChatComposerEvent::StartCall => {
@@ -224,6 +237,10 @@ impl QuickAskView {
                 this.notice = Some(match event {
                     ComposerEvent::AttachmentFailed { name } => {
                         l10n.desktop_attachment_failed(name)
+                    }
+                    ComposerEvent::HermesFilesRefused => l10n.desktop_hermes_files_unavailable(),
+                    ComposerEvent::HermesFilesOnlyInHermesChats => {
+                        l10n.desktop_hermes_files_only_in_hermes_chats()
                     }
                     ComposerEvent::ModelNotSelected(_) => l10n.desktop_model_not_selected(),
                     ComposerEvent::ControlNotSaved(_) => l10n.desktop_model_control_not_saved(),
@@ -567,6 +584,11 @@ impl QuickAskView {
                             conduit_components::announce::Priority::High,
                             cx,
                         );
+                    }
+                    ChatStoreEvent::Queued { state } => {
+                        let (text, priority) =
+                            crate::views::chat::rows::queued_announcement(*state, cx.l10n());
+                        conduit_components::announce::announce(text, priority, cx);
                     }
                     _ => {}
                 },

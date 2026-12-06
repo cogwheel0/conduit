@@ -1,0 +1,1708 @@
+//! The Admin Panel: its own window, offered to an admin of the Open WebUI
+//! account in use (`Capabilities.admin_panel`). A sidebar (Users, for now)
+//! with the account and its server at its foot; the Users pane is a table
+//! of the server's people, a page at a time, with the selected person in
+//! an inspector beside it.
+//!
+//! The window belongs to the account it was opened for: every call names
+//! it, and the window closes when another account takes over or the
+//! session ends. What it holds apart from drawing is in [`state`].
+
+pub mod state;
+
+use std::rc::Rc;
+
+use chrono::Local;
+use conduit_components::ActiveConduitTheme as _;
+use conduit_components::theme::ConduitTheme;
+use conduit_components::views::focus::control_focus_handle;
+use conduit_components::views::kit::{Button, bare_input, field_frame};
+use conduit_components::views::table::{
+    self, Column, Pager, RowContent, last_page, page_range, row_step,
+};
+use conduit_components::window::{TOOLBAR_HEIGHT, TRAFFIC_LIGHTS_WIDTH, drag_region};
+use conduit_daemon::RpcError;
+use conduit_protocol::{
+    AdminAddResult, AdminChangeResult, AdminReadFailure, AdminRole, AdminUserDetail, AdminUserPage,
+    AdminUserRef, AdminUserRow, methods,
+};
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::prelude::*;
+use gpui_kit::{
+    AnyElement, App, Context, ElementId, Entity, FocusHandle, FontWeight, KeyDownEvent, Role,
+    SharedString, Subscription, Task, Window, div, px,
+};
+
+use self::state::{Action, AskedChange, Listing, Notice, UsersState};
+use crate::actions::SettingsChoice;
+use crate::l10n::{ActiveL10n as _, L10n};
+use crate::shell::sheet::SheetSpec;
+use crate::stores::Stores;
+use crate::stores::session::Route;
+use crate::views::dates;
+use crate::views::forms;
+use crate::views::settings::controls::{Choice, popup};
+
+/// The window's size when it opens.
+pub const ADMIN_SIZE: (f32, f32) = (1200., 760.);
+/// The smallest it gets: the sidebar, a table whose five columns read, and
+/// the inspector side by side.
+pub const ADMIN_MIN_SIZE: (f32, f32) = (960., 480.);
+const SIDEBAR: f32 = 200.;
+const INSPECTOR: f32 = 280.;
+/// The table's columns' shares of its width.
+const GROWS: [f32; 5] = [2.6, 1.2, 3.4, 1.6, 2.0];
+/// Seconds since a person was last seen within which they count as active
+/// now (the web's rule).
+const ACTIVE_NOW_SECS: i64 = 180;
+
+pub struct AdminWindow {
+    stores: Stores,
+    users: UsersState,
+    search: Entity<InputState>,
+    edit_name: Entity<InputState>,
+    edit_email: Entity<InputState>,
+    /// A password typed for someone: emptied when sent, on Cancel and when
+    /// another person is selected; it goes with the window.
+    password: Entity<InputState>,
+    add_name: Entity<InputState>,
+    add_email: Entity<InputState>,
+    add_password: Entity<InputState>,
+    /// The Make Admin question for Add User, while it is up: it closes
+    /// (answering no) if the form goes away under it.
+    add_sheet: Option<crate::shell::sheet::SheetCloser>,
+    focus: FocusHandle,
+    table_focus: FocusHandle,
+    /// The capability as last seen.
+    offered: bool,
+    _subscriptions: Vec<Subscription>,
+    _list: Option<Task<()>>,
+    _detail: Option<Task<()>>,
+    _change: Option<Task<()>>,
+    /// The rows' scroll, so a row the keys select is brought into view.
+    rows_scroll: gpui_kit::ScrollHandle,
+}
+
+impl AdminWindow {
+    /// The window for `account_id`, the Open WebUI account in use.
+    pub fn new(
+        stores: Stores,
+        account_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let search =
+            cx.new(|cx| InputState::new(window, cx).placeholder(cx.l10n().desktop_search()));
+        let mut subscriptions = vec![cx.subscribe(&search, |this, input, e: &InputEvent, cx| {
+            if let InputEvent::Change = e {
+                let query = input.read(cx).value().to_string();
+                if this.users.set_query(query) {
+                    this.read_list(cx);
+                }
+            }
+        })];
+        // Another account, or none: the window goes (Settings starts its
+        // panes over instead; these are another server's people).
+        subscriptions.push(cx.observe_in(
+            &stores.accounts,
+            window,
+            |this: &mut Self, accounts, window, cx| {
+                if left_account(&this.users.account_id, accounts.read(cx)) {
+                    close(window, cx);
+                }
+            },
+        ));
+        subscriptions.push(cx.observe_in(
+            &stores.session,
+            window,
+            |this: &mut Self, session, window, cx| {
+                let s = session.read(cx);
+                // Signed out, or Hermes now in charge of the chats.
+                if (s.route(cx) != Route::Main && s.route(cx) != Route::Unknown)
+                    || s.hermes_only(cx)
+                {
+                    close(window, cx);
+                    return;
+                }
+                // The role changed by the capability: the daemon's answer to a
+                // fresh read decides (a capability read during a reconnect
+                // says nothing about the role).
+                let offered = s.capabilities().admin_panel;
+                if offered != this.offered {
+                    this.offered = offered;
+                    let request = this.users.admin_back();
+                    this.read_list(cx);
+                    this.read_detail(request, cx);
+                }
+            },
+        ));
+        let l = cx.l10n().clone();
+        let edit_name = forms::input(l.desktop_admin_column_name(), false, window, cx);
+        let edit_email = forms::input(l.desktop_admin_column_email(), false, window, cx);
+        let password = forms::input(l.new_password(), true, window, cx);
+        let add_name = forms::input(l.desktop_admin_column_name(), false, window, cx);
+        let add_email = forms::input(l.desktop_admin_column_email(), false, window, cx);
+        let add_password = forms::input(l.password(), true, window, cx);
+        // Return in a form's field is that form's default button.
+        for (input, form) in [
+            (&edit_name, Form::Edit),
+            (&edit_email, Form::Edit),
+            (&password, Form::Password),
+            (&add_name, Form::Add),
+            (&add_email, Form::Add),
+            (&add_password, Form::Add),
+        ] {
+            subscriptions.push(cx.subscribe_in(
+                input,
+                window,
+                move |this: &mut Self, _, e: &InputEvent, window, cx| {
+                    // Any edit of Add User's form makes a question asked about
+                    // it no longer good.
+                    if let (InputEvent::Change, Form::Add) = (e, form) {
+                        this.users.add_changed();
+                    }
+                    if let InputEvent::PressEnter { .. } = e {
+                        match form {
+                            Form::Edit => this.save_edit(cx),
+                            Form::Password => this.ask_then(Action::Password, window, cx),
+                            Form::Add => this.create(window, cx),
+                        }
+                    }
+                },
+            ));
+        }
+        let offered = stores.session.read(cx).capabilities().admin_panel;
+        let focus = cx.focus_handle();
+        let table_focus = cx.focus_handle().tab_stop(true);
+        window.focus(&table_focus, cx);
+        let mut this = Self {
+            stores,
+            users: UsersState::new(account_id),
+            search,
+            edit_name,
+            edit_email,
+            password,
+            add_name,
+            add_email,
+            add_password,
+            add_sheet: None,
+            focus,
+            table_focus,
+            offered,
+            _subscriptions: subscriptions,
+            _list: None,
+            _detail: None,
+            _change: None,
+            rows_scroll: gpui_kit::ScrollHandle::new(),
+        };
+        this.read_list(cx);
+        this
+    }
+
+    fn rpc(&self, cx: &App) -> crate::stores::rpc::Rpc {
+        self.stores.connection.read(cx).rpc()
+    }
+
+    /// Asks for the page as the search, sort and page stand. An answer to an
+    /// older question is dropped ([`UsersState::adopt_page`]).
+    fn read_list(&mut self, cx: &mut Context<Self>) {
+        if self.users.not_admin {
+            return;
+        }
+        let (generation, query) = self.users.list_request();
+        let call = self.rpc(cx).call::<methods::AdminUsersList>(&query);
+        let call = cx.background_spawn(call);
+        self._list = Some(cx.spawn(async move |this, cx| {
+            let result = call.await;
+            let _ = this.update(cx, |this, cx| {
+                let page = match result {
+                    Ok(page) => page,
+                    Err(e) => {
+                        log::warn!("admin.users.list: {}", e.code.as_str());
+                        // Another account, or the session ended: the window
+                        // closes through the account or session path; the
+                        // server was reached, so it is not told unreachable.
+                        if session_ended(&e) {
+                            return;
+                        }
+                        failed_page(&this.users.account_id)
+                    }
+                };
+                if this.users.adopt_page(generation, page) {
+                    cx.notify();
+                }
+            });
+        }));
+        cx.notify();
+    }
+
+    /// Reads the selected person (on selection, after a change, Try Again).
+    fn read_detail(&mut self, request: Option<(u64, AdminUserRef)>, cx: &mut Context<Self>) {
+        if let Some(task) = self.detail_task(request, cx) {
+            self._detail = Some(task);
+        }
+    }
+
+    fn detail_task(
+        &mut self,
+        request: Option<(u64, AdminUserRef)>,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<()>> {
+        let (generation, r) = request?;
+        if self.users.not_admin {
+            self.users.read_ended(generation);
+            return None;
+        }
+        let call = self.rpc(cx).call::<methods::AdminUsersGet>(&r);
+        let call = cx.background_spawn(call);
+        cx.notify();
+        Some(cx.spawn(async move |this, cx| {
+            let result = call.await;
+            let _ = this.update(cx, |this, cx| {
+                let detail = match result {
+                    Ok(detail) => detail,
+                    Err(e) => {
+                        log::warn!("admin.users.get: {}", e.code.as_str());
+                        if session_ended(&e) {
+                            this.users.read_ended(generation);
+                            return;
+                        }
+                        failed_detail(&r)
+                    }
+                };
+                if this.users.adopt_detail(generation, detail) {
+                    if this.users.take_gone() {
+                        this.read_list(cx);
+                    }
+                    cx.notify();
+                }
+            });
+        }))
+    }
+
+    fn select_index(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let request = self.users.select_index(index);
+        self.read_detail(request, cx);
+        self.tidy_forms(window, cx);
+        cx.notify();
+    }
+
+    /// Empties the fields of a draft that ended: a password typed for one
+    /// person is never left for the next, nor Add User's.
+    fn tidy_forms(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.users.password_for.is_none() {
+            clear(&self.password, window, cx);
+        }
+        if self.users.editing.is_none() {
+            for input in [&self.edit_name, &self.edit_email] {
+                clear(input, window, cx);
+            }
+        }
+        if self.users.adding.is_none() {
+            for input in [&self.add_name, &self.add_email, &self.add_password] {
+                clear(input, window, cx);
+            }
+        }
+    }
+
+    /// A person change's one completion path: its answer or its error
+    /// ends the hold ([`UsersState::adopt_change`], [`UsersState::change_failed`]),
+    /// and the page is asked for again. Never retried.
+    fn finish_change(
+        &mut self,
+        call: impl Future<Output = Result<AdminChangeResult, RpcError>> + Send + 'static,
+        method: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        let call = cx.background_spawn(call);
+        self._change = Some(cx.spawn(async move |this, cx| {
+            let result = call.await;
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Ok(result) => {
+                        if this.users.adopt_change(result) {
+                            this.users.take_gone();
+                        }
+                    }
+                    Err(e) => {
+                        log::warn!("{method}: {}", e.code.as_str());
+                        let request = this.users.change_failed();
+                        this.read_detail(request, cx);
+                    }
+                }
+                if this.users.take_refresh() {
+                    this.read_list(cx);
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    /// Approve, for the person the inspector shows now.
+    fn approve(&mut self, cx: &mut Context<Self>) {
+        let Some(change) = self.users.approve_request() else {
+            return;
+        };
+        let call = self.rpc(cx).call::<methods::AdminUsersSetRole>(&change);
+        self.finish_change(call, "admin.users.setRole", cx);
+    }
+
+    /// A role picked in the inspector: Admin is asked first.
+    fn pick_role(&mut self, role: AdminRole, window: &mut Window, cx: &mut Context<Self>) {
+        if Action::Role(role).asks_first() {
+            self.ask_then(Action::Role(role), window, cx);
+            return;
+        }
+        if let Some(change) = self.users.role_request(role) {
+            let call = self.rpc(cx).call::<methods::AdminUsersSetRole>(&change);
+            self.finish_change(call, "admin.users.setRole", cx);
+        }
+    }
+
+    /// Asks before `action` on the person shown, for this window's account
+    /// (the sheet closes, answering no, if another takes over). The Yes
+    /// sends only what [`UsersState::asked_request`] still allows.
+    fn ask_then(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(asked) = self.users.ask(action) else {
+            return;
+        };
+        let l = cx.l10n().clone();
+        let server = self.server(cx);
+        let name = asked.name.clone();
+        let spec = match action {
+            Action::Role(_) => SheetSpec::new(
+                l.desktop_admin_make_admin_title(&name),
+                l.desktop_admin_make_admin_message(&server),
+                l.desktop_admin_make_admin(),
+                l.cancel(),
+            ),
+            Action::Password => SheetSpec::new(
+                l.desktop_admin_set_password_title(&name),
+                l.desktop_admin_set_password_message(),
+                l.desktop_admin_set_password(),
+                l.cancel(),
+            )
+            .destructive(),
+            Action::SignOut => SheetSpec::new(
+                l.desktop_admin_sign_out_title(&name),
+                l.desktop_admin_sign_out_message(),
+                l.sign_out(),
+                l.cancel(),
+            )
+            .destructive(),
+            _ => SheetSpec::new(
+                l.desktop_admin_delete_title(&name),
+                l.desktop_admin_delete_message(&server),
+                l.delete(),
+                l.cancel(),
+            )
+            .destructive(),
+        }
+        .cancel_default();
+        let ask = crate::views::sheet::ask_for_account(&self.stores, window, spec, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            if !ask.await {
+                return;
+            }
+            let _ = this.update_in(cx, |this, window, cx| this.send_asked(&asked, window, cx));
+        })
+        .detach();
+    }
+
+    fn send_asked(&mut self, asked: &state::Asked, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = if asked.action == Action::Password {
+            forms::raw(&self.password, cx)
+        } else {
+            String::new()
+        };
+        let Some(change) = self.users.asked_request(asked, typed) else {
+            return;
+        };
+        let rpc = self.rpc(cx);
+        match change {
+            AskedChange::Role(c) => {
+                let call = rpc.call::<methods::AdminUsersSetRole>(&c);
+                self.finish_change(call, "admin.users.setRole", cx);
+            }
+            AskedChange::Password(p) => {
+                clear(&self.password, window, cx);
+                let call = rpc.call::<methods::AdminUsersSetPassword>(&p);
+                self.finish_change(call, "admin.users.setPassword", cx);
+            }
+            AskedChange::SignOut(r) => {
+                let call = rpc.call::<methods::AdminUsersRevokeSessions>(&r);
+                self.finish_change(call, "admin.users.revokeSessions", cx);
+            }
+            AskedChange::Delete(r) => {
+                let call = rpc.call::<methods::AdminUsersDelete>(&r);
+                self.finish_change(call, "admin.users.delete", cx);
+            }
+        }
+    }
+
+    fn begin_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((name, email)) = self.users.begin_edit() else {
+            return;
+        };
+        set(&self.edit_name, &name, window, cx);
+        set(&self.edit_email, &email, window, cx);
+        let focus = gpui_kit::Focusable::focus_handle(self.edit_name.read(cx), cx);
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    fn save_edit(&mut self, cx: &mut Context<Self>) {
+        let (name, email) = (
+            forms::raw(&self.edit_name, cx),
+            forms::raw(&self.edit_email, cx),
+        );
+        if let Some(edit) = self.users.edit_request(&name, &email) {
+            let call = self.rpc(cx).call::<methods::AdminUsersUpdate>(&edit);
+            self.finish_change(call, "admin.users.update", cx);
+        }
+    }
+
+    fn begin_password(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.users.begin_password() {
+            clear(&self.password, window, cx);
+            let focus = gpui_kit::Focusable::focus_handle(self.password.read(cx), cx);
+            window.focus(&focus, cx);
+        }
+        cx.notify();
+    }
+
+    fn begin_add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.users.begin_add() {
+            return;
+        }
+        for input in [&self.add_name, &self.add_email, &self.add_password] {
+            clear(input, window, cx);
+        }
+        self.tidy_forms(window, cx);
+        let focus = gpui_kit::Focusable::focus_handle(self.add_name.read(cx), cx);
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// Create in Add User. An admin is asked first (Make Admin, naming the
+    /// person typed); the Yes sends only the form it was asked about.
+    fn create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (name, email, password) = (
+            forms::text(&self.add_name, cx),
+            forms::text(&self.add_email, cx),
+            forms::raw(&self.add_password, cx),
+        );
+        if let Some(asked) = self.users.add_ask(&name, &email, &password) {
+            let l = cx.l10n().clone();
+            let server = self.server(cx);
+            let spec = SheetSpec::new(
+                l.desktop_admin_make_admin_title(&asked.name),
+                l.desktop_admin_make_admin_message(&server),
+                l.desktop_admin_make_admin(),
+                l.cancel(),
+            )
+            .cancel_default();
+            let (ask, closer) =
+                crate::views::sheet::ask_for_account_closable(&self.stores, window, spec, cx);
+            self.add_sheet = Some(closer);
+            cx.spawn_in(window, async move |this, cx| {
+                let yes = ask.await;
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.add_sheet = None;
+                    if !yes {
+                        return;
+                    }
+                    // Read as they stand: the version check refuses a form
+                    // changed since it was asked about.
+                    let (name, email, password) = (
+                        forms::text(&this.add_name, cx),
+                        forms::text(&this.add_email, cx),
+                        forms::raw(&this.add_password, cx),
+                    );
+                    if let Some(person) = this
+                        .users
+                        .add_asked_request(&asked, &name, &email, &password)
+                    {
+                        this.send_add(person, window, cx);
+                    }
+                });
+            })
+            .detach();
+            return;
+        }
+        if let Some(person) = self.users.add_request(&name, &email, &password) {
+            self.send_add(person, window, cx);
+        }
+    }
+
+    /// Add User's one completion path, as a person change's.
+    fn send_add(
+        &mut self,
+        person: conduit_protocol::AdminUserNew,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        clear(&self.add_password, window, cx);
+        let call = cx.background_spawn(self.rpc(cx).call::<methods::AdminUsersAdd>(&person));
+        self._change = Some(cx.spawn_in(window, async move |this, cx| {
+            let result: Result<AdminAddResult, RpcError> = call.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                match result {
+                    Ok(result) => {
+                        let request = this.users.adopt_add(result);
+                        this.read_detail(request, cx);
+                    }
+                    Err(e) => {
+                        log::warn!("admin.users.add: {}", e.code.as_str());
+                        this.users.add_failed();
+                    }
+                }
+                if this.users.take_refresh() {
+                    this.read_list(cx);
+                }
+                this.tidy_forms(window, cx);
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    /// A pick in one of the panel's pop-up buttons.
+    fn choose(&mut self, choice: &SettingsChoice, window: &mut Window, cx: &mut Context<Self>) {
+        let role = match choice.value.as_str() {
+            "admin" => AdminRole::Admin,
+            "user" => AdminRole::User,
+            "pending" => AdminRole::Pending,
+            _ => return,
+        };
+        match choice.menu.as_str() {
+            "admin-role" => self.pick_role(role, window, cx),
+            "admin-add-role" => self.users.set_add_role(role),
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    fn sort_by(&mut self, column: usize, cx: &mut Context<Self>) {
+        self.users
+            .set_sort(table::next_sort(self.users.sort, column));
+        self.read_list(cx);
+    }
+
+    fn turn_page(&mut self, by: isize, cx: &mut Context<Self>) {
+        let next = self.users.page.saturating_add_signed(by);
+        if next != self.users.page && next >= 1 {
+            self.users.set_page(next);
+            self.read_list(cx);
+        }
+    }
+
+    fn key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if ev.keystroke.modifiers.modified() {
+            return false;
+        }
+        let key = ev.keystroke.key.as_str();
+        if key == "enter" {
+            // Return takes the keyboard to the inspector's action.
+            if self.users.shows(Action::Approve) {
+                let h = control_focus_handle(&ElementId::Name("admin-approve".into()), window, cx);
+                window.focus(&h, cx);
+                return true;
+            }
+            return false;
+        }
+        let len = self.users.rows().len();
+        match row_step(key, self.users.selected_index(), len) {
+            Some(i) => {
+                self.select_index(i, window, cx);
+                self.rows_scroll.scroll_to_item(i);
+                true
+            }
+            None => matches!(key, "up" | "down" | "home" | "end"),
+        }
+    }
+
+    fn server(&self, cx: &App) -> String {
+        crate::views::sidebar::footer_account(&self.stores, cx)
+            .server
+            .to_string()
+    }
+}
+
+/// Whether the account in charge is no longer the one the window was
+/// opened for.
+/// A list not loaded yet (start-up, or reset for a new daemon session on a
+/// reconnect) says nothing; a loaded list says who is in charge: another
+/// Open WebUI account, a LibreChat account (`librechat:…`), or none
+/// (Direct only, the account removed).
+fn left_account(window_account: &str, accounts: &crate::stores::accounts::AccountsStore) -> bool {
+    match accounts.known_scope() {
+        None => false,
+        Some(scope) => scope.as_deref() != Some(window_account),
+    }
+}
+
+/// The call was refused for the session (another account in use, or the
+/// session ended): not a failure to reach the server.
+fn session_ended(e: &conduit_daemon::RpcError) -> bool {
+    e.code.as_str() == "auth.sessionExpired"
+}
+
+/// Closes the window this view is in, and lets the app forget it.
+fn close(window: &mut Window, cx: &mut App) {
+    if cx.has_global::<crate::AppState>() {
+        cx.global_mut::<crate::AppState>().admin_window = None;
+    }
+    window.remove_window();
+}
+
+fn failed_page(account_id: &str) -> AdminUserPage {
+    AdminUserPage {
+        account_id: account_id.into(),
+        query: String::new(),
+        sort: conduit_protocol::AdminUserSort::Created,
+        descending: false,
+        page: 1,
+        page_size: 30,
+        total: 0,
+        items: vec![],
+        failure: Some(AdminReadFailure::Unreachable),
+    }
+}
+
+fn failed_detail(r: &AdminUserRef) -> AdminUserDetail {
+    AdminUserDetail {
+        account_id: r.account_id.clone(),
+        user_id: r.user_id.clone(),
+        user: None,
+        groups: vec![],
+        is_active: false,
+        is_self: false,
+        failure: Some(AdminReadFailure::Unreachable),
+    }
+}
+
+/// A role as the panel writes it: the three it knows in the app's words,
+/// any other as the server stores it.
+pub fn role_label(role: &str, l: &L10n) -> String {
+    match role {
+        "admin" => l.desktop_admin_role_admin(),
+        "user" => l.desktop_admin_role_user(),
+        "pending" => l.desktop_admin_role_pending(),
+        other => other.to_string(),
+    }
+}
+
+/// When a person was last seen, as the Last Active column writes it.
+fn last_active(ms: i64, l: &L10n) -> String {
+    let now = Local::now();
+    if ms > 0 && (now.timestamp_millis() - ms) / 1000 < ACTIVE_NOW_SECS {
+        return l.desktop_admin_active_now();
+    }
+    if ms <= 0 {
+        return String::new();
+    }
+    dates::stamp(ms, &now, l).0
+}
+
+fn created(ms: i64, l: &L10n) -> String {
+    if ms <= 0 {
+        return String::new();
+    }
+    dates::format(ms, dates::Form::DayMonthYear, l.locale())
+}
+
+impl gpui_kit::Focusable for AdminWindow {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for AdminWindow {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let l = cx.l10n().clone();
+        let t = cx.conduit().clone();
+        let r = t.roles;
+        if window.focused(cx).is_none() {
+            window.focus(&self.table_focus, cx);
+        }
+        // A draft lives only while its form is drawn: ended here, before
+        // drawing, whatever took the form away; then its fields are emptied.
+        self.users.settle_drafts();
+        if self.users.adding.is_none()
+            && let Some(sheet) = self.add_sheet.take()
+        {
+            // The form went away under its question: it answers no.
+            sheet.close(cx);
+        }
+        self.tidy_forms(window, cx);
+        let server = self.server(cx);
+        let content = if self.users.not_admin {
+            message_pane(l.desktop_admin_not_admin(&server), None, &t).into_any_element()
+        } else {
+            // The space under the toolbar, and no more: the table scrolls
+            // inside it and the pager stays in view.
+            div()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .flex()
+                .child(self.users_pane(&server, window, cx))
+                .child(self.inspector(&server, window, cx))
+                .into_any_element()
+        };
+        div()
+            .id("admin-root")
+            .role(Role::Group)
+            .aria_label(SharedString::from(l.desktop_admin_panel()))
+            .key_context("ConduitAdmin")
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|this, choice: &SettingsChoice, window, cx| {
+                this.choose(choice, window, cx);
+            }))
+            .size_full()
+            .flex()
+            .font_family(conduit_components::theme::ui_font())
+            .text_color(r.text)
+            .bg(conduit_components::views::kit::grouped_tones(&t).0)
+            .child(self.sidebar(&t, &l, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .border_l_1()
+                    .border_color(r.divider)
+                    .child(
+                        drag_region("admin-toolbar")
+                            .h(px(TOOLBAR_HEIGHT))
+                            .flex_none()
+                            .px(px(16.))
+                            .flex()
+                            .items_center()
+                            .child(conduit_components::views::kit::heading(
+                                "admin-title",
+                                l.desktop_admin_users(),
+                                1,
+                                t.metrics.body + 2.,
+                                FontWeight::SEMIBOLD,
+                                r.text,
+                            )),
+                    )
+                    .child(content),
+            )
+    }
+}
+
+impl AdminWindow {
+    fn sidebar(&self, t: &ConduitTheme, l: &L10n, cx: &App) -> impl IntoElement {
+        let r = t.roles;
+        let m = t.metrics;
+        let account = crate::views::sidebar::footer_account(&self.stores, cx);
+        div()
+            .id("admin-sidebar")
+            .role(Role::Navigation)
+            .aria_label(SharedString::from(l.desktop_admin_panel()))
+            .w(px(SIDEBAR))
+            .h_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .bg(r.sidebar)
+            .child(
+                drag_region("admin-sidebar-titlebar")
+                    .h(px(TOOLBAR_HEIGHT))
+                    .flex_none()
+                    .pl(px(TRAFFIC_LIGHTS_WIDTH)),
+            )
+            .child(
+                div()
+                    .id("admin-sections")
+                    .role(Role::TabList)
+                    .aria_label(SharedString::from(l.desktop_admin_panel()))
+                    .px(px(10.))
+                    .flex_1()
+                    .child(
+                        div()
+                            .id("admin-section-users")
+                            .role(Role::Tab)
+                            .aria_label(SharedString::from(l.desktop_admin_users()))
+                            .aria_selected(true)
+                            .aria_position_in_set(1)
+                            .aria_size_of_set(1)
+                            .h(px(m.row_height + 2.))
+                            .px(px(8.))
+                            .flex()
+                            .items_center()
+                            .gap(px(9.))
+                            .rounded(t.row_radius())
+                            .bg(conduit_components::views::focus::selection_fill(t, false))
+                            .child(conduit_components::assets::icon(
+                                conduit_components::assets::IconName::Users,
+                                15.,
+                                r.selected_icon,
+                            ))
+                            .child(
+                                div()
+                                    .text_size(px(m.control))
+                                    .text_color(r.sidebar_text)
+                                    .child(l.desktop_admin_users()),
+                            ),
+                    ),
+            )
+            // Whose server this is, always in view.
+            .child(
+                div()
+                    .id("admin-account")
+                    .role(Role::Group)
+                    .aria_label(account.name.clone())
+                    .aria_description(account.server.clone())
+                    .m(px(10.))
+                    .p(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(conduit_components::views::sidebar::monogram(
+                        &account.initials(),
+                        32.,
+                        t,
+                    ))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(m.control))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(r.sidebar_text)
+                                    .child(account.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(m.small))
+                                    .text_color(r.sidebar_text_subtle)
+                                    .child(account.server.clone()),
+                            ),
+                    ),
+            )
+    }
+
+    fn users_pane(
+        &mut self,
+        server: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let l = cx.l10n().clone();
+        let t = cx.conduit().clone();
+        let m = t.metrics;
+        let columns: Vec<Column> = [
+            l.desktop_admin_column_name(),
+            l.desktop_admin_column_role(),
+            l.desktop_admin_column_email(),
+            l.desktop_admin_column_last_active(),
+            l.desktop_admin_column_created(),
+        ]
+        .into_iter()
+        .zip(GROWS)
+        .map(|(title, grow)| Column {
+            title: title.into(),
+            grow,
+        })
+        .collect();
+        let view = cx.entity().downgrade();
+        let header = table::header(
+            "admin-users-header",
+            &columns,
+            self.users.sort,
+            (
+                l.desktop_admin_sorted_ascending().into(),
+                l.desktop_admin_sorted_descending().into(),
+            ),
+            Rc::new(move |i, _, cx| {
+                let _ = view.update(cx, |v, cx| v.sort_by(i, cx));
+            }),
+            window,
+            cx,
+        );
+        let key = self.table_focus.is_focused(window);
+        let selected = self.users.selected_index();
+        let rows = self.users.rows();
+        let count = rows.len();
+        let view = cx.entity().downgrade();
+        let select: table::IndexHandler = Rc::new(move |i, window, cx| {
+            let _ = view.update(cx, |v, cx| {
+                window.focus(&v.table_focus, cx);
+                v.select_index(i, window, cx);
+            });
+        });
+        let body: Vec<AnyElement> = rows
+            .iter()
+            .enumerate()
+            .map(|(i, u)| {
+                let content = row_content(u, &l);
+                table::selects_on_press(
+                    table::row(
+                        ElementId::Name(format!("admin-user-{}", u.id).into()),
+                        content,
+                        i,
+                        count,
+                        selected == Some(i),
+                        key,
+                        &t,
+                    ),
+                    i,
+                    select.clone(),
+                )
+            })
+            .collect();
+        let query = self.users.query.trim().to_string();
+        let empty = match &self.users.listing {
+            Listing::Failed(_) => {
+                let view = cx.entity().downgrade();
+                Some(
+                    message_pane(
+                        l.desktop_admin_unreachable(server),
+                        Some((
+                            l.desktop_try_again(),
+                            Rc::new(move |_, _, cx| {
+                                let _ = view.update(cx, |v, cx| v.read_list(cx));
+                            }),
+                        )),
+                        &t,
+                    )
+                    .into_any_element(),
+                )
+            }
+            Listing::Rows { rows, .. } if rows.is_empty() && !query.is_empty() => Some(
+                message_pane(l.desktop_admin_no_users_match(&query), None, &t).into_any_element(),
+            ),
+            _ => None,
+        };
+        let pager = match &self.users.listing {
+            Listing::Rows {
+                page,
+                page_size,
+                total,
+                ..
+            } => {
+                let (start, end) = page_range(*page, *page_size, *total);
+                let last = last_page(*page_size, *total);
+                let (back, next) = (cx.entity().downgrade(), cx.entity().downgrade());
+                Some(
+                    Pager {
+                        range: l
+                            .desktop_admin_users_range(start as i64, end as i64, *total as i64)
+                            .into(),
+                        previous: l.desktop_admin_previous_page().into(),
+                        next: l.desktop_admin_next_page().into(),
+                        has_previous: *page > 1,
+                        has_next: *page < last,
+                        on_previous: Rc::new(move |_, _, cx| {
+                            let _ = back.update(cx, |v, cx| v.turn_page(-1, cx));
+                        }),
+                        on_next: Rc::new(move |_, _, cx| {
+                            let _ = next.update(cx, |v, cx| v.turn_page(1, cx));
+                        }),
+                    }
+                    .render(cx),
+                )
+            }
+            _ => None,
+        };
+        div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .flex_col()
+            .px(px(12.))
+            .pb(px(8.))
+            .gap(px(8.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(div().flex_1().min_w_0().child(
+                        crate::views::chat::composer_panels::search_field(
+                            &self.search,
+                            l.desktop_search(),
+                            &t,
+                        ),
+                    ))
+                    .child({
+                        let view = cx.entity().downgrade();
+                        Button::new("admin-add-user", l.desktop_admin_add_user_ellipsis())
+                            .disabled(!self.users.can_change(Action::Add))
+                            .on_click(Rc::new(move |_, window, cx| {
+                                let _ = view.update(cx, |v, cx| v.begin_add(window, cx));
+                            }))
+                    }),
+            )
+            .child(
+                table::own_keys(
+                    div()
+                        .id("admin-users-table")
+                        .role(Role::Table)
+                        .aria_label(SharedString::from(l.desktop_admin_users()))
+                        .aria_row_count(count)
+                        .aria_column_count(columns.len()),
+                    &self.table_focus,
+                    {
+                        let view = cx.entity().downgrade();
+                        move |ev, window, cx| {
+                            view.update(cx, |this, cx| this.key(ev, window, cx))
+                                .unwrap_or(false)
+                        }
+                    },
+                )
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .rounded(px(10.))
+                .bg(r_content(&t))
+                .child(header)
+                .child(
+                    div()
+                        .id("admin-users-rows")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .track_scroll(&self.rows_scroll)
+                        .p(px(4.))
+                        .flex()
+                        .flex_col()
+                        .children(empty)
+                        .children(body),
+                )
+                .children(pager),
+            )
+            .min_h(px(m.row_height * 4.))
+            .into_any_element()
+    }
+
+    fn inspector(
+        &mut self,
+        server: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let l = cx.l10n().clone();
+        let t = cx.conduit().clone();
+        let r = t.roles;
+        let m = t.metrics;
+        let frame = div()
+            .id("admin-inspector")
+            .role(Role::Group)
+            .w(px(INSPECTOR))
+            .h_full()
+            .flex_none()
+            // Many groups, or a short window, never hide the actions: the
+            // details scroll, with a change's notice right under them.
+            .min_h_0()
+            .overflow_y_scroll()
+            .px(px(16.))
+            .py(px(4.))
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .border_l_1()
+            .border_color(r.divider);
+        if let Some(draft) = self.users.adding.clone() {
+            return self.add_form(frame, draft, window, cx);
+        }
+        let Some(shown) = self.users.shown.clone() else {
+            let deleted = self.users.deleted.clone();
+            return frame
+                .when_some(deleted, |d, name| {
+                    d.child(note("admin-deleted", l.desktop_admin_deleted(&name), &t))
+                })
+                .into_any_element();
+        };
+        let notice = shown.notice.map(|n| notice_text(n, &l));
+        let retry = {
+            let view = cx.entity().downgrade();
+            Rc::new(
+                move |_: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut App| {
+                    let _ = view.update(cx, |v, cx| {
+                        let request = v.users.detail_request();
+                        v.read_detail(request, cx);
+                    });
+                },
+            )
+        };
+        let Some(detail) = shown.detail.as_ref() else {
+            // Not read yet; after a change with no answer, it says so.
+            return frame
+                .when_some(notice, |d, n| d.child(note("admin-notice", n, &t)))
+                .into_any_element();
+        };
+        let Some(user) = detail.user.as_ref() else {
+            // Not read: say so, with the change's notice above it.
+            return frame
+                .when_some(notice, |d, n| d.child(note("admin-notice", n, &t)))
+                .child(message_pane(
+                    l.desktop_admin_unreachable(server),
+                    Some((l.desktop_try_again(), retry)),
+                    &t,
+                ))
+                .into_any_element();
+        };
+        let groups: AnyElement = if detail.groups.is_empty() {
+            note("admin-no-groups", l.desktop_admin_no_groups(), &t).into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(4.))
+                .children(detail.groups.iter().map(|g| {
+                    div()
+                        .px(px(7.))
+                        .py(px(2.))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(r.border)
+                        .text_size(px(m.small))
+                        .child(g.name.clone())
+                }))
+                .into_any_element()
+        };
+        let active = if detail.is_active {
+            l.desktop_admin_active_now()
+        } else {
+            last_active(user.last_active_at, &l)
+        };
+        let busy = self.users.changing.is_some();
+        let editing = self.users.edit_shown();
+        let typing_password = self.users.password_shown();
+        let roles = [AdminRole::Admin, AdminRole::User, AdminRole::Pending];
+        let role_offered = roles
+            .iter()
+            .any(|role| self.users.shows(Action::Role(*role)));
+        let view = cx.entity().downgrade();
+        let button = |id: &'static str,
+                      label: String,
+                      action: Action,
+                      run: fn(&mut Self, &mut Window, &mut Context<Self>)| {
+            let view = view.clone();
+            Button::new(id, label)
+                .disabled(!self.users.can_change(action))
+                .on_click(Rc::new(move |_, window, cx| {
+                    let _ = view.update(cx, |v, cx| run(v, window, cx));
+                }))
+        };
+        let mut body = frame.aria_label(SharedString::from(user.name.clone()));
+        if editing {
+            body = body
+                .child(edit_field(
+                    l.desktop_admin_column_name(),
+                    &self.edit_name,
+                    busy,
+                    window,
+                    cx,
+                ))
+                .child(edit_field(
+                    l.desktop_admin_column_email(),
+                    &self.edit_email,
+                    busy,
+                    window,
+                    cx,
+                ))
+                .child(forms::form_buttons(vec![
+                    {
+                        let view = view.clone();
+                        Button::new("admin-edit-cancel", l.cancel())
+                            .disabled(busy)
+                            .on_click(Rc::new(move |_, _, cx| {
+                                let _ = view.update(cx, |v, cx| {
+                                    v.users.cancel_edit();
+                                    cx.notify();
+                                });
+                            }))
+                            .into_any_element()
+                    },
+                    {
+                        let view = view.clone();
+                        Button::new("admin-edit-save", l.save())
+                            .primary()
+                            .disabled(!self.users.can_change(Action::Edit))
+                            .on_click(Rc::new(move |_, _, cx| {
+                                let _ = view.update(cx, |v, cx| v.save_edit(cx));
+                            }))
+                            .into_any_element()
+                    },
+                ]));
+        } else {
+            body = body
+                .child(conduit_components::views::kit::heading(
+                    "admin-person-name",
+                    user.name.clone(),
+                    2,
+                    m.body + 1.,
+                    FontWeight::SEMIBOLD,
+                    r.text,
+                ))
+                .child(field(
+                    l.desktop_admin_column_email(),
+                    user.email.clone(),
+                    &t,
+                ));
+        }
+        body = if role_offered {
+            let choices = roles
+                .iter()
+                .map(|role| {
+                    Choice::new(
+                        state::role_name(*role),
+                        role_label(state::role_name(*role), &l),
+                    )
+                })
+                .collect();
+            body.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .child(
+                        div()
+                            .text_size(px(m.small))
+                            .text_color(r.text_subtle)
+                            .child(l.desktop_admin_column_role()),
+                    )
+                    .child(popup(
+                        "admin-role",
+                        &l.desktop_admin_column_role(),
+                        choices,
+                        &user.role,
+                        busy,
+                        window,
+                        cx,
+                    )),
+            )
+        } else {
+            body.child(field(
+                l.desktop_admin_column_role(),
+                role_label(&user.role, &l),
+                &t,
+            ))
+        };
+        body = body
+            .child(field(l.desktop_admin_column_last_active(), active, &t))
+            .child(field(
+                l.desktop_admin_column_created(),
+                created(user.created_at, &l),
+                &t,
+            ))
+            .child(groups);
+        if self.users.shows(Action::Approve) {
+            let view = view.clone();
+            body = body.child(
+                Button::new("admin-approve", l.desktop_admin_approve())
+                    .primary()
+                    .disabled(!self.users.can_change(Action::Approve))
+                    .on_click(Rc::new(move |_, _, cx| {
+                        let _ = view.update(cx, |v, cx| v.approve(cx));
+                    })),
+            );
+        }
+        let mut actions: Vec<AnyElement> = Vec::new();
+        if !editing && self.users.shows(Action::Edit) {
+            actions.push(
+                button(
+                    "admin-edit",
+                    l.desktop_edit_ellipsis(),
+                    Action::Edit,
+                    |v, w, cx| v.begin_edit(w, cx),
+                )
+                .into_any_element(),
+            );
+        }
+        if typing_password {
+            actions.push(
+                edit_field(l.new_password(), &self.password, busy, window, cx).into_any_element(),
+            );
+            actions.push(
+                forms::form_buttons(vec![
+                    {
+                        let view = view.clone();
+                        Button::new("admin-password-cancel", l.cancel())
+                            .disabled(busy)
+                            .on_click(Rc::new(move |_, window, cx| {
+                                let _ = view.update(cx, |v, cx| {
+                                    v.users.cancel_password();
+                                    v.tidy_forms(window, cx);
+                                    cx.notify();
+                                });
+                            }))
+                            .into_any_element()
+                    },
+                    button(
+                        "admin-password-set",
+                        l.desktop_admin_set_password(),
+                        Action::Password,
+                        |v, w, cx| v.ask_then(Action::Password, w, cx),
+                    )
+                    .primary()
+                    .disabled(
+                        !self.users.can_change(Action::Password)
+                            || forms::raw(&self.password, cx).trim().is_empty(),
+                    )
+                    .into_any_element(),
+                ])
+                .into_any_element(),
+            );
+        } else if self.users.shows(Action::Password) {
+            actions.push(
+                button(
+                    "admin-password",
+                    l.desktop_admin_set_password_ellipsis(),
+                    Action::Password,
+                    |v, w, cx| v.begin_password(w, cx),
+                )
+                .into_any_element(),
+            );
+        }
+        if self.users.shows(Action::SignOut) {
+            actions.push(
+                button(
+                    "admin-sign-out",
+                    l.desktop_admin_sign_out_everywhere_ellipsis(),
+                    Action::SignOut,
+                    |v, w, cx| v.ask_then(Action::SignOut, w, cx),
+                )
+                .into_any_element(),
+            );
+        }
+        if self.users.shows(Action::Delete) {
+            actions.push(
+                button(
+                    "admin-delete",
+                    l.desktop_admin_delete_user_ellipsis(),
+                    Action::Delete,
+                    |v, w, cx| v.ask_then(Action::Delete, w, cx),
+                )
+                .into_any_element(),
+            );
+        }
+        body.child(
+            div()
+                .flex()
+                .flex_col()
+                .items_start()
+                .gap(px(6.))
+                .children(actions),
+        )
+        .when_some(notice, |d, n| d.child(note("admin-notice", n, &t)))
+        .into_any_element()
+    }
+
+    /// Add User, in the inspector's place.
+    fn add_form(
+        &mut self,
+        frame: gpui_kit::Stateful<gpui_kit::Div>,
+        draft: state::AddDraft,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let l = cx.l10n().clone();
+        let t = cx.conduit().clone();
+        let busy = self.users.changing.is_some();
+        let role = draft.role.unwrap_or(AdminRole::User);
+        let choices = [AdminRole::Admin, AdminRole::User, AdminRole::Pending]
+            .iter()
+            .map(|r| Choice::new(state::role_name(*r), role_label(state::role_name(*r), &l)))
+            .collect();
+        let filled = forms::filled(&[&self.add_name, &self.add_email], cx)
+            && !forms::raw(&self.add_password, cx).trim().is_empty();
+        let view = cx.entity().downgrade();
+        let cancel = view.clone();
+        frame
+            .aria_label(SharedString::from(l.desktop_admin_add_user()))
+            .child(conduit_components::views::kit::heading(
+                "admin-add-title",
+                l.desktop_admin_add_user(),
+                2,
+                t.metrics.body + 1.,
+                FontWeight::SEMIBOLD,
+                t.roles.text,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .child(
+                        div()
+                            .text_size(px(t.metrics.small))
+                            .text_color(t.roles.text_subtle)
+                            .child(l.desktop_admin_column_role()),
+                    )
+                    .child(popup(
+                        "admin-add-role",
+                        &l.desktop_admin_column_role(),
+                        choices,
+                        state::role_name(role),
+                        busy,
+                        window,
+                        cx,
+                    )),
+            )
+            .child(edit_field(
+                l.desktop_admin_column_name(),
+                &self.add_name,
+                busy,
+                window,
+                cx,
+            ))
+            .child(edit_field(
+                l.desktop_admin_column_email(),
+                &self.add_email,
+                busy,
+                window,
+                cx,
+            ))
+            .child(edit_field(
+                l.password(),
+                &self.add_password,
+                busy,
+                window,
+                cx,
+            ))
+            .child(forms::form_buttons(vec![
+                Button::new("admin-add-cancel", l.cancel())
+                    .disabled(busy)
+                    .on_click(Rc::new(move |_, window, cx| {
+                        let _ = cancel.update(cx, |v, cx| {
+                            v.users.cancel_add();
+                            v.tidy_forms(window, cx);
+                            cx.notify();
+                        });
+                    }))
+                    .into_any_element(),
+                Button::new("admin-add-create", l.create())
+                    .primary()
+                    .disabled(busy || !filled)
+                    .on_click(Rc::new(move |_, window, cx| {
+                        let _ = view.update(cx, |v, cx| v.create(window, cx));
+                    }))
+                    .into_any_element(),
+            ]))
+            .when_some(draft.notice, |d, n| {
+                d.child(note("admin-add-notice", notice_text(n, &l), &t))
+            })
+            .into_any_element()
+    }
+}
+
+fn r_content(t: &ConduitTheme) -> gpui_kit::Hsla {
+    conduit_components::views::kit::grouped_tones(t).1
+}
+
+/// Which form a field's Return saves.
+#[derive(Clone, Copy)]
+enum Form {
+    Edit,
+    Password,
+    Add,
+}
+
+fn clear(input: &Entity<InputState>, window: &mut Window, cx: &mut App) {
+    if !input.read(cx).value().is_empty() {
+        set(input, "", window, cx);
+    }
+}
+
+fn set(input: &Entity<InputState>, text: &str, window: &mut Window, cx: &mut App) {
+    let text = text.to_string();
+    input.update(cx, |s, cx| s.set_value(text, window, cx));
+}
+
+/// What a notice says.
+fn notice_text(notice: Notice, l: &L10n) -> String {
+    match notice {
+        Notice::OutcomeUnknown => l.desktop_account_change_outcome_unknown(),
+        Notice::Unverified => l.desktop_account_change_unverified(),
+        Notice::Refused => l.desktop_admin_change_refused(),
+        Notice::EmailTaken => l.desktop_admin_email_taken(),
+        Notice::InvalidEmail => l.desktop_admin_invalid_email(),
+        Notice::Password => l.desktop_admin_password_refused(),
+        Notice::AddUnknown => l.desktop_admin_add_unknown(),
+        Notice::PasswordSet => l.desktop_admin_password_set(),
+        Notice::SignedOut => l.desktop_admin_signed_out(),
+    }
+}
+
+/// A label over a text field, in the inspector; no typing while a change
+/// is out, so what is sent is the form as it stood.
+fn edit_field(
+    label: String,
+    state: &Entity<InputState>,
+    locked: bool,
+    window: &Window,
+    cx: &App,
+) -> impl IntoElement {
+    let t = cx.conduit();
+    let focused = gpui_kit::Focusable::focus_handle(state.read(cx), cx).is_focused(window);
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(3.))
+        .child(
+            div()
+                .text_size(px(t.metrics.small))
+                .text_color(t.roles.text_subtle)
+                .child(label.clone()),
+        )
+        .child(
+            field_frame(focused, t.metrics.control_height, cx)
+                .child(bare_input(state, label, t.metrics.control).disabled(locked)),
+        )
+}
+
+/// A label over its value, in the inspector.
+fn field(label: String, value: String, t: &ConduitTheme) -> impl IntoElement {
+    let r = t.roles;
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(1.))
+        .child(
+            div()
+                .text_size(px(t.metrics.small))
+                .text_color(r.text_subtle)
+                .child(label),
+        )
+        .child(
+            div()
+                .text_size(px(t.metrics.control))
+                .text_color(r.text)
+                .child(value),
+        )
+}
+
+fn note(id: &'static str, text: String, t: &ConduitTheme) -> impl IntoElement {
+    div()
+        .id(id)
+        .role(Role::Status)
+        .aria_label(SharedString::from(text.clone()))
+        .text_size(px(t.metrics.small))
+        .text_color(t.roles.text_subtle)
+        .child(text)
+}
+
+/// A line in place of a list, with Try Again when there is something to
+/// try again.
+fn message_pane(
+    text: String,
+    retry: Option<(String, conduit_components::views::kit::ClickHandler)>,
+    t: &ConduitTheme,
+) -> impl IntoElement {
+    div()
+        .flex_1()
+        .p(px(24.))
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(10.))
+        .child(
+            div()
+                .id("admin-message")
+                .role(Role::Status)
+                .aria_label(SharedString::from(text.clone()))
+                .text_size(px(t.metrics.control))
+                .text_color(t.roles.text_subtle)
+                .child(text),
+        )
+        .when_some(retry, |d, (label, retry)| {
+            d.child(Button::new("admin-try-again", label).on_click(retry))
+        })
+}
+
+/// What a row shows, and reads for VoiceOver.
+fn row_content(u: &AdminUserRow, l: &L10n) -> RowContent {
+    let role = role_label(&u.role, l);
+    let active = last_active(u.last_active_at, l);
+    let created = created(u.created_at, l);
+    let spoken = [u.name.as_str(), &role, &u.email, &active]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ");
+    RowContent {
+        cells: vec![
+            (GROWS[0], u.name.clone().into(), false),
+            (GROWS[1], role.into(), u.role == "pending"),
+            (GROWS[2], u.email.clone().into(), true),
+            (GROWS[3], active.into(), true),
+            (GROWS[4], created.into(), true),
+        ],
+        spoken: spoken.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::stores::accounts::AccountsStore;
+    use crate::stores::accounts::tests::{account, list};
+    use conduit_protocol::PrimaryAccount;
+
+    fn store(l: Option<conduit_protocol::AccountList>) -> AccountsStore {
+        let mut s = AccountsStore::new(crate::stores::rpc::fake::FakeDaemon::new().rpc());
+        s.list = l;
+        s
+    }
+
+    #[test]
+    fn a_known_switch_away_from_the_window_account_closes_it() {
+        let mine = || {
+            list(vec![
+                account("a", "Avery", true, true),
+                account("b", "Blake", false, true),
+            ])
+        };
+        // Still the window's account.
+        assert!(!left_account("a", &store(Some(mine()))));
+        // Another Open WebUI account.
+        let mut other = mine();
+        other.active_account_id = Some("b".into());
+        assert!(left_account("a", &store(Some(other))));
+        // A LibreChat account takes the chats: the Open WebUI account is
+        // parked, the list names no active one.
+        let mut libre = mine();
+        libre.primary = PrimaryAccount::LibreChat;
+        libre.active_account_id = None;
+        libre.active_libre_chat_account_id = Some("librechat:c".into());
+        assert!(left_account("a", &store(Some(libre))));
+        // No Open WebUI account in charge any more (Direct only, removed).
+        let mut none = mine();
+        none.active_account_id = None;
+        assert!(left_account("a", &store(Some(none))));
+    }
+
+    #[test]
+    fn a_list_not_loaded_yet_or_reset_by_a_reconnect_keeps_the_window() {
+        assert!(!left_account("a", &store(None)));
+        let mut s = store(Some(list(vec![account("a", "Avery", true, true)])));
+        s.list = None; // AccountsStore::reset on a new daemon session
+        assert!(!left_account("a", &s));
+    }
+
+    #[test]
+    fn a_role_the_app_does_not_know_is_written_as_the_server_stores_it() {
+        let l = L10n::new("en");
+        assert_eq!(role_label("superuser", &l), "superuser");
+    }
+}

@@ -1,0 +1,20 @@
+{
+  "accountId": "account-1",
+  "userId": "user-1",
+  "user": {
+    "id": "user-1",
+    "name": "Juniper Vale",
+    "email": "",
+    "role": "user",
+    "lastActiveAt": 0,
+    "createdAt": 0
+  },
+  "groups": [
+    {
+      "id": "group-1",
+      "name": "Harbour Crew"
+    }
+  ],
+  "isActive": true,
+  "isSelf": false
+}

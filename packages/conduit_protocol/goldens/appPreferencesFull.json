@@ -2,5 +2,8 @@
   "themeMode": "dark",
   "themePaletteId": "t3_chat",
   "uiFontSize": 16,
-  "localeCode": "zh-Hant"
+  "localeCode": "zh-Hant",
+  "drawerShowPinned": false,
+  "drawerShowFolders": true,
+  "drawerShowRecent": false
 }

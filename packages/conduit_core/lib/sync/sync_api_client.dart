@@ -38,6 +38,20 @@ class SyncTerminalException implements Exception {
   String toString() => 'SyncTerminalException($statusCode): $message';
 }
 
+/// What the outbox keeps of a [StaleParentRefusal]: no words to show, as
+/// `'offline'` is none. The queued answer shows only its notice.
+const String kStaleParentError = 'staleParent';
+
+/// Open WebUI refused a turn (409) because the message it follows is no
+/// longer in the chat: deleted meanwhile, here or elsewhere.
+final class StaleParentRefusal extends SyncTerminalException {
+  const StaleParentRefusal()
+    : super(statusCode: 409, message: kStaleParentError);
+
+  @override
+  String toString() => kStaleParentError;
+}
+
 /// The server refused a write's body as malformed (HTTP 400 or 422).
 ///
 /// Unlike [SyncTerminalException] this is retried like any transient error,

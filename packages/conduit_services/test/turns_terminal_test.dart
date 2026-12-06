@@ -5,11 +5,15 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show selectedTerminalIdProvider;
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show
+        Folders,
         apiServiceProvider,
+        foldersProvider,
         loadConversationProvider,
-        openWebUiAuthSessionEpochProvider;
+        openWebUiAuthSessionEpochProvider,
+        pendingFolderIdProvider;
 import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -57,4 +61,71 @@ void main() {
     container.read(selectedTerminalIdProvider.notifier).clear();
     check(scope.read(selectedTerminalIdProvider)).isNull();
   });
+
+  // Open WebUI 0.13.5 refuses an answer in such a folder asked for on any
+  // other machine.
+  test('a chat sent in a folder that fixes its machine runs there, whatever '
+      'the account selects', () async {
+    final epoch = Object();
+    final now = DateTime.utc(2026, 12, 5);
+    final container = ProviderContainer(
+      overrides: [
+        openWebUiAuthSessionEpochProvider.overrideWith((ref) => epoch),
+        apiServiceProvider.overrideWith((ref) => null),
+        loadConversationProvider.overrideWith(
+          (ref, id) async => Conversation(
+            id: id,
+            title: 'Glaze test',
+            createdAt: now,
+            updatedAt: now,
+          ),
+        ),
+        foldersProvider.overrideWith(
+          () => _Folders(const [
+            Folder(
+              id: 'kiln',
+              name: 'Kiln jobs',
+              data: {'machine_id': 'buildbox'},
+            ),
+            Folder(
+              id: 'pots',
+              name: 'Pots',
+              data: {'machine_id': 'template:wheel'},
+            ),
+          ]),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(foldersProvider.future);
+    final turns = TurnsService(container, EventBus());
+    addTearDown(turns.dispose);
+    container.read(selectedTerminalIdProvider.notifier).set('sparebox');
+
+    // Given its folder as a send in the folder gives it.
+    final scope = await turns.holdScope('chat-glaze');
+    addTearDown(() => turns.releaseScope('chat-glaze'));
+    check(scope.read(selectedTerminalIdProvider)).equals('sparebox');
+    scope.read(pendingFolderIdProvider.notifier).set('kiln');
+    await pumpEventQueue();
+    check(scope.read(selectedTerminalIdProvider)).equals('buildbox');
+
+    container.read(selectedTerminalIdProvider.notifier).clear();
+    check(scope.read(selectedTerminalIdProvider)).equals('buildbox');
+
+    // A machine a folder only suggests is not applied: the account's
+    // selection of none stands.
+    scope.read(pendingFolderIdProvider.notifier).set('pots');
+    await pumpEventQueue();
+    check(scope.read(selectedTerminalIdProvider)).isNull();
+  });
+}
+
+class _Folders extends Folders {
+  _Folders(this._folders);
+
+  final List<Folder> _folders;
+
+  @override
+  Future<List<Folder>> build() async => _folders;
 }

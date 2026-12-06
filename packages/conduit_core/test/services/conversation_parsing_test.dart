@@ -1,4 +1,5 @@
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -175,6 +176,73 @@ void main() {
   });
 
   group('parseFullConversation', () {
+    test('a message Open WebUI\'s server wrote is marked with its kind, and '
+        'a sub-agent\'s report with the chat each report ran in', () {
+      Map<String, dynamic> message(
+        String id,
+        String role,
+        String? parent,
+        List<String> children, [
+        Map<String, dynamic>? meta,
+      ]) => {
+        'id': id,
+        'role': role,
+        'content': 'text of $id',
+        'parentId': parent,
+        'childrenIds': children,
+        'timestamp': 100,
+        'meta': ?meta,
+      };
+      final read = parseFullConversation({
+        'id': 'conv-1',
+        'title': 'Sub-agent',
+        'chat': {
+          'history': {
+            'currentId': 'a3',
+            'messages': {
+              'q1': message('q1', 'user', null, ['a1']),
+              'a1': message('a1', 'assistant', 'q1', ['s1']),
+              's1': message(
+                's1',
+                'user',
+                'a1',
+                ['a2'],
+                {
+                  'internal': true,
+                  'type': 'subagent',
+                  'delegation_id': 'deleg_1',
+                  'subagent_chat_id': 'chat-1',
+                },
+              ),
+              'a2': message('a2', 'assistant', 's1', ['t1']),
+              't1': message(
+                't1',
+                'user',
+                'a2',
+                ['a3'],
+                {'internal': true, 'type': 'timer', 'timer_id': 't'},
+              ),
+              'a3': message('a3', 'assistant', 't1', []),
+            },
+          },
+        },
+      });
+      check([
+        for (final m in read['messages'] as List) (m as Map)['serverWritten'],
+      ]).deepEquals([null, null, 'subagent', null, 'timer', null]);
+      check([
+        for (final m in read['messages'] as List)
+          (m as Map)['serverWrittenChats'],
+      ]).deepEquals([
+        null,
+        null,
+        {'deleg_1': 'chat-1'},
+        null,
+        null,
+        null,
+      ]);
+    });
+
     group('parses read state', () {
       test('from snake_case last_read_at', () {
         final result = parseFullConversation({
@@ -214,6 +282,162 @@ void main() {
         check(messages).length.equals(1);
         check(messages.first['role']).equals('user');
         check(messages.first['content']).equals('Hello');
+      });
+
+      group('as Open WebUI\'s web client reads each stored shape', () {
+        // Its `loadChat`: `chatContent.history ??=
+        // convertMessagesToHistory(chatContent.messages)`, then
+        // `sanitizeHistory`, which recovers a missing current id as the
+        // newest message nothing answers.
+        Map<String, dynamic> message(
+          String id,
+          String role,
+          String? parent,
+          List<String> children,
+          int at,
+        ) => {
+          'id': id,
+          'role': role,
+          'content': 'text of $id',
+          'parentId': parent,
+          'childrenIds': children,
+          'timestamp': at,
+        };
+        final tree = <String, dynamic>{
+          'q1': message('q1', 'user', null, ['a1'], 100),
+          'a1': message('a1', 'assistant', 'q1', ['q2'], 101),
+          'q2': message('q2', 'user', 'a1', ['a2'], 102),
+          'a2': message('a2', 'assistant', 'q2', [], 103),
+        };
+        final list = [
+          {'id': 'old-q', 'role': 'user', 'content': 'kept list question'},
+          {'id': 'old-a', 'role': 'assistant', 'content': 'kept list answer'},
+        ];
+        final shapes = <String, (Map<String, dynamic>, List<String>)>{
+          '1. no history: the list is the chat': (
+            {'messages': list},
+            ['old-q', 'old-a'],
+          ),
+          '1b. a null history: the list is the chat': (
+            {'history': null, 'messages': list},
+            ['old-q', 'old-a'],
+          ),
+          '2. a history without messages: nothing': (
+            {
+              'history': {'currentId': 'old-a'},
+              'messages': list,
+            },
+            [],
+          ),
+          '2b. a history with null messages: nothing': (
+            {
+              'history': {'messages': null, 'currentId': null},
+              'messages': list,
+            },
+            [],
+          ),
+          '3. an emptied history: nothing': (
+            {
+              'history': {'messages': <String, dynamic>{}, 'currentId': null},
+              'messages': list,
+            },
+            [],
+          ),
+          '4. no current id: the newest unanswered message': (
+            {
+              'history': {'messages': tree},
+              'messages': list,
+            },
+            ['q1', 'a1', 'q2', 'a2'],
+          ),
+          '4b. a current id naming no message: the same': (
+            {
+              'history': {'messages': tree, 'currentId': 'gone'},
+              'messages': list,
+            },
+            ['q1', 'a1', 'q2', 'a2'],
+          ),
+          // `sanitizeHistory` picks its leaf before it gives a message a
+          // role, so the newest unanswered one counts even with none: it
+          // then reads as the user's (no model, usage or `done`), and its
+          // missing parent as none.
+          '4c. no current id, the newest leaf without a role: that leaf': (
+            {
+              'history': {
+                'messages': {
+                  ...tree,
+                  'x': {'id': 'x', 'content': 'stray', 'timestamp': 200},
+                },
+              },
+            },
+            ['x'],
+          ),
+          '5. a history and a stale list: the history': (
+            {
+              'history': {'messages': tree, 'currentId': 'a1'},
+              'messages': list,
+            },
+            ['q1', 'a1'],
+          ),
+          '5b. a history and no list: the history': (
+            {
+              'history': {'messages': tree, 'currentId': 'a2'},
+            },
+            ['q1', 'a1', 'q2', 'a2'],
+          ),
+          // A message is the one its key names, whatever `id` it carries.
+          '6. an entry with no id, and one with another\'s: each by its key': (
+            {
+              'history': {
+                'currentId': 'a2',
+                'messages': {
+                  'q1': message('q1', 'user', null, ['a1'], 100),
+                  'a1': message('a1', 'assistant', 'q1', ['q2'], 101)
+                    ..remove('id'),
+                  'q2': message('q2', 'user', 'a1', ['a2'], 102),
+                  'a2': {
+                    ...message('a2', 'assistant', 'q2', [], 103),
+                    'id': 'a1',
+                  },
+                },
+              },
+            },
+            ['q1', 'a1', 'q2', 'a2'],
+          ),
+        };
+        for (final MapEntry(key: name, value: (blob, shown))
+            in shapes.entries) {
+          test(name, () {
+            final response = {'id': 'conv-1', 'title': 'Herbs', 'chat': blob};
+            final read = parseFullConversation(response);
+            check([for (final m in read['messages'] as List) (m as Map)['id']])
+                .deepEquals(shown);
+            // A reader of the stored words names each message as the
+            // parser does: every message shown has its own words there.
+            final words = storedMessagesById(response);
+            check([
+              for (final m in read['messages'] as List)
+                words[(m as Map)['id']]?['content'],
+            ]).deepEquals([
+              for (final m in read['messages'] as List) (m as Map)['content'],
+            ]);
+            // The copy this device stores reads the same.
+            final rows = ChatBlobMapper.blobToRows(
+              chatId: 'conv-1',
+              blob: blob,
+              title: 'Herbs',
+              createdAt: 1,
+              updatedAt: 2,
+            );
+            final stored = parseFullConversation({
+              ...response,
+              'chat': ChatBlobMapper.rowsToBlob(rows),
+            });
+            check([
+              for (final m in stored['messages'] as List) (m as Map)['id'],
+            ]).deepEquals(shown);
+          });
+        }
       });
 
       test('from top-level messages list', () {
@@ -2043,6 +2267,51 @@ void main() {
     final metadata = conversation.messages.single.metadata!;
     check(metadata[kMessageRatingMetadataKey]).equals(-1);
     check(metadata[kMessageFeedbackIdMetadataKey]).equals('fb-7');
+  });
+
+  test('a compacted message keeps its summary', () {
+    // Open WebUI writes `contextSummary`; its own reader also takes
+    // `context_summary`.
+    final conversation = parseFullConversationModel({
+      'id': 'conv-1',
+      'chat': {
+        'history': {
+          'messages': {
+            'q1': {
+              'id': 'q1',
+              'role': 'user',
+              'content': 'Plan the harbour trip.',
+              'childrenIds': ['a1'],
+              'timestamp': 1700000000,
+            },
+            'a1': {
+              'id': 'a1',
+              'parentId': 'q1',
+              'role': 'assistant',
+              'content': 'Leave at dawn.',
+              'done': true,
+              'contextSummary': 'The crew sails at dawn from the north quay.',
+              'timestamp': 1700000001,
+            },
+            'q2': {
+              'id': 'q2',
+              'parentId': 'a1',
+              'role': 'user',
+              'content': 'And back?',
+              'context_summary': 'Back by noon.',
+              'timestamp': 1700000002,
+            },
+          },
+          'currentId': 'q2',
+        },
+      },
+    });
+    final [question, answer, later] = conversation.messages;
+    check(question.contextSummary).isNull();
+    check(
+      answer.contextSummary,
+    ).equals('The crew sails at dawn from the north quay.');
+    check(later.contextSummary).equals('Back by noon.');
   });
 
   test("a call's voice record is read from meta only", () {

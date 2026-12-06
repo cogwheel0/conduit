@@ -2990,6 +2990,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "folderMachineOnly": "V této složce lze použít jen {machine}",
+  "@folderMachineOnly": {
+    "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "terminalConnectAction": "Připojit",
   "@terminalConnectAction": {
     "description": "Button label used to connect to a terminal session."
@@ -3241,7 +3251,7 @@
   "@sharedChatCopied": {
     "description": "Snackbar shown after copying a shared chat URL."
   },
-  "shareSystemSheet": "Sdílet...",
+  "shareSystemSheet": "Sdílet…",
   "@shareSystemSheet": {
     "description": "Button label to open the platform share sheet."
   },
@@ -7504,5 +7514,11 @@
   "loadSvgPreview": "Načíst náhled SVG",
   "@loadSvgPreview": {
     "description": "Button that loads the preview of an SVG code block."
-  }
+  },
+  "hermesFilesOnlyInHermesChats": "Hermes přijímá soubory jen ve svých vlastních chatech.",
+  "hermesFilesOnlyForHermesModels": "Soubory přidané pro Hermes jdou jen do Hermes. Vyberte model Hermes, nebo je odeberte.",
+  "labsTitle": "Laboratoř",
+  "labsArchivedChats": "Nativní archivované chaty",
+  "labsFooter": "Vyzkoušejte nativní verze některých obrazovek. Mohou se změnit nebo zmizet. Relace Hermes mají vlastní seznam Archivováno.",
+  "archivedChatsEmpty": "Žádné archivované chaty"
 }

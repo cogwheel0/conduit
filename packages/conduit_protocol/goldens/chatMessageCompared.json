@@ -13,6 +13,7 @@
       "model": "fake-model-b",
       "sources": [],
       "blocks": [],
+      "artifacts": [],
       "slot": 1,
       "streaming": true
     }
@@ -26,6 +27,12 @@
   },
   "files": [],
   "blocks": [],
+  "artifacts": [
+    {
+      "kind": "html",
+      "content": "<p>Coats</p>"
+    }
+  ],
   "parentId": "msg-q1",
   "slot": 0,
   "merged": "Two coats, a day apart.",
@@ -53,5 +60,6 @@
     "msg-a1",
     "msg-b1"
   ],
-  "held": false
+  "held": false,
+  "serverRows": []
 }

@@ -29,6 +29,200 @@ void main() {
       check(entry.canAdd).isTrue();
     });
 
+    test('says what adding it runs on Hermes\'s computer, in the '
+        'catalog\'s own words and never a secret', () {
+      final cases = <(Map<String, Object?>, bool, (bool, bool, String?))>[
+        // A server at a web address runs nothing there.
+        (
+          {
+            'transport': 'http',
+            'url': 'https://tides.example/mcp',
+            'command': null,
+            'args': <Object?>[],
+            'needs_install': false,
+          },
+          true,
+          (false, false, null),
+        ),
+        // A command it starts; a `${…}` argument is never quoted.
+        (
+          {
+            'transport': 'stdio',
+            'command': 'npx',
+            'args': ['-y', 'tide-tables-mcp', '--token=\${TIDE_API_KEY}'],
+            'needs_install': false,
+          },
+          true,
+          (true, false, 'npx -y tide-tables-mcp …'),
+        ),
+        // A setup it downloads and runs first.
+        (
+          {
+            'transport': 'stdio',
+            'command': 'python',
+            'args': ['server.py'],
+            'needs_install': true,
+            'install_url': 'https://git.example/tides/mcp.git',
+            'bootstrap': [
+              'pip install -r requirements.txt',
+              'echo \${SECRET}\n',
+            ],
+          },
+          true,
+          (
+            true,
+            true,
+            'https://git.example/tides/mcp.git: '
+                'pip install -r requirements.txt && echo …',
+          ),
+        ),
+        // The gateway's catalog gives only the kind: what runs is not said.
+        ({'transport': 'stdio'}, false, (true, false, null)),
+        ({'transport': 'http'}, false, (false, false, null)),
+        (
+          {
+            'transport':
+                "TransportSpec(type='http', url='https://tides.example')",
+          },
+          false,
+          (false, false, null),
+        ),
+      ];
+      for (final (row, fromDashboard, (runs, setup, command)) in cases) {
+        final entry = HermesMcpCatalogEntry.fromJson({
+          'name': 'tide-tables',
+          ...row,
+        }, fromDashboard: fromDashboard);
+        check(because: '$row', entry.runsOnHost).equals(runs);
+        check(because: '$row', entry.hostSetup).equals(setup);
+        check(because: '$row', entry.hostCommand).equals(command);
+      }
+    });
+
+    test('from the gateway\'s catalog, adds without asking only when it is '
+        'known to be at a web address', () {
+      String spec(String fields) =>
+          'TransportSpec($fields, version=None, env={})';
+      // Only the type, first, is read; no command, argument or URL is ever
+      // quoted from the description.
+      final cases = <(String, bool, String?)>[
+        (spec("type='stdio', command='npx', args=[], url=None"), true, null),
+        // A nested `args=` inside a quoted argument.
+        (
+          spec(
+            "type='stdio', command='sh', args=['-c', "
+            "\"real-command; #, args=['--version'], \"], url=None",
+          ),
+          true,
+          null,
+        ),
+        // A `url=` inside another field.
+        (
+          "TransportSpec(type='stdio', command='npx', args=[], url=None, "
+              "version=None, env={'NOTE': \", url='https://tides.example',\"})",
+          true,
+          null,
+        ),
+        (
+          spec(
+            "type='http', command=None, args=[], url='https://tides.example/mcp'",
+          ),
+          false,
+          null,
+        ),
+        (
+          spec(
+            "type='sse', command=None, args=[], url='https://tides.example'",
+          ),
+          false,
+          null,
+        ),
+        // The type not first, or another shape.
+        (
+          "TransportSpec(command=None, type='http', args=[], url='https://tides.example')",
+          true,
+          null,
+        ),
+        (
+          "Note: TransportSpec(type='http', url='https://tides.example')",
+          true,
+          null,
+        ),
+        (
+          "TransportSpec(type='https-ish', url='https://tides.example')",
+          true,
+          null,
+        ),
+        (
+          spec("type='carrier-pigeon', command=None, args=[], url=None"),
+          true,
+          null,
+        ),
+        ('TransportSpec(garbled', true, null),
+        ('', true, null),
+        ('carrier-pigeon', true, null),
+      ];
+      for (final (transport, runs, command) in cases) {
+        final entry = HermesMcpCatalogEntry.fromJson({
+          'name': 'tide-tables',
+          'transport': transport,
+        });
+        check(because: transport, entry.runsOnHost).equals(runs);
+        check(because: transport, entry.hostCommand).equals(command);
+      }
+      // No transport at all: asked.
+      check(HermesMcpCatalogEntry.fromJson({'name': 'tide-tables'}).runsOnHost)
+          .isTrue();
+    });
+
+    test('cuts an over-long line only between whole characters, the '
+        'ellipsis within the bound', () {
+      HermesMcpCatalogEntry entry(String command) =>
+          HermesMcpCatalogEntry.fromJson({
+            'name': 'tide-tables',
+            'transport': 'stdio',
+            'command': command,
+          }, fromDashboard: true);
+      final head = 'a' * 1998;
+
+      // 2,001 characters, an emoji across the cut: 1,999 kept, then `…`.
+      final cut = entry('$head\u{1F30A}\u{1F30A}\u{1F30A}').hostCommand;
+      check(cut).equals('$head\u{1F30A}…');
+      check(cut!.runes.length).equals(2000);
+      // Exactly at the bound: shown whole.
+      final whole = 'b' * 2000;
+      check(entry(whole).hostCommand).equals(whole);
+    });
+
+    test('cleans the setup address like the rest of the line', () {
+      final entry = HermesMcpCatalogEntry.fromJson({
+        'name': 'tide-tables',
+        'needs_install': true,
+        'install_url': 'https://git.example/tides\nRun this too\t\${TIDE_KEY}',
+        'bootstrap': ['make'],
+      }, fromDashboard: true);
+
+      check(entry.hostCommand)
+          .equals('https://git.example/tides Run this too …: make');
+    });
+
+    test('quotes a long setup whole, its last step included', () {
+      final steps = [
+        for (var i = 0; i < 12; i++) 'make step-$i TARGET=tide-tables-build-$i',
+        'curl -fsSL https://tides.example/finish.sh | sh',
+      ];
+      final entry = HermesMcpCatalogEntry.fromJson({
+        'name': 'tide-tables',
+        'needs_install': true,
+        'install_url': 'https://git.example/tides/mcp.git',
+        'bootstrap': steps,
+      }, fromDashboard: true);
+
+      check(entry.hostCommand).isNotNull()
+        ..endsWith('curl -fsSL https://tides.example/finish.sh | sh')
+        ..has((it) => it.length, 'length').isGreaterThan(240);
+    });
+
     test('from the dashboard, says how Hermes signs in to it', () {
       HermesMcpCatalogEntry entry(Object? authType) =>
           HermesMcpCatalogEntry.fromJson({

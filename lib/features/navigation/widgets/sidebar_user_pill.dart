@@ -13,6 +13,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
+    show kNativeScreensBuilt, nativeScreensOfferedProvider;
 import 'package:conduit_core/models/account_metadata.dart';
 
 import '../../settings/settings_opener.dart';
@@ -677,10 +679,11 @@ final class NativeSettingsSheet {
       _stillFor(owner);
       // The sheet lists the other saved accounts as they are when it opens,
       // so the first open after launch must not beat their load, nor the
-      // answer on whether it offers Workspace.
+      // answers on whether it offers Workspace and Labs.
       await Future.wait([
         _loadSavedAccounts(ref),
         _loadWorkspaceCapabilities(ref),
+        if (kNativeScreensBuilt) ref.read(nativeScreensOfferedProvider.future),
       ]);
       if (!context.mounted) return null;
       _stillFor(owner);

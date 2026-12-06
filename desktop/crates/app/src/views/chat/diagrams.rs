@@ -93,6 +93,31 @@ struct CodeData {
     code: String,
     /// The fence has its closing line.
     closed: bool,
+    /// The block's first byte in the message's markdown.
+    at: usize,
+}
+
+/// The code of each fenced block in `markdown`, as the chat's text views
+/// parse it: the same mdast `Code` values [`ChatCodePlugin`] hands Preview,
+/// read with the options `TextView` parses with (GFM, with math).
+pub fn fenced_codes(markdown: &str) -> Vec<String> {
+    let mut options = markdown::ParseOptions::gfm();
+    options.constructs.math_text = true;
+    options.constructs.math_flow = true;
+    let Ok(root) = markdown::to_mdast(markdown, &options) else {
+        return vec![];
+    };
+    fn collect(node: &mdast::Node, out: &mut Vec<String>) {
+        if let mdast::Node::Code(c) = node {
+            out.push(c.value.clone());
+        }
+        for child in node.children().into_iter().flatten() {
+            collect(child, out);
+        }
+    }
+    let mut out = vec![];
+    collect(&root, &mut out);
+    out
 }
 
 /// Whether a fenced block's source ends with its closing fence.
@@ -122,6 +147,9 @@ pub fn fence_closed(source: &str) -> bool {
 pub struct ChatCodePlugin {
     /// The message, for the Show Code switch.
     pub key: SharedString,
+    /// Which stretch of an answer's text this is, when its Python blocks
+    /// may be run ([`super::code_runs`]); none elsewhere.
+    pub part: Option<super::code_runs::RunPart>,
     /// The message is still being written.
     pub streaming: bool,
 }
@@ -147,6 +175,9 @@ impl MarkdownPlugin for ChatCodePlugin {
                     lang: c.lang.clone(),
                     code: c.value.clone(),
                     closed,
+                    // Where the block starts: it stays put while text
+                    // streams in after it, so a fold chosen holds.
+                    at: node.position().map_or(0, |p| p.start.offset),
                 },
             )
             .text(c.value.clone()),
@@ -158,24 +189,55 @@ impl MarkdownPlugin for ChatCodePlugin {
             lang: None,
             code: String::new(),
             closed: true,
+            at: 0,
         });
         let kind = data.lang.as_deref().and_then(diagram_kind);
         match kind {
             Some(kind) if data.closed || !self.streaming => {
                 diagram_block(&self.key, kind, &data.code, window, cx)
             }
-            _ => code_block(data.lang, data.code),
+            _ => code_block(
+                data.lang,
+                data.code,
+                crate::stores::interface::InterfaceStore::applied(cx).collapse_code_blocks,
+                self.key.clone(),
+                SharedString::from(format!("{}-{}", self.key, data.at)),
+                self.part
+                    .as_ref()
+                    .map(|part| (self.key.as_ref(), part, data.at)),
+                cx,
+            ),
         }
     }
 }
 
-/// Code as a code block, with Preview for HTML, Mermaid and charts.
-fn code_block(lang: Option<String>, code: String) -> AnyElement {
-    let block = CodeBlock::new(code.clone()).lang(lang.clone());
+/// Code as a code block, with Preview for HTML, Mermaid and charts, and
+/// Run for Python where the chat's server runs code (`run`: the answer
+/// row's key, the stretch of its text and where the block starts in it);
+/// folded to its header with Always Collapse Code Blocks.
+fn code_block(
+    lang: Option<String>,
+    code: String,
+    collapsed: bool,
+    message: SharedString,
+    key: SharedString,
+    run: Option<(&str, &super::code_runs::RunPart, usize)>,
+    cx: &mut App,
+) -> AnyElement {
+    let block = CodeBlock::new(code.clone())
+        .lang(lang.clone())
+        .collapsed(collapsed)
+        .fold_key(key);
+    let block = match run {
+        Some((key, part, at)) => {
+            super::code_runs::decorate(block, key, part, at, lang.as_deref(), &code, cx)
+        }
+        None => block,
+    };
     match lang {
         Some(lang) if preview::preview_kind(&lang).is_some() => block
             .on_preview(Rc::new(move |_, window, cx| {
-                preview::open_code_preview(&lang, &code, window, cx)
+                preview::open_block_preview(&message, &lang, &code, window, cx)
             }))
             .into_any_element(),
         _ => block.into_any_element(),
@@ -1071,6 +1133,7 @@ pub fn diagram_block(
     let toggle_key = show_key.clone();
     let copy_code = code.to_string();
     let preview_code = code.to_string();
+    let preview_message = message.to_string();
     let header = div()
         .h(px(32.))
         .pl(px(12.))
@@ -1137,7 +1200,7 @@ pub fn diagram_block(
                 false,
             )
             .on_click(move |_, window, cx| {
-                preview::open_code_preview(lang, &preview_code, window, cx)
+                preview::open_block_preview(&preview_message, lang, &preview_code, window, cx)
             })
             .keyboard_control(Ring::Outset(5.), window, cx),
         );
