@@ -574,7 +574,7 @@ void main() {
       await binding.applyPrefill(
         hermesNew,
         'Shared prompt',
-        matchesTarget: anyNewChat,
+        follows: anyNewChat,
       );
 
       await binding.bind(accountNew);
@@ -596,7 +596,7 @@ void main() {
       await binding.applyPrefill(
         hermesNew,
         'Shared prompt',
-        matchesTarget: anyNewChat,
+        follows: anyNewChat,
       );
       store.failWrite = true;
 
@@ -606,6 +606,13 @@ void main() {
       expect(controller.text, 'Shared prompt');
       expect(hermesStore.values[''], snapshot('Shared prompt'));
       expect(failures, hasLength(1));
+
+      store.failWrite = false;
+      failures.single.retry();
+      await tick();
+
+      expect(store.values[''], snapshot('Shared prompt'));
+      expect(hermesStore.values[''], '');
     });
 
     test('leaves an edited prefill where it was edited', () async {
@@ -615,7 +622,7 @@ void main() {
       await binding.applyPrefill(
         hermesNew,
         'Shared prompt',
-        matchesTarget: anyNewChat,
+        follows: anyNewChat,
       );
       controller.text = 'Shared prompt, edited';
       await binding.flush();
@@ -633,7 +640,7 @@ void main() {
       await binding.applyPrefill(
         hermesNew,
         'Shared prompt',
-        matchesTarget: (_) => true,
+        follows: (_) => true,
       );
 
       await binding.bind(context('chat-2'));

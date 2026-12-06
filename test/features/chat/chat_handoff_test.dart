@@ -285,16 +285,22 @@ void main() {
             'Shared prompt',
           );
 
-          // Edited, the prompt stays here; the Hermes new chat it left is
-          // empty rather than holding a stale copy.
-          await tester.enterText(find.byType(TextField), 'Edited prompt');
-          await tester.pumpAndSettle();
+          // Picking Hermes again leaves the prompt here, and the Hermes new
+          // chat it left is empty rather than holding a stale copy.
+          container.read(isManualModelSelectionProvider.notifier).set(true);
           container
               .read(selectedModelProvider.notifier)
               .set(hermesSyntheticModel());
           await tester.pump();
           await tester.pumpAndSettle();
           expect(_composerText(tester), isEmpty);
+          final kept = await tester.runAsync(
+            () => database.composerDraftsDao.readDraft('new:', ''),
+          );
+          expect(
+            (jsonDecode(kept!.content) as Map<String, dynamic>)['text'],
+            'Shared prompt',
+          );
         } finally {
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pumpAndSettle();
