@@ -1,3 +1,4 @@
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/sharing/models/resource_access.dart';
 import 'package:conduit_core/features/sharing/providers/resource_access_controller.dart';
@@ -37,9 +38,9 @@ ResourceAccessController? _openAudience(
   );
 }
 
-/// How long the share sheet waits to learn whether a LibreChat chat has a
-/// link before it shows what the chat itself knows.
-const Duration _libreChatLinkLookupTimeout = Duration(seconds: 5);
+/// How long the share sheet waits to learn whether a chat has a link before
+/// it shows what the chat itself knows.
+const Duration _linkLookupTimeout = Duration(seconds: 5);
 
 /// Asks LibreChat for chat [conversationId]'s link for as long as the sheet
 /// waits. An answer that comes later is dropped, not recorded on the chat,
@@ -50,7 +51,7 @@ Future<String?> _lookUpLibreChatLinkInTime(
 ) => chat.lookUpLibreChatShareLink(
   ref,
   conversationId,
-  timeout: _libreChatLinkLookupTimeout,
+  timeout: _linkLookupTimeout,
 );
 
 /// The share id of LibreChat chat [conversationId]'s link as its server
@@ -65,6 +66,30 @@ Future<String?> _lookUpLibreChatLink(
 }) async {
   try {
     return await lookUp(ref, conversationId) ?? '';
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Whether the sheet asks Open WebUI for [conversation]'s link: the chat
+/// list's summary never carries it.
+bool _looksUpOpenWebUiLink(Conversation conversation) =>
+    !isLibreChatConversation(conversation) &&
+    !isDirectLocalConversation(conversation) &&
+    !isNativeHermesConversation(conversation);
+
+/// Open WebUI chat [conversationId]'s link as its server, or else its stored
+/// copy, knows it; null when another account is in use by then.
+Future<chat.OpenWebUiShareLinkLookup?> _lookUpOpenWebUiLink(
+  dynamic ref,
+  String conversationId,
+) async {
+  try {
+    return await chat.lookUpOpenWebUiShareLink(
+      ref,
+      conversationId,
+      timeout: _linkLookupTimeout,
+    );
   } catch (_) {
     return null;
   }
@@ -102,6 +127,9 @@ Future<void> _showNativeChatShareSheet({
   final l10n = AppLocalizations.of(context)!;
   final conversationId = conversationScopedId(conversation);
   var hasExistingShare = conversation.shareId?.isNotEmpty == true;
+  // The link shown, when the server could not confirm it: copying then asks
+  // again rather than snapshot a link the sheet did not show.
+  String? unconfirmedShareId;
   if (isLibreChatConversation(conversation)) {
     // The native sheet cannot change once shown: find out first whether the
     // chat has a link made elsewhere, so it offers to update or delete it.
@@ -114,6 +142,15 @@ Future<void> _showNativeChatShareSheet({
     if (container.read(activeLibreChatAccountProvider)?.id != askedFor) {
       return;
     }
+  } else if (_looksUpOpenWebUiLink(conversation)) {
+    // As above: Open WebUI updates a link the chat has when asked to share.
+    final found = await _lookUpOpenWebUiLink(container, conversationId);
+    if (!context.mounted || found == null) return;
+    final shown = found.confirmed || found.shareId.isNotEmpty
+        ? found.shareId
+        : conversation.shareId ?? '';
+    hasExistingShare = shown.isNotEmpty;
+    if (!found.confirmed) unconfirmedShareId = shown;
   }
   // LibreChat asks its role's permission to make or update a link, not to
   // delete one: a chat with a link and no permission offers only the delete.
@@ -145,8 +182,13 @@ Future<void> _showNativeChatShareSheet({
   }
 
   Future<String> ensureShareUrl() async {
-    final link = await chat.shareConversationLink(container, conversationId);
+    final link = await chat.shareConversationLink(
+      container,
+      conversationId,
+      unconfirmedShareId: unconfirmedShareId,
+    );
     hasExistingShare = true;
+    unconfirmedShareId = null;
     return link.url;
   }
 
@@ -185,6 +227,7 @@ Future<void> _showNativeChatShareSheet({
       // and checks for its client itself.
       await chat.deleteConversationShareLink(container, conversationId);
       hasExistingShare = false;
+      unconfirmedShareId = null;
       ConduitHaptics.success();
       showMessage(l10n.sharedLinkDeleted, type: AdaptiveSnackBarType.success);
     } catch (_) {
@@ -325,6 +368,9 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
   late final ProviderContainer _container;
   ResourceAccessController? _audience;
   String? _shareId;
+
+  /// [_shareId] as shown when the server could not confirm it.
+  String? _unconfirmedShareId;
   bool _isSharing = false;
   bool _isDeleting = false;
   bool _isLookingUp = false;
@@ -340,7 +386,30 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
     if (isLibreChatConversation(widget.conversation)) {
       _isLookingUp = true;
       _lookUpLink();
+    } else if (_looksUpOpenWebUiLink(widget.conversation)) {
+      _isLookingUp = true;
+      _lookUpOpenWebUiLinkForSheet();
     }
+  }
+
+  /// Finds the Open WebUI chat's link before anything can be copied: the
+  /// list's summary does not carry it, and Open WebUI updates a link the chat
+  /// has when asked to share.
+  Future<void> _lookUpOpenWebUiLinkForSheet() async {
+    final found = await _lookUpOpenWebUiLink(
+      _container,
+      _conversationSelectionId,
+    );
+    if (!mounted) return;
+    setState(() {
+      if (found != null && (found.confirmed || found.shareId.isNotEmpty)) {
+        _shareId = found.shareId.isEmpty ? null : found.shareId;
+      }
+      if (found == null || !found.confirmed) {
+        _unconfirmedShareId = _shareId ?? '';
+      }
+      _isLookingUp = false;
+    });
   }
 
   /// Finds a link the LibreChat chat got elsewhere before anything can be
@@ -364,7 +433,9 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
     final link = await chat.shareConversationLink(
       _container,
       _conversationSelectionId,
+      unconfirmedShareId: _unconfirmedShareId,
     );
+    _unconfirmedShareId = null;
     if (mounted) {
       setState(() => _shareId = link.shareId);
     }
@@ -409,7 +480,7 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
   }
 
   Future<void> _deleteLink() async {
-    if (_isDeleting || _isSharing) return;
+    if (_isDeleting || _isSharing || _isLookingUp) return;
     final l10n = AppLocalizations.of(context)!;
     setState(() => _isDeleting = true);
     try {
@@ -417,6 +488,7 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
         _container,
         _conversationSelectionId,
       );
+      _unconfirmedShareId = null;
       if (mounted) {
         setState(() => _shareId = null);
       }
@@ -575,14 +647,16 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
                       size: IconSize.medium,
                     ),
                     destructive: true,
-                    enabled: !_isSharing,
+                    enabled: !_isSharing && !_isLookingUp,
                     trailing: _isDeleting
                         ? const ConduitLoadingIndicator(
                             size: IconSize.small,
                             isCompact: true,
                           )
                         : null,
-                    onTap: _isDeleting || _isSharing ? null : _deleteLink,
+                    onTap: _isDeleting || _isSharing || _isLookingUp
+                        ? null
+                        : _deleteLink,
                   ),
                 ],
               ),

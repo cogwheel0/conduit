@@ -38,8 +38,8 @@ class RecordAudioCapture implements AudioCapturePort {
 
   /// Maps a capture profile onto `record`'s platform configuration.
   ///
-  /// Exposed because the mapping is the part worth pinning: it encodes two
-  /// routing bugs that were expensive to find.
+  /// Exposed because the mapping is the part worth pinning: it encodes routing
+  /// and audio-focus bugs that were expensive to find.
   @visibleForTesting
   static RecordConfig recordConfigFor(AudioCaptureConfig config) {
     final voiceCall = config.profile == AudioCaptureProfile.voiceCall;
@@ -51,6 +51,14 @@ class RecordAudioCapture implements AudioCapturePort {
       echoCancel: config.echoCancel,
       autoGain: config.autoGain,
       noiseSuppress: config.noiseSuppress,
+      // During voice calls the audio session coordinator owns Android audio
+      // focus (USAGE_VOICE_COMMUNICATION / AUDIOFOCUS_GAIN_TRANSIENT). Leaving
+      // record_android on AudioInterruptionMode.pause makes it request a
+      // competing permanent AUDIOFOCUS_GAIN (USAGE_MEDIA) and self-pause its
+      // capture loop when the session activates for speaking (issue #1295).
+      audioInterruption: voiceCall
+          ? AudioInterruptionMode.none
+          : AudioInterruptionMode.pause,
       androidConfig: androidConfigFor(voiceCallSession: voiceCall),
       iosConfig: const IosRecordConfig(categoryOptions: _iosCategoryOptions),
     );

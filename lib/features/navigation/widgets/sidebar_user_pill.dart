@@ -552,11 +552,12 @@ VoidCallback registerAppSettingsOpener(WidgetRef ref) {
     } finally {
       opening = false;
     }
-    // The Flutter pages, once: a second request finds them showing.
+    // The Flutter pages, once: a second request finds them showing. Not
+    // awaited, as in [NativeSettingsSheet.open].
     if (fallback == null || !context.mounted || flutterSettingsShowing()) {
       return;
     }
-    await context.pushNamed(fallback);
+    unawaited(context.pushNamed(fallback));
   }
 
   final opener = ref.read(settingsOpenerProvider)..register(open);
@@ -565,7 +566,7 @@ VoidCallback registerAppSettingsOpener(WidgetRef ref) {
 
 /// Whether the Flutter Settings pages are on screen.
 bool flutterSettingsShowing() {
-  final path = Uri.tryParse(NavigationService.currentRoute ?? '')?.path;
+  final path = NavigationService.topMatchedLocation;
   return path == Routes.profile ||
       path?.startsWith('${Routes.profile}/') == true;
 }
@@ -586,10 +587,17 @@ final class NativeSettingsSheet {
   final WidgetRef ref;
 
   /// Opens Settings from [context], a context under the app's navigator, and
-  /// completes once the Flutter pages, if they opened instead, are left.
+  /// completes once it is presented or the Flutter pages are pushed.
+  ///
+  /// The push is not awaited: go_router completes it only when its page is
+  /// popped, never when a redirect, a `go` or a refresh drops or rebuilds the
+  /// page, so a wait for it could outlast Settings.
   Future<void> open(BuildContext context) async {
     final fallback = await present(context);
-    if (fallback != null && context.mounted) await context.pushNamed(fallback);
+    if (fallback == null || !context.mounted || flutterSettingsShowing()) {
+      return;
+    }
+    unawaited(context.pushNamed(fallback));
   }
 
   /// Presents the native sheet, built for the account in use. Returns the
