@@ -298,16 +298,19 @@ final chatFolderMachineProvider =
     NotifierProvider<ChatFolderMachine, FolderMachine?>(ChatFolderMachine.new);
 
 class ChatFolderMachine extends Notifier<FolderMachine?> {
-  String? _readFolder;
+  /// The chat (or new chat) and folder whose settings were last asked for.
+  String? _asked;
 
   @override
   FolderMachine? build() {
-    final (open, chatFolder) = ref.watch(
-      activeConversationProvider.select((c) => (c != null, c?.folderId)),
+    final (chatId, chatFolder) = ref.watch(
+      activeConversationProvider.select((c) => (c?.id, c?.folderId)),
     );
-    final folderId = open ? chatFolder : ref.watch(pendingFolderIdProvider);
+    final folderId = chatId != null
+        ? chatFolder
+        : ref.watch(pendingFolderIdProvider);
     if (folderId == null || folderId.isEmpty) {
-      _readFolder = null;
+      _asked = null;
       return null;
     }
     final folder = ref
@@ -316,10 +319,13 @@ class ChatFolderMachine extends Notifier<FolderMachine?> {
         ?.value
         .where((f) => f.id == folderId)
         .firstOrNull;
-    // Read once it is stored here: a folder still syncing has no row yet.
-    if (folder != null && _readFolder != folderId) {
-      _readFolder = folderId;
-      Future.microtask(() => _readFromServer(folderId));
+    // Read whenever a chat in the folder opens, as the web does, once the
+    // folder is stored here (one still syncing has no row yet). A read that
+    // brought no settings is tried again at the next change.
+    final key = '${chatId ?? ''}\u0000$folderId';
+    if (folder != null && _asked != key) {
+      _asked = key;
+      Future.microtask(() => _readFromServer(folderId, key));
     }
     return folderMachineFor(
       folder,
@@ -327,14 +333,20 @@ class ChatFolderMachine extends Notifier<FolderMachine?> {
     );
   }
 
-  Future<void> _readFromServer(String folderId) async {
+  Future<void> _readFromServer(String folderId, String key) async {
     if (!ref.mounted) return;
     try {
       final folders = ref.read(foldersProvider.notifier);
       final owner = folders.captureProjectOwner();
-      if (owner == null) return;
-      await folders.refreshProjectData(owner, folderId);
+      if (owner == null) {
+        if (_asked == key) _asked = null;
+        return;
+      }
+      // Offline or refused, it answers with the cached folder.
+      final read = await folders.refreshProjectData(owner, folderId);
+      if (read?.data == null && _asked == key) _asked = null;
     } catch (error) {
+      if (_asked == key) _asked = null;
       // Offline or refused: the folder's cached settings stand.
       DebugLogger.log(
         'folder-read-failed',
@@ -411,19 +423,23 @@ class TerminalSelectionController {
   final Ref ref;
 
   Future<void> select(TerminalServerInfo? server) async {
-    final folder = ref.read(chatFolderMachineProvider);
     // The server refuses any other machine for a chat in this folder.
-    if (folder != null &&
-        folder.fixed &&
-        server?.selectionId != folder.selectionId) {
-      return;
+    bool refused() {
+      final folder = ref.read(chatFolderMachineProvider);
+      return folder != null &&
+          folder.fixed &&
+          server?.selectionId != folder.selectionId;
     }
+
+    if (refused()) return;
     final service = ref.read(terminalServiceProvider);
     if (service != null) {
       await service.updateDirectTerminalSelection(
         server != null && server.isDirect ? server.selectionId : null,
       );
     }
+    // The folder's machine may have been read meanwhile.
+    if (refused()) return;
 
     final selectedTerminalNotifier = ref.read(
       selectedTerminalIdProvider.notifier,
