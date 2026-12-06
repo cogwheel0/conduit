@@ -114,8 +114,12 @@ pub enum RegenNote {
     TooManyAttempts,
     /// The answer proves nothing was made.
     Failed,
-    /// It isn't known whether it was made: never "try again".
+    /// It isn't known whether it was made, and the row, read again, shows
+    /// what the server has now: never "try again".
     NotKnown,
+    /// It isn't known whether it was made, and the row could not be read
+    /// again: the row is "not read", with its own Try Again.
+    NotKnownUnread,
 }
 
 /// The account an answer was asked for, and the pane's generation then.
@@ -129,6 +133,9 @@ enum Part {
     All,
     Key,
     TwoStep,
+    /// The two-step fields, read again after a Generate whose outcome is not
+    /// known; Generate stays busy until it lands.
+    AfterGenerate,
 }
 
 impl AccountSecurityPane {
@@ -388,9 +395,10 @@ impl AccountSecurityPane {
                             // whether new codes were made. Said so, never
                             // "try again"; the row is read again, so it
                             // shows what the server has now.
+                            // What the note says is shown once the read lands.
                             _ if Self::outcome_unknown(&e) => {
-                                s.regen_note = Some(RegenNote::NotKnown);
-                                s.read(Part::TwoStep, cx);
+                                s.regen_busy = true;
+                                s.read(Part::AfterGenerate, cx);
                             }
                             // An answer that proves nothing was made.
                             _ => {
@@ -466,6 +474,24 @@ impl AccountSecurityPane {
                             Ok(security) => s.adopt_two_step(security),
                             // The row stays as it was, with Try Again.
                             Err(e) => log::warn!("profile.security: {}", e.code.as_str()),
+                        }
+                        cx.notify();
+                        return;
+                    }
+                    if part == Part::AfterGenerate {
+                        s.regen_busy = false;
+                        match result {
+                            Ok(security) => {
+                                s.adopt_two_step(security);
+                                s.regen_note = Some(RegenNote::NotKnown);
+                            }
+                            Err(e) => {
+                                log::warn!("profile.security: {}", e.code.as_str());
+                                if let Some(shown) = &mut s.security {
+                                    shown.two_step_unread = true;
+                                }
+                                s.regen_note = Some(RegenNote::NotKnownUnread);
+                            }
                         }
                         cx.notify();
                         return;
@@ -820,6 +846,18 @@ impl AccountSecurityPane {
             )
             .into_any_element()
         });
+        // Shown beside the row, as the row's "not read" state hides Manage.
+        let unverified = (self.regen_note == Some(RegenNote::NotKnownUnread)).then(|| {
+            div()
+                .px(px(12.))
+                .py(px(10.))
+                .child(forms::form_note(
+                    l10n.desktop_account_change_unverified(),
+                    false,
+                    cx,
+                ))
+                .into_any_element()
+        });
         let codes_lost = self.codes_lost.then(|| {
             div()
                 .px(px(12.))
@@ -833,6 +871,7 @@ impl AccountSecurityPane {
         });
         let rows = std::iter::once(row.into_any_element())
             .chain(codes_lost)
+            .chain(unverified)
             .chain(manage)
             .chain(sign_in_first)
             .collect();
@@ -864,6 +903,7 @@ impl AccountSecurityPane {
                 RegenNote::TooManyAttempts => l10n.two_step_too_many_attempts(),
                 RegenNote::Failed => l10n.desktop_action_failed(),
                 RegenNote::NotKnown => l10n.desktop_account_change_outcome_unknown(),
+                RegenNote::NotKnownUnread => l10n.desktop_account_change_unverified(),
             })
         });
         let typed = !forms::text(&self.code, cx).is_empty();
@@ -1315,6 +1355,49 @@ mod tests {
         assert_eq!(
             daemon.calls::<methods::ProfileTwoStepRegenerate>(),
             vec![serde_json::json!({"accountId": "a", "code": "424242", "recovery": false}); 6]
+        );
+
+        // Not known: nothing says what the server has until the row has been
+        // read again; a read that fails leaves the row "not read".
+        let timeout = || Err(conduit_daemon::protocol::error("rpc.timeout", "timed out"));
+        daemon.once::<methods::ProfileTwoStepRegenerate>(timeout());
+        let reading = daemon.hold_one::<methods::ProfileSecurity>(0);
+        type_code(&view, vcx, "424242");
+        view.update_in(vcx, |v, window, cx| v.regenerate(window, cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| {
+            assert_eq!(
+                v.regen_note, None,
+                "told what the server has before reading it"
+            );
+            assert!(v.regen_busy, "Generate free while its outcome is read");
+        });
+        reading.release();
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| {
+            assert_eq!(v.regen_note, Some(RegenNote::NotKnown));
+            assert!(!v.regen_busy);
+        });
+        daemon.once::<methods::ProfileTwoStepRegenerate>(timeout());
+        daemon.once::<methods::ProfileSecurity>(Err(conduit_daemon::protocol::error(
+            "net.serverError",
+            "down",
+        )));
+        type_code(&view, vcx, "424242");
+        view.update_in(vcx, |v, window, cx| v.regenerate(window, cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| {
+            assert_eq!(v.regen_note, Some(RegenNote::NotKnownUnread));
+            assert!(
+                v.security.as_ref().is_some_and(|s| s.two_step_unread),
+                "row not 'not read'"
+            );
+            assert!(!v.regen_busy);
+        });
+        assert_eq!(
+            daemon.calls::<methods::ProfileTwoStepRegenerate>().len(),
+            8,
+            "resent"
         );
 
         view.update_in(vcx, |v, window, cx| v.toggle_recovery(window, cx));

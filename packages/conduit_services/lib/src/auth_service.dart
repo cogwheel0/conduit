@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_two_step.dart';
@@ -15,6 +16,7 @@ import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:crypto/crypto.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
@@ -52,7 +54,9 @@ final class AuthService {
     _sessionWatch = _container.listen<String?>(
       authStateManagerProvider.select((state) => state.value?.token),
       (previous, next) {
-        if (next != null) _sessionSeen(next.hashCode);
+        if (next != null) {
+          _sessionSeen(sha256.convert(utf8.encode(next)).toString());
+        }
       },
       fireImmediately: true,
     );
@@ -106,12 +110,12 @@ final class AuthService {
   ProviderSubscription<String?>? _ownerWatch;
   ProviderSubscription<String?>? _sessionWatch;
 
-  /// The last session's token, as a fingerprint only.
-  int? _lastSession;
+  /// The last session's token, as a digest only: never the token.
+  String? _lastSession;
 
   /// A new session: the owner moves, and any codes or notice waiting on
   /// the sign-in go (the account is signed in).
-  void _sessionSeen(int session) {
+  void _sessionSeen(String session) {
     if (_lastSession == session) return;
     _lastSession = session;
     _owner++;
