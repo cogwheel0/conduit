@@ -1186,6 +1186,8 @@ void main() {
         // The composer's interpreter offer asks the server, which this fake
         // does not stand in for; only the context menu is under test.
         codeInterpreterOfferProvider.overrideWithValue(null),
+        // So does the menu's Duplicate, which needs a connection.
+        isOnlineProvider.overrideWithValue(true),
       ],
     );
     addTearDown(container.dispose);

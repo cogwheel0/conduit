@@ -21,6 +21,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:drift/native.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -110,7 +111,12 @@ final class _Selection extends ConversationSelection {
 
 Widget _app({required List<Override> overrides, required Widget home}) =>
     ProviderScope(
-      overrides: overrides,
+      overrides: [
+        // Signed in to LibreChat alone: no Open WebUI account.
+        apiServiceProvider.overrideWithValue(null),
+        currentUserProvider2.overrideWithValue(null),
+        ...overrides,
+      ],
       child: MaterialApp(
         localizationsDelegates: conduitLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
