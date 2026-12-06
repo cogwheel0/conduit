@@ -13,6 +13,9 @@ import 'package:conduit_core/database/mappers/chat_blob_mapper.dart'
 import 'package:conduit_core/database/local_conversation_loader.dart'
     show kOpenRefreshDirectPullMaxPayloadLength, readStoredConversation;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
+import 'package:conduit_core/features/navigation/providers/handed_back_chat.dart';
+import 'package:conduit_core/features/navigation/providers/sidebar_availability_provider.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
@@ -33,6 +36,7 @@ import 'package:drift/drift.dart'
         Value,
         driftRuntimeOptions;
 import 'package:drift/native.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -62,6 +66,16 @@ final class _MessageReadSignal extends QueryInterceptor {
 final class _NoActiveConversation extends ActiveConversationNotifier {
   @override
   Conversation? build() => null;
+}
+
+/// The chat list as loaded so far: these chats and no others.
+final class _LoadedList extends Conversations {
+  _LoadedList(this.loaded);
+
+  final List<Conversation> loaded;
+
+  @override
+  Future<List<Conversation>> build() async => loaded;
 }
 
 /// Records the background refresh an open schedules, without any network.
@@ -103,12 +117,24 @@ final class _CountingApi extends ApiService {
   final _BearerRecorder? wire;
   int getConversationCalls = 0;
 
+  /// Whether the server has the chats asked for. Open WebUI answers 401 for
+  /// a chat the account cannot reach.
+  bool hasChats = true;
+
   @override
   Future<Conversation> getConversation(
     String id, {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     getConversationCalls++;
+    if (!hasChats) {
+      final request = RequestOptions(path: '/api/v1/chats/$id');
+      throw DioException(
+        requestOptions: request,
+        response: Response<void>(requestOptions: request, statusCode: 401),
+        type: DioExceptionType.badResponse,
+      );
+    }
     if (wire case final wire?) {
       dio.httpClientAdapter = wire;
       return super.getConversation(id, authSnapshot: authSnapshot);
@@ -220,9 +246,11 @@ void main() {
     String currentUserId = FakeOpenWebUiServer.userId,
     bool useSyncClient = true,
     SyncEngine Function()? engine,
+    List<Override> more = const [],
   }) {
     final container = ProviderContainer(
       overrides: [
+        ...more,
         ...openWebUiStorageOpenOverrides(database: db),
         directLocalDatabaseProvider.overrideWithValue(directDb),
         activeConversationProvider.overrideWith(_NoActiveConversation.new),
@@ -248,7 +276,11 @@ void main() {
   Future<void> settle() =>
       Future<void>.delayed(const Duration(milliseconds: 50));
 
-  Future<void> store(String id, {String content = 'hello'}) async {
+  Future<void> store(
+    String id, {
+    String content = 'hello',
+    AppDatabase? into,
+  }) async {
     server.seedChat(
       id: id,
       blob: _blob(id, content: content),
@@ -257,7 +289,7 @@ void main() {
     );
     final stored = await PullSync(
       client: FakeSyncApiClient(server),
-      db: db,
+      db: into ?? db,
       locks: ConversationLocks(),
     ).pullChat(id);
     check(stored).isNotNull();
@@ -697,6 +729,109 @@ void main() {
 
       check(opened.messages.single.content).equals(large);
       check(client.chatFetchStarts).not((it) => it.contains('large'));
+    });
+  });
+  group('a chat a native screen hands back', () {
+    const withChats = SidebarTabAvailability(
+      hermesOnly: false,
+      hasOpenWebUi: true,
+      hermesEnabled: true,
+      notesEnabled: false,
+      terminalEnabled: false,
+      channelsEnabled: false,
+    );
+    final listedChat = Conversation(
+      id: 'chat-listed',
+      title: 'Tide tables',
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    );
+
+    ProviderContainer openWithList({
+      SidebarTabAvailability availability = withChats,
+    }) {
+      final container = open(
+        more: [
+          conversationsProvider.overrideWith(() => _LoadedList([listedChat])),
+          sidebarTabAvailabilityProvider.overrideWithValue(availability),
+        ],
+      );
+      return container;
+    }
+
+    Future<Conversation?> handBack(
+      ProviderContainer container,
+      String chatId,
+    ) async {
+      await container.read(conversationsProvider.future);
+      return resolveHandedBackChat(container, chatId);
+    }
+
+    test('one in the loaded list answers at once', () async {
+      final container = openWithList();
+      await container.read(conversationsProvider.future);
+
+      check(
+        resolveHandedBackChat(container, 'chat-listed'),
+      ).identicalTo(listedChat);
+    });
+
+    test('one past the loaded list opens from the copy stored here', () async {
+      await store('chat-stored');
+      // Out of the server's reach: only the copy here can answer.
+      server.deleteChat('chat-stored');
+      api.hasChats = false;
+      final container = openWithList();
+
+      final chat = await handBack(container, 'chat-stored');
+
+      check(chat?.messages.single.content).equals('hello');
+      check(chatStorageKindOf(chat)).equals(ChatStorageKind.openWebUi);
+    });
+
+    test('one not stored here is read from its account\'s server', () async {
+      server.seedChat(
+        id: 'chat-elsewhere',
+        blob: _blob('chat-elsewhere'),
+        createdAt: 100,
+        updatedAt: 150,
+      );
+      final container = openWithList();
+
+      final chat = await handBack(container, 'chat-elsewhere');
+
+      check(chat?.id).equals('chat-elsewhere');
+      check(chatStorageKindOf(chat)).equals(ChatStorageKind.openWebUi);
+      check(client.chatFetchStarts).deepEquals(['chat-elsewhere']);
+    });
+
+    test('one stored under another account does not open', () async {
+      final otherAccount = AppDatabase(NativeDatabase.memory());
+      addTearDown(otherAccount.close);
+      await store('chat-other', into: otherAccount);
+      // The account in charge now has never had it.
+      server.deleteChat('chat-other');
+      api.hasChats = false;
+      final container = openWithList();
+
+      check(await handBack(container, 'chat-other')).isNull();
+    });
+
+    test('nothing opens while Hermes is the only backend', () async {
+      await store('chat-stored');
+      final container = openWithList(
+        availability: const SidebarTabAvailability(
+          hermesOnly: true,
+          hasOpenWebUi: true,
+          hermesEnabled: true,
+          notesEnabled: false,
+          terminalEnabled: false,
+          channelsEnabled: false,
+        ),
+      );
+
+      check(await handBack(container, 'chat-listed')).isNull();
+      check(await handBack(container, 'chat-stored')).isNull();
     });
   });
 }

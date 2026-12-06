@@ -56,7 +56,8 @@ void main() {
 
   Future<NativeScreenOutcome> present() => NativeScreens(api: api).present(
     NativeScreen.placeholder,
-    // As the core's handedBackChat finds it, asked once the screen is gone.
+    // As the core's resolveHandedBackChat finds a listed one, asked once the
+    // screen is gone.
     resolveChat: (id) => listed.where((chat) => chat.id == id).firstOrNull,
     openChat: (chat) async => opened.add(chat.id),
     cannotOpen: () => gone++,

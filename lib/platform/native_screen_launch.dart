@@ -1,15 +1,14 @@
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
-import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
-import 'package:conduit_core/features/navigation/providers/sidebar_availability_provider.dart';
-import 'package:conduit_core/providers/app_providers.dart'
-    show conversationsProvider;
+import 'package:conduit_core/features/navigation/providers/handed_back_chat.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/chat/widgets/chat_share_sheet.dart';
+import '../features/navigation/providers/conversation_selection_provider.dart';
 import '../features/navigation/widgets/chats_drawer.dart'
     show openSidebarConversation;
+import '../shared/services/navigation_service.dart';
 import '../shared/utils/ui_utils.dart';
 import 'native_screens.dart';
 
@@ -33,33 +32,45 @@ Future<void> openSwitchableScreen(
 /// Shows [screen] over Flutter. A chat it hands back opens as a tap in the
 /// sidebar's Chats list opens one, or is shared as the list's menu shares
 /// it, once the screen has gone; one that cannot open here (the core's
-/// `handedBackChat`) says so.
+/// `resolveHandedBackChat`) says so.
 Future<NativeScreenOutcome> presentNativeScreen(
   BuildContext context,
   WidgetRef ref,
   NativeScreen screen, {
   Future<void> Function()? orElse,
-}) => NativeScreens.instance.present(
-  screen,
-  resolveChat: (chatId) => context.mounted
-      ? handedBackChat(
-          chatId,
-          listed: ref.read(conversationsProvider).value ?? const [],
-          availability: ref.read(sidebarTabAvailabilityProvider),
-        )
-      : null,
-  openChat: (chat) => openSidebarConversation(context, ref, chat),
-  shareChat: (chat) async {
-    if (!context.mounted) return;
-    await showChatShareSheet(context: context, conversation: chat);
-  },
-  cannotOpen: () {
-    if (!context.mounted) return;
-    UiUtils.showMessage(
-      context,
-      AppLocalizations.of(context)!.errorMessage,
-      isError: true,
-    );
-  },
-  orElse: orElse,
-);
+}) {
+  // A chat past the loaded list is read before it opens. Another chat
+  // picked, or a page gone to, meanwhile is not taken over by it.
+  (String?, int, int) shown() => (
+    NavigationService.currentRoute,
+    NavigationService.currentRouteRevision,
+    ref.read(conversationSelectionProvider).generation,
+  );
+  (String?, int, int)? handedBackOver;
+  bool stillShown() => context.mounted && shown() == handedBackOver;
+  return NativeScreens.instance.present(
+    screen,
+    resolveChat: (chatId) {
+      if (!context.mounted) return null;
+      handedBackOver = shown();
+      return resolveHandedBackChat(ref, chatId);
+    },
+    openChat: (chat) async {
+      if (!stillShown()) return;
+      await openSidebarConversation(context, ref, chat);
+    },
+    shareChat: (chat) async {
+      if (!stillShown()) return;
+      await showChatShareSheet(context: context, conversation: chat);
+    },
+    cannotOpen: () {
+      if (!context.mounted) return;
+      UiUtils.showMessage(
+        context,
+        AppLocalizations.of(context)!.errorMessage,
+        isError: true,
+      );
+    },
+    orElse: orElse,
+  );
+}

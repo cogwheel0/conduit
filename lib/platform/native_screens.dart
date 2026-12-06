@@ -215,13 +215,14 @@ class NativeScreens implements NativeScreenFlutterApi {
   /// Shows [screen] and completes once it has gone, saying how.
   ///
   /// A chat the screen picks, to open or to share, is looked up by
-  /// [resolveChat] once the screen has gone (the core's `handedBackChat`),
-  /// and opens through [openChat] or is shared through [shareChat]; one that
-  /// cannot be found here goes to [cannotOpen]. A screen that cannot show
-  /// runs [orElse], the Flutter screen it stands for.
+  /// [resolveChat] once the screen has gone (the core's
+  /// `resolveHandedBackChat`), and opens through [openChat] or is shared
+  /// through [shareChat]; one that cannot be found here goes to [cannotOpen].
+  /// A screen that cannot show runs [orElse], the Flutter screen it stands
+  /// for.
   Future<NativeScreenOutcome> present(
     NativeScreen screen, {
-    required Conversation? Function(String chatId) resolveChat,
+    required FutureOr<Conversation?> Function(String chatId) resolveChat,
     required Future<void> Function(Conversation chat) openChat,
     required void Function() cannotOpen,
     Future<void> Function(Conversation chat)? shareChat,
@@ -236,7 +237,12 @@ class NativeScreens implements NativeScreenFlutterApi {
           _ => null,
         };
     if (handed case (final chatId, final act?)) {
-      if (resolveChat(chatId) case final chat?) {
+      final resolving = resolveChat(chatId);
+      // A listed chat answers at once: no wait before it opens.
+      final resolved = resolving is Future<Conversation?>
+          ? await resolving
+          : resolving;
+      if (resolved case final chat?) {
         await act(chat);
       } else {
         cannotOpen();

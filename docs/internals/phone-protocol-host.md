@@ -245,17 +245,22 @@ a second router: "open this chat" or "share this chat" goes back, and
 Flutter opens the chat as the sidebar's Chats list does, or shows its share
 sheet for it. That list is `chats.list`'s: the account's chats (Open WebUI or
 LibreChat) and the device's Direct and Apple ones, which it opens alike.
-Hermes sessions are not in it. The core's `handedBackChat` decides, from the
-chats Flutter has listed: while Hermes is the only backend there is no Chats
-list, so no listed chat opens (a native screen shows that from
-`Capabilities.hermesOnly`), and a chat deleted or left with another account
-while the screen was up no longer opens either; Flutter says so.
+Hermes sessions are not in it. The core's `resolveHandedBackChat` decides.
+While Hermes is the only backend there is no Chats list, so nothing opens (a
+native screen shows that from `Capabilities.hermesOnly`). A chat in the list
+Flutter has loaded opens at once. Any other, such as one past the loaded
+page, a folder's, or another user's in a shared folder, is read as an open
+reads it: this device's copy first, else its account's server. So a chat
+deleted, or left with another account, while the screen was up does not open,
+and neither does one that is not stored here while offline; Flutter says so.
+If another chat is picked or the router moves while that read is out, the
+read chat does not take over.
 
 Archived chats are listed only while the shared list includes them
 (`chats.setArchivedVisible`), which is the sidebar's own choice too: the
-screen includes them and leaves them in, so the chat it hands back is found,
-and the sidebar's call site puts its own choice back only after `present`
-has returned, the chat opened or shared.
+screen includes them and leaves them in, so the chat it hands back is found
+without a read, and the sidebar's call site puts its own choice back only
+after `present` has returned, the chat opened or shared.
 
 **Going somewhere underneath.** A notification tap, a share into the app, a
 link or an intent may move Flutter's router while a screen covers it. The
