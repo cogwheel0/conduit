@@ -1283,6 +1283,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "folderMachineOnly": "In diesem Ordner kann nur {machine} verwendet werden",
+  "@folderMachineOnly": {
+    "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "terminalConnectAction": "Verbinden",
   "@terminalConnectAction": {
     "description": "Button label used to connect to a terminal session."

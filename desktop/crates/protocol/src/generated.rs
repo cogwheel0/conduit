@@ -6099,6 +6099,11 @@ pub struct ComposerOptions {
     /// takes the place of the app's Reasoning Effort.
     #[serde(default)]
     pub own_effort_control: bool,
+    /// The machine the chat's folder holds every chat in it to (Open WebUI
+    /// 0.13.5), which its turns run on whatever the account selects: the
+    /// Terminal section offers no other. Null when the folder fixes none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_terminal: Option<FolderTerminal>,
 }
 
 /// Params for `composer.options`: the chat the composer is for. Nothing set
@@ -6113,6 +6118,23 @@ pub struct ComposerOptionsQuery {
     /// the account's selection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_id: Option<String>,
+    /// The folder a new chat is started in ("New Chat in Folder"); an open
+    /// chat's own folder is used instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_id: Option<String>,
+}
+
+/// A folder's machine, which every chat in the folder runs on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderTerminal {
+    /// The terminal (as `terminal.select` names it) the chat runs on; null
+    /// when the account cannot use the folder's machine, so its turns run on
+    /// none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// The machine's name, else its id.
+    pub name: String,
 }
 
 /// A knowledge base, as the `#` menu lists it.
@@ -26566,6 +26588,7 @@ pub mod conformance {
         "FolderSettings",
         "FolderSummary",
         "FolderTagCountDto",
+        "FolderTerminal",
         "FolderUpdate",
         "ForkChat",
         "GeneratedTitle",
@@ -27317,6 +27340,7 @@ pub mod conformance {
             "FolderSettings" => roundtrip::<super::FolderSettings>(json),
             "FolderSummary" => roundtrip::<super::FolderSummary>(json),
             "FolderTagCountDto" => roundtrip::<super::FolderTagCountDto>(json),
+            "FolderTerminal" => roundtrip::<super::FolderTerminal>(json),
             "FolderUpdate" => roundtrip::<super::FolderUpdate>(json),
             "ForkChat" => roundtrip::<super::ForkChat>(json),
             "GeneratedTitle" => roundtrip::<super::GeneratedTitle>(json),

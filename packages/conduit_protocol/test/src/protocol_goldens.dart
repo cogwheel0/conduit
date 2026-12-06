@@ -11282,6 +11282,86 @@ const Map<String, String> protocolGoldens = <String, String>{
   "ownEffortControl": false
 }''',
 
+  'composerOptionsFolderQuery': r'''
+{
+  "folderId": "folder-kiln"
+}''',
+
+  'composerOptionsFolderTerminal': r'''
+{
+  "webSearch": false,
+  "imageGeneration": false,
+  "tools": [],
+  "mcpTools": [],
+  "filters": [],
+  "filterDefaults": [],
+  "codeInterpreter": false,
+  "attachments": {
+    "files": true,
+    "serverFiles": false,
+    "images": true,
+    "webPage": false,
+    "mcpContent": false
+  },
+  "skills": false,
+  "context": false,
+  "notes": false,
+  "mentions": false,
+  "steer": false,
+  "redirect": false,
+  "hermesPaths": false,
+  "imageConversions": [],
+  "compareModels": false,
+  "quickPills": [],
+  "voiceCall": false,
+  "agentChat": false,
+  "ownEffortControl": false,
+  "folderTerminal": {
+    "id": "buildbox",
+    "name": "Build box"
+  }
+}''',
+
+  'composerOptionsFolderTerminalUnusable': r'''
+{
+  "webSearch": false,
+  "imageGeneration": false,
+  "tools": [],
+  "mcpTools": [],
+  "filters": [],
+  "filterDefaults": [],
+  "codeInterpreter": false,
+  "attachments": {
+    "files": true,
+    "serverFiles": false,
+    "images": true,
+    "webPage": false,
+    "mcpContent": false
+  },
+  "skills": false,
+  "context": false,
+  "notes": false,
+  "mentions": false,
+  "steer": false,
+  "redirect": false,
+  "hermesPaths": false,
+  "imageConversions": [],
+  "compareModels": false,
+  "quickPills": [],
+  "voiceCall": false,
+  "agentChat": false,
+  "ownEffortControl": false,
+  "folderTerminal": {
+    "name": "Kiln box"
+  }
+}''',
+
+  'folderTerminal': r'''
+{
+  "id": "buildbox",
+  "name": "Build box"
+}''',
+
   'automationSummaryAgent': r'''
 {
   "id": "task-agent",
