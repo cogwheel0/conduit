@@ -414,6 +414,7 @@
   "hermesMcpCatalogAdded": "HermesMcpCatalogAdded",
   "hermesMcpCatalogCredentialDto": "HermesMcpCatalogCredentialDto",
   "hermesMcpCatalogEntryDto": "HermesMcpCatalogEntryDto",
+  "hermesMcpCatalogEntryDtoSetup": "HermesMcpCatalogEntryDto",
   "hermesMcpRef": "HermesMcpRef",
   "hermesMcpServerDto": "HermesMcpServerDto",
   "hermesMcpServers": "HermesMcpServers",

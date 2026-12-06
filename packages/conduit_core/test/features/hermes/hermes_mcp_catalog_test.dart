@@ -29,6 +29,70 @@ void main() {
       check(entry.canAdd).isTrue();
     });
 
+    test('says what adding it runs on Hermes\'s computer, in the '
+        'catalog\'s own words and never a secret', () {
+      final cases = <(Map<String, Object?>, bool, (bool, bool, String?))>[
+        // A server at a web address runs nothing there.
+        (
+          {
+            'transport': 'http',
+            'url': 'https://tides.example/mcp',
+            'command': null,
+            'args': <Object?>[],
+            'needs_install': false,
+          },
+          true,
+          (false, false, null),
+        ),
+        // A command it starts; a `${…}` argument is never quoted.
+        (
+          {
+            'transport': 'stdio',
+            'command': 'npx',
+            'args': ['-y', 'tide-tables-mcp', '--token=\${TIDE_API_KEY}'],
+            'needs_install': false,
+          },
+          true,
+          (true, false, 'npx -y tide-tables-mcp …'),
+        ),
+        // A setup it downloads and runs first.
+        (
+          {
+            'transport': 'stdio',
+            'command': 'python',
+            'args': ['server.py'],
+            'needs_install': true,
+            'install_url': 'https://git.example/tides/mcp.git',
+            'bootstrap': ['pip install -r requirements.txt', 'echo \${SECRET}\n'],
+          },
+          true,
+          (
+            true,
+            true,
+            'https://git.example/tides/mcp.git: '
+                'pip install -r requirements.txt && echo …',
+          ),
+        ),
+        // The gateway's catalog gives only the kind: what runs is not said.
+        ({'transport': 'stdio'}, false, (true, false, null)),
+        ({'transport': 'http'}, false, (false, false, null)),
+        (
+          {'transport': "TransportSpec(type='http', url='https://tides.example')"},
+          false,
+          (false, false, null),
+        ),
+      ];
+      for (final (row, fromDashboard, (runs, setup, command)) in cases) {
+        final entry = HermesMcpCatalogEntry.fromJson({
+          'name': 'tide-tables',
+          ...row,
+        }, fromDashboard: fromDashboard);
+        check(because: '$row', entry.runsOnHost).equals(runs);
+        check(because: '$row', entry.hostSetup).equals(setup);
+        check(because: '$row', entry.hostCommand).equals(command);
+      }
+    });
+
     test('from the dashboard, says how Hermes signs in to it', () {
       HermesMcpCatalogEntry entry(Object? authType) =>
           HermesMcpCatalogEntry.fromJson({

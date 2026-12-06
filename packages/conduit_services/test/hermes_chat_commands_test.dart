@@ -306,4 +306,37 @@ void main() {
       ),
     );
   });
+
+  test('a catalog entry says what adding it runs on Hermes\'s computer', () async {
+    gateway.rest['GET /api/mcp/catalog'] = (_, _) => (
+      200,
+      {
+        'entries': [
+          {
+            'name': 'tide-site',
+            'transport': 'http',
+            'url': 'https://tides.example/mcp',
+            'needs_install': false,
+            'installed': false,
+          },
+          {
+            'name': 'tide-tables',
+            'transport': 'stdio',
+            'command': 'npx',
+            'args': ['-y', 'tide-tables-mcp', '--key=\${TIDE_KEY}'],
+            'needs_install': false,
+            'installed': false,
+          },
+        ],
+      },
+    );
+
+    final catalog = await admin.mcpCatalog();
+    final byName = {for (final e in catalog.entries) e.name: e};
+    expect(byName['tide-site']!.runsOnHost, isFalse);
+    expect(byName['tide-site']!.hostCommand, isNull);
+    expect(byName['tide-tables']!.runsOnHost, isTrue);
+    expect(byName['tide-tables']!.hostSetup, isFalse);
+    expect(byName['tide-tables']!.hostCommand, 'npx -y tide-tables-mcp …');
+  });
 }

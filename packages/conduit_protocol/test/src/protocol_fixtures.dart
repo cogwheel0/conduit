@@ -2190,6 +2190,15 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     canAdd: true,
     fromDashboard: true,
     oauth: false,
+    runsOnHost: true,
+    hostCommand: 'npx -y calendar-mcp …',
+  ),
+  'hermesMcpCatalogEntryDtoSetup': const HermesMcpCatalogEntryDto(
+    name: 'tide-tables',
+    runsOnHost: true,
+    hostSetup: true,
+    hostCommand:
+        'https://git.example/tides/mcp.git: pip install -r requirements.txt',
   ),
   'hermesMcpCatalogCredentialDto': const HermesMcpCatalogCredentialDto(
     name: 'CALENDAR_TOKEN',
@@ -6000,6 +6009,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'hermesMcpServerDto': HermesMcpServerDto.fromJson,
       'hermesMcpServers': HermesMcpServers.fromJson,
       'hermesMcpCatalogEntryDto': HermesMcpCatalogEntryDto.fromJson,
+      'hermesMcpCatalogEntryDtoSetup': HermesMcpCatalogEntryDto.fromJson,
       'hermesMcpCatalogCredentialDto': HermesMcpCatalogCredentialDto.fromJson,
       'hermesMcpCatalogAdd': HermesMcpCatalogAdd.fromJson,
       'hermesMcpCatalogAdded': HermesMcpCatalogAdded.fromJson,
