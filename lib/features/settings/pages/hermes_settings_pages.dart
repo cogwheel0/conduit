@@ -1497,8 +1497,8 @@ class HermesSettingsPages extends SettingsPageModule {
   }
 
   /// Reads the stored baseline again after an inactive connection was saved
-  /// or its stored state changed.
-  Future<void> _refreshStored(String key, _Editor editor) async {
+  /// or its stored state changed. False when the read failed.
+  Future<bool> _refreshStored(String key, _Editor editor) async {
     final controller = editor.controller;
     final id = controller?.connectionId;
     final reload = ++editor.storedReloads;
@@ -1506,7 +1506,7 @@ class HermesSettingsPages extends SettingsPageModule {
       editor
         ..stored = null
         ..loadFailed = false;
-      return;
+      return true;
     }
     try {
       final stored = await _ref
@@ -1518,6 +1518,7 @@ class HermesSettingsPages extends SettingsPageModule {
           ..stored = stored
           ..loadFailed = false;
       }
+      return true;
     } catch (error) {
       DebugLogger.warning(
         'connection-reload-failed',
@@ -1531,6 +1532,7 @@ class HermesSettingsPages extends SettingsPageModule {
           editor.stored == null) {
         editor.loadFailed = true;
       }
+      return false;
     }
   }
 
@@ -2103,8 +2105,17 @@ class HermesSettingsPages extends SettingsPageModule {
       return;
     }
     if (!signedIn || !identical(_editors[key], editor)) return;
-    await _refreshStored(key, editor);
+    final reloaded = await _refreshStored(key, editor);
     if (!identical(_editors[key], editor)) return;
+    // A save from the baseline read before the sign-in would write over the
+    // tokens it stored. Without a fresh one the page reads it again first,
+    // and the offer is back once it has.
+    if (!reloaded) {
+      editor
+        ..stored = null
+        ..loadFailed = true;
+      return _applyEditor(l10n, key, editor, withPages: false);
+    }
     // The tokens are stored either way; the connection moves to them only
     // while the draft is still for the server they came from.
     if (!_offersNativeSignIn(editor)) {

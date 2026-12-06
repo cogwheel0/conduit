@@ -418,9 +418,13 @@ void main() {
     addTearDown(() => HttpOverrides.global = blockedHttp);
     final gateway = await _OpenGateway.start();
     addTearDown(gateway.close);
+    final storage = _LocksAfterNativeTokens({
+      'hermes_api_key_v1:$_home': 'home-key',
+      'hermes_api_key_v1:$_work': 'work-key',
+    }, failingKey: 'hermes_desktop_credentials_v1:$_work');
     final editor = await _DashboardEditor.open(
       gateway: gateway,
-      secrets: secrets,
+      secrets: storage,
     );
     final offer = _DashboardEditor.offer;
 
@@ -429,6 +433,24 @@ void main() {
     var saved = await editor.saved();
     check(saved.desktopAuthKind).equals(HermesDesktopAuthKind.dashboardCookie);
     check(saved.desktopCredentials?.nativeTokens).isNull();
+    check(editor.row(offer)).isNotNull();
+
+    // Signed in, but the connection cannot be read again: a save from the
+    // baseline read before it would write over the tokens it stored, so
+    // nothing switches until the page reads the connection again.
+    final token = _row('legacy-token', _work);
+    await editor.module.handleChange(token, 'typed', _l10n);
+    await editor.module.handleChange(token, '', _l10n);
+    editor.browser.signsIn = true;
+    await editor.module.handleChange(offer, true, _l10n);
+    check(editor.row('${_DashboardEditor.page}-load-failed')).isNotNull();
+    storage.unlock();
+    saved = await editor.saved();
+    check(saved.desktopAuthKind).equals(HermesDesktopAuthKind.dashboardCookie);
+    check(
+      saved.desktopCredentials?.nativeTokens?.refreshToken,
+    ).equals('refresh-native');
+    await editor.module.handleChange(_row('retry-load', _work), true, _l10n);
     check(editor.row(offer)).isNotNull();
 
     // A name typed first is saved with the switch. The switch is shown
@@ -449,7 +471,6 @@ void main() {
       }
     });
     addTearDown(watching.close);
-    editor.browser.signsIn = true;
     await editor.module.handleChange(offer, true, _l10n);
     final switched = shown.indexWhere(
       (page) =>
@@ -1181,6 +1202,26 @@ final class _RecordingGateway implements HermesConnectionGateway {
 
   @override
   Future<String?> suggestDisplayName(HermesConfig draft) async => null;
+}
+
+/// Secure storage that locks as native tokens are first written to
+/// [failingKey]: reads of it throw until [unlock].
+final class _LocksAfterNativeTokens extends _FailingSecrets {
+  _LocksAfterNativeTokens(super.seed, {required super.failingKey})
+    : super(failures: 0);
+
+  bool _locked = false;
+
+  void unlock() => failures = 0;
+
+  @override
+  Future<void> write({required String key, required String? value}) async {
+    await super.write(key: key, value: value);
+    if (_locked || key != failingKey) return;
+    if (value == null || !value.contains('native_tokens')) return;
+    _locked = true;
+    failures = 1 << 30;
+  }
 }
 
 /// Secure storage whose first [failures] reads of [failingKey] throw.
