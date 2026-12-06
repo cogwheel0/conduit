@@ -374,8 +374,8 @@ Future<({String chatId, bool opened})> forkChatAtMessage(
 /// Duplicate Chat, on every host.
 ///
 /// Refused ([ChatBranchFailure.responseRunning]) while [answering], which
-/// the host knows and is asked again once the queued edits have gone: the
-/// server would copy a half-written answer. What this
+/// the host knows and is asked again as the clone request goes: the server
+/// would copy a half-written answer. What this
 /// device queued for the account goes first, for a few seconds at most, so
 /// the server copies its own copy with it. Uses the exact upstream request,
 /// sent once with the credentials captured with [owner] (or captured now);
@@ -414,14 +414,16 @@ Future<String> cloneChatOnServer(
   if (!_branchMutationContextIsCurrent(ref, token)) {
     throw const ChatBranchException(ChatBranchFailure.ownerChanged);
   }
-  // An answer may have started while the edits went.
-  if (answering()) {
-    throw const ChatBranchException(ChatBranchFailure.responseRunning);
-  }
   final outcome = await _chatBranchServiceFor(ref, token, database).cloneWhole(
     chatId: conversation.id,
-    request: (chatId) =>
-        api.cloneChatRaw(chatId, authSnapshot: token.openWebUiAuthSnapshot),
+    request: (chatId) {
+      // Asked again as the request goes: an answer may have started while
+      // the edits went, or while this waited for the chat's lock.
+      if (answering()) {
+        throw const ChatBranchException(ChatBranchFailure.responseRunning);
+      }
+      return api.cloneChatRaw(chatId, authSnapshot: token.openWebUiAuthSnapshot);
+    },
   );
   return outcome.chatId;
 }
