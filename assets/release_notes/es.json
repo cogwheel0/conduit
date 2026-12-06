@@ -360,6 +360,41 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.3.3",
+      "title": "Novedades",
+      "intro": "¡Hola! Open WebUI 0.13.5 es compatible, la lista de chats muestra los chats de cada servicio mientras responden, y un chat que leíste sigue leído en tus otros dispositivos. Las respuestas de conexiones directas con código ahora se muestran de forma fluida, y llegan muchas correcciones pequeñas en sincronización, chats y Hermes.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.13.5: la app funciona sin aviso de compatibilidad, y los terminales, los agentes de programación, las tareas programadas y la máquina predeterminada de un modelo siguen funcionando. Un chat en una carpeta vinculada a una máquina se ejecuta en esa máquina, y el selector de Terminal lo indica. Las citas numeradas a lo largo de toda la conversación abren la fuente correcta, incluso una de un turno anterior, y un mensaje enviado mientras una respuesta sigue en curso la espera en vez de iniciar una segunda.",
+          "icon": "direct"
+        },
+        {
+          "text": "Lista de chats: los chats que responde LibreChat, una conexión directa, un modelo de Apple o Hermes dentro de Open WebUI muestran que están respondiendo, y un chat de LibreChat en pausa muestra que espera tu aprobación. El chat en pantalla sigue leído aquí y en tus otros dispositivos, marcar un chat como leído o no leído ya no vuelve atrás por un momento, renombrar un chat de LibreChat ya no lo marca como no leído, y el contador de no leídos de un canal sigue subiendo con las notificaciones desactivadas.",
+          "icon": "direct"
+        },
+        {
+          "text": "Sincronización: cambiar tu contraseña ya no borra los borradores, las notas sin sincronizar ni los cambios sin enviar de este dispositivo. Una edición de nota hecha justo cuando terminó tu sesión se envía después de volver a iniciar sesión, en lugar de detener la sincronización de esa nota. Renombrar un chat ya no se deshace por un guardado que ya iba en camino, y las actualizaciones en vivo vuelven tras un corte de red sin reiniciar la app. Un mensaje a un servicio con la sesión cerrada o sin configurar te dice qué hacer y conserva tu borrador.",
+          "icon": "direct"
+        },
+        {
+          "text": "Chats: Nueva conversación ya no detiene una respuesta que una conexión directa, un modelo de Apple o Hermes todavía está escribiendo; termina en su propio chat. En una pestaña de Comparar modelos, Regenerar rehace esa columna con su propio modelo. Los chats de importaciones u otras apps responden a tus mensajes y los muestran al instante, una primera pregunta borrada sigue borrada, y deshacer el último turno de un chat ya no deja la pantalla en blanco. Un modelo directo o de Hermes que elegiste sigue elegido cuando cambias de cuenta de Open WebUI.",
+          "icon": "polish"
+        },
+        {
+          "text": "Conexiones directas: una respuesta larga con código se muestra de forma fluida en vez de congelarse hasta duplicar su longitud. Los modelos que envían razonamiento estructurado, como Mistral Large 4, ya no fallan, y un error de validación del proveedor dice qué campo rechazó. En los chats directos, de Apple y de Hermes, lo que envías sale del cuadro de mensaje al instante.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: los chats muestran el título que les da la pasarela y siguen un cambio de nombre, y la notificación de una respuesta terminada usa ese título, o el nombre del bot en un chat de bot. Los archivos para un modelo de Hermes van solo a sus propios chats, así que nunca acaban en un servidor de Open WebUI. Con Hermes 0.23 o posterior, los chats de bots activos vuelven a resaltarse, y si uno no se puede abrir, se indica el motivo. En un Desktop Gateway, un mensaje con archivo conserva su texto y su etiqueta de archivo, y deshacer el único turno de un chat lo deja vacío.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Idiomas y voz: las llamadas a herramientas en las respuestas y las vistas previas de contenido web incrustado aparecen en tu idioma en lugar de en inglés. La detección de voz durante el dictado y las llamadas de voz hace mucho menos trabajo por cada fragmento de audio, así que las llamadas largas usan menos memoria.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }

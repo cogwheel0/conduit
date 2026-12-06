@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.109.0"
+public let protocolVersion = "1.111.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -34667,17 +34667,29 @@ public struct AppPreferences: Codable, Equatable, Sendable {
   /// BCP-47 code, or null to follow the OS. Null is a real value here, not
   /// an absent one: "follow the system" is a choice a user can return to.
   public var localeCode: String?
+  /// The phone sidebar's Pinned, Folders and Recent sections are open
+  /// (core's `drawerShowPinned` and its siblings). The desktop's sidebar
+  /// does not read them.
+  public var drawerShowPinned: Bool
+  public var drawerShowFolders: Bool
+  public var drawerShowRecent: Bool
 
   public init(
     themeMode: AppThemeMode = .system,
     themePaletteId: String = "conduit",
     uiFontSize: Int = 14,
-    localeCode: String? = nil
+    localeCode: String? = nil,
+    drawerShowPinned: Bool = true,
+    drawerShowFolders: Bool = true,
+    drawerShowRecent: Bool = true
   ) {
     self.themeMode = themeMode
     self.themePaletteId = themePaletteId
     self.uiFontSize = uiFontSize
     self.localeCode = localeCode
+    self.drawerShowPinned = drawerShowPinned
+    self.drawerShowFolders = drawerShowFolders
+    self.drawerShowRecent = drawerShowRecent
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -34685,6 +34697,9 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     case themePaletteId
     case uiFontSize
     case localeCode
+    case drawerShowPinned
+    case drawerShowFolders
+    case drawerShowRecent
   }
 
   public init(from decoder: Decoder) throws {
@@ -34693,6 +34708,9 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     self.themePaletteId = try container.decodeIfPresent(String.self, forKey: .themePaletteId) ?? "conduit"
     self.uiFontSize = try container.decodeIfPresent(Int.self, forKey: .uiFontSize) ?? 14
     self.localeCode = try container.decodeIfPresent(String.self, forKey: .localeCode)
+    self.drawerShowPinned = try container.decodeIfPresent(Bool.self, forKey: .drawerShowPinned) ?? true
+    self.drawerShowFolders = try container.decodeIfPresent(Bool.self, forKey: .drawerShowFolders) ?? true
+    self.drawerShowRecent = try container.decodeIfPresent(Bool.self, forKey: .drawerShowRecent) ?? true
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -34701,6 +34719,9 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     try container.encode(self.themePaletteId, forKey: .themePaletteId)
     try container.encode(self.uiFontSize, forKey: .uiFontSize)
     try container.encodeIfPresent(self.localeCode, forKey: .localeCode)
+    try container.encode(self.drawerShowPinned, forKey: .drawerShowPinned)
+    try container.encode(self.drawerShowFolders, forKey: .drawerShowFolders)
+    try container.encode(self.drawerShowRecent, forKey: .drawerShowRecent)
   }
 }
 
@@ -34715,19 +34736,28 @@ public struct AppPreferencesPatch: Codable, Equatable, Sendable {
   public var uiFontSize: Int?
   public var localeCode: String?
   public var clearLocaleCode: Bool
+  public var drawerShowPinned: Bool?
+  public var drawerShowFolders: Bool?
+  public var drawerShowRecent: Bool?
 
   public init(
     themeMode: AppThemeMode? = nil,
     themePaletteId: String? = nil,
     uiFontSize: Int? = nil,
     localeCode: String? = nil,
-    clearLocaleCode: Bool = false
+    clearLocaleCode: Bool = false,
+    drawerShowPinned: Bool? = nil,
+    drawerShowFolders: Bool? = nil,
+    drawerShowRecent: Bool? = nil
   ) {
     self.themeMode = themeMode
     self.themePaletteId = themePaletteId
     self.uiFontSize = uiFontSize
     self.localeCode = localeCode
     self.clearLocaleCode = clearLocaleCode
+    self.drawerShowPinned = drawerShowPinned
+    self.drawerShowFolders = drawerShowFolders
+    self.drawerShowRecent = drawerShowRecent
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -34736,6 +34766,9 @@ public struct AppPreferencesPatch: Codable, Equatable, Sendable {
     case uiFontSize
     case localeCode
     case clearLocaleCode
+    case drawerShowPinned
+    case drawerShowFolders
+    case drawerShowRecent
   }
 
   public init(from decoder: Decoder) throws {
@@ -34745,6 +34778,9 @@ public struct AppPreferencesPatch: Codable, Equatable, Sendable {
     self.uiFontSize = try container.decodeIfPresent(Int.self, forKey: .uiFontSize)
     self.localeCode = try container.decodeIfPresent(String.self, forKey: .localeCode)
     self.clearLocaleCode = try container.decodeIfPresent(Bool.self, forKey: .clearLocaleCode) ?? false
+    self.drawerShowPinned = try container.decodeIfPresent(Bool.self, forKey: .drawerShowPinned)
+    self.drawerShowFolders = try container.decodeIfPresent(Bool.self, forKey: .drawerShowFolders)
+    self.drawerShowRecent = try container.decodeIfPresent(Bool.self, forKey: .drawerShowRecent)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -34754,6 +34790,9 @@ public struct AppPreferencesPatch: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.uiFontSize, forKey: .uiFontSize)
     try container.encodeIfPresent(self.localeCode, forKey: .localeCode)
     try container.encode(self.clearLocaleCode, forKey: .clearLocaleCode)
+    try container.encodeIfPresent(self.drawerShowPinned, forKey: .drawerShowPinned)
+    try container.encodeIfPresent(self.drawerShowFolders, forKey: .drawerShowFolders)
+    try container.encodeIfPresent(self.drawerShowRecent, forKey: .drawerShowRecent)
   }
 }
 

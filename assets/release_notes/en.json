@@ -360,6 +360,41 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.3.3",
+      "title": "What's new",
+      "intro": "Hi! Open WebUI 0.13.5 is supported, the Chats list shows every backend's chats while they answer, and a chat you've read stays read on your other devices. Direct answers with code now stream steadily, and plenty of smaller fixes landed in sync, chats and Hermes.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.13.5: the app works without a compatibility warning, and terminals, coding agents, scheduled tasks and a model's default machine keep working. A chat in a folder tied to a machine runs on that machine, and the Terminal picker says so. Citations numbered across the whole conversation open the right source, even one from an earlier turn, and a message sent while a reply is still running waits for it instead of starting a second one.",
+          "icon": "direct"
+        },
+        {
+          "text": "Chats list: chats answered by LibreChat, a Direct connection, an Apple model or Hermes inside Open WebUI show that they're answering, and a paused LibreChat chat shows that it's waiting for your approval. The chat on screen stays read here and on your other devices, marking a chat read or unread no longer flips back for a moment, renaming a LibreChat chat no longer marks it unread, and a channel's unread count keeps rising with notifications turned off.",
+          "icon": "direct"
+        },
+        {
+          "text": "Sync: changing your password no longer erases this device's drafts, unsynced notes and unsent changes. A note edit made just as your session ended is sent after you sign in again, instead of stopping that note's sync. Renaming a chat is no longer undone by a save already on its way, and live updates come back after a network outage without restarting the app. A message to a backend that's signed out or not set up says what to do and keeps your draft.",
+          "icon": "direct"
+        },
+        {
+          "text": "Chats: New Chat no longer stops an answer still being written with a Direct connection, an Apple model or Hermes, so it finishes in its own chat. Under a Compare Models tab, Regenerate redoes that column on its own model. Chats saved by imports or other apps answer your messages and show them right away, a deleted first question stays deleted, and undoing a chat's last turn no longer leaves a blank screen. A Direct or Hermes model you picked stays picked when you switch Open WebUI accounts.",
+          "icon": "polish"
+        },
+        {
+          "text": "Direct connections: a long answer with code streams steadily instead of freezing until it doubles in length. Models that send structured thinking, such as Mistral Large 4, no longer fail, and a provider's validation error says which field it refused. In Direct, Apple and Hermes chats, what you send leaves the message box right away.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: chats show the title the gateway gives them and follow a rename, and a finished reply's notification uses that title, or the bot's name for a Bot Chat. Files for a Hermes model go only into its own chats, so they never end up on an Open WebUI server. On Hermes 0.23 and later, active Bot Chats are highlighted again, and opening one says why when it fails. On a Desktop Gateway, a prompt with a file keeps its words and file chip, and undoing a chat's only turn clears it.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Languages and voice: tool calls in answers and previews of embedded web content are worded in your language instead of English. Voice detection during dictation and voice calls does far less work per audio frame, so long calls use less memory.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }

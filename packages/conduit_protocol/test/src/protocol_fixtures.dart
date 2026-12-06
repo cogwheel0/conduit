@@ -3335,11 +3335,14 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     themePaletteId: 't3_chat',
     uiFontSize: 16,
     localeCode: 'zh-Hant',
+    drawerShowPinned: false,
+    drawerShowRecent: false,
   ),
   'appPreferencesPatch': const AppPreferencesPatch(
     themePaletteId: 'claude',
     uiFontSize: 15,
     clearLocaleCode: true,
+    drawerShowFolders: false,
   ),
 
   // Replies and payloads that were ad-hoc maps before 1.51.0; the goldens
