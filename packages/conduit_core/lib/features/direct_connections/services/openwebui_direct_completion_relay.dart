@@ -458,8 +458,9 @@ final class _RelayTransportState {
 }
 
 /// Whether a relayed provider line carries an answer. SSE comments, the
-/// `event`, `id` and `retry` fields, and chunks whose deltas hold no text or
-/// tool call do not: some servers send those long before they answer.
+/// `event`, `id` and `retry` fields, usage and routing frames, and chunks
+/// whose deltas hold no text or tool call do not: some servers send those
+/// long before they answer.
 bool _relayLineAnswers(String line) {
   final trimmed = line.trim();
   if (trimmed.startsWith(':') || _sseControlField.hasMatch(trimmed)) {
@@ -474,22 +475,38 @@ bool _relayLineAnswers(String line) {
   } on FormatException {
     return true;
   }
-  final choices = payload is Map ? payload['choices'] : null;
-  if (choices is! List) return true;
+  if (payload is! Map) return true;
+  final choices = payload['choices'];
+  // Of the frames without choices, only an error answers.
+  if (choices is! List) return payload.containsKey('error');
   for (final choice in choices) {
     if (choice is! Map) continue;
     if (choice['finish_reason'] != null) return true;
     final delta = choice['delta'];
     if (delta is! Map) return true;
-    for (final key in const ['content', 'reasoning_content', 'reasoning']) {
-      final text = delta[key];
-      if (text is String && text.trim().isNotEmpty) return true;
+    for (final key in const [
+      'content',
+      'reasoning_content',
+      'reasoning',
+      'thinking',
+      'refusal',
+    ]) {
+      if (_relayHasText(delta[key])) return true;
     }
     final toolCalls = delta['tool_calls'];
     if (toolCalls is List && toolCalls.isNotEmpty) return true;
   }
   return false;
 }
+
+/// Text, or a list of parts one of which holds text.
+bool _relayHasText(Object? value) => switch (value) {
+  final String text => text.trim().isNotEmpty,
+  final List<Object?> parts => parts.any(
+    (part) => part is Map && _relayHasText(part['text']),
+  ),
+  _ => false,
+};
 
 bool _isSuccessfulRelayTerminal(String line) {
   final trimmed = line.trim();

@@ -4603,9 +4603,11 @@ void main() {
       test(name, () {
         fakeAsync((async) {
           late final _GatedRun run;
+          late final ProviderContainer container;
           Object? failure;
           var settled = false;
           _createGatedDirectHarness('reply-wait').then((harness) {
+            container = harness.container;
             final started = harness.adapter.nextRun();
             sendMessageWithContainer(
               harness.container,
@@ -4635,6 +4637,10 @@ void main() {
           check(settled, because: name).isTrue();
           if (failsAt == null) {
             check(failure).isNull();
+            final reply = container.read(chatMessagesProvider).last;
+            check(reply.content, because: name).contains('tide');
+            check(reply.error, because: name).isNull();
+            check(reply.isStreaming, because: name).isFalse();
           } else {
             check(failure)
                 .isA<DirectProviderException>()
