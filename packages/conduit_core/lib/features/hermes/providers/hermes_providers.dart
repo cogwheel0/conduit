@@ -3730,13 +3730,16 @@ final hermesArchivedSessionsProvider =
       final service = ref.watch(hermesApiServiceProvider);
       if (service == null) return const [];
       final raw = await service.listArchivedSessions();
-      if (raw == null) {
-        return _hermesSetAsideSessions(service, HermesSetAsideKind.archived);
+      final archived = raw == null
+          ? await _hermesSetAsideSessions(service, HermesSetAsideKind.archived)
+          : [
+              for (final session in _hermesSessionSummaries(raw))
+                if (session.archived && !session.hidden) session,
+            ];
+      for (final session in archived) {
+        _noteHermesSessionTitle(service, session.id, session.title);
       }
-      return [
-        for (final session in _hermesSessionSummaries(raw))
-          if (session.archived && !session.hidden) session,
-      ];
+      return archived;
     });
 
 /// Hermes sessions hidden from this device that are still hidden, newest

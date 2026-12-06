@@ -1336,6 +1336,7 @@ void main() {
         (int, Object?)? gateway,
         bool desktop = true,
         bool offline = false,
+        bool refreshFails = false,
         String? hiddenHere,
       }) async {
         final routes = _Routes({
@@ -1356,8 +1357,19 @@ void main() {
             ),
           );
         }
-        final container = _container(service);
+        // A failed refresh is the answer, not retried.
+        final container = ProviderContainer(
+          retry: (_, _) => null,
+          overrides: [hermesApiServiceProvider.overrideWithValue(service)],
+        );
+        addTearDown(container.dispose);
         await container.read(hermesSessionsProvider.future);
+        if (refreshFails) {
+          routes.routes['GET /api/sessions'] = (_) =>
+              throw const SocketException('Network is unreachable');
+          container.invalidate(hermesSessionsProvider);
+          await check(container.read(hermesSessionsProvider.future)).throws();
+        }
         final answered = Completer<HermesSessionSearchResult>();
         container.listen(hermesSessionSearchProvider('ferry'), (_, next) {
           if (next case AsyncData(:final value) when !answered.isCompleted) {
@@ -1406,6 +1418,12 @@ void main() {
       final offline = await search(offline: true);
       check(offline.kind).equals(HermesSessionSearchKind.titlesUnreachable);
       check(offline.ids).deepEquals(['tip-2']);
+
+      // Offline, a refresh of the list fails: the chats it listed for this
+      // connection are still matched.
+      final stale = await search(offline: true, refreshFails: true);
+      check(stale.kind).equals(HermesSessionSearchKind.titlesUnreachable);
+      check(stale.ids).deepEquals(['tip-2']);
 
       final apiServer = await search(desktop: false);
       check(

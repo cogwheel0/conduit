@@ -89,12 +89,20 @@ final _hermesGatewaySessionSearchProvider = FutureProvider.autoDispose
       }
     });
 
-/// The rows [list] holds for the connection in use. While it reloads for a
-/// new connection, or after that reload failed, the rows it still holds are
-/// the last connection's.
-List<HermesSessionSummary> _rowsOfConnectionInUse(
+/// The rows [list] holds that [service], the connection in use, listed. A
+/// list that reloads for a new connection, or fails to, still holds the last
+/// connection's rows; a refresh that fails keeps this one's.
+List<HermesSessionSummary> _rowsOf(
+  HermesBackendService? service,
   AsyncValue<List<HermesSessionSummary>> list,
-) => list.isReloading || list.hasError ? const [] : list.value ?? const [];
+) {
+  if (service == null) return const [];
+  final known = hermesKnownSessionTitles(service);
+  return [
+    for (final row in list.value ?? const <HermesSessionSummary>[])
+      if (known.containsKey(row.id)) row,
+  ];
+}
 
 /// The Hermes chats a search for [query] finds. The gateway's full-text
 /// search answers when the connection has one; otherwise the chats already
@@ -112,8 +120,8 @@ final hermesSessionSearchProvider = Provider.autoDispose
         appSettingsProvider.select((s) => s.hermesShowScheduledSessions),
       );
       final listed = [
-        ..._rowsOfConnectionInUse(ref.watch(hermesSessionsProvider)),
-        ..._rowsOfConnectionInUse(ref.watch(hermesArchivedSessionsProvider)),
+        ..._rowsOf(service, ref.watch(hermesSessionsProvider)),
+        ..._rowsOf(service, ref.watch(hermesArchivedSessionsProvider)),
       ];
       final answer = ref.watch(
         _hermesGatewaySessionSearchProvider(query.trim()),
