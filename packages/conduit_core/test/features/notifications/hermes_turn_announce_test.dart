@@ -451,41 +451,31 @@ void main() {
     check(watched.first).startsWith('conn-1 ');
   });
 
-  test('a Hermes turn in an Open WebUI chat is never watched', () async {
+  test('a Hermes turn in an Open WebUI chat is never watched, and shows '
+      'that chat answering until it ends', () async {
     final watched = <String>[];
-    final container = _container(
-      _ScriptedHermesApi(const <HermesRunEvent>[HermesRunDone()]),
-      watched: watched,
-    );
-    addTearDown(container.dispose);
-
-    final announced = await _runTurn(container, inOpenWebUiChat: true);
-
-    // It belongs to that chat, which Open WebUI notifies about.
-    check(watched).isEmpty();
-    check(announced).isEmpty();
-  });
-
-  test('a Hermes turn in an Open WebUI chat shows that chat answering until '
-      'it ends', () async {
     final service = _ScriptedHermesApi(null);
-    final container = _container(service);
+    final container = _container(service, watched: watched);
     addTearDown(container.dispose);
 
     var answeringWhileRunning = false;
-    await _runTurn(
+    final announced = await _runTurn(
       container,
       inOpenWebUiChat: true,
       whileRunning: (registry) async {
-        await service.started.future;
+        final events = await service.streaming.future;
         answeringWhileRunning = conversationIsAmong(
           container.read(activeConversationProvider)!,
           container.read(answeringChatIdsProvider),
         );
-        await Future.wait(registry.cancelAll());
+        events.add(const HermesRunDone());
+        await events.close();
       },
     );
 
+    // It belongs to that chat, which Open WebUI notifies about.
+    check(watched).isEmpty();
+    check(announced).isEmpty();
     check(answeringWhileRunning).isTrue();
     check(container.read(answeringChatIdsProvider)).isEmpty();
   });

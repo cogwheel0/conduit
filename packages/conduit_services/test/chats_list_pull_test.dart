@@ -332,63 +332,49 @@ void main() {
             .scopedId;
 
     test('an answer the app writes, which the turns here never see, shows '
-        'the chat answering and not unread', () async {
-      final scoped = listing([_listed('chat-a', ChatStorageKind.openWebUi)]);
-      // As the socket reports a chat a server holds: by its raw id.
-      scoped.read(activeChatIdsProvider.notifier).setActive('chat-a');
-
-      final chat = (await ChatsService(scoped).list()).chats.single;
-
-      expect((chat.answering, chat.unread), (true, false));
-    });
-
-    test('a LibreChat reply and a Direct one the app runs show their chats '
-        'answering and not unread, and a paused LibreChat reply waits for '
-        'an approval', () async {
+        'the chat answering and not unread, whichever backend writes '
+        'it', () async {
       final scoped = listing([
-        _listed('chat-a', ChatStorageKind.libreChat),
+        _listed('chat-a', ChatStorageKind.openWebUi),
         _listed('chat-b', ChatStorageKind.libreChat),
         _listed('chat-c', ChatStorageKind.directLocal),
         _listed('chat-d', ChatStorageKind.directLocal),
       ]);
-      scoped.read(libreChatActiveGenerationsProvider.notifier)
-        ..add('chat-a')
-        ..add('chat-b');
-      scoped
-          .read(libreChatAwaitingApprovalProvider.notifier)
-          .setFor(null, 'chat-b', awaiting: true);
+      // As the socket reports a chat a server holds: by its raw id.
+      scoped.read(activeChatIdsProvider.notifier).setActive('chat-a');
+      scoped.read(libreChatActiveGenerationsProvider.notifier).add('chat-b');
       holdAnsweringChat(scoped, onDevice('chat-c'));
 
       final chats = (await ChatsService(scoped).list()).chats;
 
-      expect(
-        chats.map(
-          (chat) =>
-              (chat.id, chat.answering, chat.awaitingApproval, chat.unread),
-        ),
-        [
-          ('chat-a', true, false, false),
-          ('chat-b', true, true, false),
-          ('chat-c', true, false, false),
-          ('chat-d', false, false, true),
-        ],
-      );
+      expect(chats.map((chat) => (chat.id, chat.answering, chat.unread)), [
+        ('chat-a', true, false),
+        ('chat-b', true, false),
+        ('chat-c', true, false),
+        ('chat-d', false, true),
+      ]);
     });
 
     test('a chat waiting for an approval says so', () async {
       final scoped = listing([
         _listed('chat-a', ChatStorageKind.openWebUi),
         _listed('chat-b', ChatStorageKind.openWebUi),
+        _listed('chat-c', ChatStorageKind.libreChat),
       ]);
       scoped
           .read(pendingApprovalChatIdsProvider.notifier)
           .set('chat-b', pending: true);
+      // A LibreChat reply this app runs, paused on a tool approval.
+      scoped.read(libreChatAwaitingApprovalProvider.notifier).publish([
+        (accountId: null, conversationId: 'chat-c'),
+      ]);
 
       final chats = (await ChatsService(scoped).list()).chats;
 
       expect(chats.map((chat) => (chat.id, chat.awaitingApproval)), [
         ('chat-a', false),
         ('chat-b', true),
+        ('chat-c', true),
       ]);
     });
 

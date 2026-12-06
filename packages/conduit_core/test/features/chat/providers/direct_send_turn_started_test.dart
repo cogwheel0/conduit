@@ -231,8 +231,9 @@ void main() {
     check(_answering(container, chat)).isFalse();
   });
 
-  test('a Direct reply cut off by New Chat stops showing as answering',
-      () async {
+  // Sign-out and an app data clear cancel every run this way.
+  test('a Direct reply cancelled from outside its chat stops showing as '
+      'answering', () async {
     final adapter = _WaitingAdapter();
     final container = _directContainer(adapter);
     final send = durableSend(container, 'Draft a synthetic poem', null);
@@ -240,9 +241,10 @@ void main() {
     final chat = container.read(activeConversationProvider)!;
     check(_answering(container, chat)).isTrue();
 
-    resetDirectRunsForNewChat(container);
+    final cancelled = container.read(directRunRegistryProvider).cancelAll();
     await send;
     await adapter.finish();
+    await Future.wait(cancelled);
     check(_answering(container, chat)).isFalse();
   });
 

@@ -31,18 +31,15 @@ class LibreChatAwaitingApproval extends Notifier<Set<String>> {
     return const <String>{};
   }
 
-  /// Records whether [conversationId], a chat of account [accountId], waits;
-  /// a chat of an account left since is not this account's.
-  void setFor(
-    String? accountId,
-    String conversationId, {
-    required bool awaiting,
-  }) {
-    if (accountId != _accountId) return;
-    if (state.contains(conversationId) == awaiting) return;
-    state = awaiting
-        ? {...state, conversationId}
-        : ({...state}..remove(conversationId));
+  /// Lists the chats of the account in use among [paused], every pause of
+  /// a run still going, by the account the run writes for.
+  void publish(Iterable<({String? accountId, String conversationId})> paused) {
+    final next = <String>{
+      for (final pause in paused)
+        if (pause.accountId == _accountId) pause.conversationId,
+    };
+    if (next.length == state.length && state.containsAll(next)) return;
+    state = next;
   }
 }
 
@@ -116,6 +113,10 @@ final class _LibreChatAnsweringPoll {
   int _generation = 0;
   bool _asking = false;
 
+  /// Something asked while an ask was out: that answer may predate it, so
+  /// one more goes once it lands.
+  bool _askAgain = false;
+
   /// The session whose server has no list, and the one a failure was last
   /// logged for: each is said once, not on every ask.
   LibreChatStreamClient? _withoutList;
@@ -179,6 +180,7 @@ final class _LibreChatAnsweringPoll {
     if (_disposed) return;
     _generation++;
     _asking = false;
+    _askAgain = false;
     _cancelWait();
     _endedHereAt.clear();
     _listed._replace(const <String>{});
@@ -191,7 +193,11 @@ final class _LibreChatAnsweringPoll {
   }
 
   Future<void> _ask() async {
-    if (_asking || !_mayAsk) return;
+    if (!_mayAsk) return;
+    if (_asking) {
+      _askAgain = true;
+      return;
+    }
     final client = _ref.read(libreChatStreamClientProvider)!;
     final generation = _generation;
     final askedAt = _clock;
@@ -206,6 +212,19 @@ final class _LibreChatAnsweringPoll {
     if (_disposed || generation != _generation) return;
     _asking = false;
     if (!identical(client, _ref.read(libreChatStreamClientProvider))) return;
+    _land(client, listed, failure, askedAt);
+    if (_askAgain) {
+      _askAgain = false;
+      unawaited(_ask());
+    }
+  }
+
+  void _land(
+    LibreChatStreamClient client,
+    Set<String>? listed,
+    Object? failure,
+    int askedAt,
+  ) {
     if (listed == null) {
       _failed(client, failure);
       return;
