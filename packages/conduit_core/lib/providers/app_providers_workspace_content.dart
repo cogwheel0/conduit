@@ -325,8 +325,9 @@ class Folders extends _$Folders {
   /// the previous tap holds until its request ends: the latest tap is saved at
   /// once, and sent after it. A folder shared with this account, or not on the
   /// server yet, keeps its state on this device only (see
-  /// [FoldersDao.setFolderExpandedWithOutbox]). A failure is only logged: the
-  /// folder still opens and closes here.
+  /// [FoldersDao.setFolderExpandedWithOutbox]). A write that fails is logged
+  /// and rethrown, so a caller that was told the choice is kept can trust it;
+  /// the folder still opens and closes here.
   Future<void> saveFolderExpanded(String folderId, bool isExpanded) async {
     final database = ref.read(appDatabaseProvider);
     if (database == null) return;
@@ -344,7 +345,7 @@ class Folders extends _$Folders {
         stackTrace: stackTrace,
         data: {'id': folderId},
       );
-      return;
+      rethrow;
     }
     if (!queued || !ref.mounted) return;
     unawaited(
@@ -510,13 +511,15 @@ class Folders extends _$Folders {
     required String? parentId,
     required String except,
   }) {
+    // The server lists a top-level folder with a null or an empty parent.
+    String? parentOf(String? id) => id == null || id.isEmpty ? null : id;
     final lower = name.toLowerCase();
+    final parent = parentOf(parentId);
     final taken = folders.any(
       (f) =>
           f.id != except &&
           !f.shared &&
-          (f.parentId == null || f.parentId!.isEmpty ? null : f.parentId) ==
-              parentId &&
+          parentOf(f.parentId) == parent &&
           f.name.toLowerCase() == lower,
     );
     if (taken) {

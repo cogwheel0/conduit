@@ -318,6 +318,21 @@ void main() {
         .equals('Field work');
   });
 
+  test('a rename refuses a sibling\'s name where the server lists the top '
+      'level with an empty parent', () async {
+    final folders = await start(
+      folders: [
+        _folder('work', name: 'Work', parentId: ''),
+        _folder('home', name: 'Home', parentId: ''),
+      ],
+    );
+    await expectLater(
+      folders.renameFolder('work', 'home'),
+      refused(FolderActionFailure.nameTaken),
+    );
+    check(api.calls).isEmpty();
+  });
+
   test('a delete takes the subfolders and keeps every chat, out of any '
       'folder', () async {
     final folders = await start(
@@ -339,7 +354,7 @@ void main() {
     check(server.getFolders().map((f) => f['id'])).deepEquals(['home']);
     final serverFolderOf = {
       for (final id in ['a', 'b', 'c'])
-        id: server.getChatById(id)?['folder_id'],
+        id: server.getChatById(id)!['folder_id'],
     };
     check(serverFolderOf).deepEquals({'a': null, 'b': null, 'c': 'home'});
 
@@ -378,6 +393,14 @@ void main() {
           .not((m) => m.containsKey('gone'));
     },
   );
+
+  test('an opening that could not be stored fails for its caller', () async {
+    final folders = await start(folders: [_folder('work')]);
+    await db.close();
+
+    await check(folders.setFolderExpanded('work', true)).throws<Object>();
+    check(container.read(expandedFoldersProvider)['work']).equals(true);
+  });
 
   // The list can lag the database, whose watch emits later: what the
   // server confirmed is written over the row as it is stored by then.
