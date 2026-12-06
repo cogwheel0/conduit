@@ -45,6 +45,7 @@ import '../providers/sidebar_search_providers.dart';
 import '../providers/sidebar_tab_scroll_registry.dart';
 
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
+import 'package:conduit_core/features/navigation/models/sidebar_sections.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
     show archivedChatsScreen, nativeScreenChosenProvider;
 
@@ -564,45 +565,27 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     return false;
   }
 
+  static Iterable<String> _folderIdsWithChats(
+    List<SidebarFolderNode> nodes,
+  ) sync* {
+    for (final node in nodes) {
+      if (node.chats.isNotEmpty) yield node.folder.id;
+      yield* _folderIdsWithChats(node.children);
+    }
+  }
+
   List<Widget> _buildFolderSectionSlivers({
-    required List<Folder> folders,
-    Map<String, List<dynamic>> folderConversationFallbacks =
-        const <String, List<dynamic>>{},
+    required List<SidebarFolderNode> rootFolders,
+    required List<Folder> allFolders,
     bool fetchFromServerForFolders = true,
   }) {
-    final foldersById = <String, Folder>{
-      for (final folder in folders) folder.id: folder,
-    };
-
-    final childFoldersByParentId = <String?, List<Folder>>{};
-    for (final folder in folders) {
-      final parentId = _normalizeParentId(folder.parentId);
-      final resolvedParentId =
-          parentId != null && foldersById.containsKey(parentId)
-          ? parentId
-          : null;
-      childFoldersByParentId
-          .putIfAbsent(resolvedParentId, () => <Folder>[])
-          .add(folder);
-    }
-
-    for (final childFolders in childFoldersByParentId.values) {
-      childFolders.sort(
-        (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
-      );
-    }
-
-    final rootFolders = childFoldersByParentId[null] ?? const <Folder>[];
     final slivers = <Widget>[];
 
     for (var rootIndex = 0; rootIndex < rootFolders.length; rootIndex++) {
-      final folder = rootFolders[rootIndex];
       slivers.addAll(
         _buildFolderBranchSlivers(
-          folder: folder,
-          allFolders: folders,
-          childFoldersByParentId: childFoldersByParentId,
-          folderConversationFallbacks: folderConversationFallbacks,
+          node: rootFolders[rootIndex],
+          allFolders: allFolders,
           fetchFromServerForFolders: fetchFromServerForFolders,
           depth: 0,
           hasMoreSiblings: rootIndex < rootFolders.length - 1,
@@ -614,28 +597,19 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
   }
 
   List<Widget> _buildFolderBranchSlivers({
-    required Folder folder,
+    required SidebarFolderNode node,
     required List<Folder> allFolders,
-    required Map<String?, List<Folder>> childFoldersByParentId,
-    Map<String, List<dynamic>> folderConversationFallbacks =
-        const <String, List<dynamic>>{},
     bool fetchFromServerForFolders = true,
     required int depth,
     required bool hasMoreSiblings,
     List<bool> ancestorHasMoreSiblings = const <bool>[],
-    Set<String> visitedFolderIds = const <String>{},
     bool suppressTrailingConversationGap = false,
   }) {
-    if (visitedFolderIds.contains(folder.id)) {
-      return const <Widget>[];
-    }
-
-    final nextVisitedFolderIds = {...visitedFolderIds, folder.id};
-    final childFolders = childFoldersByParentId[folder.id] ?? const <Folder>[];
+    final folder = node.folder;
+    final childFolders = node.children;
     final isExpanded =
         ref.watch(expandedFoldersProvider)[folder.id] ?? folder.isExpanded;
-    final fallbackConversations =
-        folderConversationFallbacks[folder.id] ?? const <dynamic>[];
+    final fallbackConversations = node.chats;
     final placeholderConversations = fallbackConversations.isNotEmpty
         ? fallbackConversations
         : _placeholderConversationsForFolder(folder);
@@ -685,16 +659,13 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
       final isLastChildFolder = index == childFolders.length - 1;
       slivers.addAll(
         _buildFolderBranchSlivers(
-          folder: childFolder,
+          node: childFolder,
           allFolders: allFolders,
-          childFoldersByParentId: childFoldersByParentId,
-          folderConversationFallbacks: folderConversationFallbacks,
           fetchFromServerForFolders: fetchFromServerForFolders,
           depth: depth + 1,
           hasMoreSiblings:
               index < childFolders.length - 1 || hasTrailingChildContent,
           ancestorHasMoreSiblings: nextAncestorHasMoreSiblings,
-          visitedFolderIds: nextVisitedFolderIds,
           suppressTrailingConversationGap:
               isLastChildFolder && hasTrailingChildContent,
         ),
@@ -804,42 +775,14 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
             );
           }
 
-          // Build sections
-          final pinned = list.where((c) => c.pinned == true).toList();
-
-          // Determine which folder IDs actually exist from the API
-          final availableFolderIds = folders.map((f) => f.id).toSet();
-
-          // Conversations that reference a non-existent/unknown folder should not disappear.
-          // Treat those as regular until the folders list is available and contains the ID.
-          final regular = list.where((c) {
-            final hasFolder = (c.folderId != null && c.folderId!.isNotEmpty);
-            final folderKnown =
-                hasFolder && availableFolderIds.contains(c.folderId);
-            return c.pinned != true &&
-                c.archived != true &&
-                (!hasFolder || !folderKnown);
-          }).toList();
-          final foldered = list.where((c) {
-            final hasFolder = (c.folderId != null && c.folderId!.isNotEmpty);
-            return c.pinned != true &&
-                c.archived != true &&
-                hasFolder &&
-                availableFolderIds.contains(c.folderId);
-          }).toList();
-          final folderConversationFallbacks = <String, List<dynamic>>{};
-          for (final conversation in foldered) {
-            final folderId = conversation.folderId;
-            if (folderId != null && folderId.isNotEmpty) {
-              folderConversationFallbacks
-                  .putIfAbsent(folderId, () => <dynamic>[])
-                  .add(conversation);
-            }
-          }
-
-          final archived = list
-              .where((c) => c.pinned != true && c.archived == true)
-              .toList();
+          final chatSections = sidebarChatSections(
+            chats: list,
+            folders: folders,
+            foldersEnabled: foldersEnabled,
+          );
+          final pinned = chatSections.pinned;
+          final regular = chatSections.recent;
+          final archived = chatSections.archived;
 
           final showPinned = ref.watch(showPinnedProvider);
           final showFolders = ref.watch(showFoldersProvider);
@@ -865,7 +808,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
                   _hasVisibleFolderConversationRows(
                     folders: folders,
                     folderIdsWithConversations: <String>{
-                      ...folderConversationFallbacks.keys,
+                      ..._folderIdsWithChats(chatSections.folders),
                       for (final folder in folders)
                         if (folder.conversationIds.isNotEmpty) folder.id,
                     },
@@ -893,8 +836,8 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
               if (showFolders && hasVisibleFolders)
                 ...foldersState.when(
                   data: (folders) => _buildFolderSectionSlivers(
-                    folders: folders,
-                    folderConversationFallbacks: folderConversationFallbacks,
+                    rootFolders: chatSections.folders,
+                    allFolders: folders,
                   ),
                   loading: () => [
                     const SliverToBoxAdapter(child: SizedBox.shrink()),
@@ -979,46 +922,20 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
           );
         }
 
-        final pinned = list.where((c) => c.pinned == true).toList();
-
-        // For search results, apply the same folder safety logic
         final foldersEnabled = ref.watch(foldersAvailableProvider);
         final foldersState = ref.watch(foldersProvider);
         final folders = foldersState.maybeWhen(
           data: (folders) => folders,
           orElse: () => const <Folder>[],
         );
-        final availableFolderIds = folders.map((f) => f.id).toSet();
-
-        final regular = list.where((c) {
-          final hasFolder = (c.folderId != null && c.folderId!.isNotEmpty);
-          final folderKnown =
-              hasFolder && availableFolderIds.contains(c.folderId);
-          return c.pinned != true &&
-              c.archived != true &&
-              (!hasFolder || !folderKnown);
-        }).toList();
-
-        final foldered = list.where((c) {
-          final hasFolder = (c.folderId != null && c.folderId!.isNotEmpty);
-          return c.pinned != true &&
-              c.archived != true &&
-              hasFolder &&
-              availableFolderIds.contains(c.folderId);
-        }).toList();
-        final folderSearchResults = <String, List<dynamic>>{};
-        for (final conversation in foldered) {
-          final folderId = conversation.folderId;
-          if (folderId != null && folderId.isNotEmpty) {
-            folderSearchResults
-                .putIfAbsent(folderId, () => <dynamic>[])
-                .add(conversation);
-          }
-        }
-
-        final archived = list
-            .where((c) => c.pinned != true && c.archived == true)
-            .toList();
+        final chatSections = sidebarChatSections(
+          chats: list,
+          folders: folders,
+          foldersEnabled: foldersEnabled,
+        );
+        final pinned = chatSections.pinned;
+        final regular = chatSections.recent;
+        final archived = chatSections.archived;
 
         final showPinned = ref.watch(showPinnedProvider);
         final showFolders = ref.watch(showFoldersProvider);
@@ -1044,8 +961,8 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
             if (showFolders && hasVisibleFolders)
               ...foldersState.when(
                 data: (folders) => _buildFolderSectionSlivers(
-                  folders: folders,
-                  folderConversationFallbacks: folderSearchResults,
+                  rootFolders: chatSections.folders,
+                  allFolders: folders,
                   fetchFromServerForFolders: false,
                 ),
                 loading: () => <Widget>[
