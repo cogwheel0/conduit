@@ -96,6 +96,8 @@ mixin _AdminUsersApi on _ApiServiceBase {
     required ApiAuthSnapshot authSnapshot,
   }) => _adminChange(
     password != null ? 'set-password' : (role != null ? 'set-role' : 'edit'),
+    email: email,
+    password: password,
     () => _dio.post(
       '$_base/${Uri.encodeComponent(id)}/update',
       data: <String, Object>{
@@ -158,6 +160,8 @@ mixin _AdminUsersApi on _ApiServiceBase {
     Response<dynamic>? response;
     await _adminChange(
       'add',
+      email: email,
+      password: password,
       () async => response = await _dio.post(
         '/api/v1/auths/add',
         data: <String, Object>{
@@ -166,12 +170,16 @@ mixin _AdminUsersApi on _ApiServiceBase {
           'password': password,
           'role': role.name,
         },
-        options: _withAuthSnapshot(Options(), authSnapshot),
+        // Read by hand: a 2xx is made even when its body isn't JSON.
+        options: _withAuthSnapshot(
+          Options(responseType: ResponseType.bytes),
+          authSnapshot,
+        ),
       ),
       authSnapshot,
       sentPassword: true,
     );
-    final body = response?.data;
+    final body = _jsonInBytes(response?.data);
     final id = body is Map ? body['id'] : null;
     return id is String && id.isNotEmpty ? id : null;
   }
@@ -180,8 +188,29 @@ mixin _AdminUsersApi on _ApiServiceBase {
     String action,
     Future<Object?> Function() send,
     ApiAuthSnapshot authSnapshot, {
+    String? email,
+    String? password,
     bool sentPassword = false,
   }) async {
+    // Refused here, with nothing sent: the server would take an email it
+    // can't sign in with (its update route checks none), and skips a blank
+    // password while answering made.
+    if (email != null && !openWebUiEmailFormatValid(email)) {
+      throw _adminFailure(
+        action,
+        OpenWebUiAdminFailure.refused,
+        null,
+        refusal: OpenWebUiAdminRefusal.invalidEmail,
+      );
+    }
+    if (password != null && password.trim().isEmpty) {
+      throw _adminFailure(
+        action,
+        OpenWebUiAdminFailure.refused,
+        null,
+        refusal: OpenWebUiAdminRefusal.password,
+      );
+    }
     try {
       await send();
     } on DioException catch (e) {
@@ -273,20 +302,10 @@ mixin _AdminUsersApi on _ApiServiceBase {
       status,
       refusal: openWebUiAdminRefusal(
         status,
-        _decoded(e.response?.data),
+        _jsonInBytes(e.response?.data),
         sentPassword: sentPassword,
       ),
     );
-  }
-
-  /// A change's error body: asked as bytes (its success body is never read).
-  static Object? _decoded(Object? data) {
-    if (data is! List<int>) return data;
-    try {
-      return jsonDecode(utf8.decode(data));
-    } on FormatException {
-      return null;
-    }
   }
 
   OpenWebUiAdminException _adminFailure(

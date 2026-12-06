@@ -2301,7 +2301,7 @@
   "desktopAdminSignOutTitle": "¿Cerrar la sesión de {name} en todos los dispositivos?",
   "desktopAdminSignOutMessage": "Tendrá que volver a iniciar sesión en todas partes. Sus claves de API siguen funcionando.",
   "desktopAdminDeleteTitle": "¿Eliminar a {name}?",
-  "desktopAdminDeleteMessage": "También se eliminarán sus chats, archivos y todo lo demás que tenga en {server}. No se puede deshacer.",
+  "desktopAdminDeleteMessage": "También se eliminarán sus chats de {server}. No se puede deshacer.",
   "desktopAdminPasswordSet": "Contraseña establecida.",
   "desktopAdminSignedOut": "Sesión cerrada en todos los dispositivos.",
   "desktopAdminDeleted": "Se eliminó a {name}.",

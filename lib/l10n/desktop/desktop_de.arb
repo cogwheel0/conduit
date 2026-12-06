@@ -2301,7 +2301,7 @@
   "desktopAdminSignOutTitle": "{name} auf allen Geräten abmelden?",
   "desktopAdminSignOutMessage": "Die Person muss sich überall neu anmelden. Ihre API-Schlüssel funktionieren weiter.",
   "desktopAdminDeleteTitle": "{name} löschen?",
-  "desktopAdminDeleteMessage": "Auch ihre Chats, Dateien und alles andere, was ihr auf {server} gehört, werden gelöscht. Das lässt sich nicht widerrufen.",
+  "desktopAdminDeleteMessage": "Auch ihre Chats auf {server} werden gelöscht. Das lässt sich nicht widerrufen.",
   "desktopAdminPasswordSet": "Passwort festgelegt.",
   "desktopAdminSignedOut": "Auf allen Geräten abgemeldet.",
   "desktopAdminDeleted": "{name} wurde gelöscht.",

@@ -283,10 +283,15 @@ void main() {
           ).equals(OpenWebUiAdminFailure.refused);
           for (final status in [500, 502, 503, 504]) {
             server.answer(method, path, status, {'detail': 'x'});
+            server.asked.clear();
             check(
               because: '$name $status',
               await run(),
             ).equals(OpenWebUiAdminFailure.outcomeUnknown);
+            check(
+              because: '$name $status asked once',
+              server.asked,
+            ).deepEquals(['$method $path']);
           }
           server.asked.clear();
           server.lose(method, path);
@@ -332,10 +337,89 @@ void main() {
             e.failure,
           ).equals(OpenWebUiAdminFailure.refused);
           check(because: fixture, e.refusal).equals(refusal);
-          check(because: fixture, '$e').not((it) => it.contains('Uh-oh'));
+          // The server's own words go nowhere, whatever they say.
+          final detail = _fixture(fixture)['detail'];
+          if (detail is String) {
+            check(because: fixture, '$e').not((it) => it.contains(detail));
+          }
         }
       }
     });
+
+    test(
+      'an email is read as the server reads one on Add User, and a '
+      'changed email it would refuse, or a blank password, is never sent',
+      () async {
+        for (final (email, valid) in [
+          ('wren@example.test', true),
+          ('Wren.A@Example.Test', true),
+          ('wren@localhost', true),
+          ('WREN@LOCALHOST', true),
+          ('wren a@example.test', true),
+          // The server matches from the start only.
+          ('wren@example.test@more', true),
+          ('not-an-email', false),
+          ('wren@example', false),
+          ('@example.test', false),
+          ('wren@.test', false),
+          ('', false),
+        ]) {
+          check(because: email, openWebUiEmailFormatValid(email)).equals(valid);
+        }
+        final snapshot = api.captureAuthSnapshot();
+        for (final (name, call, refusal)
+            in <(String, Future<Object?> Function(), OpenWebUiAdminRefusal)>[
+              (
+                'edit',
+                () => api.updateAdminUser(
+                  'u1',
+                  email: 'not-an-email',
+                  authSnapshot: snapshot,
+                ),
+                OpenWebUiAdminRefusal.invalidEmail,
+              ),
+              (
+                'password',
+                () => api.updateAdminUser(
+                  'u1',
+                  password: '   ',
+                  authSnapshot: snapshot,
+                ),
+                OpenWebUiAdminRefusal.password,
+              ),
+              (
+                'add email',
+                () => api.addAdminUser(
+                  name: 'Wren',
+                  email: 'not-an-email',
+                  password: 'harbour-lantern-42',
+                  role: OpenWebUiUserRole.user,
+                  authSnapshot: snapshot,
+                ),
+                OpenWebUiAdminRefusal.invalidEmail,
+              ),
+              (
+                'add password',
+                () => api.addAdminUser(
+                  name: 'Wren',
+                  email: 'wren@example.test',
+                  password: '',
+                  role: OpenWebUiUserRole.user,
+                  authSnapshot: snapshot,
+                ),
+                OpenWebUiAdminRefusal.password,
+              ),
+            ]) {
+          server.asked.clear();
+          final refused = await call().then<OpenWebUiAdminException?>(
+            (_) => null,
+            onError: (Object e) => e as OpenWebUiAdminException,
+          );
+          check(because: name, refused?.refusal).equals(refusal);
+          check(because: name, server.asked).isEmpty();
+        }
+      },
+    );
 
     test('adding a person keeps only the new id: the session token the '
         'server answers with goes nowhere', () async {
@@ -359,6 +443,17 @@ void main() {
         'password': 'harbour-lantern-42',
         'role': 'user',
       });
+      // A 2xx whose body can't be read is made all the same, with no id.
+      server.answerRaw('POST', '/api/v1/auths/add', 200, '{"id": "u-new"');
+      check(
+        await api.addAdminUser(
+          name: 'Wren Abernathy',
+          email: 'wren.abernathy@example.test',
+          password: 'harbour-lantern-42',
+          role: OpenWebUiUserRole.user,
+          authSnapshot: api.captureAuthSnapshot(),
+        ),
+      ).isNull();
       server.answer('POST', '/api/v1/auths/add', 400, _fixture('email_taken'));
       final refused = await api
           .addAdminUser(

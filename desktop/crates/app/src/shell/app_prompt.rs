@@ -345,8 +345,8 @@ impl AppPrompt {
 impl EventEmitter<PromptResponse> for AppPrompt {}
 
 impl Focusable for AppPrompt {
-    /// The accessory, else the confirm button, takes the keyboard as the
-    /// prompt opens.
+    /// Cancel for a question asked to open on it, else the accessory, else
+    /// the confirm button, takes the keyboard as the prompt opens.
     fn focus_handle(&self, _: &App) -> FocusHandle {
         let cancel = self
             .cancel_first
@@ -357,10 +357,9 @@ impl Focusable for AppPrompt {
             })
             .flatten()
             .and_then(|i| self.focus.get(i));
-        self.accessory
-            .as_ref()
-            .and_then(|a| a.stops.first())
-            .or(cancel)
+        // Cancel first when asked, even before an accessory.
+        cancel
+            .or_else(|| self.accessory.as_ref().and_then(|a| a.stops.first()))
             .or(self.focus.first())
             .cloned()
             .unwrap_or_else(|| self.container.clone())
@@ -528,10 +527,26 @@ mod tests {
             install(cx);
         });
         let (_, vcx) = cx.add_window_view(|_, _| Blank);
-        for (cancel_first, on) in [(false, 0), (true, 1), (false, 0)] {
+        // With an accessory (a date picker's field) too: Cancel still first.
+        for (cancel_first, accessory, on) in [
+            (false, false, 0),
+            (true, false, 1),
+            (true, true, 1),
+            (false, false, 0),
+        ] {
             vcx.update(|window, cx| {
                 if cancel_first {
                     focus_cancel_next(cx);
+                }
+                if accessory {
+                    let stop = cx.focus_handle();
+                    show_next_with(
+                        Accessory {
+                            view: cx.new(|_| Blank).into(),
+                            stops: vec![stop],
+                        },
+                        cx,
+                    );
                 }
                 drop(window.prompt(
                     PromptLevel::Warning,
@@ -545,7 +560,7 @@ mod tests {
                 let prompt = prompt.read(cx);
                 assert!(
                     prompt.focus_handle(cx) == prompt.focus[on],
-                    "{cancel_first}"
+                    "{cancel_first} {accessory}"
                 );
             });
         }

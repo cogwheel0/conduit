@@ -2301,7 +2301,7 @@
   "desktopAdminSignOutTitle": "Disconnettere {name} da tutti i dispositivi?",
   "desktopAdminSignOutMessage": "Dovrà accedere di nuovo ovunque. Le sue chiavi API continuano a funzionare.",
   "desktopAdminDeleteTitle": "Eliminare {name}?",
-  "desktopAdminDeleteMessage": "Verranno eliminati anche le sue chat, i suoi file e tutto ciò che possiede su {server}. L’operazione non si può annullare.",
+  "desktopAdminDeleteMessage": "Verranno eliminate anche le sue chat su {server}. L’operazione non si può annullare.",
   "desktopAdminPasswordSet": "Password impostata.",
   "desktopAdminSignedOut": "Disconnesso da tutti i dispositivi.",
   "desktopAdminDeleted": "{name} è stato eliminato.",

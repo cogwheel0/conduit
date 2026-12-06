@@ -211,7 +211,8 @@ pub fn present_sheet_closable(
         return (task, closer);
     }
     if let Some(answer) = cx.try_global::<AutoAnswer>().and_then(|a| a.0) {
-        log::info!("sheet {:?} answered {answer} (auto)", spec.title);
+        // The title can name a person: never logged.
+        log::info!("sheet answered {answer} (auto)");
         #[cfg(feature = "harness")]
         cx.default_global::<AutoAnswered>()
             .0
@@ -279,7 +280,8 @@ pub fn present_sheet(window: &Window, spec: SheetSpec, cx: &mut App) -> Task<boo
         return task;
     }
     if let Some(answer) = cx.try_global::<AutoAnswer>().and_then(|a| a.0) {
-        log::info!("sheet {:?} answered {answer} (auto)", spec.title);
+        // The title can name a person: never logged.
+        log::info!("sheet answered {answer} (auto)");
         #[cfg(feature = "harness")]
         cx.default_global::<AutoAnswered>()
             .0
@@ -363,7 +365,7 @@ fn ask_in_window(
                             .map(|p| p.downgrade());
                         (answer, drawn)
                     })
-                    .map_err(|e| log::warn!("sheet {:?} not shown: {e}", spec.title))
+                    .map_err(|e| log::warn!("sheet not shown: {e}"))
                     .ok()
             })
             .flatten();

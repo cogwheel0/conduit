@@ -191,6 +191,20 @@ enum OpenWebUiAdminFailure {
   unreachable,
 }
 
+/// Whether Open WebUI reads [email] as an address: exactly the rule its Add
+/// User applies to the lower-cased address (`utils/misc.py`
+/// `validate_email_format` on 0.13.4 and 0.13.5: an address ending in
+/// `@localhost`, or one that starts with `x@y.z`). Its update route applies
+/// no rule, so a changed email is checked here before it is sent; never a
+/// stricter rule than the server's own.
+bool openWebUiEmailFormatValid(String email) {
+  final lower = email.toLowerCase();
+  if (lower.endsWith('@localhost')) return true;
+  return _emailShape.matchAsPrefix(lower) != null;
+}
+
+final _emailShape = RegExp(r'[^@]+@[^@]+\.[^@]+');
+
 /// Why the server refused a change, as far as its answer tells.
 enum OpenWebUiAdminRefusal {
   /// 403: the primary admin changed by another admin, the primary admin

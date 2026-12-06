@@ -440,8 +440,8 @@ impl AdminWindow {
 
     fn save_edit(&mut self, cx: &mut Context<Self>) {
         let (name, email) = (
-            forms::text(&self.edit_name, cx),
-            forms::text(&self.edit_email, cx),
+            forms::raw(&self.edit_name, cx),
+            forms::raw(&self.edit_email, cx),
         );
         if let Some(edit) = self.users.edit_request(&name, &email) {
             let call = self.rpc(cx).call::<methods::AdminUsersUpdate>(&edit);

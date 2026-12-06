@@ -2301,7 +2301,7 @@
   "desktopAdminSignOutTitle": "{name}をすべてのデバイスからサインアウトしますか？",
   "desktopAdminSignOutMessage": "すべての場所でもう一度サインインする必要があります。APIキーは引き続き使えます。",
   "desktopAdminDeleteTitle": "{name}を削除しますか？",
-  "desktopAdminDeleteMessage": "{server} 上のチャット、ファイル、その他この人が所有するものもすべて削除されます。元に戻すことはできません。",
+  "desktopAdminDeleteMessage": "{server} 上のこの人のチャットも削除されます。元に戻すことはできません。",
   "desktopAdminPasswordSet": "パスワードを設定しました。",
   "desktopAdminSignedOut": "すべてのデバイスからサインアウトしました。",
   "desktopAdminDeleted": "{name}を削除しました。",

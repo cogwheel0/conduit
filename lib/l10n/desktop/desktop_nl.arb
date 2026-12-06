@@ -2301,7 +2301,7 @@
   "desktopAdminSignOutTitle": "{name} op alle apparaten afmelden?",
   "desktopAdminSignOutMessage": "Deze persoon moet overal opnieuw inloggen. Diens API-sleutels blijven werken.",
   "desktopAdminDeleteTitle": "{name} verwijderen?",
-  "desktopAdminDeleteMessage": "Ook diens chats, bestanden en al het andere dat deze persoon op {server} heeft, worden verwijderd. Dit kan niet ongedaan worden gemaakt.",
+  "desktopAdminDeleteMessage": "Ook diens chats op {server} worden verwijderd. Dit kan niet ongedaan worden gemaakt.",
   "desktopAdminPasswordSet": "Wachtwoord ingesteld.",
   "desktopAdminSignedOut": "Op alle apparaten afgemeld.",
   "desktopAdminDeleted": "{name} is verwijderd.",

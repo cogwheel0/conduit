@@ -2301,7 +2301,7 @@
   "desktopAdminSignOutTitle": "{name}님을 모든 기기에서 로그아웃하시겠습니까?",
   "desktopAdminSignOutMessage": "모든 곳에서 다시 로그인해야 합니다. API 키는 계속 작동합니다.",
   "desktopAdminDeleteTitle": "{name}님을 삭제하시겠습니까?",
-  "desktopAdminDeleteMessage": "{server}에 있는 이 사람의 채팅, 파일 및 기타 모든 항목도 삭제됩니다. 실행 취소할 수 없습니다.",
+  "desktopAdminDeleteMessage": "{server}에 있는 이 사람의 채팅도 삭제됩니다. 실행 취소할 수 없습니다.",
   "desktopAdminPasswordSet": "암호가 설정되었습니다.",
   "desktopAdminSignedOut": "모든 기기에서 로그아웃되었습니다.",
   "desktopAdminDeleted": "{name}님이 삭제되었습니다.",

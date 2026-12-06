@@ -2301,7 +2301,7 @@
   "desktopAdminSignOutTitle": "Déconnecter {name} de tous ses appareils ?",
   "desktopAdminSignOutMessage": "Cette personne devra se reconnecter partout. Ses clés d’API continuent de fonctionner.",
   "desktopAdminDeleteTitle": "Supprimer {name} ?",
-  "desktopAdminDeleteMessage": "Ses conversations, ses fichiers et tout ce qui lui appartient sur {server} sont aussi supprimés. Cette action est irréversible.",
+  "desktopAdminDeleteMessage": "Ses conversations sur {server} sont aussi supprimées. Cette action est irréversible.",
   "desktopAdminPasswordSet": "Mot de passe défini.",
   "desktopAdminSignedOut": "Déconnexion de tous les appareils effectuée.",
   "desktopAdminDeleted": "{name} a été supprimé.",

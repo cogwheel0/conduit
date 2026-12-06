@@ -2301,7 +2301,7 @@
   "desktopAdminSignOutTitle": "Выйти из аккаунта {name} на всех устройствах?",
   "desktopAdminSignOutMessage": "Ему придётся снова войти везде. Его ключи API продолжат работать.",
   "desktopAdminDeleteTitle": "Удалить {name}?",
-  "desktopAdminDeleteMessage": "Его чаты, файлы и всё остальное на {server} тоже будут удалены. Это нельзя отменить.",
+  "desktopAdminDeleteMessage": "Его чаты на {server} тоже будут удалены. Это нельзя отменить.",
   "desktopAdminPasswordSet": "Пароль задан.",
   "desktopAdminSignedOut": "Выход выполнен на всех устройствах.",
   "desktopAdminDeleted": "{name} удалён.",

@@ -2301,7 +2301,7 @@
   "desktopAdminSignOutTitle": "让 {name} 在所有设备上退出登录？",
   "desktopAdminSignOutMessage": "此人需要在所有地方重新登录。其 API 密钥仍然有效。",
   "desktopAdminDeleteTitle": "删除 {name}？",
-  "desktopAdminDeleteMessage": "此人在 {server} 上的聊天、文件及其他所有内容也会被删除。此操作无法撤销。",
+  "desktopAdminDeleteMessage": "此人在 {server} 上的聊天也会被删除。此操作无法撤销。",
   "desktopAdminPasswordSet": "已设置密码。",
   "desktopAdminSignedOut": "已在所有设备上退出登录。",
   "desktopAdminDeleted": "已删除 {name}。",

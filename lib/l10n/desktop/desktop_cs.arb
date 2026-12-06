@@ -2301,7 +2301,7 @@
   "desktopAdminSignOutTitle": "Odhlásit uživatele {name} ze všech zařízení?",
   "desktopAdminSignOutMessage": "Bude se muset všude znovu přihlásit. Jeho klíče API dál fungují.",
   "desktopAdminDeleteTitle": "Smazat uživatele {name}?",
-  "desktopAdminDeleteMessage": "Smažou se i jeho chaty, soubory a vše ostatní, co má na {server}. Tuto akci nelze vrátit.",
+  "desktopAdminDeleteMessage": "Smažou se i jeho chaty na {server}. Tuto akci nelze vrátit.",
   "desktopAdminPasswordSet": "Heslo nastaveno.",
   "desktopAdminSignedOut": "Odhlášeno ze všech zařízení.",
   "desktopAdminDeleted": "Uživatel {name} byl smazán.",

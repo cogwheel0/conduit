@@ -464,6 +464,93 @@ void main() {
     }
   });
 
+  test('a blank password, or an email the server would not read as one, is '
+      'refused with nothing sent; a password with spaces around it goes as '
+      'given', () async {
+    owui.answer(
+      'GET',
+      '/api/v1/users/u-nell',
+      200,
+      _person('u-nell', 'Nell Brightwater', 'user'),
+    );
+    for (final (name, change, refusal)
+        in <(String, Future<Object> Function(), AdminRefusal)>[
+          (
+            'blank password',
+            () => admin.setPassword(
+              const AdminPasswordChange(
+                accountId: _account,
+                userId: 'u-nell',
+                password: '  ',
+              ),
+            ),
+            AdminRefusal.password,
+          ),
+          (
+            'bad email',
+            () => admin.update(
+              const AdminUserEdit(
+                accountId: _account,
+                userId: 'u-nell',
+                email: 'not-an-address',
+              ),
+            ),
+            AdminRefusal.invalidEmail,
+          ),
+          (
+            'add, bad email',
+            () => admin.add(
+              const AdminUserNew(
+                accountId: _account,
+                name: 'Wren Abernathy',
+                email: 'not-an-address',
+                password: 'harbour-lantern-42',
+                role: AdminRole.user,
+              ),
+            ),
+            AdminRefusal.invalidEmail,
+          ),
+          (
+            'add, blank password',
+            () => admin.add(
+              const AdminUserNew(
+                accountId: _account,
+                name: 'Wren Abernathy',
+                email: 'wren@example.test',
+                password: '',
+                role: AdminRole.user,
+              ),
+            ),
+            AdminRefusal.password,
+          ),
+        ]) {
+      owui.asked.clear();
+      final result = await change();
+      final (outcome, why) = switch (result) {
+        AdminChangeResult r => (r.outcome, r.refusal),
+        AdminAddResult r => (r.outcome, r.refusal),
+        _ => throw StateError('$name'),
+      };
+      check(because: name, outcome).equals(AdminChangeOutcome.refused);
+      check(because: name, why).equals(refusal);
+      check(
+        because: name,
+        owui.asked.where((r) => !r.startsWith('GET')),
+      ).isEmpty();
+    }
+    owui.answer('POST', '/api/v1/users/u-nell/update', 200, true);
+    owui.bodies.clear();
+    final made = await admin.setPassword(
+      const AdminPasswordChange(
+        accountId: _account,
+        userId: 'u-nell',
+        password: ' harbour lantern ',
+      ),
+    );
+    check(made.outcome).equals(AdminChangeOutcome.made);
+    check(owui.bodies.single).equals('{"password":" harbour lantern "}');
+  });
+
   test('a person is added once, one change at a time; only the new id comes '
       'back, and a refusal says why', () async {
     const person = AdminUserNew(
