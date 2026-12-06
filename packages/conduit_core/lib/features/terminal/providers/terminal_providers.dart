@@ -8,8 +8,10 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'package:conduit_core/network/conduit_user_agent.dart';
 
+import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/list_loads.dart';
 
 import '../models/terminal_models.dart';
@@ -225,7 +227,135 @@ List<Override> chatSessionScopedTerminalOverrides() => <Override>[
   terminalSelectedServerProvider.overrideWith(_terminalSelectedServer),
   // A file a chat's terminal tool asked to show belongs to that chat.
   terminalDisplayFileProvider.overrideWith(TerminalDisplayFileNotifier.new),
+  chatFolderMachineProvider.overrideWith(ChatFolderMachine.new),
 ];
+
+/// The machine a chat's folder sets for it (Open WebUI 0.13.5).
+final class FolderMachine {
+  const FolderMachine({
+    required this.machineId,
+    required this.selectionId,
+    required this.name,
+    required this.fixed,
+  });
+
+  /// The server's id for the machine.
+  final String machineId;
+
+  /// The account's terminal for it. Null when the account cannot use it: the
+  /// server then runs the folder's chats on no machine.
+  final String? selectionId;
+
+  /// The machine's listed name, else its id.
+  final String name;
+
+  /// Whether the server holds every chat in the folder to it. A machine made
+  /// per chat or per model (a template's `scope`) is only suggested.
+  final bool fixed;
+
+  @override
+  bool operator ==(Object other) =>
+      other is FolderMachine &&
+      other.machineId == machineId &&
+      other.selectionId == selectionId &&
+      other.name == name &&
+      other.fixed == fixed;
+
+  @override
+  int get hashCode => Object.hash(machineId, selectionId, name, fixed);
+}
+
+/// [folder]'s machine, judged against the account's [servers] (null while
+/// they are unknown, when the folder's machine is taken as usable).
+FolderMachine? folderMachineFor(
+  Folder? folder,
+  List<TerminalServerInfo>? servers,
+) {
+  final machineId = folder?.machineId;
+  if (machineId == null) return null;
+  final server = servers
+      ?.where((s) => s.isSystem && s.systemServerId?.trim() == machineId)
+      .firstOrNull;
+  // A template's scope says whether the folder fixes it. The list leaves
+  // out templates a chat cannot use yet (one per saved chat in a new one,
+  // one per model before a model is chosen), so an unlisted template's
+  // scope is unknown: it fixes nothing rather than locking the chat to none.
+  final template = machineId.startsWith('template:');
+  final scope = server?.raw['scope'];
+  return FolderMachine(
+    machineId: machineId,
+    selectionId: servers == null ? machineId : server?.selectionId,
+    name: server?.displayName ?? machineId,
+    fixed:
+        !template || (server != null && scope != 'chat' && scope != 'model'),
+  );
+}
+
+/// The machine the open chat's folder, or the folder a new chat is started
+/// in, sets for it. The server's folder list carries no folder settings, so
+/// the folder is read again when a chat in it opens.
+final chatFolderMachineProvider =
+    NotifierProvider<ChatFolderMachine, FolderMachine?>(ChatFolderMachine.new);
+
+class ChatFolderMachine extends Notifier<FolderMachine?> {
+  /// The chat (or new chat) and folder whose settings were last asked for.
+  String? _asked;
+
+  @override
+  FolderMachine? build() {
+    final (chatId, chatFolder) = ref.watch(
+      activeConversationProvider.select((c) => (c?.id, c?.folderId)),
+    );
+    final folderId = chatId != null
+        ? chatFolder
+        : ref.watch(pendingFolderIdProvider);
+    if (folderId == null || folderId.isEmpty) {
+      _asked = null;
+      return null;
+    }
+    final folder = ref
+        .watch(foldersProvider)
+        .asData
+        ?.value
+        .where((f) => f.id == folderId)
+        .firstOrNull;
+    // Read whenever a chat in the folder opens, as the web does, once the
+    // folder is stored here (one still syncing has no row yet). A read that
+    // brought no settings is tried again at the next change.
+    final key = '${chatId ?? ''}\u0000$folderId';
+    if (folder != null && _asked != key) {
+      _asked = key;
+      Future.microtask(() => _readFromServer(folderId, key));
+    }
+    return folderMachineFor(
+      folder,
+      ref.watch(terminalAvailableServersProvider).asData?.value,
+    );
+  }
+
+  Future<void> _readFromServer(String folderId, String key) async {
+    if (!ref.mounted) return;
+    try {
+      final folders = ref.read(foldersProvider.notifier);
+      final owner = folders.captureProjectOwner();
+      if (owner == null) {
+        if (_asked == key) _asked = null;
+        return;
+      }
+      // Offline or refused, it answers with the cached folder.
+      final read = await folders.refreshProjectData(owner, folderId);
+      if (read?.data == null && _asked == key) _asked = null;
+    } catch (error) {
+      if (_asked == key) _asked = null;
+      // Offline or refused: the folder's cached settings stand.
+      DebugLogger.log(
+        'folder-read-failed',
+        scope: 'terminal/folder-machine',
+        data: {'error': error.runtimeType.toString()},
+      );
+    }
+  }
+}
 
 String _terminalSessionScopeId(Ref ref) {
   final activeConversation = ref.watch(activeConversationProvider);
@@ -293,12 +423,23 @@ class TerminalSelectionController {
   final Ref ref;
 
   Future<void> select(TerminalServerInfo? server) async {
+    // The server refuses any other machine for a chat in this folder.
+    bool refused() {
+      final folder = ref.read(chatFolderMachineProvider);
+      return folder != null &&
+          folder.fixed &&
+          server?.selectionId != folder.selectionId;
+    }
+
+    if (refused()) return;
     final service = ref.read(terminalServiceProvider);
     if (service != null) {
       await service.updateDirectTerminalSelection(
         server != null && server.isDirect ? server.selectionId : null,
       );
     }
+    // The folder's machine may have been read meanwhile.
+    if (refused()) return;
 
     final selectedTerminalNotifier = ref.read(
       selectedTerminalIdProvider.notifier,

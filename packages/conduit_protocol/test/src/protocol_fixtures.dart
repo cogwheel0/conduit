@@ -5575,6 +5575,16 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     hermesPaths: true,
     hermesFiles: true,
   ),
+  'composerOptionsFolderQuery': const ComposerOptionsQuery(
+    folderId: 'folder-kiln',
+  ),
+  'composerOptionsFolderTerminal': const ComposerOptions(
+    folderTerminal: FolderTerminal(id: 'buildbox', name: 'Build box'),
+  ),
+  'composerOptionsFolderTerminalUnusable': const ComposerOptions(
+    folderTerminal: FolderTerminal(name: 'Kiln box'),
+  ),
+  'folderTerminal': const FolderTerminal(id: 'buildbox', name: 'Build box'),
   'automationSummaryAgent': const AutomationSummary(
     id: 'task-agent',
     name: 'Nightly tidy',
@@ -6558,6 +6568,10 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'composerOptionsQuery': ComposerOptionsQuery.fromJson,
       'composerOptionsAgent': ComposerOptions.fromJson,
       'composerOptionsHermes': ComposerOptions.fromJson,
+      'composerOptionsFolderQuery': ComposerOptionsQuery.fromJson,
+      'composerOptionsFolderTerminal': ComposerOptions.fromJson,
+      'composerOptionsFolderTerminalUnusable': ComposerOptions.fromJson,
+      'folderTerminal': FolderTerminal.fromJson,
       'automationSummaryAgent': AutomationSummary.fromJson,
       'automationDetailTerminal': AutomationDetail.fromJson,
       'automationFieldsTerminal': AutomationFields.fromJson,
