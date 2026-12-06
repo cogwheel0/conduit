@@ -2643,3 +2643,16 @@ List<Map<String, dynamic>> _coerceRawMapList(Object? data) {
   }
   return rows;
 }
+
+/// The JSON in a body taken as bytes ([ResponseType.bytes]), or null when
+/// it is not JSON; anything else is given back as it is. A change's answer
+/// is taken this way: an answer that came is the change's outcome, whatever
+/// its body holds.
+Object? _jsonInBytes(Object? body) {
+  if (body is! List<int>) return body;
+  try {
+    return jsonDecode(utf8.decode(body));
+  } on FormatException {
+    return null;
+  }
+}

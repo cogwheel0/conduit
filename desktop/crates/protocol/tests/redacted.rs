@@ -3,18 +3,20 @@
 //! and nothing else.
 
 use conduit_protocol::{
-    AdminChangeResult, AdminGroupRef, AdminRoleChange, AdminUserDetail, AdminUserPage,
-    AdminUserQuery, AdminUserRef, AdminUserRow,
+    AdminAddResult, AdminChangeResult, AdminGroupRef, AdminPasswordChange, AdminRoleChange,
+    AdminUserDetail, AdminUserEdit, AdminUserNew, AdminUserPage, AdminUserQuery, AdminUserRef,
+    AdminUserRow,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-const PRIVATE: [&str; 5] = [
+const PRIVATE: [&str; 6] = [
     "Nell",
     "Brightwater",
     "example.test",
     "Harbour Crew",
     "u-nell",
+    "harbour-lantern",
 ];
 
 fn row() -> Value {
@@ -65,6 +67,34 @@ fn every_admin_type_prints_its_name_and_nothing_else() {
             "AdminChangeResult",
             printed::<AdminChangeResult>(json!({"outcome": "made", "detail": detail})),
         ),
+        (
+            "AdminUserEdit",
+            printed::<AdminUserEdit>(
+                json!({"accountId": "a", "userId": "u-nell", "name": "Nell Brightwater"}),
+            ),
+        ),
+        (
+            "AdminPasswordChange",
+            printed::<AdminPasswordChange>(
+                json!({"accountId": "a", "userId": "u-nell", "password": "harbour-lantern-42"}),
+            ),
+        ),
+        (
+            "AdminUserNew",
+            printed::<AdminUserNew>(json!({
+                "accountId": "a",
+                "name": "Nell Brightwater",
+                "email": "nell.brightwater@example.test",
+                "password": "harbour-lantern-42",
+                "role": "user",
+            })),
+        ),
+        (
+            "AdminAddResult",
+            printed::<AdminAddResult>(
+                json!({"accountId": "a", "outcome": "made", "userId": "u-nell"}),
+            ),
+        ),
     ];
     for (name, text) in &all {
         assert_eq!(text, &format!("{name}(<redacted>)"));
@@ -84,7 +114,7 @@ fn every_generated_admin_struct_is_redacted() {
         .filter_map(|l| l.strip_prefix("pub struct Admin"))
         .map(|rest| rest.trim_end_matches(" {"))
         .collect();
-    assert_eq!(structs.len(), 8, "{structs:?}");
+    assert_eq!(structs.len(), 12, "{structs:?}");
     for name in structs {
         assert!(
             source.contains(&format!("impl std::fmt::Debug for Admin{name} {{")),

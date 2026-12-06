@@ -37,6 +37,28 @@ enum AdminReadFailure {
 /// answer, or a 5xx). Never retried by itself.
 enum AdminChangeOutcome { made, refused, unknown }
 
+/// Why the server refused a change, as far as its answer tells.
+enum AdminRefusal {
+  /// The server forbids it: the primary admin changed or deleted by another
+  /// admin, the primary admin leaving the admin role, deleting yourself.
+  prohibited,
+
+  /// The person is not on the server (any more).
+  notFound,
+
+  /// Another account already has the email.
+  emailTaken,
+
+  /// The server does not read the email as an address.
+  invalidEmail,
+
+  /// The password breaks the server's rule.
+  password,
+
+  /// Any other refusal.
+  other,
+}
+
 /// Params for `admin.users.list`.
 @freezed
 @redactedOutsideDart
@@ -166,6 +188,10 @@ abstract class AdminUserDetail with _$AdminUserDetail {
 
     /// Active within the last few minutes, as the server says.
     @Default(false) bool isActive,
+
+    /// The person is the account asking: the web offers no change of your
+    /// own role, and neither does the panel.
+    @Default(false) bool isSelf,
     AdminReadFailure? failure,
   }) = _AdminUserDetail;
 
@@ -195,7 +221,93 @@ abstract class AdminRoleChange with _$AdminRoleChange {
   String toString() => 'AdminRoleChange(<redacted>)';
 }
 
-/// Reply to `admin.users.setRole`. After [AdminChangeOutcome.made] or
+/// Params for `admin.users.update`: only the fields given are changed.
+@freezed
+@redactedOutsideDart
+abstract class AdminUserEdit with _$AdminUserEdit {
+  const AdminUserEdit._();
+
+  const factory AdminUserEdit({
+    required String accountId,
+    required String userId,
+    String? name,
+    String? email,
+  }) = _AdminUserEdit;
+
+  factory AdminUserEdit.fromJson(Map<String, dynamic> json) =>
+      _$AdminUserEditFromJson(json);
+
+  @override
+  String toString() => 'AdminUserEdit(<redacted>)';
+}
+
+/// Params for `admin.users.setPassword`. The password signs the person out
+/// on every device once set.
+@freezed
+@redactedOutsideDart
+abstract class AdminPasswordChange with _$AdminPasswordChange {
+  const AdminPasswordChange._();
+
+  const factory AdminPasswordChange({
+    required String accountId,
+    required String userId,
+    required String password,
+  }) = _AdminPasswordChange;
+
+  factory AdminPasswordChange.fromJson(Map<String, dynamic> json) =>
+      _$AdminPasswordChangeFromJson(json);
+
+  @override
+  String toString() => 'AdminPasswordChange(<redacted>)';
+}
+
+/// Params for `admin.users.add`.
+@freezed
+@redactedOutsideDart
+abstract class AdminUserNew with _$AdminUserNew {
+  const AdminUserNew._();
+
+  const factory AdminUserNew({
+    required String accountId,
+    required String name,
+    required String email,
+    required String password,
+    required AdminRole role,
+  }) = _AdminUserNew;
+
+  factory AdminUserNew.fromJson(Map<String, dynamic> json) =>
+      _$AdminUserNewFromJson(json);
+
+  @override
+  String toString() => 'AdminUserNew(<redacted>)';
+}
+
+/// Reply to `admin.users.add`: the new person's id when made (and the
+/// server named it). Nothing else of the server's answer comes through.
+@freezed
+@redactedOutsideDart
+abstract class AdminAddResult with _$AdminAddResult {
+  const AdminAddResult._();
+
+  const factory AdminAddResult({
+    required String accountId,
+    required AdminChangeOutcome outcome,
+    String? userId,
+    AdminRefusal? refusal,
+
+    /// Refused because the account is no longer an admin.
+    @Default(false) bool notAdmin,
+  }) = _AdminAddResult;
+
+  factory AdminAddResult.fromJson(Map<String, dynamic> json) =>
+      _$AdminAddResultFromJson(json);
+
+  @override
+  String toString() => 'AdminAddResult(<redacted>)';
+}
+
+/// Reply to `admin.users.setRole`, `update`, `setPassword`,
+/// `revokeSessions` and `delete`. After [AdminChangeOutcome.made] or
 /// [AdminChangeOutcome.unknown] the person is read again: [detail] is that
 /// read (with its own failure when it got nothing). After a refusal too, so
 /// a person deleted meanwhile shows as gone.
@@ -207,6 +319,9 @@ abstract class AdminChangeResult with _$AdminChangeResult {
   const factory AdminChangeResult({
     required AdminChangeOutcome outcome,
     required AdminUserDetail detail,
+
+    /// Why, after [AdminChangeOutcome.refused].
+    AdminRefusal? refusal,
 
     /// Refused because the account is no longer an admin.
     @Default(false) bool notAdmin,

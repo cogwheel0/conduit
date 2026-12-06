@@ -191,10 +191,81 @@ enum OpenWebUiAdminFailure {
   unreachable,
 }
 
+/// Whether Open WebUI reads [email] as an address: exactly the rule its Add
+/// User applies to the lower-cased address (`utils/misc.py`
+/// `validate_email_format` on 0.13.4 and 0.13.5: an address ending in
+/// `@localhost`, or one that starts with `x@y.z`). Its update route applies
+/// no rule, so a changed email is checked here before it is sent; never a
+/// stricter rule than the server's own.
+bool openWebUiEmailFormatValid(String email) {
+  final lower = email.toLowerCase();
+  if (lower.endsWith('@localhost')) return true;
+  return _emailShape.matchAsPrefix(lower) != null;
+}
+
+final _emailShape = RegExp(r'[^@]+@[^@]+\.[^@]+');
+
+/// Why the server refused a change, as far as its answer tells.
+enum OpenWebUiAdminRefusal {
+  /// 403: the primary admin changed by another admin, the primary admin
+  /// leaving the admin role, deleting yourself.
+  prohibited,
+
+  /// The person is not on the server (any more).
+  notFound,
+
+  /// Another account already has the email.
+  emailTaken,
+
+  /// The server does not read the email as an address.
+  invalidEmail,
+
+  /// The password breaks the server's rule (too long, or the pattern an
+  /// admin set).
+  password,
+
+  /// Any other refusal.
+  other,
+}
+
+/// The refusal a change's 4xx answer names. Open WebUI answers in fixed
+/// English (`open_webui/constants.py` `ERROR_MESSAGES`), so the reason is
+/// read from those words; the words themselves are never shown or kept.
+/// A 400 to a change that carried a password, with no other reason, is the
+/// password's: the server's password message is an admin's own hint.
+OpenWebUiAdminRefusal openWebUiAdminRefusal(
+  int? status,
+  Object? body, {
+  required bool sentPassword,
+}) {
+  final detail = body is Map && body['detail'] is String
+      ? (body['detail'] as String).toLowerCase()
+      : '';
+  if (status == 403) return OpenWebUiAdminRefusal.prohibited;
+  if (status == 404 || detail.contains('could not find')) {
+    return OpenWebUiAdminRefusal.notFound;
+  }
+  if (detail.contains('email is already registered')) {
+    return OpenWebUiAdminRefusal.emailTaken;
+  }
+  if (detail.contains('email format')) {
+    return OpenWebUiAdminRefusal.invalidEmail;
+  }
+  if (status == 400 && sentPassword) return OpenWebUiAdminRefusal.password;
+  return OpenWebUiAdminRefusal.other;
+}
+
 final class OpenWebUiAdminException implements Exception {
-  const OpenWebUiAdminException(this.failure, {this.observedRole});
+  const OpenWebUiAdminException(
+    this.failure, {
+    this.observedRole,
+    this.refusal,
+  });
 
   final OpenWebUiAdminFailure failure;
+
+  /// Why, for [OpenWebUiAdminFailure.refused].
+  final OpenWebUiAdminRefusal? refusal;
 
   /// The account's own role, when a 401 sent the call to `/api/v1/auths/`
   /// and it answered.

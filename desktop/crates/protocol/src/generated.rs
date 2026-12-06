@@ -16,7 +16,7 @@ use crate::{EventSpec, MethodSpec};
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-pub const PROTOCOL_VERSION: &str = "1.107.0";
+pub const PROTOCOL_VERSION: &str = "1.108.0";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -508,6 +508,34 @@ pub enum AdminChangeOutcome {
     Unknown,
 }
 
+/// Why the server refused a change, as far as its answer tells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AdminRefusal {
+    /// The server forbids it: the primary admin changed or deleted by another
+    /// admin, the primary admin leaving the admin role, deleting yourself.
+    #[serde(rename = "prohibited")]
+    Prohibited,
+    /// The person is not on the server (any more).
+    #[serde(rename = "notFound")]
+    NotFound,
+    /// Another account already has the email.
+    #[serde(rename = "emailTaken")]
+    EmailTaken,
+    /// The server does not read the email as an address.
+    #[serde(rename = "invalidEmail")]
+    InvalidEmail,
+    /// The password breaks the server's rule.
+    #[serde(rename = "password")]
+    Password,
+    /// Any other refusal.
+    #[serde(rename = "other")]
+    Other,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
 /// Params for `admin.users.list`.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -651,6 +679,10 @@ pub struct AdminUserDetail {
     /// Active within the last few minutes, as the server says.
     #[serde(default)]
     pub is_active: bool,
+    /// The person is the account asking: the web offers no change of your
+    /// own role, and neither does the panel.
+    #[serde(default)]
+    pub is_self: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<AdminReadFailure>,
 }
@@ -676,7 +708,81 @@ impl std::fmt::Debug for AdminRoleChange {
     }
 }
 
-/// Reply to `admin.users.setRole`. After `AdminChangeOutcome.made` or
+/// Params for `admin.users.update`: only the fields given are changed.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserEdit {
+    pub account_id: String,
+    pub user_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+}
+
+impl std::fmt::Debug for AdminUserEdit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminUserEdit(<redacted>)")
+    }
+}
+
+/// Params for `admin.users.setPassword`. The password signs the person out
+/// on every device once set.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminPasswordChange {
+    pub account_id: String,
+    pub user_id: String,
+    pub password: String,
+}
+
+impl std::fmt::Debug for AdminPasswordChange {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminPasswordChange(<redacted>)")
+    }
+}
+
+/// Params for `admin.users.add`.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUserNew {
+    pub account_id: String,
+    pub name: String,
+    pub email: String,
+    pub password: String,
+    pub role: AdminRole,
+}
+
+impl std::fmt::Debug for AdminUserNew {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminUserNew(<redacted>)")
+    }
+}
+
+/// Reply to `admin.users.add`: the new person's id when made (and the
+/// server named it). Nothing else of the server's answer comes through.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminAddResult {
+    pub account_id: String,
+    pub outcome: AdminChangeOutcome,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<AdminRefusal>,
+    /// Refused because the account is no longer an admin.
+    #[serde(default)]
+    pub not_admin: bool,
+}
+
+impl std::fmt::Debug for AdminAddResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdminAddResult(<redacted>)")
+    }
+}
+
+/// Reply to `admin.users.setRole`, `update`, `setPassword`,
+/// `revokeSessions` and `delete`. After `AdminChangeOutcome.made` or
 /// `AdminChangeOutcome.unknown` the person is read again: `detail` is that
 /// read (with its own failure when it got nothing). After a refusal too, so
 /// a person deleted meanwhile shows as gone.
@@ -685,6 +791,9 @@ impl std::fmt::Debug for AdminRoleChange {
 pub struct AdminChangeResult {
     pub outcome: AdminChangeOutcome,
     pub detail: AdminUserDetail,
+    /// Why, after `AdminChangeOutcome.refused`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<AdminRefusal>,
     /// Refused because the account is no longer an admin.
     #[serde(default)]
     pub not_admin: bool,
@@ -20700,6 +20809,68 @@ pub mod methods {
         type Result = super::AdminChangeResult;
     }
 
+    /// Changes a person's name or email (only the fields given), then reads
+    /// them again.
+    ///
+    /// `admin.users.update`: AdminUserEdit -> AdminChangeResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminUsersUpdate;
+
+    impl RpcMethod for AdminUsersUpdate {
+        const NAME: &'static str = "admin.users.update";
+        type Params = super::AdminUserEdit;
+        type Result = super::AdminChangeResult;
+    }
+
+    /// Sets a person's password (they are signed out everywhere), then reads
+    /// them again.
+    ///
+    /// `admin.users.setPassword`: AdminPasswordChange -> AdminChangeResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminUsersSetPassword;
+
+    impl RpcMethod for AdminUsersSetPassword {
+        const NAME: &'static str = "admin.users.setPassword";
+        type Params = super::AdminPasswordChange;
+        type Result = super::AdminChangeResult;
+    }
+
+    /// Signs a person out on every device, then reads them again.
+    ///
+    /// `admin.users.revokeSessions`: AdminUserRef -> AdminChangeResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminUsersRevokeSessions;
+
+    impl RpcMethod for AdminUsersRevokeSessions {
+        const NAME: &'static str = "admin.users.revokeSessions";
+        type Params = super::AdminUserRef;
+        type Result = super::AdminChangeResult;
+    }
+
+    /// Deletes a person and what they own, then reads them again (gone).
+    ///
+    /// `admin.users.delete`: AdminUserRef -> AdminChangeResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminUsersDelete;
+
+    impl RpcMethod for AdminUsersDelete {
+        const NAME: &'static str = "admin.users.delete";
+        type Params = super::AdminUserRef;
+        type Result = super::AdminChangeResult;
+    }
+
+    /// Adds a person.
+    ///
+    /// `admin.users.add`: AdminUserNew -> AdminAddResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AdminUsersAdd;
+
+    impl RpcMethod for AdminUsersAdd {
+        const NAME: &'static str = "admin.users.add";
+        type Params = super::AdminUserNew;
+        type Result = super::AdminAddResult;
+    }
+
     /// The tasks, newest first, for a search and a status.
     ///
     /// `automations.list`: AutomationQuery -> AutomationList.
@@ -24408,6 +24579,31 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("AdminChangeResult"),
     },
     MethodSpec {
+        name: "admin.users.update",
+        params: Some("AdminUserEdit"),
+        result: Some("AdminChangeResult"),
+    },
+    MethodSpec {
+        name: "admin.users.setPassword",
+        params: Some("AdminPasswordChange"),
+        result: Some("AdminChangeResult"),
+    },
+    MethodSpec {
+        name: "admin.users.revokeSessions",
+        params: Some("AdminUserRef"),
+        result: Some("AdminChangeResult"),
+    },
+    MethodSpec {
+        name: "admin.users.delete",
+        params: Some("AdminUserRef"),
+        result: Some("AdminChangeResult"),
+    },
+    MethodSpec {
+        name: "admin.users.add",
+        params: Some("AdminUserNew"),
+        result: Some("AdminAddResult"),
+    },
+    MethodSpec {
         name: "automations.list",
         params: Some("AutomationQuery"),
         result: Some("AutomationList"),
@@ -26368,10 +26564,14 @@ pub mod conformance {
         "AccountsChanged",
         "AddAccount",
         "AddMessagePair",
+        "AdminAddResult",
         "AdminChangeResult",
         "AdminGroupRef",
+        "AdminPasswordChange",
         "AdminRoleChange",
         "AdminUserDetail",
+        "AdminUserEdit",
+        "AdminUserNew",
         "AdminUserPage",
         "AdminUserQuery",
         "AdminUserRef",
@@ -27120,10 +27320,14 @@ pub mod conformance {
             "AccountsChanged" => roundtrip::<super::AccountsChanged>(json),
             "AddAccount" => roundtrip::<super::AddAccount>(json),
             "AddMessagePair" => roundtrip::<super::AddMessagePair>(json),
+            "AdminAddResult" => roundtrip::<super::AdminAddResult>(json),
             "AdminChangeResult" => roundtrip::<super::AdminChangeResult>(json),
             "AdminGroupRef" => roundtrip::<super::AdminGroupRef>(json),
+            "AdminPasswordChange" => roundtrip::<super::AdminPasswordChange>(json),
             "AdminRoleChange" => roundtrip::<super::AdminRoleChange>(json),
             "AdminUserDetail" => roundtrip::<super::AdminUserDetail>(json),
+            "AdminUserEdit" => roundtrip::<super::AdminUserEdit>(json),
+            "AdminUserNew" => roundtrip::<super::AdminUserNew>(json),
             "AdminUserPage" => roundtrip::<super::AdminUserPage>(json),
             "AdminUserQuery" => roundtrip::<super::AdminUserQuery>(json),
             "AdminUserRef" => roundtrip::<super::AdminUserRef>(json),

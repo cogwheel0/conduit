@@ -1550,6 +1550,35 @@ abstract final class ConduitMethodSpecs {
         params: AdminRoleChange.fromJson,
         result: AdminChangeResult.fromJson,
       );
+  static const adminUsersUpdate =
+      ConduitMethodSpec<AdminUserEdit, AdminChangeResult>(
+        ConduitMethods.adminUsersUpdate,
+        params: AdminUserEdit.fromJson,
+        result: AdminChangeResult.fromJson,
+      );
+  static const adminUsersSetPassword =
+      ConduitMethodSpec<AdminPasswordChange, AdminChangeResult>(
+        ConduitMethods.adminUsersSetPassword,
+        params: AdminPasswordChange.fromJson,
+        result: AdminChangeResult.fromJson,
+      );
+  static const adminUsersRevokeSessions =
+      ConduitMethodSpec<AdminUserRef, AdminChangeResult>(
+        ConduitMethods.adminUsersRevokeSessions,
+        params: AdminUserRef.fromJson,
+        result: AdminChangeResult.fromJson,
+      );
+  static const adminUsersDelete =
+      ConduitMethodSpec<AdminUserRef, AdminChangeResult>(
+        ConduitMethods.adminUsersDelete,
+        params: AdminUserRef.fromJson,
+        result: AdminChangeResult.fromJson,
+      );
+  static const adminUsersAdd = ConduitMethodSpec<AdminUserNew, AdminAddResult>(
+    ConduitMethods.adminUsersAdd,
+    params: AdminUserNew.fromJson,
+    result: AdminAddResult.fromJson,
+  );
 
   // automations.*
 
@@ -2975,6 +3004,11 @@ abstract final class ConduitMethodSpecs {
         adminUsersList,
         adminUsersGet,
         adminUsersSetRole,
+        adminUsersUpdate,
+        adminUsersSetPassword,
+        adminUsersRevokeSessions,
+        adminUsersDelete,
+        adminUsersAdd,
         automationsList,
         automationsLoadMore,
         automationsGet,

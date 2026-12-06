@@ -737,11 +737,23 @@ pub fn ask_for_account(
     spec: crate::shell::sheet::SheetSpec,
     cx: &mut App,
 ) -> gpui_kit::Task<bool> {
+    ask_for_account_closable(stores, window, spec, cx).0
+}
+
+/// [`ask_for_account`], with the closer that settles the question as No
+/// when what it asks about goes away first.
+pub fn ask_for_account_closable(
+    stores: &crate::stores::Stores,
+    window: &Window,
+    spec: crate::shell::sheet::SheetSpec,
+    cx: &mut App,
+) -> (gpui_kit::Task<bool>, crate::shell::sheet::SheetCloser) {
     // The account in charge: one LibreChat account after another changes
     // no Open WebUI id.
     let accounts = stores.accounts.clone();
     let opened = accounts.read(cx).scope_key();
     let (asked, closer) = crate::shell::sheet::present_sheet_closable(window, spec, cx);
+    let handed = closer.clone();
     let watch = {
         let opened = opened.clone();
         cx.observe(&accounts, move |accounts, cx| {
@@ -752,11 +764,12 @@ pub fn ask_for_account(
             }
         })
     };
-    cx.spawn(async move |cx| {
+    let task = cx.spawn(async move |cx| {
         let yes = asked.await;
         drop(watch);
         yes && cx.update(|cx| accounts.read(cx).scope_key() == opened)
-    })
+    });
+    (task, handed)
 }
 
 /// Runs `f` (the next sheet, say) once a sheet window being ended has gone.

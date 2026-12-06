@@ -430,17 +430,6 @@ mixin _AuthApi on _ApiServiceBase {
     }
   }
 
-  /// The JSON in a body taken as bytes ([ResponseType.bytes]), or null when
-  /// it is not JSON; anything else is given back as it is.
-  static Object? _jsonInBytes(Object? body) {
-    if (body is! List<int>) return body;
-    try {
-      return jsonDecode(utf8.decode(body));
-    } on FormatException {
-      return null;
-    }
-  }
-
   /// The account's API key, or null when it has none (the server answers
   /// 404). An answer without a key this app can read is a failure, never
   /// "no key".

@@ -231,6 +231,35 @@ void main() {
           role: AdminRole.user,
         ),
       ),
+      () => admin.update(
+        const AdminUserEdit(
+          accountId: 'account-riley',
+          userId: 'u-nell',
+          name: 'Nell',
+        ),
+      ),
+      () => admin.setPassword(
+        const AdminPasswordChange(
+          accountId: 'account-riley',
+          userId: 'u-nell',
+          password: 'harbour-lantern-42',
+        ),
+      ),
+      () => admin.revokeSessions(
+        const AdminUserRef(accountId: 'account-riley', userId: 'u-nell'),
+      ),
+      () => admin.delete(
+        const AdminUserRef(accountId: 'account-riley', userId: 'u-nell'),
+      ),
+      () => admin.add(
+        const AdminUserNew(
+          accountId: 'account-riley',
+          name: 'Wren Abernathy',
+          email: 'wren.abernathy@example.test',
+          password: 'harbour-lantern-42',
+          role: AdminRole.user,
+        ),
+      ),
     ]) {
       await expired(call());
     }
@@ -270,6 +299,19 @@ void main() {
     check(result.outcome).equals(AdminChangeOutcome.made);
     check(result.detail.user?.role).equals('user');
     check(result.detail.groups.single.name).equals('Harbour Crew');
+    check(result.detail.isSelf).isFalse();
+    // The account's own person is marked so: the panel offers no change of
+    // their own role.
+    owui.answer(
+      'GET',
+      '/api/v1/users/u-avery',
+      200,
+      _person('u-avery', 'Avery Tester', 'admin'),
+    );
+    final self = await admin.get(
+      const AdminUserRef(accountId: _account, userId: 'u-avery'),
+    );
+    check(self.isSelf).isTrue();
     check(owui.bodies.single).equals('{"role":"user"}');
   });
 
@@ -311,6 +353,232 @@ void main() {
     check(owui.asked.where((r) => r == 'POST /api/v1/users/u-nell/update'))
         .length
         .equals(1);
+  });
+
+  test('every change of a person: its outcome by the one rule, the reason '
+      'of a refusal, and the person read again after it, asked once', () async {
+    final changes =
+        <(String, String, String, Future<AdminChangeResult> Function())>[
+          (
+            'role',
+            'POST',
+            '/api/v1/users/u-nell/update',
+            () => admin.setRole(
+              const AdminRoleChange(
+                accountId: _account,
+                userId: 'u-nell',
+                role: AdminRole.admin,
+              ),
+            ),
+          ),
+          (
+            'name',
+            'POST',
+            '/api/v1/users/u-nell/update',
+            () => admin.update(
+              const AdminUserEdit(
+                accountId: _account,
+                userId: 'u-nell',
+                email: 'nell.b@example.test',
+              ),
+            ),
+          ),
+          (
+            'password',
+            'POST',
+            '/api/v1/users/u-nell/update',
+            () => admin.setPassword(
+              const AdminPasswordChange(
+                accountId: _account,
+                userId: 'u-nell',
+                password: 'harbour-lantern-42',
+              ),
+            ),
+          ),
+          (
+            'sign out',
+            'POST',
+            '/api/v1/users/u-nell/sessions/revoke',
+            () => admin.revokeSessions(
+              const AdminUserRef(accountId: _account, userId: 'u-nell'),
+            ),
+          ),
+          (
+            'delete',
+            'DELETE',
+            '/api/v1/users/u-nell',
+            () => admin.delete(
+              const AdminUserRef(accountId: _account, userId: 'u-nell'),
+            ),
+          ),
+        ];
+    final nell = _person('u-nell', 'Nell Brightwater', 'user');
+    for (final (name, method, path, change) in changes) {
+      for (final (status, body, read, outcome, refusal, failure) in [
+        (200, true as Object, 200, AdminChangeOutcome.made, null, null),
+        // A made delete reads the person as gone.
+        (
+          200,
+          true,
+          400,
+          AdminChangeOutcome.made,
+          null,
+          AdminReadFailure.notFound,
+        ),
+        (
+          400,
+          {'detail': 'Uh-oh! This email is already registered.'} as Object,
+          200,
+          AdminChangeOutcome.refused,
+          AdminRefusal.emailTaken,
+          null,
+        ),
+        (
+          403,
+          {'detail': 'The requested action has been restricted.'},
+          200,
+          AdminChangeOutcome.refused,
+          AdminRefusal.prohibited,
+          null,
+        ),
+        (502, {'detail': 'x'}, 200, AdminChangeOutcome.unknown, null, null),
+      ]) {
+        final label = '$name $status $read';
+        owui.asked.clear();
+        owui.answer(method, path, status, body);
+        owui.answer(
+          'GET',
+          '/api/v1/users/u-nell',
+          read,
+          read == 200 ? nell : {'detail': 'x'},
+        );
+        final result = await change();
+        check(because: label, result.outcome).equals(outcome);
+        check(because: label, result.refusal).equals(refusal);
+        check(because: label, result.detail.failure).equals(failure);
+        check(
+          because: label,
+          owui.asked,
+        ).deepEquals(['$method $path', 'GET /api/v1/users/u-nell']);
+      }
+    }
+  });
+
+  test('a blank password, or an email the server would not read as one, is '
+      'refused with nothing sent; a password with spaces around it goes as '
+      'given', () async {
+    owui.answer(
+      'GET',
+      '/api/v1/users/u-nell',
+      200,
+      _person('u-nell', 'Nell Brightwater', 'user'),
+    );
+    for (final (name, change, refusal)
+        in <(String, Future<Object> Function(), AdminRefusal)>[
+          (
+            'blank password',
+            () => admin.setPassword(
+              const AdminPasswordChange(
+                accountId: _account,
+                userId: 'u-nell',
+                password: '  ',
+              ),
+            ),
+            AdminRefusal.password,
+          ),
+          (
+            'bad email',
+            () => admin.update(
+              const AdminUserEdit(
+                accountId: _account,
+                userId: 'u-nell',
+                email: 'not-an-address',
+              ),
+            ),
+            AdminRefusal.invalidEmail,
+          ),
+          (
+            'add, bad email',
+            () => admin.add(
+              const AdminUserNew(
+                accountId: _account,
+                name: 'Wren Abernathy',
+                email: 'not-an-address',
+                password: 'harbour-lantern-42',
+                role: AdminRole.user,
+              ),
+            ),
+            AdminRefusal.invalidEmail,
+          ),
+          (
+            'add, blank password',
+            () => admin.add(
+              const AdminUserNew(
+                accountId: _account,
+                name: 'Wren Abernathy',
+                email: 'wren@example.test',
+                password: '',
+                role: AdminRole.user,
+              ),
+            ),
+            AdminRefusal.password,
+          ),
+        ]) {
+      owui.asked.clear();
+      final result = await change();
+      final (outcome, why) = switch (result) {
+        AdminChangeResult r => (r.outcome, r.refusal),
+        AdminAddResult r => (r.outcome, r.refusal),
+        _ => throw StateError(name),
+      };
+      check(because: name, outcome).equals(AdminChangeOutcome.refused);
+      check(because: name, why).equals(refusal);
+      check(
+        because: name,
+        owui.asked.where((r) => !r.startsWith('GET')),
+      ).isEmpty();
+    }
+    owui.answer('POST', '/api/v1/users/u-nell/update', 200, true);
+    owui.bodies.clear();
+    final made = await admin.setPassword(
+      const AdminPasswordChange(
+        accountId: _account,
+        userId: 'u-nell',
+        password: ' harbour lantern ',
+      ),
+    );
+    check(made.outcome).equals(AdminChangeOutcome.made);
+    check(owui.bodies.single).equals('{"password":" harbour lantern "}');
+  });
+
+  test('a person is added once, one change at a time; only the new id comes '
+      'back, and a refusal says why', () async {
+    const person = AdminUserNew(
+      accountId: _account,
+      name: 'Wren Abernathy',
+      email: 'wren.abernathy@example.test',
+      password: 'harbour-lantern-42',
+      role: AdminRole.user,
+    );
+    owui.answer('POST', '/api/v1/auths/add', 200, {
+      'id': 'u-wren',
+      'name': 'Wren Abernathy',
+      'token': 'synthetic-session-token-0002',
+    });
+    final made = await admin.add(person);
+    check(made.outcome).equals(AdminChangeOutcome.made);
+    check(made.userId).equals('u-wren');
+    check('${made.toJson()}').not((it) => it.contains('synthetic-session'));
+    owui.answer('POST', '/api/v1/auths/add', 400, {
+      'detail': 'The email format you entered is invalid.',
+    });
+    final refused = await admin.add(person);
+    check(refused.outcome).equals(AdminChangeOutcome.refused);
+    check(refused.refusal).equals(AdminRefusal.invalidEmail);
+    owui.asked.clear();
+    owui.lose('POST', '/api/v1/auths/add');
+    check((await admin.add(person)).outcome).equals(AdminChangeOutcome.unknown);
+    check(owui.asked).deepEquals(['POST /api/v1/auths/add']);
   });
 
   test('a read asked while a change is out waits for it, and sees what the '

@@ -1047,6 +1047,23 @@ abstract final class ConduitMethods {
   /// reads them again.
   static const String adminUsersSetRole = 'admin.users.setRole';
 
+  /// Changes a person's name or email (only the fields given), then reads
+  /// them again.
+  static const String adminUsersUpdate = 'admin.users.update';
+
+  /// Sets a person's password (they are signed out everywhere), then reads
+  /// them again.
+  static const String adminUsersSetPassword = 'admin.users.setPassword';
+
+  /// Signs a person out on every device, then reads them again.
+  static const String adminUsersRevokeSessions = 'admin.users.revokeSessions';
+
+  /// Deletes a person and what they own, then reads them again (gone).
+  static const String adminUsersDelete = 'admin.users.delete';
+
+  /// Adds a person.
+  static const String adminUsersAdd = 'admin.users.add';
+
   // automations.* -- the account's Open WebUI scheduled tasks (core's
   // Automations), behind Settings' Advanced as on the phone.
   static const String automationsPrefix = 'automations.';

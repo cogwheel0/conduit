@@ -82,18 +82,148 @@ mixin _AdminUsersApi on _ApiServiceBase {
     String id,
     OpenWebUiUserRole role, {
     required ApiAuthSnapshot authSnapshot,
+  }) => updateAdminUser(id, role: role, authSnapshot: authSnapshot);
+
+  /// Changes only the fields given (the server leaves the others as they
+  /// are). A password set here signs the person out everywhere. Made
+  /// whatever the answer's body says; never retried.
+  Future<void> updateAdminUser(
+    String id, {
+    OpenWebUiUserRole? role,
+    String? name,
+    String? email,
+    String? password,
+    required ApiAuthSnapshot authSnapshot,
+  }) => _adminChange(
+    password != null ? 'set-password' : (role != null ? 'set-role' : 'edit'),
+    email: email,
+    password: password,
+    () => _dio.post(
+      '$_base/${Uri.encodeComponent(id)}/update',
+      data: <String, Object>{
+        'role': ?role?.name,
+        'name': ?name,
+        'email': ?email,
+        'password': ?password,
+      },
+      options: _withAuthSnapshot(
+        Options(responseType: ResponseType.bytes),
+        authSnapshot,
+      ),
+    ),
+    authSnapshot,
+    sentPassword: password != null,
+  );
+
+  /// Signs the person out on every device (their API keys keep working).
+  Future<void> revokeAdminUserSessions(
+    String id, {
+    required ApiAuthSnapshot authSnapshot,
+  }) => _adminChange(
+    'revoke-sessions',
+    () => _dio.post(
+      '$_base/${Uri.encodeComponent(id)}/sessions/revoke',
+      options: _withAuthSnapshot(
+        Options(responseType: ResponseType.bytes),
+        authSnapshot,
+      ),
+    ),
+    authSnapshot,
+  );
+
+  /// Deletes the person's account and their chats on the server. Open WebUI
+  /// (0.13.4 and 0.13.5) also drops their group memberships, comments,
+  /// notifications and access grants, and leaves their files, notes,
+  /// memories and knowledge: no caller may say everything of theirs is gone.
+  Future<void> deleteAdminUser(
+    String id, {
+    required ApiAuthSnapshot authSnapshot,
+  }) => _adminChange(
+    'delete',
+    () => _dio.delete(
+      '$_base/${Uri.encodeComponent(id)}',
+      options: _withAuthSnapshot(
+        Options(responseType: ResponseType.bytes),
+        authSnapshot,
+      ),
+    ),
+    authSnapshot,
+  );
+
+  /// Adds a person; the new person's id, or null when the answer named
+  /// none (made all the same). The answer also carries a session token for
+  /// the new person: only the id is read from it.
+  Future<String?> addAdminUser({
+    required String name,
+    required String email,
+    required String password,
+    required OpenWebUiUserRole role,
+    required ApiAuthSnapshot authSnapshot,
   }) async {
-    try {
-      await _dio.post(
-        '$_base/${Uri.encodeComponent(id)}/update',
-        data: <String, Object>{'role': role.name},
+    Response<dynamic>? response;
+    await _adminChange(
+      'add',
+      email: email,
+      password: password,
+      () async => response = await _dio.post(
+        '/api/v1/auths/add',
+        data: <String, Object>{
+          'name': name,
+          'email': email,
+          'password': password,
+          'role': role.name,
+        },
+        // Read by hand: a 2xx is made even when its body isn't JSON.
         options: _withAuthSnapshot(
           Options(responseType: ResponseType.bytes),
           authSnapshot,
         ),
+      ),
+      authSnapshot,
+      sentPassword: true,
+    );
+    final body = _jsonInBytes(response?.data);
+    final id = body is Map ? body['id'] : null;
+    return id is String && id.isNotEmpty ? id : null;
+  }
+
+  Future<void> _adminChange(
+    String action,
+    Future<Object?> Function() send,
+    ApiAuthSnapshot authSnapshot, {
+    String? email,
+    String? password,
+    bool sentPassword = false,
+  }) async {
+    // Refused here, with nothing sent: the server would take an email it
+    // can't sign in with (its update route checks none), and skips a blank
+    // password while answering made.
+    if (email != null && !openWebUiEmailFormatValid(email)) {
+      throw _adminFailure(
+        action,
+        OpenWebUiAdminFailure.refused,
+        null,
+        refusal: OpenWebUiAdminRefusal.invalidEmail,
       );
+    }
+    if (password != null && password.trim().isEmpty) {
+      throw _adminFailure(
+        action,
+        OpenWebUiAdminFailure.refused,
+        null,
+        refusal: OpenWebUiAdminRefusal.password,
+      );
+    }
+    try {
+      await send();
     } on DioException catch (e) {
-      throw await _adminError('set-role', e, authSnapshot, changes: true);
+      throw await _adminError(
+        action,
+        e,
+        authSnapshot,
+        changes: true,
+        sentPassword: sentPassword,
+      );
     }
   }
 
@@ -140,6 +270,7 @@ mixin _AdminUsersApi on _ApiServiceBase {
     DioException e,
     ApiAuthSnapshot authSnapshot, {
     required bool changes,
+    bool sentPassword = false,
   }) async {
     final status = e.response?.statusCode;
     if (status == 401) {
@@ -161,10 +292,23 @@ mixin _AdminUsersApi on _ApiServiceBase {
     if (!changes) {
       return _adminFailure(action, OpenWebUiAdminFailure.unreachable, status);
     }
-    return _adminFailure(action, switch (openWebUiChangeOutcome(status)) {
-      OpenWebUiChangeOutcome.refused => OpenWebUiAdminFailure.refused,
-      _ => OpenWebUiAdminFailure.outcomeUnknown,
-    }, status);
+    if (openWebUiChangeOutcome(status) != OpenWebUiChangeOutcome.refused) {
+      return _adminFailure(
+        action,
+        OpenWebUiAdminFailure.outcomeUnknown,
+        status,
+      );
+    }
+    return _adminFailure(
+      action,
+      OpenWebUiAdminFailure.refused,
+      status,
+      refusal: openWebUiAdminRefusal(
+        status,
+        _jsonInBytes(e.response?.data),
+        sentPassword: sentPassword,
+      ),
+    );
   }
 
   OpenWebUiAdminException _adminFailure(
@@ -172,12 +316,22 @@ mixin _AdminUsersApi on _ApiServiceBase {
     OpenWebUiAdminFailure failure,
     int? status, {
     String? observedRole,
+    OpenWebUiAdminRefusal? refusal,
   }) {
     DebugLogger.warning(
       'admin-users-failed',
       scope: 'api/admin',
-      data: {'action': action, 'status': status, 'failure': failure.name},
+      data: {
+        'action': action,
+        'status': status,
+        'failure': failure.name,
+        'refusal': ?refusal?.name,
+      },
     );
-    return OpenWebUiAdminException(failure, observedRole: observedRole);
+    return OpenWebUiAdminException(
+      failure,
+      observedRole: observedRole,
+      refusal: refusal,
+    );
   }
 }

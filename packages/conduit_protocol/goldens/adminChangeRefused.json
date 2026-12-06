@@ -1,0 +1,20 @@
+{
+  "outcome": "refused",
+  "detail": {
+    "accountId": "account-1",
+    "userId": "user-1",
+    "user": {
+      "id": "user-1",
+      "name": "Juniper Vale",
+      "email": "",
+      "role": "user",
+      "lastActiveAt": 0,
+      "createdAt": 0
+    },
+    "groups": [],
+    "isActive": false,
+    "isSelf": false
+  },
+  "refusal": "emailTaken",
+  "notAdmin": false
+}

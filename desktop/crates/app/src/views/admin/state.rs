@@ -4,33 +4,42 @@
 //! one (an earlier page, sort or search) is dropped, so the table only
 //! ever shows the latest question's answer. A selection is a person's id:
 //! it survives a sort or a page change and never slides to whoever is now
-//! at the same row. Approve is aimed at the id the inspector shows when it
-//! is pressed.
+//! at the same row. A change is aimed at the id the inspector shows when it
+//! is asked for.
 //!
 //! | State | Fields | Allows |
 //! |---|---|---|
-//! | idle | `approving` none | Approve on a pending person shown, read after the last change for them ended |
-//! | change out | `approving` = id | no Approve; a read of the person asked before Approve is dropped |
+//! | idle | `changing` none | the changes [`UsersState::can_change`] offers, from a read of the selected person made after the last change for them ended |
+//! | asking | `changing` none, a sheet's [`Asked`] out | nothing sent until Yes, and then only if [`UsersState::confirmed`] still holds (same person selected, no change ended since, still offered) |
+//! | editing | `editing` = the person and what was shown | Save sends only the fields changed since then |
+//! | adding | `adding` some, nobody selected | Create sends the new person |
+//! | change out | `changing` = action and person (none for Add) | no other change anywhere in the window; reads go on, and a read of the person asked before the change is dropped |
 //!
-//! The change call ends with an answer or an error, and either way Approve
-//! is let go. Every page still out is dropped and the page asked for again
-//! (`take_refresh`), so the table is only ever drawn from a page asked after
-//! the last change ended; until it lands the rows stay as they were. If the
-//! person is still selected, the inspector shows the read the answer carries
-//! or, with no answer, nothing of theirs until an ordinary read of them
-//! lands; a read of them asked earlier is dropped. Someone else selected is
-//! left alone. So a Pending read from before a change never offers Approve.
+//! One change at a time in the window: while one is out every change control
+//! is greyed, another person's too (the daemon runs them one at a time).
+//! The change call ends with an answer or an error, and either way the hold
+//! goes ([`UsersState::end_change`]). Every page still out is dropped and the
+//! page asked for again (`take_refresh`), so the table is only ever drawn
+//! from a page asked after the last change ended; until it lands the rows
+//! stay as they were. If the person is still selected, the inspector shows
+//! the read the answer carries or, with no answer, nothing of theirs until
+//! an ordinary read of them lands; a read of them asked earlier is dropped.
+//! Someone else selected is left alone. So a read from before a change never
+//! offers another.
 //!
 //! Selecting the selected person again reads them only when nothing of
 //! theirs is shown and no read of them is out (`detail_out`, which ends with
 //! the read's answer, its failure of any kind, or a newer request).
 //! A change not known stays marked unchecked (`unverified`) through failed
 //! reads, until a read of the person succeeds or someone else is selected.
+//! A draft (an edit, Add User, a password) belongs to the window's account
+//! and to the person it was begun on; selecting someone else ends it.
 
 use conduit_components::views::table::Sort;
 use conduit_protocol::{
-    AdminChangeOutcome, AdminChangeResult, AdminReadFailure, AdminRole, AdminRoleChange,
-    AdminUserDetail, AdminUserPage, AdminUserQuery, AdminUserRef, AdminUserRow, AdminUserSort,
+    AdminAddResult, AdminChangeOutcome, AdminChangeResult, AdminPasswordChange, AdminReadFailure,
+    AdminRefusal, AdminRole, AdminRoleChange, AdminUserDetail, AdminUserEdit, AdminUserNew,
+    AdminUserPage, AdminUserQuery, AdminUserRef, AdminUserRow, AdminUserSort,
 };
 
 /// The table's columns, in order.
@@ -62,8 +71,8 @@ pub enum Listing {
     Failed(AdminReadFailure),
 }
 
-/// A notice beside the inspector after Approve, true only while the
-/// inspector shows the read that followed it.
+/// A notice after a change, true only while the inspector (or the Add User
+/// form) shows the read that followed it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Notice {
     /// The server didn't confirm the change; this shows what it has now.
@@ -72,6 +81,110 @@ pub enum Notice {
     Unverified,
     /// The server refused the change; the person is still there.
     Refused,
+    /// Refused: another account has the email.
+    EmailTaken,
+    /// Refused: the server doesn't read the email as an address.
+    InvalidEmail,
+    /// Refused: the password breaks the server's rule.
+    Password,
+    /// An add whose outcome isn't known: there is no person to read back,
+    /// and the list (asked for again) is the evidence.
+    AddUnknown,
+    /// A password was set.
+    PasswordSet,
+    /// The person was signed out on every device.
+    SignedOut,
+}
+
+impl Notice {
+    fn refused(refusal: Option<AdminRefusal>) -> Self {
+        match refusal {
+            Some(AdminRefusal::EmailTaken) => Self::EmailTaken,
+            Some(AdminRefusal::InvalidEmail) => Self::InvalidEmail,
+            Some(AdminRefusal::Password) => Self::Password,
+            _ => Self::Refused,
+        }
+    }
+}
+
+/// What a change does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// A pending person's role becomes user.
+    Approve,
+    Role(AdminRole),
+    Edit,
+    Password,
+    SignOut,
+    Delete,
+    Add,
+}
+
+impl Action {
+    /// Whether a sheet asks before it is sent: making someone an admin, and
+    /// the ones that can't be taken back.
+    pub fn asks_first(self) -> bool {
+        matches!(
+            self,
+            Self::Role(AdminRole::Admin) | Self::Password | Self::SignOut | Self::Delete
+        )
+    }
+}
+
+/// The change out, until its call ends. `target` is none for Add.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Change {
+    pub action: Action,
+    pub target: Option<String>,
+}
+
+/// A sheet's question: good for the person it named, and only while no
+/// change ended since it was asked.
+#[derive(Clone, PartialEq)]
+pub struct Asked {
+    pub action: Action,
+    pub user_id: String,
+    /// The name the sheet says, from the read it was asked from.
+    pub name: String,
+    ended: u64,
+}
+
+/// A change sent after a sheet's Yes.
+#[derive(Clone)]
+pub enum AskedChange {
+    Role(AdminRoleChange),
+    Password(AdminPasswordChange),
+    SignOut(AdminUserRef),
+    Delete(AdminUserRef),
+}
+
+/// An edit of a person's name and email, with what was shown when it began.
+#[derive(Clone, PartialEq)]
+pub struct EditDraft {
+    pub user_id: String,
+    pub name: String,
+    pub email: String,
+}
+
+/// The Add User form.
+#[derive(Clone, Default, PartialEq)]
+pub struct AddDraft {
+    pub role: Option<AdminRole>,
+    pub notice: Option<Notice>,
+    /// Bumped by every edit of the form (a field, the role): a sheet asked
+    /// about one version of it is good for that version only. The password
+    /// itself is never kept here.
+    version: u64,
+}
+
+/// The sheet asked before an admin is added: good only for the form as it
+/// stood (its version), while no change ended since.
+#[derive(Clone, PartialEq)]
+pub struct AddAsked {
+    /// The name typed, for the sheet.
+    pub name: String,
+    version: u64,
+    ended: u64,
 }
 
 /// The inspector's person.
@@ -94,10 +207,16 @@ pub struct UsersState {
     pub listing: Listing,
     pub selected: Option<String>,
     pub shown: Option<Shown>,
-    /// The id Approve was pressed for, until the change call ends.
-    pub approving: Option<String>,
+    /// The change out, until its call ends.
+    pub changing: Option<Change>,
     /// The account is no longer an admin: nothing more is asked.
     pub not_admin: bool,
+    pub editing: Option<EditDraft>,
+    pub adding: Option<AddDraft>,
+    /// The person a password is being typed for.
+    pub password_for: Option<String>,
+    /// The name of the person just deleted, for the inspector to say so.
+    pub deleted: Option<String>,
     list_generation: u64,
     detail_generation: u64,
     /// The latest detail request is still out.
@@ -107,6 +226,9 @@ pub struct UsersState {
     unverified: Option<String>,
     /// A change ended: the page is to be asked for again.
     refresh: bool,
+    /// How many changes have ended: a sheet asked before the last one is no
+    /// longer good.
+    ended: u64,
 }
 
 impl UsersState {
@@ -119,13 +241,18 @@ impl UsersState {
             listing: Listing::Loading,
             selected: None,
             shown: None,
-            approving: None,
+            changing: None,
             not_admin: false,
+            editing: None,
+            adding: None,
+            password_for: None,
+            deleted: None,
             list_generation: 0,
             detail_generation: 0,
             detail_out: false,
             unverified: None,
             refresh: false,
+            ended: 0,
         }
     }
 
@@ -224,7 +351,21 @@ impl UsersState {
                 return None;
             }
         } else {
+            // A form whose change is out belongs to that change until it
+            // ends: its answer is shown on it, so nobody else is selected
+            // meanwhile.
+            if self
+                .changing
+                .as_ref()
+                .is_some_and(|c| matches!(c.action, Action::Add | Action::Edit | Action::Password))
+            {
+                return None;
+            }
             self.unverified = None;
+            self.editing = None;
+            self.adding = None;
+            self.password_for = None;
+            self.deleted = None;
             self.selected = Some(id.clone());
             self.shown = Some(Shown {
                 user_id: id,
@@ -295,36 +436,99 @@ impl UsersState {
         true
     }
 
-    /// Whether the inspector offers Approve now: it shows a read person whose
-    /// role is `pending`, and no Approve is out. A role this app does not
-    /// know offers no change.
-    pub fn can_approve(&self) -> bool {
-        self.approving.is_none() && !self.not_admin && self.approvable().is_some()
-    }
-
-    /// Whether Approve is shown at all: the inspector's person is pending
-    /// (greyed while an Approve is out).
-    pub fn shows_approve(&self) -> bool {
-        self.approvable().is_some() || self.approving.is_some()
-    }
-
-    fn approvable(&self) -> Option<&str> {
+    /// The selected person's read, when it is current enough to act on:
+    /// read, of the person selected, a role this app knows, admin known.
+    fn person(&self) -> Option<(&Shown, &AdminUserRow, &AdminUserDetail)> {
         let shown = self.shown.as_ref()?;
-        let user = shown.detail.as_ref()?.user.as_ref()?;
-        (user.role == "pending" && self.selected.as_deref() == Some(shown.user_id.as_str()))
-            .then_some(shown.user_id.as_str())
+        let detail = shown.detail.as_ref()?;
+        let user = detail.user.as_ref()?;
+        let known = matches!(user.role.as_str(), "admin" | "user" | "pending");
+        (known && self.selected.as_deref() == Some(shown.user_id.as_str()))
+            .then_some((shown, user, detail))
     }
 
-    /// Approve pressed: the change for the person the inspector shows, its
-    /// button held until the answer.
-    pub fn approve_request(&mut self) -> Option<AdminRoleChange> {
-        if !self.can_approve() {
+    /// Whether `action` belongs to the person shown at all, from their read:
+    /// your own role and deleting an admin (yourself included) are not
+    /// offered, as on the web, and a role this app doesn't know offers no
+    /// change. This decides which controls exist.
+    pub fn offered(&self, action: Action) -> bool {
+        if action == Action::Add {
+            return true;
+        }
+        let Some((_, user, detail)) = self.person() else {
+            return false;
+        };
+        match action {
+            Action::Approve => user.role == "pending",
+            Action::Role(role) => {
+                !detail.is_self && !role_name(role).is_empty() && role_name(role) != user.role
+            }
+            Action::Delete => !detail.is_self && user.role != "admin",
+            Action::Edit | Action::Password | Action::SignOut | Action::Add => true,
+        }
+    }
+
+    /// Whether `action` can be asked for now: offered, no change out, and
+    /// the account still an admin. This decides whether a control is
+    /// enabled.
+    pub fn can_change(&self, action: Action) -> bool {
+        self.changing.is_none() && !self.not_admin && self.offered(action)
+    }
+
+    /// Whether `action`'s control is drawn for the person shown: offered, or
+    /// the one out. It stays, greyed, while any change is out.
+    pub fn shows(&self, action: Action) -> bool {
+        self.offered(action) || self.changing.as_ref().is_some_and(|c| c.action == action)
+    }
+
+    /// A sheet's question for `action` on the person shown.
+    pub fn ask(&self, action: Action) -> Option<Asked> {
+        if !action.asks_first() || !self.can_change(action) {
             return None;
         }
-        let id = self.approvable()?.to_string();
-        self.approving = Some(id.clone());
-        // A detail read still out is older than the change: dropped.
+        let (shown, user, _) = self.person()?;
+        Some(Asked {
+            action,
+            user_id: shown.user_id.clone(),
+            name: user.name.clone(),
+            ended: self.ended,
+        })
+    }
+
+    /// Whether a Yes to `asked` may still be sent: the person it named is
+    /// still selected, no change ended since it was asked, and it is still
+    /// offered (which also needs admin known and nothing out).
+    pub fn confirmed(&self, asked: &Asked) -> bool {
+        self.ended == asked.ended
+            && self.selected.as_deref() == Some(asked.user_id.as_str())
+            && self.can_change(asked.action)
+    }
+
+    /// Starts `action` on the person shown: the hold, and reads of them
+    /// still out dropped (they are older than the change).
+    fn start(&mut self, action: Action) -> Option<String> {
+        if !self.can_change(action) {
+            return None;
+        }
+        let id = self.person()?.0.user_id.clone();
+        self.changing = Some(Change {
+            action,
+            target: Some(id.clone()),
+        });
         self.drop_detail_reads();
+        Some(id)
+    }
+
+    fn user_ref(&self, user_id: String) -> AdminUserRef {
+        AdminUserRef {
+            account_id: self.account_id.clone(),
+            user_id,
+        }
+    }
+
+    /// Approve pressed: the pending person shown becomes a user.
+    pub fn approve_request(&mut self) -> Option<AdminRoleChange> {
+        let id = self.start(Action::Approve)?;
         Some(AdminRoleChange {
             account_id: self.account_id.clone(),
             user_id: id,
@@ -332,11 +536,266 @@ impl UsersState {
         })
     }
 
-    /// The change call failed with no answer (the daemon refused it): it
-    /// isn't known whether it was made. The person, if still selected, is
-    /// read again as usual; nothing of theirs is shown until that lands.
-    pub fn approve_failed(&mut self) -> Option<(u64, AdminUserRef)> {
-        let id = self.end_change()?;
+    /// A role picked for the person shown. Admin is asked first ([`ask`]).
+    pub fn role_request(&mut self, role: AdminRole) -> Option<AdminRoleChange> {
+        if Action::Role(role).asks_first() {
+            return None;
+        }
+        let id = self.start(Action::Role(role))?;
+        Some(AdminRoleChange {
+            account_id: self.account_id.clone(),
+            user_id: id,
+            role,
+        })
+    }
+
+    /// The change a sheet's Yes sends, if [`Self::confirmed`] still holds.
+    /// `password` is the text typed, for a password.
+    pub fn asked_request(&mut self, asked: &Asked, password: String) -> Option<AskedChange> {
+        if !self.confirmed(asked) {
+            return None;
+        }
+        if asked.action == Action::Password
+            && (password.trim().is_empty() || self.password_for.as_ref() != Some(&asked.user_id))
+        {
+            return None;
+        }
+        let id = self.start(asked.action)?;
+        Some(match asked.action {
+            Action::Role(role) => AskedChange::Role(AdminRoleChange {
+                account_id: self.account_id.clone(),
+                user_id: id,
+                role,
+            }),
+            Action::Password => AskedChange::Password(AdminPasswordChange {
+                account_id: self.account_id.clone(),
+                user_id: id,
+                password,
+            }),
+            Action::SignOut => AskedChange::SignOut(self.user_ref(id)),
+            _ => AskedChange::Delete(self.user_ref(id)),
+        })
+    }
+
+    /// Edit pressed: the draft keeps what is shown now. The name and email
+    /// to fill the fields with.
+    pub fn begin_edit(&mut self) -> Option<(String, String)> {
+        if !self.can_change(Action::Edit) {
+            return None;
+        }
+        let (shown, user, _) = self.person()?;
+        let draft = EditDraft {
+            user_id: shown.user_id.clone(),
+            name: user.name.clone(),
+            email: user.email.clone(),
+        };
+        let fill = (draft.name.clone(), draft.email.clone());
+        self.editing = Some(draft);
+        Some(fill)
+    }
+
+    pub fn cancel_edit(&mut self) {
+        self.editing = None;
+    }
+
+    /// Save of the edit: only the fields changed since editing began. The
+    /// server has no version for a person, so a field changed elsewhere
+    /// that this edit didn't touch is never sent over it.
+    pub fn edit_request(&mut self, name: &str, email: &str) -> Option<AdminUserEdit> {
+        let draft = self.editing.clone()?;
+        if self.selected.as_deref() != Some(draft.user_id.as_str()) {
+            return None;
+        }
+        // Edited means the field's text is not what was filled in when the
+        // form opened (compared as it stands); only an edited field is
+        // checked (never blank) and sent, trimmed.
+        let edited = |now: &str, then: &str| (now != then).then(|| now.trim().to_string());
+        let (name, email) = (edited(name, &draft.name), edited(email, &draft.email));
+        if name.as_deref().is_some_and(str::is_empty)
+            || email.as_deref().is_some_and(str::is_empty)
+            || (name.is_none() && email.is_none())
+        {
+            return None;
+        }
+        let id = self.start(Action::Edit)?;
+        Some(AdminUserEdit {
+            account_id: self.account_id.clone(),
+            user_id: id,
+            name,
+            email,
+        })
+    }
+
+    /// Set Password pressed: a field for the person shown.
+    pub fn begin_password(&mut self) -> bool {
+        if !self.can_change(Action::Password) {
+            return false;
+        }
+        self.password_for = self.selected.clone();
+        self.password_for.is_some()
+    }
+
+    pub fn cancel_password(&mut self) {
+        self.password_for = None;
+    }
+
+    /// Add User pressed: the form, with nobody selected.
+    pub fn begin_add(&mut self) -> bool {
+        if !self.can_change(Action::Add) {
+            return false;
+        }
+        self.selected = None;
+        self.shown = None;
+        self.editing = None;
+        self.password_for = None;
+        self.deleted = None;
+        self.adding = Some(AddDraft::default());
+        true
+    }
+
+    pub fn cancel_add(&mut self) {
+        self.adding = None;
+    }
+
+    /// The Add User form was edited (a field typed in).
+    pub fn add_changed(&mut self) {
+        if let Some(draft) = self.adding.as_mut() {
+            draft.version += 1;
+            draft.notice = None;
+        }
+    }
+
+    /// The role picked in the Add User form.
+    pub fn set_add_role(&mut self, role: AdminRole) {
+        if let Some(draft) = self.adding.as_mut() {
+            draft.role = Some(role);
+            draft.version += 1;
+        }
+    }
+
+    fn add_role(&self) -> AdminRole {
+        self.adding
+            .as_ref()
+            .and_then(|d| d.role)
+            .unwrap_or(AdminRole::User)
+    }
+
+    /// Create pressed: the new person, with the role picked (User unless
+    /// another was, as on the web). An admin is asked first ([`Self::add_ask`]).
+    pub fn add_request(&mut self, name: &str, email: &str, password: &str) -> Option<AdminUserNew> {
+        if self.add_role() == AdminRole::Admin {
+            return None;
+        }
+        self.build_add(name, email, password)
+    }
+
+    /// Create pressed with Admin picked: the sheet's question, for the form
+    /// as it stands.
+    pub fn add_ask(&self, name: &str, email: &str, password: &str) -> Option<AddAsked> {
+        let draft = self.adding.as_ref()?;
+        (self.add_role() == AdminRole::Admin
+            && self.can_change(Action::Add)
+            && !name.trim().is_empty()
+            && !email.trim().is_empty()
+            && !password.trim().is_empty())
+        .then(|| AddAsked {
+            name: name.trim().to_string(),
+            version: draft.version,
+            ended: self.ended,
+        })
+    }
+
+    /// The new admin a Yes sends: only for the form as it was asked about
+    /// (same version, nothing ended since, still offered), from the fields
+    /// as they stand.
+    pub fn add_asked_request(
+        &mut self,
+        asked: &AddAsked,
+        name: &str,
+        email: &str,
+        password: &str,
+    ) -> Option<AdminUserNew> {
+        let draft = self.adding.as_ref()?;
+        if draft.version != asked.version
+            || self.ended != asked.ended
+            || self.add_role() != AdminRole::Admin
+        {
+            return None;
+        }
+        self.build_add(name, email, password)
+    }
+
+    fn build_add(&mut self, name: &str, email: &str, password: &str) -> Option<AdminUserNew> {
+        let (name, email) = (name.trim(), email.trim());
+        self.adding.as_ref()?;
+        if name.is_empty()
+            || email.is_empty()
+            || password.trim().is_empty()
+            || !self.can_change(Action::Add)
+        {
+            return None;
+        }
+        self.changing = Some(Change {
+            action: Action::Add,
+            target: None,
+        });
+        Some(AdminUserNew {
+            account_id: self.account_id.clone(),
+            name: name.to_string(),
+            email: email.to_string(),
+            password: password.to_string(),
+            role: self.add_role(),
+        })
+    }
+
+    /// The Add User answer. Made: the form goes and the new person is
+    /// selected (a detail request for them). Refused or not known: the form
+    /// stays, saying why.
+    pub fn adopt_add(&mut self, result: AdminAddResult) -> Option<(u64, AdminUserRef)> {
+        if result.account_id != self.account_id
+            || self.changing.as_ref().map(|c| c.action) != Some(Action::Add)
+        {
+            return None;
+        }
+        self.end_change();
+        if result.not_admin {
+            self.not_admin = true;
+        }
+        let notice = match result.outcome {
+            AdminChangeOutcome::Made => {
+                self.adding = None;
+                return result.user_id.and_then(|id| self.select(id));
+            }
+            AdminChangeOutcome::Refused if result.not_admin => None,
+            AdminChangeOutcome::Refused => Some(Notice::refused(result.refusal)),
+            // No person to read back: the list is the evidence.
+            AdminChangeOutcome::Unknown => Some(Notice::AddUnknown),
+        };
+        if let Some(draft) = self.adding.as_mut() {
+            draft.notice = notice;
+        }
+        None
+    }
+
+    /// The Add User call failed with no answer: it isn't known whether the
+    /// person was added; the form stays, and the page is read again.
+    pub fn add_failed(&mut self) {
+        if self.changing.as_ref().map(|c| c.action) != Some(Action::Add) {
+            return;
+        }
+        self.end_change();
+        if let Some(draft) = self.adding.as_mut() {
+            draft.notice = Some(Notice::AddUnknown);
+        }
+    }
+
+    /// A person change's call failed with no answer (the daemon refused
+    /// it): it isn't known whether it was made. The person, if still
+    /// selected, is read again as usual; nothing of theirs is shown until
+    /// that lands.
+    pub fn change_failed(&mut self) -> Option<(u64, AdminUserRef)> {
+        let (_, id) = self.end_change()?;
+        let id = id?;
         self.unverified = Some(id.clone());
         self.shown = Some(Shown {
             user_id: id,
@@ -350,52 +809,92 @@ impl UsersState {
         self.detail_request()
     }
 
-    /// The change's answer, with the read that followed it. The inspector
-    /// shows that read if the person is still selected, with a notice of
-    /// what the change left unknown; the row waits for the page asked for
-    /// again.
+    /// A person change's answer, with the read that followed it. The
+    /// inspector shows that read if the person is still selected, with a
+    /// notice of what the change did or left unknown; the row waits for
+    /// the page asked for again. A deleted person leaves the inspector,
+    /// which says so.
     pub fn adopt_change(&mut self, result: AdminChangeResult) -> bool {
         let detail = result.detail;
+        let Some(change) = self.changing.clone() else {
+            return false;
+        };
         if detail.account_id != self.account_id
-            || self.approving.as_deref() != Some(detail.user_id.as_str())
+            || change.target.as_deref() != Some(detail.user_id.as_str())
         {
             return false;
         }
         if result.not_admin || detail.failure == Some(AdminReadFailure::NotAdmin) {
             self.not_admin = true;
         }
-        if self.end_change().is_some() {
-            self.drop_detail_reads();
-            self.unverified = None;
-            let notice = match (result.outcome, detail.failure) {
-                (AdminChangeOutcome::Unknown, None) => Some(Notice::OutcomeUnknown),
-                (AdminChangeOutcome::Unknown, Some(_)) => {
-                    self.unverified = Some(detail.user_id.clone());
-                    Some(Notice::Unverified)
-                }
-                (AdminChangeOutcome::Refused, None | Some(AdminReadFailure::Unreachable))
-                    if !self.not_admin =>
-                {
-                    Some(Notice::Refused)
-                }
-                _ => None,
-            };
-            self.shown = Some(Shown {
-                user_id: detail.user_id.clone(),
-                detail: Some(detail),
-                notice,
-            });
+        let Some((action, Some(id))) = self.end_change() else {
+            return true;
+        };
+        self.drop_detail_reads();
+        self.unverified = None;
+        // A made delete is gone, whatever the read after it got; a delete not
+        // known goes by that read.
+        if action == Action::Delete
+            && (result.outcome == AdminChangeOutcome::Made
+                || detail.failure == Some(AdminReadFailure::NotFound))
+        {
+            self.deleted = self
+                .shown
+                .as_ref()
+                .and_then(|s| s.detail.as_ref()?.user.as_ref())
+                .map(|u| u.name.clone());
+            self.selected = None;
+            self.shown = None;
+            self.editing = None;
+            self.password_for = None;
+            return true;
         }
+        let made = result.outcome == AdminChangeOutcome::Made;
+        let notice = match (result.outcome, detail.failure) {
+            (AdminChangeOutcome::Unknown, None) => Some(Notice::OutcomeUnknown),
+            (AdminChangeOutcome::Unknown, Some(_)) => {
+                self.unverified = Some(id.clone());
+                Some(Notice::Unverified)
+            }
+            (AdminChangeOutcome::Refused, None | Some(AdminReadFailure::Unreachable))
+                if !self.not_admin =>
+            {
+                Some(Notice::refused(result.refusal))
+            }
+            (AdminChangeOutcome::Made, _) if action == Action::Password => {
+                Some(Notice::PasswordSet)
+            }
+            (AdminChangeOutcome::Made, _) if action == Action::SignOut => Some(Notice::SignedOut),
+            _ => None,
+        };
+        // A made change's draft goes. So does an edit not known: its notice
+        // says the inspector shows what the server has now, which a form
+        // still holding the typed values would not. A refused one stays.
+        match action {
+            Action::Edit if result.outcome != AdminChangeOutcome::Refused => self.editing = None,
+            Action::Password if made => self.password_for = None,
+            _ => {}
+        }
+        self.shown = Some(Shown {
+            user_id: id,
+            detail: Some(detail),
+            notice,
+        });
         true
     }
 
-    /// The change call ended: Approve is let go and the page is to be asked
-    /// for again. The person's id, if they are still selected.
-    fn end_change(&mut self) -> Option<String> {
-        let id = self.approving.take()?;
+    /// The change call ended: the hold goes, sheets asked before now are no
+    /// longer good, and the page is to be asked for again. The action, and
+    /// the person if they are still selected.
+    fn end_change(&mut self) -> Option<(Action, Option<String>)> {
+        let change = self.changing.take()?;
+        self.ended += 1;
         self.list_generation += 1;
         self.refresh = true;
-        (self.selected.as_deref() == Some(id.as_str())).then_some(id)
+        let selected = change
+            .target
+            .filter(|id| self.selected.as_deref() == Some(id.as_str()));
+        Some((change.action, selected))
     }
 
     /// The account is an admin again (or its role is to be asked again):
@@ -403,6 +902,51 @@ impl UsersState {
     pub fn admin_back(&mut self) -> Option<(u64, AdminUserRef)> {
         self.not_admin = false;
         self.detail_request()
+    }
+
+    /// The person whose details the inspector draws: the panel is not
+    /// replaced (admin known), Add User is not in its place, and their read
+    /// has them. The inspector draws a draft's form only for this person.
+    fn drawn_person(&self) -> Option<&str> {
+        if self.not_admin || self.adding.is_some() {
+            return None;
+        }
+        let shown = self.shown.as_ref()?;
+        shown.detail.as_ref()?.user.as_ref()?;
+        Some(shown.user_id.as_str())
+    }
+
+    /// The Edit form is on screen.
+    pub fn edit_shown(&self) -> bool {
+        let drawn = self.drawn_person();
+        self.editing
+            .as_ref()
+            .is_some_and(|e| drawn == Some(e.user_id.as_str()))
+    }
+
+    /// The password field is on screen.
+    pub fn password_shown(&self) -> bool {
+        let drawn = self.drawn_person();
+        self.password_for
+            .as_deref()
+            .is_some_and(|id| drawn == Some(id))
+    }
+
+    /// Ends every draft whose form is not on screen, whatever took it away
+    /// (another change's result, a failed read, the admin role lost, the
+    /// person gone, another selected): a typed password, Add User's form or
+    /// an edit of someone's name and email exists only while it is drawn.
+    /// Runs before each draw, which then empties the ended forms' fields.
+    pub fn settle_drafts(&mut self) {
+        if !self.edit_shown() {
+            self.editing = None;
+        }
+        if !self.password_shown() {
+            self.password_for = None;
+        }
+        if self.not_admin {
+            self.adding = None;
+        }
     }
 
     /// Whether a change ended since the last call: the page is to be asked
@@ -435,8 +979,21 @@ impl UsersState {
         if gone {
             self.selected = None;
             self.shown = None;
+            self.editing = None;
+            self.password_for = None;
         }
         gone
+    }
+}
+
+/// The server's name for `role`.
+pub fn role_name(role: AdminRole) -> &'static str {
+    match role {
+        AdminRole::Admin => "admin",
+        AdminRole::User => "user",
+        AdminRole::Pending => "pending",
+        // A role a newer daemon names: never one this app offers.
+        AdminRole::Unknown => "",
     }
 }
 
@@ -478,6 +1035,7 @@ mod tests {
             user: Some(person(id, role)),
             groups: vec![],
             is_active: false,
+            is_self: false,
             failure: None,
         }
     }
@@ -486,8 +1044,34 @@ mod tests {
         AdminChangeResult {
             outcome,
             detail,
+            refusal: None,
             not_admin: false,
         }
+    }
+
+    fn refused(refusal: AdminRefusal, detail: AdminUserDetail) -> AdminChangeResult {
+        AdminChangeResult {
+            refusal: Some(refusal),
+            ..change(AdminChangeOutcome::Refused, detail)
+        }
+    }
+
+    fn gone(id: &str) -> AdminUserDetail {
+        AdminUserDetail {
+            user: None,
+            failure: Some(AdminReadFailure::NotFound),
+            ..detail(id, "user")
+        }
+    }
+
+    /// A page with `rows`, and `id` selected and read as `role`.
+    fn showing(rows: Vec<AdminUserRow>, id: &str, role: &str) -> UsersState {
+        let mut s = UsersState::new(ME.into());
+        let (g, _) = s.list_request();
+        s.adopt_page(g, page(rows, 1, 2));
+        let (gd, _) = s.select(id.into()).unwrap();
+        assert!(s.adopt_detail(gd, detail(id, role)));
+        s
     }
 
     /// A page with `rows`, and `id` selected and read as pending.
@@ -565,7 +1149,7 @@ mod tests {
         // Even the latest answer is not shown for someone else.
         assert!(!s.adopt_detail(gb, detail("a", "user")));
         assert!(s.adopt_detail(gb, detail("b", "pending")));
-        assert!(s.can_approve());
+        assert!(s.can_change(Action::Approve));
     }
 
     #[test]
@@ -577,18 +1161,18 @@ mod tests {
         assert_eq!(c.account_id, ME);
         // Held: a second press asks nothing.
         assert!(s.approve_request().is_none());
-        assert!(!s.can_approve() && s.shows_approve());
+        assert!(!s.can_change(Action::Approve) && s.shows(Action::Approve));
         // A detail read asked before the change is older than it.
         assert!(!s.adopt_detail(asked_before, detail("b", "pending")));
         // Its own read-back lands: the inspector shows it, and the page is
         // asked for again; the row waits for that page.
         assert!(s.adopt_change(change(AdminChangeOutcome::Made, detail("b", "user"))));
-        assert!(s.approving.is_none());
+        assert!(s.changing.is_none());
         assert_eq!(s.rows()[1].role, "pending");
         assert!(s.take_refresh());
         assert!(!s.take_refresh());
         assert_eq!(s.shown.as_ref().unwrap().notice, None);
-        assert!(!s.shows_approve());
+        assert!(!s.shows(Action::Approve));
     }
 
     #[test]
@@ -656,7 +1240,7 @@ mod tests {
         s.approve_request().unwrap();
         s.adopt_change(change(AdminChangeOutcome::Refused, detail("b", "pending")));
         assert_eq!(s.shown.as_ref().unwrap().notice, Some(Notice::Refused));
-        assert!(s.can_approve());
+        assert!(s.can_change(Action::Approve));
 
         // Refused, and the read back could not reach the server: the
         // refusal is still said.
@@ -671,7 +1255,7 @@ mod tests {
             },
         ));
         assert_eq!(s.shown.as_ref().unwrap().notice, Some(Notice::Refused));
-        assert!(s.approving.is_none());
+        assert!(s.changing.is_none());
     }
 
     #[test]
@@ -684,9 +1268,9 @@ mod tests {
         let mut refused = page(vec![], 1, 0);
         refused.failure = Some(AdminReadFailure::NotAdmin);
         s.adopt_page(g, refused);
-        assert!(s.approve_failed().is_none());
+        assert!(s.change_failed().is_none());
         // Not held: it may have gone out, which the notice says.
-        assert!(s.approving.is_none());
+        assert!(s.changing.is_none());
         assert_eq!(s.shown.as_ref().unwrap().notice, Some(Notice::Unverified));
         // Admin access back: Approve is offered again once the person is read.
         assert!(s.take_refresh());
@@ -694,9 +1278,9 @@ mod tests {
         assert_eq!(r.user_id, "b");
         // The Pending read before the change offers nothing: only a read
         // after it does.
-        assert!(!s.can_approve());
+        assert!(!s.can_change(Action::Approve));
         assert!(s.adopt_detail(g, detail("b", "pending")));
-        assert!(s.can_approve());
+        assert!(s.can_change(Action::Approve));
     }
 
     #[test]
@@ -715,7 +1299,7 @@ mod tests {
             "user"
         );
         assert_eq!(shown.notice, Some(Notice::OutcomeUnknown));
-        assert!(!s.can_approve());
+        assert!(!s.can_change(Action::Approve));
     }
 
     #[test]
@@ -763,11 +1347,11 @@ mod tests {
         // nothing held, and nothing offered until it lands.
         let mut s = showing_pending(vec![person("a", "pending")], "a");
         s.approve_request().unwrap();
-        let (g, r) = s.approve_failed().unwrap();
+        let (g, r) = s.change_failed().unwrap();
         assert_eq!(r.user_id, "a");
-        assert!(s.approving.is_none());
+        assert!(s.changing.is_none());
         assert!(s.take_refresh());
-        assert!(!s.can_approve());
+        assert!(!s.can_change(Action::Approve));
         assert!(s.adopt_detail(g, detail("a", "user")));
         assert_eq!(
             s.shown.as_ref().unwrap().notice,
@@ -777,7 +1361,7 @@ mod tests {
         // That read fails: its ordinary failed state, still not known.
         let mut s = showing_pending(vec![person("a", "pending")], "a");
         s.approve_request().unwrap();
-        let (g, _) = s.approve_failed().unwrap();
+        let (g, _) = s.change_failed().unwrap();
         assert!(s.adopt_detail(
             g,
             AdminUserDetail {
@@ -819,23 +1403,23 @@ mod tests {
         // read is out, the click asks nothing more.
         let mut s = showing_pending(vec![person("a", "pending")], "a");
         s.approve_request().unwrap();
-        let (g, _) = s.approve_failed().unwrap();
+        let (g, _) = s.change_failed().unwrap();
         assert!(s.select("a".into()).is_none());
         s.read_ended(g);
-        assert!(s.approving.is_none() && !s.can_approve());
+        assert!(s.changing.is_none() && !s.can_change(Action::Approve));
         let (g, r) = s.select("a".into()).unwrap();
         assert_eq!(r.user_id, "a");
         assert!(s.select("a".into()).is_none());
         assert!(s.adopt_detail(g, detail("a", "pending")));
-        assert!(s.can_approve());
+        assert!(s.can_change(Action::Approve));
 
         // Someone else is selected, with their read still out: nothing is
         // read for the person approved, and the other read lands.
         let mut s = showing_pending(vec![person("a", "pending"), person("b", "user")], "a");
         s.approve_request().unwrap();
         let (gb, _) = s.select("b".into()).unwrap();
-        assert!(s.approve_failed().is_none());
-        assert!(s.approving.is_none());
+        assert!(s.change_failed().is_none());
+        assert!(s.changing.is_none());
         assert!(s.adopt_detail(gb, detail("b", "user")));
         assert_eq!(s.shown.as_ref().unwrap().user_id, "b");
     }
@@ -847,7 +1431,7 @@ mod tests {
         s.adopt_page(g, page(vec![person("x", "superuser")], 1, 1));
         let (gx, _) = s.select_index(0).unwrap();
         s.adopt_detail(gx, detail("x", "superuser"));
-        assert!(!s.can_approve() && !s.shows_approve());
+        assert!(!s.can_change(Action::Approve) && !s.shows(Action::Approve));
         assert!(s.approve_request().is_none());
     }
 
@@ -876,5 +1460,649 @@ mod tests {
         s.set_page(2);
         assert!(!s.set_query(" ju ".into()));
         assert_eq!(s.page, 2);
+    }
+
+    #[test]
+    fn what_each_person_is_offered_and_nothing_while_a_change_is_out() {
+        use Action::*;
+        let all = [
+            Approve,
+            Role(AdminRole::Admin),
+            Role(AdminRole::User),
+            Role(AdminRole::Pending),
+            Edit,
+            Password,
+            SignOut,
+            Delete,
+        ];
+        let you = AdminUserDetail {
+            is_self: true,
+            ..detail("a", "admin")
+        };
+        for (label, read, offered) in [
+            (
+                "pending",
+                detail("a", "pending"),
+                vec![
+                    Approve,
+                    Role(AdminRole::Admin),
+                    Role(AdminRole::User),
+                    Edit,
+                    Password,
+                    SignOut,
+                    Delete,
+                ],
+            ),
+            (
+                "user",
+                detail("a", "user"),
+                vec![
+                    Role(AdminRole::Admin),
+                    Role(AdminRole::Pending),
+                    Edit,
+                    Password,
+                    SignOut,
+                    Delete,
+                ],
+            ),
+            // Another admin: no Delete, as on the web.
+            (
+                "admin",
+                detail("a", "admin"),
+                vec![
+                    Role(AdminRole::User),
+                    Role(AdminRole::Pending),
+                    Edit,
+                    Password,
+                    SignOut,
+                ],
+            ),
+            // Yourself: no role change, no Delete.
+            ("you", you, vec![Edit, Password, SignOut]),
+            ("unknown role", detail("a", "superuser"), vec![]),
+        ] {
+            let mut s = UsersState::new(ME.into());
+            let (g, _) = s.select("a".into()).unwrap();
+            s.adopt_detail(g, read);
+            for action in all {
+                assert_eq!(
+                    s.can_change(action),
+                    offered.contains(&action),
+                    "{label} {action:?}"
+                );
+            }
+            assert!(s.can_change(Add), "{label}");
+            // Admin role lost: nothing.
+            s.not_admin = true;
+            assert!(all.iter().all(|a| !s.can_change(*a)), "{label}");
+        }
+
+        // One change at a time in the window: another person's controls
+        // wait for it too, and come back when it ends.
+        let mut s = showing(
+            vec![person("a", "pending"), person("b", "user")],
+            "a",
+            "pending",
+        );
+        s.approve_request().unwrap();
+        let (g, _) = s.select("b".into()).unwrap();
+        assert!(s.adopt_detail(g, detail("b", "user")));
+        assert!(all.iter().all(|a| !s.can_change(*a)));
+        assert!(!s.can_change(Add) && !s.begin_add());
+        assert!(s.adopt_change(change(AdminChangeOutcome::Made, detail("a", "user"))));
+        assert!(s.can_change(Delete));
+    }
+
+    #[test]
+    fn controls_stay_greyed_while_a_change_is_out_and_never_appear_where_not_offered() {
+        use Action::*;
+        let person_actions = [
+            Role(AdminRole::Admin),
+            Role(AdminRole::Pending),
+            Edit,
+            Password,
+            SignOut,
+            Delete,
+        ];
+        // A user, while a role change for them is out.
+        let mut s = showing(vec![person("a", "user")], "a", "user");
+        s.role_request(AdminRole::Pending).unwrap();
+        for action in person_actions {
+            assert!(s.shows(action), "{action:?} drawn");
+            assert!(!s.can_change(action), "{action:?} greyed");
+        }
+        assert!(s.shows(Role(AdminRole::Pending)));
+        assert!(!s.can_change(Add));
+        // Not offered at all, change out or not: an admin's Delete, your own
+        // role, a role this app doesn't know.
+        for (read, absent) in [
+            (detail("a", "admin"), vec![Delete]),
+            (
+                AdminUserDetail {
+                    is_self: true,
+                    ..detail("a", "admin")
+                },
+                vec![Role(AdminRole::User), Role(AdminRole::Pending), Delete],
+            ),
+            (detail("a", "superuser"), person_actions.to_vec()),
+        ] {
+            let mut s = UsersState::new(ME.into());
+            let (g, _) = s.select("a".into()).unwrap();
+            s.adopt_detail(g, read);
+            for busy in [false, true] {
+                if busy {
+                    s.changing = Some(Change {
+                        action: Add,
+                        target: None,
+                    });
+                }
+                for action in &absent {
+                    assert!(!s.shows(*action), "{action:?} busy {busy}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_sheet_s_yes_is_sent_only_for_the_person_it_named_while_it_still_holds() {
+        // Asked, then answered as it was: sent for the id it named.
+        let mut s = showing(vec![person("a", "user")], "a", "user");
+        let asked = s.ask(Action::Delete).unwrap();
+        assert_eq!(
+            (asked.user_id.as_str(), asked.name.as_str()),
+            ("a", "Person a")
+        );
+        let Some(AskedChange::Delete(r)) = s.asked_request(&asked, String::new()) else {
+            panic!("not sent");
+        };
+        assert_eq!((r.account_id.as_str(), r.user_id.as_str()), (ME, "a"));
+        assert!(s.ask(Action::Delete).is_none());
+
+        // Nothing is sent when, by the Yes, the selection moved, a read says
+        // the action is no longer offered, the admin role is gone, or a
+        // change ended since it was asked.
+        for (label, meanwhile) in [
+            (
+                "selection moved",
+                (|s: &mut UsersState| {
+                    s.select("b".into());
+                }) as fn(&mut UsersState),
+            ),
+            ("now an admin", |s| {
+                let (g, _) = s.detail_request().unwrap();
+                s.adopt_detail(g, detail("a", "admin"));
+            }),
+            ("admin role lost", |s| s.not_admin = true),
+            ("a change ended", |s| {
+                s.role_request(AdminRole::Pending).unwrap();
+                s.adopt_change(change(AdminChangeOutcome::Made, detail("a", "pending")));
+            }),
+        ] {
+            let mut s = showing(vec![person("a", "user"), person("b", "user")], "a", "user");
+            let asked = s.ask(Action::Delete).unwrap();
+            meanwhile(&mut s);
+            assert!(!s.confirmed(&asked), "{label}");
+            assert!(s.asked_request(&asked, String::new()).is_none(), "{label}");
+            assert!(s.changing.is_none(), "{label}");
+        }
+
+        // Making someone an admin is asked; the other roles are not.
+        let mut s = showing(vec![person("a", "user")], "a", "user");
+        assert!(s.role_request(AdminRole::Admin).is_none());
+        assert!(s.ask(Action::Role(AdminRole::Pending)).is_none());
+        let asked = s.ask(Action::Role(AdminRole::Admin)).unwrap();
+        let Some(AskedChange::Role(c)) = s.asked_request(&asked, String::new()) else {
+            panic!("not sent");
+        };
+        assert_eq!(c.role, AdminRole::Admin);
+    }
+
+    #[test]
+    fn a_made_delete_leaves_the_inspector_saying_so_and_a_not_known_one_shows_what_the_server_has()
+    {
+        let unreachable = AdminUserDetail {
+            user: None,
+            failure: Some(AdminReadFailure::Unreachable),
+            ..detail("a", "user")
+        };
+        for (outcome, read, deleted) in [
+            (AdminChangeOutcome::Made, gone("a"), true),
+            // Made, and the read after it failed: gone all the same.
+            (AdminChangeOutcome::Made, unreachable.clone(), true),
+            (AdminChangeOutcome::Unknown, gone("a"), true),
+            (AdminChangeOutcome::Unknown, detail("a", "user"), false),
+            (AdminChangeOutcome::Unknown, unreachable, false),
+        ] {
+            let mut s = showing(vec![person("a", "user")], "a", "user");
+            let asked = s.ask(Action::Delete).unwrap();
+            s.asked_request(&asked, String::new()).unwrap();
+            assert!(s.adopt_change(change(outcome, read)));
+            assert!(s.take_refresh());
+            assert_eq!(s.deleted.is_some(), deleted, "{outcome:?}");
+            if deleted {
+                assert_eq!(s.deleted.as_deref(), Some("Person a"));
+                assert!(s.selected.is_none() && s.shown.is_none());
+                // Selecting someone else lets the line go.
+                s.select("b".into());
+                assert!(s.deleted.is_none());
+            } else if s
+                .shown
+                .as_ref()
+                .unwrap()
+                .detail
+                .as_ref()
+                .unwrap()
+                .user
+                .is_some()
+            {
+                let shown = s.shown.as_ref().unwrap();
+                assert_eq!(shown.notice, Some(Notice::OutcomeUnknown));
+                assert!(s.can_change(Action::Delete));
+            } else {
+                assert_eq!(s.shown.as_ref().unwrap().notice, Some(Notice::Unverified));
+            }
+        }
+    }
+
+    #[test]
+    fn an_edit_sends_only_what_changed_and_a_refusal_keeps_it() {
+        let mut s = showing(vec![person("a", "user"), person("b", "user")], "a", "user");
+        let (name, email) = s.begin_edit().unwrap();
+        assert_eq!(
+            (name.as_str(), email.as_str()),
+            ("Person a", "a@example.test")
+        );
+        // Nothing changed, or a field emptied: nothing to send.
+        assert!(s.edit_request("Person a", "a@example.test").is_none());
+        assert!(s.edit_request("", "a@example.test").is_none());
+        // A read meanwhile (someone renamed them elsewhere) leaves the
+        // untouched name out of what is sent.
+        let (g, _) = s.detail_request().unwrap();
+        let mut renamed = detail("a", "user");
+        renamed.user.as_mut().unwrap().name = "Person A Elsewhere".into();
+        s.adopt_detail(g, renamed);
+        let edit = s.edit_request("Person a", " a.new@example.test ").unwrap();
+        assert_eq!(edit.name, None);
+        assert_eq!(edit.email.as_deref(), Some("a.new@example.test"));
+        assert_eq!(edit.user_id, "a");
+        // Refused: the email is someone else's. The draft stays, saying so.
+        assert!(s.adopt_change(refused(AdminRefusal::EmailTaken, detail("a", "user"))));
+        assert!(s.editing.is_some());
+        assert_eq!(s.shown.as_ref().unwrap().notice, Some(Notice::EmailTaken));
+        // Made: the draft goes.
+        s.edit_request("Person a", "a.other@example.test").unwrap();
+        assert!(s.adopt_change(change(AdminChangeOutcome::Made, detail("a", "user"))));
+        assert!(s.editing.is_none());
+        // Not known, with the person read after it: the draft goes too. The
+        // notice says the inspector shows what the server has now, which a
+        // form still holding the typed values would not.
+        s.begin_edit().unwrap();
+        s.edit_request("Person a", "a.unsure@example.test").unwrap();
+        assert!(s.adopt_change(change(AdminChangeOutcome::Unknown, detail("a", "user"))));
+        assert!(s.editing.is_none());
+        assert_eq!(
+            s.shown.as_ref().unwrap().notice,
+            Some(Notice::OutcomeUnknown)
+        );
+        // Another person selected ends a draft.
+        s.begin_edit().unwrap();
+        s.select("b".into());
+        assert!(s.editing.is_none());
+        assert!(s.edit_request("Person b", "b2@example.test").is_none());
+    }
+
+    #[test]
+    fn an_edit_of_the_email_alone_leaves_a_name_with_spaces_around_it_unsent() {
+        let mut s = UsersState::new(ME.into());
+        let (g, _) = s.select("a".into()).unwrap();
+        let mut spaced = detail("a", "user");
+        spaced.user.as_mut().unwrap().name = " Person a ".into();
+        s.adopt_detail(g, spaced);
+        let (name, _) = s.begin_edit().unwrap();
+        assert_eq!(name, " Person a ");
+        let edit = s.edit_request(&name, " a.new@example.test").unwrap();
+        assert_eq!(edit.name, None);
+        assert_eq!(edit.email.as_deref(), Some("a.new@example.test"));
+    }
+
+    #[test]
+    fn a_password_is_sent_only_for_the_person_it_was_typed_for() {
+        let mut s = showing(vec![person("a", "user"), person("b", "user")], "a", "user");
+        assert!(s.begin_password());
+        let asked = s.ask(Action::Password).unwrap();
+        // Nothing typed, or only spaces: nothing sent.
+        assert!(s.asked_request(&asked, String::new()).is_none());
+        assert!(s.asked_request(&asked, "   ".into()).is_none());
+        assert!(s.changing.is_none());
+        // Spaces around a password are part of it: sent as typed.
+        let Some(AskedChange::Password(p)) =
+            s.asked_request(&asked, "  harbour lantern 42 ".into())
+        else {
+            panic!("not sent");
+        };
+        assert_eq!(p.user_id, "a");
+        assert_eq!(p.password, "  harbour lantern 42 ");
+        // Refused by the server's rule: the field stays for another try.
+        assert!(s.adopt_change(refused(AdminRefusal::Password, detail("a", "user"))));
+        assert_eq!(s.password_for.as_deref(), Some("a"));
+        assert_eq!(s.shown.as_ref().unwrap().notice, Some(Notice::Password));
+        let asked = s.ask(Action::Password).unwrap();
+        s.asked_request(&asked, "harbour-lantern-43".into())
+            .unwrap();
+        assert!(s.adopt_change(change(AdminChangeOutcome::Made, detail("a", "user"))));
+        assert!(s.password_for.is_none());
+        assert_eq!(s.shown.as_ref().unwrap().notice, Some(Notice::PasswordSet));
+
+        // Typed for a, asked for a, then b selected: nothing goes to b.
+        let mut s = showing(vec![person("a", "user"), person("b", "user")], "a", "user");
+        s.begin_password();
+        let asked = s.ask(Action::Password).unwrap();
+        let (g, _) = s.select("b".into()).unwrap();
+        s.adopt_detail(g, detail("b", "user"));
+        assert!(s.password_for.is_none());
+        assert!(
+            s.asked_request(&asked, "harbour-lantern-42".into())
+                .is_none()
+        );
+
+        // The field was let go (Cancel) by the Yes: nothing is sent.
+        let mut s = showing(vec![person("a", "user")], "a", "user");
+        s.begin_password();
+        let asked = s.ask(Action::Password).unwrap();
+        s.cancel_password();
+        assert!(
+            s.asked_request(&asked, "harbour-lantern-42".into())
+                .is_none()
+        );
+
+        // Sign Out All Devices made says so.
+        let mut s = showing(vec![person("a", "user")], "a", "user");
+        let asked = s.ask(Action::SignOut).unwrap();
+        s.asked_request(&asked, String::new()).unwrap();
+        assert!(s.adopt_change(change(AdminChangeOutcome::Made, detail("a", "user"))));
+        assert_eq!(s.shown.as_ref().unwrap().notice, Some(Notice::SignedOut));
+    }
+
+    #[test]
+    fn a_form_whose_change_is_out_keeps_its_answer_through_a_click_on_a_row() {
+        // Create out, a row clicked, Create refused: the form is still
+        // there, saying why.
+        let mut s = showing(vec![person("a", "user"), person("b", "user")], "a", "user");
+        s.begin_add();
+        s.add_request("Wren", "wren@example.test", "harbour-lantern-42")
+            .unwrap();
+        assert!(s.select("b".into()).is_none());
+        assert!(s.selected.is_none());
+        s.adopt_add(AdminAddResult {
+            account_id: ME.into(),
+            outcome: AdminChangeOutcome::Refused,
+            user_id: None,
+            refusal: Some(AdminRefusal::EmailTaken),
+            not_admin: false,
+        });
+        assert_eq!(s.adding.as_ref().unwrap().notice, Some(Notice::EmailTaken));
+        // Not known, with no answer at all: the same, saying it isn't known.
+        s.add_request("Wren", "wren@example.test", "harbour-lantern-42")
+            .unwrap();
+        s.add_failed();
+        assert_eq!(s.adding.as_ref().unwrap().notice, Some(Notice::AddUnknown));
+        // Once nothing is out, a row can be picked again.
+        assert!(s.select("b".into()).is_some());
+
+        // An edit's Save out: the same.
+        let mut s = showing(vec![person("a", "user"), person("b", "user")], "a", "user");
+        s.begin_edit();
+        s.edit_request("Person a", "b@example.test").unwrap();
+        assert!(s.select("b".into()).is_none());
+        assert!(s.adopt_change(refused(AdminRefusal::EmailTaken, detail("a", "user"))));
+        assert!(s.editing.is_some());
+        assert_eq!(s.shown.as_ref().unwrap().notice, Some(Notice::EmailTaken));
+
+        // Set Password out: the same.
+        let mut s = showing(vec![person("a", "user"), person("b", "user")], "a", "user");
+        s.begin_password();
+        let asked = s.ask(Action::Password).unwrap();
+        s.asked_request(&asked, "x".repeat(80)).unwrap();
+        assert!(s.select("b".into()).is_none());
+        assert!(s.adopt_change(refused(AdminRefusal::Password, detail("a", "user"))));
+        assert_eq!(s.password_for.as_deref(), Some("a"));
+
+        // Any other change out: a row can be picked.
+        let mut s = showing(vec![person("a", "user"), person("b", "user")], "a", "user");
+        s.role_request(AdminRole::Pending).unwrap();
+        assert!(s.select("b".into()).is_some());
+
+        // A person found gone takes their drafts with them.
+        let mut s = showing(vec![person("a", "user")], "a", "user");
+        s.begin_password();
+        let (g, _) = s.detail_request().unwrap();
+        s.adopt_detail(g, gone("a"));
+        assert!(s.take_gone());
+        assert!(s.password_for.is_none() && s.editing.is_none());
+    }
+
+    #[test]
+    fn a_draft_lives_only_while_its_form_is_on_screen() {
+        let unreachable = AdminUserDetail {
+            user: None,
+            failure: Some(AdminReadFailure::Unreachable),
+            ..detail("a", "user")
+        };
+        type Way = fn(&mut UsersState, &AdminUserDetail);
+        let ways: [(&str, Way); 9] = [
+            ("another change's read-back failed", |s, unreachable| {
+                let asked = s.ask(Action::SignOut).unwrap();
+                s.asked_request(&asked, String::new()).unwrap();
+                s.adopt_change(change(AdminChangeOutcome::Made, unreachable.clone()));
+            }),
+            ("a read failed", |s, unreachable| {
+                let (g, _) = s.detail_request().unwrap();
+                s.adopt_detail(g, unreachable.clone());
+            }),
+            ("the admin role lost (a page says so)", |s, _| {
+                let (g, _) = s.list_request();
+                let mut refused = page(vec![], 1, 0);
+                refused.failure = Some(AdminReadFailure::NotAdmin);
+                s.adopt_page(g, refused);
+            }),
+            ("the person gone", |s, _| {
+                let (g, _) = s.detail_request().unwrap();
+                s.adopt_detail(g, gone("a"));
+                s.take_gone();
+            }),
+            ("another selected", |s, _| {
+                s.select("b".into());
+            }),
+            ("Add User in its place", |s, _| {
+                s.begin_add();
+            }),
+            ("a made delete", |s, _| {
+                let asked = s.ask(Action::Delete).unwrap();
+                s.asked_request(&asked, String::new()).unwrap();
+                s.adopt_change(change(AdminChangeOutcome::Made, gone("a")));
+            }),
+            ("a change with no answer", |s, _| {
+                s.role_request(AdminRole::Pending).unwrap();
+                s.change_failed();
+            }),
+            ("the selection let go", |s, _| {
+                s.selected = None;
+                s.shown = None;
+            }),
+        ];
+        for (label, way) in ways {
+            let mut s = showing(vec![person("a", "user"), person("b", "user")], "a", "user");
+            assert!(s.begin_password());
+            s.begin_edit().unwrap();
+            s.settle_drafts();
+            assert!(s.password_shown() && s.edit_shown(), "{label}: drawn");
+            way(&mut s, &unreachable);
+            s.settle_drafts();
+            assert!(s.password_for.is_none(), "{label}: password");
+            assert!(s.editing.is_none(), "{label}: edit");
+        }
+        // Add User's form (and with it its password field) goes when a page
+        // says the account is no longer an admin and the panel is replaced.
+        let mut s = UsersState::new(ME.into());
+        s.begin_add();
+        let (g, _) = s.list_request();
+        let mut refused = page(vec![], 1, 0);
+        refused.failure = Some(AdminReadFailure::NotAdmin);
+        s.adopt_page(g, refused);
+        s.settle_drafts();
+        assert!(s.adding.is_none());
+        // And a draft on screen stays.
+        let mut s = showing(vec![person("a", "user")], "a", "user");
+        s.begin_password();
+        s.settle_drafts();
+        assert_eq!(s.password_for.as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn an_admin_added_is_asked_first_and_sent_only_for_the_draft_asked_about() {
+        fn new_admin() -> UsersState {
+            let mut s = UsersState::new(ME.into());
+            s.begin_add();
+            s.set_add_role(AdminRole::Admin);
+            s
+        }
+        let (name, email, pw) = ("Wren", "wren@example.test", "harbour-lantern-42");
+        // Create with Admin sends nothing until Yes.
+        let mut s = new_admin();
+        assert!(s.add_request(name, email, pw).is_none());
+        assert!(s.changing.is_none());
+        let asked = s.add_ask(name, email, pw).unwrap();
+        assert_eq!(asked.name, "Wren");
+        // A No sends nothing and leaves the form as it was.
+        assert!(s.adding.is_some() && s.changing.is_none());
+        // Yes sends the person, as an admin.
+        let new = s.add_asked_request(&asked, name, email, pw).unwrap();
+        assert_eq!((new.role, new.name.as_str()), (AdminRole::Admin, "Wren"));
+        // Anything changed under the sheet: the Yes sends nothing, and the
+        // form stays.
+        type Meanwhile = fn(&mut UsersState);
+        let meanwhile: [(&str, Meanwhile); 5] = [
+            ("a field edited", |s| s.add_changed()),
+            ("the role changed", |s| s.set_add_role(AdminRole::User)),
+            ("the form cancelled", |s| s.cancel_add()),
+            ("the admin role lost", |s| s.not_admin = true),
+            ("another change out", |s| {
+                s.changing = Some(Change {
+                    action: Action::Approve,
+                    target: Some("a".into()),
+                })
+            }),
+        ];
+        for (label, change) in meanwhile {
+            let mut s = new_admin();
+            let asked = s.add_ask(name, email, pw).unwrap();
+            change(&mut s);
+            assert!(
+                s.add_asked_request(&asked, name, email, pw).is_none(),
+                "{label}"
+            );
+            assert_ne!(
+                s.changing.as_ref().map(|c| c.action),
+                Some(Action::Add),
+                "{label}"
+            );
+        }
+        // User and Pending are sent at once, as before; nothing to ask.
+        for role in [AdminRole::User, AdminRole::Pending] {
+            let mut s = UsersState::new(ME.into());
+            s.begin_add();
+            s.set_add_role(role);
+            assert!(s.add_ask(name, email, pw).is_none());
+            assert_eq!(s.add_request(name, email, pw).unwrap().role, role);
+        }
+    }
+
+    #[test]
+    fn an_edit_checks_and_sends_only_the_fields_it_changed() {
+        // Stored with an empty name: changing the email alone sends it.
+        let mut s = UsersState::new(ME.into());
+        let (g, _) = s.select("a".into()).unwrap();
+        let mut unnamed = detail("a", "user");
+        unnamed.user.as_mut().unwrap().name = String::new();
+        s.adopt_detail(g, unnamed);
+        let (name, _) = s.begin_edit().unwrap();
+        let edit = s.edit_request(&name, "a.new@example.test").unwrap();
+        assert_eq!(edit.name, None);
+        assert_eq!(edit.email.as_deref(), Some("a.new@example.test"));
+        // A name changed to blank is still refused.
+        let mut s = showing(vec![person("a", "user")], "a", "user");
+        let (_, email) = s.begin_edit().unwrap();
+        assert!(s.edit_request("  ", &email).is_none());
+        assert!(s.changing.is_none());
+    }
+
+    #[test]
+    fn add_user_selects_the_new_person_or_keeps_the_form_saying_why() {
+        fn added(outcome: AdminChangeOutcome, refusal: Option<AdminRefusal>) -> AdminAddResult {
+            AdminAddResult {
+                account_id: ME.into(),
+                outcome,
+                user_id: (outcome == AdminChangeOutcome::Made).then(|| "new".into()),
+                refusal,
+                not_admin: false,
+            }
+        }
+        let mut s = showing(vec![person("a", "user")], "a", "user");
+        assert!(s.begin_add());
+        assert!(s.selected.is_none() && s.shown.is_none());
+        assert!(s.add_request("Wren", "", "harbour-lantern-42").is_none());
+        assert!(s.add_request("Wren", "wren@example.test", "  ").is_none());
+        let new = s
+            .add_request(" Wren ", "wren@example.test", " harbour-lantern-42")
+            .unwrap();
+        assert_eq!((new.name.as_str(), new.role), ("Wren", AdminRole::User));
+        assert_eq!(new.password, " harbour-lantern-42");
+        assert_eq!(new.account_id, ME);
+        // While it is out, nothing else is offered.
+        assert!(!s.can_change(Action::Add));
+        for (outcome, refusal, notice) in [
+            (
+                AdminChangeOutcome::Refused,
+                Some(AdminRefusal::EmailTaken),
+                Notice::EmailTaken,
+            ),
+            (
+                AdminChangeOutcome::Refused,
+                Some(AdminRefusal::InvalidEmail),
+                Notice::InvalidEmail,
+            ),
+            (
+                AdminChangeOutcome::Refused,
+                Some(AdminRefusal::Password),
+                Notice::Password,
+            ),
+            // No person to read back: the list is the evidence.
+            (AdminChangeOutcome::Unknown, None, Notice::AddUnknown),
+        ] {
+            assert!(s.adopt_add(added(outcome, refusal)).is_none());
+            assert_eq!(s.adding.as_ref().unwrap().notice, Some(notice));
+            assert!(s.take_refresh());
+            s.add_request("Wren", "wren@example.test", "harbour-lantern-42")
+                .unwrap();
+        }
+        // Made: the form goes, the new person is read and selected.
+        let (_, r) = s.adopt_add(added(AdminChangeOutcome::Made, None)).unwrap();
+        assert_eq!(r.user_id, "new");
+        assert!(s.adding.is_none());
+        assert_eq!(s.selected.as_deref(), Some("new"));
+        // Made, with no id the window can read: the form goes, the page is
+        // asked for again, and nobody is selected.
+        let mut t = showing(vec![person("a", "user")], "a", "user");
+        t.begin_add();
+        t.add_request("Wren", "wren@example.test", "harbour-lantern-42")
+            .unwrap();
+        let mut no_id = added(AdminChangeOutcome::Made, None);
+        no_id.user_id = None;
+        assert!(t.adopt_add(no_id).is_none());
+        assert!(t.adding.is_none() && t.selected.is_none());
+        assert!(t.take_refresh());
+        // An answer for another account, or with nothing out, is dropped.
+        assert!(s.adopt_add(added(AdminChangeOutcome::Made, None)).is_none());
+        assert_eq!(s.selected.as_deref(), Some("new"));
     }
 }

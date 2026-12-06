@@ -24,11 +24,29 @@ final class RedactedTests: XCTestCase {
       ("AdminUserDetail", detail),
       ("AdminRoleChange", AdminRoleChange(accountId: "a", userId: "u-nell", role: .user)),
       ("AdminChangeResult", AdminChangeResult(outcome: .made, detail: detail)),
+      ("AdminUserEdit", AdminUserEdit(accountId: "a", userId: "u-nell", name: "Nell Brightwater")),
+      (
+        "AdminPasswordChange",
+        AdminPasswordChange(accountId: "a", userId: "u-nell", password: "harbour-lantern-42")
+      ),
+      (
+        "AdminUserNew",
+        AdminUserNew(
+          accountId: "a",
+          name: "Nell Brightwater",
+          email: "nell.brightwater@example.test",
+          password: "harbour-lantern-42",
+          role: .user
+        )
+      ),
+      ("AdminAddResult", AdminAddResult(accountId: "a", outcome: .made, userId: "u-nell")),
     ]
     for (name, value) in all {
       for text in [String(describing: value), String(reflecting: value)] {
         XCTAssertEqual(text, "\(name)(<redacted>)")
-        for secret in ["Nell", "Brightwater", "example.test", "Harbour Crew", "u-nell"] {
+        for secret in [
+          "Nell", "Brightwater", "example.test", "Harbour Crew", "u-nell", "harbour-lantern",
+        ] {
           XCTAssertFalse(text.contains(secret), text)
         }
       }
