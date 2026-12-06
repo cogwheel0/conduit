@@ -5972,7 +5972,7 @@ void main() {
     );
 
     test(
-      'New Chat reset clears the session and stops every Hermes run',
+      'New Chat reset clears the session and stops only runs without a chat',
       () async {
         final service = _StoppingHermesApi();
         final container = _buildContainer(hermesService: service);
@@ -5987,22 +5987,32 @@ void main() {
         final secondToken = CancelToken();
         final pendingToken = CancelToken();
         final hostilePendingCleanup = Completer<void>();
+        final storedKey = hermesRunKey(
+          ownerConversationId: 'stored-chat',
+          assistantMessageId: 'first',
+        );
         registry.register(
-          legacyHermesRunKey('first'),
+          storedKey,
           runId: 'run-1',
           cancelToken: firstToken,
           subscription: const Stream<void>.empty().listen(null),
           stopRemote: service.stopRun,
         );
         registry.register(
-          legacyHermesRunKey('second'),
+          hermesRunKey(
+            ownerConversationId: 'conduit-hermes-pending://second',
+            assistantMessageId: 'second',
+          ),
           runId: 'run-2',
           cancelToken: secondToken,
           subscription: const Stream<void>.empty().listen(null),
           stopRemote: service.stopRun,
         );
         registry.registerPending(
-          legacyHermesRunKey('pending'),
+          hermesRunKey(
+            ownerConversationId: 'conduit-hermes-pending://pending',
+            assistantMessageId: 'pending',
+          ),
           cancelToken: pendingToken,
           cancellationSettled: hostilePendingCleanup.future,
           onCancelled: () {},
@@ -6015,10 +6025,11 @@ void main() {
         );
         await Future<void>.delayed(Duration.zero);
 
-        check(firstToken.isCancelled).isTrue();
+        check(firstToken.isCancelled).isFalse();
+        check(registry.owns(storedKey, cancelToken: firstToken)).isTrue();
         check(secondToken.isCancelled).isTrue();
         check(pendingToken.isCancelled).isTrue();
-        check(service.stopped).unorderedEquals(['run-1', 'run-2']);
+        check(service.stopped).deepEquals(['run-2']);
         check(container.read(hermesActiveSessionProvider)).isNull();
         notifier.clearMessages();
       },
@@ -6029,7 +6040,7 @@ void main() {
       addTearDown(container.dispose);
       final registry = container.read(directRunRegistryProvider);
       final key = (
-        ownerConversationId: 'direct-reset-owner',
+        ownerConversationId: 'conduit-direct-pending://direct-reset-assistant',
         assistantMessageId: 'direct-reset-assistant',
       );
       final reservation = registry.reserve(key, 'profile');

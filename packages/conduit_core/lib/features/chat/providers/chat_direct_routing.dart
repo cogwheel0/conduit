@@ -524,8 +524,10 @@ DirectRunKey _directRunKeyForOwner(
   assistantMessageId: assistantMessageId,
 );
 
+const _directPendingRunOwnerPrefix = 'conduit-direct-pending://';
+
 String _pendingDirectRunOwner(String assistantMessageId) =>
-    'conduit-direct-pending://${Uri.encodeComponent(assistantMessageId)}';
+    '$_directPendingRunOwnerPrefix${Uri.encodeComponent(assistantMessageId)}';
 
 bool _isDirectConversationOwnerActive(
   dynamic ref,
