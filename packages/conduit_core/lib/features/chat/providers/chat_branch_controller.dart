@@ -370,17 +370,27 @@ Future<({String chatId, bool opened})> forkChatAtMessage(
 }
 
 /// Copies the whole of [conversation] on the server, as Open WebUI's Clone
-/// does ("Clone of …", every branch, the same folder), and stores the copy.
+/// does ("Clone of …", every branch, the same folder), and stores the copy:
+/// Duplicate Chat, on every host.
 ///
-/// Uses the exact upstream request, sent once with the credentials captured
-/// with [owner] (or captured now); needs the account's `chat.import`, as a
-/// fork does. Nothing is opened: the caller opens the copy. Throws
-/// [ChatBranchException] as [forkChatAtMessage] does.
+/// Refused ([ChatBranchFailure.responseRunning]) while [answering], which
+/// the host knows and is asked again as the clone request goes: the server
+/// would copy a half-written answer. What this
+/// device queued for the account goes first, for a few seconds at most, so
+/// the server copies its own copy with it. Uses the exact upstream request,
+/// sent once with the credentials captured with [owner] (or captured now);
+/// needs the account's `chat.import`, as a fork does. Nothing is opened: the
+/// caller opens the copy. Throws [ChatBranchException] as
+/// [forkChatAtMessage] does.
 Future<String> cloneChatOnServer(
   dynamic ref, {
   required Conversation conversation,
+  required bool Function() answering,
   ChatMutationOwnerToken? owner,
 }) async {
+  if (answering()) {
+    throw const ChatBranchException(ChatBranchFailure.responseRunning);
+  }
   final token = owner ?? captureChatMutationOwner(ref, conversation);
   final database = _requireBranchableChat(ref, token, conversation);
   final api = token.openWebUiApi as ApiService;
@@ -393,10 +403,27 @@ Future<String> cloneChatOnServer(
   if (!_branchMutationContextIsCurrent(ref, token)) {
     throw const ChatBranchException(ChatBranchFailure.ownerChanged);
   }
+  try {
+    await (ref.read(syncEngineProvider.notifier) as SyncEngine)
+        .drainNowForDatabase(database)
+        .timeout(const Duration(seconds: 5));
+  } on Object catch (error) {
+    // What is still queued keeps the clone below from being asked for.
+    DebugLogger.error('clone-drain-failed', scope: 'chat/branch', error: error);
+  }
+  if (!_branchMutationContextIsCurrent(ref, token)) {
+    throw const ChatBranchException(ChatBranchFailure.ownerChanged);
+  }
   final outcome = await _chatBranchServiceFor(ref, token, database).cloneWhole(
     chatId: conversation.id,
-    request: (chatId) =>
-        api.cloneChatRaw(chatId, authSnapshot: token.openWebUiAuthSnapshot),
+    request: (chatId) {
+      // Asked again as the request goes: an answer may have started while
+      // the edits went, or while this waited for the chat's lock.
+      if (answering()) {
+        throw const ChatBranchException(ChatBranchFailure.responseRunning);
+      }
+      return api.cloneChatRaw(chatId, authSnapshot: token.openWebUiAuthSnapshot);
+    },
   );
   return outcome.chatId;
 }

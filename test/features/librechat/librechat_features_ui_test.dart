@@ -21,6 +21,8 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:drift/native.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -47,6 +49,7 @@ final class _MemoryStore implements LibreChatSessionStore {
 typedef _CopyRig = ({
   LibreChatApiService api,
   LibreChatSyncEngine engine,
+  int Function() duplicates,
   Future<void> Function() close,
 });
 
@@ -54,18 +57,22 @@ Future<_CopyRig> _copyRig() async {
   const server = LibreChatServer(baseUrl: 'https://chat.example.com');
   final fake = FakeLibreChatServer()..addUser();
   final now = DateTime.now().toUtc().toIso8601String();
+  var duplicates = 0;
   fake.on(
     'POST',
     '/api/convos/duplicate',
-    (request, match) => FakeLibreChatResponse.json({
-      'conversation': {
-        'conversationId': 'lc-copy',
-        'title': 'Paris weather (copy)',
-        'createdAt': now,
-        'updatedAt': now,
-      },
-      'messages': <Object>[],
-    }),
+    (request, match) {
+      duplicates++;
+      return FakeLibreChatResponse.json({
+        'conversation': {
+          'conversationId': 'lc-copy',
+          'title': 'Paris weather (copy)',
+          'createdAt': now,
+          'updatedAt': now,
+        },
+        'messages': <Object>[],
+      });
+    },
   );
   final auth = LibreChatAuthService(server, adapter: fake);
   final signedIn =
@@ -87,6 +94,7 @@ Future<_CopyRig> _copyRig() async {
   return (
     api: api,
     engine: engine,
+    duplicates: () => duplicates,
     close: () async {
       engine.close();
       client.close();
@@ -110,7 +118,12 @@ final class _Selection extends ConversationSelection {
 
 Widget _app({required List<Override> overrides, required Widget home}) =>
     ProviderScope(
-      overrides: overrides,
+      overrides: [
+        // Signed in to LibreChat alone: no Open WebUI account.
+        apiServiceProvider.overrideWithValue(null),
+        currentUserProvider2.overrideWithValue(null),
+        ...overrides,
+      ],
       child: MaterialApp(
         localizationsDelegates: conduitLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
@@ -156,7 +169,6 @@ void main() {
                   context: context,
                   ref: ref,
                   conversation: chat ?? conversation,
-                  foldersEnabled: true,
                   folders: const [],
                 ))
                   action.label,
@@ -196,10 +208,11 @@ void main() {
       expect(refused, contains('Share Chat'));
     });
 
-    Future<void> duplicate(
+    Future<_CopyRig> duplicate(
       WidgetTester tester,
-      ConversationSelectionResult result,
-    ) async {
+      ConversationSelectionResult result, {
+      bool answering = false,
+    }) async {
       final rig = (await tester.runAsync(_copyRig))!;
       addTearDown(rig.close);
       late ConduitContextMenuAction action;
@@ -215,6 +228,9 @@ void main() {
             conversationSelectionProvider.overrideWith(
               () => _Selection(result),
             ),
+            answeringChatIdsProvider.overrideWithValue({
+              if (answering) conversationScopedId(conversation),
+            }),
           ],
           home: Scaffold(
             body: Consumer(
@@ -224,7 +240,6 @@ void main() {
                   context: context,
                   ref: ref,
                   conversation: conversation,
-                  foldersEnabled: true,
                   folders: const [],
                 ).firstWhere((action) => action.label == 'Duplicate Chat');
                 return const SizedBox();
@@ -234,6 +249,13 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      if (answering) {
+        // Refused before anything is asked of the server: nothing to wait
+        // for outside the test's clock.
+        unawaited(action.onSelected());
+        await tester.pumpAndSettle();
+        return rig;
+      }
       // The copy is made on the (fake) server and stored for real, outside
       // the test's fake clock. The error dialog holds the action open until
       // it is dismissed.
@@ -242,7 +264,25 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 200));
       });
       await tester.pumpAndSettle();
+      return rig;
     }
+
+    testWidgets('a chat still answering is not copied, and says to wait', (
+      tester,
+    ) async {
+      final rig = await duplicate(
+        tester,
+        const ConversationSelectionResult.committed(),
+        answering: true,
+      );
+      expect(
+        find.text(
+          lookupAppLocalizations(const Locale('en')).chatBranchWaitForResponse,
+        ),
+        findsOneWidget,
+      );
+      expect(rig.duplicates(), 0);
+    });
 
     testWidgets('a copy that cannot be opened says so', (tester) async {
       await duplicate(
