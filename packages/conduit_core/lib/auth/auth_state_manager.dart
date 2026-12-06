@@ -5407,11 +5407,14 @@ class AuthStateManager extends _$AuthStateManager {
       await _endSignedOutSessionAtServer(config: serverConfig, token: ended);
     }
     // Memory holds the session this ended only with its token on its
-    // server: another server's account can hold the same token string.
-    // Read just before each decision below, nothing awaited in between.
-    var inUseOnItsServer = await _accountInUseIsOnServer(storage, serverId);
+    // server: another server's account can hold the same token string. The
+    // saved servers are read first; the account in use and the bearer are
+    // read at the moment of each decision, nothing awaited in between.
+    var registry = await _registryForSignOut(storage);
     bool holdsEnded(String? bearer) =>
-        ended != null && bearer == ended && inUseOnItsServer;
+        ended != null &&
+        bearer == ended &&
+        _accountInUseIsOnServer(registry, serverId);
 
     Object? revokedCopyError;
     if (ref.mounted &&
@@ -5452,7 +5455,7 @@ class AuthStateManager extends _$AuthStateManager {
       _logAuthenticationFailure('logout-clear-incomplete', error);
     }
 
-    inUseOnItsServer = await _accountInUseIsOnServer(storage, serverId);
+    registry = await _registryForSignOut(storage);
     final newerOwns = _newerCommittedSessionOwnsAuthData(
       attemptRevision,
       remotelyRevokedToken: holdsEnded(_current.token) ? ended : null,
@@ -5521,24 +5524,31 @@ class AuthStateManager extends _$AuthStateManager {
     return !yielded;
   }
 
-  /// Whether the account in use is on [serverId], the signed-out session's
-  /// server. Unknown (no server, or a read that fails) counts as on it.
-  Future<bool> _accountInUseIsOnServer(
+  /// The saved servers, for telling which server the account in use is on;
+  /// null when they could not be read.
+  Future<OpenWebUiRegistry?> _registryForSignOut(
     OptimizedStorageService storage,
-    String? serverId,
   ) async {
-    if (serverId == null) return true;
-    final active = PreferencesStore.getString(PreferenceKeys.activeServerId);
-    if (active == null || active.isEmpty) return true;
     try {
-      final inUse = (await storage.getOpenWebUiRegistryStrict())
-          .account(active)
-          ?.serverId;
-      return inUse == null || inUse == serverId;
+      return await storage.getOpenWebUiRegistryStrict();
     } catch (_) {
-      return true;
+      return null;
     }
   }
+
+  /// Whether the account in use now is on [serverId], the signed-out
+  /// session's server, by [registry]. Unknown counts as on it: no server or
+  /// registry, no account in use, or an account the registry does not know.
+  /// One added since it was read cannot hold the signed-out token: a sign-in
+  /// committing that token is refused while the sign-out runs.
+  bool _accountInUseIsOnServer(OpenWebUiRegistry? registry, String? serverId) {
+    if (serverId == null || registry == null) return true;
+    final active = PreferencesStore.getString(PreferenceKeys.activeServerId);
+    if (active == null || active.isEmpty) return true;
+    final inUse = registry.account(active)?.serverId;
+    return inUse == null || inUse == serverId;
+  }
+
 
   /// The marker of a sign-out that could not finish, as stored.
   static bool _incompleteSignOutMarkerStored() =>

@@ -711,6 +711,49 @@ void main() {
     check(await device.secure.read(key: 'auth_token_server_v1:a')).isNull();
   });
 
+  for (final sameServer in [false, true]) {
+    test('a switch ${sameServer ? 'to an account on A\'s server' : 'to B, on another server,'} '
+        'holding the same token string, landing while the sign-out reads who is '
+        'in use: ${sameServer ? 'memory is cleared, as that session was ended' : 'B stays signed in'}',
+        () async {
+      final other = sameServer ? 'a-new' : 'b';
+      if (sameServer) {
+        await device.twoAccountsOnASameToken();
+      } else {
+        await device.twoAccountsSameToken();
+      }
+      final process = await device.start();
+
+      final signingOut = process.auth.logout();
+      await device.server.asked.future;
+      // The switch holds storage's locks, taking up the other account's
+      // vault, as the server answers: the sign-out's read of who is in use
+      // waits behind it.
+      final inLock = device.secure.gate('auth_token_server_v1:$other');
+      final switching = process.auth.switchToAccount(other);
+      await inLock.reached.future;
+      device.server.answer.complete();
+      await pumpEventQueue();
+      inLock.release.complete();
+      await switching;
+      await signingOut;
+
+      final after = await process.settled();
+      if (sameServer) {
+        check(after.token).not((it) => it.equals(_tokenA));
+        check(process.container.read(apiAuthTokenMirrorProvider))
+            .not((it) => it.equals(_tokenA));
+      } else {
+        check(after.status).equals(AuthStatus.authenticated);
+        check(after.token).equals(_tokenA);
+        check(process.container.read(apiAuthTokenMirrorProvider))
+            .equals(_tokenA);
+        check(await device.secure.read(key: 'auth_token_v2')).equals(_tokenA);
+        check(await device.storage.getActiveServerId()).equals('b');
+      }
+    });
+  }
+
   test('a host without a WebView has nothing to purge: A goes, and B stays',
       () async {
     await device.twoAccounts();
@@ -938,6 +981,15 @@ final class _Device {
     await storage.saveServerConfigs([_serverA, _serverB, _serverC]);
     await _signIn(_serverB, _tokenA);
     await storage.switchActiveServer(fromServerId: 'b', toServerId: 'a');
+    await _signIn(_serverA, _tokenA);
+  }
+
+  /// A and a second account on A's server, holding the same session (a move
+  /// cut short); A in use.
+  Future<void> twoAccountsOnASameToken() async {
+    await storage.saveServerConfigs([_serverA, _serverANew, _serverB]);
+    await _signIn(_serverANew, _tokenA);
+    await storage.switchActiveServer(fromServerId: 'a-new', toServerId: 'a');
     await _signIn(_serverA, _tokenA);
   }
 
