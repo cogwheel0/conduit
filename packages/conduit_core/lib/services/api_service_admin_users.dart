@@ -131,7 +131,10 @@ mixin _AdminUsersApi on _ApiServiceBase {
     authSnapshot,
   );
 
-  /// Deletes the person and everything they own on the server.
+  /// Deletes the person's account and their chats on the server. Open WebUI
+  /// (0.13.4 and 0.13.5) also drops their group memberships, comments,
+  /// notifications and access grants, and leaves their files, notes,
+  /// memories and knowledge: no caller may say everything of theirs is gone.
   Future<void> deleteAdminUser(
     String id, {
     required ApiAuthSnapshot authSnapshot,
