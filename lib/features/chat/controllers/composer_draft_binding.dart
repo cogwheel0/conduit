@@ -18,6 +18,7 @@ class ComposerDraftBinding {
   ComposerDraftContext? _requested;
   String _observed = '';
   String? _queued;
+  String? _prefilled;
   int _version = 0;
   int _revision = 0;
   bool _restoring = false;
@@ -35,6 +36,7 @@ class ComposerDraftBinding {
       _observed = snapshot;
       _revision++;
       _edited = true;
+      _prefilled = null;
     }
     if (_scheduled) return;
     _scheduled = true;
@@ -63,6 +65,7 @@ class ComposerDraftBinding {
     ComposerDraftContext next, {
     bool reload = false,
     bool preserveInput = false,
+    bool preservePrefill = false,
     bool remapped = false,
   }) async {
     _requested = next;
@@ -128,6 +131,20 @@ class ComposerDraftBinding {
     // its stored identity. Keep that input until admission returns.
     if (preserveInput && previous?.owner == next.owner) {
       _edited = edited;
+      return;
+    }
+    // A prefill the user has not touched belongs to the chat the composer is
+    // opening, not to the model that briefly stood in for it: carry it and
+    // leave nothing of it in the chat the model was chosen for.
+    if (preservePrefill &&
+        !sameKey &&
+        previous != null &&
+        _prefilled != null &&
+        _prefilled == snapshot) {
+      _edited = true;
+      _memory.remove(composerDraftKey(previous));
+      if (!previous.temporary) unawaited(_write(previous, ''));
+      await _save();
       return;
     }
     final modeChanged = sameKey && previous.temporary != next.temporary;
@@ -245,6 +262,7 @@ class ComposerDraftBinding {
     _revision++;
     _edited = true;
     _loadFailed = false;
+    _prefilled = _observed;
     await _save();
     return true;
   }

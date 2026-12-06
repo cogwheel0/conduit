@@ -810,6 +810,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
           next,
           remapped: nativeRemap,
           preserveInput: _draftSendOwner?.ownsActiveChat(ref) == true,
+          preservePrefill: _newChatSettlement(previous, next),
         ),
       );
     }, fireImmediately: true);
@@ -3702,6 +3703,23 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       _dismissFallbackAttachmentPanel();
     }
     await _hideNativeKeyboardAttachmentPanel();
+  }
+
+  /// Whether the composer is opening the same new chat under another backend,
+  /// as when the default model settles after an App Intent or share prefilled
+  /// it. A switch to another chat, folder, user, or session is not this.
+  bool _newChatSettlement(
+    ComposerDraftContext? previous,
+    ComposerDraftContext next,
+  ) {
+    if (previous == null || previous == next) return false;
+    if (previous.chatId.isNotEmpty || next.chatId.isNotEmpty) return false;
+    if (previous.owner == next.owner) return false;
+    final folderSuffix = ':${ref.read(pendingFolderIdProvider) ?? ''}';
+    bool isNewScope(String scope) =>
+        scope == 'new$folderSuffix' ||
+        (scope.startsWith('new:hermes:') && scope.endsWith(folderSuffix));
+    return isNewScope(previous.scope) && isNewScope(next.scope);
   }
 
   bool Function(ComposerDraftContext current) _prefillTargetMatcher(

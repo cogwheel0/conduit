@@ -241,6 +241,54 @@ void main() {
     },
   );
 
+  testWidgets(
+    'prefill survives a default model that settles after its frame',
+    (tester) async {
+      final database = AppDatabase(NativeDatabase.memory());
+      try {
+        await tester.runAsync(
+          () => database
+              .into(database.chats)
+              .insert(
+                ChatsCompanion.insert(
+                  id: 'chat-1',
+                  title: 'Routing',
+                  createdAt: 1,
+                  updatedAt: 1,
+                ),
+              ),
+        );
+        final container = await _pumpChat(
+          tester,
+          onSend: (_) {},
+          database: database,
+        );
+        container
+            .read(selectedModelProvider.notifier)
+            .set(hermesSyntheticModel());
+        await tester.pumpAndSettle();
+
+        // The new chat opens while Hermes is still the selected model, so the
+        // prefill lands in its context before the default model arrives.
+        container.read(activeConversationProvider.notifier).clear();
+        container
+            .read(prefilledInputTextProvider.notifier)
+            .set('Shared prompt');
+        await tester.pump();
+        expect(_composerText(tester), 'Shared prompt');
+
+        container.read(selectedModelProvider.notifier).set(_general);
+        await tester.pumpAndSettle();
+
+        expect(_composerText(tester), 'Shared prompt');
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        await tester.runAsync(database.close);
+      }
+    },
+  );
+
   testWidgets('declining leaves the chat and composer as they were', (
     tester,
   ) async {

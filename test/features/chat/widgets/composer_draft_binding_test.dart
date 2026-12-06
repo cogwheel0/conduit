@@ -77,6 +77,7 @@ void main() {
     bool available = true,
     bool temporary = false,
     Object? session,
+    String scope = 'chat',
   }) => (
     owner: (
       backend: 'account',
@@ -84,7 +85,7 @@ void main() {
       principal: 'reader',
       session: session,
     ),
-    scope: 'chat',
+    scope: scope,
     chatId: id,
     store: available && !temporary ? storage ?? store : null,
     temporary: temporary,
@@ -521,6 +522,69 @@ void main() {
       expect(controller.text, 'Handoff prompt');
     },
   );
+
+  test(
+    'an unedited prefill moves with the composer to the next new chat',
+    () async {
+      final hermes = (
+        owner: (backend: 'hermes', account: 'one', principal: 'r', session: null),
+        scope: 'new:hermes:one',
+        chatId: '',
+        store: null,
+        temporary: false,
+      );
+      final account = (
+        owner: (
+          backend: 'account',
+          account: 'example',
+          principal: 'reader',
+          session: null,
+        ),
+        scope: 'new:',
+        chatId: '',
+        store: store as ComposerDraftStore?,
+        temporary: false,
+      );
+      await binding.bind(hermes);
+      expect(await binding.applyPrefill(hermes, 'Handoff prompt'), isTrue);
+
+      await binding.bind(account, preservePrefill: true);
+
+      expect(controller.text, 'Handoff prompt');
+      expect(store.values[''], snapshot('Handoff prompt'));
+    },
+  );
+
+  test('an edited prefill stays with the new chat it was started in', () async {
+    final first = _Store(database);
+    final second = _Store(database);
+    final origin = context('', scope: 'new:', storage: first);
+    final next = context('', scope: 'new:other', storage: second);
+    await binding.bind(origin);
+    expect(await binding.applyPrefill(origin, 'Handoff prompt'), isTrue);
+    controller.text = 'Handoff prompt, edited';
+    await tick();
+
+    await binding.bind(next, preservePrefill: true);
+
+    expect(controller.text, isEmpty);
+    expect(first.values[''], snapshot('Handoff prompt, edited'));
+    expect(second.values, isEmpty);
+  });
+
+  test('a prefill does not follow a plain chat switch', () async {
+    final first = _Store(database);
+    final second = _Store(database);
+    final origin = context('', scope: 'new:', storage: first);
+    await binding.bind(origin);
+    expect(await binding.applyPrefill(origin, 'Handoff prompt'), isTrue);
+
+    await binding.bind(context('', scope: 'new:other', storage: second));
+
+    expect(controller.text, isEmpty);
+    expect(first.values[''], snapshot('Handoff prompt'));
+    expect(second.values, isEmpty);
+  });
 
   test(
     'prefill after a first send keeps the input bound to the created chat',
