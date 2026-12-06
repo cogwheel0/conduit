@@ -176,6 +176,18 @@ List<Map<String, dynamic>> parseHermesDesktopConfiguredModels(
 const int kHermesDesktopTranscriptPageSize = 200;
 const int kHermesDesktopTranscriptMinimumPageSize = 25;
 
+/// How many of a session's newest rows a chat opens on, as Hermes Desktop
+/// opens its own (`apps/desktop/src/api/sessions.ts`).
+const int kHermesNewestPageSize = 120;
+
+/// A session's newest rows, oldest first, from its first question on: a
+/// turn cut off at the page's start would show its tool calls without the
+/// question they answer. [complete] when the page holds the whole history.
+typedef HermesNewestSessionPage = ({
+  List<Map<String, dynamic>> rows,
+  bool complete,
+});
+
 @visibleForTesting
 Future<List<Map<String, dynamic>>> loadHermesDesktopTranscriptPages(
   Future<List<Map<String, dynamic>>> Function(int offset, int limit) loadPage, {
@@ -706,6 +718,14 @@ final class HermesDesktopApiService
     String id, {
     CancelToken? cancelToken,
   }) => _runtimeGetSessionMessages(id, cancelToken: cancelToken);
+
+  /// The newest page of session [id]'s history, what a chat opens on before
+  /// the rest is read ([getSessionMessages]); null where none can be read
+  /// that way, and the whole history is read instead.
+  Future<HermesNewestSessionPage?> getNewestSessionMessages(
+    String id, {
+    int limit = kHermesNewestPageSize,
+  }) => _runtimeGetNewestSessionMessages(id, limit: limit);
   @override
   Future<List<Map<String, dynamic>>> getCurrentSessionMessages(String id) =>
       _runtimeGetSessionMessages(id, current: true);

@@ -6853,6 +6853,8 @@
   "@hermesConversationsLoadError": {
     "description": "Error shown when Hermes conversations cannot be loaded."
   },
+  "hermesEarlierMessagesLoading": "Wczytywanie wcześniejszych wiadomości…",
+  "hermesEarlierMessagesFailed": "Nie udało się wczytać wcześniejszych wiadomości.",
   "hermesSchedulesLoading": "Wczytywanie harmonogramów…",
   "@hermesSchedulesLoading": {
     "description": "Status shown while Hermes schedules are loading."

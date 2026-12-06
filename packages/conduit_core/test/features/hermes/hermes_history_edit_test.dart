@@ -23,6 +23,9 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
     show resendEditedUserMessage, undoLastHermesTurn;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_earlier_history.dart';
+import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
+    show hermesMessagesToChatMessages;
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
@@ -2033,6 +2036,182 @@ void main() {
           replayedUserIndex: 2,
         ),
       ).isNull();
+    });
+  });
+
+  group('a chat showing only its newest page', () {
+    // The page of [_transcript] from its second question on, as a chat opens
+    // on it: the earlier turn, with its tool call, is not read yet.
+    final page = [
+      _message('u2', 'user', 'And drinks?').copyWith(
+        metadata: const {
+          kHermesRowIdMeta: 15,
+          kHermesEarlierHistoryPendingMeta: true,
+        },
+      ),
+      _message('a2', 'assistant', 'Lemonade.').copyWith(
+        metadata: const {kHermesRowIdMeta: 16},
+      ),
+    ];
+    List<ChatMessage> wholeChat() => hermesMessagesToChatMessages([
+      for (final row in _transcript) Map<String, dynamic>.from(row),
+    ]);
+
+    test('cuts nothing by the turns it shows: a retry, an edit, an undo and '
+        'a branch wait for the earlier messages, and refuse without them',
+        () async {
+      final gateway = _Gateway();
+      final service = _service(gateway, _Rest(_transcript));
+      // Hermes answers every read, but no longer holds the page's first row
+      // (another app changed the history): the earlier messages can't be
+      // put before it, and the page's turns are all there is to count.
+      final unjoined = [
+        page.first.copyWith(
+          metadata: {...?page.first.metadata, kHermesRowIdMeta: 99},
+        ),
+        ...page.skip(1),
+      ];
+      final container = await _turnContainer(service, unjoined);
+
+      await check(
+        hermesDesktopRewindTarget(
+          service: service,
+          conversation: _picnic,
+          messages: unjoined,
+          replayedUserIndex: 0,
+        ),
+      ).throws<HermesHistoryIncomplete>();
+      await check(
+        regenerateMessage(container, 'And drinks?', null),
+      ).throws<HermesHistoryIncomplete>();
+      await check(
+        regenerateEditedHermesUserMessage(
+          container,
+          messageId: 'u2',
+          content: 'And iced tea?',
+        ),
+      ).throws<HermesHistoryIncomplete>();
+      await check(
+        undoLastHermesTurn(container),
+      ).throws<HermesHistoryIncomplete>();
+      await check(
+        container
+            .read(hermesSessionsProvider.notifier)
+            .branchFromMessage(
+              sessionId: 'stored-1',
+              title: 'Synthetic picnic',
+              messages: unjoined,
+              index: 1,
+            ),
+      ).throws<HermesHistoryIncomplete>();
+
+      // Nothing was cut, sent or copied, and the chat is as it was.
+      for (final method in [
+        'prompt.submit',
+        'session.mutate',
+        'session.undo',
+        'session.branch',
+      ]) {
+        check(gateway.calls(method)).isEmpty();
+      }
+      check(
+        container.read(chatMessagesProvider).map((message) => message.id),
+      ).deepEquals(['u2', 'a2']);
+      check(
+        container.read(hermesEarlierHistoryProvider)?.status,
+      ).equals(HermesEarlierHistoryStatus.failed);
+    });
+
+    test('once its earlier messages are in, a branch counts from the '
+        "session's first turn", () async {
+      final gateway = _Gateway();
+      final service = _service(gateway, _Rest(_transcript));
+      final container = _chatContainer(service, page);
+
+      final branch = await container
+          .read(hermesSessionsProvider.notifier)
+          .branchFromMessage(
+            sessionId: 'stored-1',
+            title: 'Synthetic picnic',
+            messages: page,
+            index: 1,
+          );
+
+      check(branch).isNotNull();
+      // Every visible row through the last reply, not the page's two.
+      check(gateway.calls('session.branch').single['count']).equals(4);
+      check(
+        container.read(chatMessagesProvider),
+      ).length.equals(wholeChat().length);
+    });
+
+    test('the earlier messages go before the page, which keeps its ids; the '
+        'turn before it, tool call and all, is as a whole read shows it', () {
+      final whole = [
+        for (final row in _transcript) Map<String, dynamic>.from(row),
+      ];
+
+      final filled = prependHermesEarlierHistory(
+        shown: page,
+        whole: whole,
+        map: hermesMessagesToChatMessages,
+      )!;
+
+      final earlier = wholeChat().length - page.length;
+      check(
+        filled.skip(earlier).map((message) => message.id),
+      ).deepEquals(['u2', 'a2']);
+      check(hermesEarlierHistoryPending(filled)).isFalse();
+      check(
+        filled.map((message) => (message.role, message.content)),
+      ).deepEquals(
+        wholeChat().map((message) => (message.role, message.content)),
+      );
+      check(
+        filled[1].statusHistory.length,
+      ).equals(wholeChat()[1].statusHistory.length);
+      // A history that no longer holds the page's first row joins nothing.
+      check(
+        prependHermesEarlierHistory(
+          shown: page,
+          whole: whole.where((row) => row['id'] != 15).toList(),
+          map: hermesMessagesToChatMessages,
+        ),
+      ).isNull();
+    });
+
+    test('shows its page while the earlier messages are read, then puts '
+        'them before it', () async {
+      final gateway = _Gateway();
+      final rest = _Rest(_transcript);
+      final service = _service(gateway, rest);
+      final container = _chatContainer(service, page);
+      final held = Completer<void>();
+      rest.hold = held;
+
+      final filling = container
+          .read(hermesEarlierHistoryProvider.notifier)
+          .fill();
+      await _settle();
+      check(
+        container.read(chatMessagesProvider).map((message) => message.id),
+      ).deepEquals(['u2', 'a2']);
+      check(
+        container.read(hermesEarlierHistoryProvider)?.status,
+      ).equals(HermesEarlierHistoryStatus.loading);
+
+      held.complete();
+      check(await filling).isTrue();
+      final shown = container.read(chatMessagesProvider);
+      check(shown).length.equals(wholeChat().length);
+      check(
+        shown.skip(shown.length - page.length).map((message) => message.id),
+      ).deepEquals(['u2', 'a2']);
+      check(hermesEarlierHistoryPending(shown)).isFalse();
+      check(
+        container.read(activeConversationProvider)?.messages,
+      ).isNotNull().length.equals(wholeChat().length);
+      check(container.read(hermesEarlierHistoryProvider)).isNull();
     });
   });
 

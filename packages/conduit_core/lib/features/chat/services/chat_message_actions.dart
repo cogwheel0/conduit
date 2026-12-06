@@ -9,6 +9,7 @@ library;
 import 'dart:async';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_earlier_history.dart';
 import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
 import 'package:conduit_core/features/chat/utils/file_utils.dart';
 import 'package:conduit_core/features/chat/utils/message_targeting.dart';
@@ -422,7 +423,11 @@ Future<bool> _undoLastHermesTurn(
   final scopedId = conversationScopedId(active);
   List<ChatMessage> shown() =>
       ref.read(chatMessagesProvider) as List<ChatMessage>;
+  // The last turn is found by counting the session's turns: a chat showing
+  // only its newest page reads the rest first, and counts nothing without.
+  await awaitHermesWholeHistory(ref);
   final messages = List<ChatMessage>.of(shown());
+  throwIfHermesHistoryIncomplete(messages);
   final lastUser = messages.lastIndexWhere(
     (message) => message.role == 'user',
   );

@@ -3172,6 +3172,8 @@
   "hermesConversationsTitle": "对话",
   "hermesBotsTitle": "机器人",
   "hermesConversationsLoadError": "无法加载 Hermes 对话。\n请在“设置 → Hermes Agent”中检查连接。",
+  "hermesEarlierMessagesLoading": "正在加载更早的消息…",
+  "hermesEarlierMessagesFailed": "无法加载更早的消息。",
   "hermesSchedulesLoading": "正在加载定时任务…",
   "hermesSchedulesUnavailable": "定时任务不可用",
   "hermesNoSchedulesYet": "暂无定时任务",

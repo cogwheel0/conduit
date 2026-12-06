@@ -246,6 +246,119 @@ final class _FailingMessagesAdapter extends _StubAdapter {
   }
 }
 
+/// [turns] synthetic turns of a session, as Hermes stores them: a question,
+/// a tool call, its result and the answer, four rows each, ids from 1.
+List<Map<String, dynamic>> _sessionRows(int turns) => [
+  for (var turn = 0; turn < turns; turn++) ...[
+    {'id': turn * 4 + 1, 'role': 'user', 'content': 'Synthetic question $turn'},
+    {
+      'id': turn * 4 + 2,
+      'role': 'assistant',
+      'content': '',
+      'tool_calls': [
+        {
+          'id': 'call-$turn',
+          'function': {'name': 'web_search', 'arguments': '{}'},
+        },
+      ],
+    },
+    {
+      'id': turn * 4 + 3,
+      'role': 'tool',
+      'tool_call_id': 'call-$turn',
+      'content': 'Synthetic result $turn',
+    },
+    {'id': turn * 4 + 4, 'role': 'assistant', 'content': 'Answer $turn'},
+  ],
+];
+
+/// How a gateway answers `order=latest`.
+enum _Latest { paged, ignored, refused }
+
+/// Serves a session's [rows] as Hermes pages them: oldest first, or from
+/// the newest row when asked and [latest] allows it. `/api/status` as
+/// [_StubAdapter] does.
+final class _PagedHistoryAdapter extends _StubAdapter {
+  _PagedHistoryAdapter(this.rows, {this.latest = _Latest.paged});
+
+  final List<Map<String, dynamic>> rows;
+  final _Latest latest;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (!options.uri.path.endsWith('/messages')) {
+      return super.fetch(options, requestStream, cancelFuture);
+    }
+    requested.add(options.uri);
+    final query = options.uri.queryParameters;
+    final limit = int.parse(query['limit'] ?? '200');
+    final offset = int.parse(query['offset'] ?? '0');
+    final fromNewest = query['order'] == 'latest' && latest == _Latest.paged;
+    if (query['order'] == 'latest' && latest == _Latest.refused) {
+      return _json({'detail': 'Unknown order'}, 400);
+    }
+    final page = fromNewest
+        ? rows.sublist(
+            (rows.length - offset - limit).clamp(0, rows.length),
+            (rows.length - offset).clamp(0, rows.length),
+          )
+        : rows.skip(offset).take(limit).toList();
+    return _json({
+      'messages': page,
+      'pagination': {
+        'limit': limit,
+        'offset': offset,
+        'order': fromNewest ? 'latest' : 'oldest',
+        'returned': page.length,
+      },
+    }, 200);
+  }
+
+  ResponseBody _json(Object body, int status) => ResponseBody.fromString(
+    jsonEncode(body),
+    status,
+    headers: {
+      Headers.contentTypeHeader: [Headers.jsonContentType],
+    },
+  );
+}
+
+/// A Desktop service over [adapter] whose gateway refuses to resume, so
+/// every read goes over REST.
+Future<HermesDesktopApiService> _pagedService(
+  _PagedHistoryAdapter adapter,
+) async {
+  SharedPreferences.setMockInitialValues({});
+  PreferencesStore.debugOverride(await FlutterKeyValueStore.load());
+  final harness = _GatewayHarness()
+    ..errorResponder = (method) => method == 'session.resume'
+        ? {'code': 4130, 'message': 'Session too large to resume'}
+        : null;
+  final service = HermesDesktopApiService(
+    config: HermesConfig(
+      enabled: true,
+      baseUrl: 'https://hermes.example',
+      mode: HermesBackendMode.desktopGateway,
+      desktopCredentials: HermesDesktopCredentials(
+        legacyToken: 'session-token',
+      ),
+    ),
+    dio: _statusDio(adapter),
+    rpc: HermesDesktopRpcClient(
+      channelFactory: (_, _, {httpClient}) => harness.channel,
+    ),
+  );
+  addTearDown(() async {
+    service.close();
+    await harness.dispose();
+  });
+  return service;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   tearDown(PreferencesStore.debugReset);
@@ -453,6 +566,52 @@ void main() {
       check(turnStates.last).equals(HermesDesktopTurnState.idle);
     },
   );
+
+  group('a session opened on its newest page', () {
+    test('reads its newest rows from a question on, never a turn cut off '
+        'mid tool call', () async {
+      // 40 turns, 160 rows: the newest 118 start at turn 10's tool result.
+      final adapter = _PagedHistoryAdapter(_sessionRows(40));
+      final service = await _pagedService(adapter);
+
+      final page = await service.getNewestSessionMessages('s1', limit: 118);
+
+      check(page).isNotNull()
+        ..has((page) => page.complete, 'complete').isFalse()
+        ..has((page) => page.rows.first['id'], 'first').equals(45)
+        ..has((page) => page.rows.first['role'], 'role').equals('user')
+        ..has((page) => page.rows.last['id'], 'last').equals(160);
+      final asked = adapter.requested
+          .singleWhere((uri) => uri.path.endsWith('/messages'))
+          .queryParameters;
+      check(asked['order']).equals('latest');
+      check(asked['limit']).equals('118');
+      check(asked['offset']).equals('0');
+      check(asked['include_compacted']).equals('true');
+    });
+
+    test('a session shorter than the page is whole on it', () async {
+      final adapter = _PagedHistoryAdapter(_sessionRows(3));
+      final service = await _pagedService(adapter);
+
+      final page = await service.getNewestSessionMessages('s1');
+
+      check(page).isNotNull()
+        ..has((page) => page.complete, 'complete').isTrue()
+        ..has((page) => page.rows.length, 'rows').equals(12);
+    });
+
+    for (final latest in [_Latest.ignored, _Latest.refused]) {
+      test('a gateway that does not page from the newest row gives no page '
+          '($latest)', () async {
+        final service = await _pagedService(
+          _PagedHistoryAdapter(_sessionRows(40), latest: latest),
+        );
+
+        check(await service.getNewestSessionMessages('s1')).isNull();
+      });
+    }
+  });
 
   test('a REST failure after a refused resume is not swallowed', () async {
     SharedPreferences.setMockInitialValues({});

@@ -13,6 +13,7 @@ import 'package:uuid/uuid.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider;
+import 'package:conduit_core/features/hermes/providers/hermes_earlier_history.dart';
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
     show chatHermesBotPresentation;
 import 'package:conduit_core/database/database_provider.dart';
@@ -3219,6 +3220,19 @@ class HermesSessionsController
     required List<ChatMessage> messages,
     required int index,
   }) async {
+    // A branch is cut by counting the session's turns: a chat showing only
+    // its newest page reads the rest first, and its reply is found again in
+    // it by id.
+    if (hermesEarlierHistoryPending(messages)) {
+      final messageId = messages[index].id;
+      await awaitHermesWholeHistory(ref);
+      messages = ref.read(chatMessagesProvider);
+      index = messages.indexWhere((message) => message.id == messageId);
+      if (index < 0) {
+        throw StateError('This reply could not be found in the Hermes chat.');
+      }
+    }
+    throwIfHermesHistoryIncomplete(messages);
     final configController = ref.read(hermesConfigProvider.notifier);
     final admission = configController.captureSessionActionAdmission();
     if (admission == null) {

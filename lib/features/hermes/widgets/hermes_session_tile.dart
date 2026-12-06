@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:dio/dio.dart' show DioException;
 import 'package:material_ui/material_ui.dart';
@@ -31,6 +33,7 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_earlier_history.dart';
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
@@ -404,16 +407,30 @@ Future<void> openHermesSessionReading(
   );
 
   List<Map<String, dynamic>> raw;
+  // A long chat opens on its newest page, and its earlier messages are read
+  // once it shows (hermesEarlierHistoryProvider).
+  var earlierPending = false;
   var pendingDecisions = const <HermesPendingDesktopDecision>[];
   try {
-    raw =
-        transcript ??
-        await withHermesCopiedHistory(
-          copiedHistory,
-          connectionIdentity,
-          session.id,
-          await service.getSessionMessages(session.id),
-        );
+    final newest =
+        transcript == null &&
+            copiedHistory == null &&
+            service is HermesDesktopApiService
+        ? await service.getNewestSessionMessages(session.id)
+        : null;
+    if (newest != null) {
+      raw = newest.rows;
+      earlierPending = !newest.complete;
+    } else {
+      raw =
+          transcript ??
+          await withHermesCopiedHistory(
+            copiedHistory,
+            connectionIdentity,
+            session.id,
+            await service.getSessionMessages(session.id),
+          );
+    }
   } catch (error) {
     // Don't silently open an existing session with an empty transcript — that
     // reads as data loss. Surface the failure and abort the open.
@@ -521,6 +538,7 @@ Future<void> openHermesSessionReading(
           service.turnStateFor(session.id) == HermesDesktopTurnState.running,
     );
   }
+  if (earlierPending) messages = markHermesEarlierHistoryPending(messages);
 
   if (readOnly) {
     read(hermesReadOnlySessionsProvider.notifier)
@@ -560,6 +578,9 @@ Future<void> openHermesSessionReading(
   if (context.mounted) {
     NavigationService.router.go(Routes.chat);
     closeSidebarDrawerIfOverlay(context);
+  }
+  if (earlierPending) {
+    unawaited(read(hermesEarlierHistoryProvider.notifier).fill());
   }
 }
 

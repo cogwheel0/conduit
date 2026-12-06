@@ -6523,6 +6523,14 @@
   "@hermesConversationsLoadError": {
     "description": "Error shown when Hermes conversations cannot be loaded."
   },
+  "hermesEarlierMessagesLoading": "Loading earlier messages…",
+  "@hermesEarlierMessagesLoading": {
+    "description": "Shown above the first message of a long Hermes chat that opened on its newest messages, while its earlier messages are still being read."
+  },
+  "hermesEarlierMessagesFailed": "Earlier messages couldn't be loaded.",
+  "@hermesEarlierMessagesFailed": {
+    "description": "Shown above the first message of a long Hermes chat when its earlier messages could not be read; a Retry button sits next to it."
+  },
   "hermesSchedulesLoading": "Loading schedules…",
   "@hermesSchedulesLoading": {
     "description": "Status shown while Hermes schedules are loading."

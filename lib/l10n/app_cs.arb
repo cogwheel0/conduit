@@ -5300,6 +5300,8 @@
   "hermesConversationsTitle": "Konverzace",
   "hermesBotsTitle": "Boti",
   "hermesConversationsLoadError": "Konverzace Hermes se nepodařilo načíst.\nZkontrolujte připojení v části Nastavení → Hermes Agent.",
+  "hermesEarlierMessagesLoading": "Načítání starších zpráv…",
+  "hermesEarlierMessagesFailed": "Starší zprávy se nepodařilo načíst.",
   "hermesSchedulesLoading": "Načítání plánů…",
   "hermesSchedulesUnavailable": "Plány nejsou k dispozici",
   "hermesNoSchedulesYet": "Žádné plány",

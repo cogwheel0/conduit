@@ -3171,6 +3171,8 @@
   "hermesConversationsTitle": "Gesprekken",
   "hermesBotsTitle": "Bots",
   "hermesConversationsLoadError": "Kan Hermes-gesprekken niet laden.\nControleer de verbinding in Instellingen → Hermes Agent.",
+  "hermesEarlierMessagesLoading": "Eerdere berichten laden…",
+  "hermesEarlierMessagesFailed": "Eerdere berichten konden niet worden geladen.",
   "hermesSchedulesLoading": "Planningen laden…",
   "hermesSchedulesUnavailable": "Planningen niet beschikbaar",
   "hermesNoSchedulesYet": "Geen planningen",

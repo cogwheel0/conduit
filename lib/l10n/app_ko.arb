@@ -2950,6 +2950,8 @@
   "hermesConversationsTitle": "대화",
   "hermesBotsTitle": "봇",
   "hermesConversationsLoadError": "Hermes 대화를 불러올 수 없습니다.\n설정 → Hermes Agent에서 연결 상태를 확인하세요.",
+  "hermesEarlierMessagesLoading": "이전 메시지를 불러오는 중…",
+  "hermesEarlierMessagesFailed": "이전 메시지를 불러오지 못했습니다.",
   "hermesSchedulesLoading": "일정 불러오는 중…",
   "hermesSchedulesUnavailable": "일정을 사용할 수 없음",
   "hermesNoSchedulesYet": "아직 일정 없음",

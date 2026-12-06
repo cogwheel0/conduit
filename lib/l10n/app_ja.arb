@@ -4994,6 +4994,8 @@
   "hermesConversationsTitle": "会話",
   "hermesBotsTitle": "ボット",
   "hermesConversationsLoadError": "Hermes の会話を読み込めませんでした。\n設定 → Hermes Agent で接続を確認してください。",
+  "hermesEarlierMessagesLoading": "以前のメッセージを読み込んでいます…",
+  "hermesEarlierMessagesFailed": "以前のメッセージを読み込めませんでした。",
   "hermesSchedulesLoading": "スケジュールを読み込んでいます…",
   "hermesSchedulesUnavailable": "スケジュールを利用できません",
   "hermesNoSchedulesYet": "スケジュールはありません",

@@ -3172,6 +3172,8 @@
   "hermesConversationsTitle": "Unterhaltungen",
   "hermesBotsTitle": "Bots",
   "hermesConversationsLoadError": "Hermes-Unterhaltungen konnten nicht geladen werden.\nPrüfe die Verbindung unter Einstellungen → Hermes Agent.",
+  "hermesEarlierMessagesLoading": "Frühere Nachrichten werden geladen …",
+  "hermesEarlierMessagesFailed": "Frühere Nachrichten konnten nicht geladen werden.",
   "hermesSchedulesLoading": "Zeitpläne werden geladen…",
   "hermesSchedulesUnavailable": "Zeitpläne nicht verfügbar",
   "hermesNoSchedulesYet": "Keine Zeitpläne",

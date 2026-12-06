@@ -3172,6 +3172,8 @@
   "hermesConversationsTitle": "對話",
   "hermesBotsTitle": "機器人",
   "hermesConversationsLoadError": "無法載入 Hermes 對話。\n請在「設定 → Hermes Agent」中檢查連線。",
+  "hermesEarlierMessagesLoading": "正在載入較早的訊息…",
+  "hermesEarlierMessagesFailed": "無法載入較早的訊息。",
   "hermesSchedulesLoading": "正在載入排程…",
   "hermesSchedulesUnavailable": "無法使用排程",
   "hermesNoSchedulesYet": "沒有排程",

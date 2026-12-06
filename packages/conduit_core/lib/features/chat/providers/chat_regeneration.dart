@@ -40,6 +40,9 @@ hermesDesktopRewindTarget({
     conversation!.metadata['hermesSessionId'],
   );
   if (sessionId == null) return null;
+  // Turns counted in a newest page are not the session's: cut nothing by
+  // them.
+  throwIfHermesHistoryIncomplete(messages);
   // What the session holds now, never a longer read from before another app
   // shortened it: a cut at a row that is gone, or a turn that is gone
   // matched, would cut the wrong history.
@@ -154,6 +157,9 @@ Future<void> _regenerateHermesMessage(
   String? previousUserContent,
   bool promptNeverSent = false,
 }) async {
+  // A chat showing only its newest page reads the rest first: the retry
+  // finds its turn among the session's.
+  await awaitHermesWholeHistory(ref);
   final reasoningEffort = ref.read(configuredReasoningEffortProvider);
   final activeAtStart = ref.read(activeConversationProvider) as Conversation?;
   final mutationOwner = captureChatMutationOwner(ref, activeAtStart);
@@ -732,6 +738,9 @@ Future<void> regenerateEditedHermesUserMessage(
   required String messageId,
   required String content,
 }) async {
+  // Read before the edit is shown: a chat showing only its newest page is
+  // cut back to the edited turn only once it holds the rest.
+  await awaitHermesWholeHistory(ref);
   final active = ref.read(activeConversationProvider) as Conversation?;
   if (!isNativeHermesConversation(active)) {
     throw StateError('The active conversation is not a Hermes session.');

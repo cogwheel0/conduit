@@ -71,6 +71,7 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_background_work_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_earlier_history.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_todo_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart';
 import 'package:conduit_core/features/hermes/services/hermes_decision_projection.dart';
@@ -84,6 +85,7 @@ import 'package:conduit_core/features/librechat/models/librechat_model.dart'
 
 import '../../hermes/widgets/hermes_background_work_chip.dart';
 import '../../hermes/widgets/hermes_bot_avatar.dart';
+import '../../hermes/widgets/hermes_earlier_history_row.dart';
 import '../../hermes/widgets/hermes_context_usage_sheet.dart';
 import '../../hermes/widgets/hermes_message_interactions.dart';
 import '../../hermes/widgets/hermes_read_only_session_notice.dart';
@@ -1232,6 +1234,18 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         !isRestoredHermesDesktopRunningMessage(visibleTail)) {
       _pendingHermesTranscriptRefresh = storedId;
       return;
+    }
+    // A chat showing only its newest page reads the rest first: a read is
+    // compared with the chat turn by turn from the first.
+    if (hermesEarlierHistoryPending(ref.read(chatMessagesProvider))) {
+      final filled = await ref
+          .read(hermesEarlierHistoryProvider.notifier)
+          .fill();
+      if (!filled ||
+          !mounted ||
+          ref.read(activeConversationProvider)?.id != active.id) {
+        return;
+      }
     }
     final service = ref.read(hermesApiServiceProvider);
     if (service is! HermesDesktopApiService) return;
@@ -3514,7 +3528,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           suppressStreamingHaptics: suppressStreamingHaptics,
         );
       }
-      return _buildHistoryRow(
+      final row = _buildHistoryRow(
         timeline: timeline,
         layoutMetadata: layoutMetadata,
         requestedMessageId: renderedMessageId,
@@ -3523,6 +3537,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         layoutRowByMessageId: layoutRowByMessageId,
         suppressStreamingHaptics: suppressStreamingHaptics,
       );
+      // A Hermes chat showing only its newest page says so above it.
+      if (renderIndex != 0) return row;
+      return HermesEarlierHistoryRow(messageId: renderedMessageId, child: row);
     }
 
     _rowBuilderTimeline = timeline;

@@ -651,6 +651,73 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     return usable;
   }
 
+  /// Session [id]'s newest [limit] display rows, as the whole read
+  /// ([_runtimeGetSessionMessages]) shows them, without waiting for it. Null
+  /// for a bot chat, whose history comes whole over the socket, and for a
+  /// gateway that does not page from the newest row: it must echo
+  /// `order=latest` (Hermes 0.22 on), where an older one reads oldest first
+  /// or refuses the order.
+  Future<HermesNewestSessionPage?> _runtimeGetNewestSessionMessages(
+    String id, {
+    required int limit,
+  }) async {
+    if (_freshSessionIds.contains(id) &&
+        _bindings.containsKey(id) &&
+        _rpc.isReady &&
+        _bindingSocketGenerations[id] == _rpc.socketGeneration) {
+      return (rows: const <Map<String, dynamic>>[], complete: true);
+    }
+    // Resumed as the whole read resumes it, so a running reply and the
+    // session's next turn find it bound; events it buffers stay for that
+    // read.
+    HermesSessionBinding? binding;
+    try {
+      binding = await _resume(id, refresh: true);
+    } on HermesDesktopRpcException catch (error) {
+      if (error.deliveryAmbiguous || _sessionProfiles.containsKey(id)) {
+        rethrow;
+      }
+    }
+    final storedId = binding?.storedId ?? id;
+    if (_sessionProfiles.containsKey(storedId)) return null;
+    if (binding == null) _emitTurnState(HermesDesktopTurnState.idle);
+    var pageSize = max(1, limit);
+    while (true) {
+      final Object? data;
+      try {
+        data = await _requestJson(
+          'GET',
+          '/api/sessions/${Uri.encodeComponent(storedId)}/messages',
+          query: {
+            'limit': pageSize,
+            'offset': 0,
+            'order': 'latest',
+            'include_compacted': true,
+            ..._sessionScope(storedId),
+          },
+          readErrorDetail: true,
+        );
+      } on HermesResponseTooLargeException {
+        if (pageSize <= kHermesDesktopTranscriptMinimumPageSize) return null;
+        pageSize = max(kHermesDesktopTranscriptMinimumPageSize, pageSize ~/ 2);
+        continue;
+      } on HermesDesktopHttpException catch (error) {
+        if (error.status == 400 || error.status == 422) return null;
+        rethrow;
+      }
+      final page = _object(data);
+      final pagination = page['pagination'];
+      if (pagination is! Map || pagination['order'] != 'latest') return null;
+      final rows = _objects(page, 'messages');
+      if (rows.length < pageSize) return (rows: rows, complete: true);
+      final firstQuestion = rows.indexWhere(
+        (row) => hermesTranscriptUserContent(row) != null,
+      );
+      if (firstQuestion < 0) return null;
+      return (rows: rows.sublist(firstQuestion), complete: false);
+    }
+  }
+
   Future<List<HermesPendingDesktopDecision>> _runtimePendingDecisionsForSession(
     String storedId,
   ) async {

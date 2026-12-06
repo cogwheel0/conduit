@@ -23,6 +23,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show buildHermesVisibleHistoryForTest;
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_earlier_history.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
@@ -269,6 +270,136 @@ void main() {
     check(container.read(activeConversationProvider)?.id)
         .equals('local:hermes_older');
     check(container.read(chatBackOpensListProvider)).isTrue();
+  });
+
+  group('a long chat', () {
+    Future<
+      ({
+        ProviderContainer container,
+        Future<void> Function() open,
+      })
+    >
+    pumpOpen(WidgetTester tester, _TileHistoryAdapter adapter) async {
+      final service = _scriptedBotDesktopService(
+        resumeError: const {
+          'code': 4130,
+          'message': 'Session too large to resume',
+        },
+        adapter: adapter,
+      );
+      addTearDown(service.close);
+      final container = ProviderContainer(
+        retry: (retryCount, error) => null,
+        overrides: [
+          secureStorageProvider.overrideWithValue(
+            FlutterSecureKeyValueStore(),
+          ),
+          hermesApiServiceProvider.overrideWithValue(service),
+          modelsProvider.overrideWith(_FailingModels.new),
+          authStateManagerProvider.overrideWith(
+            _SignedOutAuthStateManager.new,
+          ),
+          reviewerModeProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
+      late BuildContext actionContext;
+      late WidgetRef widgetRef;
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (context, state) =>
+                const Scaffold(body: SizedBox.shrink()),
+          ),
+          GoRoute(
+            path: Routes.chat,
+            builder: (context, state) =>
+                const Scaffold(body: SizedBox.shrink()),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      NavigationService.attachRouter(router);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: Consumer(
+            builder: (context, ref, child) {
+              actionContext = context;
+              widgetRef = ref;
+              return MaterialApp.router(routerConfig: router);
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return (
+        container: container,
+        open: () => openHermesSession(
+          actionContext,
+          widgetRef,
+          const HermesSessionSummary(id: 'long', title: 'Synthetic long chat'),
+        ),
+      );
+    }
+
+    // Bounded: the chat's own timers keep a frame from ever settling.
+    Future<void> settle(WidgetTester tester) async {
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    testWidgets('is on screen with its newest messages while its earlier '
+        'ones are still read, which then go before them', (tester) async {
+      final adapter = _TileHistoryAdapter(_tileSessionRows(40))
+        ..holdOldest = Completer<void>();
+      final (:container, :open) = await pumpOpen(tester, adapter);
+
+      final opening = open();
+      await settle(tester);
+      await opening;
+
+      final opened = container.read(activeConversationProvider)!.messages;
+      check(opened.first.content).equals('Synthetic question 10');
+      check(hermesEarlierHistoryPending(opened)).isTrue();
+      check(
+        container.read(hermesEarlierHistoryProvider)?.status,
+      ).equals(HermesEarlierHistoryStatus.loading);
+      final shownIds = [for (final message in opened) message.id];
+
+      adapter.holdOldest!.complete();
+      await settle(tester);
+
+      final filled = container.read(activeConversationProvider)!.messages;
+      check(filled.first.content).equals('Synthetic question 0');
+      check(hermesEarlierHistoryPending(filled)).isFalse();
+      check(
+        filled
+            .skip(filled.length - shownIds.length)
+            .map((message) => message.id),
+      ).deepEquals(shownIds);
+      check(container.read(hermesEarlierHistoryProvider)).isNull();
+    });
+
+    testWidgets('opens whole on a gateway that does not page from the '
+        'newest row', (tester) async {
+      final adapter = _TileHistoryAdapter(
+        _tileSessionRows(40),
+        pagesFromNewest: false,
+      );
+      final (:container, :open) = await pumpOpen(tester, adapter);
+
+      final opening = open();
+      await settle(tester);
+      await opening;
+
+      final opened = container.read(activeConversationProvider)!.messages;
+      check(opened.first.content).equals('Synthetic question 0');
+      check(hermesEarlierHistoryPending(opened)).isFalse();
+      check(container.read(hermesEarlierHistoryProvider)).isNull();
+    });
   });
 
   group('sessions owned by another Hermes app', () {
@@ -1435,8 +1566,74 @@ final class _TileStatusAdapter implements HttpClientAdapter {
   );
 }
 
+/// [turns] synthetic turns as Hermes stores them: a question, a tool call,
+/// its result and the answer.
+List<Map<String, dynamic>> _tileSessionRows(int turns) => [
+  for (var turn = 0; turn < turns; turn++) ...[
+    {'id': turn * 4 + 1, 'role': 'user', 'content': 'Synthetic question $turn'},
+    {
+      'id': turn * 4 + 2,
+      'role': 'assistant',
+      'content': '',
+      'tool_calls': [
+        {
+          'id': 'call-$turn',
+          'function': {'name': 'web_search', 'arguments': '{}'},
+        },
+      ],
+    },
+    {
+      'id': turn * 4 + 3,
+      'role': 'tool',
+      'tool_call_id': 'call-$turn',
+      'content': 'Synthetic result $turn',
+    },
+    {'id': turn * 4 + 4, 'role': 'assistant', 'content': 'Answer $turn'},
+  ],
+];
+
+/// Serves a session's [rows] as Hermes pages them, newest first when asked
+/// and [pagesFromNewest]; oldest-first reads wait for [holdOldest].
+final class _TileHistoryAdapter extends _TileStatusAdapter {
+  _TileHistoryAdapter(this.rows, {this.pagesFromNewest = true});
+
+  final List<Map<String, dynamic>> rows;
+  final bool pagesFromNewest;
+  Completer<void>? holdOldest;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (!options.uri.path.endsWith('/messages')) {
+      return super.fetch(options, requestStream, cancelFuture);
+    }
+    final query = options.uri.queryParameters;
+    final limit = int.parse(query['limit'] ?? '200');
+    final offset = int.parse(query['offset'] ?? '0');
+    final fromNewest = pagesFromNewest && query['order'] == 'latest';
+    if (!fromNewest) await holdOldest?.future;
+    final page = fromNewest
+        ? rows.sublist((rows.length - limit).clamp(0, rows.length))
+        : rows.skip(offset).take(limit).toList();
+    return ResponseBody.fromString(
+      jsonEncode({
+        'messages': page,
+        'pagination': {'order': fromNewest ? 'latest' : 'oldest'},
+      }),
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+}
+
 HermesDesktopApiService _scriptedBotDesktopService({
   required Map<String, Object?> resumeError,
+  HttpClientAdapter? adapter,
 }) => HermesDesktopApiService(
   config: HermesConfig(
     enabled: true,
@@ -1444,7 +1641,7 @@ HermesDesktopApiService _scriptedBotDesktopService({
     mode: HermesBackendMode.desktopGateway,
     desktopCredentials: HermesDesktopCredentials(legacyToken: 'token'),
   ),
-  dio: Dio()..httpClientAdapter = _TileStatusAdapter(),
+  dio: Dio()..httpClientAdapter = adapter ?? _TileStatusAdapter(),
   rpc: HermesDesktopRpcClient(
     channelFactory: (_, _, {httpClient}) {
       final incoming = StreamController<dynamic>.broadcast();

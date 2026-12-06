@@ -3191,6 +3191,8 @@
   "hermesConversationsTitle": "Диалоги",
   "hermesBotsTitle": "Боты",
   "hermesConversationsLoadError": "Не удалось загрузить диалоги Hermes.\nПроверьте подключение в Настройки → Агент Hermes.",
+  "hermesEarlierMessagesLoading": "Загрузка предыдущих сообщений…",
+  "hermesEarlierMessagesFailed": "Не удалось загрузить предыдущие сообщения.",
   "hermesSchedulesLoading": "Загрузка расписаний…",
   "hermesSchedulesUnavailable": "Расписания недоступны",
   "hermesNoSchedulesYet": "Пока нет расписаний",
