@@ -363,7 +363,51 @@ void main() {
         LibreChatSyncEngine.watermarkKey,
         '1',
       );
+      // The archive has a pull and a marker of its own, and its first pull
+      // has not succeeded yet.
+      expect((await chats.search(query)).complete, isFalse);
+
+      await libreChatDb.syncMetaDao.setValue(
+        LibreChatSyncEngine.archivedWatermarkKey,
+        '1',
+      );
       expect((await chats.search(query)).complete, isTrue);
+    });
+
+    test('asks the server again once an answer lands', () async {
+      final server = FakeOpenWebUiServer()
+        ..seedChat(
+          id: 'chat-quiet',
+          blob: _blob('chat-quiet', 'a quiet morning'),
+          createdAt: 100,
+          updatedAt: 100,
+        );
+      api = _SearchApi(server);
+      final container = host(accountDb: AppDatabase(NativeDatabase.memory()));
+      addTearDown(container.read(appDatabaseProvider)!.close);
+      var now = DateTime.utc(2026, 12, 6, 12);
+      final chats = ChatsService(container, events: EventBus(), now: () => now);
+      const query = ChatSearchQuery(query: 'harbour');
+
+      expect((await chats.search(query)).hits, isEmpty);
+      expect(api.asked, 2);
+
+      // The chat answers, and its answer mentions the harbour.
+      container.read(activeChatIdsProvider.notifier).setActive('chat-quiet');
+      server.seedChat(
+        id: 'chat-quiet',
+        blob: _blob('chat-quiet', 'a quiet morning by the harbour'),
+        createdAt: 100,
+        updatedAt: 110,
+      );
+      container.read(activeChatIdsProvider.notifier).setInactive('chat-quiet');
+
+      // Searched again at once, as a window does on the chats.changed that
+      // follows.
+      now = now.add(const Duration(seconds: 1));
+      final found = await chats.search(query);
+      expect(api.asked, 4);
+      expect(found.hits.map((hit) => hit.chatId), ['chat-quiet']);
     });
 
     test('tag: with no Open WebUI account is refused as signed out', () async {

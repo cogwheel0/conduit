@@ -432,10 +432,13 @@ final class ChatsService {
       });
     }
 
-    void follow<T>(ProviderListenable<T> provider) {
+    void follow<T>(ProviderListenable<T> provider, {bool foundBy = false}) {
       try {
         _container.listen<T>(provider, (previous, next) {
-          if (previous != next) relist();
+          if (previous == next) return;
+          // The server's last search answer predates it.
+          if (foundBy) _recentSearch.forget();
+          relist();
         });
       } on Object catch (error) {
         DebugLogger.error(
@@ -451,9 +454,11 @@ final class ChatsService {
     follow(chatMarkUnreadSupportedProvider);
     follow(foldersAvailableProvider);
     follow(isOnlineProvider);
-    // A chat that starts or stops answering, or waiting for an approval.
-    follow(answeringChatIdsProvider);
-    follow(awaitingApprovalChatIdsProvider);
+    // A chat that starts or stops answering, or waiting for an approval: an
+    // answer that lands, whichever host or backend wrote it, changes what a
+    // search finds.
+    follow(answeringChatIdsProvider, foundBy: true);
+    follow(awaitingApprovalChatIdsProvider, foundBy: true);
   }
 
   final ProviderContainer _container;
@@ -1090,10 +1095,14 @@ final class ChatsService {
       if (_container.read(libreChatSyncEngineProvider)?.pulling ?? false) {
         return false;
       }
-      return await database.syncMetaDao.getValue(
-            LibreChatSyncEngine.watermarkKey,
-          ) !=
-          null;
+      // The archive is listed and pulled apart, with a marker of its own.
+      for (final key in const [
+        LibreChatSyncEngine.watermarkKey,
+        LibreChatSyncEngine.archivedWatermarkKey,
+      ]) {
+        if (await database.syncMetaDao.getValue(key) == null) return false;
+      }
+      return true;
     }
     if (repository.openWebUiLocation == null) return false;
     final sync = _container.read(syncEngineProvider);
