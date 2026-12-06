@@ -2006,17 +2006,23 @@ void main() {
           _FakeAdapter.json({'task_id': 'task-1', 'status': true}),
         ],
       );
-      final api = _buildApiServiceForTest(server);
-      if (readFirst) await api.getBackendConfig();
+      // One client each, so each reads the server's default itself.
+      Future<ApiService> client() async {
+        final api = _buildApiServiceForTest(server);
+        if (readFirst) await api.getBackendConfig();
+        return api;
+      }
+
       final because = '$version, server on: $serverOn, $settings';
 
-      final shown = await api.getServerUserSettingsModel();
-      await api.sendMessageSession(
+      final shown = await (await client()).getServerUserSettingsModel();
+      final sender = await client();
+      await sender.sendMessageSession(
         messages: _minimalMessages,
         model: _model,
         conversationId: 'chat-1',
         responseMessageId: 'assistant-2',
-        userSettings: await api.getUserSettings(),
+        userSettings: await sender.getUserSettings(),
       );
 
       check(shown.memoryEnabled, because: because).equals(memory);
