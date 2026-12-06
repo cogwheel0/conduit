@@ -51,7 +51,9 @@ enum ChatMessageDeleteOutcome {
 
   /// The server rejected a delete. The transcript, active conversation and
   /// list entry were restored, except for messages the server had already
-  /// deleted, which stay removed; the host should report an error.
+  /// deleted, which stay removed; the host should report an error. Also a
+  /// Hermes chat's newest page that the delete would empty, its earlier
+  /// messages not readable: nothing changed.
   persistFailed,
 }
 
@@ -99,10 +101,21 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
   List<String> messageIds,
   bool Function()? isStillCurrent,
 ) async {
-  final latestMessages = List<ChatMessage>.from(
-    ref.read(chatMessagesProvider) as List<ChatMessage>,
-    growable: false,
-  );
+  var shown = ref.read(chatMessagesProvider) as List<ChatMessage>;
+  // A Hermes chat showing only its newest page that this would empty would
+  // forget it is one: the rest is read first, and the delete applies to the
+  // whole chat.
+  if (hermesEarlierHistoryPending(shown) &&
+      chatMessageIdsRemovedByDelete(shown, messageIds).length >=
+          shown.length) {
+    try {
+      await awaitHermesWholeHistory(ref);
+    } on HermesHistoryIncomplete {
+      return ChatMessageDeleteOutcome.persistFailed;
+    }
+    shown = ref.read(chatMessagesProvider) as List<ChatMessage>;
+  }
+  final latestMessages = List<ChatMessage>.from(shown, growable: false);
   final orderedIds = messageIds.reversed.toList(growable: false);
   final removedIds = <String>{};
   var updatedMessages = latestMessages;

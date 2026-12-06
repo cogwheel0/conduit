@@ -2133,6 +2133,17 @@ void main() {
           replayedUserIndex: 0,
         ),
       ).throws<HermesHistoryIncomplete>();
+
+      // Emptied, it would forget it is only a page: the rest is read first
+      // (its first message now is a row Hermes holds), and the delete
+      // applies to the whole chat.
+      await deleteChatMessageGroup(container, ['a2']);
+      final whole = container.read(chatMessagesProvider);
+      check(hermesEarlierHistoryPending(whole)).isFalse();
+      check(whole.map((message) => message.content)).deepEquals([
+        for (final message in wholeChat())
+          if (message.content != 'Lemonade.') message.content,
+      ]);
     });
 
     test('a retry that fails once its earlier messages are in puts its '
