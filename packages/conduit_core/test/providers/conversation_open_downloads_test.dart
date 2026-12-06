@@ -823,7 +823,7 @@ void main() {
       final container = openWithList(
         extra: [
           chatDatabaseRepositoryProvider.overrideWithValue(
-            _DeletedOnceFound(db, directDb),
+            _DeletedOnceFound(db, directDb, db.chatsDao.tombstoneWithOutbox),
           ),
         ],
       );
@@ -832,6 +832,22 @@ void main() {
       check(
         await handBack(container, 'chat-going-too', sharing: true),
       ).isNull();
+    });
+
+    test('one whose on-device copy goes while it is being looked up does '
+        'not open from the server when the account deleted its own', () async {
+      await store('chat-twin');
+      await db.chatsDao.tombstoneWithOutbox('chat-twin');
+      await store('chat-twin', into: directDb);
+      final container = openWithList(
+        extra: [
+          chatDatabaseRepositoryProvider.overrideWithValue(
+            _DeletedOnceFound(db, directDb, directDb.chatsDao.hardDelete),
+          ),
+        ],
+      );
+
+      check(await handBack(container, 'chat-twin')).isNull();
     });
 
     test('one stored on this device opens though the account has a deleted '
@@ -954,10 +970,10 @@ void main() {
 /// A repository whose chat is deleted on this device just after it was
 /// found: a delete landing between a lookup's two reads.
 class _DeletedOnceFound extends ChatDatabaseRepository {
-  _DeletedOnceFound(this._account, AppDatabase onDevice)
-    : super(openWebUiDatabase: _account, directLocalDatabase: onDevice);
+  _DeletedOnceFound(AppDatabase account, AppDatabase onDevice, this._delete)
+    : super(openWebUiDatabase: account, directLocalDatabase: onDevice);
 
-  final AppDatabase _account;
+  final Future<void> Function(String chatId) _delete;
 
   @override
   Future<ChatDatabaseLocation?> resolveChat(
@@ -965,7 +981,7 @@ class _DeletedOnceFound extends ChatDatabaseRepository {
     ChatStorageKind? preferred,
   }) async {
     final found = await super.resolveChat(chatId, preferred: preferred);
-    if (found != null) await _account.chatsDao.tombstoneWithOutbox(chatId);
+    if (found != null) await _delete(chatId);
     return found;
   }
 }
