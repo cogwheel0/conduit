@@ -789,7 +789,8 @@ void main() {
     );
     final api =
         container.read(apiServiceProvider)! as SidebarTestSidebarApiService;
-    when(() => api.deleteFolder('paper')).thenAnswer((_) async {});
+    when(() => api.deleteFolderRaw('paper', deleteContents: false))
+        .thenAnswer((_) async => true);
     for (final location in ['/folder/paper', Routes.notes]) {
       NavigationService.router.go(location);
       await tester.pumpAndSettle();
@@ -816,7 +817,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text(l10n.delete).last);
     await tester.pumpAndSettle();
-    verify(() => api.deleteFolder('paper')).called(1);
+    verify(() => api.deleteFolderRaw('paper', deleteContents: false)).called(1);
 
     NavigationService.returnToPreviousPage(fallback: Routes.chat);
     await tester.pumpAndSettle();

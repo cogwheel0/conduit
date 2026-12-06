@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.108.0"
+public let protocolVersion = "1.111.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -10839,7 +10839,8 @@ public struct FolderSummary: Codable, Equatable, Sendable {
   /// Folders nest. Null is the top level.
   public var parentId: String?
   /// Whether the account last left it open, which is where a new window
-  /// should start.
+  /// should start. `folders.setExpanded` changes it; on a phone it is what
+  /// the phone's sidebar shows now.
   public var expanded: Bool
   /// Owned by another user and shared with this account (issue #710). Its
   /// chats are listed by `chats.folder` only, never by `chats.list`, and
@@ -13025,6 +13026,69 @@ public struct RenameFolder: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.id, forKey: .id)
     try container.encode(self.name, forKey: .name)
+  }
+}
+
+/// Params for `folders.move`.
+public struct MoveFolder: Codable, Equatable, Sendable {
+  public var id: String
+  /// Another of the account's own folders, or null for the top level.
+  public var parentId: String?
+
+  public init(
+    id: String,
+    parentId: String? = nil
+  ) {
+    self.id = id
+    self.parentId = parentId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case parentId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.parentId = try container.decodeIfPresent(String.self, forKey: .parentId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encodeIfPresent(self.parentId, forKey: .parentId)
+  }
+}
+
+/// Params for `folders.setExpanded`.
+public struct SetFolderExpanded: Codable, Equatable, Sendable {
+  public var id: String
+  public var expanded: Bool
+
+  public init(
+    id: String,
+    expanded: Bool
+  ) {
+    self.id = id
+    self.expanded = expanded
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case expanded
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.expanded = try container.decode(Bool.self, forKey: .expanded)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.expanded, forKey: .expanded)
   }
 }
 
@@ -43529,6 +43593,27 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ChatList
   }
 
+  /// Moves a folder the account owns into another of its own folders, or to
+  /// the top level. Never into the folder itself or one of its subfolders.
+  ///
+  /// `folders.move`: MoveFolder -> ChatList.
+  public enum FoldersMove: ConduitMethod {
+    public static let name = "folders.move"
+    public typealias Params = ConduitProtocol.MoveFolder
+    public typealias Result = ConduitProtocol.ChatList
+  }
+
+  /// Opens or closes a folder in the sidebar, and keeps that on the server
+  /// for the account's next launch and its other clients. A folder shared
+  /// with the account keeps it on this device only.
+  ///
+  /// `folders.setExpanded`: SetFolderExpanded -> ChatList.
+  public enum FoldersSetExpanded: ConduitMethod {
+    public static let name = "folders.setExpanded"
+    public typealias Params = ConduitProtocol.SetFolderExpanded
+    public typealias Result = ConduitProtocol.ChatList
+  }
+
   /// A folder's settings: name, icon, system prompt, default models and
   /// project knowledge, read from the server as its page shows them.
   ///
@@ -46828,6 +46913,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "folders.create", params: "CreateFolder", result: "FolderCreated"),
   MethodSpec(name: "folders.rename", params: "RenameFolder", result: "ChatList"),
   MethodSpec(name: "folders.delete", params: "FolderRef", result: "ChatList"),
+  MethodSpec(name: "folders.move", params: "MoveFolder", result: "ChatList"),
+  MethodSpec(name: "folders.setExpanded", params: "SetFolderExpanded", result: "ChatList"),
   MethodSpec(name: "folders.get", params: "FolderRef", result: "FolderSettings"),
   MethodSpec(name: "folders.update", params: "FolderUpdate", result: "FolderSettings"),
   MethodSpec(name: "folders.draftModel", params: "FolderRef", result: "FolderDraftModel"),
@@ -48348,6 +48435,7 @@ public enum Conformance {
     "ModelSection",
     "ModelSummary",
     "MoveChat",
+    "MoveFolder",
     "NetworkReport",
     "NoteAi",
     "NoteAttach",
@@ -48457,6 +48545,7 @@ public enum Conformance {
     "ServersChanged",
     "SetChatFlag",
     "SetFastTier",
+    "SetFolderExpanded",
     "SetModelControl",
     "SetModelPinned",
     "SetReasoningEffort",
@@ -49094,6 +49183,7 @@ public enum Conformance {
     case "ModelSection": return try json.roundTrip(ModelSection.self)
     case "ModelSummary": return try json.roundTrip(ModelSummary.self)
     case "MoveChat": return try json.roundTrip(MoveChat.self)
+    case "MoveFolder": return try json.roundTrip(MoveFolder.self)
     case "NetworkReport": return try json.roundTrip(NetworkReport.self)
     case "NoteAi": return try json.roundTrip(NoteAi.self)
     case "NoteAttach": return try json.roundTrip(NoteAttach.self)
@@ -49203,6 +49293,7 @@ public enum Conformance {
     case "ServersChanged": return try json.roundTrip(ServersChanged.self)
     case "SetChatFlag": return try json.roundTrip(SetChatFlag.self)
     case "SetFastTier": return try json.roundTrip(SetFastTier.self)
+    case "SetFolderExpanded": return try json.roundTrip(SetFolderExpanded.self)
     case "SetModelControl": return try json.roundTrip(SetModelControl.self)
     case "SetModelPinned": return try json.roundTrip(SetModelPinned.self)
     case "SetReasoningEffort": return try json.roundTrip(SetReasoningEffort.self)

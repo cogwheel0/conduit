@@ -740,6 +740,17 @@ abstract final class ConduitMethodSpecs {
     params: FolderRef.fromJson,
     result: ChatList.fromJson,
   );
+  static const foldersMove = ConduitMethodSpec<MoveFolder, ChatList>(
+    ConduitMethods.foldersMove,
+    params: MoveFolder.fromJson,
+    result: ChatList.fromJson,
+  );
+  static const foldersSetExpanded =
+      ConduitMethodSpec<SetFolderExpanded, ChatList>(
+        ConduitMethods.foldersSetExpanded,
+        params: SetFolderExpanded.fromJson,
+        result: ChatList.fromJson,
+      );
   static const foldersGet = ConduitMethodSpec<FolderRef, FolderSettings>(
     ConduitMethods.foldersGet,
     params: FolderRef.fromJson,
@@ -2862,6 +2873,8 @@ abstract final class ConduitMethodSpecs {
         foldersCreate,
         foldersRename,
         foldersDelete,
+        foldersMove,
+        foldersSetExpanded,
         foldersGet,
         foldersUpdate,
         foldersDraftModel,

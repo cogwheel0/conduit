@@ -355,6 +355,164 @@ class Folders extends _$Folders {
     );
   }
 
+  /// The user opened or closed [folderId] in the sidebar: every sidebar on
+  /// screen follows at once ([expandedFoldersProvider]), and the choice is
+  /// kept as [saveFolderExpanded] keeps it. A folder not in the loaded list
+  /// is refused; nothing waits for the list, so the sidebar follows a tap at
+  /// once.
+  Future<void> setFolderExpanded(String folderId, bool isExpanded) async {
+    _requireFoldersAvailable();
+    final known = state.asData?.value;
+    if (known != null && !known.any((f) => f.id == folderId)) {
+      throw const FolderActionException(FolderActionFailure.notFound);
+    }
+    final expanded = ref.read(expandedFoldersProvider.notifier);
+    expanded.set({...ref.read(expandedFoldersProvider), folderId: isExpanded});
+    await saveFolderExpanded(folderId, isExpanded);
+  }
+
+  /// Renames a folder the account owns. Returns false, sending nothing, when
+  /// the trimmed [name] is the one it has.
+  ///
+  /// Throws [FolderActionException] before sending anything when it cannot be
+  /// done; a refusal from the server is rethrown as it came.
+  Future<bool> renameFolder(String id, String name) async {
+    final api = _requireFoldersAvailable();
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
+      throw const FolderActionException(FolderActionFailure.emptyName);
+    }
+    final folders = await future;
+    final folder = _ownFolder(folders, id);
+    if (folder.name == trimmed) return false;
+    _refuseTakenName(
+      folders,
+      name: trimmed,
+      parentId: folder.parentId,
+      except: id,
+    );
+    await api.updateFolder(id, name: trimmed);
+    updateFolderFromRemote(
+      id,
+      (current) => current.copyWith(name: trimmed, updatedAt: DateTime.now()),
+    );
+    refreshConversationsCache(ref, includeFolders: true);
+    return true;
+  }
+
+  /// Moves a folder the account owns into [parentId], another of its own
+  /// folders, or to the top level when null. Returns false, sending nothing,
+  /// when it is there already.
+  ///
+  /// Open WebUI refuses a move into the folder itself or a subfolder, into a
+  /// folder shared with the account, and next to a folder of the same name;
+  /// each is refused here with [FolderActionException] before anything is
+  /// sent.
+  Future<bool> moveFolder(String id, String? parentId) async {
+    final api = _requireFoldersAvailable();
+    final target = parentId == null || parentId.isEmpty ? null : parentId;
+    final folders = await future;
+    final folder = _ownFolder(folders, id);
+    final current = folder.parentId == null || folder.parentId!.isEmpty
+        ? null
+        : folder.parentId;
+    if (current == target) return false;
+    if (target != null) {
+      final parent = folders.where((f) => f.id == target).firstOrNull;
+      if (parent == null) {
+        throw const FolderActionException(FolderActionFailure.notFound);
+      }
+      if (parent.shared) {
+        throw const FolderActionException(FolderActionFailure.notOwner);
+      }
+      if (folderSubtree(folders, id).contains(target)) {
+        throw const FolderActionException(FolderActionFailure.intoItself);
+      }
+    }
+    _refuseTakenName(folders, name: folder.name, parentId: target, except: id);
+    await api.updateFolderParent(id, target);
+    updateFolderFromRemote(
+      id,
+      (current) =>
+          current.copyWith(parentId: target, updatedAt: DateTime.now()),
+    );
+    refreshConversationsCache(ref, includeFolders: true);
+    return true;
+  }
+
+  /// Deletes a folder the account owns, and its subfolders with it.
+  ///
+  /// Their chats and notes are kept, out of any folder
+  /// (`delete_contents=false`), as the sync engine's own folder delete keeps
+  /// them: Open WebUI's default would delete them all. The server moves them
+  /// without touching their `updated_at`, so no pull would notice; the loaded
+  /// chats are moved here too.
+  Future<void> deleteFolder(String id) async {
+    final api = _requireFoldersAvailable();
+    final folders = await future;
+    _ownFolder(folders, id);
+    final subtree = folderSubtree(folders, id);
+    final conversations = await ref.read(conversationsProvider.future);
+    final kept = <String>[
+      for (final chat in conversations)
+        if (subtree.contains(chat.folderId)) chat.id,
+    ];
+    await api.deleteFolderRaw(id, deleteContents: false);
+    for (final folderId in subtree) {
+      removeFolderFromRemote(folderId);
+    }
+    final chats = ref.read(conversationsProvider.notifier);
+    for (final chatId in kept) {
+      chats.updateConversationFromRemote(
+        chatId,
+        (chat) => chat.copyWith(folderId: null),
+      );
+    }
+    refreshConversationsCache(ref, includeFolders: true);
+  }
+
+  /// The signed-in Open WebUI account's API, when its folders can be edited.
+  ApiService _requireFoldersAvailable() {
+    final api = ref.read(apiServiceProvider);
+    if (api == null || !ref.read(foldersAvailableProvider)) {
+      throw const FolderActionException(FolderActionFailure.unavailable);
+    }
+    return api;
+  }
+
+  static Folder _ownFolder(List<Folder> folders, String id) {
+    final folder = folders.where((f) => f.id == id).firstOrNull;
+    if (folder == null) {
+      throw const FolderActionException(FolderActionFailure.notFound);
+    }
+    if (folder.shared) {
+      throw const FolderActionException(FolderActionFailure.notOwner);
+    }
+    return folder;
+  }
+
+  /// Open WebUI keeps one folder of a name (in any case) per parent, and
+  /// answers a second with a bare 400.
+  static void _refuseTakenName(
+    List<Folder> folders, {
+    required String name,
+    required String? parentId,
+    required String except,
+  }) {
+    final lower = name.toLowerCase();
+    final taken = folders.any(
+      (f) =>
+          f.id != except &&
+          !f.shared &&
+          (f.parentId == null || f.parentId!.isEmpty ? null : f.parentId) ==
+              parentId &&
+          f.name.toLowerCase() == lower,
+    );
+    if (taken) {
+      throw const FolderActionException(FolderActionFailure.nameTaken);
+    }
+  }
+
   void removeFolder(String id) {
     final current = state.asData?.value;
     if (current != null) {

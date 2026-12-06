@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.108.0",
+  "protocolVersion": "1.111.0",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -604,6 +604,16 @@
     {
       "name": "folders.delete",
       "params": "FolderRef",
+      "result": "ChatList"
+    },
+    {
+      "name": "folders.move",
+      "params": "MoveFolder",
+      "result": "ChatList"
+    },
+    {
+      "name": "folders.setExpanded",
+      "params": "SetFolderExpanded",
       "result": "ChatList"
     },
     {
