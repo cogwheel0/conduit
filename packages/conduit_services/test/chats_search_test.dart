@@ -20,6 +20,8 @@ import 'package:conduit_core/features/librechat/services/librechat_http_client.d
 import 'package:conduit_core/features/librechat/services/librechat_sync_engine.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/answering_chats.dart'
+    show answeringChatIdsProvider;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -31,7 +33,8 @@ import 'package:conduit_core/testing.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:dio/dio.dart';
-import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -88,6 +91,19 @@ final class _SearchApi extends ApiService {
     return parseConversationSummaryModels(<String, dynamic>{
       'regular': server.searchChats(query ?? ''),
     });
+  }
+}
+
+/// A store whose sync markers cannot be read.
+final class _MarkersUnreadable extends QueryInterceptor {
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    if (statement.contains('sync_meta')) throw StateError('unreadable');
+    return executor.runSelect(statement, args);
   }
 }
 
@@ -394,6 +410,9 @@ void main() {
 
       // The chat answers, and its answer mentions the harbour.
       container.read(activeChatIdsProvider.notifier).setActive('chat-quiet');
+      // Read, as a window's list does, so the change is seen before the
+      // next: a real answer takes far longer than this.
+      container.read(answeringChatIdsProvider);
       server.seedChat(
         id: 'chat-quiet',
         blob: _blob('chat-quiet', 'a quiet morning by the harbour'),
@@ -401,6 +420,7 @@ void main() {
         updatedAt: 110,
       );
       container.read(activeChatIdsProvider.notifier).setInactive('chat-quiet');
+      container.read(answeringChatIdsProvider);
 
       // Searched again at once, as a window does on the chats.changed that
       // follows.
@@ -408,6 +428,46 @@ void main() {
       final found = await chats.search(query);
       expect(api.asked, 4);
       expect(found.hits.map((hit) => hit.chatId), ['chat-quiet']);
+    });
+
+    test('a failed read of whether the copy is whole is not left unhandled '
+        'when the search itself fails', () async {
+      final libreChatDb = AppDatabase(
+        NativeDatabase.memory().interceptWith(_MarkersUnreadable()),
+      );
+      addTearDown(libreChatDb.close);
+      final client = LibreChatHttpClient(
+        server: const LibreChatServer(baseUrl: 'https://chat.example.com'),
+      );
+      addTearDown(client.close);
+      final container = ProviderContainer(
+        overrides: [
+          reviewerModeProvider.overrideWithValue(false),
+          hermesOnlyModeProvider.overrideWithValue(false),
+          primaryAccountKindProvider.overrideWithValue(
+            PrimaryAccountKind.libreChat,
+          ),
+          libreChatDatabaseProvider.overrideWithValue(libreChatDb),
+          directLocalDatabaseProvider.overrideWithValue(deviceDb),
+          libreChatApiServiceProvider.overrideWithValue(
+            LibreChatApiService(client),
+          ),
+          libreChatCapabilitiesProvider.overrideWith(
+            (ref) async => LibreChatCapabilities.minimal,
+          ),
+          libreChatSyncEngineProvider.overrideWithValue(null),
+          conversationsProvider.overrideWith(() => _Conversations(const [])),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // No Open WebUI account to answer tag:, so the search fails before
+      // the read is awaited.
+      await expectLater(
+        ChatsService(container)
+            .search(const ChatSearchQuery(query: 'tag:trips')),
+        throwsA(isA<RpcError>()),
+      );
     });
 
     test('tag: with no Open WebUI account is refused as signed out', () async {

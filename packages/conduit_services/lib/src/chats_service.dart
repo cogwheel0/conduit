@@ -1023,8 +1023,16 @@ final class ChatsService {
 
     final account = AccountScope.capture(_container);
     // Read before the search: a first sync that ends while it runs did not
-    // fill the index the search read.
-    final copyComplete = _storedCopyComplete();
+    // fill the index the search read. Handled here, as a search that fails
+    // never awaits it.
+    final copyComplete = _storedCopyComplete().catchError((Object error) {
+      DebugLogger.error(
+        'copy-complete-failed',
+        scope: 'daemon/chats',
+        error: error,
+      );
+      return false;
+    });
     final ChatSearchAnswer answer;
     try {
       answer = await searchChats(

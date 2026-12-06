@@ -615,6 +615,7 @@ class ChatDatabaseRepository {
     required ChatStorageKind storage,
     int limit = 50,
     int offset = 0,
+    bool unsentOnly = false,
   }) async {
     if (limit <= 0) return const [];
     final normalizedOffset = offset < 0 ? 0 : offset;
@@ -627,6 +628,7 @@ class ChatDatabaseRepository {
       raw,
       limit: limit,
       offset: normalizedOffset,
+      unsentOnly: unsentOnly,
     );
     return hits
         .map((hit) => LocatedSearchHit(storage: storage, hit: hit))

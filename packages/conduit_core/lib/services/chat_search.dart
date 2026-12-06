@@ -91,10 +91,18 @@ final class ChatSearchAnswer {
 /// The account in charge's server answers while it can (Open WebUI matches
 /// titles and messages; LibreChat only with Meilisearch set up), archived
 /// chats included, and the chats kept on this device, which no server sees,
-/// are added after its hits. Without an answer from it, this device's copy of the account's
-/// chats answers instead, with the on-device ones. With no account, only the
-/// on-device chats are searched; Hermes-only has no chat list and finds
-/// nothing.
+/// are added after its hits. Without an answer from it, this device's copy
+/// of the account's chats answers instead, with the on-device ones. With no
+/// account, only the on-device chats are searched; Hermes-only has no chat
+/// list and finds nothing.
+///
+/// Online, what the person wrote here and the server has not received is
+/// still found by those words: an account chat made here and not yet sent,
+/// or changed here (renamed, written in) and not yet sent, that this
+/// device's copy matches. Such a chat shows even if the server has since
+/// deleted it, as it does in the list until the next sync. Every other
+/// account chat is found only as the server finds it, and one deleted here
+/// whose delete has not reached the server is left out.
 ///
 /// `tag:name` is a filter, not a phrase, as in Open WebUI's own search box:
 /// the Open WebUI server answers it (this device does not keep chats'
@@ -166,9 +174,19 @@ Future<ChatSearchAnswer> searchChats(
             limit: limit,
           ),
         );
-  final deletedHere = account == null
-      ? Future<Set<String>>.value(const {})
-      : _deletedHere(account);
+  // The chats made or changed here that the server cannot know yet, with
+  // a budget of their own: stored matches it does find must not crowd them
+  // out.
+  final unsent = account == null
+      ? Future<List<LocatedSearchHit>>.value(const [])
+      : _safely(
+          () => repository.searchChatsInStorage(
+            text,
+            storage: account.storage,
+            limit: limit,
+            unsentOnly: true,
+          ),
+        );
   final (client, ask) = server;
   final List<Conversation> served;
   try {
@@ -182,7 +200,8 @@ Future<ChatSearchAnswer> searchChats(
   }
 
   final stored = await copy;
-  final gone = await deletedHere;
+  // Read after the server answered: a chat deleted here meanwhile is gone.
+  final gone = account == null ? const <String>{} : await _deletedHere(account);
   final snippets = <String, String?>{
     for (final located in stored) located.hit.chatId: located.hit.snippet,
   };
@@ -194,9 +213,9 @@ Future<ChatSearchAnswer> searchChats(
     // reaches the server) or changed here and not yet sent. Any other
     // stored match the server left out was deleted or changed there since
     // the last pull, and stays out.
-    for (final located in stored)
-      if ((located.hit.dirty || located.hit.chatId.startsWith('local:')) &&
-          !servedIds.contains(located.hit.chatId))
+    for (final located in await unsent)
+      if (!servedIds.contains(located.hit.chatId) &&
+          !gone.contains(located.hit.chatId))
         if (_found(located) case final found
             when seen.add(conversationScopedId(found.conversation)))
           found,

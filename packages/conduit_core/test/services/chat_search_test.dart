@@ -48,6 +48,9 @@ final class _SearchApi extends ApiService {
   final List<String> asked = <String>[];
   final Map<String, Completer<void>> answered = <String, Completer<void>>{};
 
+  /// Completes once a request for these words has been sent.
+  final Map<String, Completer<void>> sent = <String, Completer<void>>{};
+
   @override
   Future<List<Conversation>> searchChats({
     String? query,
@@ -65,6 +68,8 @@ final class _SearchApi extends ApiService {
     String? sortOrder,
   }) async {
     asked.add(query ?? '');
+    final out = sent[query ?? ''] ??= Completer<void>();
+    if (!out.isCompleted) out.complete();
     await holds[query]?.future;
     if (offline) {
       throw DioException.connectionError(
@@ -215,8 +220,49 @@ void main() {
         .contains('\u2068harbour\u2069');
   });
 
-  test('online, a chat this device still holds but the server no longer '
-      'returns (deleted there) is left out', () async {
+  test('online, a chat deleted here while the server is answering stays '
+      'out', () async {
+    final answer = Completer<void>();
+    api.holds['harbour'] = answer;
+
+    final searching = searchChats(openWebUi(), 'harbour');
+    await (api.sent['harbour'] ??= Completer<void>()).future;
+    await accountDb.chatsDao.tombstoneWithOutbox('chat-pulled');
+    answer.complete();
+
+    check(_ids(await searching)).not((it) => it.contains('chat-pulled'));
+  });
+
+  test('a chat made here is found even when stored chats the server finds '
+      'rank above it and only one may be listed', () async {
+    final repository = ChatDatabaseRepository(
+      openWebUiDatabase: accountDb,
+      directLocalDatabase: deviceDb,
+    );
+    await accountDb.chatsDao.upsertServerChat(
+      rows: _rows('harbour-notes', 'harbour harbour harbour harbour'),
+    );
+    await repository.persistNewDirectChat(
+      repository.openWebUiLocation!,
+      _rows('local:queued', 'a sketch of the harbour'),
+      openWebUiContentHash: 'hash',
+    );
+
+    final answer = await searchChats(
+      ChatSearchSources(
+        repository: repository,
+        account: ChatStorageKind.openWebUi,
+        openWebUi: api,
+      ),
+      'harbour',
+      limit: 1,
+    );
+
+    check(_ids(answer)).contains('local:queued');
+  });
+
+  test('online, a chat this device holds with no change made here, that '
+      'the server no longer returns (deleted there), is left out', () async {
     await accountDb.chatsDao.upsertServerChat(
       rows: _rows('chat-gone', 'the harbour wall'),
     );
