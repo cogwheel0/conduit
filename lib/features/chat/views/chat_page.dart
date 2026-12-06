@@ -152,6 +152,7 @@ import '../../../shared/widgets/adaptive_toolbar_components.dart';
 import '../../../shared/widgets/chrome_gradient_fade.dart';
 import '../../../shared/widgets/markdown/markdown_loading_skeleton.dart';
 import '../../../shared/utils/conversation_context_menu.dart';
+import '../../../shared/utils/ui_utils.dart';
 
 import 'package:conduit_core/features/chat/views/chat_bottom_anchor_controller.dart';
 import 'package:conduit_core/features/chat/views/chat_timeline_render_model.dart';
@@ -1238,7 +1239,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final generation = ++_hermesTranscriptRefreshGeneration;
     final shownBefore = ref.read(chatMessagesProvider);
     try {
-      final raw = await service.getSessionMessages(storedId);
+      final page = await service.getSessionMessagesPage(storedId);
       List<HermesPendingDesktopDecision> pending;
       try {
         pending = await service.pendingDecisionsForSession(storedId);
@@ -1256,6 +1257,22 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           ref.read(activeConversationProvider)?.id != active.id) {
         return;
       }
+      final wasShortened = [
+        service.takeShortenedTranscript(storedId),
+        service.takeCompactedTranscript(storedId),
+      ].any((taken) => taken);
+      final paging = ref.read(hermesTranscriptPagingProvider);
+      final existingPaging = paging != null && paging.sessionId == storedId
+          ? paging
+          : null;
+      final merged = mergeHermesTranscriptTailPage(
+        existingRaw: existingPaging?.loadedRaw ?? const [],
+        freshPage: page,
+        existingHasOlder: existingPaging?.hasOlder ?? false,
+        existingNextOffset: existingPaging?.nextOffset,
+        existingNextCursor: existingPaging?.nextCursor,
+        shortened: wasShortened,
+      );
       final selected = ref.read(selectedModelProvider);
       final model = selected != null && isHermesModel(selected)
           ? selected
@@ -1281,7 +1298,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       var messages =
           keepShownHermesMessageIds(
             hermesMessagesToChatMessages(
-              raw,
+              merged.raw,
               modelId: model.id,
               trustedLocalDocumentKeys: trustedKeys,
               sensitiveValues: service.config.sensitiveValues,
@@ -1319,15 +1336,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         retried: retried,
         shownCount: currentAuthoritativeCount,
         readCount: candidateAuthoritativeCount,
-        // A change the user made may have shortened the chat: a compaction
-        // (a Bot Chat's history leaves compacted rows out), or an undo it
-        // did not see. Both marks are used up by the read that is compared,
-        // longer or not: left for a later incomplete read, they would let
-        // that one shorten the chat.
-        shortened: () => [
-          service.takeShortenedTranscript(storedId),
-          service.takeCompactedTranscript(storedId),
-        ].any((taken) => taken),
+        // A read that starts past what the chat holds (more rows arrived
+        // elsewhere than a page holds) is shorter because the pages between
+        // it and the chat are not loaded: show it rather than keep stale
+        // messages above.
+        shortened: () => wasShortened || merged.gap,
       );
       switch (step) {
         case HermesTranscriptRefreshStep.keep:
@@ -1341,6 +1354,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         case HermesTranscriptRefreshStep.apply:
           break;
       }
+      ref.read(hermesTranscriptPagingProvider.notifier).set(
+        HermesTranscriptPagingState(
+          sessionId: storedId,
+          loadedRaw: merged.raw,
+          hasOlder: merged.hasOlder,
+          nextOffset: merged.nextOffset,
+          nextCursor: merged.nextCursor,
+          honoredLatest: page.honoredLatest,
+          isLoadingOlder: existingPaging?.isLoadingOlder ?? false,
+        ),
+      );
       ref.read(chatMessagesProvider.notifier).setMessages(messages);
       ref
           .read(activeConversationProvider.notifier)
@@ -1357,6 +1381,173 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         data: {'errorType': error.runtimeType.toString()},
       );
     }
+  }
+
+  Future<void> _loadOlderHermesMessages() async {
+    final active = ref.read(activeConversationProvider);
+    if (active == null || !isNativeHermesConversation(active)) return;
+    final sessionId = active.metadata['hermesSessionId']?.toString();
+    if (sessionId == null || sessionId.isEmpty) return;
+    final paging = ref.read(hermesTranscriptPagingProvider);
+    if (paging == null ||
+        paging.sessionId != sessionId ||
+        !paging.hasOlder ||
+        paging.isLoadingOlder) {
+      return;
+    }
+    final service = ref.read(hermesApiServiceProvider);
+    if (service is! HermesDesktopApiService) return;
+    ref
+        .read(hermesTranscriptPagingProvider.notifier)
+        .set(paging.copyWith(isLoadingOlder: true));
+    try {
+      final olderPage = await service.getSessionMessagesPage(
+        sessionId,
+        offset: paging.olderOffset ?? paging.nextOffset ?? 0,
+        cursor: paging.nextCursor,
+      );
+      if (!mounted ||
+          !identical(ref.read(hermesApiServiceProvider), service) ||
+          ref.read(activeConversationProvider)?.id != active.id) {
+        return;
+      }
+      final latestPaging = ref.read(hermesTranscriptPagingProvider);
+      if (latestPaging == null || latestPaging.sessionId != sessionId) return;
+      final prepended = prependHermesOlderTranscriptPage(
+        latestPaging.loadedRaw,
+        olderPage,
+      );
+      final selected = ref.read(selectedModelProvider);
+      final model = selected != null && isHermesModel(selected)
+          ? selected
+          : hermesSyntheticModel(name: service.config.name);
+      final endpoint = HermesConfigController.connectionEndpoint(
+        service.config.baseUrl,
+      );
+      final principal = ref
+          .read(hermesConfigProvider.notifier)
+          .documentTrustPrincipalId();
+      final connectionIdentity = endpoint == null
+          ? null
+          : HermesLocalDocumentTrustStore.connectionIdentity(
+              endpointIdentity: endpoint,
+              principalId: principal,
+            );
+      final trustedKeys = connectionIdentity == null
+          ? const <String>{}
+          : HermesLocalDocumentTrustStore.trustedDocumentKeys(
+              connectionIdentity: connectionIdentity,
+              sessionId: sessionId,
+            );
+      final currentMessages = ref.read(chatMessagesProvider);
+      final List<ChatMessage> updatedMessages;
+      if (prepended.reset) {
+        updatedMessages = keepShownHermesMessageIds(
+          hermesMessagesToChatMessages(
+            prepended.raw,
+            modelId: model.id,
+            trustedLocalDocumentKeys: trustedKeys,
+            sensitiveValues: service.config.sensitiveValues,
+          ),
+          currentMessages,
+        );
+      } else {
+        // Mapped as one record: an older page can end with the call whose
+        // result opens the page already shown, and only a whole read pairs
+        // the two.
+        final mapped = keepShownHermesMessageIds(
+          hermesMessagesToChatMessages(
+            prepended.raw,
+            modelId: model.id,
+            trustedLocalDocumentKeys: trustedKeys,
+            sensitiveValues: service.config.sensitiveValues,
+          ),
+          currentMessages,
+        );
+        final shownIds = <String>{for (final message in currentMessages) message.id};
+        updatedMessages = <ChatMessage>[
+          for (final message in mapped)
+            if (!shownIds.contains(message.id)) message,
+          ...currentMessages,
+        ];
+      }
+      ref.read(hermesTranscriptPagingProvider.notifier).set(
+        HermesTranscriptPagingState(
+          sessionId: sessionId,
+          loadedRaw: prepended.raw,
+          hasOlder: prepended.hasOlder,
+          nextOffset: prepended.nextOffset,
+          nextCursor: prepended.nextCursor,
+          honoredLatest: latestPaging.honoredLatest,
+          isLoadingOlder: false,
+        ),
+      );
+      ref.read(chatMessagesProvider.notifier).setMessages(updatedMessages);
+      ref
+          .read(activeConversationProvider.notifier)
+          .set(
+            inheritNativeHermesConversationProvenance(
+              active,
+              active.copyWith(messages: updatedMessages),
+            ),
+          );
+    } catch (error) {
+      DebugLogger.warning(
+        'desktop-load-older-failed',
+        scope: 'hermes/transcript',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      final latestPaging = ref.read(hermesTranscriptPagingProvider);
+      if (mounted &&
+          latestPaging != null &&
+          latestPaging.sessionId == sessionId) {
+        ref
+            .read(hermesTranscriptPagingProvider.notifier)
+            .set(latestPaging.copyWith(isLoadingOlder: false));
+        UiUtils.showMessage(
+          context,
+          AppLocalizations.of(context)!.chatShowEarlierFailed,
+          isError: true,
+        );
+      }
+    }
+  }
+
+  Widget? _buildHermesShowEarlierHeader(BuildContext context) {
+    final active = ref.watch(activeConversationProvider);
+    if (active == null || !isNativeHermesConversation(active)) return null;
+    final sessionId = active.metadata['hermesSessionId']?.toString();
+    if (sessionId == null || sessionId.isEmpty) return null;
+    final paging = ref.watch(hermesTranscriptPagingProvider);
+    if (paging == null ||
+        paging.sessionId != sessionId ||
+        (!paging.hasOlder && !paging.isLoadingOlder)) {
+      return null;
+    }
+    final l10n = AppLocalizations.of(context)!;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: Spacing.sm),
+      child: Center(
+        child: paging.isLoadingOlder
+            ? const SizedBox(
+                height: TouchTarget.minimum,
+                child: Center(
+                  child: SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: AdaptiveProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+              )
+            : AdaptiveButton(
+                key: const ValueKey<String>('chat-show-earlier-button'),
+                onPressed: _loadOlderHermesMessages,
+                label: l10n.chatShowEarlier,
+                style: AdaptiveButtonStyle.tinted,
+                size: AdaptiveButtonSize.small,
+              ),
+      ),
+    );
   }
 
   Future<void> _handleFollowUpSend(String text) async {
@@ -3360,6 +3551,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       onRowExtentMeasured: rememberRowExtent,
       initialAnchor: _initialScrollAnchor,
       pinnedUserMessageId: _wantsPinToTop ? _pinnedUserMessageId : null,
+      leadingContent: _buildHermesShowEarlierHeader(context),
       liveFooter: timeline.runningFooterHost == null
           ? null
           : Consumer(

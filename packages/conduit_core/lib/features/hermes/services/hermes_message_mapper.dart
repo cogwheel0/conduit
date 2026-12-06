@@ -39,6 +39,12 @@ const String kHermesRestoredDesktopRunningMetadataKey =
     'restoredDesktopRunning';
 const String _hermesRestoredDesktopPlaceholder = 'placeholder';
 
+/// Durable integer row id Hermes assigned to [message], or null when absent.
+int? hermesChatMessageRowId(ChatMessage message) {
+  final value = message.metadata?[kHermesRowIdMeta];
+  return value is int && value > 0 ? value : null;
+}
+
 final Expando<bool> _trustedLocalDocumentDescriptors = Expando<bool>();
 
 ChatStatusItem? hermesToolDetailItem(
@@ -1089,6 +1095,31 @@ List<ChatMessage> keepHermesMessageIds(
 }) {
   final out = List<ChatMessage>.of(read);
   final named = <int>{};
+  // A row's own id names the same message in every read of it, so those are
+  // kept before turns are lined up: a read of a paged transcript holds rows
+  // the earlier reads never had, which no turn can line up.
+  void keepRows(List<ChatMessage>? source) {
+    if (source == null || source.isEmpty) return;
+    final byRowId = <int, ChatMessage>{};
+    for (final message in source) {
+      final rowId = hermesChatMessageRowId(message);
+      if (rowId != null) byRowId[rowId] = message;
+    }
+    if (byRowId.isEmpty) return;
+    final taken = <String>{for (final m in out) m.id};
+    for (var i = 0; i < out.length; i++) {
+      if (named.contains(i)) continue;
+      final rowId = hermesChatMessageRowId(out[i]);
+      final known = rowId == null ? null : byRowId[rowId];
+      if (known == null || out[i].role != known.role) continue;
+      if (out[i].id != known.id && !taken.contains(known.id)) {
+        out[i] = out[i].copyWith(id: known.id);
+        taken.add(known.id);
+      }
+      named.add(i);
+    }
+  }
+
   void keep(List<ChatMessage>? source) {
     if (source == null || source.isEmpty) return;
     final taken = <String>{for (final m in out) m.id};
@@ -1131,7 +1162,9 @@ List<ChatMessage> keepHermesMessageIds(
     }
   }
 
+  keepRows(known);
   keep(known);
+  keepRows(earlier);
   keep(earlier);
   return out;
 }

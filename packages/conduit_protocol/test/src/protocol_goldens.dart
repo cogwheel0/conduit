@@ -7,7 +7,7 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.110.0",
+  "protocolVersion": "1.111.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
@@ -17,7 +17,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.110.0",
+  "protocolVersion": "1.111.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -6449,7 +6449,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "content": "Draw the order",
       "status": "in_progress"
     }
-  ]
+  ],
+  "hasOlder": false
 }''',
 
   'chatRef': r'''
@@ -6826,13 +6827,40 @@ const Map<String, String> protocolGoldens = <String, String>{
       "compact": false
     },
     "temporary": false,
-    "tasks": []
+    "tasks": [],
+    "hasOlder": false
   }
 }''',
 
   'chatResultMissing': r'''
 {
   "chat": null
+}''',
+
+  'chatOlderResult': r'''
+{
+  "messages": [
+    {
+      "id": "msg-older-1",
+      "role": "user",
+      "content": "Earlier question",
+      "timestampMs": 1758412700000,
+      "streaming": false,
+      "versions": [],
+      "sources": [],
+      "files": [],
+      "blocks": [],
+      "artifacts": [],
+      "retryWithoutEffort": false,
+      "comparison": [],
+      "mergeableIds": [],
+      "siblingIds": [],
+      "held": false,
+      "serverRows": []
+    }
+  ],
+  "hasOlder": true,
+  "reset": false
 }''',
 
   'ratedResult': r'''
@@ -8885,7 +8913,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "sessionId": "s4",
     "readOnly": false,
     "owner": ""
-  }
+  },
+  "hasOlder": false
 }''',
 
   'chatDetailActions': r'''
@@ -8940,7 +8969,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "temporary": false,
   "shareId": "b5c6d7e8-1f2a-4b3c-9d0e-6a7b8c9d0e1f",
-  "tasks": []
+  "tasks": [],
+  "hasOlder": false
 }''',
 
   'chatCurrentAlternative': r'''
@@ -9056,7 +9086,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "sharedLink": {
     "url": "https://studio.example.com/s/5b1e0c2d-pond",
     "canClone": true
-  }
+  },
+  "hasOlder": false
 }''',
 
   'exportChat': r'''
@@ -9177,7 +9208,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "compact": false
     },
     "temporary": false,
-    "tasks": []
+    "tasks": [],
+    "hasOlder": false
   }
 }''',
 
@@ -9274,7 +9306,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "compact": false
     },
     "temporary": false,
-    "tasks": []
+    "tasks": [],
+    "hasOlder": false
   }
 }''',
 

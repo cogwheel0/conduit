@@ -595,6 +595,33 @@ final class TurnsService implements ChatTurns, AddressReplies {
     session.staleHermes = null;
   }
 
+  @override
+  void prependOpenMessages(
+    String chatId,
+    List<ChatMessage> messages, {
+    bool reset = false,
+  }) {
+    final session = _sessionOf(chatId);
+    if (session == null || session.scope.isDisposed) return;
+    if (reset) {
+      session.scope.container
+          .read(chatMessagesProvider.notifier)
+          .setMessages(messages);
+      return;
+    }
+    if (messages.isEmpty) return;
+    final current = session.scope.messages;
+    final existingIds = <String>{for (final m in current) m.id};
+    final added = <ChatMessage>[
+      for (final m in messages)
+        if (!existingIds.contains(m.id)) m,
+    ];
+    if (added.isEmpty) return;
+    session.scope.container
+        .read(chatMessagesProvider.notifier)
+        .setMessages(<ChatMessage>[...added, ...current]);
+  }
+
   /// Lets go of [chatId]'s scope when nothing runs in it: its transcript was
   /// read before the stored copy changed (another branch, say), and the next
   /// turn must start from the stored one.

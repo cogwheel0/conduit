@@ -964,4 +964,141 @@ void main() {
     expect(saved.usable, isTrue);
     expect(await runtime.needsOnboarding(), isFalse);
   });
+
+  test('Desktop Gateway chats.get opens on the tail and chats.loadOlder prepends older pages', () async {
+    await connect();
+    final totalRows = [
+      for (var i = 1; i <= 70; i++)
+        <String, dynamic>{
+          'id': i,
+          'role': i.isOdd ? 'user' : 'assistant',
+          'content': 'Message $i',
+        },
+    ];
+    final queries = <Map<String, String>>[];
+    final gatewayServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => gatewayServer.close(force: true));
+    gatewayServer.listen((request) async {
+      final path = request.uri.path;
+      if (path == '/api/ws') {
+        final ws = await WebSocketTransformer.upgrade(request);
+        ws.add(
+          jsonEncode({
+            'jsonrpc': '2.0',
+            'method': 'event',
+            'params': {
+              'type': 'gateway.ready',
+              'payload': {'session_authority': true},
+            },
+          }),
+        );
+        ws.listen((raw) {
+          final frame = jsonDecode(raw as String) as Map<String, dynamic>;
+          final id = frame['id'];
+          final method = frame['method'];
+          if (id == null) return;
+          if (method == 'session.resume') {
+            final sid =
+                (frame['params'] as Map)['session_id']?.toString() ?? 'sess-1';
+            ws.add(
+              jsonEncode({
+                'jsonrpc': '2.0',
+                'id': id,
+                'result': {
+                  'session_id': sid,
+                  'stored_session_id': sid,
+                  'running': false,
+                  'messages': const <Object?>[],
+                  'info': {'desktop_protocol': 2},
+                },
+              }),
+            );
+            return;
+          }
+          ws.add(jsonEncode({'jsonrpc': '2.0', 'id': id, 'result': const {}}));
+        });
+        return;
+      }
+      final response = request.response
+        ..statusCode = 200
+        ..headers.contentType = ContentType.json;
+      if (path == '/api/status') {
+        response.write(jsonEncode({'auth_required': false, 'gateway_running': true}));
+      } else if (path == '/api/sessions/sess-1/messages') {
+        queries.add(Map<String, String>.from(request.uri.queryParameters));
+        final limit = int.parse(request.uri.queryParameters['limit'] ?? '50');
+        final offset = int.parse(request.uri.queryParameters['offset'] ?? '0');
+        final end = (totalRows.length - offset).clamp(0, totalRows.length);
+        final start = (end - limit).clamp(0, end);
+        final slice = totalRows.sublist(start, end);
+        response.write(
+          jsonEncode({
+            'session_id': 'sess-1',
+            'messages': slice,
+            'pagination': {
+              'limit': limit,
+              'offset': offset,
+              'order': 'latest',
+              'returned': slice.length,
+            },
+          }),
+        );
+      } else {
+        response.write('{}');
+      }
+      await response.close();
+    });
+
+    addTearDown(() async {
+      await hermes.saveSettings(
+        HermesSettingsEdit(
+          baseUrl: hermesServer.baseUrl,
+          apiKey: hermesServer.key,
+        ),
+      );
+    });
+    await hermes.saveSettings(
+      HermesSettingsEdit(
+        baseUrl: 'http://127.0.0.1:${gatewayServer.port}',
+        mode: 'desktop',
+        desktopAuthKind: 'legacyToken',
+        legacyToken: 'gateway-token',
+      ),
+    );
+
+    final chats = ChatsService(
+      runtime.container,
+      events: EventBus(),
+      hermes: hermes,
+    );
+    addTearDown(chats.dispose);
+
+    final chatId = hermesChatId('sess-1');
+    final initial = await chats.get(chatId);
+    expect(initial, isNotNull);
+    expect(initial!.hasOlder, isTrue);
+    expect(initial.messages.length, 50);
+    expect(initial.messages.first.content, 'Message 21');
+    expect(initial.messages.last.content, 'Message 70');
+    expect(queries.single['order'], 'latest');
+    final firstTailId = initial.messages.first.id;
+
+    // A settled turn drops what the service kept of the transcript, not the
+    // window it paged: older rows stay reachable on the open chat.
+    hermes.forget('sess-1');
+    expect((await chats.get(chatId))!.hasOlder, isTrue);
+
+    final older = await chats.loadOlder(chatId);
+    expect(older.hasOlder, isFalse);
+    expect(older.reset, isFalse);
+    expect(older.messages.length, 20);
+    expect(older.messages.first.content, 'Message 1');
+    expect(older.messages.last.content, 'Message 20');
+
+    final combined = await chats.get(chatId);
+    expect(combined!.hasOlder, isFalse);
+    expect(combined.messages.length, 70);
+    expect(combined.messages.first.content, 'Message 1');
+    expect(combined.messages[20].id, firstTailId);
+  });
 }

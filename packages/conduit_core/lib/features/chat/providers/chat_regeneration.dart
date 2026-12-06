@@ -95,29 +95,33 @@ hermesDesktopRewindTarget({
     for (var index = 0; index < transcript.length; index++)
       if (hermesTranscriptUserContent(transcript[index]) != null) index,
   ];
-  if (userRows.length > ordinal) {
+  var previous = replayedUserIndex - 1;
+  while (previous >= 0 &&
+      (messages[previous].role != 'user' ||
+          hermesUserTurnNeverSent(messages, previous))) {
+    previous--;
+  }
+  final previousRow = previous >= 0
+      ? hermesTranscriptUserRowIndex(
+          transcript: transcript,
+          messages: messages,
+          index: previous,
+          // Every earlier turn in its place: a text found out
+          // of place says nothing of the turns before it.
+          inPlaceOnly: true,
+        )
+      : null;
+  final previousUserPos = previousRow == null
+      ? -1
+      : userRows.indexOf(previousRow);
+  final nextUserPos = previousUserPos >= 0 ? previousUserPos + 1 : ordinal;
+  if (userRows.length > nextUserPos) {
     // A prompt kept off a model switch has no row of its own: what the
     // session stores after the turns kept before it goes, as it left the
     // chat, once those turns are certainly the session's own.
-    var previous = replayedUserIndex - 1;
-    while (previous >= 0 &&
-        (messages[previous].role != 'user' ||
-            hermesUserTurnNeverSent(messages, previous))) {
-      previous--;
-    }
     final cut =
-        neverSent &&
-            (ordinal == 0 ||
-                hermesTranscriptUserRowIndex(
-                      transcript: transcript,
-                      messages: messages,
-                      index: previous,
-                      // Every earlier turn in its place: a text found out
-                      // of place says nothing of the turns before it.
-                      inPlaceOnly: true,
-                    ) ==
-                    userRows[ordinal - 1])
-        ? hermesTranscriptRowId(transcript[userRows[ordinal]])
+        neverSent && (ordinal == 0 || previousUserPos >= 0)
+        ? hermesTranscriptRowId(transcript[userRows[nextUserPos]])
         : null;
     // Otherwise the session holds this turn or a later one, and neither can
     // be told apart for certain: sending again uncut would leave them in
