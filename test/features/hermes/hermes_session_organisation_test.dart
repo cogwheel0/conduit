@@ -16,8 +16,6 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_set_aside_session_store.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
-import 'package:conduit_core/services/connectivity_service.dart'
-    show isOnlineProvider;
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -207,13 +205,7 @@ void main() {
         {'id': 'garden', 'title': 'Synthetic garden plan', 'last_active': 1},
       ],
     );
-    final container = ProviderContainer(
-      overrides: [
-        hermesApiServiceProvider.overrideWithValue(service),
-        isOnlineProvider.overrideWithValue(true),
-      ],
-    );
-    addTearDown(container.dispose);
+    final container = _container(service);
     final search = TextEditingController();
     addTearDown(search.dispose);
     await tester.pumpWidget(

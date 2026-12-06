@@ -3,8 +3,10 @@ import 'package:riverpod/riverpod.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session_tools.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
-import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_set_aside_session_store.dart';
+import 'package:conduit_core/services/settings_service.dart';
 
 /// How a search of the Hermes chats was answered.
 enum HermesSessionSearchKind {
@@ -49,37 +51,50 @@ List<HermesSessionSummary> hermesSessionsMatchingTitle(
   ];
 }
 
-/// The gateway's own search for a query: its hits, or why it gave none.
+/// The gateway's own search for a query, from [service]: its hits, or why
+/// it gave none.
 typedef _GatewayAnswer = ({
+  HermesBackendService? service,
   HermesSessionSearchKind kind,
   List<HermesSessionSearchHit> hits,
 });
 
 final _hermesGatewaySessionSearchProvider = FutureProvider.autoDispose
     .family<_GatewayAnswer, String>((ref, query) async {
-      const noSearch = (
-        kind: HermesSessionSearchKind.titlesNoServerSearch,
-        hits: <HermesSessionSearchHit>[],
-      );
-      const unreachable = (
-        kind: HermesSessionSearchKind.titlesUnreachable,
-        hits: <HermesSessionSearchHit>[],
-      );
       final service = ref.watch(hermesApiServiceProvider);
-      if (service is! HermesDesktopApiService) return noSearch;
-      if (!ref.watch(isOnlineProvider)) return unreachable;
+      // Asked again whenever the list changes: a refresh, or a chat deleted
+      // there, reaches the hits too.
+      ref.watch(hermesSessionsProvider.select((list) => list.value));
+      _GatewayAnswer titles(HermesSessionSearchKind kind) =>
+          (service: service, kind: kind, hits: const []);
+      if (service is! HermesDesktopApiService) {
+        return titles(HermesSessionSearchKind.titlesNoServerSearch);
+      }
       try {
         final hits = await service.searchSessions(
           query,
           limit: kHermesSessionSearchLimit,
         );
-        return (kind: HermesSessionSearchKind.fullText, hits: hits);
+        return (
+          service: service,
+          kind: HermesSessionSearchKind.fullText,
+          hits: hits,
+        );
       } on HermesSessionSearchUnavailable {
-        return noSearch;
+        return titles(HermesSessionSearchKind.titlesNoServerSearch);
       } catch (_) {
-        return unreachable;
+        // Offline, or the gateway failed: the request is the only check that
+        // says whether this gateway is reachable.
+        return titles(HermesSessionSearchKind.titlesUnreachable);
       }
     });
+
+/// The rows [list] holds for the connection in use. While it reloads for a
+/// new connection, or after that reload failed, the rows it still holds are
+/// the last connection's.
+List<HermesSessionSummary> _rowsOfConnectionInUse(
+  AsyncValue<List<HermesSessionSummary>> list,
+) => list.isReloading || list.hasError ? const [] : list.value ?? const [];
 
 /// The Hermes chats a search for [query] finds. The gateway's full-text
 /// search answers when the connection has one; otherwise the chats already
@@ -88,34 +103,61 @@ final _hermesGatewaySessionSearchProvider = FutureProvider.autoDispose
 ///
 /// Each query and each connection is a search of its own: an answer for a
 /// query no longer asked, or from a connection replaced since, is never
-/// shown.
+/// shown. Asked again for the same connection, the last answer stays until
+/// the new one comes.
 final hermesSessionSearchProvider = Provider.autoDispose
     .family<AsyncValue<HermesSessionSearchResult>, String>((ref, query) {
+      final service = ref.watch(hermesApiServiceProvider);
+      final showScheduled = ref.watch(
+        appSettingsProvider.select((s) => s.hermesShowScheduledSessions),
+      );
       final listed = [
-        ...?ref.watch(hermesSessionsProvider).value,
-        ...?ref.watch(hermesArchivedSessionsProvider).value,
+        ..._rowsOfConnectionInUse(ref.watch(hermesSessionsProvider)),
+        ..._rowsOfConnectionInUse(ref.watch(hermesArchivedSessionsProvider)),
       ];
-      return ref
-          .watch(_hermesGatewaySessionSearchProvider(query.trim()))
-          .whenData((answer) {
-            if (answer.kind != HermesSessionSearchKind.fullText) {
-              return HermesSessionSearchResult(
-                kind: answer.kind,
-                sessions: hermesSessionsMatchingTitle(listed, query),
-              );
-            }
-            final byId = {for (final session in listed) session.id: session};
-            return HermesSessionSearchResult(
-              kind: HermesSessionSearchKind.fullText,
-              sessions: [
-                for (final hit in answer.hits)
-                  byId[hit.sessionId] ??
-                      HermesSessionSummary(
-                        id: hit.sessionId,
-                        title: hit.title,
-                        updatedAt: hit.updatedAt,
-                      ),
-              ],
-            );
-          });
+      final answer = ref.watch(
+        _hermesGatewaySessionSearchProvider(query.trim()),
+      );
+      final value = answer.value;
+      if (value == null || !identical(value.service, service)) {
+        return answer.hasError && !answer.isLoading
+            ? AsyncError(answer.error!, answer.stackTrace!)
+            : const AsyncLoading();
+      }
+      if (value.kind != HermesSessionSearchKind.fullText) {
+        return AsyncData(
+          HermesSessionSearchResult(
+            kind: value.kind,
+            sessions: hermesSessionsMatchingTitle(
+              hermesListedSessions(listed, showScheduled: showScheduled),
+              query,
+            ),
+          ),
+        );
+      }
+      final byId = {for (final session in listed) session.id: session};
+      final scope = service == null
+          ? null
+          : hermesSetAsideScope(service.config);
+      // No Hermes list shows a hidden chat; this device remembers the ones it
+      // hid, and the gateway's search does not leave them out.
+      bool hidden(String id) =>
+          scope != null &&
+          HermesSetAsideSessionStore.find(scope: scope, sessionId: id)?.kind ==
+              HermesSetAsideKind.hidden;
+      return AsyncData(
+        HermesSessionSearchResult(
+          kind: HermesSessionSearchKind.fullText,
+          sessions: [
+            for (final hit in value.hits)
+              if (!hidden(hit.sessionId))
+                byId[hit.sessionId] ??
+                    HermesSessionSummary(
+                      id: hit.sessionId,
+                      title: hit.title,
+                      updatedAt: hit.updatedAt,
+                    ),
+          ],
+        ),
+      );
     });

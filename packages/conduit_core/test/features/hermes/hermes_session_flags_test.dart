@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show SocketException;
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
@@ -25,8 +26,6 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show ActiveConversationNotifier, activeConversationProvider;
-import 'package:conduit_core/services/connectivity_service.dart'
-    show isOnlineProvider;
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
@@ -1336,31 +1335,36 @@ void main() {
       search({
         (int, Object?)? gateway,
         bool desktop = true,
-        bool online = true,
+        bool offline = false,
+        String? hiddenHere,
       }) async {
         final routes = _Routes({
           'GET /api/sessions': (_) =>
               (200, desktop ? {'sessions': listed} : {'data': listed}),
-          'GET /api/sessions/search': (_) => gateway!,
+          'GET /api/sessions/search': (_) => offline
+              ? throw const SocketException('Network is unreachable')
+              : gateway!,
         });
-        final container = ProviderContainer(
-          overrides: [
-            hermesApiServiceProvider.overrideWithValue(
-              desktop ? _desktop(routes) : _rest(routes),
+        final service = desktop ? _desktop(routes) : _rest(routes);
+        if (hiddenHere != null) {
+          await HermesSetAsideSessionStore.remember(
+            HermesSetAsideSession(
+              scope: hermesSetAsideScope(service.config),
+              sessionId: hiddenHere,
+              title: 'Synthetic hidden',
+              kind: HermesSetAsideKind.hidden,
             ),
-            isOnlineProvider.overrideWithValue(online),
-          ],
-        );
-        addTearDown(container.dispose);
-        await container.read(hermesSessionsProvider.future);
-        final found = container.listen(
-          hermesSessionSearchProvider('ferry'),
-          (_, _) {},
-        );
-        while (found.read().isLoading) {
-          await pumpEventQueue();
+          );
         }
-        final result = found.read().requireValue;
+        final container = _container(service);
+        await container.read(hermesSessionsProvider.future);
+        final answered = Completer<HermesSessionSearchResult>();
+        container.listen(hermesSessionSearchProvider('ferry'), (_, next) {
+          if (next case AsyncData(:final value) when !answered.isCompleted) {
+            answered.complete(value);
+          }
+        }, fireImmediately: true);
+        final result = await answered.future;
         return (
           kind: result.kind,
           ids: [for (final session in result.sessions) session.id],
@@ -1368,21 +1372,24 @@ void main() {
         );
       }
 
+      final ferryHits = (
+        200,
+        {
+          'results': [
+            {'session_id': 'tip-2', 'title': 'Ferry times'},
+            {'session_id': 'new-9', 'title': 'Ferry fares'},
+          ],
+        },
+      );
       // A hit the list holds is that row (pinned here); one it does not
       // hold opens from the hit alone.
-      final hits = await search(
-        gateway: (
-          200,
-          {
-            'results': [
-              {'session_id': 'tip-2', 'title': 'Ferry times'},
-              {'session_id': 'new-9', 'title': 'Ferry fares'},
-            ],
-          },
-        ),
-      );
+      final hits = await search(gateway: ferryHits);
       check(hits.kind).equals(HermesSessionSearchKind.fullText);
       check(hits.ids).deepEquals(['tip-2', 'new-9']);
+
+      // The gateway finds a chat this device hid; the search leaves it out.
+      final withHidden = await search(gateway: ferryHits, hiddenHere: 'new-9');
+      check(withHidden.ids).deepEquals(['tip-2']);
 
       final none = await search(gateway: (200, {'results': <Object>[]}));
       check(none.kind).equals(HermesSessionSearchKind.fullText);
@@ -1396,9 +1403,9 @@ void main() {
       check(failing.kind).equals(HermesSessionSearchKind.titlesUnreachable);
       check(failing.ids).deepEquals(['tip-2']);
 
-      final offline = await search(online: false);
+      final offline = await search(offline: true);
       check(offline.kind).equals(HermesSessionSearchKind.titlesUnreachable);
-      check(offline.asked).isFalse();
+      check(offline.ids).deepEquals(['tip-2']);
 
       final apiServer = await search(desktop: false);
       check(
@@ -1409,9 +1416,17 @@ void main() {
     });
 
     test('an answer from a connection replaced while it was asked is never '
-        'shown', () async {
+        'shown, nor are its chats', () async {
       final released = Completer<void>();
       final before = _Routes({
+        'GET /api/sessions': (_) => (
+          200,
+          {
+            'sessions': [
+              {'id': 'before-2', 'title': 'Ferry notes from before'},
+            ],
+          },
+        ),
         'GET /api/sessions/search': (_) => (
           200,
           {
@@ -1424,14 +1439,7 @@ void main() {
           ? released.future
           : Future<void>.value();
       final after = _Routes({
-        'GET /api/sessions/search': (_) => (
-          200,
-          {
-            'results': [
-              {'session_id': 'after-1', 'title': 'Ferry now'},
-            ],
-          },
-        ),
+        'GET /api/sessions': (_) => (200, {'data': <Object>[]}),
       });
       final container = ProviderContainer(
         overrides: [
@@ -1441,10 +1449,10 @@ void main() {
           hermesApiServiceProvider.overrideWith(
             (ref) => ref.watch(_connectionInUse),
           ),
-          isOnlineProvider.overrideWithValue(true),
         ],
       );
       addTearDown(container.dispose);
+      await container.read(hermesSessionsProvider.future);
       final shown = <List<String>>[];
       container.listen(hermesSessionSearchProvider('ferry'), (_, next) {
         if (next case AsyncData(:final value)) {
@@ -1454,16 +1462,19 @@ void main() {
       await pumpEventQueue();
       check(before.called('GET', '/api/sessions/search')).length.equals(1);
 
-      container
-          .read(_connectionInUse.notifier)
-          .use(_desktop(after, connectionId: 'after'));
-      await pumpEventQueue();
+      // The new connection is an API server: no gateway search, so its own
+      // listed titles answer, never the last connection's.
+      container.read(_connectionInUse.notifier).use(_rest(after));
+      final answered = Completer<void>();
+      container.listen(hermesSessionSearchProvider('ferry'), (_, next) {
+        if (next is AsyncData && !answered.isCompleted) answered.complete();
+      }, fireImmediately: true);
+      await answered.future;
       released.complete();
       await pumpEventQueue();
 
-      check(shown).deepEquals([
-        ['after-1'],
-      ]);
+      check(shown).isNotEmpty();
+      check(shown).every((ids) => ids.isEmpty());
     });
   });
 
