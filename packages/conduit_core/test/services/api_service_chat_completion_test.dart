@@ -12,6 +12,8 @@ import 'package:conduit_core/services/moa_completion.dart';
 import 'package:conduit_core/services/openwebui_stream_parser.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/testing.dart'
+    show FakeOpenWebUiHttpException, FakeOpenWebUiServer;
 import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
@@ -200,6 +202,49 @@ class _VersionedServer implements HttpClientAdapter {
       completionBodies.add(Map<String, dynamic>.from(options.data as Map));
     }
     return answer.fetch(options, requestStream, cancelOnError);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+/// Answers `POST /api/v1/chats/new` from [server], or refuses every create
+/// with [refuseWith].
+class _FakeServerCreateAdapter implements HttpClientAdapter {
+  _FakeServerCreateAdapter(this.server);
+
+  final FakeOpenWebUiServer server;
+  int? refuseWith;
+  final List<Map<String, dynamic>> createBodies = [];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelOnError,
+  ) async {
+    final body = Map<String, dynamic>.from(options.data as Map);
+    createBodies.add(body);
+    var status = refuseWith ?? 200;
+    Object payload = const {'detail': 'refused'};
+    if (refuseWith == null) {
+      try {
+        payload = server.createChat(
+          Map<String, dynamic>.from(body['chat'] as Map),
+          folderId: body['folder_id'] as String?,
+        );
+      } on FakeOpenWebUiHttpException catch (e) {
+        status = e.statusCode;
+        payload = {'detail': e.detail};
+      }
+    }
+    return ResponseBody.fromString(
+      jsonEncode(payload),
+      status,
+      headers: {
+        'content-type': ['application/json'],
+      },
+    );
   }
 
   @override
@@ -2632,6 +2677,60 @@ void main() {
   // Conversation persistence payloads
   // -----------------------------------------------------------------------
   group('conversation persistence payloads', () {
+    // A chat started on a folder's page, sent after the folder was deleted:
+    // Open WebUI answers the create 404.
+    test('createConversation into a folder the server no longer has creates '
+        'the chat once, outside any folder', () async {
+      final server = FakeOpenWebUiServer();
+      final adapter = _FakeServerCreateAdapter(server);
+      final api = _buildApiServiceForTest(adapter);
+
+      final created = await api.createConversation(
+        title: 'New Chat',
+        model: 'gpt-4',
+        folderId: 'gone-folder',
+        messages: [
+          ChatMessage(
+            id: 'user-1',
+            role: 'user',
+            content: 'hello',
+            timestamp: DateTime.fromMillisecondsSinceEpoch(1700000000000),
+          ),
+        ],
+      );
+
+      check(created.folderId).isNull();
+      check(server.getChatList()).length.equals(1);
+      final stored = server.getChatById(created.id)!;
+      check(stored['folder_id']).isNull();
+      final history = (stored['chat'] as Map)['history'] as Map;
+      check((history['messages'] as Map)['user-1']['content']).equals('hello');
+    });
+
+    test('createConversation refused for another reason still fails', () async {
+      final server = FakeOpenWebUiServer()..seedFolder('folder-1');
+      final adapter = _FakeServerCreateAdapter(server)..refuseWith = 403;
+      final api = _buildApiServiceForTest(adapter);
+
+      await check(
+        api.createConversation(
+          title: 'New Chat',
+          folderId: 'folder-1',
+          messages: [
+            ChatMessage(
+              id: 'user-1',
+              role: 'user',
+              content: 'hello',
+              timestamp: DateTime.fromMillisecondsSinceEpoch(1700000000000),
+            ),
+          ],
+        ),
+      ).throws<DioException>();
+
+      check(adapter.createBodies).length.equals(1);
+      check(server.getChatList()).isEmpty();
+    });
+
     test(
       'createConversation omits done for streaming assistant placeholders',
       () async {

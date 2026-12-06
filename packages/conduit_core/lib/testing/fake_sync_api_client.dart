@@ -253,7 +253,15 @@ class FakeSyncApiClient implements SyncApiClient {
       failCreateChats--;
       throw StateError('injected create failure');
     }
-    return server.createChat(chatBlob, folderId: folderId);
+    try {
+      return server.createChat(chatBlob, folderId: folderId);
+    } on FakeOpenWebUiHttpException catch (e) {
+      // As the real client: a refused folder is named.
+      if (e.statusCode == 404 && folderId != null) {
+        throw ChatFolderGoneException(folderId);
+      }
+      rethrow;
+    }
   }
 
   /// Called with each [updateChat]'s blob as the push starts.

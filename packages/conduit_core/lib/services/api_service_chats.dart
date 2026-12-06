@@ -160,11 +160,21 @@ mixin _ChatsApi on _ApiServiceBase {
     _traceApi('Sending chat data with proper parent-child structure');
     _traceApi('Request data: $chatData');
 
-    final response = await _dio.post(
+    Future<Response<dynamic>> post() => _dio.post(
       '/api/v1/chats/new',
       data: chatData,
       options: Options(responseType: ResponseType.bytes),
     );
+    Response<dynamic> response;
+    try {
+      response = await post();
+    } on DioException catch (e) {
+      if (folderId == null || e.response?.statusCode != 404) rethrow;
+      // Open WebUI answers 404 for a folder it no longer has, and made
+      // nothing: the chat is created outside any folder.
+      chatData['folder_id'] = null;
+      response = await post();
+    }
 
     DebugLogger.log(
       'create-status',
