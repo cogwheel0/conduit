@@ -1829,25 +1829,24 @@ void main() {
         'is set again, so the next start still recovers', () async {
       await twoAccounts();
       secure.refusedDeleteKey = 'auth_token_server_v1:b';
-      final steps = <String>[];
+      // The marker as the preferences hold it in memory: a clear that fails
+      // to save has still dropped it there.
+      var marker = false;
 
       final result = await storage.signOutSession(
         accountId: 'a',
         token: 'token-a',
         newerSessionCommitted: () => false,
-        markIncomplete: () async {
-          steps.add('set');
-          return true;
-        },
+        markIncomplete: () async => marker = true,
         retireMarker: () async {
-          steps.add('retire failed');
+          marker = false;
           return false;
         },
       );
 
       check(result.error).isNotNull();
       check(await vaultedToken('b')).equals('token-b');
-      check(steps.last).equals('set');
+      check(marker).isTrue();
     });
 
     test('nothing in use, its purge failing: the sign-out does not finish, and '
