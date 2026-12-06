@@ -48,6 +48,8 @@ _listenForHermesOpenWebUiBackendChanges(
   throw StateError('Unsupported provider reader for Hermes streaming.');
 }
 
+const _hermesPendingRunOwnerPrefix = 'conduit-hermes-pending://';
+
 class _HermesConversationOwner {
   _HermesConversationOwner._({
     required String? conversationId,
@@ -86,7 +88,7 @@ class _HermesConversationOwner {
     }
     return _HermesConversationOwner._(
       conversationId: null,
-      scopedConversationId: 'conduit-hermes-pending://${const Uuid().v4()}',
+      scopedConversationId: '$_hermesPendingRunOwnerPrefix${const Uuid().v4()}',
       conversationSnapshot: null,
       mutationOwner: mutationOwner,
       backendIdentity: null,

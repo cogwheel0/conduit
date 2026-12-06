@@ -45,6 +45,17 @@ final class _FixedHermesConfig extends HermesConfigController {
   Future<String> ensureSessionKey() async => 'memory';
 }
 
+final class _FixedHermesConnectionConfig extends _FixedHermesConfig {
+  @override
+  HermesConfig build() => const HermesConfig(
+    enabled: true,
+    baseUrl: 'https://hermes.example',
+    apiKey: 'key',
+    sessionKey: 'memory',
+    connectionId: 'connection-one',
+  );
+}
+
 /// A Hermes whose run waits, as one does on an approval, until [events]
 /// ends.
 final class _WaitingHermesApi extends HermesApiService {
@@ -61,6 +72,9 @@ final class _WaitingHermesApi extends HermesApiService {
   final Stream<HermesRunEvent> events;
   var runs = 0;
 
+  /// Completes when the first run is asked for.
+  final started = Completer<void>();
+
   @override
   Future<String> createSession({
     String? title,
@@ -75,7 +89,10 @@ final class _WaitingHermesApi extends HermesApiService {
     String? previousResponseId,
     List<Map<String, dynamic>>? conversationHistory,
     CancelToken? cancelToken,
-  }) async => 'run-${++runs}';
+  }) async {
+    if (!started.isCompleted) started.complete();
+    return 'run-${++runs}';
+  }
 
   @override
   Stream<HermesRunEvent> runEvents(
@@ -312,6 +329,86 @@ void main() {
     await events.close();
     await send;
     check(steps).deepEquals(['placeholder', 'started']);
+  });
+
+  group('New Chat while a Hermes run waits', () {
+    ProviderContainer waitingContainer(HermesApiService service) {
+      final container = ProviderContainer(
+        overrides: [
+          openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
+          appDatabaseProvider.overrideWith((ref) {
+            final database = AppDatabase(NativeDatabase.memory());
+            ref.onDispose(() => unawaited(database.close()));
+            return database;
+          }),
+          apiServiceProvider.overrideWithValue(null),
+          socketServiceProvider.overrideWithValue(null),
+          hermesConfigProvider.overrideWith(_FixedHermesConnectionConfig.new),
+          hermesApiServiceProvider.overrideWithValue(service),
+          selectedModelProvider.overrideWith(_SelectedHermesModel.new),
+          reviewerModeProvider.overrideWithValue(false),
+          webSearchEnabledProvider.overrideWith(_NoWebSearch.new),
+          imageGenerationEnabledProvider.overrideWith(_NoImageGeneration.new),
+          codeInterpreterEnabledProvider.overrideWith(_NoCodeInterpreter.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(hermesConfigProvider);
+      return container;
+    }
+
+    test('leaves the run in its session going to its end', () async {
+      final events = StreamController<HermesRunEvent>();
+      final service = _WaitingHermesApi(events.stream);
+      final container = waitingContainer(service);
+      final completions = <HermesTurnCompletion>[];
+      final listening = container
+          .read(hermesRunRegistryProvider)
+          .completions
+          .listen(completions.add);
+      addTearDown(listening.cancel);
+
+      final send = durableSend(container, 'List the invented moons', null);
+      await service.started.future;
+      check(service.runs).equals(1);
+
+      startNewChat(container, modelForNewConversation: hermesSyntheticModel());
+
+      events
+        ..add(const HermesTokenDelta('Io and Europa'))
+        ..add(const HermesRunDone());
+      await events.close();
+      await send;
+      await pumpEventQueue();
+
+      check(completions.single.message.content).equals('Io and Europa');
+      check(container.read(activeConversationProvider)).isNull();
+      check(container.read(chatMessagesProvider)).isEmpty();
+      check(container.read(hermesActiveSessionProvider)).isNull();
+    });
+
+    // Until the run has its session, it takes "no chat open" for its own
+    // chat, so left running it would answer into the new one.
+    test('stops a run that has no session yet', () async {
+      final service = _WaitingHermesApi(const Stream.empty());
+      final container = waitingContainer(service);
+
+      await durableSend(
+        container,
+        'List the invented rings',
+        null,
+        onAssistantPlaceholderCreated: (_) => scheduleMicrotask(
+          () => startNewChat(
+            container,
+            modelForNewConversation: hermesSyntheticModel(),
+          ),
+        ),
+      );
+
+      check(service.runs).equals(0);
+      check(container.read(activeConversationProvider)).isNull();
+      check(container.read(chatMessagesProvider)).isEmpty();
+    });
   });
 
   // The words left the composer as the send began, so a turn whose new

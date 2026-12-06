@@ -16,7 +16,7 @@ import Foundation
 ///
 /// Bump this whenever a method, event, or DTO changes shape in a way that an
 /// older peer would misread.
-public let protocolVersion = "1.106.0"
+public let protocolVersion = "1.107.0"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -20656,6 +20656,14 @@ public struct HermesMcpCatalogEntryDto: Codable, Equatable, Sendable {
   public var fromDashboard: Bool
   /// Signs in with OAuth once added.
   public var oauth: Bool
+  /// Adding it runs something on the computer Hermes runs on: a command
+  /// it starts, or a setup it downloads and runs first ([hostSetup]). A
+  /// server at a web address runs nothing there.
+  public var runsOnHost: Bool
+  public var hostSetup: Bool
+  /// What runs, on one line in the catalog's own words (an argument with
+  /// a `${…}` reference shown as `…`); null when the catalog does not say.
+  public var hostCommand: String?
 
   public init(
     name: String,
@@ -20664,7 +20672,10 @@ public struct HermesMcpCatalogEntryDto: Codable, Equatable, Sendable {
     credentials: [HermesMcpCatalogCredentialDto] = [],
     canAdd: Bool = true,
     fromDashboard: Bool = false,
-    oauth: Bool = false
+    oauth: Bool = false,
+    runsOnHost: Bool = false,
+    hostSetup: Bool = false,
+    hostCommand: String? = nil
   ) {
     self.name = name
     self.description = description
@@ -20673,6 +20684,9 @@ public struct HermesMcpCatalogEntryDto: Codable, Equatable, Sendable {
     self.canAdd = canAdd
     self.fromDashboard = fromDashboard
     self.oauth = oauth
+    self.runsOnHost = runsOnHost
+    self.hostSetup = hostSetup
+    self.hostCommand = hostCommand
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -20683,6 +20697,9 @@ public struct HermesMcpCatalogEntryDto: Codable, Equatable, Sendable {
     case canAdd
     case fromDashboard
     case oauth
+    case runsOnHost
+    case hostSetup
+    case hostCommand
   }
 
   public init(from decoder: Decoder) throws {
@@ -20694,6 +20711,9 @@ public struct HermesMcpCatalogEntryDto: Codable, Equatable, Sendable {
     self.canAdd = try container.decodeIfPresent(Bool.self, forKey: .canAdd) ?? true
     self.fromDashboard = try container.decodeIfPresent(Bool.self, forKey: .fromDashboard) ?? false
     self.oauth = try container.decodeIfPresent(Bool.self, forKey: .oauth) ?? false
+    self.runsOnHost = try container.decodeIfPresent(Bool.self, forKey: .runsOnHost) ?? false
+    self.hostSetup = try container.decodeIfPresent(Bool.self, forKey: .hostSetup) ?? false
+    self.hostCommand = try container.decodeIfPresent(String.self, forKey: .hostCommand)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -20705,6 +20725,9 @@ public struct HermesMcpCatalogEntryDto: Codable, Equatable, Sendable {
     try container.encode(self.canAdd, forKey: .canAdd)
     try container.encode(self.fromDashboard, forKey: .fromDashboard)
     try container.encode(self.oauth, forKey: .oauth)
+    try container.encode(self.runsOnHost, forKey: .runsOnHost)
+    try container.encode(self.hostSetup, forKey: .hostSetup)
+    try container.encodeIfPresent(self.hostCommand, forKey: .hostCommand)
   }
 }
 

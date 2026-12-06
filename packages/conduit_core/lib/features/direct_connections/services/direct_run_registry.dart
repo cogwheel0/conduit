@@ -847,14 +847,16 @@ final class DirectRunRegistry {
     return futures;
   }
 
-  List<Future<void>> cancelAll() {
+  List<Future<void>> cancelAll() => cancelWhere((_) => true);
+
+  List<Future<void>> cancelWhere(bool Function(DirectRunKey key) test) {
     final futures = <Future<void>>[];
-    for (final key in _runs.keys.toList(growable: false)) {
+    for (final key in _runs.keys.where(test).toList(growable: false)) {
       final cancellation = cancel(key);
       if (cancellation != null) futures.add(cancellation);
     }
     for (final pending in _pending.values) {
-      if (pending._cancelled) continue;
+      if (pending._cancelled || !test(pending._key)) continue;
       _cancelReservation(pending);
       futures.add(Future<void>.value());
     }
