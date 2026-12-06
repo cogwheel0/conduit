@@ -810,6 +810,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
           next,
           remapped: nativeRemap,
           preserveInput: _draftSendOwner?.ownsActiveChat(ref) == true,
+          preservePrefill: _newChatSettlement(previous, next),
         ),
       );
     }, fireImmediately: true);
@@ -3703,6 +3704,18 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     }
     await _hideNativeKeyboardAttachmentPanel();
   }
+
+  /// Whether the composer is opening the same new chat under another backend,
+  /// as when the default model settles after an App Intent or share prefilled
+  /// it. A switch to another chat, folder, user, or session is not this.
+  bool _newChatSettlement(
+    ComposerDraftContext? previous,
+    ComposerDraftContext next,
+  ) => isNewChatSettlement(
+    previous: previous,
+    next: next,
+    pendingFolderId: ref.read(pendingFolderIdProvider),
+  );
 
   bool Function(ComposerDraftContext current) _prefillTargetMatcher(
     ComposerDraftContext target,
